@@ -1,0 +1,26 @@
+#:schema https://raw.githubusercontent.com/jdx/mise/refs/heads/main/schema/mise-task.json
+
+[bootstrap]
+run = ["cargo install"]
+
+[clean]
+description = "Clean build artifacts"
+run = "cargo clean"
+
+[fmt]
+description = "Format TOML, Markdown and Rust and Lua files"
+alias = ["format"]
+run = [
+  # "cargo fmt --all --",
+  "rumdl fmt",
+  "tombi format"
+]
+
+[lint]
+description = "Lint TOML, Markdown and Rust"
+alias = ["check"]
+run = [
+  "rumdl check",
+  "tombi check",
+  # "cargo clippy --workspace --all-targets -- -D warnings"
+]
