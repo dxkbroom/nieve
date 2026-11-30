@@ -21,6 +21,7 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.
 - `crates/nieve_frontend/` parses source and provides diagnostics and symbol lookup. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes.
 - `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic index and completion values from page frontmatter. `docs/` outside that directory holds language design notes.
+- `crates/nieve_markdown/` renders shared Markdown as text lines and styled spans. The CLI applies terminal colors or exports JSON. A bare `nieve docs` lists pages. An interactive terminal reader is deferred, and `nieve docs list` remains the explicit index command.
 - `tasks.toml` owns common mise tasks. Put tasks that need script logic under `xtasks/tasks/`.
 - `nieve.usage.kdl`, `completions/`, and `man/man1/nieve.1` are generated. Edit the Rust CLI declarations and run `mise run render` when the interface changes.
 - `editors/nvim/` provides the `require("nieve").setup()` plugin for Neovim 0.11+. The project-local `.lazy.lua` loads it from this checkout. Keep editor setup and UI in Lua and language logic in Rust.

@@ -230,6 +230,72 @@ fn docs_list_read_and_complete_embedded_topics() {
 }
 
 #[test]
+fn docs_render_the_shared_markdown_features_and_search_pages() {
+    let expected = [
+        (
+            "function",
+            &["heading", "callout", "code_title", "keyword", "link"][..],
+        ),
+        (
+            "parameter",
+            &["heading", "guide", "strong", "parameter", "link"][..],
+        ),
+        (
+            "call",
+            &["heading", "code_title", "function", "number", "link"][..],
+        ),
+        (
+            "hover",
+            &["heading", "guide", "code_title", "keyword", "link"][..],
+        ),
+    ];
+    for (topic, roles) in expected {
+        let output = nieve(&["docs", topic, "--format", "json"]);
+        assert!(output.status.success(), "{output:?}");
+        let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let lines = page["lines"].as_array().unwrap();
+        assert_eq!(page["kind"], "page");
+        for role in roles {
+            assert!(
+                lines.iter().any(|line| line["spans"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|span| span["role"] == *role)),
+                "{topic} missing {role}"
+            );
+        }
+    }
+    let output = nieve(&["docs", "function"]);
+    assert!(output.status.success());
+    let rendered = String::from_utf8(output.stdout).unwrap();
+    assert!(rendered.contains("╭─ Note") && rendered.contains("┌ identity.nv"));
+    assert!(!rendered.contains("```nieve") && !rendered.contains('\x1b'));
+
+    let output = nieve(&["docs", "function", "--format", "markdown"]);
+    assert!(output.status.success());
+    let markdown = String::from_utf8(output.stdout).unwrap();
+    assert!(markdown.starts_with("# Function declarations\n"));
+    assert!(markdown.contains("```nieve title=\"identity.nv\""));
+
+    let output = nieve(&[
+        "docs",
+        "search",
+        "positional",
+        "parameters",
+        "--format",
+        "json",
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let matches: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(matches["topics"][0]["id"], "nv::syntax::parameter");
+
+    let index = nieve(&["docs", "list", "--format", "json"]);
+    assert!(index.status.success());
+    assert_eq!(index.stdout, nieve(&["docs", "--format", "json"]).stdout);
+}
+
+#[test]
 fn lsp_help_shows_working_examples() {
     let examples: &[(&[&str], &[&str])] = &[
         (

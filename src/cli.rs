@@ -56,7 +56,7 @@ impl Cli {
             Commands::Tree(command) => command.run()?,
             Commands::Ast(command) => command.run()?,
             Commands::Check(command) => return command.run(),
-            Commands::Docs(command) => command.run(),
+            Commands::Docs(command) => command.run()?,
             Commands::Lsp(command) => command.run()?,
             Commands::Completion(command) => command.run(),
         }

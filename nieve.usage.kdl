@@ -49,13 +49,35 @@ cmd check help="Report syntax diagnostics" {
     exit_code 2 "Invalid invocation or analysis could not be completed"
 }
 cmd docs help="Read the embedded Nieve language reference" {
+    flag --format help="Output format" global=#true default=terminal {
+        arg <FORMAT> {
+            choices {
+                choice terminal
+                choice markdown
+                choice json
+            }
+        }
+    }
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg "[THING]" help="Reference topic. Omit it to list topics." {
+    arg "[TOPIC]" help="Topic ID or short alias. Omit it to list topics." {
         choices nv::lsp::hover hover nv::syntax::call call nv::syntax::function function nv::syntax::parameter parameter
+    }
+    cmd list help="List reference topics" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        example "nieve docs list --format json" help="Read the topic index as JSON"
+    }
+    cmd search help="Search topic titles, aliases, and page text" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <QUERY>... help="Words to search for"
+        example "nieve docs search positional parameters" help="Find pages about positional parameters"
     }
     example "nieve docs" help="List available reference topics"
     example "nieve docs function" help="Read how to declare a function"
-    example "nieve docs nv::syntax::parameter" help="Look up a topic by its qualified name"
+    example "nieve docs nv::syntax::parameter --format markdown" help="Export the topic as Markdown"
+    output terminal help="Formatted text with color in a terminal" default=#true
+    output markdown media_type="text/markdown" help="Portable Markdown"
+    output json media_type="application/json" framing=json help="Structured reference content or matches"
+    select "--format"
 }
 cmd lsp help="Start or query the language server" subcommand_required=#true {
     flag "-h --help" help="Print help" action=help builtin=#true

@@ -368,8 +368,10 @@ dependencies = [
  "miette",
  "nieve_frontend",
  "nieve_lsp",
+ "nieve_markdown",
  "owo-colors",
  "serde_json",
+ "terminal_size",
  "usage-rs",
 ]
 
@@ -393,6 +395,17 @@ dependencies = [
  "nieve_frontend",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "nieve_markdown"
+version = "0.0.0"
+dependencies = [
+ "nieve_frontend",
+ "pulldown-cmark",
+ "serde",
+ "textwrap",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -577,6 +590,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
+name = "smawk"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -648,6 +667,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ecfad6c3abc80a577f2b91c1e412ee57e7a060d430b553c1b0c940974ebcd49"
 dependencies = [
  "icu_segmenter",
+ "smawk",
  "unicode-width 0.2.3",
 ]
 

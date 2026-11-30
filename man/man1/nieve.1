@@ -29,6 +29,12 @@ Report syntax diagnostics
 \fBdocs\fR
 Read the embedded Nieve language reference
 .TP
+\fBdocs list\fR
+List reference topics
+.TP
+\fBdocs search\fR
+Search topic titles, aliases, and page text
+.TP
 \fBlsp\fR
 Start or query the language server
 .TP
@@ -150,18 +156,35 @@ nieve check main.nv \-\-format json
 .SH "NIEVE DOCS"
 Read the embedded Nieve language reference
 .PP
-\fBUsage:\fR nieve docs [OPTIONS] [<THING>]
+\fBUsage:\fR nieve docs [OPTIONS] [<TOPIC>] [COMMAND]
 .PP
 \fBOptions:\fR
 .PP
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+Output format
+.RS
+\fIDefault: \fRterminal
+.RE
 .TP
 \fB\-h, \-\-help\fR
 Print help
 \fBArguments:\fR
 .PP
 .TP
-\fB<THING>\fR
-Reference topic. Omit it to list topics.
+\fB<TOPIC>\fR
+Topic ID or short alias. Omit it to list topics.
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output; selected with \-\-format terminal. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown; selected with \-\-format markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json; selected with \-\-format json. Structured reference content or matches
 \fBExamples:\fR
 .PP
 List available reference topics
@@ -176,10 +199,71 @@ Read how to declare a function
 nieve docs function
 .RE
 .PP
-Look up a topic by its qualified name
+Export the topic as Markdown
 .PP
 .RS 4
-nieve docs nv::syntax::parameter
+nieve docs nv::syntax::parameter \-\-format markdown
+.RE
+.SH "NIEVE DOCS LIST"
+List reference topics
+.PP
+\fBUsage:\fR nieve docs list [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json. Structured reference content or matches
+\fBExamples:\fR
+.PP
+Read the topic index as JSON
+.PP
+.RS 4
+nieve docs list \-\-format json
+.RE
+.SH "NIEVE DOCS SEARCH"
+Search topic titles, aliases, and page text
+.PP
+\fBUsage:\fR nieve docs search [OPTIONS] <QUERY> ...
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<QUERY>\fR
+Words to search for
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json. Structured reference content or matches
+\fBExamples:\fR
+.PP
+Find pages about positional parameters
+.PP
+.RS 4
+nieve docs search positional parameters
 .RE
 .SH "NIEVE LSP"
 Start or query the language server
