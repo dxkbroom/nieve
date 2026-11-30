@@ -5,10 +5,17 @@ local M = {}
 ---@field cmd? string[] Command used to start the server (default `nieve lsp start`).
 ---@field parser_path? string Path to a compiled Nieve parser outside runtimepath.
 ---@field inlay_hints? boolean Show expected argument types in Nieve buffers (default false).
+---@field docs_cmd? string[] Executable and prefix used to run `nieve docs`.
+
+---@param topic? string Embedded topic ID or alias. Omit it to pick a topic.
+function M.docs(topic)
+    require("nieve.docs").open(topic)
+end
 
 ---@param opts? NieveOptions
 function M.setup(opts)
     opts = opts or {}
+    require("nieve.docs").setup(opts.docs_cmd, opts.cmd)
 
     vim.filetype.add({ extension = { nv = "nieve" } })
 

@@ -4,6 +4,35 @@ vim.opt.runtimepath:prepend(spec.dir)
 vim.cmd.filetype("on")
 require(spec.main).setup(spec.opts)
 
+require(spec.main).docs("function")
+assert(vim.wait(3000, function() return vim.bo.filetype == "nieve_docs" end), "reference buffer did not open")
+assert(#vim.lsp.get_clients({ bufnr = 0 }) == 0)
+assert(not vim.bo.modifiable)
+local document = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+assert(document[1] == "Function declarations")
+local docs_ns = vim.api.nvim_create_namespace("nieve.docs")
+local docs_marks = vim.api.nvim_buf_get_extmarks(0, docs_ns, 0, -1, { details = true })
+assert(vim.iter(docs_marks):any(function(mark) return mark[4].hl_group == "@function.nieve" end))
+for line, text in ipairs(document) do
+    local link = text:find("function parameters", 1, true)
+    if link then
+        vim.api.nvim_win_set_cursor(0, { line, link - 1 })
+        vim.api.nvim_feedkeys("gf", "x", false)
+        break
+    end
+end
+assert(vim.wait(3000, function() return vim.fn.getline(1) == "Function parameters" end), "reference link did not open")
+vim.cmd.close()
+
+local original_select = vim.ui.select
+vim.ui.select = function(items, _, select)
+    select(vim.iter(items):find(function(item) return item.id == "nv::lsp::hover" end))
+end
+vim.cmd.NieveDocs()
+assert(vim.wait(3000, function() return vim.fn.getline(1) == "Hover in Neovim" end), "topic picker did not open")
+vim.ui.select = original_select
+vim.cmd.close()
+
 -- Reproduce a later LspAttach handler binding K directly to the built-in hover.
 vim.api.nvim_create_autocmd("LspAttach", {
     once = true,

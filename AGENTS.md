@@ -25,6 +25,7 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - `tasks.toml` owns common mise tasks. Put tasks that need script logic under `xtasks/tasks/`.
 - `nieve.usage.kdl`, `completions/`, and `man/man1/nieve.1` are generated. Edit the Rust CLI declarations and run `mise run render` when the interface changes.
 - `editors/nvim/` provides the `require("nieve").setup()` plugin for Neovim 0.11+. The project-local `.lazy.lua` loads it from this checkout. Keep editor setup and UI in Lua and language logic in Rust.
+- `:NieveDocs [topic]` and `require("nieve").docs(topic)` open the embedded reference without an attached language server. The editor consumes `nieve docs --format json` and applies the renderer's byte spans as highlights.
 - The Neovim plugin defaults to `inlay_hints = false`. The project-local `.lazy.lua` enables hints and maps `<leader>uI` to `:NieveInlayHints` for the current Nieve buffer.
 - `docs/` contains the language design. Start with `docs/architecture.md` and read the relevant topic document before implementing its examples. The documents identify open decisions and provisional syntax.
 
