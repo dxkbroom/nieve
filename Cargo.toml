@@ -1,0 +1,16 @@
+[package]
+name = "nieve"
+version = "0.0.0"
+edition = "2024"
+description = "Inspect and check Nieve source code"
+license = "MIT"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+usage-rs = { version = "7.3", features = ["completions"] }
+
+[lints.rust]
+unsafe_code = "forbid"

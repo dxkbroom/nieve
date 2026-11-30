@@ -2,10 +2,13 @@
 rust = "1.100.0"
 rumdl = "0.2.79"
 tombi = "1.9.8"
+usage = "7.3.0"
 uv = { version = "0.13.9", minimum_release_age = "0s", lazy = true }
 
 [env]
 _.path = ["./target/debug"]
+FPATH = "{{config_root}}/completions{% if env.FPATH | default(value='') != '' %}:{{env.FPATH}}{% endif %}"
+MANPATH = "{{config_root}}/man:{{env.MANPATH | default(value='')}}"
 
 [task_config]
 includes = ["tasks.toml", "xtasks/tasks"]

@@ -1,0 +1,162 @@
+.TH NIEVE 1
+.SH NAME
+nieve \- Inspect and check Nieve source code
+.SH SYNOPSIS
+\fBnieve\fR [OPTIONS] <COMMAND>
+.SH DESCRIPTION
+Inspect and check Nieve source code
+.PP
+In the playground scaffold, tree, ast, check, and lsp echo their invocation.
+.PP
+.SH OPTIONS
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.TP
+\fB\-V, \-\-version\fR
+Print version
+.SH COMMANDS
+.TP
+\fBtree\fR
+Print the concrete syntax tree
+.TP
+\fBast\fR
+Print the frontend abstract syntax tree
+.TP
+\fBcheck\fR
+Report syntax and semantic diagnostics
+.TP
+\fBlsp\fR
+Start the language server over stdio
+.TP
+\fBcompletion\fR
+Print a shell completion script
+.SH "NIEVE TREE"
+Print the concrete syntax tree
+
+Print the Tree\-sitter parse of one source file, including error and missing nodes.
+.PP
+\fBUsage:\fR nieve tree [OPTIONS] <FILE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file
+\fBExamples:\fR
+.PP
+Inspect how the source was parsed
+.PP
+.RS 4
+nieve tree main.nv
+.RE
+.SH "NIEVE AST"
+Print the frontend abstract syntax tree
+
+Print the declarations and expressions lowered from one source file, with their source spans.
+.PP
+\fBUsage:\fR nieve ast [OPTIONS] <FILE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file
+\fBExamples:\fR
+.PP
+Inspect what the frontend will analyze
+.PP
+.RS 4
+nieve ast main.nv
+.RE
+.SH "NIEVE CHECK"
+Report syntax and semantic diagnostics
+.PP
+\fBUsage:\fR nieve check [OPTIONS] <FILE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+Diagnostic output format
+.RS
+\fIDefault: \fRtext
+.RE
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to check in isolation
+\fBOutput:\fR
+.PP
+.TP
+\fBtext (default)\fR
+text output; selected with \-\-format text. Human\-readable diagnostics
+.TP
+\fBjson\fR
+json output with media type application/json; selected with \-\-format json. One JSON array of diagnostics
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+No error diagnostics
+.TP
+\fB1\fR
+At least one error diagnostic
+.TP
+\fB2\fR
+Invalid invocation or analysis could not be completed
+\fBExamples:\fR
+.PP
+Inspect diagnostic codes and spans
+.PP
+.RS 4
+nieve check main.nv \-\-format json
+.RE
+.SH "NIEVE LSP"
+Start the language server over stdio
+
+Serve Language Server Protocol messages over stdin and stdout. Server logs go to stderr.
+.PP
+\fBUsage:\fR nieve lsp [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Launch the server from an editor
+.PP
+.RS 4
+nieve lsp
+.RE
+.SH "NIEVE COMPLETION"
+Print a shell completion script
+.PP
+\fBUsage:\fR nieve completion [OPTIONS] <SHELL>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<SHELL>\fR
+Shell to generate completions for

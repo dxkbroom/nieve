@@ -1,0 +1,64 @@
+name nieve
+bin nieve
+version "0.0.0"
+about "Inspect and check Nieve source code"
+long_about #"""
+Inspect and check Nieve source code
+
+In the playground scaffold, tree, ast, check, and lsp echo their invocation.
+"""#
+arg_required_else_help #true
+subcommand_required #true
+flag "-h --help" help="Print help" action=help builtin=#true
+flag "-V --version" help="Print version" action=version builtin=#true
+cmd tree help="Print the concrete syntax tree" {
+    long_help #"""
+Print the concrete syntax tree
+
+Print the Tree-sitter parse of one source file, including error and missing nodes.
+"""#
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file"
+    example "nieve tree main.nv" help="Inspect how the source was parsed"
+}
+cmd ast help="Print the frontend abstract syntax tree" {
+    long_help #"""
+Print the frontend abstract syntax tree
+
+Print the declarations and expressions lowered from one source file, with their source spans.
+"""#
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file"
+    example "nieve ast main.nv" help="Inspect what the frontend will analyze"
+}
+cmd check help="Report syntax and semantic diagnostics" {
+    flag --format help="Diagnostic output format" default=text {
+        arg <FORMAT> {
+            choices text json
+        }
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file to check in isolation"
+    example "nieve check main.nv --format json" help="Inspect diagnostic codes and spans"
+    output text help="Human-readable diagnostics" default=#true
+    output json media_type="application/json" framing=json help="One JSON array of diagnostics"
+    select "--format"
+    exit_code 0 "No error diagnostics"
+    exit_code 1 "At least one error diagnostic"
+    exit_code 2 "Invalid invocation or analysis could not be completed"
+}
+cmd lsp help="Start the language server over stdio" {
+    long_help #"""
+Start the language server over stdio
+
+Serve Language Server Protocol messages over stdin and stdout. Server logs go to stderr.
+"""#
+    flag "-h --help" help="Print help" action=help builtin=#true
+    example "nieve lsp" help="Launch the server from an editor"
+}
+cmd completion help="Print a shell completion script" {
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <SHELL> help="Shell to generate completions for" {
+        choices bash fish nu powershell zsh
+    }
+}
