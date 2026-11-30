@@ -56,6 +56,15 @@ pre code span.nv-parameter { color: var(--nv-parameter) !important; }
   padding-inline: 1rem;
 }
 
+.reference-code-number {
+  display: inline-block;
+  min-width: 2ch;
+  margin-inline-end: 1rem;
+  color: var(--color-fd-muted-foreground);
+  text-align: end;
+  user-select: none;
+}
+
 .reference-alert {
   margin-block: 1.25rem;
   padding: 0.875rem 1rem;

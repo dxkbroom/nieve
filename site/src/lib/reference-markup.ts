@@ -52,9 +52,10 @@ async function styleFence(pre: Element) {
     ? languages.find((value) => typeof value === 'string' && value.startsWith('language-'))
     : undefined;
   const language = typeof lang === 'string' ? lang.slice('language-'.length) : '';
-  const meta = (code.data as { meta?: string } | undefined)?.meta;
-  const title = /^title="([^"]*)"$/.exec(meta ?? '')?.[1] ?? language;
+  const meta = (code.data as { meta?: string } | undefined)?.meta ?? '';
+  const title = /title="([^"]*)"/.exec(meta)?.[1] ?? language;
   if (title) pre.properties.title = title;
+  const lineNumbers = /(?:^|\s)line-numbers(?:\s|$)/.test(meta);
   const classes = new Set(
     Array.isArray(pre.properties.className)
       ? pre.properties.className.filter((value): value is string => typeof value === 'string')
@@ -83,6 +84,11 @@ async function styleFence(pre: Element) {
     children.push(text(line.slice(consumed)));
     offset += line.length + 1;
     const span = element('span', children, { className: ['line', 'reference-code-line'] });
+    if (lineNumbers) {
+      span.children.unshift(
+        element('span', [text(String(index + 1))], { className: ['reference-code-number'] }),
+      );
+    }
     return index === 0 ? [span] : [text('\n'), span];
   });
 }

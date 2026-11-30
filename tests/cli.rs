@@ -234,7 +234,14 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
     let expected = [
         (
             "function",
-            &["heading", "callout", "code_title", "keyword", "link"][..],
+            &[
+                "heading",
+                "callout",
+                "code_title",
+                "line_number",
+                "keyword",
+                "link",
+            ][..],
         ),
         (
             "parameter",
@@ -276,7 +283,7 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
     assert!(output.status.success());
     let markdown = String::from_utf8(output.stdout).unwrap();
     assert!(markdown.starts_with("# Function declarations\n"));
-    assert!(markdown.contains("```nieve title=\"identity.nv\""));
+    assert!(markdown.contains("```nieve line-numbers title=\"identity.nv\""));
 
     let output = nieve(&[
         "docs",

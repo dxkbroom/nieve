@@ -2,27 +2,37 @@ use nieve_frontend::{Highlight, HighlightKind};
 
 use crate::{Line, Role};
 
+const SUPPORTED: &str = "code fences support only title=\"…\" and line-numbers";
+
+#[derive(Default)]
+struct Options<'a> {
+    title: Option<&'a str>,
+    line_numbers: bool,
+}
+
 pub(super) fn format(info: &str, code: &str) -> Result<Vec<Line>, String> {
-    let mut parts = info.splitn(2, char::is_whitespace);
-    let language = parts.next().unwrap_or_default();
-    let title = match parts.next().map(str::trim) {
-        Some(meta) if !meta.is_empty() => meta
-            .strip_prefix("title=\"")
-            .and_then(|title| title.strip_suffix('"'))
-            .filter(|title| !title.contains('"'))
-            .ok_or("code fences support only title=\"…\"")?,
-        _ => language,
-    };
+    let (language, options) = parse(info)?;
+    let title = options.title.unwrap_or(language);
     let highlights = if language == "nieve" {
         highlights(code)?
     } else {
         Vec::new()
     };
+    let digits = if options.line_numbers {
+        code.split_inclusive('\n').count().to_string().len()
+    } else {
+        0
+    };
     let mut output = vec![Line::styled(&format!("  ┌ {title}"), Role::CodeTitle)];
     let mut offset = 0;
-    for line in code.split_inclusive('\n') {
+    for (index, line) in code.split_inclusive('\n').enumerate() {
         let source = line.trim_end_matches('\n');
         let mut rendered = Line::styled("  │ ", Role::Guide);
+        if options.line_numbers {
+            let number = format!("{:>digits$}", index + 1);
+            rendered.push(&number, Some(Role::LineNumber), None);
+            rendered.push(" │ ", Some(Role::Guide), None);
+        }
         let mut consumed = 0;
         for highlight in highlights
             .iter()
@@ -43,6 +53,29 @@ pub(super) fn format(info: &str, code: &str) -> Result<Vec<Line>, String> {
     }
     output.push(Line::styled("  └", Role::Guide));
     Ok(output)
+}
+
+fn parse(info: &str) -> Result<(&str, Options<'_>), String> {
+    let info = info.trim();
+    let language = info.split_whitespace().next().unwrap_or_default();
+    let mut rest = info[language.len()..].trim_start();
+    let mut options = Options::default();
+    while !rest.is_empty() {
+        if let Some(tail) = rest.strip_prefix("title=\"") {
+            let end = tail.find('"').ok_or(SUPPORTED)?;
+            options.title = Some(&tail[..end]);
+            rest = tail[end + 1..].trim_start();
+        } else if let Some(tail) = rest.strip_prefix("line-numbers") {
+            if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
+                return Err(SUPPORTED.into());
+            }
+            options.line_numbers = true;
+            rest = tail.trim_start();
+        } else {
+            return Err(SUPPORTED.into());
+        }
+    }
+    Ok((language, options))
 }
 
 fn highlights(code: &str) -> Result<Vec<Highlight>, String> {
@@ -75,5 +108,51 @@ fn role(kind: HighlightKind) -> Role {
         HighlightKind::Type => Role::Type,
         HighlightKind::Function => Role::Function,
         HighlightKind::Parameter => Role::Parameter,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(lines: &[Line]) -> Vec<&str> {
+        lines.iter().map(|line| line.text.as_str()).collect()
+    }
+
+    #[test]
+    fn numbers_code_lines_in_a_right_aligned_gutter() {
+        let lines = format(
+            "nieve line-numbers title=\"sum.nv\"",
+            "function sum() -> Int {\n    1\n}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            text(&lines),
+            [
+                "  ┌ sum.nv",
+                "  │ 1 │ function sum() -> Int {",
+                "  │ 2 │     1",
+                "  │ 3 │ }",
+                "  └",
+            ]
+        );
+    }
+
+    #[test]
+    fn pads_line_numbers_to_the_widest_line() {
+        let lines = format("text line-numbers", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n").unwrap();
+        assert_eq!(text(&lines)[1], "  │  1 │ a");
+        assert_eq!(text(&lines)[10], "  │ 10 │ j");
+    }
+
+    #[test]
+    fn omits_line_numbers_by_default() {
+        let lines = format("nieve title=\"sum.nv\"", "1\n").unwrap();
+        assert_eq!(text(&lines)[1], "  │ 1");
+    }
+
+    #[test]
+    fn rejects_unknown_fence_options() {
+        assert_eq!(format("nieve highlight", "1\n").unwrap_err(), SUPPORTED);
     }
 }

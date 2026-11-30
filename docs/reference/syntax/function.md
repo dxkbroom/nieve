@@ -9,7 +9,7 @@ Write `function`, a name, parameters in parentheses, and `->` followed by the re
 
 ## Example
 
-```nieve title="identity.nv"
+```nieve line-numbers title="identity.nv"
 function identity(value input: Int) -> Int {
     input
 }

@@ -145,7 +145,7 @@ fn style(role: Role) -> Style {
         Role::Emphasis => Style::new().italic(),
         Role::Strike => Style::new().strikethrough(),
         Role::Link => Style::new().blue().underline(),
-        Role::Guide | Role::Comment => Style::new().dimmed(),
+        Role::Guide | Role::Comment | Role::LineNumber => Style::new().dimmed(),
         Role::Callout => Style::new().bold().cyan(),
         Role::CodeTitle => Style::new().bold().blue(),
         Role::Code => Style::new().bright_white(),

@@ -11,6 +11,7 @@ pub enum Role {
     Guide,
     Callout,
     CodeTitle,
+    LineNumber,
     Code,
     Keyword,
     Comment,
