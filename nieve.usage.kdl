@@ -76,6 +76,7 @@ cmd lsp help="Start or query the language server" subcommand_required=#true {
         arg <POSITION> help="1-based line and column in LINE:COLUMN form"
         example "nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7" help="Complete the local parameter input from the prefix in"
         example "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:8" help="Complete the function identity from the prefix ide"
+        example "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:16" help="Suggest the external argument label value at the call site"
     }
     example "nieve lsp start" help="Launch the server from an editor"
     example "nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5" help="Query a function signature from the terminal"

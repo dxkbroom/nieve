@@ -1,3 +1,4 @@
+mod argument_label;
 pub mod ast;
 mod highlight;
 mod recovery;
@@ -5,7 +6,7 @@ mod symbol;
 mod tree;
 
 pub use highlight::{Highlight, HighlightKind};
-pub use symbol::{Completion, Symbol, SymbolKind};
+pub use symbol::{Completion, CompletionEdit, Symbol, SymbolKind};
 
 use tree_sitter::{Parser, Tree};
 

@@ -124,6 +124,12 @@ fn lsp_probes_query_a_stdio_server() {
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0]["label"], "input");
 
+    let label = nieve(&["lsp", "completion", file, "6:16"]);
+    assert!(label.status.success(), "{label:?}");
+    let candidates: Vec<serde_json::Value> = serde_json::from_slice(&label.stdout).unwrap();
+    assert_eq!(candidates[0]["label"], "value:");
+    assert_eq!(candidates[0]["textEdit"]["newText"], "value");
+
     let outside = nieve(&["lsp", "hover", file, "999:1"]);
     assert_eq!(outside.status.code(), Some(2), "{outside:?}");
     assert!(String::from_utf8_lossy(&outside.stderr).contains("LINE:COLUMN"));
@@ -187,6 +193,7 @@ fn lsp_help_shows_working_examples() {
             &[
                 "nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7",
                 "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:8",
+                "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:16",
             ],
         ),
     ];

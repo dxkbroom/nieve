@@ -86,6 +86,17 @@ local completion = assert(client:request_sync("textDocument/completion", {
 }, 3000, buf))
 assert(#completion.result == 1 and completion.result[1].label == "input")
 
+vim.api.nvim_buf_set_lines(buf, 5, 6, false, { "    identity(va" })
+local labels = assert(client:request_sync("textDocument/completion", {
+    textDocument = params.textDocument,
+    position = { line = 5, character = 15 },
+}, 3000, buf))
+assert(labels.result[1].label == "value:", vim.inspect(labels.result))
+local edit = labels.result[1].textEdit
+assert(edit.newText == "value: ")
+vim.lsp.util.apply_text_edits({ edit }, buf, client.offset_encoding)
+assert(vim.api.nvim_buf_get_lines(buf, 5, 6, false)[1] == "    identity(value: ")
+
 vim.api.nvim_buf_set_lines(buf, 5, 6, false, { "    identity(value: 42" })
 assert(vim.wait(5000, function()
     local diagnostics = vim.diagnostic.get(buf)

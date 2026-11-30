@@ -10,6 +10,10 @@ use super::ProbeArgs;
     example(
         "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:8",
         help = "Complete the function identity from the prefix ide"
+    ),
+    example(
+        "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:16",
+        help = "Suggest the external argument label value at the call site"
     )
 )]
 pub(super) struct Completion {

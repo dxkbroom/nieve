@@ -25,7 +25,10 @@ fn serve(connection: &Connection) -> Result<()> {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
-        completion_provider: Some(CompletionOptions::default()),
+        completion_provider: Some(CompletionOptions {
+            trigger_characters: Some(vec!["(".to_owned(), ",".to_owned()]),
+            ..CompletionOptions::default()
+        }),
         ..ServerCapabilities::default()
     };
     connection.initialize(serde_json::to_value(capabilities)?)?;
@@ -114,7 +117,7 @@ fn completion_items(
     document: &documents::Document,
     offset: usize,
 ) -> Vec<lsp_types::CompletionItem> {
-    use lsp_types::{CompletionItem, CompletionItemKind};
+    use lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit, TextEdit};
     use nieve_frontend::SymbolKind;
 
     document
@@ -123,14 +126,27 @@ fn completion_items(
         .into_iter()
         .map(|item| {
             let (kind, priority) = match item.kind {
-                SymbolKind::Parameter => (CompletionItemKind::VARIABLE, 0),
-                SymbolKind::Function => (CompletionItemKind::FUNCTION, 1),
+                SymbolKind::ArgumentLabel => (CompletionItemKind::FIELD, 0),
+                SymbolKind::Parameter => (CompletionItemKind::VARIABLE, 1),
+                SymbolKind::Function => (CompletionItemKind::FUNCTION, 2),
             };
+            let text_edit = item.edit.map(|edit| {
+                CompletionTextEdit::Edit(TextEdit::new(
+                    position::lsp_range(&document.text, edit.range),
+                    edit.replacement,
+                ))
+            });
             CompletionItem {
-                label: item.name.to_owned(),
+                label: if text_edit.is_some() {
+                    format!("{}:", item.name)
+                } else {
+                    item.name.to_owned()
+                },
                 kind: Some(kind),
                 detail: Some(item.signature.to_owned()),
                 sort_text: Some(format!("{priority}:{}", item.name)),
+                filter_text: text_edit.as_ref().map(|_| item.name.to_owned()),
+                text_edit,
                 ..CompletionItem::default()
             }
         })

@@ -2,6 +2,8 @@ use std::{collections::HashSet, ops::Range};
 
 use tree_sitter::Node;
 
+use super::argument_label;
+
 pub struct Symbol<'a> {
     pub signature: &'a str,
     pub definition: Range<usize>,
@@ -9,6 +11,7 @@ pub struct Symbol<'a> {
 
 #[derive(Clone, Copy)]
 pub enum SymbolKind {
+    ArgumentLabel,
     Function,
     Parameter,
 }
@@ -17,6 +20,12 @@ pub struct Completion<'a> {
     pub name: &'a str,
     pub signature: &'a str,
     pub kind: SymbolKind,
+    pub edit: Option<CompletionEdit>,
+}
+
+pub struct CompletionEdit {
+    pub range: Range<usize>,
+    pub replacement: String,
 }
 
 pub(super) fn completions<'a>(
@@ -44,16 +53,19 @@ pub(super) fn completions<'a>(
         .named_children(&mut cursor)
         .filter(|node| node.kind() == "function_declaration")
         .collect();
-    let mut items = Vec::new();
-    if let Some(scope) = functions
+    let scope = functions
         .iter()
         .find(|function| {
             function
                 .child_by_field_name("body")
                 .is_some_and(|body| body.start_byte() < offset && offset < body.end_byte())
         })
-        .and_then(|function| function.child_by_field_name("parameters"))
-    {
+        .and_then(|function| function.child_by_field_name("parameters"));
+    let mut items: Vec<_> =
+        argument_label::complete(root, source, offset, prefix, &functions, scope)
+            .into_iter()
+            .collect();
+    if let Some(scope) = scope {
         let mut cursor = scope.walk();
         items.extend(
             scope
@@ -69,7 +81,7 @@ pub(super) fn completions<'a>(
             .filter_map(|symbol| candidate(symbol, SymbolKind::Function, prefix, source)),
     );
     let mut seen = HashSet::new();
-    items.retain(|item| seen.insert(item.name));
+    items.retain(|item| matches!(item.kind, SymbolKind::ArgumentLabel) || seen.insert(item.name));
     items
 }
 
@@ -84,6 +96,7 @@ fn candidate<'a>(
         name,
         signature: symbol.signature,
         kind,
+        edit: None,
     })
 }
 
