@@ -18,34 +18,21 @@ pub(super) struct Docs {
     thing: Option<Thing>,
 }
 
-#[derive(usage_rs::ValueEnum)]
-enum Thing {
-    /// Declare a function
-    #[usage(name = "nv::syntax::function", visible_alias = "function")]
-    Function,
-    /// Write labeled and positional parameters
-    #[usage(name = "nv::syntax::parameter", visible_alias = "parameter")]
-    Parameter,
-    /// Pass arguments to a function
-    #[usage(name = "nv::syntax::call", visible_alias = "call")]
-    Call,
+struct Thing(&'static Topic);
+
+impl usage_rs::spec::ValueEnum for Thing {
+    const CHOICES: &'static [&'static str] = documentation::TOPIC_NAMES;
+
+    fn from_choice(value: &str) -> Option<Self> {
+        documentation::find(value).map(Self)
+    }
 }
 
 impl Docs {
     pub(super) fn run(self) {
         match self.thing {
-            Some(thing) => report::documentation::print(thing.topic()),
+            Some(thing) => report::documentation::print(thing.0),
             None => report::documentation::list(documentation::TOPICS),
-        }
-    }
-}
-
-impl Thing {
-    fn topic(self) -> &'static Topic {
-        match self {
-            Self::Function => &documentation::FUNCTION,
-            Self::Parameter => &documentation::PARAMETER,
-            Self::Call => &documentation::CALL,
         }
     }
 }

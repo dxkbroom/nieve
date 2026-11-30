@@ -8,12 +8,5 @@ pub(crate) fn list(topics: &[Topic]) {
 
 pub(crate) fn print(topic: &Topic) {
     println!("{} ({})\n", topic.title, topic.id);
-    println!("{}\n", topic.summary);
-    for line in topic.example.lines() {
-        println!("  {line}");
-    }
-    println!();
-    for note in topic.notes {
-        println!("- {note}");
-    }
+    print!("{}", topic.markdown.trim_start());
 }

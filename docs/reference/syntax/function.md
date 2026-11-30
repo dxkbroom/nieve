@@ -1,0 +1,21 @@
+---
+id: nv::syntax::function
+aliases: [function]
+title: Function declarations
+description: Declare a function with a name, typed parameters, a return type, and a body.
+---
+
+Write `function`, a name, parameters in parentheses, and `->` followed by the return type. The expression in the body supplies the result.
+
+## Example
+
+```nieve title="identity.nv"
+function identity(value input: Int) -> Int {
+    input
+}
+```
+
+> [!NOTE]
+> Use `()` for a function with no parameters. Here the caller writes `value:` and the function body uses `input`.
+
+See [function parameters](parameter.md) and [function calls](call.md).

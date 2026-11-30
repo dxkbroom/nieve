@@ -51,17 +51,7 @@ cmd check help="Report syntax diagnostics" {
 cmd docs help="Read the embedded Nieve language reference" {
     flag "-h --help" help="Print help" action=help builtin=#true
     arg "[THING]" help="Reference topic. Omit it to list topics." {
-        choices {
-            choice nv::syntax::function help="Declare a function" {
-                alias function
-            }
-            choice nv::syntax::parameter help="Write labeled and positional parameters" {
-                alias parameter
-            }
-            choice nv::syntax::call help="Pass arguments to a function" {
-                alias call
-            }
-        }
+        choices nv::lsp::hover hover nv::syntax::call call nv::syntax::function function nv::syntax::parameter parameter
     }
     example "nieve docs" help="List available reference topics"
     example "nieve docs function" help="Read how to declare a function"

@@ -20,7 +20,7 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - `examples/syntax/` contains valid input and isolated syntax errors to inspect with `nieve tree` and `nieve check`.
 - `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.
 - `crates/nieve_frontend/` parses source and provides diagnostics and symbol lookup. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes.
-- `nieve docs` lists embedded reference topics. Reference entries in `crates/nieve_frontend/src/documentation.rs` describe implemented syntax and can be reused in keyword hover.
+- `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic index and completion values from page frontmatter. `docs/` outside that directory holds language design notes.
 - `tasks.toml` owns common mise tasks. Put tasks that need script logic under `xtasks/tasks/`.
 - `nieve.usage.kdl`, `completions/`, and `man/man1/nieve.1` are generated. Edit the Rust CLI declarations and run `mise run render` when the interface changes.
 - `editors/nvim/` provides the `require("nieve").setup()` plugin for Neovim 0.11+. The project-local `.lazy.lua` loads it from this checkout. Keep editor setup and UI in Lua and language logic in Rust.
@@ -36,3 +36,4 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - Directories define modules. Sibling source files contribute declarations to the same module. Follow `docs/modules.md` for package, workspace, and source layout.
 - Keep host API descriptors available to analysis. The embedding design separates those descriptors from executable callbacks. FuseVM is the planned execution foundation.
 - Use `usage-rs` derives for the CLI and the pinned `usage` tool for rendering. The frontend owns diagnostic data and the CLI owns text and JSON output.
+- Shared reference pages can use a Markdown feature once it renders on the Fumadocs site and through `nieve docs` in the terminal and Neovim. Site layout and navigation may use Fumadocs components.

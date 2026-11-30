@@ -70,7 +70,7 @@ impl ParsedSource {
             .descendant_for_byte_range(offset, offset + 1)?;
         match token.kind() {
             "function" if !token.is_missing() => Some(KeywordDocumentation {
-                topic: &documentation::FUNCTION,
+                topic: documentation::find("nv::syntax::function")?,
                 span: token.byte_range(),
             }),
             _ => None,
