@@ -54,6 +54,23 @@ run = [
   "usage lint nieve.usage.kdl --warnings-as-errors",
 ]
 
+["site:install"]
+description = "Install the reference site Node dependencies"
+dir = "site"
+run = "npm ci"
+
+["site:dev"]
+description = "Run the Fumadocs reference site locally"
+dir = "site"
+depends = ["site:install"]
+run = "npm run dev"
+
+["site:build"]
+description = "Build the Fumadocs reference site"
+dir = "site"
+depends = ["site:install"]
+run = "npm run build"
+
 [render]
 description = "Regenerate the Usage spec, shell completions, and man page"
 depends = ["render:*"]

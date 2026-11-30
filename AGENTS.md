@@ -10,6 +10,7 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - `mise run nvim:build` builds the binary and Neovim parser with the Tree-sitter CLI.
 - `mise run nvim:test` verifies the editor integration in headless Neovim.
 - `mise run render` regenerates Usage KDL, shell completions, and the man page.
+- `mise run site:dev` / `mise run site:build` run the Fumadocs reference under `site/` (Node comes from `site/mise.toml`).
 - `mise run fmt` formats Rust, Markdown, and TOML.
 - `mise run lint` checks Markdown, TOML, Rust, and the generated Usage spec.
 
@@ -22,6 +23,7 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - `crates/nieve_frontend/` parses source and provides diagnostics and symbol lookup. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes.
 - `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic index and completion values from page frontmatter. `docs/` outside that directory holds language design notes.
 - `crates/nieve_markdown/` renders shared Markdown as text lines and styled spans. The CLI applies terminal colors or exports JSON. A bare `nieve docs` lists pages. An interactive terminal reader is deferred, and `nieve docs list` remains the explicit index command.
+- `site/` serves the shared reference through Fumadocs and builds Nieve fence highlighting from the Tree-sitter grammar and editor query. See `site/README.md` for local commands.
 - `tasks.toml` owns common mise tasks. Put tasks that need script logic under `xtasks/tasks/`.
 - `nieve.usage.kdl`, `completions/`, and `man/man1/nieve.1` are generated. Edit the Rust CLI declarations and run `mise run render` when the interface changes.
 - `editors/nvim/` provides the `require("nieve").setup()` plugin for Neovim 0.11+. The project-local `.lazy.lua` loads it from this checkout. Keep editor setup and UI in Lua and language logic in Rust.
