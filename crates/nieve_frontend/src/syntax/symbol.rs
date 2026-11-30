@@ -2,7 +2,7 @@ use std::{collections::HashSet, ops::Range};
 
 use tree_sitter::Node;
 
-use super::argument_label;
+use super::{argument_label, call};
 
 pub struct Symbol<'a> {
     pub signature: &'a str,
@@ -48,11 +48,7 @@ pub(super) fn completions<'a>(
         .next()
         .unwrap_or_default();
 
-    let mut cursor = root.walk();
-    let functions: Vec<_> = root
-        .named_children(&mut cursor)
-        .filter(|node| node.kind() == "function_declaration")
-        .collect();
+    let functions = call::functions(root);
     let scope = functions
         .iter()
         .find(|function| {
@@ -118,16 +114,15 @@ pub(super) fn at<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<S
             return parameter_symbol(parent, source);
         }
         "block" => {}
+        "argument" if parent.child_by_field_name("label") == Some(name) => {
+            return label_symbol(root, parent, source);
+        }
         "argument" if parent.child_by_field_name("value") == Some(name) => {}
         "call_expression" if parent.child_by_field_name("callee") == Some(name) => {}
         _ => return None,
     }
 
-    let mut enclosing = parent;
-    while enclosing.kind() != "function_declaration" {
-        enclosing = enclosing.parent()?;
-    }
-    if let Some(parameters) = enclosing.child_by_field_name("parameters") {
+    if let Some(parameters) = call::local_scope(parent) {
         let mut cursor = parameters.walk();
         for parameter in parameters.named_children(&mut cursor) {
             if let Some(binding) = parameter.child_by_field_name("binding")
@@ -151,6 +146,28 @@ pub(super) fn at<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<S
         return None;
     }
     function_symbol(declaration, source)
+}
+
+fn label_symbol<'a>(root: Node<'_>, argument: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
+    let arguments = argument.parent()?;
+    let expression = arguments.parent()?;
+    let callee = expression.child_by_field_name("callee")?;
+    let functions = call::functions(root);
+    let parameters =
+        call::callee_parameters(&functions, call::local_scope(expression), source, callee)?;
+    let mut cursor = arguments.walk();
+    let index = arguments
+        .named_children(&mut cursor)
+        .filter(|node| node.kind() == "argument")
+        .position(|node| node == argument)?;
+    let parameter = call::parameter_at(parameters, index)?;
+    if !call::matches_label(parameter, argument, source) {
+        return None;
+    }
+    Some(Symbol {
+        signature: source.get(parameter.byte_range())?,
+        definition: call::external_label(parameter, source)?.byte_range(),
+    })
 }
 
 fn function_symbol<'a>(function: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {

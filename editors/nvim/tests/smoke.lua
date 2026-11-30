@@ -12,6 +12,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
             buffer = event.buf,
             desc = "LSP Hover Documentation",
         })
+        vim.lsp.inlay_hint.enable(false, { bufnr = event.buf })
     end,
 })
 
@@ -19,7 +20,7 @@ local path = vim.fn.tempname() .. ".nv"
 vim.cmd.edit(path)
 assert(vim.bo.filetype == "nieve")
 local buf = vim.api.nvim_get_current_buf()
-local source = vim.fn.readfile(root .. "/examples/syntax/valid/labeled_call.nv")
+local source = vim.fn.readfile(root .. "/examples/syntax/valid/function_syntax.nv")
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, source)
 
 local tree = vim.treesitter.get_parser(buf, "nieve"):parse()[1]
@@ -46,6 +47,44 @@ local definition = assert(client:request_sync("textDocument/definition", params,
 assert(definition.result.uri == params.textDocument.uri)
 assert(definition.result.range.start.line == 0)
 assert(definition.result.range.start.character == 9)
+
+vim.api.nvim_win_set_cursor(0, { 6, 13 })
+vim.lsp.buf.definition()
+assert(vim.wait(3000, function()
+    return vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 1, 18 })
+end), "go-to-definition on value did not jump to the declared label")
+assert(vim.api.nvim_get_current_buf() == buf)
+
+local filter = { bufnr = buf }
+assert(vim.lsp.inlay_hint.is_enabled(filter), "the project Lazy spec should enable Nieve hints")
+vim.cmd.NieveInlayHints()
+assert(not vim.lsp.inlay_hint.is_enabled(filter))
+vim.cmd.NieveInlayHints()
+assert(vim.lsp.inlay_hint.is_enabled(filter))
+local hint_positions = {
+    { line = 5, character = source[6]:find("42", 1, true) - 1 },
+    { line = 32, character = source[33]:find("echo(", 1, true) - 1 },
+    { line = 32, character = source[33]:find("constant()", 1, true) - 1 },
+    { line = 34, character = source[35]:find("take_positional(", 1, true) - 1 },
+    { line = 34, character = source[35]:find("7", 1, true) - 1 },
+}
+assert(vim.wait(3000, function()
+    local hints = vim.lsp.inlay_hint.get(filter)
+    return vim.iter(hint_positions):all(function(position)
+        return vim.iter(hints):any(function(item)
+            local hint = item.inlay_hint
+            return hint.label == "Int" and hint.kind == 1 and hint.paddingRight
+                and vim.deep_equal(hint.position, position)
+        end)
+    end)
+end), vim.inspect(vim.lsp.inlay_hint.get(filter)))
+local outside = assert(client:request_sync("textDocument/inlayHint", {
+    textDocument = params.textDocument,
+    range = { start = { line = 0, character = 0 }, ["end"] = { line = 1, character = 0 } },
+}, 3000, buf))
+assert(#outside.result == 0, vim.inspect(outside.result))
+vim.cmd.NieveInlayHints()
+assert(not vim.lsp.inlay_hint.is_enabled(filter))
 
 local function assert_hover(cursor, expected, title, capture, command)
     vim.api.nvim_win_set_cursor(0, cursor)
@@ -110,10 +149,14 @@ assert(vim.wait(5000, function() return #vim.diagnostic.get(buf) == 0 end), "dia
 assert(vim.fn.filereadable(path) == 0, "the smoke test should exercise unsaved text")
 
 local custom_hover = function() end
+local default_opts = vim.deepcopy(spec.opts)
+default_opts.inlay_hints = nil
+require(spec.main).setup(default_opts)
 vim.api.nvim_create_autocmd("LspAttach", {
     once = true,
     callback = function(event)
         vim.keymap.set("n", "K", custom_hover, { buffer = event.buf, desc = "Custom K" })
+        vim.lsp.inlay_hint.enable(true, { bufnr = event.buf })
     end,
 })
 vim.cmd("hide edit " .. vim.fn.fnameescape(vim.fn.tempname() .. ".nv"))
@@ -122,7 +165,9 @@ vim.api.nvim_buf_set_lines(custom_buf, 0, -1, false, source)
 assert(vim.wait(5000, function()
     return #vim.lsp.get_clients({ name = "nieve", bufnr = custom_buf }) == 1
 end))
+assert(vim.wait(3000, function() return not vim.lsp.inlay_hint.is_enabled({ bufnr = custom_buf }) end),
+    "hints should start disabled with the plugin defaults")
 assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve", true)
 assert(vim.fn.maparg("K", "n", false, true).callback == custom_hover, "custom K mapping was replaced")
 
-print("Nieve highlighting, hover rendering, definition, completion, and unsaved diagnostics passed")
+print("Nieve highlighting, hover, definition, completion, inlay hints, and unsaved diagnostics passed")

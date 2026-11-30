@@ -1,5 +1,6 @@
 use tree_sitter::Node;
 
+use super::call;
 use super::symbol::{Completion, CompletionEdit, SymbolKind};
 
 pub(super) fn complete<'a>(
@@ -12,31 +13,10 @@ pub(super) fn complete<'a>(
 ) -> Option<Completion<'a>> {
     let start = offset - prefix.len();
     let (callee, index) = argument_slot(root, start)?;
-    let callee = source.get(callee.byte_range())?;
-    if let Some(scope) = scope {
-        let mut cursor = scope.walk();
-        if scope
-            .named_children(&mut cursor)
-            .any(|parameter| field_text(parameter, "binding", source) == Some(callee))
-        {
-            return None;
-        }
-    }
-    let mut declarations = functions
-        .iter()
-        .filter(|node| field_text(**node, "name", source) == Some(callee));
-    let parameters = declarations.next()?.child_by_field_name("parameters")?;
-    if declarations.next().is_some() {
-        return None;
-    }
-    let mut cursor = parameters.walk();
-    let parameter = parameters
-        .named_children(&mut cursor)
-        .filter(|node| node.kind() == "parameter")
-        .nth(index)?;
-    let name = field_text(parameter, "external_label", source)
-        .or_else(|| field_text(parameter, "binding", source))?;
-    if name == "_" || !name.starts_with(prefix) {
+    let parameters = call::callee_parameters(functions, scope, source, callee)?;
+    let parameter = call::parameter_at(parameters, index)?;
+    let name = source.get(call::external_label(parameter, source)?.byte_range())?;
+    if !name.starts_with(prefix) {
         return None;
     }
 
@@ -72,14 +52,6 @@ fn separator_follows(mut rest: &str) -> bool {
         };
         rest = after_comment;
     }
-}
-
-fn field_text<'a>(node: Node<'_>, field: &str, source: &'a str) -> Option<&'a str> {
-    let child = node.child_by_field_name(field)?;
-    if child.is_missing() {
-        return None;
-    }
-    source.get(child.byte_range())
 }
 
 fn argument_slot(root: Node<'_>, before: usize) -> Option<(Node<'_>, usize)> {

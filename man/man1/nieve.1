@@ -165,13 +165,13 @@ nieve lsp start
 Query a function signature from the terminal
 .PP
 .RS 4
-nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5
+nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5
 .RE
 .PP
 Inspect completion candidates from the terminal
 .PP
 .RS 4
-nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7
+nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7
 .RE
 .SH "NIEVE LSP START"
 Start the language server over stdio
@@ -213,13 +213,13 @@ Nieve source file to open from disk
 Inspect the signature of identity at its call site
 .PP
 .RS 4
-nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5
+nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5
 .RE
 .PP
 Inspect the local parameter input in the function body
 .PP
 .RS 4
-nieve lsp hover examples/syntax/valid/labeled_call.nv 2:5
+nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5
 .RE
 .SH "NIEVE LSP DEFINITION"
 Request the definition location from a fresh language server
@@ -244,13 +244,19 @@ Nieve source file to open from disk
 Find the declaration of identity
 .PP
 .RS 4
-nieve lsp goto\-definition examples/syntax/valid/labeled_call.nv 6:5
+nieve lsp goto\-definition examples/syntax/valid/function_syntax.nv 6:5
 .RE
 .PP
 Find where the parameter input is declared
 .PP
 .RS 4
-nieve lsp definition examples/syntax/valid/labeled_call.nv 2:5
+nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5
+.RE
+.PP
+Jump from the argument label value to its declaration
+.PP
+.RS 4
+nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14
 .RE
 .SH "NIEVE LSP COMPLETION"
 Request completion candidates from a fresh language server
@@ -275,19 +281,19 @@ Nieve source file to open from disk
 Complete the local parameter input from the prefix in
 .PP
 .RS 4
-nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7
+nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7
 .RE
 .PP
 Complete the function identity from the prefix ide
 .PP
 .RS 4
-nieve lsp completion examples/syntax/valid/labeled_call.nv 6:8
+nieve lsp completion examples/syntax/valid/function_syntax.nv 6:8
 .RE
 .PP
 Suggest the external argument label value at the call site
 .PP
 .RS 4
-nieve lsp completion examples/syntax/valid/labeled_call.nv 6:16
+nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16
 .RE
 .SH "NIEVE COMPLETION"
 Print a shell completion script

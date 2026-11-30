@@ -4,6 +4,7 @@ local M = {}
 ---@field lsp? boolean Enable the Nieve language server (default true).
 ---@field cmd? string[] Command used to start the server (default `nieve lsp start`).
 ---@field parser_path? string Path to a compiled Nieve parser outside runtimepath.
+---@field inlay_hints? boolean Show expected argument types in Nieve buffers (default false).
 
 ---@param opts? NieveOptions
 function M.setup(opts)
@@ -14,7 +15,10 @@ function M.setup(opts)
     local group = vim.api.nvim_create_augroup("Nieve", { clear = true })
     vim.api.nvim_create_autocmd("LspAttach", {
         group = group,
-        callback = require("nieve.hover").attach,
+        callback = function(event)
+            require("nieve.hover").attach(event)
+            require("nieve.inlay_hints").attach(event, opts.inlay_hints == true)
+        end,
     })
     vim.api.nvim_create_autocmd("FileType", {
         group = group,

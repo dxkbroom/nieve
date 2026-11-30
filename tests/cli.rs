@@ -10,7 +10,7 @@ fn nieve(args: &[&str]) -> Output {
 
 #[test]
 fn tree_and_ast_show_source_structure() {
-    let file = "examples/syntax/valid/labeled_call.nv";
+    let file = "examples/syntax/valid/function_syntax.nv";
     let tree = nieve(&["tree", file]);
     assert!(tree.status.success(), "{tree:?}");
     let tree = String::from_utf8_lossy(&tree.stdout);
@@ -31,6 +31,8 @@ fn tree_and_ast_show_source_structure() {
     assert!(ast.status.success(), "{ast:?}");
     let ast = String::from_utf8_lossy(&ast.stdout);
     assert!(ast.contains("Parameter label=value binding=input"), "{ast}");
+    assert!(ast.contains("Parameter label=input binding=input"), "{ast}");
+    assert!(ast.contains("Parameter label=_ binding=fallback"), "{ast}");
     assert!(
         ast.contains("Call identity") && ast.contains("Integer 42"),
         "{ast}"
@@ -43,7 +45,7 @@ fn tree_and_ast_show_source_structure() {
 
 #[test]
 fn syntax_examples_report_errors_and_keep_the_parse_tree() {
-    let valid = "examples/syntax/valid/labeled_call.nv";
+    let valid = "examples/syntax/valid/function_syntax.nv";
     let clean = nieve(&["check", valid, "--format", "json"]);
     assert!(clean.status.success(), "{clean:?}");
     assert_eq!(clean.stdout, b"[]\n");
@@ -94,7 +96,7 @@ fn syntax_examples_report_errors_and_keep_the_parse_tree() {
 
 #[test]
 fn lsp_probes_query_a_stdio_server() {
-    let file = "examples/syntax/valid/labeled_call.nv";
+    let file = "examples/syntax/valid/function_syntax.nv";
     let hover = nieve(&["lsp", "hover", file, "6:5"]);
     assert!(hover.status.success(), "{hover:?}");
     let hover: serde_json::Value = serde_json::from_slice(&hover.stdout).unwrap();
@@ -116,6 +118,19 @@ fn lsp_probes_query_a_stdio_server() {
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&alias.stdout).unwrap(),
         definition
+    );
+
+    let label_definition = nieve(&["lsp", "definition", file, "6:14"]);
+    assert!(label_definition.status.success(), "{label_definition:?}");
+    let label_definition: serde_json::Value =
+        serde_json::from_slice(&label_definition.stdout).unwrap();
+    assert_eq!(label_definition["uri"], definition["uri"]);
+    assert_eq!(
+        label_definition["range"],
+        serde_json::json!({
+            "start": { "line": 0, "character": 18 },
+            "end": { "line": 0, "character": 23 }
+        })
     );
 
     let completion = nieve(&["lsp", "completion", file, "2:7"]);
@@ -177,23 +192,24 @@ fn lsp_help_shows_working_examples() {
         (
             &["lsp", "hover"],
             &[
-                "nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5",
-                "nieve lsp hover examples/syntax/valid/labeled_call.nv 2:5",
+                "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5",
+                "nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5",
             ],
         ),
         (
             &["lsp", "definition"],
             &[
-                "nieve lsp goto-definition examples/syntax/valid/labeled_call.nv 6:5",
-                "nieve lsp definition examples/syntax/valid/labeled_call.nv 2:5",
+                "nieve lsp goto-definition examples/syntax/valid/function_syntax.nv 6:5",
+                "nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5",
+                "nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14",
             ],
         ),
         (
             &["lsp", "completion"],
             &[
-                "nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7",
-                "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:8",
-                "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:16",
+                "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7",
+                "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:8",
+                "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16",
             ],
         ),
     ];

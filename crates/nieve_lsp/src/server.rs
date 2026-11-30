@@ -1,4 +1,5 @@
 mod documents;
+mod inlay;
 
 use lsp_server::{Connection, ErrorCode, Message, Request, Response};
 use lsp_types::{
@@ -25,6 +26,7 @@ fn serve(connection: &Connection) -> Result<()> {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
+        inlay_hint_provider: Some(OneOf::Left(true)),
         completion_provider: Some(CompletionOptions {
             trigger_characters: Some(vec!["(".to_owned(), ",".to_owned()]),
             ..CompletionOptions::default()
@@ -62,6 +64,9 @@ fn serve(connection: &Connection) -> Result<()> {
 
 fn respond(request: Request, documents: &Documents) -> Response {
     let method = request.method.as_str();
+    if method == "textDocument/inlayHint" {
+        return inlay::respond(request, documents);
+    }
     if !matches!(
         method,
         "textDocument/hover" | "textDocument/definition" | "textDocument/completion"

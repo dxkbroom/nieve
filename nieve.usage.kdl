@@ -58,8 +58,8 @@ cmd lsp help="Start or query the language server" subcommand_required=#true {
         flag "-h --help" help="Print help" action=help builtin=#true
         arg <FILE> help="Nieve source file to open from disk"
         arg <POSITION> help="1-based line and column in LINE:COLUMN form"
-        example "nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5" help="Inspect the signature of identity at its call site"
-        example "nieve lsp hover examples/syntax/valid/labeled_call.nv 2:5" help="Inspect the local parameter input in the function body"
+        example "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5" help="Inspect the signature of identity at its call site"
+        example "nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5" help="Inspect the local parameter input in the function body"
     }
     cmd definition help="Request the definition location from a fresh language server" {
         alias goto-definition
@@ -67,20 +67,21 @@ cmd lsp help="Start or query the language server" subcommand_required=#true {
         flag "-h --help" help="Print help" action=help builtin=#true
         arg <FILE> help="Nieve source file to open from disk"
         arg <POSITION> help="1-based line and column in LINE:COLUMN form"
-        example "nieve lsp goto-definition examples/syntax/valid/labeled_call.nv 6:5" help="Find the declaration of identity"
-        example "nieve lsp definition examples/syntax/valid/labeled_call.nv 2:5" help="Find where the parameter input is declared"
+        example "nieve lsp goto-definition examples/syntax/valid/function_syntax.nv 6:5" help="Find the declaration of identity"
+        example "nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5" help="Find where the parameter input is declared"
+        example "nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14" help="Jump from the argument label value to its declaration"
     }
     cmd completion help="Request completion candidates from a fresh language server" {
         flag "-h --help" help="Print help" action=help builtin=#true
         arg <FILE> help="Nieve source file to open from disk"
         arg <POSITION> help="1-based line and column in LINE:COLUMN form"
-        example "nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7" help="Complete the local parameter input from the prefix in"
-        example "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:8" help="Complete the function identity from the prefix ide"
-        example "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:16" help="Suggest the external argument label value at the call site"
+        example "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7" help="Complete the local parameter input from the prefix in"
+        example "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:8" help="Complete the function identity from the prefix ide"
+        example "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16" help="Suggest the external argument label value at the call site"
     }
     example "nieve lsp start" help="Launch the server from an editor"
-    example "nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5" help="Query a function signature from the terminal"
-    example "nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7" help="Inspect completion candidates from the terminal"
+    example "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5" help="Query a function signature from the terminal"
+    example "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7" help="Inspect completion candidates from the terminal"
 }
 cmd completion help="Print a shell completion script" {
     flag "-h --help" help="Print help" action=help builtin=#true

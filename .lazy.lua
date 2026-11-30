@@ -7,10 +7,14 @@ return {
         dir = root .. "/editors/nvim",
         main = "nieve",
         lazy = false,
+        keys = {
+            { "<leader>uI", "<cmd>NieveInlayHints<cr>", ft = "nieve", desc = "Toggle Nieve inlay hints" },
+        },
         opts = {
             cmd = { root .. "/target/debug/nieve", "lsp", "start" },
             lsp = vim.fn.executable(root .. "/target/debug/nieve") == 1,
             parser_path = root .. "/target/nvim/nieve.so",
+            inlay_hints = true,
         },
     },
     {

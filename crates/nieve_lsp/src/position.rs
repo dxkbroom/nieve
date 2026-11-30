@@ -25,7 +25,7 @@ pub(super) fn lsp_range(text: &str, span: Range<usize>) -> LspRange {
     LspRange::new(position(text, span.start), position(text, span.end))
 }
 
-fn position(text: &str, offset: usize) -> Position {
+pub(super) fn position(text: &str, offset: usize) -> Position {
     let prefix = &text[..offset];
     let line = prefix.bytes().filter(|&byte| byte == b'\n').count() as u32;
     let column = prefix.rsplit('\n').next().unwrap_or_default();

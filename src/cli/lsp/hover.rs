@@ -4,11 +4,11 @@ use super::ProbeArgs;
 #[derive(usage_rs::Args)]
 #[usage(
     example(
-        "nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5",
+        "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5",
         help = "Inspect the signature of identity at its call site"
     ),
     example(
-        "nieve lsp hover examples/syntax/valid/labeled_call.nv 2:5",
+        "nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5",
         help = "Inspect the local parameter input in the function body"
     )
 )]

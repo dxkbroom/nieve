@@ -1,11 +1,14 @@
 mod argument_label;
 pub mod ast;
+mod call;
 mod highlight;
+mod inlay;
 mod recovery;
 mod symbol;
 mod tree;
 
 pub use highlight::{Highlight, HighlightKind};
+pub use inlay::ParameterTypeHint;
 pub use symbol::{Completion, CompletionEdit, Symbol, SymbolKind};
 
 use tree_sitter::{Parser, Tree};
@@ -31,6 +34,10 @@ impl ParsedSource {
 
     pub fn highlights(&self, source: &str) -> Vec<Highlight> {
         highlight::collect(self.tree.root_node(), source)
+    }
+
+    pub fn parameter_type_hints<'a>(&self, source: &'a str) -> Vec<ParameterTypeHint<'a>> {
+        inlay::collect(self.tree.root_node(), source)
     }
 
     pub fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {

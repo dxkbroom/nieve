@@ -12,11 +12,11 @@ use nieve_lsp::Query;
 #[usage(
     example("nieve lsp start", help = "Launch the server from an editor"),
     example(
-        "nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5",
+        "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5",
         help = "Query a function signature from the terminal"
     ),
     example(
-        "nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7",
+        "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7",
         help = "Inspect completion candidates from the terminal"
     )
 )]

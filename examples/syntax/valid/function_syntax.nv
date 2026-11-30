@@ -1,0 +1,37 @@
+function identity(value input: Int) -> Int {
+    input
+}
+
+function main() -> Int {
+    identity(value: 42)
+}
+
+// A function can take no parameters and return an integer literal.
+function constant() -> Int { 7 }
+
+// A single name is both the external label and the local binding.
+function echo(input: Int) -> Int {
+    input
+}
+
+// An underscore makes the parameter positional at the call site.
+function take_positional(_ input: Int) -> Int {
+    input
+}
+
+// A signature can mix implicit labels, explicit labels, and positional parameters.
+function choose(
+    first: Int,
+    second input: Int,
+    _ fallback: Int
+) -> Int {
+    input
+}
+
+function nested_calls() -> Int {
+    choose(
+        first: echo(input: constant()),
+        second: identity(value: 42),
+        take_positional(7)
+    )
+}

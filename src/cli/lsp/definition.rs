@@ -6,12 +6,16 @@ use super::ProbeArgs;
     visible_alias = "goto-definition",
     alias = "go-to-definition",
     example(
-        "nieve lsp goto-definition examples/syntax/valid/labeled_call.nv 6:5",
+        "nieve lsp goto-definition examples/syntax/valid/function_syntax.nv 6:5",
         help = "Find the declaration of identity"
     ),
     example(
-        "nieve lsp definition examples/syntax/valid/labeled_call.nv 2:5",
+        "nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5",
         help = "Find where the parameter input is declared"
+    ),
+    example(
+        "nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14",
+        help = "Jump from the argument label value to its declaration"
     )
 )]
 pub(super) struct Definition {
