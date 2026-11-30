@@ -13,4 +13,17 @@ return {
             parser_path = root .. "/target/nvim/nieve.so",
         },
     },
+    {
+        "nvim-tree/nvim-web-devicons",
+        opts = {
+            override_by_extension = {
+                nv = {
+                    icon = vim.fn.nr2char(0xf0717), -- Nerd Fonts snowflake
+                    color = "#7dcfff",
+                    cterm_color = "117",
+                    name = "Nieve",
+                },
+            },
+        },
+    },
 }
