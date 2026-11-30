@@ -35,6 +35,12 @@ function styleAlert(quote: Element) {
   quote.children.unshift(element('p', [text(alertTitles[kind])], { className: ['reference-alert-title'] }));
 }
 
+function rewriteMarkdownHref(node: Element) {
+  const href = node.properties.href;
+  if (typeof href !== 'string' || /^(https?:|mailto:|#)/.test(href)) return;
+  node.properties.href = href.replace(/\.mdx?(?=#|$)/, '');
+}
+
 async function styleFence(pre: Element) {
   const code = pre.children[0];
   if (code?.type !== 'element' || code.tagName !== 'code') return;
@@ -87,6 +93,7 @@ export function referenceMarkup() {
     function visit(parent: Root | Element) {
       for (const node of parent.children) {
         if (node.type !== 'element') continue;
+        if (node.tagName === 'a') rewriteMarkdownHref(node);
         if (node.tagName === 'blockquote') styleAlert(node);
         if (node.tagName === 'pre') fences.push(styleFence(node));
         else visit(node);

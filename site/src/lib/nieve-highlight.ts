@@ -16,8 +16,11 @@ let highlighter: ReturnType<typeof createHighlighter> | undefined;
 
 async function createHighlighter() {
   await Parser.init();
-  const language = await Language.load(resolve('.generated/nieve.wasm'));
-  const query = new Query(language, await readFile('../editors/nvim/queries/nieve/highlights.scm', 'utf8'));
+  const language = await Language.load(resolve(import.meta.dirname, '../../.generated/nieve.wasm'));
+  const query = new Query(
+    language,
+    await readFile(resolve(import.meta.dirname, '../../../editors/nvim/queries/nieve/highlights.scm'), 'utf8'),
+  );
   const parser = new Parser();
   parser.setLanguage(language);
 

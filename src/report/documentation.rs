@@ -61,7 +61,10 @@ pub(crate) fn print(topic: &Topic, format: Format) -> Result<(), String> {
         Format::Json => println!(
             "{}",
             json!({
-                "kind": "page", "topic": metadata(topic), "lines": nieve_markdown::render(&markdown, 88)?,
+                "kind": "page",
+                "topic": metadata(topic),
+                "markdown": markdown,
+                "lines": nieve_markdown::render(&markdown, 88)?,
             })
         ),
     }
