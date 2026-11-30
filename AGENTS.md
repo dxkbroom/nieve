@@ -1,6 +1,6 @@
 # Repository Agent Guide
 
-Nieve is a semantic-first, embeddable programming language implemented in Rust. The playground supports concrete syntax inspection, syntax diagnostics, and same-file LSP hover and definition. The `ast` command echoes its invocation.
+Nieve is a semantic-first, embeddable programming language implemented in Rust. The playground supports concrete syntax and AST inspection, syntax diagnostics, and same-file LSP hover, definition, and completion.
 
 ## Commands
 
@@ -15,7 +15,7 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 
 ## Layout
 
-- `src/main.rs` owns startup. `src/cli.rs` owns `Cli`, `Commands`, and dispatch. Each command keeps its arguments and handler together in its own module under `src/cli/`.
+- `src/main.rs` owns startup. `src/cli.rs` owns `Cli`, `Commands`, and dispatch. `src/cli/` contains command arguments and handlers. A command with subcommands keeps each subcommand in its own file under the parent command's directory. Shared source loading and output formatting live in `src/source.rs` and `src/report.rs`.
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
 - `examples/syntax/` contains valid input and isolated syntax errors to inspect with `nieve tree` and `nieve check`.
 - `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.

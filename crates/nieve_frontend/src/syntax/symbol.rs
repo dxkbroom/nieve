@@ -1,10 +1,90 @@
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 use tree_sitter::Node;
 
 pub struct Symbol<'a> {
     pub signature: &'a str,
     pub definition: Range<usize>,
+}
+
+#[derive(Clone, Copy)]
+pub enum SymbolKind {
+    Function,
+    Parameter,
+}
+
+pub struct Completion<'a> {
+    pub name: &'a str,
+    pub signature: &'a str,
+    pub kind: SymbolKind,
+}
+
+pub(super) fn completions<'a>(
+    root: Node<'_>,
+    source: &'a str,
+    offset: usize,
+) -> Vec<Completion<'a>> {
+    let Some(before) = source.get(..offset) else {
+        return Vec::new();
+    };
+    if let Some(probe) = offset.checked_sub(1)
+        && root
+            .descendant_for_byte_range(probe, offset)
+            .is_some_and(|node| node.kind() == "comment")
+    {
+        return Vec::new();
+    }
+    let prefix = before
+        .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default();
+
+    let mut cursor = root.walk();
+    let functions: Vec<_> = root
+        .named_children(&mut cursor)
+        .filter(|node| node.kind() == "function_declaration")
+        .collect();
+    let mut items = Vec::new();
+    if let Some(scope) = functions
+        .iter()
+        .find(|function| {
+            function
+                .child_by_field_name("body")
+                .is_some_and(|body| body.start_byte() < offset && offset < body.end_byte())
+        })
+        .and_then(|function| function.child_by_field_name("parameters"))
+    {
+        let mut cursor = scope.walk();
+        items.extend(
+            scope
+                .named_children(&mut cursor)
+                .filter_map(|node| parameter_symbol(node, source))
+                .filter_map(|symbol| candidate(symbol, SymbolKind::Parameter, prefix, source)),
+        );
+    }
+    items.extend(
+        functions
+            .into_iter()
+            .filter_map(|node| function_symbol(node, source))
+            .filter_map(|symbol| candidate(symbol, SymbolKind::Function, prefix, source)),
+    );
+    let mut seen = HashSet::new();
+    items.retain(|item| seen.insert(item.name));
+    items
+}
+
+fn candidate<'a>(
+    symbol: Symbol<'a>,
+    kind: SymbolKind,
+    prefix: &str,
+    source: &'a str,
+) -> Option<Completion<'a>> {
+    let name = source.get(symbol.definition)?;
+    (!name.is_empty() && name.starts_with(prefix)).then_some(Completion {
+        name,
+        signature: symbol.signature,
+        kind,
+    })
 }
 
 pub(super) fn at<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<Symbol<'a>> {

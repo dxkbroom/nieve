@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::source;
+
 /// Print the concrete syntax tree
 ///
 /// Print the Tree-sitter parse of one source file, including error and missing nodes.
@@ -8,12 +10,19 @@ use std::path::PathBuf;
 pub(super) struct Tree {
     /// Nieve source file
     file: PathBuf,
+    /// Print the compact Tree-sitter S-expression
+    #[usage(long)]
+    sexp: bool,
 }
 
 impl Tree {
     pub(super) fn run(self) -> Result<(), String> {
-        let (_, parsed) = super::parse_file(&self.file)?;
-        println!("{}", parsed.syntax_tree());
+        let (source, parsed) = source::parse_file(&self.file)?;
+        if self.sexp {
+            println!("{}", parsed.syntax_tree());
+        } else {
+            print!("{}", parsed.pretty_tree(&source));
+        }
         Ok(())
     }
 }

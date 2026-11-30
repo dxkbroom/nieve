@@ -26,11 +26,41 @@ local params = {
     position = { line = 5, character = 4 },
 }
 local hover = assert(client:request_sync("textDocument/hover", params, 3000, buf))
+assert(hover.result.contents.kind == "plaintext")
 assert(hover.result.contents.value == "function identity(value input: Int) -> Int")
 local definition = assert(client:request_sync("textDocument/definition", params, 3000, buf))
 assert(definition.result.uri == params.textDocument.uri)
 assert(definition.result.range.start.line == 0)
 assert(definition.result.range.start.character == 9)
+
+local function assert_hover(cursor, expected)
+    vim.api.nvim_win_set_cursor(0, cursor)
+    vim.api.nvim_feedkeys("K", "x", false)
+    local hover_window
+    assert(vim.wait(3000, function()
+        for _, win in ipairs(vim.api.nvim_list_wins()) do
+            if vim.api.nvim_win_get_config(win).relative ~= "" then
+                hover_window = win
+                return true
+            end
+        end
+        return false
+    end), "hover did not open a floating window")
+    local config = vim.api.nvim_win_get_config(hover_window)
+    local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(hover_window), 0, -1, false)
+    assert(config.border[1] == "╭", vim.inspect(config.border))
+    assert(vim.deep_equal(lines, { expected }), vim.inspect(lines))
+    vim.api.nvim_win_close(hover_window, true)
+end
+
+assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int")
+assert_hover({ 2, 4 }, "value input: Int")
+
+local completion = assert(client:request_sync("textDocument/completion", {
+    textDocument = params.textDocument,
+    position = { line = 1, character = 6 },
+}, 3000, buf))
+assert(#completion.result == 1 and completion.result[1].label == "input")
 
 vim.api.nvim_buf_set_lines(buf, 5, 6, false, { "    identity(value: 42" })
 assert(vim.wait(5000, function()
@@ -43,4 +73,4 @@ assert(vim.treesitter.get_parser(buf, "nieve"):parse()[1]:root():has_error())
 vim.api.nvim_buf_set_lines(buf, 5, 6, false, { source[6] })
 assert(vim.wait(5000, function() return #vim.diagnostic.get(buf) == 0 end), "diagnostic did not clear")
 assert(vim.fn.filereadable(path) == 0, "the smoke test should exercise unsaved text")
-print("Nieve highlighting, LSP hover and definition, and unsaved diagnostics passed")
+print("Nieve highlighting, hover rendering, definition, completion, and unsaved diagnostics passed")

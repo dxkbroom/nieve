@@ -1,7 +1,11 @@
+pub mod ast;
+mod highlight;
 mod recovery;
 mod symbol;
+mod tree;
 
-pub use symbol::Symbol;
+pub use highlight::{Highlight, HighlightKind};
+pub use symbol::{Completion, Symbol, SymbolKind};
 
 use tree_sitter::{Parser, Tree};
 
@@ -14,6 +18,22 @@ pub struct ParsedSource {
 impl ParsedSource {
     pub fn syntax_tree(&self) -> String {
         self.tree.root_node().to_sexp()
+    }
+
+    pub fn pretty_tree(&self, source: &str) -> String {
+        tree::pretty(self.tree.root_node(), source)
+    }
+
+    pub fn ast<'a>(&self, source: &'a str) -> ast::SourceFile<'a> {
+        ast::lower(self.tree.root_node(), source)
+    }
+
+    pub fn highlights(&self, source: &str) -> Vec<Highlight> {
+        highlight::collect(self.tree.root_node(), source)
+    }
+
+    pub fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {
+        symbol::completions(self.tree.root_node(), source, offset)
     }
 
     pub fn diagnostics(&self) -> Vec<Diagnostic> {

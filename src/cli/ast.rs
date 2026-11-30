@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::{report, source};
+
 /// Print the frontend abstract syntax tree
 ///
 /// Print the declarations and expressions lowered from one source file, with their source spans.
@@ -11,7 +13,9 @@ pub(super) struct Ast {
 }
 
 impl Ast {
-    pub(super) fn run(self) {
-        println!("ast file={:?}", self.file);
+    pub(super) fn run(self) -> Result<(), String> {
+        let (source, parsed) = source::parse_file(&self.file)?;
+        print!("{}", report::ast::display(&parsed.ast(&source)));
+        Ok(())
     }
 }

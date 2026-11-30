@@ -2,8 +2,9 @@ mod documents;
 
 use lsp_server::{Connection, ErrorCode, Message, Request, Response};
 use lsp_types::{
-    Hover, HoverContents, Location, MarkedString, OneOf, PositionEncodingKind, ServerCapabilities,
-    TextDocumentPositionParams, TextDocumentSyncCapability, TextDocumentSyncKind,
+    CompletionOptions, Hover, HoverContents, Location, MarkupContent, MarkupKind, OneOf,
+    PositionEncodingKind, ServerCapabilities, TextDocumentPositionParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind,
 };
 use serde_json::Value;
 
@@ -24,6 +25,7 @@ fn serve(connection: &Connection) -> Result<()> {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
+        completion_provider: Some(CompletionOptions::default()),
         ..ServerCapabilities::default()
     };
     connection.initialize(serde_json::to_value(capabilities)?)?;
@@ -57,7 +59,10 @@ fn serve(connection: &Connection) -> Result<()> {
 
 fn respond(request: Request, documents: &Documents) -> Response {
     let method = request.method.as_str();
-    if !matches!(method, "textDocument/hover" | "textDocument/definition") {
+    if !matches!(
+        method,
+        "textDocument/hover" | "textDocument/definition" | "textDocument/completion"
+    ) {
         return Response::new_err(request.id, ErrorCode::MethodNotFound as i32, request.method);
     }
     let params = match serde_json::from_value::<TextDocumentPositionParams>(request.params) {
@@ -75,15 +80,16 @@ fn respond(request: Request, documents: &Documents) -> Response {
         .get(&params.text_document.uri)
         .and_then(|document| {
             let offset = position::byte_offset(&document.text, params.position)?;
+            if method == "textDocument/completion" {
+                return Some(serde_json::to_value(completion_items(document, offset)));
+            }
             let symbol = document.parsed.symbol_at(&document.text, offset)?;
             let result = if method == "textDocument/hover" {
                 serde_json::to_value(Hover {
-                    contents: HoverContents::Scalar(MarkedString::LanguageString(
-                        lsp_types::LanguageString {
-                            language: "nieve".to_owned(),
-                            value: symbol.signature.to_owned(),
-                        },
-                    )),
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::PlainText,
+                        value: symbol.signature.to_owned(),
+                    }),
                     range: None,
                 })
             } else {
@@ -102,4 +108,31 @@ fn respond(request: Request, documents: &Documents) -> Response {
             error.to_string(),
         ),
     }
+}
+
+fn completion_items(
+    document: &documents::Document,
+    offset: usize,
+) -> Vec<lsp_types::CompletionItem> {
+    use lsp_types::{CompletionItem, CompletionItemKind};
+    use nieve_frontend::SymbolKind;
+
+    document
+        .parsed
+        .completions(&document.text, offset)
+        .into_iter()
+        .map(|item| {
+            let (kind, priority) = match item.kind {
+                SymbolKind::Parameter => (CompletionItemKind::VARIABLE, 0),
+                SymbolKind::Function => (CompletionItemKind::FUNCTION, 1),
+            };
+            CompletionItem {
+                label: item.name.to_owned(),
+                kind: Some(kind),
+                detail: Some(item.signature.to_owned()),
+                sort_text: Some(format!("{priority}:{}", item.name)),
+                ..CompletionItem::default()
+            }
+        })
+        .collect()
 }

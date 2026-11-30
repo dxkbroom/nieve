@@ -37,6 +37,12 @@ Request hover information from a fresh language server
 .TP
 \fBlsp definition\fR
 Request the definition location from a fresh language server
+.RS
+\fIAliases: \fRgoto\-definition, go\-to\-definition
+.RE
+.TP
+\fBlsp completion\fR
+Request completion candidates from a fresh language server
 .TP
 \fBcompletion\fR
 Print a shell completion script
@@ -49,6 +55,9 @@ Print the Tree\-sitter parse of one source file, including error and missing nod
 .PP
 \fBOptions:\fR
 .PP
+.TP
+\fB\-\-sexp\fR
+Print the compact Tree\-sitter S\-expression
 .TP
 \fB\-h, \-\-help\fR
 Print help
@@ -145,6 +154,25 @@ Start or query the language server
 .TP
 \fB\-h, \-\-help\fR
 Print help
+\fBExamples:\fR
+.PP
+Launch the server from an editor
+.PP
+.RS 4
+nieve lsp start
+.RE
+.PP
+Query a function signature from the terminal
+.PP
+.RS 4
+nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5
+.RE
+.PP
+Inspect completion candidates from the terminal
+.PP
+.RS 4
+nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7
+.RE
 .SH "NIEVE LSP START"
 Start the language server over stdio
 .PP
@@ -155,6 +183,13 @@ Start the language server over stdio
 .TP
 \fB\-h, \-\-help\fR
 Print help
+\fBExamples:\fR
+.PP
+Speak LSP over stdin and stdout
+.PP
+.RS 4
+nieve lsp start
+.RE
 .SH "NIEVE LSP HOVER"
 Request hover information from a fresh language server
 .PP
@@ -173,6 +208,19 @@ Nieve source file to open from disk
 .TP
 \fB<POSITION>\fR
 1\-based line and column in LINE:COLUMN form
+\fBExamples:\fR
+.PP
+Inspect the signature of identity at its call site
+.PP
+.RS 4
+nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5
+.RE
+.PP
+Inspect the local parameter input in the function body
+.PP
+.RS 4
+nieve lsp hover examples/syntax/valid/labeled_call.nv 2:5
+.RE
 .SH "NIEVE LSP DEFINITION"
 Request the definition location from a fresh language server
 .PP
@@ -191,6 +239,50 @@ Nieve source file to open from disk
 .TP
 \fB<POSITION>\fR
 1\-based line and column in LINE:COLUMN form
+\fBExamples:\fR
+.PP
+Find the declaration of identity
+.PP
+.RS 4
+nieve lsp goto\-definition examples/syntax/valid/labeled_call.nv 6:5
+.RE
+.PP
+Find where the parameter input is declared
+.PP
+.RS 4
+nieve lsp definition examples/syntax/valid/labeled_call.nv 2:5
+.RE
+.SH "NIEVE LSP COMPLETION"
+Request completion candidates from a fresh language server
+.PP
+\fBUsage:\fR nieve lsp completion [OPTIONS] <FILE> <POSITION>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+.TP
+\fB<POSITION>\fR
+1\-based line and column in LINE:COLUMN form
+\fBExamples:\fR
+.PP
+Complete the local parameter input from the prefix in
+.PP
+.RS 4
+nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7
+.RE
+.PP
+Complete the function identity from the prefix ide
+.PP
+.RS 4
+nieve lsp completion examples/syntax/valid/labeled_call.nv 6:8
+.RE
 .SH "NIEVE COMPLETION"
 Print a shell completion script
 .PP

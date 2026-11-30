@@ -13,6 +13,7 @@ use crate::{Result, position};
 pub enum Query {
     Hover,
     Definition,
+    Completion,
 }
 
 impl Query {
@@ -20,6 +21,7 @@ impl Query {
         match self {
             Self::Hover => "textDocument/hover",
             Self::Definition => "textDocument/definition",
+            Self::Completion => "textDocument/completion",
         }
     }
 }

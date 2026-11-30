@@ -368,6 +368,7 @@ dependencies = [
  "miette",
  "nieve_frontend",
  "nieve_lsp",
+ "owo-colors",
  "serde_json",
  "usage-rs",
 ]

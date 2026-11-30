@@ -9,15 +9,36 @@ fn nieve(args: &[&str]) -> Output {
 }
 
 #[test]
-fn playground_commands_echo_parsed_arguments() {
-    let cases: &[(&[&str], &str)] = &[(&["ast", "draft file.nv"], "ast file=\"draft file.nv\"\n")];
+fn tree_and_ast_show_source_structure() {
+    let file = "examples/syntax/valid/labeled_call.nv";
+    let tree = nieve(&["tree", file]);
+    assert!(tree.status.success(), "{tree:?}");
+    let tree = String::from_utf8_lossy(&tree.stdout);
+    assert!(
+        tree.contains("    name: identifier \"identity\" [1:10"),
+        "{tree}"
+    );
+    assert!(
+        tree.contains("external_label: identifier \"value\""),
+        "{tree}"
+    );
 
-    for (args, expected) in cases {
-        let output = nieve(args);
-        assert!(output.status.success(), "{args:?}: {output:?}");
-        assert_eq!(output.stdout, expected.as_bytes(), "{args:?}");
-        assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
-    }
+    let sexp = nieve(&["tree", file, "--sexp"]);
+    assert!(sexp.status.success(), "{sexp:?}");
+    assert_eq!(String::from_utf8_lossy(&sexp.stdout).lines().count(), 1);
+
+    let ast = nieve(&["ast", file]);
+    assert!(ast.status.success(), "{ast:?}");
+    let ast = String::from_utf8_lossy(&ast.stdout);
+    assert!(ast.contains("Parameter label=value binding=input"), "{ast}");
+    assert!(
+        ast.contains("Call identity") && ast.contains("Integer 42"),
+        "{ast}"
+    );
+
+    let recovered = nieve(&["ast", "examples/syntax/invalid/missing_return_type.nv"]);
+    assert!(recovered.status.success(), "{recovered:?}");
+    assert!(String::from_utf8_lossy(&recovered.stdout).contains("ReturnType <missing>"));
 }
 
 #[test]
@@ -53,6 +74,7 @@ fn syntax_examples_report_errors_and_keep_the_parse_tree() {
         assert!(text.contains(code), "{text}");
         assert!(text.contains(message), "{text}");
         assert!(text.contains(&file), "{text}");
+        assert!(!text.contains('\x1b'), "{text}");
 
         let output = nieve(&["check", &file, "--format", "json"]);
         assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
@@ -80,6 +102,7 @@ fn lsp_probes_query_a_stdio_server() {
         hover["contents"]["value"],
         "function identity(value input: Int) -> Int"
     );
+    assert_eq!(hover["contents"]["kind"], "plaintext");
 
     let definition = nieve(&["lsp", "definition", file, "6:5"]);
     assert!(definition.status.success(), "{definition:?}");
@@ -88,6 +111,18 @@ fn lsp_probes_query_a_stdio_server() {
         definition["range"]["start"],
         serde_json::json!({ "line": 0, "character": 9 })
     );
+    let alias = nieve(&["lsp", "goto-definition", file, "6:5"]);
+    assert!(alias.status.success(), "{alias:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&alias.stdout).unwrap(),
+        definition
+    );
+
+    let completion = nieve(&["lsp", "completion", file, "2:7"]);
+    assert!(completion.status.success(), "{completion:?}");
+    let candidates: Vec<serde_json::Value> = serde_json::from_slice(&completion.stdout).unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0]["label"], "input");
 
     let outside = nieve(&["lsp", "hover", file, "999:1"]);
     assert_eq!(outside.status.code(), Some(2), "{outside:?}");
@@ -122,6 +157,46 @@ fn help_lists_the_playground_commands() {
     let help = String::from_utf8_lossy(&output.stdout);
     for command in ["tree", "ast", "check", "lsp"] {
         assert!(help.contains(command), "{command} missing from {help}");
+    }
+}
+
+#[test]
+fn lsp_help_shows_working_examples() {
+    let examples: &[(&[&str], &[&str])] = &[
+        (
+            &["lsp"],
+            &["nieve lsp start", "nieve lsp hover", "nieve lsp completion"],
+        ),
+        (&["lsp", "start"], &["nieve lsp start"]),
+        (
+            &["lsp", "hover"],
+            &[
+                "nieve lsp hover examples/syntax/valid/labeled_call.nv 6:5",
+                "nieve lsp hover examples/syntax/valid/labeled_call.nv 2:5",
+            ],
+        ),
+        (
+            &["lsp", "definition"],
+            &[
+                "nieve lsp goto-definition examples/syntax/valid/labeled_call.nv 6:5",
+                "nieve lsp definition examples/syntax/valid/labeled_call.nv 2:5",
+            ],
+        ),
+        (
+            &["lsp", "completion"],
+            &[
+                "nieve lsp completion examples/syntax/valid/labeled_call.nv 2:7",
+                "nieve lsp completion examples/syntax/valid/labeled_call.nv 6:8",
+            ],
+        ),
+    ];
+    for &(args, examples) in examples {
+        let output = nieve(&[args, &["--help"]].concat());
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        let help = String::from_utf8_lossy(&output.stdout);
+        for example in examples {
+            assert!(help.contains(example), "{example:?} missing from {help}");
+        }
     }
 }
 
