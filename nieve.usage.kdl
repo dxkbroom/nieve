@@ -1,0 +1,123 @@
+name nieve
+bin nieve
+version "0.0.0"
+about "Inspect and check Nieve source code"
+long_about #"""
+Inspect and check Nieve source code
+
+The playground can inspect concrete syntax and report syntax diagnostics.
+"""#
+arg_required_else_help #true
+subcommand_required #true
+flag "-h --help" help="Print help" action=help builtin=#true
+flag "-V --version" help="Print version" action=version builtin=#true
+cmd tree help="Print the concrete syntax tree" {
+    long_help #"""
+Print the concrete syntax tree
+
+Print the Tree-sitter parse of one source file, including error and missing nodes.
+"""#
+    flag --sexp help="Print the compact Tree-sitter S-expression"
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file"
+    example "nieve tree main.nv" help="Inspect how the source was parsed"
+}
+cmd ast help="Print the frontend abstract syntax tree" {
+    long_help #"""
+Print the frontend abstract syntax tree
+
+Print the declarations and expressions lowered from one source file, with their source spans.
+"""#
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file"
+    example "nieve ast main.nv" help="Inspect what the frontend will analyze"
+}
+cmd check help="Report syntax diagnostics" {
+    flag --format help="Diagnostic output format" default=text {
+        arg <FORMAT> {
+            choices text json
+        }
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file to check in isolation"
+    example "nieve check main.nv --format json" help="Inspect diagnostic codes and spans"
+    output text help="Human-readable diagnostics" default=#true
+    output json media_type="application/json" framing=json help="One JSON array of diagnostics"
+    select "--format"
+    exit_code 0 "No error diagnostics"
+    exit_code 1 "At least one error diagnostic"
+    exit_code 2 "Invalid invocation or analysis could not be completed"
+}
+cmd docs help="Read the embedded Nieve language reference" {
+    flag --format help="Output format" global=#true default=terminal {
+        arg <FORMAT> {
+            choices {
+                choice terminal
+                choice markdown
+                choice json
+            }
+        }
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg "[TOPIC]" help="Topic ID or short alias. Omit it to list topics." {
+        choices nv::lsp::hover hover nv::syntax::call call nv::syntax::function function nv::syntax::parameter parameter
+    }
+    cmd list help="List reference topics" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        example "nieve docs list --format json" help="Read the topic index as JSON"
+    }
+    cmd search help="Search topic titles, aliases, and page text" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <QUERY>... help="Words to search for"
+        example "nieve docs search positional parameters" help="Find pages about positional parameters"
+    }
+    example "nieve docs" help="List available reference topics"
+    example "nieve docs function" help="Read how to declare a function"
+    example "nieve docs nv::syntax::parameter --format markdown" help="Export the topic as Markdown"
+    output terminal help="Formatted text with color in a terminal" default=#true
+    output markdown media_type="text/markdown" help="Portable Markdown"
+    output json media_type="application/json" framing=json help="Structured reference content or matches"
+    select "--format"
+}
+cmd lsp help="Start or query the language server" subcommand_required=#true {
+    flag "-h --help" help="Print help" action=help builtin=#true
+    cmd start help="Start the language server over stdio" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        example "nieve lsp start" help="Speak LSP over stdin and stdout"
+    }
+    cmd hover help="Request hover information from a fresh language server" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg <POSITION> help="1-based line and column in LINE:COLUMN form"
+        example "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5" help="Inspect the signature of identity at its call site"
+        example "nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5" help="Inspect the local parameter input in the function body"
+        example "nieve lsp hover examples/syntax/valid/function_syntax.nv 1:1" help="Read declaration syntax on the function keyword"
+    }
+    cmd definition help="Request the definition location from a fresh language server" {
+        alias goto-definition
+        alias go-to-definition
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg <POSITION> help="1-based line and column in LINE:COLUMN form"
+        example "nieve lsp goto-definition examples/syntax/valid/function_syntax.nv 6:5" help="Find the declaration of identity"
+        example "nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5" help="Find where the parameter input is declared"
+        example "nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14" help="Jump from the argument label value to its declaration"
+    }
+    cmd completion help="Request completion candidates from a fresh language server" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg <POSITION> help="1-based line and column in LINE:COLUMN form"
+        example "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7" help="Complete the local parameter input from the prefix in"
+        example "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:8" help="Complete the function identity from the prefix ide"
+        example "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16" help="Suggest the external argument label value at the call site"
+    }
+    example "nieve lsp start" help="Launch the server from an editor"
+    example "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5" help="Query a function signature from the terminal"
+    example "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7" help="Inspect completion candidates from the terminal"
+}
+cmd completion help="Print a shell completion script" {
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <SHELL> help="Shell to generate completions for" {
+        choices bash fish nu powershell zsh
+    }
+}

@@ -1,0 +1,24 @@
+[package]
+name = "nieve"
+version = "0.0.0"
+edition = "2024"
+description = "Inspect and check Nieve source code"
+license = "MIT"
+publish = false
+
+[workspace]
+members = ["crates/nieve_frontend", "crates/nieve_lsp", "crates/nieve_markdown", "crates/tree-sitter-nieve"]
+resolver = "3"
+
+[dependencies]
+miette = { version = "7.6", default-features = false, features = ["fancy-no-backtrace"] }
+nieve_frontend = { path = "crates/nieve_frontend" }
+nieve_lsp = { path = "crates/nieve_lsp" }
+nieve_markdown = { path = "crates/nieve_markdown" }
+owo-colors = "4"
+serde_json = "1"
+terminal_size = "0.4"
+usage-rs = { version = "7.3", features = ["completions"] }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,54 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { Language, Parser, Query } from 'web-tree-sitter';
+
+const classes: Record<string, string> = {
+  'keyword.function': 'nv-keyword',
+  comment: 'nv-comment',
+  number: 'nv-number',
+  type: 'nv-type',
+  function: 'nv-function',
+  'function.call': 'nv-function',
+  'variable.parameter': 'nv-parameter',
+};
+
+let highlighter: ReturnType<typeof createHighlighter> | undefined;
+
+async function createHighlighter() {
+  await Parser.init();
+  const language = await Language.load(resolve(import.meta.dirname, '../../.generated/nieve.wasm'));
+  const query = new Query(
+    language,
+    await readFile(resolve(import.meta.dirname, '../../../editors/nvim/queries/nieve/highlights.scm'), 'utf8'),
+  );
+  const parser = new Parser();
+  parser.setLanguage(language);
+
+  return (code: string) => {
+    const parsed = parser.parse(code);
+    if (!parsed) throw new Error('Could not parse a Nieve reference example');
+
+    // Match the terminal renderer for fences that contain only an expression.
+    const prefix = parsed.rootNode.namedChildren.some((node) => node?.type === 'function_declaration')
+      ? ''
+      : 'function example() -> Int {\n';
+    const tree = prefix ? parser.parse(`${prefix}${code}\n}`) : parsed;
+    try {
+      if (!tree) throw new Error('Could not parse a Nieve expression example');
+      return query.captures(tree.rootNode).flatMap(({ name, node }) => {
+        const start = node.startIndex - prefix.length;
+        const end = node.endIndex - prefix.length;
+        const className = classes[name];
+        return className && start >= 0 && end <= code.length ? [{ start, end, className }] : [];
+      }).sort((a, b) => a.start - b.start || a.end - b.end);
+    } finally {
+      if (tree !== parsed) tree?.delete();
+      parsed.delete();
+    }
+  };
+}
+
+export async function highlightNieve(code: string) {
+  highlighter ??= createHighlighter();
+  return (await highlighter)(code);
+}

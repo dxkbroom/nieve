@@ -1,0 +1,221 @@
+local root = vim.uv.cwd()
+local spec = dofile(root .. "/.lazy.lua")[1]
+vim.opt.runtimepath:prepend(spec.dir)
+vim.cmd.filetype("on")
+require(spec.main).setup(spec.opts)
+
+require(spec.main).docs("function")
+assert(vim.wait(3000, function() return vim.bo.filetype == "nieve_docs" end), "reference buffer did not open")
+assert(#vim.lsp.get_clients({ bufnr = 0 }) == 0)
+assert(not vim.bo.modifiable)
+local document = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+assert(document[1] == "Function declarations")
+local docs_ns = vim.api.nvim_create_namespace("nieve.docs")
+local docs_marks = vim.api.nvim_buf_get_extmarks(0, docs_ns, 0, -1, { details = true })
+assert(vim.iter(docs_marks):any(function(mark) return mark[4].hl_group == "@function.nieve" end))
+for line, text in ipairs(document) do
+    local link = text:find("function parameters", 1, true)
+    if link then
+        vim.api.nvim_win_set_cursor(0, { line, link - 1 })
+        vim.api.nvim_feedkeys("gf", "x", false)
+        break
+    end
+end
+assert(vim.wait(3000, function() return vim.fn.getline(1) == "Function parameters" end), "reference link did not open")
+vim.cmd.close()
+
+local original_select = vim.ui.select
+vim.ui.select = function(items, _, select)
+    select(vim.iter(items):find(function(item) return item.id == "nv::lsp::hover" end))
+end
+vim.cmd.NieveDocs()
+assert(vim.wait(3000, function() return vim.fn.getline(1) == "Hover in Neovim" end), "topic picker did not open")
+vim.ui.select = original_select
+vim.cmd.close()
+
+-- Reproduce a later LspAttach handler binding K directly to the built-in hover.
+vim.api.nvim_create_autocmd("LspAttach", {
+    once = true,
+    callback = function(event)
+        vim.keymap.set("n", "K", vim.lsp.buf.hover, {
+            buffer = event.buf,
+            desc = "LSP Hover Documentation",
+        })
+        vim.lsp.inlay_hint.enable(false, { bufnr = event.buf })
+    end,
+})
+
+local path = vim.fn.tempname() .. ".nv"
+vim.cmd.edit(path)
+assert(vim.bo.filetype == "nieve")
+local buf = vim.api.nvim_get_current_buf()
+local source = vim.fn.readfile(root .. "/examples/syntax/valid/function_syntax.nv")
+vim.api.nvim_buf_set_lines(buf, 0, -1, false, source)
+
+local tree = vim.treesitter.get_parser(buf, "nieve"):parse()[1]
+assert(not tree:root():has_error(), tree:root():sexpr())
+assert(vim.treesitter.highlighter.active[buf], "Tree-sitter highlighting did not start")
+
+local client
+assert(vim.wait(5000, function()
+    client = vim.lsp.get_clients({ name = "nieve", bufnr = buf })[1]
+    return client ~= nil
+end), "Nieve LSP did not attach")
+assert(vim.wait(1000, function()
+    return vim.fn.maparg("K", "n", false, true).desc == "Nieve hover"
+end), "Nieve did not pick up the built-in K mapping")
+
+local params = {
+    textDocument = { uri = vim.uri_from_bufnr(buf) },
+    position = { line = 5, character = 4 },
+}
+local hover = assert(client:request_sync("textDocument/hover", params, 3000, buf))
+assert(hover.result.contents.kind == "plaintext")
+assert(hover.result.contents.value == "function identity(value input: Int) -> Int")
+local definition = assert(client:request_sync("textDocument/definition", params, 3000, buf))
+assert(definition.result.uri == params.textDocument.uri)
+assert(definition.result.range.start.line == 0)
+assert(definition.result.range.start.character == 9)
+
+vim.api.nvim_win_set_cursor(0, { 6, 13 })
+vim.lsp.buf.definition()
+assert(vim.wait(3000, function()
+    return vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 1, 18 })
+end), "go-to-definition on value did not jump to the declared label")
+assert(vim.api.nvim_get_current_buf() == buf)
+
+local filter = { bufnr = buf }
+assert(vim.lsp.inlay_hint.is_enabled(filter), "the project Lazy spec should enable Nieve hints")
+vim.cmd.NieveInlayHints()
+assert(not vim.lsp.inlay_hint.is_enabled(filter))
+vim.cmd.NieveInlayHints()
+assert(vim.lsp.inlay_hint.is_enabled(filter))
+local hint_positions = {
+    { line = 5, character = source[6]:find("42", 1, true) - 1 },
+    { line = 32, character = source[33]:find("echo(", 1, true) - 1 },
+    { line = 32, character = source[33]:find("constant()", 1, true) - 1 },
+    { line = 34, character = source[35]:find("take_positional(", 1, true) - 1 },
+    { line = 34, character = source[35]:find("7", 1, true) - 1 },
+}
+assert(vim.wait(3000, function()
+    local hints = vim.lsp.inlay_hint.get(filter)
+    return vim.iter(hint_positions):all(function(position)
+        return vim.iter(hints):any(function(item)
+            local hint = item.inlay_hint
+            return hint.label == "Int" and hint.kind == 1 and hint.paddingRight
+                and vim.deep_equal(hint.position, position)
+        end)
+    end)
+end), vim.inspect(vim.lsp.inlay_hint.get(filter)))
+local outside = assert(client:request_sync("textDocument/inlayHint", {
+    textDocument = params.textDocument,
+    range = { start = { line = 0, character = 0 }, ["end"] = { line = 1, character = 0 } },
+}, 3000, buf))
+assert(#outside.result == 0, vim.inspect(outside.result))
+vim.cmd.NieveInlayHints()
+assert(not vim.lsp.inlay_hint.is_enabled(filter))
+
+local function hover_window_at(cursor, command)
+    vim.api.nvim_win_set_cursor(0, cursor)
+    if command then
+        vim.cmd.NieveHover()
+    else
+        vim.api.nvim_feedkeys("K", "x", false)
+    end
+    local hover_window
+    assert(vim.wait(3000, function()
+        for _, win in ipairs(vim.api.nvim_list_wins()) do
+            if vim.api.nvim_win_get_config(win).relative ~= "" then
+                hover_window = win
+                return true
+            end
+        end
+        return false
+    end), "hover did not open a floating window")
+    return hover_window
+end
+
+local function assert_hover(cursor, expected, title, capture, command)
+    local hover_window = hover_window_at(cursor, command)
+    local config = vim.api.nvim_win_get_config(hover_window)
+    local popup = vim.api.nvim_win_get_buf(hover_window)
+    local lines = vim.api.nvim_buf_get_lines(popup, 0, -1, false)
+    assert(config.border[1] == "╭", vim.inspect(config.border))
+    assert(config.title[1][1] == title, vim.inspect(config.title))
+    assert(vim.deep_equal(lines, { "  " .. expected .. "  " }), vim.inspect(lines))
+    assert(vim.wo[hover_window].winblend == 0)
+    local marks = vim.api.nvim_buf_get_extmarks(popup, vim.api.nvim_create_namespace("nieve.hover"),
+        0, -1, { details = true })
+    assert(vim.iter(marks):any(function(mark) return mark[4].hl_group == capture end), vim.inspect(marks))
+    vim.api.nvim_win_close(hover_window, true)
+end
+
+assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve")
+assert_hover({ 2, 4 }, "value input: Int", " Parameter ", "@variable.parameter.nieve")
+
+local reference = hover_window_at({ 1, 0 })
+assert(vim.api.nvim_win_get_config(reference).title[1][1] == " Syntax reference ")
+local reference_buf = vim.api.nvim_win_get_buf(reference)
+local reference_text = table.concat(vim.api.nvim_buf_get_lines(reference_buf, 0, -1, false), "\n")
+assert(reference_text:find("Declare a function", 1, true), reference_text)
+assert(reference_text:find("function identity(value input: Int) -> Int", 1, true), reference_text)
+assert(not reference_text:find("```", 1, true), reference_text)
+local reference_marks = vim.api.nvim_buf_get_extmarks(reference_buf,
+    vim.api.nvim_create_namespace("nieve.hover"), 0, -1, { details = true })
+assert(vim.iter(reference_marks):any(function(mark)
+    return mark[4].hl_group == "@function.nieve"
+end), vim.inspect(reference_marks))
+vim.api.nvim_win_close(reference, true)
+
+local completion = assert(client:request_sync("textDocument/completion", {
+    textDocument = params.textDocument,
+    position = { line = 1, character = 6 },
+}, 3000, buf))
+assert(#completion.result == 1 and completion.result[1].label == "input")
+
+vim.api.nvim_buf_set_lines(buf, 5, 6, false, { "    identity(va" })
+local labels = assert(client:request_sync("textDocument/completion", {
+    textDocument = params.textDocument,
+    position = { line = 5, character = 15 },
+}, 3000, buf))
+assert(labels.result[1].label == "value:", vim.inspect(labels.result))
+local edit = labels.result[1].textEdit
+assert(edit.newText == "value: ")
+vim.lsp.util.apply_text_edits({ edit }, buf, client.offset_encoding)
+assert(vim.api.nvim_buf_get_lines(buf, 5, 6, false)[1] == "    identity(value: ")
+
+vim.api.nvim_buf_set_lines(buf, 5, 6, false, { "    identity(value: 42" })
+assert(vim.wait(5000, function()
+    local diagnostics = vim.diagnostic.get(buf)
+    return #diagnostics == 1 and diagnostics[1].code == "nv::syntax::missing_token"
+        and diagnostics[1].lnum == 5 and diagnostics[1].col == 22
+end), vim.inspect(vim.diagnostic.get(buf)))
+assert(vim.treesitter.get_parser(buf, "nieve"):parse()[1]:root():has_error())
+
+vim.api.nvim_buf_set_lines(buf, 5, 6, false, { source[6] })
+assert(vim.wait(5000, function() return #vim.diagnostic.get(buf) == 0 end), "diagnostic did not clear")
+assert(vim.fn.filereadable(path) == 0, "the smoke test should exercise unsaved text")
+
+local custom_hover = function() end
+local default_opts = vim.deepcopy(spec.opts)
+default_opts.inlay_hints = nil
+require(spec.main).setup(default_opts)
+vim.api.nvim_create_autocmd("LspAttach", {
+    once = true,
+    callback = function(event)
+        vim.keymap.set("n", "K", custom_hover, { buffer = event.buf, desc = "Custom K" })
+        vim.lsp.inlay_hint.enable(true, { bufnr = event.buf })
+    end,
+})
+vim.cmd("hide edit " .. vim.fn.fnameescape(vim.fn.tempname() .. ".nv"))
+local custom_buf = vim.api.nvim_get_current_buf()
+vim.api.nvim_buf_set_lines(custom_buf, 0, -1, false, source)
+assert(vim.wait(5000, function()
+    return #vim.lsp.get_clients({ name = "nieve", bufnr = custom_buf }) == 1
+end))
+assert(vim.wait(3000, function() return not vim.lsp.inlay_hint.is_enabled({ bufnr = custom_buf }) end),
+    "hints should start disabled with the plugin defaults")
+assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve", true)
+assert(vim.fn.maparg("K", "n", false, true).callback == custom_hover, "custom K mapping was replaced")
+
+print("Nieve highlighting, hover, definition, completion, inlay hints, and unsaved diagnostics passed")

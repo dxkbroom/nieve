@@ -1,0 +1,439 @@
+.TH NIEVE 1
+.SH NAME
+nieve \- Inspect and check Nieve source code
+.SH SYNOPSIS
+\fBnieve\fR [OPTIONS] <COMMAND>
+.SH DESCRIPTION
+Inspect and check Nieve source code
+.PP
+The playground can inspect concrete syntax and report syntax diagnostics.
+.PP
+.SH OPTIONS
+.TP
+\fB\-h, \-\-help\fR
+Print help
+.TP
+\fB\-V, \-\-version\fR
+Print version
+.SH COMMANDS
+.TP
+\fBtree\fR
+Print the concrete syntax tree
+.TP
+\fBast\fR
+Print the frontend abstract syntax tree
+.TP
+\fBcheck\fR
+Report syntax diagnostics
+.TP
+\fBdocs\fR
+Read the embedded Nieve language reference
+.TP
+\fBdocs list\fR
+List reference topics
+.TP
+\fBdocs search\fR
+Search topic titles, aliases, and page text
+.TP
+\fBlsp\fR
+Start or query the language server
+.TP
+\fBlsp start\fR
+Start the language server over stdio
+.TP
+\fBlsp hover\fR
+Request hover information from a fresh language server
+.TP
+\fBlsp definition\fR
+Request the definition location from a fresh language server
+.RS
+\fIAliases: \fRgoto\-definition, go\-to\-definition
+.RE
+.TP
+\fBlsp completion\fR
+Request completion candidates from a fresh language server
+.TP
+\fBcompletion\fR
+Print a shell completion script
+.SH "NIEVE TREE"
+Print the concrete syntax tree
+
+Print the Tree\-sitter parse of one source file, including error and missing nodes.
+.PP
+\fBUsage:\fR nieve tree [OPTIONS] <FILE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-sexp\fR
+Print the compact Tree\-sitter S\-expression
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file
+\fBExamples:\fR
+.PP
+Inspect how the source was parsed
+.PP
+.RS 4
+nieve tree main.nv
+.RE
+.SH "NIEVE AST"
+Print the frontend abstract syntax tree
+
+Print the declarations and expressions lowered from one source file, with their source spans.
+.PP
+\fBUsage:\fR nieve ast [OPTIONS] <FILE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file
+\fBExamples:\fR
+.PP
+Inspect what the frontend will analyze
+.PP
+.RS 4
+nieve ast main.nv
+.RE
+.SH "NIEVE CHECK"
+Report syntax diagnostics
+.PP
+\fBUsage:\fR nieve check [OPTIONS] <FILE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+Diagnostic output format
+.RS
+\fIDefault: \fRtext
+.RE
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to check in isolation
+\fBOutput:\fR
+.PP
+.TP
+\fBtext (default)\fR
+text output; selected with \-\-format text. Human\-readable diagnostics
+.TP
+\fBjson\fR
+json output with media type application/json; selected with \-\-format json. One JSON array of diagnostics
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+No error diagnostics
+.TP
+\fB1\fR
+At least one error diagnostic
+.TP
+\fB2\fR
+Invalid invocation or analysis could not be completed
+\fBExamples:\fR
+.PP
+Inspect diagnostic codes and spans
+.PP
+.RS 4
+nieve check main.nv \-\-format json
+.RE
+.SH "NIEVE DOCS"
+Read the embedded Nieve language reference
+.PP
+\fBUsage:\fR nieve docs [OPTIONS] [<TOPIC>] [COMMAND]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+Output format
+.RS
+\fIDefault: \fRterminal
+.RE
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<TOPIC>\fR
+Topic ID or short alias. Omit it to list topics.
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output; selected with \-\-format terminal. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown; selected with \-\-format markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json; selected with \-\-format json. Structured reference content or matches
+\fBExamples:\fR
+.PP
+List available reference topics
+.PP
+.RS 4
+nieve docs
+.RE
+.PP
+Read how to declare a function
+.PP
+.RS 4
+nieve docs function
+.RE
+.PP
+Export the topic as Markdown
+.PP
+.RS 4
+nieve docs nv::syntax::parameter \-\-format markdown
+.RE
+.SH "NIEVE DOCS LIST"
+List reference topics
+.PP
+\fBUsage:\fR nieve docs list [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json. Structured reference content or matches
+\fBExamples:\fR
+.PP
+Read the topic index as JSON
+.PP
+.RS 4
+nieve docs list \-\-format json
+.RE
+.SH "NIEVE DOCS SEARCH"
+Search topic titles, aliases, and page text
+.PP
+\fBUsage:\fR nieve docs search [OPTIONS] <QUERY> ...
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<QUERY>\fR
+Words to search for
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json. Structured reference content or matches
+\fBExamples:\fR
+.PP
+Find pages about positional parameters
+.PP
+.RS 4
+nieve docs search positional parameters
+.RE
+.SH "NIEVE LSP"
+Start or query the language server
+.PP
+\fBUsage:\fR nieve lsp [OPTIONS] <COMMAND>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Launch the server from an editor
+.PP
+.RS 4
+nieve lsp start
+.RE
+.PP
+Query a function signature from the terminal
+.PP
+.RS 4
+nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5
+.RE
+.PP
+Inspect completion candidates from the terminal
+.PP
+.RS 4
+nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7
+.RE
+.SH "NIEVE LSP START"
+Start the language server over stdio
+.PP
+\fBUsage:\fR nieve lsp start [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Speak LSP over stdin and stdout
+.PP
+.RS 4
+nieve lsp start
+.RE
+.SH "NIEVE LSP HOVER"
+Request hover information from a fresh language server
+.PP
+\fBUsage:\fR nieve lsp hover [OPTIONS] <FILE> <POSITION>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+.TP
+\fB<POSITION>\fR
+1\-based line and column in LINE:COLUMN form
+\fBExamples:\fR
+.PP
+Inspect the signature of identity at its call site
+.PP
+.RS 4
+nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5
+.RE
+.PP
+Inspect the local parameter input in the function body
+.PP
+.RS 4
+nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5
+.RE
+.PP
+Read declaration syntax on the function keyword
+.PP
+.RS 4
+nieve lsp hover examples/syntax/valid/function_syntax.nv 1:1
+.RE
+.SH "NIEVE LSP DEFINITION"
+Request the definition location from a fresh language server
+.PP
+\fBUsage:\fR nieve lsp definition [OPTIONS] <FILE> <POSITION>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+.TP
+\fB<POSITION>\fR
+1\-based line and column in LINE:COLUMN form
+\fBExamples:\fR
+.PP
+Find the declaration of identity
+.PP
+.RS 4
+nieve lsp goto\-definition examples/syntax/valid/function_syntax.nv 6:5
+.RE
+.PP
+Find where the parameter input is declared
+.PP
+.RS 4
+nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5
+.RE
+.PP
+Jump from the argument label value to its declaration
+.PP
+.RS 4
+nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14
+.RE
+.SH "NIEVE LSP COMPLETION"
+Request completion candidates from a fresh language server
+.PP
+\fBUsage:\fR nieve lsp completion [OPTIONS] <FILE> <POSITION>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+.TP
+\fB<POSITION>\fR
+1\-based line and column in LINE:COLUMN form
+\fBExamples:\fR
+.PP
+Complete the local parameter input from the prefix in
+.PP
+.RS 4
+nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7
+.RE
+.PP
+Complete the function identity from the prefix ide
+.PP
+.RS 4
+nieve lsp completion examples/syntax/valid/function_syntax.nv 6:8
+.RE
+.PP
+Suggest the external argument label value at the call site
+.PP
+.RS 4
+nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16
+.RE
+.SH "NIEVE COMPLETION"
+Print a shell completion script
+.PP
+\fBUsage:\fR nieve completion [OPTIONS] <SHELL>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<SHELL>\fR
+Shell to generate completions for

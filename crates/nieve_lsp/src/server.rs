@@ -1,0 +1,173 @@
+mod documents;
+mod inlay;
+
+use lsp_server::{Connection, ErrorCode, Message, Request, Response};
+use lsp_types::{
+    CompletionOptions, Hover, HoverContents, Location, MarkupContent, MarkupKind, OneOf,
+    PositionEncodingKind, ServerCapabilities, TextDocumentPositionParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind,
+};
+use serde_json::Value;
+
+use crate::{Result, position};
+use documents::Documents;
+
+pub fn serve_stdio() -> Result<()> {
+    let (connection, threads) = Connection::stdio();
+    serve(&connection)?;
+    drop(connection);
+    threads.join()?;
+    Ok(())
+}
+
+fn serve(connection: &Connection) -> Result<()> {
+    let capabilities = ServerCapabilities {
+        position_encoding: Some(PositionEncodingKind::UTF16),
+        text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+        hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
+        definition_provider: Some(OneOf::Left(true)),
+        inlay_hint_provider: Some(OneOf::Left(true)),
+        completion_provider: Some(CompletionOptions {
+            trigger_characters: Some(vec!["(".to_owned(), ",".to_owned()]),
+            ..CompletionOptions::default()
+        }),
+        ..ServerCapabilities::default()
+    };
+    connection.initialize(serde_json::to_value(capabilities)?)?;
+
+    let mut documents = Documents::default();
+    for message in &connection.receiver {
+        match message {
+            Message::Request(request) => {
+                if connection.handle_shutdown(&request)? {
+                    return Ok(());
+                }
+                connection
+                    .sender
+                    .send(respond(request, &documents).into())?;
+            }
+            Message::Notification(notification) => {
+                if notification.method == "exit" {
+                    return Err("received exit before shutdown".into());
+                }
+                match documents.update(notification) {
+                    Ok(Some(diagnostics)) => connection.sender.send(diagnostics.into())?,
+                    Ok(None) => {}
+                    Err(error) => eprintln!("nieve lsp: {error}"),
+                }
+            }
+            Message::Response(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn respond(request: Request, documents: &Documents) -> Response {
+    let method = request.method.as_str();
+    if method == "textDocument/inlayHint" {
+        return inlay::respond(request, documents);
+    }
+    if !matches!(
+        method,
+        "textDocument/hover" | "textDocument/definition" | "textDocument/completion"
+    ) {
+        return Response::new_err(request.id, ErrorCode::MethodNotFound as i32, request.method);
+    }
+    let params = match serde_json::from_value::<TextDocumentPositionParams>(request.params) {
+        Ok(params) => params,
+        Err(error) => {
+            return Response::new_err(
+                request.id,
+                ErrorCode::InvalidParams as i32,
+                error.to_string(),
+            );
+        }
+    };
+
+    let result = documents
+        .get(&params.text_document.uri)
+        .and_then(|document| {
+            let offset = position::byte_offset(&document.text, params.position)?;
+            if method == "textDocument/completion" {
+                return Some(serde_json::to_value(completion_items(document, offset)));
+            }
+            if method == "textDocument/hover"
+                && let Some(reference) = document.parsed.keyword_documentation(offset)
+            {
+                return Some(serde_json::to_value(Hover {
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: format!(
+                            "{}\n\n```nieve\n{}\n```",
+                            reference.topic.summary, reference.topic.example
+                        ),
+                    }),
+                    range: Some(position::lsp_range(&document.text, reference.span)),
+                }));
+            }
+            let symbol = document.parsed.symbol_at(&document.text, offset)?;
+            let result = if method == "textDocument/hover" {
+                serde_json::to_value(Hover {
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::PlainText,
+                        value: symbol.signature.to_owned(),
+                    }),
+                    range: None,
+                })
+            } else {
+                serde_json::to_value(Location::new(
+                    params.text_document.uri,
+                    position::lsp_range(&document.text, symbol.definition),
+                ))
+            };
+            Some(result)
+        });
+    match result.transpose() {
+        Ok(value) => Response::new_ok(request.id, value.unwrap_or(Value::Null)),
+        Err(error) => Response::new_err(
+            request.id,
+            ErrorCode::InternalError as i32,
+            error.to_string(),
+        ),
+    }
+}
+
+fn completion_items(
+    document: &documents::Document,
+    offset: usize,
+) -> Vec<lsp_types::CompletionItem> {
+    use lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit, TextEdit};
+    use nieve_frontend::SymbolKind;
+
+    document
+        .parsed
+        .completions(&document.text, offset)
+        .into_iter()
+        .map(|item| {
+            let (kind, priority) = match item.kind {
+                SymbolKind::ArgumentLabel => (CompletionItemKind::FIELD, 0),
+                SymbolKind::Parameter => (CompletionItemKind::VARIABLE, 1),
+                SymbolKind::Function => (CompletionItemKind::FUNCTION, 2),
+            };
+            let text_edit = item.edit.map(|edit| {
+                CompletionTextEdit::Edit(TextEdit::new(
+                    position::lsp_range(&document.text, edit.range),
+                    edit.replacement,
+                ))
+            });
+            CompletionItem {
+                label: if text_edit.is_some() {
+                    format!("{}:", item.name)
+                } else {
+                    item.name.to_owned()
+                },
+                kind: Some(kind),
+                detail: Some(item.signature.to_owned()),
+                sort_text: Some(format!("{priority}:{}", item.name)),
+                filter_text: text_edit.as_ref().map(|_| item.name.to_owned()),
+                text_edit,
+                ..CompletionItem::default()
+            }
+        })
+        .collect()
+}

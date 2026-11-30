@@ -1,0 +1,158 @@
+use std::io::{self, IsTerminal};
+
+use nieve_frontend::documentation::{self, Topic};
+use nieve_markdown::{Line, Role};
+use owo_colors::Style;
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, usage_rs::ValueEnum)]
+pub(crate) enum Format {
+    Terminal,
+    Markdown,
+    Json,
+}
+
+pub(crate) fn list(format: Format) -> Result<(), String> {
+    index(format, documentation::TOPICS.iter(), None)
+}
+
+pub(crate) fn search(format: Format, query: &[String]) -> Result<(), String> {
+    let words: Vec<_> = query
+        .iter()
+        .flat_map(|part| part.split_whitespace())
+        .map(str::to_lowercase)
+        .collect();
+    if words.is_empty() {
+        return Err("search requires at least one word".to_owned());
+    }
+    let mut matches: Vec<_> = documentation::TOPICS
+        .iter()
+        .filter_map(|topic| {
+            let title =
+                format!("{} {} {}", topic.id, topic.title, topic.aliases.join(" ")).to_lowercase();
+            let body = format!("{} {}", topic.summary, topic.markdown).to_lowercase();
+            words
+                .iter()
+                .all(|word| title.contains(word) || body.contains(word))
+                .then(|| {
+                    let relevance = words.iter().filter(|word| title.contains(*word)).count();
+                    (std::cmp::Reverse(relevance), topic)
+                })
+        })
+        .collect();
+    matches.sort_by_key(|(relevance, topic)| (*relevance, topic.id));
+    index(
+        format,
+        matches.into_iter().map(|(_, topic)| topic),
+        Some(query.join(" ")),
+    )
+}
+
+pub(crate) fn print(topic: &Topic, format: Format) -> Result<(), String> {
+    let markdown = format!(
+        "# {}\n\n{}\n\n{}",
+        topic.title,
+        topic.summary,
+        topic.markdown.trim_start()
+    );
+    match format {
+        Format::Markdown => print!("{markdown}"),
+        Format::Terminal => print_terminal(&nieve_markdown::render(&markdown, terminal_width())?),
+        Format::Json => println!(
+            "{}",
+            json!({
+                "kind": "page",
+                "topic": metadata(topic),
+                "markdown": markdown,
+                "lines": nieve_markdown::render(&markdown, 88)?,
+            })
+        ),
+    }
+    Ok(())
+}
+
+fn index<'a>(
+    format: Format,
+    topics: impl IntoIterator<Item = &'a Topic>,
+    query: Option<String>,
+) -> Result<(), String> {
+    let topics: Vec<_> = topics.into_iter().collect();
+    if matches!(format, Format::Json) {
+        println!(
+            "{}",
+            json!({
+                "kind": "index", "query": query, "topics": topics.iter().map(|topic| metadata(topic)).collect::<Vec<_>>(),
+            })
+        );
+        return Ok(());
+    }
+
+    let title = if query.is_some() {
+        "Search results"
+    } else {
+        "Nieve reference"
+    };
+    let mut markdown = format!("# {title}\n\n");
+    if topics.is_empty() {
+        markdown.push_str("No topics matched.\n");
+    }
+    for topic in topics {
+        use std::fmt::Write;
+        writeln!(markdown, "- `{}` — {}", topic.id, topic.title).unwrap();
+    }
+    match format {
+        Format::Markdown => print!("{markdown}"),
+        Format::Terminal => print_terminal(&nieve_markdown::render(&markdown, terminal_width())?),
+        Format::Json => unreachable!(),
+    }
+    Ok(())
+}
+
+fn metadata(topic: &Topic) -> Value {
+    json!({"id": topic.id, "title": topic.title, "description": topic.summary, "aliases": topic.aliases, "path": topic.path})
+}
+
+fn terminal_width() -> usize {
+    terminal_size::terminal_size_of(io::stdout()).map_or(88, |(terminal_size::Width(width), _)| {
+        usize::from(width).clamp(30, 116)
+    })
+}
+
+fn print_terminal(lines: &[Line]) {
+    let color = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    for line in lines {
+        if !color {
+            println!("{}", line.text);
+            continue;
+        }
+        let mut cursor = 0;
+        for span in &line.spans {
+            print!(
+                "{}{}",
+                &line.text[cursor..span.start],
+                style(span.role).style(&line.text[span.start..span.end])
+            );
+            cursor = span.end;
+        }
+        println!("{}", &line.text[cursor..]);
+    }
+}
+
+fn style(role: Role) -> Style {
+    match role {
+        Role::Heading => Style::new().bold().bright_cyan(),
+        Role::Strong => Style::new().bold(),
+        Role::Emphasis => Style::new().italic(),
+        Role::Strike => Style::new().strikethrough(),
+        Role::Link => Style::new().blue().underline(),
+        Role::Guide | Role::Comment => Style::new().dimmed(),
+        Role::Callout => Style::new().bold().cyan(),
+        Role::CodeTitle => Style::new().bold().blue(),
+        Role::Code => Style::new().bright_white(),
+        Role::Keyword => Style::new().magenta(),
+        Role::Number => Style::new().yellow(),
+        Role::Type => Style::new().cyan(),
+        Role::Function => Style::new().blue(),
+        Role::Parameter => Style::new().green(),
+    }
+}

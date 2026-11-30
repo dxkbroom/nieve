@@ -1,0 +1,81 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+:root {
+  --nv-keyword: #7127a4;
+  --nv-comment: #546170;
+  --nv-number: #995107;
+  --nv-type: #6f5000;
+  --nv-function: #155ab5;
+  --nv-parameter: #9a3051;
+  --reference-alert: #236496;
+}
+
+.dark {
+  --nv-keyword: #d9a7f4;
+  --nv-comment: #a6b2c0;
+  --nv-number: #ffba7a;
+  --nv-type: #efcf85;
+  --nv-function: #8fbaff;
+  --nv-parameter: #f8a0b9;
+  --reference-alert: #83bdf7;
+}
+
+/* Beat Fumadocs Shiki span colors on shared reference fences. */
+.dark .shiki code span.nv-keyword,
+.shiki code span.nv-keyword,
+pre code span.nv-keyword { color: var(--nv-keyword) !important; font-weight: 600; }
+.dark .shiki code span.nv-comment,
+.shiki code span.nv-comment,
+pre code span.nv-comment { color: var(--nv-comment) !important; font-style: italic; }
+.dark .shiki code span.nv-number,
+.shiki code span.nv-number,
+pre code span.nv-number { color: var(--nv-number) !important; }
+.dark .shiki code span.nv-type,
+.shiki code span.nv-type,
+pre code span.nv-type { color: var(--nv-type) !important; }
+.dark .shiki code span.nv-function,
+.shiki code span.nv-function,
+pre code span.nv-function { color: var(--nv-function) !important; }
+.dark .shiki code span.nv-parameter,
+.shiki code span.nv-parameter,
+pre code span.nv-parameter { color: var(--nv-parameter) !important; }
+
+.reference-code-line {
+  min-height: 1lh;
+  padding-inline: 1rem;
+}
+
+.reference-alert {
+  margin-block: 1.25rem;
+  padding: 0.875rem 1rem;
+  border-inline-start: 0.2rem solid var(--reference-alert);
+  border-radius: 0.375rem;
+  background: var(--color-fd-card);
+}
+
+.reference-alert > p {
+  margin: 0;
+}
+
+.reference-alert > .reference-alert-title {
+  margin-bottom: 0.25rem;
+  color: var(--reference-alert);
+  font-weight: 600;
+}
+
+.reference-alert-important,
+.reference-alert-warning,
+.reference-alert-caution {
+  --reference-alert: var(--nv-number);
+}

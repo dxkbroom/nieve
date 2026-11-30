@@ -1,0 +1,351 @@
+use std::process::{Command, Output};
+
+fn nieve(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_nieve"))
+        .args(args)
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("run nieve")
+}
+
+#[test]
+fn tree_and_ast_show_source_structure() {
+    let file = "examples/syntax/valid/function_syntax.nv";
+    let tree = nieve(&["tree", file]);
+    assert!(tree.status.success(), "{tree:?}");
+    let tree = String::from_utf8_lossy(&tree.stdout);
+    assert!(
+        tree.contains("    name: identifier \"identity\" [1:10"),
+        "{tree}"
+    );
+    assert!(
+        tree.contains("external_label: identifier \"value\""),
+        "{tree}"
+    );
+
+    let sexp = nieve(&["tree", file, "--sexp"]);
+    assert!(sexp.status.success(), "{sexp:?}");
+    assert_eq!(String::from_utf8_lossy(&sexp.stdout).lines().count(), 1);
+
+    let ast = nieve(&["ast", file]);
+    assert!(ast.status.success(), "{ast:?}");
+    let ast = String::from_utf8_lossy(&ast.stdout);
+    assert!(ast.contains("Parameter label=value binding=input"), "{ast}");
+    assert!(ast.contains("Parameter label=input binding=input"), "{ast}");
+    assert!(ast.contains("Parameter label=_ binding=fallback"), "{ast}");
+    assert!(
+        ast.contains("Call identity") && ast.contains("Integer 42"),
+        "{ast}"
+    );
+
+    let recovered = nieve(&["ast", "examples/syntax/invalid/missing_return_type.nv"]);
+    assert!(recovered.status.success(), "{recovered:?}");
+    assert!(String::from_utf8_lossy(&recovered.stdout).contains("ReturnType <missing>"));
+}
+
+#[test]
+fn syntax_examples_report_errors_and_keep_the_parse_tree() {
+    let valid = "examples/syntax/valid/function_syntax.nv";
+    let clean = nieve(&["check", valid, "--format", "json"]);
+    assert!(clean.status.success(), "{clean:?}");
+    assert_eq!(clean.stdout, b"[]\n");
+
+    let cases = [
+        (
+            "missing_closing_paren.nv",
+            "nv::syntax::missing_token",
+            "expected `)`",
+        ),
+        (
+            "unexpected_token.nv",
+            "nv::syntax::unexpected_input",
+            "unexpected input",
+        ),
+        (
+            "missing_return_type.nv",
+            "nv::syntax::missing_token",
+            "expected `identifier`",
+        ),
+    ];
+    for (name, code, message) in cases {
+        let file = format!("examples/syntax/invalid/{name}");
+        let output = nieve(&["check", &file]);
+        assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
+        assert!(output.stderr.is_empty(), "{file}: {output:?}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains(code), "{text}");
+        assert!(text.contains(message), "{text}");
+        assert!(text.contains(&file), "{text}");
+        assert!(!text.contains('\x1b'), "{text}");
+
+        let output = nieve(&["check", &file, "--format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
+        let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(diagnostics.len(), 1, "{file}");
+        assert_eq!(diagnostics[0]["code"], code);
+        assert_eq!(diagnostics[0]["message"], message);
+    }
+
+    let missing_paren = "examples/syntax/invalid/missing_closing_paren.nv";
+    let tree = nieve(&["tree", missing_paren]);
+    assert!(tree.status.success(), "{tree:?}");
+    let text = String::from_utf8_lossy(&tree.stdout);
+    assert!(text.contains("call_expression"), "{text}");
+    assert!(text.contains("MISSING"), "{text}");
+}
+
+#[test]
+fn lsp_probes_query_a_stdio_server() {
+    let file = "examples/syntax/valid/function_syntax.nv";
+    let hover = nieve(&["lsp", "hover", file, "6:5"]);
+    assert!(hover.status.success(), "{hover:?}");
+    let hover: serde_json::Value = serde_json::from_slice(&hover.stdout).unwrap();
+    assert_eq!(
+        hover["contents"]["value"],
+        "function identity(value input: Int) -> Int"
+    );
+    assert_eq!(hover["contents"]["kind"], "plaintext");
+
+    let keyword = nieve(&["lsp", "hover", file, "1:1"]);
+    assert!(keyword.status.success(), "{keyword:?}");
+    let keyword: serde_json::Value = serde_json::from_slice(&keyword.stdout).unwrap();
+    assert_eq!(keyword["contents"]["kind"], "markdown");
+    assert!(
+        keyword["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("Declare a function")
+    );
+    assert_eq!(
+        keyword["range"]["end"],
+        serde_json::json!({ "line": 0, "character": 8 })
+    );
+
+    let definition = nieve(&["lsp", "definition", file, "6:5"]);
+    assert!(definition.status.success(), "{definition:?}");
+    let definition: serde_json::Value = serde_json::from_slice(&definition.stdout).unwrap();
+    assert_eq!(
+        definition["range"]["start"],
+        serde_json::json!({ "line": 0, "character": 9 })
+    );
+    let alias = nieve(&["lsp", "goto-definition", file, "6:5"]);
+    assert!(alias.status.success(), "{alias:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&alias.stdout).unwrap(),
+        definition
+    );
+
+    let label_definition = nieve(&["lsp", "definition", file, "6:14"]);
+    assert!(label_definition.status.success(), "{label_definition:?}");
+    let label_definition: serde_json::Value =
+        serde_json::from_slice(&label_definition.stdout).unwrap();
+    assert_eq!(label_definition["uri"], definition["uri"]);
+    assert_eq!(
+        label_definition["range"],
+        serde_json::json!({
+            "start": { "line": 0, "character": 18 },
+            "end": { "line": 0, "character": 23 }
+        })
+    );
+
+    let completion = nieve(&["lsp", "completion", file, "2:7"]);
+    assert!(completion.status.success(), "{completion:?}");
+    let candidates: Vec<serde_json::Value> = serde_json::from_slice(&completion.stdout).unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0]["label"], "input");
+
+    let label = nieve(&["lsp", "completion", file, "6:16"]);
+    assert!(label.status.success(), "{label:?}");
+    let candidates: Vec<serde_json::Value> = serde_json::from_slice(&label.stdout).unwrap();
+    assert_eq!(candidates[0]["label"], "value:");
+    assert_eq!(candidates[0]["textEdit"]["newText"], "value");
+
+    let outside = nieve(&["lsp", "hover", file, "999:1"]);
+    assert_eq!(outside.status.code(), Some(2), "{outside:?}");
+    assert!(String::from_utf8_lossy(&outside.stderr).contains("LINE:COLUMN"));
+}
+
+#[test]
+fn invalid_invocations_fail_before_dispatch() {
+    let cases: &[(&[&str], &str)] = &[
+        (&["tree"], "<FILE>"),
+        (&["ast"], "<FILE>"),
+        (&["check"], "<FILE>"),
+        (&["check", "main.nv", "--format", "yaml"], "yaml"),
+        (&["lsp", "main.nv"], "main.nv"),
+        (&["completion", "unknown"], "unknown"),
+        (&["unknown-command"], "unknown-command"),
+    ];
+
+    for (args, expected) in cases {
+        let output = nieve(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(expected), "{args:?}: {stderr}");
+    }
+}
+
+#[test]
+fn help_lists_the_playground_commands() {
+    let output = nieve(&["--help"]);
+    assert!(output.status.success(), "{output:?}");
+    let help = String::from_utf8_lossy(&output.stdout);
+    for command in ["tree", "ast", "check", "docs", "lsp"] {
+        assert!(help.contains(command), "{command} missing from {help}");
+    }
+}
+
+#[test]
+fn docs_list_read_and_complete_embedded_topics() {
+    let index = nieve(&["docs"]);
+    assert!(index.status.success(), "{index:?}");
+    let completion = nieve(&[
+        "__complete_word__",
+        "--shell",
+        "zsh",
+        "--line",
+        "nieve docs nv::syntax::",
+    ]);
+    assert!(completion.status.success(), "{completion:?}");
+    let completions = String::from_utf8(completion.stdout).unwrap();
+    let listing = String::from_utf8(index.stdout).unwrap();
+    for (alias, example) in [
+        ("function", "function identity(value input: Int) -> Int"),
+        ("parameter", "_ fallback: Int"),
+        ("call", "choose(first: 1, second: identity(value: 42), 0)"),
+    ] {
+        let topic = format!("nv::syntax::{alias}");
+        assert!(
+            listing.contains(&topic) && completions.contains(&topic),
+            "{topic}"
+        );
+        let page = nieve(&["docs", &topic]);
+        let short = nieve(&["docs", alias]);
+        assert!(page.status.success() && short.status.success());
+        assert_eq!(page.stdout, short.stdout);
+        assert!(String::from_utf8_lossy(&page.stdout).contains(example));
+    }
+    assert_eq!(nieve(&["docs", "unknown"]).status.code(), Some(2));
+}
+
+#[test]
+fn docs_render_the_shared_markdown_features_and_search_pages() {
+    let expected = [
+        (
+            "function",
+            &["heading", "callout", "code_title", "keyword", "link"][..],
+        ),
+        (
+            "parameter",
+            &["heading", "guide", "strong", "parameter", "link"][..],
+        ),
+        (
+            "call",
+            &["heading", "code_title", "function", "number", "link"][..],
+        ),
+        (
+            "hover",
+            &["heading", "guide", "code_title", "keyword", "link"][..],
+        ),
+    ];
+    for (topic, roles) in expected {
+        let output = nieve(&["docs", topic, "--format", "json"]);
+        assert!(output.status.success(), "{output:?}");
+        let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let lines = page["lines"].as_array().unwrap();
+        assert_eq!(page["kind"], "page");
+        for role in roles {
+            assert!(
+                lines.iter().any(|line| line["spans"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|span| span["role"] == *role)),
+                "{topic} missing {role}"
+            );
+        }
+    }
+    let output = nieve(&["docs", "function"]);
+    assert!(output.status.success());
+    let rendered = String::from_utf8(output.stdout).unwrap();
+    assert!(rendered.contains("╭─ Note") && rendered.contains("┌ identity.nv"));
+    assert!(!rendered.contains("```nieve") && !rendered.contains('\x1b'));
+
+    let output = nieve(&["docs", "function", "--format", "markdown"]);
+    assert!(output.status.success());
+    let markdown = String::from_utf8(output.stdout).unwrap();
+    assert!(markdown.starts_with("# Function declarations\n"));
+    assert!(markdown.contains("```nieve title=\"identity.nv\""));
+
+    let output = nieve(&[
+        "docs",
+        "search",
+        "positional",
+        "parameters",
+        "--format",
+        "json",
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let matches: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(matches["topics"][0]["id"], "nv::syntax::parameter");
+
+    let index = nieve(&["docs", "list", "--format", "json"]);
+    assert!(index.status.success());
+    assert_eq!(index.stdout, nieve(&["docs", "--format", "json"]).stdout);
+}
+
+#[test]
+fn lsp_help_shows_working_examples() {
+    let examples: &[(&[&str], &[&str])] = &[
+        (
+            &["lsp"],
+            &["nieve lsp start", "nieve lsp hover", "nieve lsp completion"],
+        ),
+        (&["lsp", "start"], &["nieve lsp start"]),
+        (
+            &["lsp", "hover"],
+            &[
+                "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5",
+                "nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5",
+            ],
+        ),
+        (
+            &["lsp", "definition"],
+            &[
+                "nieve lsp goto-definition examples/syntax/valid/function_syntax.nv 6:5",
+                "nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5",
+                "nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14",
+            ],
+        ),
+        (
+            &["lsp", "completion"],
+            &[
+                "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7",
+                "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:8",
+                "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16",
+            ],
+        ),
+    ];
+    for &(args, examples) in examples {
+        let output = nieve(&[args, &["--help"]].concat());
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        let help = String::from_utf8_lossy(&output.stdout);
+        for example in examples {
+            assert!(help.contains(example), "{example:?} missing from {help}");
+        }
+    }
+}
+
+#[test]
+fn generated_usage_matches_the_binary() {
+    let output = nieve(&["__usage_spec__"]);
+    assert!(output.status.success(), "{output:?}");
+
+    let emitted = String::from_utf8(output.stdout).expect("UTF-8 Usage spec");
+    let committed = include_str!("../nieve.usage.kdl").replace("\r\n", "\n");
+    assert!(
+        emitted == committed,
+        "run `mise run render` to refresh the Usage spec"
+    );
+}

@@ -1,0 +1,43 @@
+# Repository Agent Guide
+
+Nieve is a semantic-first, embeddable programming language implemented in Rust. The playground supports concrete syntax and AST inspection, syntax diagnostics, and same-file LSP hover, definition, and completion.
+
+## Commands
+
+- `mise run build` / `mise run b` builds the root CLI.
+- `mise run test` / `mise run t` runs the Rust tests.
+- `mise run test:cli` runs the CLI invocation corpus.
+- `mise run nvim:build` builds the binary and Neovim parser with the Tree-sitter CLI.
+- `mise run nvim:test` verifies the editor integration in headless Neovim.
+- `mise run render` regenerates Usage KDL, shell completions, and the man page.
+- `mise run site:dev` / `mise run site:build` run the Fumadocs reference under `site/` (Node comes from `site/mise.toml`).
+- `mise run fmt` formats Rust, Markdown, and TOML.
+- `mise run lint` checks Markdown, TOML, Rust, and the generated Usage spec.
+
+## Layout
+
+- `src/main.rs` owns startup. `src/cli.rs` owns `Cli`, `Commands`, and dispatch. `src/cli/` contains command arguments and handlers. A command with subcommands keeps each subcommand in its own file under the parent command's directory. Shared source loading and output formatting live in `src/source.rs` and `src/report.rs`.
+- `tests/cli.rs` exercises the built binary with valid and invalid invocations.
+- `examples/syntax/` contains valid input and isolated syntax errors to inspect with `nieve tree` and `nieve check`.
+- `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.
+- `crates/nieve_frontend/` parses source and provides diagnostics and symbol lookup. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes.
+- `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic index and completion values from page frontmatter. `docs/` outside that directory holds language design notes.
+- `crates/nieve_markdown/` renders shared Markdown as text lines and styled spans. The CLI applies terminal colors or exports JSON. A bare `nieve docs` lists pages. An interactive terminal reader is deferred, and `nieve docs list` remains the explicit index command.
+- `site/` serves the shared reference through TanStack Start and Fumadocs, and builds Nieve fence highlighting from the Tree-sitter grammar and editor query. See `site/README.md` for local commands.
+- `tasks.toml` owns common mise tasks. Put tasks that need script logic under `xtasks/tasks/`.
+- `nieve.usage.kdl`, `completions/`, and `man/man1/nieve.1` are generated. Edit the Rust CLI declarations and run `mise run render` when the interface changes.
+- `editors/nvim/` provides the `require("nieve").setup()` plugin for Neovim 0.11+. The project-local `.lazy.lua` loads it from this checkout. Keep editor setup and UI in Lua and language logic in Rust.
+- `:NieveDocs [topic]` and `require("nieve").docs(topic)` open the embedded reference without an attached language server. The editor consumes `nieve docs --format json` and applies the renderer's byte spans as highlights.
+- The Neovim plugin defaults to `inlay_hints = false`. The project-local `.lazy.lua` enables hints and maps `<leader>uI` to `:NieveInlayHints` for the current Nieve buffer.
+- `docs/` contains the language design. Start with `docs/architecture.md` and read the relevant topic document before implementing its examples. The documents identify open decisions and provisional syntax.
+
+## Design rules
+
+- Keep the `nieve` binary in the workspace root under `src/`. Put reusable language components under `crates/` as they are implemented.
+- Use the provisional Tree-sitter grammar for editor syntax inspection. Lower its concrete tree to Rust AST nodes with byte spans in the frontend. Name resolution and type analysis build on that AST.
+- Share diagnostics and analysis across the CLI, LSP, and future embedding hosts. Keep LSP messages and position encoding conversion at the protocol boundary.
+- Name built-in diagnostic codes `nv::domain::name`, for example `nv::syntax::missing_token`.
+- Directories define modules. Sibling source files contribute declarations to the same module. Follow `docs/modules.md` for package, workspace, and source layout.
+- Keep host API descriptors available to analysis. The embedding design separates those descriptors from executable callbacks. FuseVM is the planned execution foundation.
+- Use `usage-rs` derives for the CLI and the pinned `usage` tool for rendering. The frontend owns diagnostic data and the CLI owns text and JSON output.
+- Shared reference pages can use a Markdown feature once it renders on the Fumadocs site and through `nieve docs` in the terminal and Neovim. Site layout and navigation may use Fumadocs components.

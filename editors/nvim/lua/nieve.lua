@@ -1,0 +1,53 @@
+local M = {}
+
+---@class NieveOptions
+---@field lsp? boolean Enable the Nieve language server (default true).
+---@field cmd? string[] Command used to start the server (default `nieve lsp start`).
+---@field parser_path? string Path to a compiled Nieve parser outside runtimepath.
+---@field inlay_hints? boolean Show expected argument types in Nieve buffers (default false).
+---@field docs_cmd? string[] Executable and prefix used to run `nieve docs`.
+
+---@param topic? string Embedded topic ID or alias. Omit it to pick a topic.
+function M.docs(topic)
+    require("nieve.docs").open(topic)
+end
+
+---@param opts? NieveOptions
+function M.setup(opts)
+    opts = opts or {}
+    require("nieve.docs").setup(opts.docs_cmd, opts.cmd)
+
+    vim.filetype.add({ extension = { nv = "nieve" } })
+
+    local group = vim.api.nvim_create_augroup("Nieve", { clear = true })
+    vim.api.nvim_create_autocmd("LspAttach", {
+        group = group,
+        callback = function(event)
+            require("nieve.hover").attach(event)
+            require("nieve.inlay_hints").attach(event, opts.inlay_hints == true)
+        end,
+    })
+    vim.api.nvim_create_autocmd("FileType", {
+        group = group,
+        pattern = "nieve",
+        callback = function(event)
+            local path = opts.parser_path
+            if path and vim.fn.filereadable(path) == 0 then
+                path = nil
+            end
+            if vim.treesitter.language.add("nieve", { path = path }) then
+                vim.treesitter.start(event.buf, "nieve")
+            end
+        end,
+    })
+
+    vim.lsp.config("nieve", {
+        cmd = opts.cmd or { "nieve", "lsp", "start" },
+        filetypes = { "nieve" },
+        root_markers = { "workspace.nv", "package.nv", ".git" },
+    })
+
+    vim.lsp.enable("nieve", opts.lsp ~= false)
+end
+
+return M

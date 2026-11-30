@@ -1,17 +1,45 @@
 #:schema https://raw.githubusercontent.com/jdx/mise/refs/heads/main/schema/mise-task.json
 
 [bootstrap]
-run = ["cargo install"]
+description = "Install the CLI from this checkout"
+run = "cargo install --locked --path ."
+
+[build]
+description = "Build the CLI"
+alias = "b"
+run = "cargo build --locked"
+
+[test]
+description = "Run the Rust tests"
+alias = "t"
+run = "cargo test --locked"
+
+["test:cli"]
+description = "Run the CLI invocation corpus"
+run = "cargo test --locked --test cli"
+
+["nvim:build"]
+description = "Build the Nieve binary and Tree-sitter parser for Neovim"
+depends = ["build"]
+run = [
+  "mkdir -p target/nvim",
+  "tree-sitter build --output target/nvim/nieve.so crates/tree-sitter-nieve",
+]
+
+["nvim:test"]
+description = "Verify Tree-sitter and LSP integration in headless Neovim"
+depends = ["nvim:build"]
+run = "nvim --headless -u NONE -l editors/nvim/tests/smoke.lua"
 
 [clean]
 description = "Clean build artifacts"
 run = "cargo clean"
 
 [fmt]
-description = "Format TOML, Markdown and Rust and Lua files"
+description = "Format Rust, Markdown, and TOML"
 alias = ["format"]
 run = [
-  # "cargo fmt --all --",
+  "cargo fmt --all",
   "rumdl fmt",
   "tombi format"
 ]
@@ -22,5 +50,52 @@ alias = ["check"]
 run = [
   "rumdl check",
   "tombi check",
-  # "cargo clippy --workspace --all-targets -- -D warnings"
+  "cargo clippy --locked --workspace --all-targets -- -D warnings",
+  "usage lint nieve.usage.kdl --warnings-as-errors",
+]
+
+["site:install"]
+description = "Install the reference site Node dependencies"
+dir = "site"
+run = "npm ci"
+
+["site:dev"]
+description = "Run the Fumadocs reference site locally"
+dir = "site"
+depends = ["site:install"]
+run = "npm run dev"
+
+["site:build"]
+description = "Build the Fumadocs reference site"
+dir = "site"
+depends = ["site:install"]
+run = "npm run build"
+
+[render]
+description = "Regenerate the Usage spec, shell completions, and man page"
+depends = ["render:*"]
+
+["render:usage"]
+description = "Generate the Usage KDL spec"
+depends = ["build"]
+run = "cargo run --locked --quiet -- __usage_spec__ > nieve.usage.kdl"
+
+["render:completions"]
+description = "Generate shell completion scripts"
+depends = ["build"]
+run = [
+  "mkdir -p completions",
+  "cargo run --locked --quiet -- completion bash > completions/nieve.bash",
+  "cargo run --locked --quiet -- completion zsh > completions/_nieve",
+  "cargo run --locked --quiet -- completion fish > completions/nieve.fish",
+  "cargo run --locked --quiet -- completion powershell > completions/nieve.ps1",
+]
+
+["render:mangen"]
+description = "Generate the CLI man page"
+depends = ["render:usage"]
+env = { NO_COLOR = "1" }
+run = [
+  "mkdir -p man/man1",
+  "usage generate manpage --file nieve.usage.kdl > man/man1/nieve.1",
 ]

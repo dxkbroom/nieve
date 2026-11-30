@@ -1,0 +1,2 @@
+[tools]
+node = { version = "26.13.1", minimum_release_age = "0s", lazy = true }
