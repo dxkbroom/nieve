@@ -4,6 +4,17 @@ vim.opt.runtimepath:prepend(spec.dir)
 vim.cmd.filetype("on")
 require(spec.main).setup(spec.opts)
 
+-- Reproduce a later LspAttach handler binding K directly to the built-in hover.
+vim.api.nvim_create_autocmd("LspAttach", {
+    once = true,
+    callback = function(event)
+        vim.keymap.set("n", "K", vim.lsp.buf.hover, {
+            buffer = event.buf,
+            desc = "LSP Hover Documentation",
+        })
+    end,
+})
+
 local path = vim.fn.tempname() .. ".nv"
 vim.cmd.edit(path)
 assert(vim.bo.filetype == "nieve")
@@ -20,6 +31,9 @@ assert(vim.wait(5000, function()
     client = vim.lsp.get_clients({ name = "nieve", bufnr = buf })[1]
     return client ~= nil
 end), "Nieve LSP did not attach")
+assert(vim.wait(1000, function()
+    return vim.fn.maparg("K", "n", false, true).desc == "Nieve hover"
+end), "Nieve did not pick up the built-in K mapping")
 
 local params = {
     textDocument = { uri = vim.uri_from_bufnr(buf) },
@@ -33,9 +47,13 @@ assert(definition.result.uri == params.textDocument.uri)
 assert(definition.result.range.start.line == 0)
 assert(definition.result.range.start.character == 9)
 
-local function assert_hover(cursor, expected)
+local function assert_hover(cursor, expected, title, capture, command)
     vim.api.nvim_win_set_cursor(0, cursor)
-    vim.api.nvim_feedkeys("K", "x", false)
+    if command then
+        vim.cmd.NieveHover()
+    else
+        vim.api.nvim_feedkeys("K", "x", false)
+    end
     local hover_window
     assert(vim.wait(3000, function()
         for _, win in ipairs(vim.api.nvim_list_wins()) do
@@ -47,14 +65,20 @@ local function assert_hover(cursor, expected)
         return false
     end), "hover did not open a floating window")
     local config = vim.api.nvim_win_get_config(hover_window)
-    local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(hover_window), 0, -1, false)
+    local popup = vim.api.nvim_win_get_buf(hover_window)
+    local lines = vim.api.nvim_buf_get_lines(popup, 0, -1, false)
     assert(config.border[1] == "╭", vim.inspect(config.border))
-    assert(vim.deep_equal(lines, { expected }), vim.inspect(lines))
+    assert(config.title[1][1] == title, vim.inspect(config.title))
+    assert(vim.deep_equal(lines, { "  " .. expected .. "  " }), vim.inspect(lines))
+    assert(vim.wo[hover_window].winblend == 0)
+    local marks = vim.api.nvim_buf_get_extmarks(popup, vim.api.nvim_create_namespace("nieve.hover"),
+        0, -1, { details = true })
+    assert(vim.iter(marks):any(function(mark) return mark[4].hl_group == capture end), vim.inspect(marks))
     vim.api.nvim_win_close(hover_window, true)
 end
 
-assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int")
-assert_hover({ 2, 4 }, "value input: Int")
+assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve")
+assert_hover({ 2, 4 }, "value input: Int", " Parameter ", "@variable.parameter.nieve")
 
 local completion = assert(client:request_sync("textDocument/completion", {
     textDocument = params.textDocument,
@@ -73,4 +97,21 @@ assert(vim.treesitter.get_parser(buf, "nieve"):parse()[1]:root():has_error())
 vim.api.nvim_buf_set_lines(buf, 5, 6, false, { source[6] })
 assert(vim.wait(5000, function() return #vim.diagnostic.get(buf) == 0 end), "diagnostic did not clear")
 assert(vim.fn.filereadable(path) == 0, "the smoke test should exercise unsaved text")
+
+local custom_hover = function() end
+vim.api.nvim_create_autocmd("LspAttach", {
+    once = true,
+    callback = function(event)
+        vim.keymap.set("n", "K", custom_hover, { buffer = event.buf, desc = "Custom K" })
+    end,
+})
+vim.cmd("hide edit " .. vim.fn.fnameescape(vim.fn.tempname() .. ".nv"))
+local custom_buf = vim.api.nvim_get_current_buf()
+vim.api.nvim_buf_set_lines(custom_buf, 0, -1, false, source)
+assert(vim.wait(5000, function()
+    return #vim.lsp.get_clients({ name = "nieve", bufnr = custom_buf }) == 1
+end))
+assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve", true)
+assert(vim.fn.maparg("K", "n", false, true).callback == custom_hover, "custom K mapping was replaced")
+
 print("Nieve highlighting, hover rendering, definition, completion, and unsaved diagnostics passed")
