@@ -1,0 +1,79 @@
+use std::ops::Range;
+
+use tree_sitter::Node;
+
+pub struct Symbol<'a> {
+    pub signature: &'a str,
+    pub definition: Range<usize>,
+}
+
+pub(super) fn at<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<Symbol<'a>> {
+    if offset >= source.len() {
+        return None;
+    }
+    let name = root.descendant_for_byte_range(offset, offset + 1)?;
+    if name.kind() != "identifier" {
+        return None;
+    }
+    let parent = name.parent()?;
+    let spelling = source.get(name.byte_range())?;
+    match parent.kind() {
+        "function_declaration" if parent.child_by_field_name("name") == Some(name) => {
+            return function_symbol(parent, source);
+        }
+        "parameter" if parent.child_by_field_name("binding") == Some(name) => {
+            return parameter_symbol(parent, source);
+        }
+        "block" => {}
+        "argument" if parent.child_by_field_name("value") == Some(name) => {}
+        "call_expression" if parent.child_by_field_name("callee") == Some(name) => {}
+        _ => return None,
+    }
+
+    let mut enclosing = parent;
+    while enclosing.kind() != "function_declaration" {
+        enclosing = enclosing.parent()?;
+    }
+    if let Some(parameters) = enclosing.child_by_field_name("parameters") {
+        let mut cursor = parameters.walk();
+        for parameter in parameters.named_children(&mut cursor) {
+            if let Some(binding) = parameter.child_by_field_name("binding")
+                && source.get(binding.byte_range()) == Some(spelling)
+            {
+                return parameter_symbol(parameter, source);
+            }
+        }
+    }
+
+    let mut cursor = root.walk();
+    let mut matching = root.named_children(&mut cursor).filter(|node| {
+        node.kind() == "function_declaration"
+            && node
+                .child_by_field_name("name")
+                .and_then(|name| source.get(name.byte_range()))
+                == Some(spelling)
+    });
+    let declaration = matching.next()?;
+    if matching.next().is_some() {
+        return None;
+    }
+    function_symbol(declaration, source)
+}
+
+fn function_symbol<'a>(function: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
+    let name = function.child_by_field_name("name")?;
+    let body = function.child_by_field_name("body")?;
+    Some(Symbol {
+        signature: source
+            .get(function.start_byte()..body.start_byte())?
+            .trim_end(),
+        definition: name.byte_range(),
+    })
+}
+
+fn parameter_symbol<'a>(parameter: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
+    Some(Symbol {
+        signature: source.get(parameter.byte_range())?,
+        definition: parameter.child_by_field_name("binding")?.byte_range(),
+    })
+}

@@ -1,4 +1,6 @@
-use std::path::PathBuf;
+mod report;
+
+use std::{path::PathBuf, process::ExitCode};
 
 #[derive(usage_rs::Args)]
 #[usage(
@@ -26,7 +28,19 @@ pub(super) struct Check {
 }
 
 impl Check {
-    pub(super) fn run(self) {
-        println!("check file={:?} format={}", self.file, self.format);
+    pub(super) fn run(self) -> Result<ExitCode, String> {
+        let (source, parsed) = super::parse_file(&self.file)?;
+        let diagnostics = parsed.diagnostics();
+        if self.format == "json" {
+            report::print_json(&self.file, &diagnostics);
+        } else {
+            report::print_text(&self.file, source, &diagnostics);
+        }
+
+        Ok(if diagnostics.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        })
     }
 }

@@ -11,7 +11,9 @@ pub(super) struct Tree {
 }
 
 impl Tree {
-    pub(super) fn run(self) {
-        println!("tree file={:?}", self.file);
+    pub(super) fn run(self) -> Result<(), String> {
+        let (_, parsed) = super::parse_file(&self.file)?;
+        println!("{}", parsed.syntax_tree());
+        Ok(())
     }
 }

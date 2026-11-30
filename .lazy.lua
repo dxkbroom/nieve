@@ -1,0 +1,16 @@
+local spec = vim.fs.find(".lazy.lua", { upward = true, path = vim.uv.cwd() })[1]
+local root = vim.fs.dirname(spec)
+
+return {
+    {
+        name = "nieve",
+        dir = root .. "/editors/nvim",
+        main = "nieve",
+        lazy = false,
+        opts = {
+            cmd = { root .. "/target/debug/nieve", "lsp", "start" },
+            lsp = vim.fn.executable(root .. "/target/debug/nieve") == 1,
+            parser_path = root .. "/target/nvim/nieve.so",
+        },
+    },
+}

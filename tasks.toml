@@ -18,6 +18,19 @@ run = "cargo test --locked"
 description = "Run the CLI invocation corpus"
 run = "cargo test --locked --test cli"
 
+["nvim:build"]
+description = "Build the Nieve binary and Tree-sitter parser for Neovim"
+depends = ["build"]
+run = [
+  "mkdir -p target/nvim",
+  "tree-sitter build --output target/nvim/nieve.so crates/tree-sitter-nieve",
+]
+
+["nvim:test"]
+description = "Verify Tree-sitter and LSP integration in headless Neovim"
+depends = ["nvim:build"]
+run = "nvim --headless -u NONE -l editors/nvim/tests/smoke.lua"
+
 [clean]
 description = "Clean build artifacts"
 run = "cargo clean"

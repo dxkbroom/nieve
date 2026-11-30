@@ -1,0 +1,13 @@
+[package]
+name = "nieve_frontend"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+tree-sitter = "0.26"
+tree-sitter-nieve = { path = "../tree-sitter-nieve" }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,5 +1,5 @@
 mod cli;
 
-fn main() {
-    cli::Cli::parse().run();
+fn main() -> std::process::ExitCode {
+    cli::Cli::parse().run()
 }

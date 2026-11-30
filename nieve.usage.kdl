@@ -5,7 +5,7 @@ about "Inspect and check Nieve source code"
 long_about #"""
 Inspect and check Nieve source code
 
-In the playground scaffold, tree, ast, check, and lsp echo their invocation.
+The playground can inspect concrete syntax and report syntax diagnostics.
 """#
 arg_required_else_help #true
 subcommand_required #true
@@ -31,7 +31,7 @@ Print the declarations and expressions lowered from one source file, with their 
     arg <FILE> help="Nieve source file"
     example "nieve ast main.nv" help="Inspect what the frontend will analyze"
 }
-cmd check help="Report syntax and semantic diagnostics" {
+cmd check help="Report syntax diagnostics" {
     flag --format help="Diagnostic output format" default=text {
         arg <FORMAT> {
             choices text json
@@ -47,14 +47,21 @@ cmd check help="Report syntax and semantic diagnostics" {
     exit_code 1 "At least one error diagnostic"
     exit_code 2 "Invalid invocation or analysis could not be completed"
 }
-cmd lsp help="Start the language server over stdio" {
-    long_help #"""
-Start the language server over stdio
-
-Serve Language Server Protocol messages over stdin and stdout. Server logs go to stderr.
-"""#
+cmd lsp help="Start or query the language server" subcommand_required=#true {
     flag "-h --help" help="Print help" action=help builtin=#true
-    example "nieve lsp" help="Launch the server from an editor"
+    cmd start help="Start the language server over stdio" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+    }
+    cmd hover help="Request hover information from a fresh language server" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg <POSITION> help="1-based line and column in LINE:COLUMN form"
+    }
+    cmd definition help="Request the definition location from a fresh language server" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg <POSITION> help="1-based line and column in LINE:COLUMN form"
+    }
 }
 cmd completion help="Print a shell completion script" {
     flag "-h --help" help="Print help" action=help builtin=#true
