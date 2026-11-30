@@ -710,6 +710,29 @@ The following projects and specifications are relevant to implementing Nieve but
 | Logos | Lexer generation in Rust | [Documentation](https://logos.maciej.codes/) · [Repository](https://github.com/maciejhirsz/logos) |
 | Chumsky | Parser combinators and error recovery | [API](https://docs.rs/chumsky/) · [Repository](https://github.com/zesterer/chumsky) |
 
+### Context, effects, resources and observability
+
+These sources are references for the current Nieve design, not compatibility targets. Existing version references elsewhere in this document are historical; this revision does not claim to have verified latest stable releases.
+
+| Project | Areas to study | References |
+| --- | --- | --- |
+| Scala 3 | By-name parameters, context functions, givens, constraints | [Reference](https://docs.scala-lang.org/scala3/reference/), [context functions](https://docs.scala-lang.org/scala3/reference/contextual/context-functions.html), [SIPs](https://docs.scala-lang.org/sips/), [compiler](https://github.com/scala/scala3) |
+| Koka | Effect rows, inference and user-defined effect handlers | [Documentation](https://koka-lang.github.io/koka/doc/index.html), [repository](https://github.com/koka-lang/koka) |
+| Kotlin Coroutines | Scope, Job, Deferred, supervision, dispatchers, Flow, channels | [Guide](https://kotlinlang.org/docs/coroutines-overview.html), [API](https://kotlinlang.org/api/kotlinx.coroutines/), [repository](https://github.com/Kotlin/kotlinx.coroutines) |
+| Effect | Typed requirements, Context, Layer, Scope, MemoMap, Cause and Exit | [Documentation](https://effect.website/docs/), [repository](https://github.com/Effect-TS/effect) |
+| ZIO | Resource scopes, layers, interruption and dependency graphs | [Scope](https://zio.dev/reference/resource/scope/), [ZLayer](https://zio.dev/reference/contextual/zlayer/), [repository](https://github.com/zio/zio) |
+| Cats Effect | Resource, fibers, cancellation-safe acquisition | [Resource](https://typelevel.org/cats-effect/docs/std/resource), [repository](https://github.com/typelevel/cats-effect) |
+| Python contextlib | Context managers and ExitStack | [Documentation](https://docs.python.org/3/library/contextlib.html) |
+| JavaScript/TypeScript | Explicit resource management and disposables | [TC39 proposal](https://github.com/tc39/proposal-explicit-resource-management), [TypeScript handbook](https://www.typescriptlang.org/docs/handbook/variable-declarations.html) |
+| Lua | To-be-closed variables | [Lua 5.4 reference](https://www.lua.org/manual/5.4/manual.html#3.3.8) |
+| error-stack | Typed report context/history, attachments, reclassification | [API](https://docs.rs/error-stack/), [repository](https://github.com/hashintel/hash/tree/main/libs/error-stack) |
+| miette | Structured diagnostics, spans, labels, help, rendering | [API](https://docs.rs/miette/), [repository](https://github.com/zkat/miette) |
+| tracing / OpenTelemetry | Optional span correlation and structured instrumentation | [tracing](https://docs.rs/tracing/), [OpenTelemetry specification](https://opentelemetry.io/docs/specs/otel/) |
+| Tokio | Host async scheduling, blocking pools and cancellation limitations | [Documentation](https://tokio.rs/), [API](https://docs.rs/tokio/), [repository](https://github.com/tokio-rs/tokio) |
+| Monty | Host request/resume, external calls, snapshots and pending futures | [Documentation](https://pydantic.dev/docs/monty/), [repository](https://github.com/pydantic/monty) |
+
+Take semantic separation of context, construction and lifetime, not a mandatory Effect wrapper at every call. Prefer typed named requirements, intrinsic effect handling, and standard-library helpers written in Nieve over trusted primitives. Rust owns native resources; a Monty-inspired boundary is not a claim that Monty excludes opaque host object references. Version-specific APIs and FuseVM feasibility still require direct implementation research.
+
 ### Reference maintenance
 
 References are intended to evolve alongside Nieve.

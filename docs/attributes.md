@@ -1,0 +1,151 @@
+# Attributes and materialized effects
+
+Attributes are specialized compile-time callable declarations with a constrained execution contract. They describe semantic entities, configure environments and produce typed effects. Imports, documentation, diagnostics and framework metadata use the same mechanism rather than independent statement or comment DSLs.
+
+## Attachment
+
+```nieve
+#![meta::doc("User management")]
+
+#[meta::doc("Finds a user")]
+function find_user(id: Int) -> User? {
+    #![scope::import(std::time, types: [DateTime])]
+    // ...
+}
+```
+
+`#[...]` is an outer attribute, attached to the following entity. `#![...]` is an inner attribute, attached to the containing semantic context, including lexical blocks. These are attachment modes, not different attribute kinds. Inner attributes configure the block, not the runtime statement sequence. Requiring them at the beginning of the block is preferred.
+
+```nieve
+function process() {
+    {
+        #![scope::import(std::json, members: [decode])]
+        #![lint::allow(lint::unused_variable, reason: "Legacy format")]
+        // decode and policy apply to this block.
+    }
+}
+```
+
+## Targets
+
+The following is a proposed semantic target inventory. The exact enum spelling and declaration grammar remain illustrative.
+
+```nieve
+enum AttributeTarget {
+    Workspace
+    Package
+    Module
+    File
+    Block
+    Function
+    Method
+    Parameter
+    Return
+    Type
+    Field
+    Trait
+    Implementation
+    EnumVariant
+    Variable
+    Attribute
+    Loader
+    Searcher
+    Macro
+}
+```
+
+Workspace, package, module, file and block naturally use inner attachment; declarations normally use outer attachment. Target and attachment are separate semantic concepts. An attribute that accepts both a function and a block can be used in both modes without defining two attributes. An explicit attachment policy is optional and not yet required.
+
+```nieve
+#[meta::targets([.file, .function, .block])]
+#[meta::repeatable(true)]
+attribute allow(
+    _ diagnostic: DiagnosticRef,
+    reason: Markdown? = null
+) -> DiagnosticEffect {
+    return DiagnosticEffect(diagnostic: diagnostic, reason: reason)
+}
+```
+
+## Declarations and namespaces
+
+Attributes use the dedicated `attribute` keyword and share the callable signature grammar with functions, loaders and searchers. They can themselves have meta-attributes. Compiler-known bootstrap facilities establish the primitive contract without circular self-definition.
+
+Canonical foundational namespaces are proposed under `nv`, with fixed short aliases such as `meta` and `scope`. Namespacing is an established direction; the exact alias inventory is not finalized.
+
+| Namespace | Proposed core facilities |
+| --- | --- |
+| `nv::meta` | `targets`, `repeatable`, `retention`, `doc`, `since`, `deprecated` |
+| `nv::scope` | `import`, `export`, `prelude` |
+| `nv::project` | `workspace`, `package`, `dependency`, extension registration |
+| `nv::lint` | `allow`, `warn`, `deny` |
+| `nv::reflect` | Reflection policy |
+| `nv::capability` | Capability requirements |
+
+`phase` and `inherit` are possible meta-attributes. Prefer a small compiler-known substrate, standard-library definitions and independently supplied ecosystem attributes. Test and entrypoint discovery are additional candidates, not finalized core requirements.
+
+## Open effects, controlled operations
+
+An attribute returns typed materializable values. There is no closed enumeration of every possible effect schema. Libraries and hosts may define their own schemas; core semantic operations such as introducing bindings require compiler-recognized contracts and validation. Merely returning metadata does not grant compiler mutation or runtime enforcement.
+
+```nieve
+struct RouteEffect {
+    path: RoutePattern
+    method: HttpMethod
+}
+
+#[meta::targets([.function])]
+#[meta::retention(.runtime)]
+attribute route(
+    _ path: RoutePattern,
+    method: HttpMethod = .get
+) -> RouteEffect {
+    return RouteEffect(path: path, method: method)
+}
+
+#[web::route("/users", method: .get)]
+function get_users() -> List<User> {
+    // ...
+}
+```
+
+The materialized effect records schema identity, target identity, typed value and originating attribute instance. Multiple attributes may produce the same effect schema. Consumers query the effect rather than recognizing specific syntax.
+
+```rust
+// Conceptual Rust representation, not a finalized public API.
+pub struct MaterializedEffect {
+    pub schema: SchemaId,
+    pub target: EntityId,
+    pub origin: AttributeInstanceId,
+    pub value: SemanticValue,
+}
+```
+
+The compiler, analyzer, custom lint rules, docs, LSP and host consume shared materialized data. Schema identities must be meaningful across tool and artifact boundaries; raw process-local Rust TypeId alone is insufficient.
+
+## Documentation and reflection
+
+```nieve
+#[meta::doc("Returns the **active** user.", returns: "The matching user.")]
+#[meta::since("1.2.0")]
+function get_user(
+    #[meta::doc("Unique user identifier")]
+    id: Int
+) -> User? {
+    // ...
+}
+```
+
+The signature supplies types and parameter identities; typed Markdown supplies prose. Do not require JSDoc/PHPDoc-style tags duplicating semantic information.
+
+Reflection may expose retained attribute arguments and effects on packages, modules, files and declarations. Compile-time reflection may see richer semantic information than runtime reflection. Candidate retention levels are source, analysis, artifact and runtime. Retaining an effect does not require re-executing its attribute.
+
+## Ordering and inheritance
+
+Bootstrap configuration precedes extension registration and resolution. Scope-producing attributes precede analysis of the affected signatures and bodies. Metadata is finalized as its dependencies become available. Prefer textual-order independence where dependencies permit it; conflicts should be diagnosed, not silently overwritten. This is a dependency model, not a fixed single-pass algorithm.
+
+Inheritance of an effect differs from inheriting an attribute instance: module imports may influence a file scope without copying the module's attribute onto every declaration. Documentation normally does not propagate. Diagnostic policy may propagate, but cannot suppress mandatory language errors.
+
+## Open decisions
+
+Effect trait/materialization contract, multiple-effect return representation, explicit attachment policies, retention defaults, phase ordering and cycles, attribute discovery through imports, overload-family targets, declaration generation effects, permissions and schema versioning. Exact meta-attribute names and signatures remain provisional.

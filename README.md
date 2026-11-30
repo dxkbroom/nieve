@@ -228,6 +228,13 @@ The embedding model explores:
 Embedded environments should be able to expose their own capabilities without
 requiring changes to the core language or its fundamental conventions.
 
+The preferred Monty-inspired boundary keeps native Rust resources host-owned.
+Guest operations produce typed requests; Rust authorizes and executes them and
+resumes the relevant computation with encoded responses. Concurrent native IO
+and host-configurable dispatchers need not imply a shared multithreaded guest
+heap. FuseVM remains the intended execution foundation, subject to integration
+research. See [Embedding](docs/embedding.md) and [Capabilities](docs/capabilities.md).
+
 The runtime architecture, memory management model, and host interoperability
 interfaces are still under design.
 
@@ -327,11 +334,68 @@ development tooling.
 The concrete syntax representation, intermediate representations, execution
 strategy, and runtime implementation remain open design decisions.
 
+## Emerging language design
+
+- Named computational operations rather than symbolic computational operators.
+- Rich callable signatures, effect inference and effect-polymorphic callbacks.
+- Typed expected errors with intrinsic throw, try and try_report; structured Report, Cause and Exit.
+- Named contextual requirements, optional lookup and typed materialized Context values.
+- Contextual provide, defer, using and managed resource lifetimes.
+- Kotlin-inspired structured concurrency and host-controlled dispatchers (provisional).
+- Effect-inspired layer construction and scoped memoization (provisional).
+
+## Language design
+
+Nieve's language design is documented incrementally as its architecture,
+syntax, semantics, and tooling evolve.
+
+- [Language architecture](docs/architecture.md)
+- [Packages, modules, and scopes](docs/modules.md)
+- [CodeObjects, symbols, and resources](docs/code_objects.md)
+- [Attributes and materialized effects](docs/attributes.md)
+- [Callable declarations and overloads](docs/callables.md)
+- [Compile-time evaluation and macros](docs/comptime.md)
+- [Typed literals](docs/typed_literals.md)
+- [Embedding and semantic tooling](docs/embedding.md)
+- [Signatures and overloads](docs/signatures.md)
+- [Operations](docs/operations.md)
+- [Semantic contracts](docs/contracts.md)
+- [Bindings](docs/bindings.md)
+- [Errors and reports](docs/errors.md)
+- [Requirements](docs/requirements.md)
+- [Typed contexts and provisioning](docs/context.md)
+- [Computational effects](docs/effects.md)
+- [Resources and finalization](docs/resources.md)
+- [Capabilities](docs/capabilities.md)
+
+These documents describe established design directions, proposed language
+features, and unresolved architectural questions. They are not yet a
+formal language specification.
+
+The current requirements, context, effects, resources and capabilities drafts
+record the latest direction. Earlier examples in unchanged documents may use
+obsolete syntax (including `capture`, symbolic computation or nullable
+shorthand); the newer specifications take precedence. Concurrency, layers and
+tracing remain provisional sections pending their own specifications.
+
+See [Inspirations](docs/inspiration.md) for the languages, runtimes,
+compilers, analyzers, and tools that influence Nieve's design.
+
 ## Inspirations
 
 Nieve draws inspiration from existing languages, runtimes, compilers, and developer tools. These projects serve as design and implementation references rather than compatibility targets or dependencies.
 
-### Language design
+### Emerging language design
+
+- Named computational operations rather than symbolic computational operators.
+- Rich callable signatures, effect inference and effect-polymorphic callbacks.
+- Typed expected errors with intrinsic throw, try and try_report; structured Report, Cause and Exit.
+- Named contextual requirements, optional lookup and typed materialized Context values.
+- Contextual provide, defer, using and managed resource lifetimes.
+- Kotlin-inspired structured concurrency and host-controlled dispatchers (provisional).
+- Effect-inspired layer construction and scoped memoization (provisional).
+
+## Language design
 
 | Language | Areas of interest |
 | --- | --- |
@@ -343,6 +407,10 @@ Nieve draws inspiration from existing languages, runtimes, compilers, and develo
 | [Python](https://www.python.org/) | Readability, comprehensions, decorators, reflection, and language-level protocols. |
 | [PHP](https://www.php.net/) | Attributes, reflection, named arguments, traits, and native extensions. |
 | [Swift](https://www.swift.org/) | Calling conventions, argument labels, initializers, collection construction, and protocol-based literals. |
+| [Scala](https://www.scala-lang.org/) | By-name parameters, contextual functions, generic programming. |
+| [Koka](https://koka-lang.github.io/koka/) | Effect polymorphism and effect handlers (research). |
+
+Resource and effect inspirations include [Effect](https://effect.website/), [ZIO](https://zio.dev/), [Cats Effect](https://typelevel.org/cats-effect/), [Kotlin Coroutines](https://kotlinlang.org/docs/coroutines-overview.html), [error-stack](https://docs.rs/error-stack/), [miette](https://docs.rs/miette/) and [OpenTelemetry](https://opentelemetry.io/).
 
 ### Implementation and runtime
 
@@ -400,7 +468,10 @@ constructs are sufficient.
 | Reflection | Exploring |
 | Embedding architecture | Exploring |
 | Memory management | Undecided |
-| Execution model | Undecided |
+| Execution model | Monty-style boundary preferred; integration unverified |
+| Named requirements and typed contexts | Preferred direction |
+| Computational effects and resources | Preferred direction; exact grammar open |
+| Structured concurrency, layers and tracing | Exploring |
 | Standard library | Undecided |
 | Static analyzer | Planned |
 | Formatter | Planned |

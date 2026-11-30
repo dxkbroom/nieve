@@ -1,0 +1,64 @@
+# Language architecture
+
+Nieve is a semantic-first, embeddable general-purpose language. Its compiler, analyzer and tooling share an understanding of the language rather than reconstructing semantics independently.
+
+## Design baseline
+
+- Rust implements the frontend, compiler, analyzer, linter, formatter, LSP, CLI and embedding infrastructure.
+- FuseVM is the underlying execution foundation; Nieve should reuse its instruction and execution infrastructure rather than implement an independent VM.
+- Strict conventions govern project organization. Extensibility adds capabilities, not alternative package layouts or grammars.
+- Names use `snake_case` for ordinary identifiers and `PascalCase` for type-level identifiers.
+- The source extension is `.nv`; the language identifier is `nieve`.
+- Semantic metadata is structured, typed, discoverable and reusable by tooling and hosts.
+
+## Shared semantic model
+
+```text
+Source / external resources / host descriptors
+                 |
+       Rust frontend and resolver
+                 |
+          Semantic database
+        /        |         \
+   Analyzer    Compiler    Documentation / LSP / lint
+                 |
+             Nieve IR
+                 |
+         FuseVM instructions
+                 |
+          Runtime / host
+```
+
+The semantic model includes entities, scopes, types, declaration identities, CodeObjects, attribute instances, materialized effects and dependency provenance. Runtime reflection uses retained projections of this model, not necessarily the full compiler database.
+
+Compile-time and runtime execution must have distinct capability environments. Reusing FuseVM for compile-time evaluation is a preferred implementation direction, not yet a verified integration contract. Native extensions and host callbacks must obey the relevant phase and permission boundaries.
+
+## Computational contracts and runtime boundary
+
+The semantic database records callable effect sets (typed expected errors, named requirements, suspension), optional dependencies, effect-polymorphic substitutions and pending managed-lifetime effects. These are distinct from materialized attribute effects. Context<R> stores typed materialized bindings; provide overlays a context. Layer recipes and memoization remain separate construction concerns. Userland functions can express verified effect transforms.
+
+A managed lifetime tree underlies resource_scope and coroutine_scope; no public bare scope requirement yet. Contextual defer, using, launch, async and scope helpers are library APIs over trusted runtime primitives. Report, Cause and Exit form shared diagnostic and outcome infrastructure. throw/try/try_report/provide are compiler-recognized callables rather than new statement grammar. The runtime must preserve scope ownership and finalization effects; precise algebra and lifetime escape checks remain open.
+
+Rust retains native resources and grant policies. Host calls suspend the relevant guest computation and emit typed requests; Rust dispatches operations and submits encoded responses. Initial direction: cooperative guest execution with concurrent host IO, host-controlled dispatchers and multiple outstanding requests. This is a desired integration contract, not a verified FuseVM feature set. The same semantic registration supplies analyzer information without running native operations. Compile-time and runtime authority remain separate.
+
+## Design documents
+
+- [Packages, modules and scopes](modules.md)
+- [CodeObjects, symbols and resources](code_objects.md)
+- [Attributes and effects](attributes.md)
+- [Callable declarations and overloads](callables.md)
+- [Compile-time evaluation and macros](comptime.md)
+- [Typed literals](typed_literals.md)
+- [Embedding and semantic tooling](embedding.md)
+- [Callable signatures](signatures.md)
+- [Operations](operations.md)
+- [Semantic contracts](contracts.md)
+- [Bindings](bindings.md)
+- [Errors and reports](errors.md)
+- [Requirements](requirements.md)
+- [Context and provisional layer design](context.md)
+- [Computational effects](effects.md)
+- [Managed resources and provisional concurrency](resources.md)
+- [Capabilities](capabilities.md)
+
+These documents record agreed design directions and explicitly identify proposed syntax or unresolved semantics. Examples are illustrative, not a complete executable language specification.
