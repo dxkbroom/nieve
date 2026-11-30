@@ -14,6 +14,12 @@ pub use symbol::{Completion, CompletionEdit, Symbol, SymbolKind};
 use tree_sitter::{Parser, Tree};
 
 use crate::Diagnostic;
+use crate::documentation::{self, Topic};
+
+pub struct KeywordDocumentation {
+    pub topic: &'static Topic,
+    pub span: std::ops::Range<usize>,
+}
 
 pub struct ParsedSource {
     tree: Tree,
@@ -52,6 +58,23 @@ impl ParsedSource {
 
     pub fn symbol_at<'a>(&self, source: &'a str, offset: usize) -> Option<Symbol<'a>> {
         symbol::at(self.tree.root_node(), source, offset)
+    }
+
+    pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {
+        if offset >= self.tree.root_node().end_byte() {
+            return None;
+        }
+        let token = self
+            .tree
+            .root_node()
+            .descendant_for_byte_range(offset, offset + 1)?;
+        match token.kind() {
+            "function" if !token.is_missing() => Some(KeywordDocumentation {
+                topic: &documentation::FUNCTION,
+                span: token.byte_range(),
+            }),
+            _ => None,
+        }
     }
 }
 

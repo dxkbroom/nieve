@@ -10,6 +10,10 @@ use super::ProbeArgs;
     example(
         "nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5",
         help = "Inspect the local parameter input in the function body"
+    ),
+    example(
+        "nieve lsp hover examples/syntax/valid/function_syntax.nv 1:1",
+        help = "Read declaration syntax on the function keyword"
     )
 )]
 pub(super) struct Hover {

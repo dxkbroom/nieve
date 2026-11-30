@@ -106,6 +106,21 @@ fn lsp_probes_query_a_stdio_server() {
     );
     assert_eq!(hover["contents"]["kind"], "plaintext");
 
+    let keyword = nieve(&["lsp", "hover", file, "1:1"]);
+    assert!(keyword.status.success(), "{keyword:?}");
+    let keyword: serde_json::Value = serde_json::from_slice(&keyword.stdout).unwrap();
+    assert_eq!(keyword["contents"]["kind"], "markdown");
+    assert!(
+        keyword["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("Declare a function")
+    );
+    assert_eq!(
+        keyword["range"]["end"],
+        serde_json::json!({ "line": 0, "character": 8 })
+    );
+
     let definition = nieve(&["lsp", "definition", file, "6:5"]);
     assert!(definition.status.success(), "{definition:?}");
     let definition: serde_json::Value = serde_json::from_slice(&definition.stdout).unwrap();
@@ -176,9 +191,42 @@ fn help_lists_the_playground_commands() {
     let output = nieve(&["--help"]);
     assert!(output.status.success(), "{output:?}");
     let help = String::from_utf8_lossy(&output.stdout);
-    for command in ["tree", "ast", "check", "lsp"] {
+    for command in ["tree", "ast", "check", "docs", "lsp"] {
         assert!(help.contains(command), "{command} missing from {help}");
     }
+}
+
+#[test]
+fn docs_list_read_and_complete_embedded_topics() {
+    let index = nieve(&["docs"]);
+    assert!(index.status.success(), "{index:?}");
+    let completion = nieve(&[
+        "__complete_word__",
+        "--shell",
+        "zsh",
+        "--line",
+        "nieve docs nv::syntax::",
+    ]);
+    assert!(completion.status.success(), "{completion:?}");
+    let completions = String::from_utf8(completion.stdout).unwrap();
+    let listing = String::from_utf8(index.stdout).unwrap();
+    for (alias, example) in [
+        ("function", "function identity(value input: Int) -> Int"),
+        ("parameter", "_ fallback: Int"),
+        ("call", "choose(first: 1, second: identity(value: 42), 0)"),
+    ] {
+        let topic = format!("nv::syntax::{alias}");
+        assert!(
+            listing.contains(&topic) && completions.contains(&topic),
+            "{topic}"
+        );
+        let page = nieve(&["docs", &topic]);
+        let short = nieve(&["docs", alias]);
+        assert!(page.status.success() && short.status.success());
+        assert_eq!(page.stdout, short.stdout);
+        assert!(String::from_utf8_lossy(&page.stdout).contains(example));
+    }
+    assert_eq!(nieve(&["docs", "unknown"]).status.code(), Some(2));
 }
 
 #[test]

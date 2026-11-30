@@ -3,7 +3,7 @@ local api = vim.api
 local namespace = api.nvim_create_namespace("nieve.hover")
 local padding = "  "
 
-local function highlight_signature(buf, signature, lines, is_function)
+local function highlight_code(buf, snippet, lines, source_row, preview_row)
     if not vim.treesitter.language.add("nieve") then
         return
     end
@@ -12,17 +12,12 @@ local function highlight_signature(buf, signature, lines, is_function)
         return
     end
 
-    -- The parser expects a complete function. Parse the fragment with synthetic
-    -- surrounding syntax and apply only captures inside the original signature.
-    local snippet = is_function and (signature .. " { 0 }")
-        or ("function hover(\n" .. signature .. "\n) -> Unit { 0 }")
-    local row_offset = is_function and 0 or 1
     local tree = vim.treesitter.get_string_parser(snippet, "nieve"):parse()[1]
     for id, node in query:iter_captures(tree:root(), snippet) do
         local row, col, end_row, end_col = node:range()
-        local line = lines[row + 1 - row_offset]
+        local line = lines[row + 1 - source_row]
         if line and row == end_row and end_col <= #line then
-            api.nvim_buf_set_extmark(buf, namespace, row - row_offset, col + #padding, {
+            api.nvim_buf_set_extmark(buf, namespace, preview_row + row - source_row, col + #padding, {
                 end_col = end_col + #padding,
                 hl_group = "@" .. query.captures[id] .. ".nieve",
             })
@@ -30,16 +25,13 @@ local function highlight_signature(buf, signature, lines, is_function)
     end
 end
 
-local function preview(signature)
-    local is_function = signature:match("^function%f[^%w_]") ~= nil
-    local lines = vim.split(signature, "\n", { plain = true })
+local function open_preview(lines, title)
     local padded = vim.tbl_map(function(line)
         return padding .. line .. padding
     end, lines)
-
     local buf, win = vim.lsp.util.open_floating_preview(padded, nil, {
         border = "rounded",
-        title = is_function and " Function " or " Parameter ",
+        title = title,
         title_pos = "left",
         max_width = 76,
         max_height = 12,
@@ -47,7 +39,32 @@ local function preview(signature)
     })
     vim.wo[win].winhighlight = "Normal:Pmenu,NormalFloat:Pmenu,FloatBorder:Comment,FloatTitle:Title"
     vim.wo[win].winblend = 0
-    highlight_signature(buf, signature, lines, is_function)
+    return buf
+end
+
+local function preview_signature(signature)
+    local is_function = signature:match("^function%f[^%w_]") ~= nil
+    local lines = vim.split(signature, "\n", { plain = true })
+    local buf = open_preview(lines, is_function and " Function " or " Parameter ")
+    -- Parse a complete function for highlighting, then show only the signature fragment.
+    local snippet = is_function and (signature .. " { 0 }")
+        or ("function hover(\n" .. signature .. "\n) -> Unit { 0 }")
+    highlight_code(buf, snippet, lines, is_function and 0 or 1, 0)
+end
+
+local function preview_reference(markdown)
+    local summary, example = markdown:match("^(.-)\n\n```nieve\n(.-)\n```$")
+    if not summary then
+        open_preview(vim.split(markdown, "\n", { plain = true }), " Syntax reference ")
+        return
+    end
+    local lines = vim.split(summary:gsub("`([^`]+)`", "%1"), "\n", { plain = true })
+    lines[#lines + 1] = ""
+    local preview_row = #lines
+    local code = vim.split(example, "\n", { plain = true })
+    vim.list_extend(lines, code)
+    local buf = open_preview(lines, " Syntax reference ")
+    highlight_code(buf, example, code, 0, preview_row)
 end
 
 local function show()
@@ -72,11 +89,13 @@ local function show()
             vim.notify(err.message, vim.log.levels.WARN)
             return
         end
-        local signature = result and result.contents and result.contents.value
-        if type(signature) == "string" and signature ~= "" then
-            preview(signature)
-        else
+        local contents = result and result.contents
+        if type(contents) ~= "table" or type(contents.value) ~= "string" or contents.value == "" then
             vim.notify("No Nieve hover information", vim.log.levels.INFO)
+        elseif contents.kind == "markdown" then
+            preview_reference(contents.value)
+        else
+            preview_signature(contents.value)
         end
     end, buf)
 end

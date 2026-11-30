@@ -48,6 +48,25 @@ cmd check help="Report syntax diagnostics" {
     exit_code 1 "At least one error diagnostic"
     exit_code 2 "Invalid invocation or analysis could not be completed"
 }
+cmd docs help="Read the embedded Nieve language reference" {
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg "[THING]" help="Reference topic. Omit it to list topics." {
+        choices {
+            choice nv::syntax::function help="Declare a function" {
+                alias function
+            }
+            choice nv::syntax::parameter help="Write labeled and positional parameters" {
+                alias parameter
+            }
+            choice nv::syntax::call help="Pass arguments to a function" {
+                alias call
+            }
+        }
+    }
+    example "nieve docs" help="List available reference topics"
+    example "nieve docs function" help="Read how to declare a function"
+    example "nieve docs nv::syntax::parameter" help="Look up a topic by its qualified name"
+}
 cmd lsp help="Start or query the language server" subcommand_required=#true {
     flag "-h --help" help="Print help" action=help builtin=#true
     cmd start help="Start the language server over stdio" {
@@ -60,6 +79,7 @@ cmd lsp help="Start or query the language server" subcommand_required=#true {
         arg <POSITION> help="1-based line and column in LINE:COLUMN form"
         example "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5" help="Inspect the signature of identity at its call site"
         example "nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5" help="Inspect the local parameter input in the function body"
+        example "nieve lsp hover examples/syntax/valid/function_syntax.nv 1:1" help="Read declaration syntax on the function keyword"
     }
     cmd definition help="Request the definition location from a fresh language server" {
         alias goto-definition

@@ -91,6 +91,20 @@ fn respond(request: Request, documents: &Documents) -> Response {
             if method == "textDocument/completion" {
                 return Some(serde_json::to_value(completion_items(document, offset)));
             }
+            if method == "textDocument/hover"
+                && let Some(reference) = document.parsed.keyword_documentation(offset)
+            {
+                return Some(serde_json::to_value(Hover {
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: format!(
+                            "{}\n\n```nieve\n{}\n```",
+                            reference.topic.summary, reference.topic.example
+                        ),
+                    }),
+                    range: Some(position::lsp_range(&document.text, reference.span)),
+                }));
+            }
             let symbol = document.parsed.symbol_at(&document.text, offset)?;
             let result = if method == "textDocument/hover" {
                 serde_json::to_value(Hover {

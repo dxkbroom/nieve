@@ -1,4 +1,5 @@
 pub(crate) mod ast;
+pub(crate) mod documentation;
 mod highlight;
 
 use std::{io::IsTerminal, path::Path, sync::Arc};

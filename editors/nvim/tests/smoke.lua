@@ -86,7 +86,7 @@ assert(#outside.result == 0, vim.inspect(outside.result))
 vim.cmd.NieveInlayHints()
 assert(not vim.lsp.inlay_hint.is_enabled(filter))
 
-local function assert_hover(cursor, expected, title, capture, command)
+local function hover_window_at(cursor, command)
     vim.api.nvim_win_set_cursor(0, cursor)
     if command then
         vim.cmd.NieveHover()
@@ -103,6 +103,11 @@ local function assert_hover(cursor, expected, title, capture, command)
         end
         return false
     end), "hover did not open a floating window")
+    return hover_window
+end
+
+local function assert_hover(cursor, expected, title, capture, command)
+    local hover_window = hover_window_at(cursor, command)
     local config = vim.api.nvim_win_get_config(hover_window)
     local popup = vim.api.nvim_win_get_buf(hover_window)
     local lines = vim.api.nvim_buf_get_lines(popup, 0, -1, false)
@@ -118,6 +123,20 @@ end
 
 assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve")
 assert_hover({ 2, 4 }, "value input: Int", " Parameter ", "@variable.parameter.nieve")
+
+local reference = hover_window_at({ 1, 0 })
+assert(vim.api.nvim_win_get_config(reference).title[1][1] == " Syntax reference ")
+local reference_buf = vim.api.nvim_win_get_buf(reference)
+local reference_text = table.concat(vim.api.nvim_buf_get_lines(reference_buf, 0, -1, false), "\n")
+assert(reference_text:find("Declare a function", 1, true), reference_text)
+assert(reference_text:find("function identity(value input: Int) -> Int", 1, true), reference_text)
+assert(not reference_text:find("```", 1, true), reference_text)
+local reference_marks = vim.api.nvim_buf_get_extmarks(reference_buf,
+    vim.api.nvim_create_namespace("nieve.hover"), 0, -1, { details = true })
+assert(vim.iter(reference_marks):any(function(mark)
+    return mark[4].hl_group == "@function.nieve"
+end), vim.inspect(reference_marks))
+vim.api.nvim_win_close(reference, true)
 
 local completion = assert(client:request_sync("textDocument/completion", {
     textDocument = params.textDocument,

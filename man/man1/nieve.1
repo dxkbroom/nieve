@@ -26,6 +26,9 @@ Print the frontend abstract syntax tree
 \fBcheck\fR
 Report syntax diagnostics
 .TP
+\fBdocs\fR
+Read the embedded Nieve language reference
+.TP
 \fBlsp\fR
 Start or query the language server
 .TP
@@ -144,6 +147,40 @@ Inspect diagnostic codes and spans
 .RS 4
 nieve check main.nv \-\-format json
 .RE
+.SH "NIEVE DOCS"
+Read the embedded Nieve language reference
+.PP
+\fBUsage:\fR nieve docs [OPTIONS] [<THING>]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<THING>\fR
+Reference topic. Omit it to list topics.
+\fBExamples:\fR
+.PP
+List available reference topics
+.PP
+.RS 4
+nieve docs
+.RE
+.PP
+Read how to declare a function
+.PP
+.RS 4
+nieve docs function
+.RE
+.PP
+Look up a topic by its qualified name
+.PP
+.RS 4
+nieve docs nv::syntax::parameter
+.RE
 .SH "NIEVE LSP"
 Start or query the language server
 .PP
@@ -220,6 +257,12 @@ Inspect the local parameter input in the function body
 .PP
 .RS 4
 nieve lsp hover examples/syntax/valid/function_syntax.nv 2:5
+.RE
+.PP
+Read declaration syntax on the function keyword
+.PP
+.RS 4
+nieve lsp hover examples/syntax/valid/function_syntax.nv 1:1
 .RE
 .SH "NIEVE LSP DEFINITION"
 Request the definition location from a fresh language server
