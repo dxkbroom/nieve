@@ -18,6 +18,22 @@ return {
         },
     },
     {
+        "MeanderingProgrammer/render-markdown.nvim",
+        optional = true,
+        opts = function(_, opts)
+            opts.code = opts.code or {}
+            opts.code.disable = opts.code.disable or {}
+            table.insert(opts.code.disable, "nieve")
+            opts.custom_handlers = opts.custom_handlers or {}
+            opts.custom_handlers.markdown = {
+                extends = true,
+                parse = function(context)
+                    return require("nieve.markdown").render(context)
+                end,
+            }
+        end,
+    },
+    {
         "nvim-tree/nvim-web-devicons",
         opts = {
             override_by_extension = {

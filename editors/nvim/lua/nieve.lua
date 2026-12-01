@@ -18,6 +18,14 @@ function M.setup(opts)
     require("nieve.docs").setup(opts.docs_cmd, opts.cmd)
 
     vim.filetype.add({ extension = { nv = "nieve" } })
+    local function load_parser()
+        local path = opts.parser_path
+        if path and vim.fn.filereadable(path) == 0 then
+            path = nil
+        end
+        return vim.treesitter.language.add("nieve", { path = path })
+    end
+    load_parser()
 
     local group = vim.api.nvim_create_augroup("Nieve", { clear = true })
     vim.api.nvim_create_autocmd("LspAttach", {
@@ -31,11 +39,7 @@ function M.setup(opts)
         group = group,
         pattern = "nieve",
         callback = function(event)
-            local path = opts.parser_path
-            if path and vim.fn.filereadable(path) == 0 then
-                path = nil
-            end
-            if vim.treesitter.language.add("nieve", { path = path }) then
+            if load_parser() then
                 vim.treesitter.start(event.buf, "nieve")
             end
         end,

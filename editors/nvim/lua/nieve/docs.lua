@@ -139,13 +139,13 @@ local function show_markdown(page)
     vim.bo[buf].modifiable = true
     api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(markdown, "\n", { plain = true }))
     api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+    show_window(buf)
     vim.bo[buf].filetype = "markdown"
     vim.bo[buf].modifiable = false
     vim.keymap.set("n", "gf", function()
         follow_markdown_link(topic)
     end, { buffer = buf, desc = "Follow reference link" })
     vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, desc = "Close Nieve reference" })
-    show_window(buf)
     pcall(function()
         require("render-markdown").buf_enable()
     end)
