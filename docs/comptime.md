@@ -1,46 +1,53 @@
 # Compile-time evaluation and macros
 
-## Hash syntax
+## Qualified hash syntax
 
-The established attribute syntax uses `#[...]` (outer) and `#![...]` (inner). The broader preferred direction is that `#` introduces an explicit compile-time facility. The following additional forms are proposals, not finalized grammar.
+The preferred direction is a family of qualified `#` prefixes, each establishing a distinct semantic and completion entry point. This replaces the earlier ambiguous bare `#name(...)` direction.
 
-| Syntax | Proposed meaning |
-| --- | --- |
-| `#name(...)` | Compile-time invocation or macro expansion |
-| `#(...)` | Compile-time expression |
-| `#{...}` | Compile-time block |
+| Syntax | Meaning | Completion target |
+| --- | --- | --- |
+| `#[...]` | Outer attribute | Visible attributes applicable to the following entity |
+| `#![...]` | Inner attribute | Visible attributes applicable to the containing scope |
+| `#:Type(...)`, `#:name(...)` | Typed literal interpretation | Visible literal interpreters and eligible associated types |
+| `#=function(...)` | Compile-time invocation | Compile-time eligible callables |
+| `#=(...)` | Explicit compile-time expression | Eligible expressions |
+| `#={...}` | Explicit compile-time block | Eligible declarations and expressions |
+| `#!macro(...)` | Macro expansion (prefix preferred, macro semantics provisional) | Visible macros |
 
-```nieve
-let size = #(1024 * 64)
-let pattern = #Regex("^[a-z]+$")
-let table = #{
-    // Compute a materializable value.
-}
+`#![` and `#!Identifier` are distinguished by the following token. Exact lexer/parser and recovery rules remain to be specified. The bare hash is not a proposed generic invocation syntax.
+
+```
+let size = #=multiply(1024, 64);
+let pattern = #:Regex("^[a-z]+$");
+let total = #=(add(10, 20));
+let table = #={
+    let values = generate_values();
+    sort(values)
+};
 ```
 
-Ordinary constructors retain ordinary execution semantics; explicit compile-time constructor evaluation is not necessarily the same as contextual literal interpretation.
+`#:` selects a literal callable with its own signature and generic arguments. It can receive exact source input rather than already evaluated values. See [typed literals](typed_literals.md). Ordinary constructors retain ordinary execution semantics. Type annotations do not trigger domain literal interpretation.
 
-Attribute arguments and specialized compile-time callable bodies already establish a compile-time context, so repeated hash markers are not preferred for ordinary nested compile-time calls.
+Attribute arguments and specialized compile-time callable bodies already establish compile-time contexts, so repeated `#=` markers are not preferred for ordinary eligible nested calls. `#:` still explicitly selects literal interpretation inside such contexts.
 
-```nieve
+```
+#[meta::doc(#:md("Returns the **active** user."))]
 #![scope::import(json(path("config.json")), value: config)]
 ```
+
+The attributes above illustrate separate attachment modes, not a valid combined attachment sequence on their own.
 
 ## Macro direction
 
 A macro is a proposed specialized callable that materializes syntax, rather than a value or attribute effect.
 
-```nieve
-macro measure(_ expression: Syntax<Expression>) -> Syntax<Expression> {
-    // Construct syntax that measures the expression at runtime.
-}
+```
+macro measure(_ expression: Syntax<Expression>) -> Syntax<Expression>;
 
-let elapsed = #measure(process_users())
+let elapsed = #!measure(process_users());
 ```
 
-The macro runs during compilation. Its expansion may execute at runtime. Syntax parameters are not automatically evaluated as runtime values.
-
-Attributes primarily produce effects attached to entities; loaders produce reusable CodeObjects; macros expand at invocation sites. Controlled declaration generation effects may eventually bridge attributes and macros without exposing unrestricted compiler mutation.
+The macro runs during compilation. Its expansion may execute at runtime. Syntax parameters are not automatically evaluated as runtime values. Attributes primarily produce effects attached to entities; loaders produce reusable CodeObjects; macros expand at invocation sites. Controlled declaration generation effects may eventually bridge attributes and macros without exposing unrestricted compiler mutation.
 
 ## Materialization
 
@@ -53,8 +60,8 @@ Attributes primarily produce effects attached to entities; loaders produce reusa
 | Macro | Syntax |
 | Literal interpreter | Validated typed value |
 
-These operations should track dependencies, provenance, permissions, execution budgets and cache invalidation. A restricted compile-time FuseVM environment is an implementation direction to investigate, not an established VM API.
+These operations should track dependencies, provenance, permissions, execution budgets and cache invalidation. Compile-time capability environments are separate from runtime environments. Packages may supply extensions, but installing a package is not unrestricted authority to execute native code or access the host. Editor services have separate activation and authority; see [tooling extensions](tooling.md). A restricted compile-time FuseVM environment remains an implementation direction to investigate, not an established VM API.
 
 ## Open decisions
 
-Hash invocation and block grammar, compile-time function eligibility, syntax quotation and splicing, hygiene, macro expansion ordering, typed versus untyped expansion, whether macros always require an explicit marker, and compile-time execution restrictions. No macro system is finalized.
+Compile-time eligibility contracts, syntax quotation and splicing, hygiene, macro expansion ordering, typed versus untyped expansion, precise prefix grammar, compile-time execution restrictions and dependency bootstrap. No macro system is finalized. Runtime representation and execution implementation are deliberately deferred.

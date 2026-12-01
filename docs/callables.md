@@ -12,7 +12,7 @@ Status: expanded design working document. This supersedes the earlier `callables
 
 ## 2. Shared signature grammar (established)
 
-Distinct declaration kinds have distinct semantic contracts but share a function-like grammar. `function`, `attribute`, `loader`, and `searcher` are preferred; `macro` is proposed. Examples below adopt the newer preferred semicolon and tail-expression style.
+Distinct declaration kinds have distinct semantic contracts but share a function-like grammar. `function`, `attribute`, `loader`, `searcher`, and `literal` are preferred; `macro` is proposed. Examples below adopt the newer preferred semicolon and tail-expression style.
 
 ```nieve
 function connect(host: String, port: Int = 443) -> Connection {
@@ -490,4 +490,10 @@ Effect generic binders and requirement sets are candidate compile-time semantic 
 
 ### Working keyword inventory (not a reserved-word grammar)
 
-Preferred declaration/binding/signature words: function, attribute, loader, searcher, operation, requirement, impl, extension, const, let, var, pub, self, when, throws, requires, suspend, variadic, deferred, lazy. Candidate type/declaration words: struct, enum, trait, type, error, macro. Candidate generic/contextual words: effect, effects, requirements, optional, late, as. Control flow examples use if, else, match, for, in, while, loop, break, continue, return; formal grammar is pending. Named computation and intrinsic callables should not become reserved keywords merely by virtue of their standard definitions.
+Preferred declaration/binding/signature words: function, attribute, loader, searcher, literal, operation, requirement, impl, extension, const, let, var, pub, self, when, throws, requires, suspend, variadic, deferred, lazy. Candidate type/declaration words: struct, enum, trait, type, error, macro. Candidate generic/contextual words: effect, effects, requirements, optional, late, as. Control flow examples use if, else, match, for, in, while, loop, break, continue, return; formal grammar is pending. Named computation and intrinsic callables should not become reserved keywords merely by virtue of their standard definitions.
+
+## 15. Explicit literal callables and widening
+
+`literal` is a specialized callable kind with ordinary signature features and a compile-time interpretation contract. Both unnamed type-associated overloads and named literal families are preferred. Invoke with `#:Type(...)` or `#:name(...)`, explicitly supplying non-defaulted generics. Unlike ordinary calls, source-aware parameters may consume original literal syntax. See [typed literals](typed_literals.md) and [compile-time facilities](comptime.md).
+
+`widen<Target>(value)` is an intrinsic that preserves the concrete value while exposing a statically compatible broader type. It does not introduce numeric conversions or expected errors. Subtyping rules remain open; see [numeric types](numeric_types.md).

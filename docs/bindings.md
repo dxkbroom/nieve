@@ -218,3 +218,15 @@ Deep mutation and reference passing; exact const/# relationship; constant naming
 - [Rust LazyCell](https://doc.rust-lang.org/std/cell/struct.LazyCell.html)
 - [Rust OnceLock](https://doc.rust-lang.org/std/sync/struct.OnceLock.html)
 - [Rust LazyLock](https://doc.rust-lang.org/std/sync/struct.LazyLock.html)
+
+## Explicit typed literal initializers
+
+A `let`, `var` or `const` directly initialized by `#:` must not declare a binding type annotation, even if it matches the literal result. The analyzer reports an error. Other expressions and uninitialized bindings may still have annotations. To deliberately abstract a value to a broader compatible type, use the intrinsic `widen<Target>(value)`.
+
+```
+let port = #:UInt16(8080);
+let invalid: UInt16 = #:UInt16(8080); // Error
+var address = widen<UInt16 | String>(#:UInt16(8080));
+```
+
+See [typed literals](typed_literals.md) and [numeric types](numeric_types.md).

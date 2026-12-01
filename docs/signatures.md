@@ -64,7 +64,7 @@ The caller-visible shape includes external labels, parameter types, generic cons
 1. Resolve the callee identity and visible family. For an operation, infer the first operand type and discover its visible implementation cluster.
 2. Normalize pipelines and receiver calls into ordinary call arguments, preserving evaluation order and single evaluation.
 3. Check argument labels, positions, arity and defaults without running defaults or argument code.
-4. Infer generic substitutions, use expected types for lambdas and literals where justified, and check static `when` constraints.
+4. Infer generic substitutions, use expected types for lambdas where justified; typed literals determine their own type, and check static `when` constraints.
 5. Discard incompatible candidates. Prefer a strictly more specific applicable signature; prefer exact matches over explicitly allowed conversions. A concrete signature can outrank an otherwise equivalent generic signature. The precise subtype/conversion and constraint implication rules remain open.
 6. Prefer fewer omitted defaults only as a proposed tie-breaker among otherwise equivalent candidates. Do not use declaration order, import order or package ownership as a hidden tie-breaker.
 7. If no unique best candidate exists, diagnose ambiguity with candidate signatures, origin and suggested disambiguation. Never execute candidates to find the right one.
@@ -86,7 +86,7 @@ open(path: path); // ambiguous: both accept the same call shape
 open(path: path, mode: .Read); // resolves File overload
 ```
 
-Typed literals must follow `typed_literals.md`. Do not run multiple custom literal parsers as overload probes. Numeric literal inference, contextual overload references, conversions and generic specificity need their own formal rules. Return type expectations may help infer generic variables and choose a callable reference; do not introduce return-only overload families by implication.
+Typed literals must follow `typed_literals.md`. Do not run multiple custom literal parsers as overload probes. Ordinary numeric literals use their own default type; `#:` literals select their family and non-defaulted generics explicitly. No expected-type-driven literal interpretation or implicit numeric conversions. Contextual overload references, explicit conversions and generic specificity need formal rules. Return type expectations may help infer generic variables and choose a callable reference; do not introduce return-only overload families by implication.
 
 ## 5. Guards versus constraints
 
@@ -169,7 +169,7 @@ Host-provided signatures use the same rules. Never let native callbacks bypass d
 
 ## 9. Open questions
 
-Formal ranking and conversion lattice; generic constraint subsumption; contextual literal inference; precise variadic matching and spreading; trailing closure label omission; first-class polymorphic functions; callable type variance; receiver ownership; default ABI and effects; guard ordering and exhaustiveness; overload-family values; separate compilation and incremental invalidation.
+Formal ranking and conversion lattice; generic constraint subsumption; source-aware literal overload ranking; precise variadic matching and spreading; trailing closure label omission; first-class polymorphic functions; callable type variance; receiver ownership; default ABI and effects; guard ordering and exhaustiveness; overload-family values; separate compilation and incremental invalidation.
 
 ## References
 
@@ -279,3 +279,7 @@ function load_report() {
 ```
 
 A callable descriptor should include semantic-reference parameter kinds, optional requirements and ownership of latent effects, in addition to existing label/evaluation/default metadata. A full reserved-keyword inventory is not established.
+
+### Explicit literal signatures
+
+Literal callables share labels, defaults, overloads and generic constraints with other callable kinds, but may receive source-aware `TextLiteral`, `IntegerLiteral` or `FloatLiteral` parameters. The result is determined independently of the surrounding expected type. See [typed literals](typed_literals.md). `widen<Target>(value)` is a preferred intrinsic, with source type inferred and target explicit; see [numeric types](numeric_types.md).

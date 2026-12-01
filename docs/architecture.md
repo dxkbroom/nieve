@@ -41,6 +41,12 @@ A managed lifetime tree underlies resource_scope and coroutine_scope; no public 
 
 Rust retains native resources and grant policies. Host calls suspend the relevant guest computation and emit typed requests; Rust dispatches operations and submits encoded responses. Initial direction: cooperative guest execution with concurrent host IO, host-controlled dispatchers and multiple outstanding requests. This is a desired integration contract, not a verified FuseVM feature set. The same semantic registration supplies analyzer information without running native operations. Compile-time and runtime authority remain separate.
 
+## Explicit literals and extensible language services
+
+Qualified hash prefixes identify compile-time facilities. `#:` selects a literal callable by semantic identity and explicit generic arguments, without contextual reinterpretation or implicit numeric conversions. `widen<T>` is an intrinsic for checked type abstraction, not numeric conversion. Literal interpreters can preserve source spans and exact numeric/text input. Their validated results can feed attributes, ordinary expressions and loaders.
+
+The exploratory tooling model attaches language-service descriptors to literal parameters, resolves embedded regions through the semantic database, and delegates editor operations to workspace-enabled package services. Tree-sitter grammars and queries may support syntax-only injections; semantic regions and dynamic grammar support depend on editor integration. Compiler validation remains independent of optional tooling activation. Package extension authority is bounded by phase-specific permissions and resource budgets. See [tooling extensions](tooling.md); implementation strategy is deferred.
+
 ## Design documents
 
 - [Packages, modules and scopes](modules.md)
@@ -48,7 +54,9 @@ Rust retains native resources and grant policies. Host calls suspend the relevan
 - [Attributes and effects](attributes.md)
 - [Callable declarations and overloads](callables.md)
 - [Compile-time evaluation and macros](comptime.md)
+- [Numeric types](numeric_types.md)
 - [Typed literals](typed_literals.md)
+- [Extensible tooling (exploratory)](tooling.md)
 - [Embedding and semantic tooling](embedding.md)
 - [Callable signatures](signatures.md)
 - [Operations](operations.md)

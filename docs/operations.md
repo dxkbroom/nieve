@@ -21,7 +21,7 @@ count = add(count, 1);
 An operation is an open family of callables sharing a semantic identity and documented meaning. It is not necessarily a fixed-signature trait or a conventional closed function family. Users and hosts may define operations. The standard namespace `nv::op` supplies common verbs; other packages define their own. Identity is a resolved declaration ID, not a string or unqualified name.
 
 ```nieve
-#[meta::doc("Retrieves a value from a container or structured object.")]
+#[meta::doc(#:md("Retrieves a value from a container or structured object."))]
 pub operation get;
 ```
 
@@ -311,3 +311,7 @@ trait Finalizable {
 Finalizable is a candidate shape: the contract must preserve effects of each implementation. `using(resource)` invokes the selected recognized finalization contract on scope close, not on every lexical exit. An operation with the same spelling in another package has no privilege. See resources.md.
 
 `optional(value)` and `optional<T>()` are candidate Some/None constructors. `optional(requirement_identity)` is a different semantic-reference access contract. Prefer a closed overloaded callable or a Context lookup API over forcing all three into first-argument dispatch or introducing a runtime RequirementRef merely to unify names. Zero-argument operation dispatch and macro syntax remain open. No commitment to optional as an operation yet.
+
+## Numeric contracts and literal interpretation
+
+Fixed-width types, Byte alias, recommended default aliases and extensible numeric contracts are described in [numeric types](numeric_types.md). Numeric operations do not imply implicit operand promotion. Literal dispatch is distinct from first-argument operation dispatch: `#:` explicitly selects a named or type-associated literal family. Its source-aware signature controls interpretation. `widen<T>` is a core intrinsic for type abstraction, not a numeric operation. See [typed literals](typed_literals.md).

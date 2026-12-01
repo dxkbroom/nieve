@@ -32,7 +32,7 @@ A module owns declarations contributed by its directly contained source files. C
 
 ```nieve
 // src/users/module.nv
-#![meta::doc("User domain models")]
+#![meta::doc(#:md("User domain models"))]
 #![scope::import(std::time, types: [DateTime])]
 #![scope::prelude(types: [User])]
 ```
@@ -72,7 +72,7 @@ Package identity is independent of distribution. No mandatory central registry. 
 
 ```nieve
 // package.nv — proposed configuration API
-#![project::package(acme::app, version: "1.2.0")]
+#![project::package(acme::app, version: #:Version("1.2.0"))]
 #![project::dependency(acme::core, source: workspace())]
 #![project::dependency(acme::http, source: git(
     "https://github.com/acme/http", tag: "v1.2.0"
@@ -82,3 +82,7 @@ Package identity is independent of distribution. No mandatory central registry. 
 ## Open decisions
 
 Mandatory root `module.nv`, root module naming, manifest restrictions, entrypoint discovery, workspace package discovery, lockfile placement for standalone packages, visibility defaults, shadowing and conflict rules, initialization cycles and dependency resolution algorithms. The exact manifest attribute API and the illustrative declaration syntax are not finalized.
+
+## Package-supplied literal and tooling extensions (exploratory)
+
+A package can export named literal families, e.g. `postgres_sql`, and advertise language services. A candidate `literals:` import selector extends the existing categorized import attribute. Tooling registration and activation remain separate; the workspace controls optional tooling and permissions. A conventional `resources/` directory for grammar/query assets is proposed. See [tooling extensions](tooling.md) for the SQL provider and consumer workspace examples. Manifest bootstrap must expose the core Version interpreter before resolving dependencies.

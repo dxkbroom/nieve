@@ -341,6 +341,9 @@ strategy, and runtime implementation remain open design decisions.
 - Typed expected errors with intrinsic throw, try and try_report; structured Report, Cause and Exit.
 - Named contextual requirements, optional lookup and typed materialized Context values.
 - Contextual provide, defer, using and managed resource lifetimes.
+- Explicit numeric types, no implicit numeric conversions, and statically checked `widen<T>()`.
+- Qualified compile-time hash prefixes and extensible `#:` literal callables.
+- Package-provided embedded-language tooling (exploratory).
 - Kotlin-inspired structured concurrency and host-controlled dispatchers (provisional).
 - Effect-inspired layer construction and scoped memoization (provisional).
 
@@ -355,7 +358,9 @@ syntax, semantics, and tooling evolve.
 - [Attributes and materialized effects](docs/attributes.md)
 - [Callable declarations and overloads](docs/callables.md)
 - [Compile-time evaluation and macros](docs/comptime.md)
+- [Numeric types and explicit widening](docs/numeric_types.md)
 - [Typed literals](docs/typed_literals.md)
+- [Extensible tooling and embedded languages (exploratory)](docs/tooling.md)
 - [Embedding and semantic tooling](docs/embedding.md)
 - [Signatures and overloads](docs/signatures.md)
 - [Operations](docs/operations.md)
@@ -372,9 +377,10 @@ These documents describe established design directions, proposed language
 features, and unresolved architectural questions. They are not yet a
 formal language specification.
 
-The current requirements, context, effects, resources and capabilities drafts
-record the latest direction. Earlier examples in unchanged documents may use
-obsolete syntax (including `capture`, symbolic computation or nullable
+The numeric types, typed literals, compile-time and exploratory tooling drafts
+record the latest additions alongside requirements, context, effects, resources
+and capabilities. Earlier examples in unchanged documents may use
+obsolete syntax (including contextual domain literals, `capture`, symbolic computation or nullable
 shorthand); the newer specifications take precedence. Concurrency, layers and
 tracing remain provisional sections pending their own specifications.
 
@@ -392,6 +398,9 @@ Nieve draws inspiration from existing languages, runtimes, compilers, and develo
 - Typed expected errors with intrinsic throw, try and try_report; structured Report, Cause and Exit.
 - Named contextual requirements, optional lookup and typed materialized Context values.
 - Contextual provide, defer, using and managed resource lifetimes.
+- Explicit numeric types, no implicit numeric conversions, and statically checked `widen<T>()`.
+- Qualified compile-time hash prefixes and extensible `#:` literal callables.
+- Package-provided embedded-language tooling (exploratory).
 - Kotlin-inspired structured concurrency and host-controlled dispatchers (provisional).
 - Effect-inspired layer construction and scoped memoization (provisional).
 

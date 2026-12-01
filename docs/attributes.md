@@ -5,9 +5,9 @@ Attributes are specialized compile-time callable declarations with a constrained
 ## Attachment
 
 ```nieve
-#![meta::doc("User management")]
+#![meta::doc(#:md("User management"))]
 
-#[meta::doc("Finds a user")]
+#[meta::doc(#:md("Finds a user"))]
 function find_user(id: Int) -> User? {
     #![scope::import(std::time, types: [DateTime])]
     // ...
@@ -103,7 +103,7 @@ attribute route(
     return RouteEffect(path: path, method: method)
 }
 
-#[web::route("/users", method: .get)]
+#[web::route(#:RoutePattern("/users"), method: .get)]
 function get_users() -> List<User> {
     // ...
 }
@@ -126,10 +126,10 @@ The compiler, analyzer, custom lint rules, docs, LSP and host consume shared mat
 ## Documentation and reflection
 
 ```nieve
-#[meta::doc("Returns the **active** user.", returns: "The matching user.")]
-#[meta::since("1.2.0")]
+#[meta::doc(#:md("Returns the **active** user."), returns: .Some(#:md("The matching user.")))]
+#[meta::since(#:Version("1.2.0"))]
 function get_user(
-    #[meta::doc("Unique user identifier")]
+    #[meta::doc(#:md("Unique user identifier"))]
     id: Int
 ) -> User? {
     // ...
@@ -149,3 +149,7 @@ Inheritance of an effect differs from inheriting an attribute instance: module i
 ## Open decisions
 
 Effect trait/materialization contract, multiple-effect return representation, explicit attachment policies, retention defaults, phase ordering and cycles, attribute discovery through imports, overload-family targets, declaration generation effects, permissions and schema versioning. Exact meta-attribute names and signatures remain provisional.
+
+## Explicit literals and tooling extensions
+
+An attribute can accept `Markdown`, `Version`, or another domain type without interpreting an ordinary string implicitly. Use `#:md(...)`, `#:Markdown(...)`, or `#:Version(...)` in the attribute argument; the literal produces the validated value and the attribute attaches its semantic effect. See [typed literals](typed_literals.md). The exploratory `tooling::embedded` attribute associates an embedded language service with a parameter identity; package configuration may advertise those services and schema metadata. See [tooling](tooling.md). These APIs and Markdown validation profiles are not finalized.
