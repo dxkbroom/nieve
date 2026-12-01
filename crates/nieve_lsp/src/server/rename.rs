@@ -1,0 +1,251 @@
+use super::documents::Documents;
+use crate::position::{byte_offset, lsp_range};
+use lsp_server::{ErrorCode, Request, Response};
+use lsp_types::{
+    PrepareRenameResponse, RenameParams, TextDocumentPositionParams, TextEdit, Uri, WorkspaceEdit,
+};
+
+pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
+    let params: TextDocumentPositionParams = match serde_json::from_value(request.params) {
+        Ok(params) => params,
+        Err(error) => {
+            return Response::new_err(
+                request.id,
+                ErrorCode::InvalidParams as i32,
+                error.to_string(),
+            );
+        }
+    };
+    let result = documents
+        .get(&params.text_document.uri)
+        .and_then(|document| {
+            let offset = byte_offset(&document.text, params.position)?;
+            let symbol = document.parsed.symbol_at(&document.text, offset)?;
+            let placeholder = document.text.get(symbol.definition.clone())?.to_owned();
+            Some(PrepareRenameResponse::RangeWithPlaceholder {
+                range: lsp_range(&document.text, symbol.definition),
+                placeholder,
+            })
+        });
+    Response::new_ok(request.id, result)
+}
+
+pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+    let params: RenameParams = match serde_json::from_value(request.params) {
+        Ok(params) => params,
+        Err(error) => {
+            return Response::new_err(
+                request.id,
+                ErrorCode::InvalidParams as i32,
+                error.to_string(),
+            );
+        }
+    };
+    if !is_identifier(&params.new_name) {
+        return Response::new_err(
+            request.id,
+            ErrorCode::InvalidParams as i32,
+            format!("{} is not a valid Nieve identifier", params.new_name),
+        );
+    }
+    let position = params.text_document_position;
+    let uri = position.text_document.uri;
+    let result = documents.get(&uri).and_then(|document| {
+        let offset = byte_offset(&document.text, position.position)?;
+        let spans = document.parsed.references_at(&document.text, offset, true);
+        if spans.is_empty() {
+            return None;
+        }
+        let edits = spans
+            .into_iter()
+            .map(|span| TextEdit::new(lsp_range(&document.text, span), params.new_name.clone()))
+            .collect();
+        Some(workspace_edit(uri, edits))
+    });
+    Response::new_ok(request.id, result)
+}
+
+fn workspace_edit(uri: Uri, edits: Vec<TextEdit>) -> WorkspaceEdit {
+    WorkspaceEdit {
+        changes: Some([(uri, edits)].into_iter().collect()),
+        ..WorkspaceEdit::default()
+    }
+}
+
+fn is_identifier(name: &str) -> bool {
+    let mut characters = name.chars();
+    let Some(first) = characters.next() else {
+        return false;
+    };
+    name != "_"
+        && name != "function"
+        && (first.is_ascii_alphabetic() || first == '_')
+        && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
+}
+
+#[cfg(test)]
+mod tests {
+    use lsp_server::{Notification, Request};
+    use serde_json::{Value, json};
+
+    use crate::server::{documents::Documents, respond};
+
+    const URI: &str = "file:///rename.nv";
+    const TEXT: &str = "\
+function target(label value: Int, _ tail: Int) -> Int { value }
+function main() -> Int { target(label: 1, 2) }";
+
+    fn documents() -> Documents {
+        let mut documents = Documents::default();
+        documents
+            .update(Notification::new(
+                "textDocument/didOpen".to_owned(),
+                json!({
+                    "textDocument": { "uri": URI, "languageId": "nieve", "version": 1, "text": TEXT }
+                }),
+            ))
+            .unwrap();
+        documents
+    }
+
+    fn position(line: u32, character: u32) -> Value {
+        json!({ "line": line, "character": character })
+    }
+
+    fn range(line: u32, start: u32, end: u32) -> Value {
+        json!({
+            "start": { "line": line, "character": start },
+            "end": { "line": line, "character": end },
+        })
+    }
+
+    fn prepare(line: u32, character: u32) -> Value {
+        respond(
+            Request::new(
+                1.into(),
+                "textDocument/prepareRename".to_owned(),
+                json!({
+                    "textDocument": { "uri": URI },
+                    "position": position(line, character),
+                }),
+            ),
+            &documents(),
+            false,
+        )
+        .response_result
+        .unwrap()
+    }
+
+    fn rename(line: u32, character: u32, new_name: &str) -> Value {
+        respond(
+            Request::new(
+                1.into(),
+                "textDocument/rename".to_owned(),
+                json!({
+                    "textDocument": { "uri": URI },
+                    "position": position(line, character),
+                    "newName": new_name,
+                }),
+            ),
+            &documents(),
+            false,
+        )
+        .response_result
+        .unwrap()
+    }
+
+    fn edit(line: u32, start: u32, end: u32, new_text: &str) -> Value {
+        json!({ "range": range(line, start, end), "newText": new_text })
+    }
+
+    #[test]
+    fn prepare_rename_returns_the_symbol_at_the_cursor() {
+        assert_eq!(
+            prepare(0, 10),
+            json!({ "range": range(0, 9, 15), "placeholder": "target" })
+        );
+        assert_eq!(
+            prepare(1, 27),
+            json!({ "range": range(0, 9, 15), "placeholder": "target" })
+        );
+        assert_eq!(
+            prepare(0, 23),
+            json!({ "range": range(0, 22, 27), "placeholder": "value" })
+        );
+        assert_eq!(
+            prepare(0, 17),
+            json!({ "range": range(0, 16, 21), "placeholder": "label" })
+        );
+        assert_eq!(
+            prepare(1, 10),
+            json!({ "range": range(1, 9, 13), "placeholder": "main" })
+        );
+        assert_eq!(prepare(0, 0), Value::Null);
+        assert_eq!(prepare(1, 40), Value::Null);
+    }
+
+    #[test]
+    fn rename_updates_declarations_and_references() {
+        assert_eq!(
+            rename(0, 10, "other"),
+            json!({
+                "changes": {
+                    (URI): [
+                        edit(0, 9, 15, "other"),
+                        edit(1, 25, 31, "other"),
+                    ],
+                },
+            })
+        );
+        assert_eq!(
+            rename(0, 23, "input"),
+            json!({
+                "changes": {
+                    (URI): [
+                        edit(0, 22, 27, "input"),
+                        edit(0, 56, 61, "input"),
+                    ],
+                },
+            })
+        );
+        assert_eq!(
+            rename(0, 17, "tag"),
+            json!({
+                "changes": {
+                    (URI): [
+                        edit(0, 16, 21, "tag"),
+                        edit(1, 32, 37, "tag"),
+                    ],
+                },
+            })
+        );
+        assert_eq!(
+            rename(0, 37, "rest"),
+            json!({
+                "changes": {
+                    (URI): [edit(0, 36, 40, "rest")],
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn rename_rejects_invalid_identifiers() {
+        for name in ["", "_", "function", "9lives", "two words", "snow❄"] {
+            let response = respond(
+                Request::new(
+                    1.into(),
+                    "textDocument/rename".to_owned(),
+                    json!({
+                        "textDocument": { "uri": URI },
+                        "position": position(0, 10),
+                        "newName": name,
+                    }),
+                ),
+                &documents(),
+                false,
+            );
+            assert!(response.response_result.is_err(), "{name}");
+        }
+    }
+}

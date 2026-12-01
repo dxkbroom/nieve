@@ -2,13 +2,15 @@ mod document_symbols;
 mod documents;
 mod inlay;
 mod references;
+mod rename;
 mod signature_help;
 
 use lsp_server::{Connection, ErrorCode, Message, Request, Response};
 use lsp_types::{
     CompletionOptions, Hover, HoverContents, Location, MarkupContent, MarkupKind, OneOf,
-    PositionEncodingKind, ServerCapabilities, SignatureHelpOptions, TextDocumentPositionParams,
-    TextDocumentSyncCapability, TextDocumentSyncKind,
+    PositionEncodingKind, RenameOptions, ServerCapabilities, SignatureHelpOptions,
+    TextDocumentPositionParams, TextDocumentSyncCapability, TextDocumentSyncKind,
+    WorkDoneProgressOptions,
 };
 use serde_json::Value;
 
@@ -31,6 +33,10 @@ fn serve(connection: &Connection) -> Result<()> {
         definition_provider: Some(OneOf::Left(true)),
         document_symbol_provider: Some(OneOf::Left(true)),
         references_provider: Some(OneOf::Left(true)),
+        rename_provider: Some(OneOf::Right(RenameOptions {
+            prepare_provider: Some(true),
+            work_done_progress_options: WorkDoneProgressOptions::default(),
+        })),
         inlay_hint_provider: Some(OneOf::Left(true)),
         signature_help_provider: Some(SignatureHelpOptions {
             trigger_characters: Some(vec!["(".to_owned(), ",".to_owned()]),
@@ -86,6 +92,12 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
     }
     if method == "textDocument/references" {
         return references::respond(request, documents);
+    }
+    if method == "textDocument/prepareRename" {
+        return rename::prepare(request, documents);
+    }
+    if method == "textDocument/rename" {
+        return rename::respond(request, documents);
     }
     if method == "textDocument/signatureHelp" {
         return signature_help::respond(request, documents);
