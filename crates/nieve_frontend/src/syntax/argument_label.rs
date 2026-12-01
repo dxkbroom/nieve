@@ -12,7 +12,11 @@ pub(super) fn complete<'a>(
     scope: Option<Node<'_>>,
 ) -> Option<Completion<'a>> {
     let start = offset - prefix.len();
-    let (callee, index) = argument_slot(root, start)?;
+    let mut tokens = call::tokens_before(root, start).peekable();
+    if !matches!(tokens.peek()?.kind(), "(" | ",") {
+        return None;
+    }
+    let (callee, index) = call::argument_slot(tokens)?;
     let parameters = call::callee_parameters(functions, scope, source, callee)?;
     let parameter = call::parameter_at(parameters, index)?;
     let name = source.get(call::external_label(parameter, source)?.byte_range())?;
@@ -52,57 +56,6 @@ fn separator_follows(mut rest: &str) -> bool {
         };
         rest = after_comment;
     }
-}
-
-fn argument_slot(root: Node<'_>, before: usize) -> Option<(Node<'_>, usize)> {
-    // Recovery may put an unfinished call in an ERROR node. Its concrete
-    // tokens still identify the callee and delimiters without a second parse.
-    let mut tokens = tokens_before(root, before).peekable();
-    if !matches!(tokens.peek()?.kind(), "(" | ",") {
-        return None;
-    }
-
-    let mut depth = 0;
-    let mut index = 0;
-    while let Some(token) = tokens.next() {
-        match token.kind() {
-            "{" | "}" => return None,
-            ")" => depth += 1,
-            "(" if depth == 0 => {
-                let callee = tokens.next()?;
-                if callee.kind() != "identifier"
-                    || tokens.next().is_some_and(|node| node.kind() == "function")
-                {
-                    return None;
-                }
-                return Some((callee, index));
-            }
-            "(" => depth -= 1,
-            "," if depth == 0 => index += 1,
-            _ => {}
-        }
-    }
-    None
-}
-
-fn tokens_before(root: Node<'_>, before: usize) -> impl Iterator<Item = Node<'_>> {
-    let mut pending = vec![root];
-    std::iter::from_fn(move || {
-        while let Some(node) = pending.pop() {
-            if node.start_byte() >= before || node.is_missing() || node.kind() == "comment" {
-                continue;
-            }
-            if node.child_count() == 0 {
-                if node.end_byte() <= before {
-                    return Some(node);
-                }
-            } else {
-                let mut cursor = node.walk();
-                pending.extend(node.children(&mut cursor));
-            }
-        }
-        None
-    })
 }
 
 #[cfg(test)]

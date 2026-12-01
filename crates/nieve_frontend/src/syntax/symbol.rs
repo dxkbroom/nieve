@@ -101,7 +101,46 @@ pub(super) fn at<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<S
         return None;
     }
     let name = root.descendant_for_byte_range(offset, offset + 1)?;
-    if name.kind() != "identifier" {
+    resolve(root, source, name)
+}
+
+pub(super) fn references(
+    root: Node<'_>,
+    source: &str,
+    offset: usize,
+    include_declaration: bool,
+) -> Vec<Range<usize>> {
+    let Some(target) = at(root, source, offset) else {
+        return Vec::new();
+    };
+    let spelling = &source[target.definition.clone()];
+    let mut spans = Vec::new();
+    if include_declaration {
+        spans.push(target.definition.clone());
+    }
+
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if node.kind() == "identifier" {
+            let span = node.byte_range();
+            if span != target.definition
+                && source.get(span.clone()) == Some(spelling)
+                && resolve(root, source, node)
+                    .is_some_and(|symbol| symbol.definition == target.definition)
+            {
+                spans.push(span);
+            }
+        } else {
+            let mut cursor = node.walk();
+            pending.extend(node.named_children(&mut cursor));
+        }
+    }
+    spans.sort_by_key(|span| span.start);
+    spans
+}
+
+fn resolve<'a>(root: Node<'_>, source: &'a str, name: Node<'_>) -> Option<Symbol<'a>> {
+    if name.kind() != "identifier" || name.is_missing() {
         return None;
     }
     let parent = name.parent()?;
@@ -112,6 +151,12 @@ pub(super) fn at<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<S
         }
         "parameter" if parent.child_by_field_name("binding") == Some(name) => {
             return parameter_symbol(parent, source);
+        }
+        "parameter" if call::external_label(parent, source) == Some(name) => {
+            return Some(Symbol {
+                signature: source.get(parent.byte_range())?,
+                definition: name.byte_range(),
+            });
         }
         "block" => {}
         "argument" if parent.child_by_field_name("label") == Some(name) => {
@@ -172,11 +217,8 @@ fn label_symbol<'a>(root: Node<'_>, argument: Node<'_>, source: &'a str) -> Opti
 
 fn function_symbol<'a>(function: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
     let name = function.child_by_field_name("name")?;
-    let body = function.child_by_field_name("body")?;
     Some(Symbol {
-        signature: source
-            .get(function.start_byte()..body.start_byte())?
-            .trim_end(),
+        signature: call::signature(function, source)?,
         definition: name.byte_range(),
     })
 }

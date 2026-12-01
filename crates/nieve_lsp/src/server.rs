@@ -1,10 +1,12 @@
 mod documents;
 mod inlay;
+mod references;
+mod signature_help;
 
 use lsp_server::{Connection, ErrorCode, Message, Request, Response};
 use lsp_types::{
     CompletionOptions, Hover, HoverContents, Location, MarkupContent, MarkupKind, OneOf,
-    PositionEncodingKind, ServerCapabilities, TextDocumentPositionParams,
+    PositionEncodingKind, ServerCapabilities, SignatureHelpOptions, TextDocumentPositionParams,
     TextDocumentSyncCapability, TextDocumentSyncKind,
 };
 use serde_json::Value;
@@ -26,7 +28,13 @@ fn serve(connection: &Connection) -> Result<()> {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
+        references_provider: Some(OneOf::Left(true)),
         inlay_hint_provider: Some(OneOf::Left(true)),
+        signature_help_provider: Some(SignatureHelpOptions {
+            trigger_characters: Some(vec!["(".to_owned(), ",".to_owned()]),
+            retrigger_characters: Some(vec![")".to_owned()]),
+            ..SignatureHelpOptions::default()
+        }),
         completion_provider: Some(CompletionOptions {
             trigger_characters: Some(vec!["(".to_owned(), ",".to_owned()]),
             ..CompletionOptions::default()
@@ -66,6 +74,12 @@ fn respond(request: Request, documents: &Documents) -> Response {
     let method = request.method.as_str();
     if method == "textDocument/inlayHint" {
         return inlay::respond(request, documents);
+    }
+    if method == "textDocument/references" {
+        return references::respond(request, documents);
+    }
+    if method == "textDocument/signatureHelp" {
+        return signature_help::respond(request, documents);
     }
     if !matches!(
         method,

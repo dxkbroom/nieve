@@ -4,11 +4,13 @@ mod call;
 mod highlight;
 mod inlay;
 mod recovery;
+mod signature_help;
 mod symbol;
 mod tree;
 
 pub use highlight::{Highlight, HighlightKind};
 pub use inlay::ParameterTypeHint;
+pub use signature_help::CallSignature;
 pub use symbol::{Completion, CompletionEdit, Symbol, SymbolKind};
 
 use tree_sitter::{Parser, Tree};
@@ -46,6 +48,10 @@ impl ParsedSource {
         inlay::collect(self.tree.root_node(), source)
     }
 
+    pub fn call_signature<'a>(&self, source: &'a str, offset: usize) -> Option<CallSignature<'a>> {
+        signature_help::at(self.tree.root_node(), source, offset)
+    }
+
     pub fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {
         symbol::completions(self.tree.root_node(), source, offset)
     }
@@ -58,6 +64,15 @@ impl ParsedSource {
 
     pub fn symbol_at<'a>(&self, source: &'a str, offset: usize) -> Option<Symbol<'a>> {
         symbol::at(self.tree.root_node(), source, offset)
+    }
+
+    pub fn references_at(
+        &self,
+        source: &str,
+        offset: usize,
+        include_declaration: bool,
+    ) -> Vec<std::ops::Range<usize>> {
+        symbol::references(self.tree.root_node(), source, offset, include_declaration)
     }
 
     pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {
