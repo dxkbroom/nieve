@@ -30,7 +30,7 @@ pub(super) struct Check {
 impl Check {
     pub(super) fn run(self) -> Result<ExitCode, String> {
         let (source, parsed) = source::parse_file(&self.file)?;
-        let diagnostics = parsed.diagnostics();
+        let diagnostics = parsed.diagnostics(&source);
         if self.format == "json" {
             report::print_json(&self.file, &diagnostics);
         } else {

@@ -1,0 +1,7 @@
+function duplicate() -> Int {
+    1
+}
+
+function duplicate() -> Int {
+    2
+}

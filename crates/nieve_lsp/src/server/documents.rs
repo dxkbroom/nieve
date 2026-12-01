@@ -63,7 +63,7 @@ impl Documents {
     fn set(&mut self, uri: Uri, text: String, version: i32) -> Result<PublishDiagnosticsParams> {
         let parsed = nieve_frontend::parse(&text)?;
         let diagnostics = parsed
-            .diagnostics()
+            .diagnostics(&text)
             .into_iter()
             .map(|diagnostic| Diagnostic {
                 range: position::lsp_range(&text, diagnostic.span),

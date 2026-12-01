@@ -14,12 +14,13 @@ pub use folding::{Fold, FoldKind};
 pub use highlight::{Highlight, HighlightKind};
 pub use inlay::ParameterTypeHint;
 pub use signature_help::CallSignature;
-pub use symbol::{Completion, CompletionEdit, Symbol, SymbolKind};
+pub use symbol::{Completion, CompletionEdit};
 
 use tree_sitter::{Parser, Tree};
 
 use crate::Diagnostic;
 use crate::documentation::{self, Topic};
+use crate::semantic::{self, SemanticModel, Symbol};
 
 pub struct KeywordDocumentation {
     pub topic: &'static Topic,
@@ -67,14 +68,23 @@ impl ParsedSource {
         symbol::completions(self.tree.root_node(), source, offset)
     }
 
-    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+    /// Resolve declarations and references for this source file.
+    pub fn semantic<'a>(&self, source: &'a str) -> SemanticModel<'a> {
+        semantic::analyze(&self.ast(source), source)
+    }
+
+    /// Report syntax errors, or semantic errors when the syntax is sound.
+    pub fn diagnostics(&self, source: &str) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
         recovery::collect_diagnostics(self.tree.root_node(), &mut diagnostics);
+        if diagnostics.is_empty() {
+            diagnostics.extend(self.semantic(source).diagnostics().iter().cloned());
+        }
         diagnostics
     }
 
     pub fn symbol_at<'a>(&self, source: &'a str, offset: usize) -> Option<Symbol<'a>> {
-        symbol::at(self.tree.root_node(), source, offset)
+        self.semantic(source).symbol_at(offset)
     }
 
     pub fn references_at(
@@ -83,7 +93,8 @@ impl ParsedSource {
         offset: usize,
         include_declaration: bool,
     ) -> Vec<std::ops::Range<usize>> {
-        symbol::references(self.tree.root_node(), source, offset, include_declaration)
+        self.semantic(source)
+            .references_at(offset, include_declaration)
     }
 
     pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {

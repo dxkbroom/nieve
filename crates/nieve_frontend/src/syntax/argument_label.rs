@@ -1,7 +1,8 @@
 use tree_sitter::Node;
 
 use super::call;
-use super::symbol::{Completion, CompletionEdit, SymbolKind};
+use super::symbol::{Completion, CompletionEdit};
+use crate::semantic::SymbolKind;
 
 pub(super) fn complete<'a>(
     root: Node<'_>,

@@ -1,0 +1,7 @@
+function one(value amount: Int) -> Int {
+    amount
+}
+
+function main() -> Int {
+    one(other: 1)
+}

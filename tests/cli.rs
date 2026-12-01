@@ -218,6 +218,64 @@ fn lsp_probes_query_a_stdio_server() {
 }
 
 #[test]
+fn check_reports_semantic_diagnostics() {
+    let valid = "examples/semantics/valid/identity.nv";
+    let clean = nieve(&["check", valid, "--format", "json"]);
+    assert!(clean.status.success(), "{clean:?}");
+    assert_eq!(clean.stdout, b"[]\n");
+
+    let cases = [
+        (
+            "unknown_function.nv",
+            "nv::semantic::unknown_function",
+            "unknown function `missing`",
+        ),
+        (
+            "unknown_name.nv",
+            "nv::semantic::unknown_name",
+            "unknown name `missing`",
+        ),
+        (
+            "unknown_type.nv",
+            "nv::semantic::unknown_type",
+            "unknown type `Missing`",
+        ),
+        (
+            "duplicate_declaration.nv",
+            "nv::semantic::duplicate_declaration",
+            "function `duplicate` is declared more than once",
+        ),
+        (
+            "argument_count.nv",
+            "nv::semantic::argument_count",
+            "expected 1 argument, found 0",
+        ),
+        (
+            "argument_label.nv",
+            "nv::semantic::argument_label",
+            "expected label `value` for argument 1, found `other`",
+        ),
+    ];
+    for (name, code, message) in cases {
+        let file = format!("examples/semantics/invalid/{name}");
+        let output = nieve(&["check", &file]);
+        assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
+        assert!(output.stderr.is_empty(), "{file}: {output:?}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains(code), "{text}");
+        assert!(text.contains(message), "{text}");
+        assert!(text.contains(&file), "{text}");
+
+        let output = nieve(&["check", &file, "--format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
+        let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(diagnostics.len(), 1, "{file}");
+        assert_eq!(diagnostics[0]["code"], code);
+        assert_eq!(diagnostics[0]["message"], message);
+    }
+}
+
+#[test]
 fn invalid_invocations_fail_before_dispatch() {
     let cases: &[(&[&str], &str)] = &[
         (&["tree"], "<FILE>"),
