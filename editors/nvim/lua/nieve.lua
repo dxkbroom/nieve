@@ -5,6 +5,10 @@ local M = {}
 ---@field cmd? string[] Command used to start the server (default `nieve lsp start`).
 ---@field parser_path? string Path to a compiled Nieve parser outside runtimepath.
 ---@field inlay_hints? boolean Show expected argument types in Nieve buffers (default false).
+---@field document_highlight? boolean Highlight the symbol under the cursor (default true).
+---@field folding? boolean Use LSP folding in Nieve windows (default true).
+---@field selection_range? boolean Add incremental selection keymaps (default true).
+---@field selection_range_keys? { expand?: string, shrink?: string } Keymaps for incremental selection.
 ---@field docs_cmd? string[] Executable and prefix used to run `nieve docs`.
 
 ---@param topic? string Embedded topic ID or alias. Omit it to pick a topic.
@@ -16,6 +20,10 @@ end
 function M.setup(opts)
     opts = opts or {}
     require("nieve.docs").setup(opts.docs_cmd, opts.cmd)
+    if opts.document_highlight ~= false then
+        require("nieve.document_highlight").setup()
+    end
+    require("nieve.folding").setup()
 
     vim.filetype.add({ extension = { nv = "nieve" } })
     local function load_parser()
@@ -33,6 +41,13 @@ function M.setup(opts)
         callback = function(event)
             require("nieve.hover").attach(event)
             require("nieve.inlay_hints").attach(event, opts.inlay_hints == true)
+            require("nieve.document_highlight").attach(event, opts.document_highlight ~= false)
+            require("nieve.folding").attach(event, opts.folding ~= false)
+            require("nieve.selection_range").attach(
+                event,
+                opts.selection_range ~= false,
+                opts.selection_range_keys
+            )
         end,
     })
     vim.api.nvim_create_autocmd("FileType", {

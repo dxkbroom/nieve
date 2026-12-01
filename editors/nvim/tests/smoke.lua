@@ -96,6 +96,47 @@ assert(vim.wait(3000, function()
 end), "go-to-definition on value did not jump to the declared label")
 assert(vim.api.nvim_get_current_buf() == buf)
 
+assert(client:supports_method("textDocument/documentHighlight"))
+assert(client:supports_method("textDocument/foldingRange"))
+assert(client:supports_method("textDocument/selectionRange"))
+
+local highlights = assert(client:request_sync("textDocument/documentHighlight", params, 3000, buf))
+assert(vim.iter(highlights.result):any(function(item) return item.kind == 3 end),
+    vim.inspect(highlights.result))
+assert(vim.iter(highlights.result):any(function(item) return item.kind == 2 end),
+    vim.inspect(highlights.result))
+vim.api.nvim_win_set_cursor(0, { 6, 4 })
+vim.lsp.buf.document_highlight()
+assert(vim.wait(3000, function()
+    local marks = vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })
+    return vim.iter(marks):any(function(mark) return mark[4].hl_group == "LspReferenceWrite" end)
+        and vim.iter(marks):any(function(mark) return mark[4].hl_group == "LspReferenceRead" end)
+end), "document highlights were not applied")
+vim.lsp.buf.clear_references()
+
+assert(vim.wo.foldmethod == "expr", vim.wo.foldmethod)
+assert(vim.wo.foldexpr == "v:lua.vim.lsp.foldexpr()", vim.wo.foldexpr)
+local scratch = vim.api.nvim_create_buf(false, true)
+vim.api.nvim_win_set_buf(0, scratch)
+assert(vim.wo.foldmethod == "manual", "folding leaked into a non-Nieve buffer")
+vim.api.nvim_win_set_buf(0, buf)
+assert(vim.wo.foldmethod == "expr", "folding was not restored for the Nieve buffer")
+vim.api.nvim_buf_delete(scratch, { force = true })
+local folds = assert(client:request_sync("textDocument/foldingRange", {
+    textDocument = params.textDocument,
+}, 3000, buf))
+assert(vim.iter(folds.result):any(function(range) return range.kind == "region" end),
+    vim.inspect(folds.result))
+
+local selection = assert(client:request_sync("textDocument/selectionRange", {
+    textDocument = params.textDocument,
+    positions = { { line = 0, character = 10 } },
+}, 3000, buf))
+assert(selection.result[1].range.start.character == 9, vim.inspect(selection.result))
+assert(selection.result[1].parent ~= nil, vim.inspect(selection.result))
+assert(vim.fn.maparg("<C-Space>", "n", false, true).desc == "Expand Nieve selection range")
+assert(vim.fn.maparg("<C-Backspace>", "n", false, true).desc == "Shrink Nieve selection range")
+
 local filter = { bufnr = buf }
 assert(vim.lsp.inlay_hint.is_enabled(filter), "the project Lazy spec should enable Nieve hints")
 vim.cmd.NieveInlayHints()
@@ -230,4 +271,4 @@ assert(vim.wait(3000, function() return not vim.lsp.inlay_hint.is_enabled({ bufn
 assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve", true)
 assert(vim.fn.maparg("K", "n", false, true).callback == custom_hover, "custom K mapping was replaced")
 
-print("Nieve highlighting, hover, definition, completion, inlay hints, and unsaved diagnostics passed")
+print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, and unsaved diagnostics passed")
