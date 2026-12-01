@@ -1,3 +1,4 @@
+mod document_symbols;
 mod documents;
 mod inlay;
 mod references;
@@ -28,6 +29,7 @@ fn serve(connection: &Connection) -> Result<()> {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
+        document_symbol_provider: Some(OneOf::Left(true)),
         references_provider: Some(OneOf::Left(true)),
         inlay_hint_provider: Some(OneOf::Left(true)),
         signature_help_provider: Some(SignatureHelpOptions {
@@ -41,7 +43,11 @@ fn serve(connection: &Connection) -> Result<()> {
         }),
         ..ServerCapabilities::default()
     };
-    connection.initialize(serde_json::to_value(capabilities)?)?;
+    let initialize = connection.initialize(serde_json::to_value(capabilities)?)?;
+    let hierarchical_symbols = initialize
+        .pointer("/capabilities/textDocument/documentSymbol/hierarchicalDocumentSymbolSupport")
+        .and_then(Value::as_bool)
+        .unwrap_or_default();
 
     let mut documents = Documents::default();
     for message in &connection.receiver {
@@ -52,7 +58,7 @@ fn serve(connection: &Connection) -> Result<()> {
                 }
                 connection
                     .sender
-                    .send(respond(request, &documents).into())?;
+                    .send(respond(request, &documents, hierarchical_symbols).into())?;
             }
             Message::Notification(notification) => {
                 if notification.method == "exit" {
@@ -70,8 +76,11 @@ fn serve(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn respond(request: Request, documents: &Documents) -> Response {
+fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) -> Response {
     let method = request.method.as_str();
+    if method == "textDocument/documentSymbol" {
+        return document_symbols::respond(request, documents, hierarchical_symbols);
+    }
     if method == "textDocument/inlayHint" {
         return inlay::respond(request, documents);
     }

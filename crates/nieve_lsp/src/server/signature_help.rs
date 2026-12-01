@@ -140,6 +140,7 @@ function ambiguous() -> Int { 1 }
                     }),
                 ),
                 &documents,
+                false,
             );
             let result = response.response_result.unwrap();
             if let Some((label, active)) = expected {

@@ -95,6 +95,7 @@ function ambiguous() -> Int { 1 }";
                     }),
                 ),
                 &documents,
+                false,
             );
             let locations: Vec<_> = expected
                 .iter()
