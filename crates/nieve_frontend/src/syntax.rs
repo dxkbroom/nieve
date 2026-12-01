@@ -1,13 +1,16 @@
 mod argument_label;
 pub mod ast;
 mod call;
+mod folding;
 mod highlight;
 mod inlay;
 mod recovery;
+mod selection;
 mod signature_help;
 mod symbol;
 mod tree;
 
+pub use folding::{Fold, FoldKind};
 pub use highlight::{Highlight, HighlightKind};
 pub use inlay::ParameterTypeHint;
 pub use signature_help::CallSignature;
@@ -46,6 +49,14 @@ impl ParsedSource {
 
     pub fn parameter_type_hints<'a>(&self, source: &'a str) -> Vec<ParameterTypeHint<'a>> {
         inlay::collect(self.tree.root_node(), source)
+    }
+
+    pub fn folding_ranges(&self, source: &str) -> Vec<Fold> {
+        folding::collect(self.tree.root_node(), source)
+    }
+
+    pub fn selection_ranges(&self, offset: usize) -> Vec<std::ops::Range<usize>> {
+        selection::ranges(self.tree.root_node(), offset)
     }
 
     pub fn call_signature<'a>(&self, source: &'a str, offset: usize) -> Option<CallSignature<'a>> {

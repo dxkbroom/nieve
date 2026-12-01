@@ -14,38 +14,99 @@ pub enum Query {
     Hover,
     Definition,
     Completion,
+    References { include_declaration: bool },
+    Rename { new_name: String },
+    DocumentSymbol { hierarchical: bool },
+    InlayHint,
+    SignatureHelp,
 }
 
 impl Query {
-    fn method(self) -> &'static str {
+    fn method(&self) -> &'static str {
         match self {
             Self::Hover => "textDocument/hover",
             Self::Definition => "textDocument/definition",
             Self::Completion => "textDocument/completion",
+            Self::References { .. } => "textDocument/references",
+            Self::Rename { .. } => "textDocument/rename",
+            Self::DocumentSymbol { .. } => "textDocument/documentSymbol",
+            Self::InlayHint => "textDocument/inlayHint",
+            Self::SignatureHelp => "textDocument/signatureHelp",
         }
+    }
+
+    fn needs_position(&self) -> bool {
+        !matches!(self, Self::DocumentSymbol { .. } | Self::InlayHint)
     }
 }
 
-pub fn query(executable: &Path, method: Query, file: &Path, coordinate: &str) -> Result<Value> {
+pub fn query(
+    executable: &Path,
+    method: Query,
+    file: &Path,
+    coordinate: Option<&str>,
+) -> Result<Value> {
     let path = file.canonicalize()?;
     let text = std::fs::read_to_string(&path)?;
-    let position = position::from_cli(&text, coordinate)
-        .ok_or("expected a 1-based LINE:COLUMN position in the file")?;
+    let cursor = if method.needs_position() {
+        let coordinate = coordinate.ok_or("expected a 1-based LINE:COLUMN position in the file")?;
+        Some(
+            position::from_cli(&text, coordinate)
+                .ok_or("expected a 1-based LINE:COLUMN position in the file")?,
+        )
+    } else {
+        None
+    };
     let uri = Url::from_file_path(&path).map_err(|()| "could not create a file URI")?;
 
     let mut session = Session::start(executable)?;
-    session.request(1, "initialize", json!({ "capabilities": {} }))?;
+    let capabilities = match &method {
+        Query::DocumentSymbol { hierarchical: true } => json!({
+            "textDocument": {
+                "documentSymbol": { "hierarchicalDocumentSymbolSupport": true }
+            }
+        }),
+        _ => json!({}),
+    };
+    session.request(1, "initialize", json!({ "capabilities": capabilities }))?;
     session.notify("initialized", json!({}))?;
     session.notify("textDocument/didOpen", json!({
-        "textDocument": { "uri": uri.as_str(), "languageId": "nieve", "version": 1, "text": text }
+        "textDocument": { "uri": uri.as_str(), "languageId": "nieve", "version": 1, "text": &text }
     }))?;
-    let response = session.request(
-        2,
-        method.method(),
-        json!({
-            "textDocument": { "uri": uri.as_str() }, "position": position
+    let params = match &method {
+        Query::Hover | Query::Definition | Query::Completion | Query::SignatureHelp => {
+            json!({
+                "textDocument": { "uri": uri.as_str() },
+                "position": cursor,
+            })
+        }
+        Query::References {
+            include_declaration,
+        } => json!({
+            "textDocument": { "uri": uri.as_str() },
+            "position": cursor,
+            "context": { "includeDeclaration": include_declaration },
         }),
-    )?;
+        Query::Rename { new_name } => json!({
+            "textDocument": { "uri": uri.as_str() },
+            "position": cursor,
+            "newName": new_name,
+        }),
+        Query::DocumentSymbol { .. } => json!({
+            "textDocument": { "uri": uri.as_str() },
+        }),
+        Query::InlayHint => {
+            let end = position::position(&text, text.len());
+            json!({
+                "textDocument": { "uri": uri.as_str() },
+                "range": {
+                    "start": { "line": 0, "character": 0 },
+                    "end": end,
+                },
+            })
+        }
+    };
+    let response = session.request(2, method.method(), params)?;
     session.request(3, "shutdown", Value::Null)?;
     session.notify("exit", Value::Null)?;
     let status = session.child.wait()?;

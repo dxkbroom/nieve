@@ -53,6 +53,21 @@ Request the definition location from a fresh language server
 \fBlsp completion\fR
 Request completion candidates from a fresh language server
 .TP
+\fBlsp references\fR
+Request declaration and reference locations from a fresh language server
+.TP
+\fBlsp symbols\fR
+List the functions and parameters declared in a source file
+.TP
+\fBlsp rename\fR
+Rename a symbol and its same\-file references
+.TP
+\fBlsp inlay\-hints\fR
+Request expected argument type hints from a fresh language server
+.TP
+\fBlsp signature\-help\fR
+Request signature help from a fresh language server
+.TP
 \fBcompletion\fR
 Print a shell completion script
 .SH "NIEVE TREE"
@@ -294,6 +309,12 @@ Inspect completion candidates from the terminal
 .RS 4
 nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7
 .RE
+.PP
+List functions and parameters from the terminal
+.PP
+.RS 4
+nieve lsp symbols examples/syntax/valid/function_syntax.nv
+.RE
 .SH "NIEVE LSP START"
 Start the language server over stdio
 .PP
@@ -421,6 +442,131 @@ Suggest the external argument label value at the call site
 .PP
 .RS 4
 nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16
+.RE
+.SH "NIEVE LSP REFERENCES"
+Request declaration and reference locations from a fresh language server
+.PP
+\fBUsage:\fR nieve lsp references [OPTIONS] <FILE> <POSITION>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+.TP
+\fB<POSITION>\fR
+1\-based line and column in LINE:COLUMN form
+\fBExamples:\fR
+.PP
+List the declaration and call sites of identity
+.PP
+.RS 4
+nieve lsp references examples/syntax/valid/function_syntax.nv 6:5
+.RE
+.SH "NIEVE LSP SYMBOLS"
+List the functions and parameters declared in a source file
+.PP
+\fBUsage:\fR nieve lsp symbols [OPTIONS] <FILE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-flat\fR
+Return a flat symbol list instead of nested symbols
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+\fBExamples:\fR
+.PP
+List functions and their parameters
+.PP
+.RS 4
+nieve lsp symbols examples/syntax/valid/function_syntax.nv
+.RE
+.SH "NIEVE LSP RENAME"
+Rename a symbol and its same\-file references
+.PP
+\fBUsage:\fR nieve lsp rename [OPTIONS] <FILE> <POSITION> <NEW_NAME>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+.TP
+\fB<POSITION>\fR
+1\-based line and column in LINE:COLUMN form
+.TP
+\fB<NEW_NAME>\fR
+Replacement identifier
+\fBExamples:\fR
+.PP
+Rename identity and its references
+.PP
+.RS 4
+nieve lsp rename examples/syntax/valid/function_syntax.nv 6:5 identity2
+.RE
+.SH "NIEVE LSP INLAY-HINTS"
+Request expected argument type hints from a fresh language server
+.PP
+\fBUsage:\fR nieve lsp inlay\-hints [OPTIONS] <FILE>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+\fBExamples:\fR
+.PP
+Show expected argument types at call sites
+.PP
+.RS 4
+nieve lsp inlay\-hints examples/syntax/valid/function_syntax.nv
+.RE
+.SH "NIEVE LSP SIGNATURE-HELP"
+Request signature help from a fresh language server
+.PP
+\fBUsage:\fR nieve lsp signature\-help [OPTIONS] <FILE> <POSITION>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+.TP
+\fB<POSITION>\fR
+1\-based line and column in LINE:COLUMN form
+\fBExamples:\fR
+.PP
+Inspect identity's parameters at a call site
+.PP
+.RS 4
+nieve lsp signature\-help examples/syntax/valid/function_syntax.nv 6:16
 .RE
 .SH "NIEVE COMPLETION"
 Print a shell completion script

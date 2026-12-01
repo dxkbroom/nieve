@@ -160,6 +160,58 @@ fn lsp_probes_query_a_stdio_server() {
     assert_eq!(candidates[0]["label"], "value:");
     assert_eq!(candidates[0]["textEdit"]["newText"], "value");
 
+    let references = nieve(&["lsp", "references", file, "6:5"]);
+    assert!(references.status.success(), "{references:?}");
+    let references: Vec<serde_json::Value> = serde_json::from_slice(&references.stdout).unwrap();
+    assert_eq!(references.len(), 3);
+    assert_eq!(
+        references[0]["range"]["start"],
+        serde_json::json!({ "line": 0, "character": 9 })
+    );
+    assert_eq!(
+        references[1]["range"]["start"],
+        serde_json::json!({ "line": 5, "character": 4 })
+    );
+
+    let symbols = nieve(&["lsp", "symbols", file]);
+    assert!(symbols.status.success(), "{symbols:?}");
+    let symbols: Vec<serde_json::Value> = serde_json::from_slice(&symbols.stdout).unwrap();
+    assert_eq!(symbols[0]["name"], "identity");
+    assert_eq!(symbols[0]["children"][0]["name"], "input");
+
+    let flat = nieve(&["lsp", "symbols", file, "--flat"]);
+    assert!(flat.status.success(), "{flat:?}");
+    let flat: Vec<serde_json::Value> = serde_json::from_slice(&flat.stdout).unwrap();
+    assert_eq!(flat[0]["name"], "identity");
+    assert_eq!(flat[1]["containerName"], "identity");
+
+    let rename = nieve(&["lsp", "rename", file, "6:5", "identity2"]);
+    assert!(rename.status.success(), "{rename:?}");
+    let rename: serde_json::Value = serde_json::from_slice(&rename.stdout).unwrap();
+    let edits = rename["changes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(edits.as_array().unwrap().len(), 3);
+    assert_eq!(edits[0]["newText"], "identity2");
+
+    let hints = nieve(&["lsp", "inlay-hints", file]);
+    assert!(hints.status.success(), "{hints:?}");
+    let hints: Vec<serde_json::Value> = serde_json::from_slice(&hints.stdout).unwrap();
+    assert!(!hints.is_empty());
+    assert_eq!(hints[0]["label"], "Int");
+
+    let signature = nieve(&["lsp", "signature-help", file, "6:16"]);
+    assert!(signature.status.success(), "{signature:?}");
+    let signature: serde_json::Value = serde_json::from_slice(&signature.stdout).unwrap();
+    assert_eq!(
+        signature["signatures"][0]["label"],
+        "function identity(value input: Int) -> Int"
+    );
+    assert_eq!(signature["activeParameter"], 0);
+
     let outside = nieve(&["lsp", "hover", file, "999:1"]);
     assert_eq!(outside.status.code(), Some(2), "{outside:?}");
     assert!(String::from_utf8_lossy(&outside.stderr).contains("LINE:COLUMN"));
@@ -307,7 +359,12 @@ fn lsp_help_shows_working_examples() {
     let examples: &[(&[&str], &[&str])] = &[
         (
             &["lsp"],
-            &["nieve lsp start", "nieve lsp hover", "nieve lsp completion"],
+            &[
+                "nieve lsp start",
+                "nieve lsp hover",
+                "nieve lsp completion",
+                "nieve lsp symbols",
+            ],
         ),
         (&["lsp", "start"], &["nieve lsp start"]),
         (
@@ -332,6 +389,26 @@ fn lsp_help_shows_working_examples() {
                 "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:8",
                 "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16",
             ],
+        ),
+        (
+            &["lsp", "references"],
+            &["nieve lsp references examples/syntax/valid/function_syntax.nv 6:5"],
+        ),
+        (
+            &["lsp", "symbols"],
+            &["nieve lsp symbols examples/syntax/valid/function_syntax.nv"],
+        ),
+        (
+            &["lsp", "rename"],
+            &["nieve lsp rename examples/syntax/valid/function_syntax.nv 6:5 identity2"],
+        ),
+        (
+            &["lsp", "inlay-hints"],
+            &["nieve lsp inlay-hints examples/syntax/valid/function_syntax.nv"],
+        ),
+        (
+            &["lsp", "signature-help"],
+            &["nieve lsp signature-help examples/syntax/valid/function_syntax.nv 6:16"],
         ),
     ];
     for &(args, examples) in examples {

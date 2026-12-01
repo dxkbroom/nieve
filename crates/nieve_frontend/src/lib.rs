@@ -4,6 +4,6 @@ mod syntax;
 
 pub use diagnostic::Diagnostic;
 pub use syntax::{
-    CallSignature, Completion, CompletionEdit, Highlight, HighlightKind, KeywordDocumentation,
-    ParameterTypeHint, ParsedSource, Symbol, SymbolKind, ast, parse,
+    CallSignature, Completion, CompletionEdit, Fold, FoldKind, Highlight, HighlightKind,
+    KeywordDocumentation, ParameterTypeHint, ParsedSource, Symbol, SymbolKind, ast, parse,
 };

@@ -1,9 +1,14 @@
 mod completion;
 mod definition;
 mod hover;
+mod inlay_hints;
+mod references;
+mod rename;
+mod signature_help;
 mod start;
+mod symbols;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use nieve_lsp::Query;
 
@@ -18,6 +23,10 @@ use nieve_lsp::Query;
     example(
         "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7",
         help = "Inspect completion candidates from the terminal"
+    ),
+    example(
+        "nieve lsp symbols examples/syntax/valid/function_syntax.nv",
+        help = "List functions and parameters from the terminal"
     )
 )]
 pub(super) struct Lsp {
@@ -31,6 +40,11 @@ enum Commands {
     Hover(hover::Hover),
     Definition(definition::Definition),
     Completion(completion::Completion),
+    References(references::References),
+    Symbols(symbols::Symbols),
+    Rename(rename::Rename),
+    InlayHints(inlay_hints::InlayHints),
+    SignatureHelp(signature_help::SignatureHelp),
 }
 
 impl Lsp {
@@ -40,6 +54,11 @@ impl Lsp {
             Commands::Hover(command) => command.run(),
             Commands::Definition(command) => command.run(),
             Commands::Completion(command) => command.run(),
+            Commands::References(command) => command.run(),
+            Commands::Symbols(command) => command.run(),
+            Commands::Rename(command) => command.run(),
+            Commands::InlayHints(command) => command.run(),
+            Commands::SignatureHelp(command) => command.run(),
         }
     }
 }
@@ -54,11 +73,27 @@ struct ProbeArgs {
 
 impl ProbeArgs {
     fn run(self, method: Query) -> Result<(), String> {
-        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-        let response = nieve_lsp::query(&executable, method, &self.file, &self.position)
-            .map_err(|error| format!("{}: {error}", self.file.display()))?;
-        let output = serde_json::to_string_pretty(&response).map_err(|error| error.to_string())?;
-        println!("{output}");
-        Ok(())
+        run(method, &self.file, Some(&self.position))
     }
+}
+
+#[derive(usage_rs::Args)]
+struct FileArgs {
+    /// Nieve source file to open from disk
+    file: PathBuf,
+}
+
+impl FileArgs {
+    fn run(self, method: Query) -> Result<(), String> {
+        run(method, &self.file, None)
+    }
+}
+
+fn run(method: Query, file: &Path, position: Option<&str>) -> Result<(), String> {
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let response = nieve_lsp::query(&executable, method, file, position)
+        .map_err(|error| format!("{}: {error}", file.display()))?;
+    let output = serde_json::to_string_pretty(&response).map_err(|error| error.to_string())?;
+    println!("{output}");
+    Ok(())
 }

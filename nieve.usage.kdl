@@ -111,9 +111,40 @@ cmd lsp help="Start or query the language server" subcommand_required=#true {
         example "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:8" help="Complete the function identity from the prefix ide"
         example "nieve lsp completion examples/syntax/valid/function_syntax.nv 6:16" help="Suggest the external argument label value at the call site"
     }
+    cmd references help="Request declaration and reference locations from a fresh language server" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg <POSITION> help="1-based line and column in LINE:COLUMN form"
+        example "nieve lsp references examples/syntax/valid/function_syntax.nv 6:5" help="List the declaration and call sites of identity"
+    }
+    cmd symbols help="List the functions and parameters declared in a source file" {
+        flag --flat help="Return a flat symbol list instead of nested symbols"
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        example "nieve lsp symbols examples/syntax/valid/function_syntax.nv" help="List functions and their parameters"
+    }
+    cmd rename help="Rename a symbol and its same-file references" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg <POSITION> help="1-based line and column in LINE:COLUMN form"
+        arg <NEW_NAME> help="Replacement identifier"
+        example "nieve lsp rename examples/syntax/valid/function_syntax.nv 6:5 identity2" help="Rename identity and its references"
+    }
+    cmd inlay-hints help="Request expected argument type hints from a fresh language server" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        example "nieve lsp inlay-hints examples/syntax/valid/function_syntax.nv" help="Show expected argument types at call sites"
+    }
+    cmd signature-help help="Request signature help from a fresh language server" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg <POSITION> help="1-based line and column in LINE:COLUMN form"
+        example "nieve lsp signature-help examples/syntax/valid/function_syntax.nv 6:16" help="Inspect identity's parameters at a call site"
+    }
     example "nieve lsp start" help="Launch the server from an editor"
     example "nieve lsp hover examples/syntax/valid/function_syntax.nv 6:5" help="Query a function signature from the terminal"
     example "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7" help="Inspect completion candidates from the terminal"
+    example "nieve lsp symbols examples/syntax/valid/function_syntax.nv" help="List functions and parameters from the terminal"
 }
 cmd completion help="Print a shell completion script" {
     flag "-h --help" help="Print help" action=help builtin=#true

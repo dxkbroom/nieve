@@ -1,14 +1,18 @@
+mod document_highlight;
 mod document_symbols;
 mod documents;
+mod folding_range;
 mod inlay;
 mod references;
 mod rename;
+mod selection_range;
 mod signature_help;
 
 use lsp_server::{Connection, ErrorCode, Message, Request, Response};
 use lsp_types::{
-    CompletionOptions, Hover, HoverContents, Location, MarkupContent, MarkupKind, OneOf,
-    PositionEncodingKind, RenameOptions, ServerCapabilities, SignatureHelpOptions,
+    CompletionOptions, FoldingRangeProviderCapability, Hover, HoverContents, Location,
+    MarkupContent, MarkupKind, OneOf, PositionEncodingKind, RenameOptions,
+    SelectionRangeProviderCapability, ServerCapabilities, SignatureHelpOptions,
     TextDocumentPositionParams, TextDocumentSyncCapability, TextDocumentSyncKind,
     WorkDoneProgressOptions,
 };
@@ -31,7 +35,10 @@ fn serve(connection: &Connection) -> Result<()> {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
+        document_highlight_provider: Some(OneOf::Left(true)),
         document_symbol_provider: Some(OneOf::Left(true)),
+        folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
+        selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
         references_provider: Some(OneOf::Left(true)),
         rename_provider: Some(OneOf::Right(RenameOptions {
             prepare_provider: Some(true),
@@ -84,8 +91,17 @@ fn serve(connection: &Connection) -> Result<()> {
 
 fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) -> Response {
     let method = request.method.as_str();
+    if method == "textDocument/documentHighlight" {
+        return document_highlight::respond(request, documents);
+    }
     if method == "textDocument/documentSymbol" {
         return document_symbols::respond(request, documents, hierarchical_symbols);
+    }
+    if method == "textDocument/foldingRange" {
+        return folding_range::respond(request, documents);
+    }
+    if method == "textDocument/selectionRange" {
+        return selection_range::respond(request, documents);
     }
     if method == "textDocument/inlayHint" {
         return inlay::respond(request, documents);
