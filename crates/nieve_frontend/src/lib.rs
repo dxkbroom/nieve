@@ -8,7 +8,8 @@ mod syntax;
 pub use diagnostic::Diagnostic;
 pub use package::{Package, is_source_directory};
 pub use semantic::{
-    ImportFix, ModuleAnalysis, SemanticModel, Symbol, SymbolKind, analyze_files, analyze_package,
+    ConstantNameFix, ImportFix, ModuleAnalysis, SemanticModel, Symbol, SymbolKind, analyze_files,
+    analyze_package,
 };
 pub use source_files::{is_source_file, source_files_in_directory};
 pub use syntax::{

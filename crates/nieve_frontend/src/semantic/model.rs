@@ -267,7 +267,9 @@ impl<'a> SemanticModel<'a> {
         if matches!(
             self.occurrence_at(offset),
             Some((
-                DeclarationId::Local(_) | DeclarationId::TypeParameter { .. },
+                DeclarationId::Local(_)
+                    | DeclarationId::Constant { .. }
+                    | DeclarationId::TypeParameter { .. },
                 _
             ))
         ) {

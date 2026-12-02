@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, ops::Range};
 
-use super::documents::Documents;
+use super::documents::{Documents, ModuleDocuments};
 use crate::position::{byte_offset, lsp_range};
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{
@@ -88,15 +88,23 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
             "renaming this binding would change name resolution".to_owned(),
         );
     };
+    Response::new_ok(request.id, workspace_edit(&module, spans, &params.new_name))
+}
+
+pub(super) fn workspace_edit(
+    module: &ModuleDocuments<'_>,
+    spans: Vec<(usize, Range<usize>)>,
+    new_name: &str,
+) -> Option<WorkspaceEdit> {
     let mut changes: HashMap<usize, Vec<TextEdit>> = HashMap::new();
     for (file, span) in spans {
         let (_, target) = module.file(file);
         changes.entry(file).or_default().push(TextEdit::new(
             lsp_range(&target.text, span),
-            params.new_name.clone(),
+            new_name.to_owned(),
         ));
     }
-    let result = (!changes.is_empty()).then_some(WorkspaceEdit {
+    (!changes.is_empty()).then_some(WorkspaceEdit {
         changes: Some(
             changes
                 .into_iter()
@@ -104,8 +112,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
                 .collect(),
         ),
         ..WorkspaceEdit::default()
-    });
-    Response::new_ok(request.id, result)
+    })
 }
 
 fn is_identifier(name: &str) -> bool {

@@ -125,7 +125,7 @@ mod tests {
         ];
         for (expression, expected) in cases {
             let marked = format!(
-                "const limit = 10;
+                "const LIMIT = 10;
                 struct Chunk {{ offset: Int, length: Int, var attempts: Int = 0,
                     init(offset: Int, length: Int) {{ {expression} }}
                 }}"

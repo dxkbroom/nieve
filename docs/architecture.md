@@ -7,7 +7,7 @@ Nieve is a semantic-first, embeddable general-purpose language. Its compiler, an
 - Rust implements the frontend, compiler, analyzer, linter, formatter, LSP, CLI and embedding infrastructure.
 - FuseVM is the underlying execution foundation; Nieve should reuse its instruction and execution infrastructure rather than implement an independent VM.
 - Strict conventions govern project organization. Extensibility adds capabilities, not alternative package layouts or grammars.
-- Names use `snake_case` for ordinary identifiers and `PascalCase` for type-level identifiers.
+- Names use `snake_case` for ordinary identifiers, `PascalCase` for type-level identifiers, and `SCREAMING_SNAKE_CASE` for constants.
 - The source extension is `.nv`; the language identifier is `nieve`.
 - Semantic metadata is structured, typed, discoverable and reusable by tooling and hosts.
 

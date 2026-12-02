@@ -11,8 +11,8 @@ fn codes(source: &str) -> Vec<&'static str> {
 
 #[test]
 fn fields_allow_overrides_at_construction_and_enforce_writability_afterward() {
-    let fields = "const initial_delay = 250;
-struct Retry { let limit: Int = 3, var delay: Int = initial_delay, }";
+    let fields = "const INITIAL_DELAY = 250;
+struct Retry { let limit: Int = 3, var delay: Int = INITIAL_DELAY, }";
     let cases = [
         (
             "var policy = Retry(limit: 5); policy.delay = 500; policy = Retry(); policy.delay",
@@ -58,7 +58,7 @@ struct Retry { let limit: Int = 3, var delay: Int = initial_delay, }";
         ["nv::semantic::missing_field"]
     );
     assert_eq!(
-        codes("const size = 4; function f(size: Int) -> Int { const half = size; 0 }"),
+        codes("const SIZE = 4; function f(SIZE: Int) -> Int { const HALF = SIZE; 0 }"),
         ["nv::semantic::nonconstant_initializer"]
     );
 }

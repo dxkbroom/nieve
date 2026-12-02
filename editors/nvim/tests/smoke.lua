@@ -377,7 +377,7 @@ end
 assert_hover(upload_position("UploadChunk(start:"), "UploadChunk(start: Int, end_exclusive: Int) throws InvalidRange",
     " Initializer ", "@variable.parameter.nieve", true)
 assert_hover(upload_position("-> RetryPolicy", 3),
-    "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = standard_retry_delay_ms,\n}",
+    "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}",
     " Struct ", "@property.nieve", true)
 assert_hover(upload_position("add(policy.delay_ms"),
     "Adds two integers. Corresponds to nv::op::add.\n\nfunction add(_ left: Int, _ right: Int) -> Int",

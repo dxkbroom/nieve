@@ -1,4 +1,5 @@
 mod builtins;
+mod constant_name;
 mod effects;
 mod import_fix;
 mod imports;
@@ -9,6 +10,7 @@ mod records;
 mod resolve;
 mod types;
 
+pub use constant_name::ConstantNameFix;
 pub use import_fix::ImportFix;
 pub use model::{SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, analyze_files, analyze_package};

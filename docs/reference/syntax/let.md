@@ -33,6 +33,12 @@ function next_attempt(_ attempts: Int) -> Int {
 
 Use `const` for a compile-time value at module or block scope. Constant initializers currently accept integer literals, boolean literals, and names of earlier constants.
 
+Constant names use `SCREAMING_SNAKE_CASE`. Start with an uppercase letter, then use uppercase letters and digits with single underscores between words.
+
+```nieve
+const STANDARD_RETRY_DELAY_MS = 250;
+```
+
 An expression followed by a semicolon discards its result. The final expression without a semicolon supplies the block's value. A block without a final expression has type `Unit`.
 
 See [struct declarations](struct.md) for field mutability.

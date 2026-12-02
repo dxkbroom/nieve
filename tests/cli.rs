@@ -568,7 +568,7 @@ fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
     );
     assert_eq!(
         probe("hover", "-> RetryPolicy", 3)["contents"]["value"],
-        "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = standard_retry_delay_ms,\n}"
+        "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}"
     );
     let hover = probe("hover", "add(policy.delay_ms", 0);
     let hover = hover["contents"]["value"].as_str().unwrap();

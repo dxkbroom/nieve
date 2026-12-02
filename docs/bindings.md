@@ -13,13 +13,13 @@ Binding reassignment, mutation of a referenced value, initialization timing, eva
 | `var` | Runtime binding permitting reassignment |
 
 ```nieve
-const max_retries = 3;
+const MAX_RETRIES = 3;
 let user = load_user(id);
 var attempts = 0;
 attempts = add(attempts, 1);
 ```
 
-Names follow snake_case unless a later convention reserves uppercase constant names. `const` establishes a compile-time context; whether `#` is redundant inside it is unresolved. Do not silently imply runtime IO is allowed during compilation. Compile-time capabilities, budgets, dependency tracking and materialization rules from `comptime.md` apply.
+Module and local constants use `SCREAMING_SNAKE_CASE`. `const` establishes a compile-time context; whether `#` is redundant inside it is unresolved. Do not silently imply runtime IO is allowed during compilation. Compile-time capabilities, budgets, dependency tracking and materialization rules from `comptime.md` apply.
 
 ## 2. Inspiration and decisions
 
@@ -206,7 +206,7 @@ Track binding IDs, phase, initialization state, reassignment permission, capture
 
 ## 9. Open decisions
 
-Deep mutation and reference passing; exact const/# relationship; constant naming; late-field read behavior; typestate; lazy failure/cancellation policy; concurrency and reentrancy; lazy/deferred modifiers versus library types; escaping closures; resource ownership; destructuring and collection literals. None of these is settled merely by choosing `const`, `let`, `var`.
+Deep mutation and reference passing; exact const/# relationship; late-field read behavior; typestate; lazy failure/cancellation policy; concurrency and reentrancy; lazy/deferred modifiers versus library types; escaping closures; resource ownership; destructuring and collection literals. None of these is settled merely by choosing `const`, `let`, `var`.
 
 ## References
 

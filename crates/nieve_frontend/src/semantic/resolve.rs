@@ -901,6 +901,13 @@ impl<'a> SemanticModel<'a> {
         kind: BindingKind,
         id: DeclarationId,
     ) {
+        if kind == BindingKind::Const && !super::constant_name::is_valid(binding.text) {
+            self.report(
+                super::constant_name::CODE,
+                format!("constant `{}` must use SCREAMING_SNAKE_CASE", binding.text),
+                binding.span.clone(),
+            );
+        }
         let keyword = match kind {
             BindingKind::Let => "let",
             BindingKind::Var => "var",

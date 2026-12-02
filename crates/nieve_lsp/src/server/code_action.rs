@@ -2,6 +2,7 @@ use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{CodeAction, CodeActionKind, CodeActionParams, TextEdit, WorkspaceEdit};
 
 use super::documents::{Documents, lsp_diagnostic};
+use super::rename::workspace_edit;
 use crate::position::{byte_offset, lsp_range};
 
 pub(super) fn respond(request: Request, documents: &Documents) -> Response {
@@ -35,30 +36,117 @@ fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAc
     }
     let package = documents.module(&uri);
     let file = package.index(&uri)?;
-    let fixes = package
-        .analyze()
-        .import_fixes(&package.sources(), file, start..end);
+    let analysis = package.analyze();
+    let sources = package.sources();
+    let fixes = analysis.import_fixes(&sources, file, start..end);
     let preferred = fixes.len() == 1;
-    Some(
-        fixes
+    let mut actions: Vec<_> = fixes
+        .into_iter()
+        .map(|fix| {
+            let edit = TextEdit::new(
+                lsp_range(&document.text, fix.offset..fix.offset),
+                fix.insertion,
+            );
+            CodeAction {
+                title: format!("Import {} from {}", fix.name, fix.module),
+                kind: Some(CodeActionKind::QUICKFIX),
+                diagnostics: Some(vec![lsp_diagnostic(&document.text, &fix.diagnostic)]),
+                edit: Some(WorkspaceEdit {
+                    changes: Some([(uri.clone(), vec![edit])].into_iter().collect()),
+                    ..WorkspaceEdit::default()
+                }),
+                is_preferred: preferred.then_some(true),
+                ..CodeAction::default()
+            }
+        })
+        .collect();
+    actions.extend(
+        analysis
+            .constant_name_fixes(&sources, file, start..end)
             .into_iter()
-            .map(|fix| {
-                let edit = TextEdit::new(
-                    lsp_range(&document.text, fix.offset..fix.offset),
-                    fix.insertion,
-                );
-                CodeAction {
-                    title: format!("Import {} from {}", fix.name, fix.module),
-                    kind: Some(CodeActionKind::QUICKFIX),
-                    diagnostics: Some(vec![lsp_diagnostic(&document.text, &fix.diagnostic)]),
-                    edit: Some(WorkspaceEdit {
-                        changes: Some([(uri.clone(), vec![edit])].into_iter().collect()),
-                        ..WorkspaceEdit::default()
-                    }),
-                    is_preferred: preferred.then_some(true),
-                    ..CodeAction::default()
-                }
-            })
-            .collect(),
-    )
+            .map(|fix| CodeAction {
+                title: format!("Rename constant to {}", fix.new_name),
+                kind: Some(CodeActionKind::QUICKFIX),
+                diagnostics: Some(vec![lsp_diagnostic(&document.text, &fix.diagnostic)]),
+                edit: workspace_edit(&package, fix.edits, &fix.new_name),
+                is_preferred: Some(true),
+                ..CodeAction::default()
+            }),
+    );
+    Some(actions)
+}
+
+#[cfg(test)]
+mod tests {
+    use lsp_server::{Notification, Request};
+    use serde_json::{Value, json};
+
+    use crate::{position::position, server::documents::Documents};
+
+    fn fixes_at(source: &str, offset: usize) -> Vec<Value> {
+        let uri = "file:///constant_name.nv";
+        let mut documents = Documents::default();
+        documents
+            .update(Notification::new(
+                "textDocument/didOpen".into(),
+                json!({
+                    "textDocument": { "uri": uri, "languageId": "nieve", "version": 1, "text": source },
+                }),
+            ))
+            .unwrap();
+        let cursor = position(source, offset);
+        let response = super::respond(
+            Request::new(
+                1.into(),
+                "textDocument/codeAction".into(),
+                json!({
+                    "textDocument": { "uri": uri },
+                    "range": { "start": cursor, "end": cursor },
+                    "context": { "diagnostics": [], "only": ["quickfix"] },
+                }),
+            ),
+            &documents,
+        );
+        serde_json::from_value(response.response_result.unwrap()).unwrap()
+    }
+
+    #[test]
+    fn renames_constant_declarations_and_their_bound_references() {
+        let source = "const retryDelay = 2;
+function local_delay() -> Int {
+    const retryDelay = 3;
+    retryDelay
+}
+function standard_delay() -> Int {
+    retryDelay
+}";
+        for (ordinal, expected_lines) in [(0, [0, 6]), (1, [2, 3])] {
+            let offset = source.match_indices("retryDelay").nth(ordinal).unwrap().0;
+            let fixes = fixes_at(source, offset);
+            assert_eq!(fixes.len(), 1);
+            assert_eq!(fixes[0]["title"], "Rename constant to RETRY_DELAY");
+            assert_eq!(
+                fixes[0]["diagnostics"][0]["code"],
+                "nv::semantic::constant_name"
+            );
+            let edits = fixes[0]["edit"]["changes"]["file:///constant_name.nv"]
+                .as_array()
+                .unwrap();
+            assert_eq!(edits.len(), 2);
+            for (edit, line) in edits.iter().zip(expected_lines) {
+                assert_eq!(edit["newText"], "RETRY_DELAY");
+                assert_eq!(edit["range"]["start"]["line"], line);
+            }
+        }
+    }
+
+    #[test]
+    fn omits_the_fix_when_the_new_name_would_capture_a_reference() {
+        let source = "const retryDelay = 2;
+function read() -> Int {
+    let RETRY_DELAY = 4;
+    retryDelay
+}";
+        assert!(fixes_at(source, source.find("retryDelay").unwrap()).is_empty());
+    }
 }
