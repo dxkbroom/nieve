@@ -285,29 +285,66 @@ assert_hover({ 7, 4 }, "let selected: Int", " Local binding ", "@keyword.nieve",
 local package_src = root .. "/examples/packages/basic/src"
 vim.cmd("hide edit " .. vim.fn.fnameescape(package_src .. "/main.nv"))
 local source_win = vim.api.nvim_get_current_win()
-assert(vim.wait(3000, function() return vim.fn.foldlevel(1) > 0 end), "package source folds did not load")
-vim.api.nvim_win_set_cursor(source_win, { 2, 19 })
+local package_buf = vim.api.nvim_get_current_buf()
+local package_client
+assert(vim.wait(3000, function()
+    package_client = vim.lsp.get_clients({ name = "nieve", bufnr = package_buf })[1]
+    return package_client ~= nil
+end), "package language server did not attach")
+assert(package_client:supports_method("textDocument/codeAction"))
+local original_lines = vim.api.nvim_buf_get_lines(package_buf, 0, -1, false)
+local package_uri = vim.uri_from_bufnr(package_buf)
+local function import_action(line)
+    local at = { line = line, character = 5 }
+    local reply = assert(package_client:request_sync("textDocument/codeAction", {
+        textDocument = { uri = package_uri },
+        range = { start = at, ["end"] = at },
+        context = { diagnostics = {}, only = { "quickfix" } },
+    }, 3000, package_buf))
+    assert(#reply.result == 1, vim.inspect(reply.result))
+    local action = reply.result[1]
+    assert(action.title == "Import https_port from network::ports", vim.inspect(action))
+    vim.lsp.util.apply_workspace_edit(action.edit, package_client.offset_encoding)
+end
+vim.api.nvim_buf_set_lines(package_buf, 0, 2, false, {})
+import_action(1)
+assert(vim.api.nvim_buf_get_lines(package_buf, 0, 1, false)[1]
+    == "#![scope::import(network::ports, members: [https_port])]")
+vim.api.nvim_buf_set_lines(package_buf, 0, 1, false, {
+    "#![scope::import(network::ports, members: [http_port])]",
+})
+import_action(3)
+assert(vim.api.nvim_buf_get_lines(package_buf, 0, 1, false)[1]
+    == "#![scope::import(network::ports, members: [http_port, https_port])]")
+vim.api.nvim_buf_set_lines(package_buf, 0, -1, false, original_lines)
+vim.bo[package_buf].modified = false
+assert(vim.wait(3000, function() return vim.fn.foldlevel(3) > 0 end), "package source folds did not load")
+vim.api.nvim_win_set_cursor(source_win, { 4, 4 })
 vim.lsp.buf.references()
 assert(vim.wait(3000, function() return vim.bo.buftype == "quickfix" end), "references list did not open")
 local references = vim.fn.getqflist()
-assert(#references == 2, vim.inspect(references))
+assert(#references == 3, vim.inspect(references))
 vim.api.nvim_win_call(source_win, function()
-    assert(vim.fn.foldclosed(1) == -1, "opening references folded the source window")
+    assert(vim.fn.foldclosed(3) == -1, "opening references folded the source window")
 end)
 vim.keymap.set("n", "q", "<cmd>cclose<cr>", { buffer = true })
 vim.api.nvim_feedkeys("q", "x", false)
 assert(vim.api.nvim_get_current_win() == source_win)
-assert(vim.fn.foldclosed(1) == -1, "closing references folded the source window")
+assert(vim.fn.foldclosed(3) == -1, "closing references folded the source window")
 vim.lsp.buf.references()
 assert(vim.wait(3000, function() return vim.bo.buftype == "quickfix" end), "references list did not reopen")
-vim.cmd("cc 1")
-assert(vim.api.nvim_buf_get_name(0) == package_src .. "/integer.nv")
-assert(vim.wait(3000, function() return vim.fn.foldlevel(1) > 0 end), "reference target folds did not load")
-assert(vim.fn.foldclosed(1) == -1, "reference target opened folded")
+local ports = package_src .. "/network/ports.nv"
+local target = assert(vim.iter(ipairs(vim.fn.getqflist())):find(function(_, item)
+    return vim.api.nvim_buf_get_name(item.bufnr) == ports
+end), "references list is missing the declaration")
+vim.cmd.cc({ count = target })
+assert(vim.api.nvim_buf_get_name(0) == ports)
+assert(vim.wait(3000, function() return vim.fn.foldlevel(5) > 0 end), "reference target folds did not load")
+assert(vim.fn.foldclosed(5) == -1, "reference target opened folded")
 local quickfix_win = vim.fn.getqflist({ winid = 0 }).winid
 vim.api.nvim_win_close(quickfix_win, true)
 assert(vim.api.nvim_get_current_win() == source_win)
 assert(vim.wo.foldmethod == "expr", "closing quickfix reset the source window's folding")
-assert(vim.fn.foldclosed(1) == -1, "closing quickfix folded the reference target")
+assert(vim.fn.foldclosed(5) == -1, "closing quickfix folded the reference target")
 
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, and unsaved diagnostics passed")

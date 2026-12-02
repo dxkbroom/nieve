@@ -1,4 +1,0 @@
-function main() -> Int {
-    let selected = choose(value: 1);
-    selected
-}

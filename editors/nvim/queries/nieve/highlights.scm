@@ -1,5 +1,7 @@
 "function" @keyword.function
 "let" @keyword
+"pub" @keyword
+["scope" "import" "members"] @keyword
 (comment) @comment
 (integer) @number
 (type_name) @type

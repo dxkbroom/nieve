@@ -12,12 +12,22 @@ pub struct Text<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct SourceFile<'a> {
+    pub imports: Vec<ModuleImport<'a>>,
     pub functions: Vec<Function<'a>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModuleImport<'a> {
+    pub span: Range<usize>,
+    pub module: Range<usize>,
+    pub path: Vec<Text<'a>>,
+    pub members: Vec<Text<'a>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Function<'a> {
     pub span: Range<usize>,
+    pub public: bool,
     pub name: Option<Text<'a>>,
     pub parameters: Vec<Parameter<'a>>,
     pub return_type: Option<Text<'a>>,

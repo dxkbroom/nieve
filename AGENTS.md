@@ -38,7 +38,7 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - Use the provisional Tree-sitter grammar for editor syntax inspection. Lower its concrete tree to Rust AST nodes with byte spans in the frontend. Name resolution and type analysis build on that AST.
 - Share diagnostics and analysis across the CLI, LSP, and future embedding hosts. Keep LSP messages and position encoding conversion at the protocol boundary.
 - Name built-in diagnostic codes `nv::domain::name`, for example `nv::syntax::missing_token`.
-- Directories define modules. Sibling source files contribute declarations to the same module. Follow `docs/modules.md` for package, workspace, and source layout.
+- Each source file defines a module. Directory names group module paths, and declarations cross file boundaries through explicit imports. Follow `docs/modules.md` for package, workspace, and source layout.
 - Keep host API descriptors available to analysis. The embedding design separates those descriptors from executable callbacks. FuseVM is the planned execution foundation.
 - Use `usage-rs` derives for the CLI and the pinned `usage` tool for rendering. The frontend owns diagnostic data and the CLI owns text and JSON output.
 - Shared reference pages can use a Markdown feature once it renders on the Fumadocs site and through `nieve docs` in the terminal and Neovim. Site layout and navigation may use Fumadocs components.

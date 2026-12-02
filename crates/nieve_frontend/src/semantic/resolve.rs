@@ -12,7 +12,7 @@ use super::model::{
     SymbolKind,
 };
 
-type Families<'a> = HashMap<&'a str, Vec<usize>>;
+pub(super) type Families<'a> = HashMap<&'a str, Vec<usize>>;
 type CallShape<'a> = Vec<(Option<&'a str>, Option<&'a str>)>;
 
 struct CallSite<'call, 'a> {
@@ -22,7 +22,10 @@ struct CallSite<'call, 'a> {
     argument_types: &'call [Option<&'a str>],
 }
 
-pub(crate) fn analyze<'a>(files: &[(&SourceFile<'a>, &'a str)]) -> Vec<SemanticModel<'a>> {
+pub(crate) fn analyze<'a>(
+    files: &[(&SourceFile<'a>, &'a str)],
+    layout: Option<&super::module::PackageLayout>,
+) -> Vec<SemanticModel<'a>> {
     let mut models: Vec<_> = files
         .iter()
         .map(|_| SemanticModel {
@@ -30,6 +33,7 @@ pub(crate) fn analyze<'a>(files: &[(&SourceFile<'a>, &'a str)]) -> Vec<SemanticM
             references: Vec::new(),
             diagnostics: Vec::new(),
             locals: Vec::new(),
+            visible_functions: Vec::new(),
         })
         .collect();
     let declarations: Vec<_> = files
@@ -38,25 +42,48 @@ pub(crate) fn analyze<'a>(files: &[(&SourceFile<'a>, &'a str)]) -> Vec<SemanticM
         .flat_map(|(file, (ast, _))| ast.functions.iter().map(move |function| (file, function)))
         .collect();
 
-    let mut by_name: Families<'a> = HashMap::new();
+    let mut names = vec![Families::new(); files.len()];
     let functions: Vec<_> = declarations
         .iter()
         .enumerate()
         .map(|(index, &(file, function))| {
             if let Some(name) = &function.name {
-                by_name.entry(name.text).or_default().push(index);
+                names[file].entry(name.text).or_default().push(index);
             }
             build_function(index, function, files[file].1, &mut models[file])
         })
         .collect();
 
-    let families = build_families(&by_name, &functions, &declarations, &mut models);
+    let mut families: Vec<_> = names
+        .iter()
+        .map(|names| build_families(names, &functions, &declarations, &mut models))
+        .collect();
+    super::imports::resolve_imports(
+        layout,
+        files,
+        &declarations,
+        &mut families,
+        &mut names,
+        &mut models,
+    );
+    for (file, model) in models.iter_mut().enumerate() {
+        model.visible_functions = families[file]
+            .values()
+            .flatten()
+            .filter_map(|&index| {
+                let (file, function) = declarations[index];
+                Some((file, function.name.as_ref()?.span.start))
+            })
+            .collect();
+        model.visible_functions.sort_unstable();
+    }
 
     for (index, &(file, declaration)) in declarations.iter().enumerate() {
         if let Some(body) = &declaration.body {
             let model = &mut models[file];
             let function = &functions[index];
-            let actual = model.resolve_block(body, function, &functions, &families, &by_name);
+            let actual =
+                model.resolve_block(body, function, &functions, &families[file], &names[file]);
             if let (Some(expected), Some(actual)) = (function.return_type, actual)
                 && type_mismatch(expected, actual)
             {

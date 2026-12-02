@@ -2,7 +2,37 @@ use tree_sitter::Node;
 
 use crate::Diagnostic;
 
-pub(super) fn collect_diagnostics(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
+pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
+    collect_errors(root, diagnostics);
+    let mut cursor = root.walk();
+    for import in root
+        .named_children(&mut cursor)
+        .filter(|node| node.kind() == "module_import")
+    {
+        if import.has_error() {
+            continue;
+        }
+        let (container, message) = match import.child_by_field_name("selector") {
+            None => (import, "expected `members: [name]` after the comma"),
+            Some(selector) if selector.child_by_field_name("member").is_none() => (
+                selector,
+                "expected at least one member name inside `members: []`",
+            ),
+            Some(_) => continue,
+        };
+        if let Some(close) = container.child_by_field_name("close") {
+            let offset = close.start_byte();
+            diagnostics.push(Diagnostic {
+                code: "nv::syntax::missing_token",
+                message: message.to_owned(),
+                span: offset..offset,
+            });
+        }
+    }
+    diagnostics.sort_by_key(|diagnostic| diagnostic.span.start);
+}
+
+fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
     if node.is_missing() {
         diagnostics.push(Diagnostic {
             code: "nv::syntax::missing_token",
@@ -18,7 +48,36 @@ pub(super) fn collect_diagnostics(node: Node<'_>, diagnostics: &mut Vec<Diagnost
     } else if node.has_error() {
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
-            collect_diagnostics(child, diagnostics);
+            collect_errors(child, diagnostics);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parse;
+
+    #[test]
+    fn reports_incomplete_imports_without_swallowing_the_next_function() {
+        for (suffix, closing, message) in [
+            (" )]", ')', "expected `members: [name]` after the comma"),
+            (
+                " members: [])]",
+                ']',
+                "expected at least one member name inside `members: []`",
+            ),
+        ] {
+            let header = format!("#![scope::import(network::ports,{suffix}");
+            let source = format!("{header}\n\nfunction listener_port() -> Int {{ https_port() }}");
+            let parsed = parse(&source).unwrap();
+            assert_eq!(parsed.ast(&source).functions.len(), 1);
+            let diagnostics = parsed.diagnostics(&source);
+            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+            let diagnostic = &diagnostics[0];
+            assert_eq!(diagnostic.code, "nv::syntax::missing_token");
+            assert_eq!(diagnostic.message, message);
+            let offset = header.find(closing).unwrap();
+            assert_eq!(diagnostic.span, offset..offset);
         }
     }
 }

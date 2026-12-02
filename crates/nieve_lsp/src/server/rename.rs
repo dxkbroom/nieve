@@ -112,7 +112,7 @@ fn is_identifier(name: &str) -> bool {
         return false;
     };
     name != "_"
-        && !matches!(name, "function" | "let")
+        && !matches!(name, "function" | "let" | "pub")
         && (first.is_ascii_alphabetic() || first == '_')
         && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }

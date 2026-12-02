@@ -37,18 +37,15 @@ nieve-sql/
     ├── sql/
     │   ├── package.nv
     │   └── src/
-    │       ├── module.nv
     │       ├── query.nv
     │       ├── schema.nv
     │       └── diagnostics.nv
     ├── postgres/
     │   ├── package.nv
     │   ├── src/
-    │   │   ├── module.nv
     │   │   ├── literals.nv
     │   │   ├── attributes.nv
     │   │   └── tooling/
-    │   │       ├── module.nv
     │   │       ├── service.nv
     │   │       ├── completion.nv
     │   │       └── formatting.nv
@@ -59,11 +56,9 @@ nieve-sql/
     └── sqlite/
         ├── package.nv
         ├── src/
-        │   ├── module.nv
         │   ├── literals.nv
         │   ├── attributes.nv
         │   └── tooling/
-        │       ├── module.nv
         │       └── service.nv
         ├── resources/tree-sitter/
         │   ├── grammar.wasm
@@ -242,9 +237,9 @@ A consumer uses ordinary decentralized dependencies. The repository URL is a pla
 ## 6. Consumer use
 
 ```
-// consumer src/module.nv
-#![scope::import(data::postgres, literals: [postgres_sql])]
-#![scope::import(data::sqlite, literals: [sqlite_sql])]
+// consumer src/queries.nv
+#![scope::import(data::postgres::literals, literals: [postgres_sql])]
+#![scope::import(data::sqlite::literals, literals: [sqlite_sql])]
 ```
 
 ```

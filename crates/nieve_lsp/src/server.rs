@@ -1,3 +1,4 @@
+mod code_action;
 mod document_highlight;
 mod document_symbols;
 mod documents;
@@ -10,11 +11,11 @@ mod signature_help;
 
 use lsp_server::{Connection, ErrorCode, Message, Request, Response};
 use lsp_types::{
-    CompletionOptions, FoldingRangeProviderCapability, Hover, HoverContents, Location,
-    MarkupContent, MarkupKind, OneOf, PositionEncodingKind, RenameOptions,
-    SelectionRangeProviderCapability, ServerCapabilities, SignatureHelpOptions,
-    TextDocumentPositionParams, TextDocumentSyncCapability, TextDocumentSyncKind,
-    WorkDoneProgressOptions,
+    CodeActionKind, CodeActionOptions, CodeActionProviderCapability, CompletionOptions,
+    FoldingRangeProviderCapability, Hover, HoverContents, Location, MarkupContent, MarkupKind,
+    OneOf, PositionEncodingKind, RenameOptions, SelectionRangeProviderCapability,
+    ServerCapabilities, SignatureHelpOptions, TextDocumentPositionParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind, WorkDoneProgressOptions,
 };
 use serde_json::Value;
 
@@ -40,6 +41,10 @@ fn serve(connection: &Connection) -> Result<()> {
         folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
         selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
         references_provider: Some(OneOf::Left(true)),
+        code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
+            code_action_kinds: Some(vec![CodeActionKind::QUICKFIX]),
+            ..CodeActionOptions::default()
+        })),
         rename_provider: Some(OneOf::Right(RenameOptions {
             prepare_provider: Some(true),
             work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -51,7 +56,7 @@ fn serve(connection: &Connection) -> Result<()> {
             ..SignatureHelpOptions::default()
         }),
         completion_provider: Some(CompletionOptions {
-            trigger_characters: Some(vec!["(".to_owned(), ",".to_owned()]),
+            trigger_characters: Some(["(", ",", "!", "[", ":"].map(str::to_owned).to_vec()),
             ..CompletionOptions::default()
         }),
         ..ServerCapabilities::default()
@@ -94,6 +99,9 @@ fn serve(connection: &Connection) -> Result<()> {
 
 fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) -> Response {
     let method = request.method.as_str();
+    if method == "textDocument/codeAction" {
+        return code_action::respond(request, documents);
+    }
     if method == "textDocument/documentHighlight" {
         return document_highlight::respond(request, documents);
     }
@@ -143,7 +151,15 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
         .and_then(|document| {
             let offset = position::byte_offset(&document.text, params.position)?;
             if method == "textDocument/completion" {
-                return Some(serde_json::to_value(completion_items(document, offset)));
+                let module = documents.module(&params.text_document.uri);
+                let file = module.index(&params.text_document.uri)?;
+                let items = module
+                    .analyze()
+                    .completions(&module.sources(), file, offset);
+                return Some(serde_json::to_value(completion_items(
+                    &document.text,
+                    items,
+                )));
             }
             if method == "textDocument/hover"
                 && let Some(reference) = document.parsed.keyword_documentation(offset)
@@ -191,38 +207,39 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
 }
 
 fn completion_items(
-    document: &documents::Document,
-    offset: usize,
+    text: &str,
+    items: Vec<nieve_frontend::Completion<'_>>,
 ) -> Vec<lsp_types::CompletionItem> {
     use lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit, TextEdit};
     use nieve_frontend::SymbolKind;
 
-    document
-        .parsed
-        .completions(&document.text, offset)
+    items
         .into_iter()
         .map(|item| {
             let (kind, priority) = match item.kind {
                 SymbolKind::ArgumentLabel => (CompletionItemKind::FIELD, 0),
                 SymbolKind::Parameter | SymbolKind::Local => (CompletionItemKind::VARIABLE, 1),
                 SymbolKind::Function => (CompletionItemKind::FUNCTION, 2),
+                SymbolKind::Module => (CompletionItemKind::MODULE, 2),
+                SymbolKind::Keyword => (CompletionItemKind::KEYWORD, 2),
+                SymbolKind::Reference => (CompletionItemKind::REFERENCE, 2),
             };
             let text_edit = item.edit.map(|edit| {
                 CompletionTextEdit::Edit(TextEdit::new(
-                    position::lsp_range(&document.text, edit.range),
+                    position::lsp_range(text, edit.range),
                     edit.replacement,
                 ))
             });
             CompletionItem {
-                label: if text_edit.is_some() {
+                label: if item.kind == SymbolKind::ArgumentLabel && text_edit.is_some() {
                     format!("{}:", item.name)
                 } else {
-                    item.name.to_owned()
+                    item.name.to_string()
                 },
                 kind: Some(kind),
                 detail: Some(item.signature.into_owned()),
                 sort_text: Some(format!("{priority}:{}", item.name)),
-                filter_text: text_edit.as_ref().map(|_| item.name.to_owned()),
+                filter_text: text_edit.as_ref().map(|_| item.name.into_owned()),
                 text_edit,
                 ..CompletionItem::default()
             }

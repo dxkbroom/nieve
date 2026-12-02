@@ -18,6 +18,7 @@ pub(super) fn at<'a>(
     source: &'a str,
     offset: usize,
     semantic: &SemanticModel<'a>,
+    functions: &[call::Callable<'_, 'a>],
 ) -> Option<CallSignatureHelp<'a>> {
     if !source.is_char_boundary(offset) {
         return None;
@@ -35,22 +36,16 @@ pub(super) fn at<'a>(
     if call::is_local(semantic, source, callee) {
         return None;
     }
-    let declarations = call::applicable_callees(
-        &call::functions(root),
-        call::local_scope(callee),
-        source,
-        callee,
-        index,
-        &labels,
-    );
+    let declarations = call::applicable_callees(functions, source, callee, index, &labels);
     if declarations.is_empty() {
         return None;
     }
 
     let mut signatures = Vec::new();
     for declaration in declarations {
-        let label = call::signature(declaration, source)?;
-        let parameters = declaration.child_by_field_name("parameters")?;
+        let source = declaration.source;
+        let label = call::signature(declaration.node, source)?;
+        let parameters = declaration.node.child_by_field_name("parameters")?;
         let mut cursor = parameters.walk();
         let parameters: Vec<_> = parameters
             .named_children(&mut cursor)

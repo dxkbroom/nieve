@@ -7,6 +7,8 @@ description: Declare a function with a name, typed parameters, a return type, an
 
 Write `function`, a name, parameters in parentheses, and `->` followed by the return type. The body's final expression supplies the result if it has no trailing semicolon. A body with no final expression has type `Unit`.
 
+Use `pub function` to make the function available for import from other modules in the package.
+
 ## Example
 
 ```nieve line-numbers title="identity.nv"

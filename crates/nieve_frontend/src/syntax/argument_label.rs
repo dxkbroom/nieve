@@ -11,8 +11,7 @@ pub(super) fn complete<'a>(
     source: &'a str,
     offset: usize,
     prefix: &str,
-    functions: &[Node<'_>],
-    scope: Option<Node<'_>>,
+    functions: &[call::Callable<'_, 'a>],
     semantic: &SemanticModel<'a>,
 ) -> Vec<Completion<'a>> {
     let start = offset - prefix.len();
@@ -39,8 +38,9 @@ pub(super) fn complete<'a>(
 
     let mut seen = HashSet::new();
     let mut items = Vec::new();
-    for declaration in call::applicable_callees(functions, scope, source, callee, index, &labels) {
-        let Some(parameters) = declaration.child_by_field_name("parameters") else {
+    for declaration in call::applicable_callees(functions, source, callee, index, &labels) {
+        let source = declaration.source;
+        let Some(parameters) = declaration.node.child_by_field_name("parameters") else {
             continue;
         };
         let Some(parameter) = call::parameter_at(parameters, index) else {
@@ -64,7 +64,7 @@ pub(super) fn complete<'a>(
             continue;
         };
         items.push(Completion {
-            name,
+            name: name.into(),
             signature: signature.into(),
             kind: SymbolKind::ArgumentLabel,
             edit: Some(CompletionEdit {
@@ -134,7 +134,7 @@ mod tests {
             let actual = label.map(|item| {
                 let edit = item.edit.as_ref().unwrap();
                 (
-                    item.name,
+                    item.name.as_ref(),
                     edit.replacement.as_str(),
                     &source[edit.range.clone()],
                 )

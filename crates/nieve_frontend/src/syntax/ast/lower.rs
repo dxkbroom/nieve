@@ -1,18 +1,49 @@
 use tree_sitter::Node;
 
 use super::{
-    Argument, Block, Expr, Function, Parameter, ParameterLabel, SourceFile, Statement, Text,
+    Argument, Block, Expr, Function, ModuleImport, Parameter, ParameterLabel, SourceFile,
+    Statement, Text,
 };
 
 pub(in crate::syntax) fn lower<'a>(root: Node<'_>, source: &'a str) -> SourceFile<'a> {
     SourceFile {
+        imports: children(root, "module_import", |node| module_import(node, source))
+            .into_iter()
+            .flatten()
+            .collect(),
         functions: children(root, "function_declaration", |node| function(node, source)),
     }
+}
+
+fn module_import<'a>(node: Node<'_>, source: &'a str) -> Option<ModuleImport<'a>> {
+    if node.has_error() {
+        return None;
+    }
+    let module = node.child_by_field_name("module")?;
+    let selector = node.child_by_field_name("selector")?;
+    let path = children(module, "identifier", |child| text(child, source))
+        .into_iter()
+        .collect::<Option<_>>()?;
+    let mut cursor = selector.walk();
+    let members: Vec<_> = selector
+        .children_by_field_name("member", &mut cursor)
+        .map(|child| text(child, source))
+        .collect::<Option<_>>()?;
+    if members.is_empty() {
+        return None;
+    }
+    Some(ModuleImport {
+        span: node.byte_range(),
+        module: module.byte_range(),
+        path,
+        members,
+    })
 }
 
 fn function<'a>(node: Node<'_>, source: &'a str) -> Function<'a> {
     Function {
         span: node.byte_range(),
+        public: node.child_by_field_name("visibility").is_some(),
         name: field(node, "name", source),
         parameters: node
             .child_by_field_name("parameters")

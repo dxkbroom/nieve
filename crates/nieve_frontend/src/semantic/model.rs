@@ -10,6 +10,9 @@ pub enum SymbolKind {
     Function,
     Parameter,
     Local,
+    Module,
+    Keyword,
+    Reference,
 }
 
 /// A declaration or reference resolved by the semantic model.
@@ -74,6 +77,7 @@ pub struct SemanticModel<'a> {
     pub(super) references: Vec<Reference>,
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) locals: Vec<Local<'a>>,
+    pub(crate) visible_functions: Vec<(usize, usize)>,
 }
 
 impl<'a> SemanticModel<'a> {

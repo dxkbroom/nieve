@@ -1,0 +1,7 @@
+pub function http_port() -> Int {
+    80
+}
+
+pub function https_port() -> Int {
+    443
+}

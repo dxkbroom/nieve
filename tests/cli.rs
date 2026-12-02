@@ -339,8 +339,14 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
     assert_eq!(missing_root.status.code(), Some(2), "{missing_root:?}");
     assert!(String::from_utf8_lossy(&missing_root.stderr).contains("/src"));
 
-    write("src/main.nv", "function main() -> Int { helper() }");
-    write("src/helper.nv", "function helper() -> Int { 1 }");
+    write(
+        "src/main.nv",
+        "#![scope::import(helper, members: [helper])]\nfunction main() -> Int { helper(value: 1) }",
+    );
+    write(
+        "src/helper.nv",
+        "pub function helper(value: Int) -> Int { value }",
+    );
     write("src/child/main.nv", "function main() -> Int { 2 }");
     write("test/check.nv", "function main() -> Int { 3 }");
     write("src/nested/package.nv", "// Separate package.");
@@ -361,19 +367,28 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
     let outside = check("notes/bad.nv");
     assert_eq!(outside.status.code(), Some(1), "{outside:?}");
 
-    let definition = |relative: &str, position| {
+    let probe = |command, relative: &str, position| {
         let file = fixture.0.join(relative);
-        let result = nieve(&["lsp", "definition", file.to_str().unwrap(), position]);
+        let result = nieve(&["lsp", command, file.to_str().unwrap(), position]);
         assert!(result.status.success(), "{result:?}");
         serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()
     };
     assert!(
-        definition("src/main.nv", "1:26")["uri"]
+        probe("definition", "src/main.nv", "2:26")["uri"]
             .as_str()
             .unwrap()
             .ends_with("/src/helper.nv")
     );
-    assert!(definition("notes/bad.nv", "1:29").is_null());
+    assert!(probe("definition", "notes/bad.nv", "1:29").is_null());
+
+    assert_eq!(
+        probe("completion", "src/main.nv", "2:34")[0]["label"],
+        "value:"
+    );
+    assert_eq!(
+        probe("signature-help", "src/main.nv", "2:39")["signatures"][0]["parameters"][0]["label"],
+        "value: Int"
+    );
 
     write("test/check.nv", "function main() -> Int { helper() }");
     let invalid = check("");
@@ -387,52 +402,122 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
             .unwrap()
             .ends_with("/test/check.nv")
     );
+
+    let broken_import = "#![scope::import(helper, )]\n\nfunction main() -> Int { helper() }";
+    write("src/main.nv", broken_import);
+    let broken = check("src/main.nv");
+    assert_eq!(broken.status.code(), Some(1), "{broken:?}");
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&broken.stdout).unwrap();
+    let insertion = broken_import.find(')').unwrap();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["code"], "nv::syntax::missing_token");
+    assert_eq!(
+        diagnostics[0]["message"],
+        "expected `members: [name]` after the comma"
+    );
+    assert_eq!(
+        diagnostics[0]["span"],
+        serde_json::json!({"start": insertion, "end": insertion})
+    );
 }
 
 #[test]
-fn module_checks_and_lsp_queries_resolve_sibling_files() {
+fn imported_functions_work_in_checks_and_lsp() {
+    let package = "examples/packages/basic";
+    let file = "examples/packages/basic/src/main.nv";
+    let helper = "/src/network/ports.nv";
+    for path in [package, file] {
+        let check = nieve(&["check", path, "--format", "json"]);
+        assert!(check.status.success(), "{check:?}");
+        assert_eq!(check.stdout, b"[]\n");
+    }
+    let query = |command, path, at| {
+        let output = nieve(&["lsp", command, path, at]);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    for (path, at) in [(file, "4:5"), (file, "1:44")] {
+        let target = query("definition", path, at);
+        assert!(
+            target["uri"].as_str().unwrap().ends_with(helper),
+            "{target}"
+        );
+    }
+    let hover = query("hover", file, "4:5");
+    assert_eq!(
+        hover["contents"]["value"],
+        "pub function https_port() -> Int"
+    );
+    for (position, label, replacement) in [
+        ("1:4", "scope::import", "#![scope::import"),
+        ("1:28", "ports", "ports"),
+        ("1:35", "members", "members"),
+        ("1:47", "https_port", "https_port"),
+    ] {
+        let items = query("completion", file, position);
+        let item = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["label"] == label)
+            .unwrap_or_else(|| panic!("{position}: {items}"));
+        assert_eq!(item["textEdit"]["newText"], replacement);
+        if label == "https_port" {
+            assert_eq!(item["kind"], 18, "an import member is a reference");
+        }
+    }
+    let completions = query("completion", file, "4:5");
+    let labels: Vec<_> = completions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["label"].as_str().unwrap())
+        .collect();
+    assert!(labels.contains(&"https_port") && !labels.contains(&"http_port"));
+    let call = completions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "https_port")
+        .unwrap();
+    assert_eq!(call["kind"], 3, "a function in an expression is callable");
+    assert_eq!(
+        query("signature-help", file, "4:16")["signatures"][0]["label"],
+        "pub function https_port() -> Int"
+    );
+    let references = query("references", file, "4:5");
+    assert_eq!(references.as_array().unwrap().len(), 3);
+    assert!(references.as_array().unwrap().iter().any(|location| {
+        location["uri"].as_str().unwrap().ends_with("/src/main.nv")
+            && location["range"]["start"]["line"] == 0
+    }));
+
+    let rename = nieve(&["lsp", "rename", file, "4:5", "pick"]);
+    assert!(rename.status.success(), "{rename:?}");
+    let rename: serde_json::Value = serde_json::from_slice(&rename.stdout).unwrap();
+    assert_eq!(rename["changes"].as_object().unwrap().len(), 2);
+}
+
+#[test]
+fn source_files_in_the_same_directory_have_independent_modules() {
     let directory = "examples/modules/basic";
-    let file = "examples/modules/basic/main.nv";
+    let file = "examples/modules/basic/https.nv";
     for path in [directory, file] {
         let check = nieve(&["check", path, "--format", "json"]);
         assert!(check.status.success(), "{check:?}");
         assert_eq!(check.stdout, b"[]\n");
     }
 
-    let query = |command, path, at| {
-        let output = nieve(&["lsp", command, path, at]);
-        assert!(output.status.success(), "{output:?}");
-        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
-    };
-    let definition = query("definition", file, "2:20");
-    assert!(definition["uri"].as_str().unwrap().ends_with("/integer.nv"));
-    assert_eq!(
-        definition["range"]["start"],
-        serde_json::json!({"line": 0, "character": 9})
+    let references = nieve(&["lsp", "references", file, "1:10"]);
+    assert!(references.status.success(), "{references:?}");
+    let references: Vec<serde_json::Value> = serde_json::from_slice(&references.stdout).unwrap();
+    assert_eq!(references.len(), 1);
+    assert!(
+        references[0]["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/https.nv")
     );
-    let label = query("definition", file, "2:27");
-    assert_eq!(label["uri"], definition["uri"]);
-    assert_eq!(
-        label["range"]["start"],
-        serde_json::json!({"line": 0, "character": 16})
-    );
-    let hover = query("hover", file, "2:20");
-    assert_eq!(
-        hover["contents"]["value"],
-        "function choose(value: Int) -> Int"
-    );
-    let results = query("references", "examples/modules/basic/integer.nv", "1:10");
-    let references = results.as_array().unwrap();
-    assert_eq!(references.len(), 2);
-    assert!(references[1]["uri"].as_str().unwrap().ends_with("/main.nv"));
-
-    let result = nieve(&["lsp", "rename", file, "2:20", "pick"]);
-    assert!(result.status.success(), "{result:?}");
-    let rename: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
-    let changes = rename["changes"].as_object().unwrap();
-    assert_eq!(changes.len(), 2);
-    assert!(changes.contains_key(definition["uri"].as_str().unwrap()));
-    assert!(changes.keys().any(|uri| uri.ends_with("/main.nv")));
 
     let check = nieve(&["check", "examples/semantics/invalid", "--format", "json"]);
     assert_eq!(check.status.code(), Some(1), "{check:?}");

@@ -6,10 +6,26 @@ use nieve_frontend::ast::{Block, Expr, ParameterLabel, SourceFile, Statement, Te
 pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
     fmt::from_fn(move |f| {
         writeln!(f, "SourceFile")?;
+        for import in &ast.imports {
+            let path = import
+                .path
+                .iter()
+                .map(|part| part.text)
+                .collect::<Vec<_>>()
+                .join("::");
+            let members = import
+                .members
+                .iter()
+                .map(|member| member.text)
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(f, "  Import {path} [{members}] {}", span(&import.span))?;
+        }
         for function in &ast.functions {
             writeln!(
                 f,
-                "  Function {} {}",
+                "  {}Function {} {}",
+                if function.public { "Public " } else { "" },
                 text(function.name.as_ref()),
                 span(&function.span)
             )?;

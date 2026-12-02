@@ -5,10 +5,26 @@ module.exports = grammar({
   word: $ => $.identifier,
 
   rules: {
-    source_file: $ => repeat($.function_declaration),
+    source_file: $ => seq(repeat($.module_import), repeat($.function_declaration)),
+
+    // Keep incomplete selectors in the import so recovery can continue at the next declaration.
+    module_import: $ => seq(
+      '#![', 'scope', '::', 'import', '(',
+      field('module', $.module_path), ',',
+      optional(field('selector', $.import_members)),
+      field('close', ')'), ']',
+    ),
+
+    import_members: $ => seq(
+      'members', ':', '[',
+      optional(seq(field('member', $.identifier), repeat(seq(',', field('member', $.identifier))))),
+      field('close', ']'),
+    ),
+
+    module_path: $ => seq($.identifier, repeat(seq('::', $.identifier))),
 
     function_declaration: $ => seq(
-      'function', field('name', $.identifier),
+      optional(field('visibility', 'pub')), 'function', field('name', $.identifier),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
       field('body', $.block),

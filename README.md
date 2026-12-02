@@ -69,10 +69,9 @@ behavior.
 | Language server | `nieve-lsp` |
 | Workspace definition | `workspace.nv` |
 | Package definition | `package.nv` |
-| Module definition | `module.nv` |
 | Dependency lockfile | `nieve.lock` |
 
-Nieve uses a single canonical source file extension. Package, module, and workspace
+Nieve uses a single canonical source file extension. Package and workspace
 definitions use the same extension as ordinary source files.
 
 ## Language conventions
@@ -100,7 +99,6 @@ my_package/
 ├── src/
 │   ├── main.nv
 │   └── http/
-│       ├── module.nv
 │       ├── client.nv
 │       └── response.nv
 └── test/
@@ -131,25 +129,11 @@ imposed by its build tooling.
 
 ## Modules
 
-Modules are logical units of organization and symbol ownership.
+Each source file defines a module. Directory names group module paths. For example,
+`src/http/client.nv` defines `http::client` within its package.
 
-Multiple source files can contribute declarations to the same module. Individual
-files are not necessarily independent namespaces.
-
-A module definition, `module.nv`, acts as the authoritative declaration of its module.
-
-```text
-http/
-├── module.nv
-├── client.nv
-├── request.nv
-└── response.nv
-```
-
-The files within `http/` contribute symbols to the same logical module.
-
-This separates the organization of source code across files from the organization
-of symbols within the language.
+Functions are private to their file by default. A source file can explicitly import
+public functions from another module in its package.
 
 ## Packages
 

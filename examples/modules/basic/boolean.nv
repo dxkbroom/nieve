@@ -1,3 +1,0 @@
-function choose(value: Bool) -> Bool {
-    value
-}

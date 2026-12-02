@@ -44,6 +44,7 @@ end
 
 local function preview_signature(signature)
     local is_function = signature:match("^function%f[^%w_]") ~= nil
+        or signature:match("^pub%s+function%f[^%w_]") ~= nil
     local is_local = signature:match("^let ") ~= nil
     local lines = vim.split(signature, "\n", { plain = true })
     local title = is_function and " Function " or (is_local and " Local binding " or " Parameter ")

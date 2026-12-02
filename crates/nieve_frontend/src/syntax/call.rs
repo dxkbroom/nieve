@@ -8,6 +8,12 @@ pub(super) fn is_local(semantic: &SemanticModel<'_>, source: &str, callee: Node<
         .is_some_and(|name| semantic.has_local(name, callee.start_byte()))
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Callable<'tree, 'a> {
+    pub node: Node<'tree>,
+    pub source: &'a str,
+}
+
 pub(super) fn functions(root: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = root.walk();
     root.named_children(&mut cursor)
@@ -35,7 +41,13 @@ fn recovered_parameters(node: Node<'_>, offset: usize) -> Option<Node<'_>> {
     let mut header = node
         .children(&mut cursor)
         .filter(|child| child.kind() != "comment");
-    if header.next()?.kind() != "function" || header.next()?.kind() != "identifier" {
+    let first = header.next()?;
+    let keyword = if first.kind() == "pub" {
+        header.next()?
+    } else {
+        first
+    };
+    if keyword.kind() != "function" || header.next()?.kind() != "identifier" {
         return None;
     }
     let parameters = header.next()?;
@@ -60,20 +72,26 @@ pub(super) fn callee_parameters<'tree>(
 }
 
 /// Overloads that can still accept an argument at `argument_index`.
-pub(super) fn applicable_callees<'tree>(
-    functions: &[Node<'tree>],
-    scope: Option<Node<'_>>,
+pub(super) fn applicable_callees<'tree, 'a>(
+    functions: &[Callable<'tree, 'a>],
     source: &str,
     callee: Node<'_>,
     argument_index: usize,
     labels: &[Option<&str>],
-) -> Vec<Node<'tree>> {
-    let candidates = callee_candidates(functions, scope, source, callee);
+) -> Vec<Callable<'tree, 'a>> {
+    let Some(name) = callee_name(local_scope(callee), source, callee) else {
+        return Vec::new();
+    };
+    let candidates: Vec<_> = functions
+        .iter()
+        .copied()
+        .filter(|function| field_text(function.node, "name", function.source) == Some(name))
+        .collect();
     let with_slot: Vec<_> = candidates
         .iter()
         .copied()
-        .filter(|declaration| parameter_count(*declaration) > argument_index)
-        .filter(|declaration| matches_partial_labels(*declaration, labels, source))
+        .filter(|declaration| parameter_count(declaration.node) > argument_index)
+        .filter(|declaration| matches_partial_labels(declaration.node, labels, declaration.source))
         .collect();
     if !with_slot.is_empty() {
         return with_slot;
@@ -82,7 +100,7 @@ pub(super) fn applicable_callees<'tree>(
     if argument_index == 0 {
         let empty: Vec<_> = candidates
             .into_iter()
-            .filter(|declaration| parameter_count(*declaration) == 0)
+            .filter(|declaration| parameter_count(declaration.node) == 0)
             .collect();
         if empty.len() == 1 {
             return empty;
@@ -136,23 +154,28 @@ fn callee_candidates<'tree>(
     source: &str,
     callee: Node<'_>,
 ) -> Vec<Node<'tree>> {
-    let Some(callee) = source.get(callee.byte_range()) else {
+    let Some(callee) = callee_name(scope, source, callee) else {
         return Vec::new();
     };
+    functions
+        .iter()
+        .copied()
+        .filter(|node| field_text(*node, "name", source) == Some(callee))
+        .collect()
+}
+
+fn callee_name<'a>(scope: Option<Node<'_>>, source: &'a str, callee: Node<'_>) -> Option<&'a str> {
+    let callee = source.get(callee.byte_range())?;
     if let Some(scope) = scope {
         let mut cursor = scope.walk();
         if scope
             .named_children(&mut cursor)
             .any(|parameter| field_text(parameter, "binding", source) == Some(callee))
         {
-            return Vec::new();
+            return None;
         }
     }
-    functions
-        .iter()
-        .copied()
-        .filter(|node| field_text(*node, "name", source) == Some(callee))
-        .collect()
+    Some(callee)
 }
 
 fn parameter_count(function: Node<'_>) -> usize {

@@ -22,7 +22,11 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
         .get(&params.text_document.uri)
         .and_then(|document| {
             let offset = position::byte_offset(&document.text, params.position)?;
-            let help = document.parsed.call_signature(&document.text, offset)?;
+            let module = documents.module(&params.text_document.uri);
+            let file = module.index(&params.text_document.uri)?;
+            let help = module
+                .analyze()
+                .call_signature(&module.sources(), file, offset)?;
             Some(SignatureHelp {
                 signatures: help
                     .signatures
@@ -76,7 +80,10 @@ function pick(right: Int) -> Int { right }
         let pick_left = "function pick(left: Int) -> Int";
         let pick_right = "function pick(right: Int) -> Int";
         let cases = [
-            ("function main() -> Int { choose(¦", Some((vec![choose], Some(0)))),
+            (
+                "function main() -> Int { choose(¦",
+                Some((vec![choose], Some(0))),
+            ),
             (
                 "function main() -> Int { choose(value: 42, ¦",
                 Some((vec![choose], Some(1))),

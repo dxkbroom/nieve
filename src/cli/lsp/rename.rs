@@ -1,6 +1,6 @@
 use super::ProbeArgs;
 
-/// Rename a symbol and its references in the module
+/// Rename a symbol and its references
 #[derive(usage_rs::Args)]
 #[usage(example(
     "nieve lsp rename examples/syntax/valid/function_syntax.nv 6:5 identity2",

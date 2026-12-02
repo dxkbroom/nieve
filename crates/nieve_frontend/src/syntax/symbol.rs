@@ -6,7 +6,7 @@ use super::{argument_label, call};
 use crate::semantic::{SemanticModel, Symbol, SymbolKind};
 
 pub struct Completion<'a> {
-    pub name: &'a str,
+    pub name: Cow<'a, str>,
     pub signature: Cow<'a, str>,
     pub kind: SymbolKind,
     pub edit: Option<CompletionEdit>,
@@ -22,6 +22,7 @@ pub(super) fn completions<'a>(
     source: &'a str,
     offset: usize,
     semantic: &SemanticModel<'a>,
+    callables: &[call::Callable<'_, 'a>],
 ) -> Vec<Completion<'a>> {
     let Some(before) = source.get(..offset) else {
         return Vec::new();
@@ -47,8 +48,7 @@ pub(super) fn completions<'a>(
                 .is_some_and(|body| body.start_byte() < offset && offset < body.end_byte())
         })
         .and_then(|function| function.child_by_field_name("parameters"));
-    let mut items =
-        argument_label::complete(root, source, offset, prefix, &functions, scope, semantic);
+    let mut items = argument_label::complete(root, source, offset, prefix, callables, semantic);
     items.extend(
         semantic
             .local_symbols_at(offset)
@@ -63,21 +63,21 @@ pub(super) fn completions<'a>(
                 .filter_map(|symbol| candidate(symbol, prefix, source)),
         );
     }
-    items.extend(
-        functions
-            .into_iter()
-            .filter_map(|node| function_symbol(node, source))
-            .filter_map(|symbol| candidate(symbol, prefix, source)),
-    );
+    items.extend(callables.iter().filter_map(|function| {
+        let symbol = function_symbol(function.node, function.source)?;
+        candidate(symbol, prefix, function.source)
+    }));
     let mut seen = HashSet::new();
-    items.retain(|item| matches!(item.kind, SymbolKind::ArgumentLabel) || seen.insert(item.name));
+    items.retain(|item| {
+        matches!(item.kind, SymbolKind::ArgumentLabel) || seen.insert(item.name.clone())
+    });
     items
 }
 
 fn candidate<'a>(symbol: Symbol<'a>, prefix: &str, source: &'a str) -> Option<Completion<'a>> {
     let name = source.get(symbol.definition)?;
     (!name.is_empty() && name.starts_with(prefix)).then_some(Completion {
-        name,
+        name: name.into(),
         signature: symbol.signature,
         kind: symbol.kind,
         edit: None,

@@ -29,7 +29,7 @@ impl Package {
         Ok(None)
     }
 
-    fn source_root(&self) -> PathBuf {
+    pub fn source_root(&self) -> PathBuf {
         self.root.join("src")
     }
 
@@ -37,8 +37,31 @@ impl Package {
         self.root.join("test")
     }
 
-    /// Find separate modules under `src/` and, when present, `test/`.
-    pub fn module_directories(&self) -> io::Result<Vec<PathBuf>> {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn for_source_directory(directory: &Path) -> io::Result<Option<Self>> {
+        let directory = absolute_directory(directory)?;
+        Ok(Self::discover(&directory)?
+            .filter(|package| package.contains_source_directory(&directory)))
+    }
+
+    fn contains_source_directory(&self, directory: &Path) -> bool {
+        directory.starts_with(self.source_root()) || directory.starts_with(self.test_root())
+    }
+
+    pub fn source_files(&self) -> io::Result<Vec<PathBuf>> {
+        let mut paths = Vec::new();
+        for directory in self.source_directories()? {
+            paths.extend(crate::source_files_in_directory(&directory)?);
+        }
+        paths.sort();
+        Ok(paths)
+    }
+
+    /// Find source directories under `src/` and, when present, `test/`.
+    fn source_directories(&self) -> io::Result<Vec<PathBuf>> {
         let source = self.source_root();
         check_root(&source, false)?;
         let mut pending = vec![source];
@@ -79,15 +102,17 @@ fn check_root(path: &Path, optional: bool) -> io::Result<bool> {
     }
 }
 
-/// Loose sources form modules anywhere. A package limits modules to its source and test roots.
-pub fn is_module_directory(directory: &Path) -> io::Result<bool> {
-    let directory = match directory.canonicalize() {
-        Ok(path) => path,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => std::path::absolute(directory)?,
-        Err(error) => return Err(error),
-    };
-    let Some(package) = Package::discover(&directory)? else {
-        return Ok(true);
-    };
-    Ok(directory.starts_with(package.source_root()) || directory.starts_with(package.test_root()))
+/// A package limits its source files to the source and test roots.
+pub fn is_source_directory(directory: &Path) -> io::Result<bool> {
+    let directory = absolute_directory(directory)?;
+    Ok(Package::discover(&directory)?
+        .is_none_or(|package| package.contains_source_directory(&directory)))
+}
+
+fn absolute_directory(directory: &Path) -> io::Result<PathBuf> {
+    match directory.canonicalize() {
+        Ok(path) => Ok(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => std::path::absolute(directory),
+        Err(error) => Err(error),
+    }
 }

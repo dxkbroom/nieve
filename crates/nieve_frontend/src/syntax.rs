@@ -3,6 +3,7 @@ pub mod ast;
 mod call;
 mod folding;
 mod highlight;
+mod import_completion;
 mod inlay;
 mod recovery;
 mod selection;
@@ -20,7 +21,7 @@ use tree_sitter::{Parser, Tree};
 
 use crate::Diagnostic;
 use crate::documentation::{self, Topic};
-use crate::semantic::{self, SemanticModel, Symbol};
+use crate::semantic::{self, ModuleAnalysis, SemanticModel, Symbol};
 
 pub struct KeywordDocumentation {
     pub topic: &'static Topic,
@@ -71,21 +72,26 @@ impl ParsedSource {
             source,
             offset,
             &self.semantic(source),
+            &file_callables(self, source),
         )
     }
 
     pub fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {
+        if let Some(items) = import_completion::at(&[(self, source)], 0, offset, None) {
+            return items;
+        }
         symbol::completions(
             self.tree.root_node(),
             source,
             offset,
             &self.semantic(source),
+            &file_callables(self, source),
         )
     }
 
     /// Resolve declarations and references for this source file.
     pub fn semantic<'a>(&self, source: &'a str) -> SemanticModel<'a> {
-        semantic::analyze(&[(&self.ast(source), source)]).remove(0)
+        semantic::analyze(&[(&self.ast(source), source)], None).remove(0)
     }
 
     /// Report syntax errors, or semantic errors when the syntax is sound.
@@ -138,6 +144,68 @@ impl ParsedSource {
             span: token.byte_range(),
         })
     }
+}
+
+impl<'a> ModuleAnalysis<'a> {
+    pub fn completions(
+        &self,
+        files: &[(&ParsedSource, &'a str)],
+        file: usize,
+        offset: usize,
+    ) -> Vec<Completion<'a>> {
+        if let Some(items) = import_completion::at(files, file, offset, self.package_layout()) {
+            return items;
+        }
+        let (parsed, source) = files[file];
+        let model = self.model(file);
+        let functions = module_callables(files, file, model);
+        symbol::completions(parsed.tree.root_node(), source, offset, model, &functions)
+    }
+
+    pub fn call_signature(
+        &self,
+        files: &[(&ParsedSource, &'a str)],
+        file: usize,
+        offset: usize,
+    ) -> Option<CallSignatureHelp<'a>> {
+        let (parsed, source) = files[file];
+        let model = self.model(file);
+        let functions = module_callables(files, file, model);
+        signature_help::at(parsed.tree.root_node(), source, offset, model, &functions)
+    }
+}
+
+fn file_callables<'tree, 'a>(
+    parsed: &'tree ParsedSource,
+    source: &'a str,
+) -> Vec<call::Callable<'tree, 'a>> {
+    call::functions(parsed.tree.root_node())
+        .into_iter()
+        .map(|node| call::Callable { node, source })
+        .collect()
+}
+
+fn module_callables<'tree, 'a>(
+    files: &[(&'tree ParsedSource, &'a str)],
+    current: usize,
+    model: &SemanticModel<'a>,
+) -> Vec<call::Callable<'tree, 'a>> {
+    let (parsed, source) = files[current];
+    let mut functions = file_callables(parsed, source);
+    for &(file, start) in &model.visible_functions {
+        if file != current {
+            let (parsed, source) = files[file];
+            let root = parsed.tree.root_node();
+            if let Some(node) = root
+                .named_descendant_for_byte_range(start, start + 1)
+                .and_then(|name| name.parent())
+                .filter(|node| node.kind() == "function_declaration")
+            {
+                functions.push(call::Callable { node, source });
+            }
+        }
+    }
+    functions
 }
 
 pub fn parse(source: &str) -> Result<ParsedSource, String> {

@@ -2,9 +2,9 @@
 
 ## Established direction
 
-Workspaces coordinate. Packages distribute. Modules encapsulate. Files organize. Declarations implement.
+Workspaces coordinate packages. Packages distribute modules. Each source file defines a module.
 
-Nieve uses strict filesystem conventions, first-class workspaces and directory-based modules. The canonical definitions are `workspace.nv`, `package.nv`, and `module.nv`; the dependency lockfile is `nieve.lock`. Source and test roots follow the existing README conventions: `src/` and `test/`.
+Nieve uses strict filesystem conventions, first-class workspaces and file-based modules. The canonical workspace and package definitions are `workspace.nv` and `package.nv`; the dependency lockfile is `nieve.lock`. Source and test roots follow the existing README conventions: `src/` and `test/`.
 
 ```text
 my_workspace/
@@ -16,7 +16,6 @@ my_workspace/
     │   ├── src/
     │   │   ├── main.nv
     │   │   └── users/
-    │   │       ├── module.nv
     │   │       ├── user.nv
     │   │       └── service.nv
     │   └── test/
@@ -26,51 +25,46 @@ my_workspace/
             └── lib.nv
 ```
 
-A module owns declarations contributed by its directly contained source files. Child directories represent child modules. File names do not independently establish namespaces. Moving a declaration between files in the same module should preserve its identity.
+A module owns the declarations in its source file. Directories group module paths. For example, `src/users/service.nv` defines `users::service` within its package. Moving a declaration to another file changes the module that owns it.
 
-`nieve check path/to/file.nv` resolves declarations across sibling files and reports diagnostics for the selected file. Pass a directory to check every source file directly in that module. The language server also reads sibling files and uses unsaved editor buffers when available. For an example, see [the split overload family](../examples/modules/basic/main.nv).
+`http.nv` and `https.nv` each declare their own `default_port()`. Run `nieve check examples/modules/basic` to check both independently. [HTTP module](../examples/modules/basic/http.nv) · [HTTPS module](../examples/modules/basic/https.nv)
 
-`module.nv` is the authority for its module, including shared imports, metadata and curated prelude. No arbitrary source-root or module-to-directory configuration is intended.
+`nieve check path/to/file.nv` reports diagnostics for the selected file. Pass a source directory to check the files directly inside it. The language server uses unsaved editor buffers when available.
+
+## Scope and imports
+
+Package environment → file module scope → declaration scope → body block → nested block.
+
+Within a package, a file can import selected public functions from another file. Put the import before declarations in the file that uses it. Paths start at the package's `src/` directory. Use `::` between path components and omit the `.nv` extension.
 
 ```nieve
-// src/users/module.nv
-#![meta::doc(#:md("User domain models"))]
-#![scope::import(std::time, types: [DateTime])]
-#![scope::prelude(types: [User])]
-```
+// src/main.nv
+#![scope::import(network::ports, members: [https_port])]
 
-```nieve
-// src/users/user.nv
-pub struct User {
-    id: Int
-    created_at: DateTime
+function listener_port() -> Int {
+    https_port()
 }
 ```
 
 ```nieve
-// src/users/service.nv
-function is_registered(_ user: User) -> Bool {
-    return user.id > 0
+// src/network/ports.nv
+pub function http_port() -> Int {
+    80
+}
+
+pub function https_port() -> Int {
+    443
 }
 ```
 
-## Scope hierarchy
+The listener selects `https_port` from the two public functions in `network::ports`. An import brings the public overloads of each selected name into the importing file. Functions without `pub` are private to their file. Importing a name that is already in scope is an error. A sibling file that uses the same function declares its own import.
 
-Package environment → module scope → file scope → declaration scope → body block → nested block.
-
-Module-level imports are shared by contributing files; file imports remain local. An outer import on a function is intended to be visible in its signature and body; an inner import in a body is only visible inside that block and descendants.
-
-```nieve
-#[scope::import(std::time, types: [DateTime])]
-function now() -> DateTime {
-    #![scope::import(std::clock, members: [current_time])]
-    return current_time()
-}
-```
+Neovim completion offers the import directive, module paths, and public member names while you type.
+The code actions menu offers a quick fix when a public function in the package can resolve an unknown name.
 
 ## Decentralized packages
 
-The nearest enclosing directory with a `package.nv` file establishes the package boundary. Passing the package directory to `nieve check` checks every module under `src/` and the optional `test/` tree. Each directory is checked in its own module scope. A nested `package.nv` starts a separate package. Explicitly opened files outside a package's source and test trees are analyzed in isolation.
+The nearest enclosing directory with a `package.nv` file establishes the package boundary. Passing the package directory to `nieve check` checks every module under `src/` and the optional `test/` tree. Each source file is checked in its own module scope. A nested `package.nv` starts a separate package. Explicitly opened files outside a package's source and test trees are analyzed in isolation.
 
 Package discovery currently uses the presence of `package.nv`. Try `nieve check examples/packages/basic` to check the [example package](../examples/packages/basic/package.nv). The configuration syntax below describes the planned manifest format.
 
@@ -87,7 +81,7 @@ Package identity is independent of distribution. No mandatory central registry. 
 
 ## Open decisions
 
-Mandatory root `module.nv`, root module naming, manifest restrictions, entrypoint discovery, workspace package discovery, lockfile placement for standalone packages, visibility defaults, shadowing and conflict rules, initialization cycles and dependency resolution algorithms. The exact manifest attribute API and the illustrative declaration syntax are not finalized.
+Manifest restrictions, entrypoint discovery, workspace package discovery, lockfile placement for standalone packages, visibility defaults, shadowing and conflict rules, initialization cycles and dependency resolution algorithms. The exact manifest attribute API and the illustrative declaration syntax are not finalized.
 
 ## Package-supplied literal and tooling extensions (exploratory)
 
