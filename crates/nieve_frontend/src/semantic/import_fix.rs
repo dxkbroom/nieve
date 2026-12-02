@@ -127,6 +127,10 @@ fn import_edit(ast: &SourceFile<'_>, source: &str, module: &str, name: &str) -> 
         .first()
         .map_or(0, |function| function.span.start);
     let line_start = source[..first].rfind('\n').map_or(0, |offset| offset + 1);
+    if line_start > 0 && source[..line_start].trim().is_empty() {
+        // The leading blank lines already separate the import from the first declaration.
+        return (0, statement);
+    }
     (line_start, format!("{statement}{newline}"))
 }
 

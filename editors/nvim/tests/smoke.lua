@@ -2,6 +2,11 @@ local root = vim.uv.cwd()
 local spec = dofile(root .. "/.lazy.lua")[1]
 vim.opt.runtimepath:prepend(spec.dir)
 vim.cmd.filetype("on")
+local default_select = vim.ui.select
+vim.ui.select = function(items, opts, on_choice)
+    assert(not opts or opts.kind ~= "codeaction", "code action fell back to the default prompt")
+    return default_select(items, opts, on_choice)
+end
 require(spec.main).setup(spec.opts)
 
 local markdown_buf = vim.api.nvim_create_buf(false, true)
@@ -293,29 +298,34 @@ assert(vim.wait(3000, function()
 end), "package language server did not attach")
 assert(package_client:supports_method("textDocument/codeAction"))
 local original_lines = vim.api.nvim_buf_get_lines(package_buf, 0, -1, false)
-local package_uri = vim.uri_from_bufnr(package_buf)
-local function import_action(line)
-    local at = { line = line, character = 5 }
-    local reply = assert(package_client:request_sync("textDocument/codeAction", {
-        textDocument = { uri = package_uri },
-        range = { start = at, ["end"] = at },
-        context = { diagnostics = {}, only = { "quickfix" } },
-    }, 3000, package_buf))
-    assert(#reply.result == 1, vim.inspect(reply.result))
-    local action = reply.result[1]
-    assert(action.title == "Import https_port from network::ports", vim.inspect(action))
-    vim.lsp.util.apply_workspace_edit(action.edit, package_client.offset_encoding)
+local function import_action(line, expected, key)
+    vim.api.nvim_win_set_cursor(source_win, { line, 5 })
+    vim.lsp.buf.code_action()
+    assert(vim.wait(3000, function() return vim.api.nvim_get_current_win() ~= source_win end),
+        "quick-fix menu did not open")
+    local menu_win = vim.api.nvim_get_current_win()
+    assert(vim.api.nvim_win_get_config(menu_win).relative == "win")
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    assert(lines[1] == " › Import https_port from network::ports", vim.inspect(lines))
+    assert(lines[3] == "   main.nv · line 1", vim.inspect(lines))
+    assert(lines[4] == " + " .. expected, vim.inspect(lines))
+    vim.api.nvim_feedkeys(vim.keycode(key), "mx", false)
+    assert(vim.api.nvim_get_current_win() == source_win, "quick-fix menu did not return focus")
 end
-vim.api.nvim_buf_set_lines(package_buf, 0, 2, false, {})
-import_action(1)
-assert(vim.api.nvim_buf_get_lines(package_buf, 0, 1, false)[1]
-    == "#![scope::import(network::ports, members: [https_port])]")
+vim.api.nvim_buf_set_lines(package_buf, 0, 1, false, {})
+local new_import = "#![scope::import(network::ports, members: [https_port])]"
+local before_cancel = vim.api.nvim_buf_get_changedtick(package_buf)
+import_action(3, new_import, "<Esc>")
+assert(vim.api.nvim_buf_get_changedtick(package_buf) == before_cancel, "cancel applied the edit")
+import_action(3, new_import, "<CR>")
+assert(vim.deep_equal(vim.api.nvim_buf_get_lines(package_buf, 0, 3, false),
+    { new_import, "", original_lines[3] }))
 vim.api.nvim_buf_set_lines(package_buf, 0, 1, false, {
     "#![scope::import(network::ports, members: [http_port])]",
 })
-import_action(3)
-assert(vim.api.nvim_buf_get_lines(package_buf, 0, 1, false)[1]
-    == "#![scope::import(network::ports, members: [http_port, https_port])]")
+local merged_import = "#![scope::import(network::ports, members: [http_port, https_port])]"
+import_action(4, merged_import, "<CR>")
+assert(vim.api.nvim_buf_get_lines(package_buf, 0, 1, false)[1] == merged_import)
 vim.api.nvim_buf_set_lines(package_buf, 0, -1, false, original_lines)
 vim.bo[package_buf].modified = false
 assert(vim.wait(3000, function() return vim.fn.foldlevel(3) > 0 end), "package source folds did not load")
@@ -347,4 +357,4 @@ assert(vim.api.nvim_get_current_win() == source_win)
 assert(vim.wo.foldmethod == "expr", "closing quickfix reset the source window's folding")
 assert(vim.fn.foldclosed(5) == -1, "closing quickfix folded the reference target")
 
-print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, and unsaved diagnostics passed")
+print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, code actions, and unsaved diagnostics passed")

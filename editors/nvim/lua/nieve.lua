@@ -9,6 +9,7 @@ local M = {}
 ---@field folding? boolean Use LSP folding in Nieve windows (default true).
 ---@field selection_range? boolean Add incremental selection keymaps (default true).
 ---@field selection_range_keys? { expand?: string, shrink?: string } Keymaps for incremental selection.
+---@field code_actions? boolean Show Nieve quick fixes in a cursor-side menu (default true).
 ---@field docs_cmd? string[] Executable and prefix used to run `nieve docs`.
 
 ---@param topic? string Embedded topic ID or alias. Omit it to pick a topic.
@@ -36,10 +37,13 @@ function M.setup(opts)
     load_parser()
 
     local group = vim.api.nvim_create_augroup("Nieve", { clear = true })
+    local code_actions = require("nieve.code_actions")
+    code_actions.setup(opts.code_actions ~= false)
     vim.api.nvim_create_autocmd("LspAttach", {
         group = group,
         callback = function(event)
             require("nieve.hover").attach(event)
+            code_actions.attach(event)
             require("nieve.inlay_hints").attach(event, opts.inlay_hints == true)
             require("nieve.document_highlight").attach(event, opts.document_highlight ~= false)
             require("nieve.folding").attach(event, opts.folding ~= false)
