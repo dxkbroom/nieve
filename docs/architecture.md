@@ -56,6 +56,8 @@ The exploratory tooling model attaches language-service descriptors to literal p
 - [Compile-time evaluation and macros](comptime.md)
 - [Numeric types](numeric_types.md)
 - [Typed literals](typed_literals.md)
+- [Generics](generics.md)
+- [Collection initializers](reference/syntax/collection.md)
 - [Extensible tooling (exploratory)](tooling.md)
 - [Embedding and semantic tooling](embedding.md)
 - [Callable signatures](signatures.md)

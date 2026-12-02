@@ -68,7 +68,10 @@ fn parameter_symbol(source: &str, parameter: Parameter<'_>) -> Option<DocumentSy
     let binding = parameter.binding?;
     Some(DocumentSymbol {
         name: binding.text.to_owned(),
-        detail: parameter.ty.map(|ty| ty.text.to_owned()),
+        detail: parameter
+            .ty
+            .and_then(|ty| source.get(ty.span))
+            .map(str::to_owned),
         kind: SymbolKind::VARIABLE,
         tags: None,
         deprecated: None,

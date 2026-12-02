@@ -4,6 +4,7 @@ mod effects;
 mod import_fix;
 mod imports;
 mod inference;
+mod literals;
 pub(crate) mod model;
 mod module;
 mod records;

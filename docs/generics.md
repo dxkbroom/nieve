@@ -1,11 +1,11 @@
 # Generics, kinds and variance
 
-Nieve uses square brackets for generic parameter declarations and generic arguments,
+Nieve uses angle brackets for generic parameter declarations and generic arguments,
 Kotlin-inspired placement of generic parameters before callable names, and
 Scala-inspired declaration-site variance.
 
-The first implementation covers generic functions. The type and trait designs
-below describe further proposals.
+The checker supports generic functions and nested applications of built-in types.
+User-defined generic types and broader trait designs below are proposals.
 
 ## Generic functions in the checker
 
@@ -24,37 +24,37 @@ Generic parameters follow the name of a type declaration and precede the name of
 function declaration. Generic arguments follow the name being instantiated.
 
 ```nieve
-function [T] prefer_verified(reported _reported: T, verified: T) -> T {
+function <T> prefer_verified(reported _reported: T, verified: T) -> T {
     verified
 }
 
 function dispatch_temperature(booking_reading: Int, calibrated_probe: Int) -> Int {
-    prefer_verified[Int](reported: booking_reading, verified: calibrated_probe)
+    prefer_verified<Int>(reported: booking_reading, verified: calibrated_probe)
 }
 ```
 
 Proposed generic type declarations follow the same bracket convention.
 
 ```nieve
-struct Box[T] {
+struct Box<T> {
     value: T
 }
 ```
 
-Type arguments and ordinary value arguments use distinct delimiters: `[]` and
+Type arguments and ordinary value arguments use distinct delimiters: `<>` and
 `()`, respectively. Nested generic applications use the same grammar.
 
 ```nieve
-List[User]
-Map[String, List[User]]
-Result[User, NotFound | PermissionDenied]
+List<User>
+Map<String, List<User>>
+Result<User, NotFound | PermissionDenied>
 ```
 
 The preferred placement extends to other generic callable declaration kinds,
 subject to their respective semantic contracts and final grammar.
 
 ```nieve
-function [T, U, effect E, requirements R] map(...) {
+function <T, U, effect E, requirements R> map(...) {
     // ...
 }
 ```
@@ -62,10 +62,7 @@ function [T, U, effect E, requirements R] map(...) {
 The effect and requirement parameter kinds are existing design directions; their
 complete syntax and semantics belong to the effect and requirement specifications.
 
-Square-bracket application can overlap syntactically with indexing, as in
-`items[index]` and `decode[User](data)`. The parser and semantic resolver must
-resolve this consistently. The exact representation and disambiguation rules
-remain open; the syntax choice does not by itself eliminate ambiguity.
+Angles distinguish generic application from square-bracket collection initializers. Nieve's named operations leave comparison spellings available without a symbolic comparison grammar. Indexing syntax remains open.
 
 ## Subtyping and constraints
 
@@ -87,12 +84,12 @@ Nieve retains `when` as the preferred constraint clause. Trait conformance and
 subtyping are distinct concepts; the proposed syntax preserves that distinction.
 
 ```nieve
-function [T] clone(_ value: T) -> T
+function <T> clone(_ value: T) -> T
 when T: Clone {
     return value.clone()
 }
 
-function [T] report(_ error: T)
+function <T> report(_ error: T)
 when T <: IoError {
     // ...
 }
@@ -116,9 +113,9 @@ constructor. For `A <: B`:
 
 | Declaration | Variance | Induced relationship |
 | --- | --- | --- |
-| `F[+T]` | Covariant | `F[A] <: F[B]` |
-| `F[-T]` | Contravariant | `F[B] <: F[A]` |
-| `F[T]` | Invariant | Neither direction follows solely from `A <: B` |
+| `F<+T>` | Covariant | `F<A> <: F<B>` |
+| `F<-T>` | Contravariant | `F<B> <: F<A>` |
+| `F<T>` | Invariant | Neither direction follows solely from `A <: B` |
 
 Nieve prefers explicit `+` and `-` annotations on type parameters at their
 site of declaration, rather than Kotlin's `out` and `in` keywords. Unmarked
@@ -126,15 +123,15 @@ parameters are invariant by default under the proposed explicit model.
 Variance markers are declaration annotations, not ordinary type arguments.
 
 ```nieve
-trait Producer[+T] {
+trait Producer<+T> {
     function get() -> T
 }
 
-trait Consumer[-T] {
+trait Consumer<-T> {
     function accept(_ value: T)
 }
 
-trait Container[T] {
+trait Container<T> {
     function get() -> T
     function set(_ value: T)
 }
@@ -151,16 +148,16 @@ An immutable result can expose narrower error types where broader errors are
 permitted.
 
 ```nieve
-enum Result[+T, +E] {
+enum Result<+T, +E> {
     Ok(T)
     Err(E)
 }
 
-function read_config() -> Result[Config, ReadError] {
+function read_config() -> Result<Config, ReadError> {
     // ...
 }
 
-let result: Result[Config, IoError] = read_config()
+let result: Result<Config, IoError> = read_config()
 ```
 
 This assignment is safe because the result can only expose errors already
@@ -172,15 +169,15 @@ a decision about the syntax or representation of callable error effects.
 ```nieve
 type InputEvent = KeyboardEvent | MouseEvent
 
-trait EventHandler[-T] {
+trait EventHandler<-T> {
     function handle(_ event: T)
 }
 
-function on_keyboard(_ handler: EventHandler[KeyboardEvent]) {
+function on_keyboard(_ handler: EventHandler<KeyboardEvent>) {
     // ...
 }
 
-let input_logger: EventHandler[InputEvent] = ...
+let input_logger: EventHandler<InputEvent> = ...
 on_keyboard(input_logger)
 ```
 
@@ -193,13 +190,13 @@ necessarily handle mouse events.
 ```nieve
 type Entity = User | Product
 
-trait Repository[T] {
+trait Repository<T> {
     function find(_ id: Int) -> T?
     function save(_ value: T)
 }
 
-let users: Repository[User] = ...
-let entities: Repository[Entity] = users // Invalid
+let users: Repository<User> = ...
+let entities: Repository<Entity> = users // Invalid
 ```
 
 If this assignment were permitted, `entities.save(Product())` could write a
@@ -209,11 +206,11 @@ contract of `find`.
 Separating the interfaces permits safe variance:
 
 ```nieve
-trait Reader[+T] {
+trait Reader<+T> {
     function find(_ id: Int) -> T?
 }
 
-trait Writer[-T] {
+trait Writer<-T> {
     function save(_ value: T)
 }
 ```
@@ -238,33 +235,33 @@ The following declarations illustrate how variance can apply to immutable sum
 types and the Kotlin-inspired concurrency abstractions under exploration.
 
 ```nieve
-enum Option[+T] {
+enum Option<+T> {
     Some(T)
     None
 }
 
-enum Result[+T, +E] {
+enum Result<+T, +E> {
     Ok(T)
     Err(E)
 }
 
-trait Flow[+T] {
+trait Flow<+T> {
     // ...
 }
 
-trait Deferred[+T] {
+trait Deferred<+T> {
     function await() -> T
 }
 
-trait SendChannel[-T] {
+trait SendChannel<-T> {
     function send(_ value: T)
 }
 
-trait ReceiveChannel[+T] {
+trait ReceiveChannel<+T> {
     function receive() -> T
 }
 
-trait Channel[T] {
+trait Channel<T> {
     function send(_ value: T)
     function receive() -> T
 }
@@ -281,35 +278,35 @@ position. A method can instead introduce a new parameter that permits widening
 the element type of the returned collection.
 
 ```nieve
-trait List[+T] {
+trait List<+T> {
     function get(_ index: Int) -> T
 
-    function [U] append(_ value: U) -> List[U]
+    function <U> append(_ value: U) -> List<U>
     when U >: T
 }
 ```
 
 ```nieve
-let keys: List[KeyboardEvent] = ...
-let inputs = keys.append[InputEvent](mouse_event)
+let keys: List<KeyboardEvent> = ...
+let inputs = keys.append<InputEvent>(mouse_event)
 ```
 
-The returned collection has type `List[InputEvent]`; the original collection
+The returned collection has type `List<InputEvent>`; the original collection
 retains its narrower type. This assumes the proposed lower-bound syntax and an
 immutable collection implementation.
 
 ## Higher-kinded parameters
 
 Higher-kinded types abstract over type constructors rather than only fully applied
-types. A parameter `T` represents a type; a parameter `F[_]` represents a type
+types. A parameter `T` represents a type; a parameter `F<_>` represents a type
 constructor accepting one type argument. This notation is a proposal.
 
 ```nieve
-trait Functor[F[_]] {
-    function [A, B] map(
-        _ value: F[A],
+trait Functor<F<_>> {
+    function <A, B> map(
+        _ value: F<A>,
         _ transform: (A) -> B
-    ) -> F[B]
+    ) -> F<B>
 }
 ```
 
@@ -321,7 +318,7 @@ does not establish these laws.
 | Expression | Conceptual kind |
 | --- | --- |
 | `Int` | `Type` |
-| `List[Int]` | `Type` |
+| `List<Int>` | `Type` |
 | `List` | `Type -> Type` |
 | `Result` | `(Type, Type) -> Type` |
 | `Functor` | `(Type -> Type) -> Type` |
@@ -329,7 +326,7 @@ does not establish these laws.
 Type aliases can adapt a multi-parameter constructor to a unary constructor:
 
 ```nieve
-type Fallible[T] = Result[T, IoError]
+type Fallible<T> = Result<T, IoError>
 ```
 
 Passing `Fallible` to a higher-kinded parameter and supporting anonymous type
@@ -338,12 +335,12 @@ lambdas remain proposed capabilities, not established grammar.
 Variance constraints on higher-kinded parameters are also exploratory:
 
 ```nieve
-trait CovariantFunctor[F[+_]] {
+trait CovariantFunctor<F<+_>> {
     // ...
 }
 ```
 
-Here `F[+_]` would require a constructor covariant in its argument. The syntax,
+Here `F<+_>` would require a constructor covariant in its argument. The syntax,
 kind checking and compatibility rules remain to be designed.
 
 ## Compiler validation
@@ -352,7 +349,7 @@ The compiler should validate declared variance rather than treat it as an
 unchecked assertion. For example:
 
 ```nieve
-trait Box[+T] {
+trait Box<+T> {
     function get() -> T
 
     function set(_ value: T) // Invalid: covariant T in a consuming position
@@ -386,8 +383,8 @@ existing effect and context specifications.
 
 | Area | Status |
 | --- | --- |
-| Square-bracket generics | Preferred direction |
-| Generic parameters before function names | Preferred direction |
+| Angle-bracket generics | Implemented for generic functions and built-in applied types |
+| Generic parameters before function names | Implemented |
 | Declaration-site `+T` / `-T` variance | Preferred direction |
 | Unmarked invariant parameters | Preferred direction in explicit model |
 | Compiler validation of variance | Preferred direction |
@@ -397,11 +394,9 @@ existing effect and context specifications.
 | Variance constraints on higher-kinded parameters | Exploratory |
 | Type lambdas and partial type application | Exploratory |
 | Variance inference and use-site variance | Open |
-| Generic argument vs. indexing disambiguation | Open |
+| Square-bracket indexing syntax | Open |
 | Full subtyping, trait and effect compatibility rules | Open |
 | Generic function inference from value arguments | Implemented |
 | Broader inference, specialization and runtime representation | Open |
 
-The generic syntax used in older design documents may still use angle brackets
-or place parameters after callable names. Those examples should be migrated when
-the related documents are revised. This document does not modify them.
+Nieve examples use angle brackets, with function type parameters before the callable name.

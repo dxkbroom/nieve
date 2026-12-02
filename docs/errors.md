@@ -244,13 +244,13 @@ An explicit Result should not automatically unwrap in an ordinary pipeline. A he
 The earlier `capture` expression is superseded by `try()` and `try_report()`. `throw()` is an intrinsic callable returning Never, not a special statement. All use ordinary invocation syntax; compiler privileges attach to resolved identity, not name. Typed expected failures propagate implicitly at ordinary calls; defects and cancellation are not expected errors.
 
 ```
-function throw<E>(_ error: E) -> Never throws E;
-function throw<E>(_ report: Report<E>) -> Never throws E;
-function try<T, effect E>(
+function <E> throw(_ error: E) -> Never throws E;
+function <E> throw(_ report: Report<E>) -> Never throws E;
+function <T, effect E> try(
     _ action: deferred T effects E,
 ) -> Result<T, errors_of(E)>
 effects without_errors(E);
-function try_report<T, effect E>(
+function <T, effect E> try_report(
     _ action: deferred T effects E,
 ) -> Result<T, Report<errors_of(E)>>
 effects without_errors(E);

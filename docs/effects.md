@@ -24,7 +24,7 @@ Effects are upper bounds on behavior, combined conservatively across possible pa
 Preferred candidate notation:
 
 ```
-function benchmark<T, effect E>(
+function <T, effect E> benchmark(
     _ action: function() -> T effects E,
 ) -> T
 effects E
@@ -56,7 +56,7 @@ function load_report() {
 `satisfy(E,R)` discharges contextual dependencies provided by R. `errors_of(E)` projects expected error types; `without_errors(E)` removes handled immediate expected errors, not defects, cancellation, requirements or suspension. `merge_effects(A,B)` is an illustrative set composition. These names are compile-time semantic operations, not reserved keywords or arbitrary runtime functions. A transformation in a signature must be verified against the implementation; it does not create authority or magically handle an effect. Ordinary userland wrappers should express the same contracts:
 
 ```
-function with_testing<T, effect E>(
+function <T, effect E> with_testing(
     _ action: function() -> T effects E,
 ) -> T
 effects satisfy(E, config, logger) {
@@ -69,13 +69,13 @@ Assume testing_context has no extra effects. Full algebraic effect handlers and 
 ## Intrinsic error handlers
 
 ```
-function throw<E>(_ error: E) -> Never throws E;
-function throw<E>(_ report: Report<E>) -> Never throws E;
-function try<T, effect E>(
+function <E> throw(_ error: E) -> Never throws E;
+function <E> throw(_ report: Report<E>) -> Never throws E;
+function <T, effect E> try(
     _ action: deferred T effects E,
 ) -> Result<T, errors_of(E)>
 effects without_errors(E);
-function try_report<T, effect E>(
+function <T, effect E> try_report(
     _ action: deferred T effects E,
 ) -> Result<T, Report<errors_of(E)>>
 effects without_errors(E);

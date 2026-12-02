@@ -1,11 +1,16 @@
 {
   "title": "Syntax",
   "pages": [
+    "overview",
     "function",
     "parameter",
     "call",
+    "generics",
     "let",
     "struct",
+    "numeric",
+    "string",
+    "collection",
     "comment"
   ]
 }

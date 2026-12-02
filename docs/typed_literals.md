@@ -2,6 +2,8 @@
 
 Status: preferred explicit syntax and callable model; signature restrictions, tooling protocols and compile-time eligibility details remain open. This replaces the original expected-type-driven `FromTextLiteral` proposal. It preserves the original goals of source-aware interpretation, diagnostics, extensibility and integration with loaders.
 
+The checker currently recognizes `#:` for built-in numeric targets. The other interpreter forms on this page describe the proposed extension model. See the [numeric literals reference](reference/syntax/numeric.md).
+
 ## 1. Explicit interpretation
 
 `#:Type(...)` or `#:name(...)` invokes a typed literal interpreter during compilation. Both type-associated and independently named interpreters are supported in the preferred design. The selected interpreter, not a contextual type annotation, determines the result type.

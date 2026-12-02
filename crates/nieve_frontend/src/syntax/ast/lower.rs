@@ -1,8 +1,8 @@
 use tree_sitter::Node;
 
 use super::{
-    Argument, Binding, BindingKind, Block, Expr, Field, Function, ModuleImport, Parameter,
-    ParameterLabel, SourceFile, Statement, Struct, Text,
+    Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Expr, Field, Function,
+    ModuleImport, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text, TypeName,
 };
 
 pub(in crate::syntax) fn lower<'a>(root: Node<'_>, source: &'a str) -> SourceFile<'a> {
@@ -27,6 +27,25 @@ pub(in crate::syntax) fn lower<'a>(root: Node<'_>, source: &'a str) -> SourceFil
                 function(node, source)
             }),
         }),
+        collection_impls: children(root, "collection_impl", |node| {
+            Some(CollectionImpl {
+                trait_name: field(node, "trait", source)?,
+                target: field(node, "target", source)?,
+                associated_types: children(node, "associated_type", |item| {
+                    Some((
+                        field(item, "name", source)?,
+                        type_field(item, "value", source)?,
+                    ))
+                })
+                .into_iter()
+                .flatten()
+                .collect(),
+                constructor: function(node.child_by_field_name("constructor")?, source),
+            })
+        })
+        .into_iter()
+        .flatten()
+        .collect(),
         constants: children(root, "const_declaration", |node| binding(node, source)),
     }
 }
@@ -168,6 +187,48 @@ fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
     match node.kind() {
         "identifier" => text(node, source).map(Expr::Name),
         "integer" => text(node, source).map(Expr::Integer),
+        "float" => text(node, source).map(Expr::Float),
+        "string" => text(node, source).map(Expr::String),
+        "numeric_literal" => {
+            let value = node.child_by_field_name("value")?;
+            Some(Expr::NumericLiteral {
+                span: node.byte_range(),
+                target: field(node, "type", source)?,
+                value: text(value, source)?,
+                fractional: value.kind() == "float",
+            })
+        }
+        "collection" | "typed_collection" => {
+            let target = type_field(node, "type", source);
+            let collection = node.child_by_field_name("value").unwrap_or(node);
+            let mut cursor = collection.walk();
+            let entries = collection.child_by_field_name("empty_entries").is_some()
+                || collection
+                    .named_children(&mut cursor)
+                    .any(|child| child.kind() == "entry");
+            let items = collection
+                .named_children(&mut cursor)
+                .filter_map(|child| {
+                    if child.kind() == "entry" {
+                        Some(CollectionItem {
+                            key: Some(expression_field(child, "key", source)?),
+                            value: expression_field(child, "value", source)?,
+                        })
+                    } else {
+                        Some(CollectionItem {
+                            key: None,
+                            value: expression(child, source)?,
+                        })
+                    }
+                })
+                .collect();
+            Some(Expr::Collection {
+                span: node.byte_range(),
+                target,
+                entries,
+                items,
+            })
+        }
         "boolean" => text(node, source).map(Expr::Boolean),
         "field_expression" => {
             let base = expression_field(node, "base", source)?;
@@ -228,12 +289,24 @@ fn children<T>(node: Node<'_>, kind: &str, lower: impl FnMut(Node<'_>) -> T) -> 
         .collect()
 }
 
-fn type_field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<Text<'a>> {
+fn type_field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<TypeName<'a>> {
     type_name(node.child_by_field_name(name)?, source)
 }
 
-fn type_name<'a>(node: Node<'_>, source: &'a str) -> Option<Text<'a>> {
-    text(node.named_child(0)?, source)
+fn type_name<'a>(node: Node<'_>, source: &'a str) -> Option<TypeName<'a>> {
+    Some(TypeName {
+        name: field(node, "name", source)?,
+        span: node.byte_range(),
+        arguments: node
+            .child_by_field_name("arguments")
+            .map(|list| {
+                children(list, "type_name", |child| type_name(child, source))
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            })
+            .unwrap_or_default(),
+    })
 }
 
 fn field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<Text<'a>> {

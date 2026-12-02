@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::{borrow::Cow, collections::HashMap};
 use std::{ops::Range, sync::Arc};
 
@@ -70,7 +70,7 @@ pub(super) struct Parameter<'a> {
     pub(super) signature_prefix: &'a str,
     pub(super) signature_suffix: &'a str,
     pub(super) has_default: bool,
-    pub(super) default_type: Cell<Option<Type<'a>>>,
+    pub(super) default_type: RefCell<Option<Type<'a>>>,
 }
 
 pub(super) struct FunctionInfo<'a> {
@@ -85,6 +85,7 @@ pub(super) struct FunctionInfo<'a> {
     pub(super) error_type: Option<Type<'a>>,
 }
 
+#[derive(Clone)]
 pub(super) struct Local<'a> {
     pub(super) name: &'a str,
     pub(super) visible: Range<usize>,
@@ -127,7 +128,15 @@ pub struct SemanticModel<'a> {
     pub(crate) callable_signatures: HashMap<&'a str, Vec<CallableSignature<'a>>>,
     pub(super) effects: Vec<super::effects::Effect<'a>>,
     pub(super) inferred_throws: Vec<InferredThrows>,
+    pub(super) collection_fixes: Vec<CollectionFix>,
     pub(super) intrinsic_hovers: Vec<(Range<usize>, super::builtins::IntrinsicHover)>,
+}
+
+#[derive(Clone)]
+pub struct CollectionFix {
+    pub diagnostic: Diagnostic,
+    pub edits: Vec<(usize, String)>,
+    pub label: String,
 }
 
 pub struct InferredThrows {

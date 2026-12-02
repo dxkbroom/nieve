@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use nieve_frontend::ast::{
     Argument, Binding, BindingKind, Block, Expr, Function, ParameterLabel, SourceFile, Statement,
-    Text,
+    Text, TypeName,
 };
 
 pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
@@ -40,7 +40,7 @@ pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
                     f,
                     "    Field {keyword} {} type={}",
                     text(field.name.as_ref()),
-                    text(field.ty.as_ref())
+                    type_name(field.ty.as_ref())
                 )?;
                 if let Some(default) = &field.default {
                     writeln!(f, "      Default")?;
@@ -50,6 +50,22 @@ pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
             for initializer in &record.initializers {
                 callable(f, initializer, "Initializer", 2)?;
             }
+        }
+        for implementation in &ast.collection_impls {
+            writeln!(
+                f,
+                "  CollectionImpl {} for {}",
+                implementation.trait_name.text, implementation.target.text
+            )?;
+            for (name, ty) in &implementation.associated_types {
+                writeln!(
+                    f,
+                    "    AssociatedType {} = {}",
+                    name.text,
+                    type_name(Some(ty))
+                )?;
+            }
+            callable(f, &implementation.constructor, "Function", 2)?;
         }
         for function in &ast.functions {
             callable(f, function, "Function", 1)?;
@@ -89,7 +105,7 @@ fn callable(
             "{:indent$}Parameter label={label} binding={} type={} {}",
             "",
             text(param.binding.as_ref()),
-            text(param.ty.as_ref()),
+            type_name(param.ty.as_ref()),
             span(&param.span)
         )?;
         if let Some(default) = &param.default {
@@ -102,11 +118,11 @@ fn callable(
             f,
             "{:indent$}ReturnType {}",
             "",
-            text(function.return_type.as_ref())
+            type_name(function.return_type.as_ref())
         )?;
     }
     if let Some(error) = &function.error_type {
-        writeln!(f, "{:indent$}Throws {}", "", text(Some(error)))?;
+        writeln!(f, "{:indent$}Throws {}", "", type_name(Some(error)))?;
     }
     match &function.body {
         Some(body) => block(f, body, depth + 1),
@@ -129,7 +145,7 @@ fn binding(f: &mut fmt::Formatter<'_>, binding: &Binding<'_>, depth: usize) -> f
         span(&binding.span)
     )?;
     if let Some(ty) = &binding.ty {
-        writeln!(f, "{:indent$}  Type {}", "", text(Some(ty)))?;
+        writeln!(f, "{:indent$}  Type {}", "", type_name(Some(ty)))?;
     }
     expression(f, binding.value.as_ref(), depth + 1)
 }
@@ -163,6 +179,47 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
     match expr {
         Some(Expr::Name(name)) => writeln!(f, "{:indent$}Name {}", "", text(Some(name))),
         Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", text(Some(value))),
+        Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", text(Some(value))),
+        Some(Expr::String(value)) => writeln!(f, "{:indent$}String {}", "", text(Some(value))),
+        Some(Expr::NumericLiteral {
+            span: range,
+            target,
+            value,
+            ..
+        }) => {
+            writeln!(
+                f,
+                "{:indent$}NumericLiteral {} {} {}",
+                "",
+                target.text,
+                value.text,
+                span(range)
+            )
+        }
+        Some(Expr::Collection {
+            span: range,
+            target,
+            entries,
+            items,
+        }) => {
+            let kind = if *entries {
+                "EntryCollection"
+            } else {
+                "ElementCollection"
+            };
+            writeln!(f, "{:indent$}{kind} {}", "", span(range))?;
+            if let Some(target) = target {
+                writeln!(f, "{:indent$}  Target {}", "", type_name(Some(target)))?;
+            }
+            for item in items {
+                if let Some(key) = &item.key {
+                    writeln!(f, "{:indent$}  Key", "")?;
+                    expression(f, Some(key), depth + 2)?;
+                }
+                expression(f, Some(&item.value), depth + 1)?;
+            }
+            Ok(())
+        }
         Some(Expr::Boolean(value)) => writeln!(f, "{:indent$}Boolean {}", "", text(Some(value))),
         Some(Expr::Field { base, name, .. }) => {
             writeln!(f, "{:indent$}FieldAccess {}", "", text(Some(name)))?;
@@ -205,7 +262,7 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
             )?;
             let indent = indent + 2;
             for ty in type_arguments.iter().flatten() {
-                writeln!(f, "{:indent$}TypeArgument {}", "", text(Some(ty)))?;
+                writeln!(f, "{:indent$}TypeArgument {}", "", type_name(Some(ty)))?;
             }
             self::arguments(f, arguments, depth + 1)
         }
@@ -231,6 +288,26 @@ fn arguments(f: &mut fmt::Formatter<'_>, arguments: &[Argument<'_>], depth: usiz
 fn text<'a>(value: Option<&'a Text<'_>>) -> impl Display + 'a {
     fmt::from_fn(move |f| match value {
         Some(value) => write!(f, "{} {}", value.text, span(&value.span)),
+        None => f.write_str("<missing>"),
+    })
+}
+
+fn type_name<'a>(ty: Option<&'a TypeName<'_>>) -> impl Display + 'a {
+    fmt::from_fn(move |f| match ty {
+        Some(ty) => {
+            write!(f, "{}", ty.name.text)?;
+            if !ty.arguments.is_empty() {
+                f.write_str("<")?;
+                for (index, arg) in ty.arguments.iter().enumerate() {
+                    if index > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{}", type_name(Some(arg)))?;
+                }
+                f.write_str(">")?;
+            }
+            write!(f, " {}", span(&ty.span))
+        }
         None => f.write_str("<missing>"),
     })
 }

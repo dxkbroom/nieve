@@ -268,6 +268,7 @@ pub(super) fn argument_context<'tree, 'a>(
     // `tokens` are yielded from the cursor backwards.
     let mut depth = 0;
     let mut blocks = 0;
+    let mut brackets = 0;
     let mut labels_rev = Vec::new();
     let mut current_label = None;
     let mut expect_label = false;
@@ -277,7 +278,15 @@ pub(super) fn argument_context<'tree, 'a>(
             "{" if blocks == 0 => return None,
             "{" => blocks -= 1,
             _ if blocks > 0 => {}
-            "]" => skip_type_arguments(&mut tokens)?,
+            "]" => brackets += 1,
+            "[" if brackets > 0 => brackets -= 1,
+            "[" if depth == 0 => {
+                labels_rev.clear();
+                current_label = None;
+                expect_label = false;
+            }
+            _ if brackets > 0 => {}
+            ">" => skip_type_arguments(&mut tokens)?,
             ")" => depth += 1,
             "(" if depth == 0 => {
                 if current_label.is_none() {
@@ -285,7 +294,7 @@ pub(super) fn argument_context<'tree, 'a>(
                 }
                 labels_rev.push(current_label);
                 let mut callee = tokens.next()?;
-                if callee.kind() == "]" {
+                if callee.kind() == ">" {
                     skip_type_arguments(&mut tokens)?;
                     callee = tokens.next()?;
                 }
@@ -293,7 +302,7 @@ pub(super) fn argument_context<'tree, 'a>(
                     return None;
                 }
                 let mut previous = tokens.next();
-                if previous.is_some_and(|node| node.kind() == "]") {
+                if previous.is_some_and(|node| node.kind() == ">") {
                     skip_type_arguments(&mut tokens)?;
                     previous = tokens.next();
                 }
@@ -322,9 +331,16 @@ pub(super) fn argument_context<'tree, 'a>(
 }
 
 fn skip_type_arguments<'tree>(tokens: &mut impl Iterator<Item = Node<'tree>>) -> Option<()> {
+    let mut depth = 1;
     for token in tokens {
         match token.kind() {
-            "[" => return Some(()),
+            "<" => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(());
+                }
+            }
+            ">" => depth += 1,
             "identifier" | "," => {}
             _ => return None,
         }

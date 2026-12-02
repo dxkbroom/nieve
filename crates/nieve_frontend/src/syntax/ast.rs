@@ -10,12 +10,28 @@ pub struct Text<'a> {
     pub span: Range<usize>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeName<'a> {
+    pub name: Text<'a>,
+    pub span: Range<usize>,
+    pub arguments: Vec<TypeName<'a>>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct SourceFile<'a> {
     pub imports: Vec<ModuleImport<'a>>,
     pub functions: Vec<Function<'a>>,
     pub structs: Vec<Struct<'a>>,
     pub constants: Vec<Binding<'a>>,
+    pub collection_impls: Vec<CollectionImpl<'a>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct CollectionImpl<'a> {
+    pub trait_name: Text<'a>,
+    pub target: Text<'a>,
+    pub associated_types: Vec<(Text<'a>, TypeName<'a>)>,
+    pub constructor: Function<'a>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -40,7 +56,7 @@ pub struct Struct<'a> {
 pub struct Field<'a> {
     pub span: Range<usize>,
     pub name: Option<Text<'a>>,
-    pub ty: Option<Text<'a>>,
+    pub ty: Option<TypeName<'a>>,
     pub mutable: bool,
     pub default: Option<Expr<'a>>,
 }
@@ -52,8 +68,8 @@ pub struct Function<'a> {
     pub name: Option<Text<'a>>,
     pub type_parameters: Vec<Text<'a>>,
     pub parameters: Vec<Parameter<'a>>,
-    pub return_type: Option<Text<'a>>,
-    pub error_type: Option<Text<'a>>,
+    pub return_type: Option<TypeName<'a>>,
+    pub error_type: Option<TypeName<'a>>,
     pub body: Option<Block<'a>>,
 }
 
@@ -62,7 +78,7 @@ pub struct Parameter<'a> {
     pub span: Range<usize>,
     pub external_label: ParameterLabel<'a>,
     pub binding: Option<Text<'a>>,
-    pub ty: Option<Text<'a>>,
+    pub ty: Option<TypeName<'a>>,
     pub default: Option<Expr<'a>>,
 }
 
@@ -93,7 +109,7 @@ pub struct Binding<'a> {
     pub span: Range<usize>,
     pub kind: BindingKind,
     pub name: Option<Text<'a>>,
-    pub ty: Option<Text<'a>>,
+    pub ty: Option<TypeName<'a>>,
     pub value: Option<Expr<'a>>,
 }
 
@@ -115,12 +131,26 @@ pub enum Statement<'a> {
 pub enum Expr<'a> {
     Name(Text<'a>),
     Integer(Text<'a>),
+    Float(Text<'a>),
+    String(Text<'a>),
+    NumericLiteral {
+        span: Range<usize>,
+        target: Text<'a>,
+        value: Text<'a>,
+        fractional: bool,
+    },
+    Collection {
+        span: Range<usize>,
+        target: Option<TypeName<'a>>,
+        entries: bool,
+        items: Vec<CollectionItem<'a>>,
+    },
     Boolean(Text<'a>),
     Block(Box<Block<'a>>),
     Call {
         span: Range<usize>,
         callee: Option<Text<'a>>,
-        type_arguments: Option<Vec<Text<'a>>>,
+        type_arguments: Option<Vec<TypeName<'a>>>,
         arguments: Vec<Argument<'a>>,
     },
     Field {
@@ -145,4 +175,10 @@ pub struct Argument<'a> {
     pub span: Range<usize>,
     pub label: Option<Text<'a>>,
     pub value: Option<Expr<'a>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CollectionItem<'a> {
+    pub key: Option<Expr<'a>>,
+    pub value: Expr<'a>,
 }

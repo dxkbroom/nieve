@@ -10,7 +10,7 @@ local styles = {
     link = "Underlined", guide = "Comment", callout = "DiagnosticInfo", code_title = "Title",
     line_number = "LineNr",
     code = "@markup.raw", keyword = "@keyword.function.nieve", comment = "@comment.nieve",
-    number = "@number.nieve", type = "@type.nieve", ["function"] = "@function.nieve",
+    number = "@number.nieve", string = "@string.nieve", type = "@type.nieve", ["function"] = "@function.nieve",
     parameter = "@variable.parameter.nieve",
 }
 

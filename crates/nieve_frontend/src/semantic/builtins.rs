@@ -53,7 +53,7 @@ impl Intrinsic {
         let signature = if matches!(self, Self::Throw) {
             match error {
                 Some(error) => format!("function throw(_ error: {error}) -> Never throws {error}"),
-                None => "function [E] throw(_ error: E) -> Never throws E".into(),
+                None => "function <E> throw(_ error: E) -> Never throws E".into(),
             }
         } else {
             format!(
@@ -69,8 +69,9 @@ impl Intrinsic {
 }
 
 const BUILTIN_TYPES: &[&str] = &[
-    "Any", "Bool", "Byte", "Float", "Int", "List", "Map", "Never", "Option", "Path", "Result",
-    "String", "Text", "Unit",
+    "Any", "Bool", "Byte", "Float", "Float32", "Float64", "Int", "Int8", "Int16", "Int32", "Int64",
+    "Int128", "UInt", "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "Never", "Path", "String",
+    "Text", "Unit",
 ];
 
 pub(super) fn is_builtin_type(name: &str) -> bool {
@@ -85,4 +86,22 @@ pub(super) fn check_type(diagnostics: &mut Vec<Diagnostic>, ty: &Text<'_>) {
             span: ty.span.clone(),
         });
     }
+}
+
+pub(super) fn type_arity(name: &str) -> Option<usize> {
+    match name {
+        "List" | "Set" | "Option" => Some(1),
+        "Map" | "IndexMap" | "Result" | "Entry" => Some(2),
+        _ => None,
+    }
+}
+
+pub(super) fn builtin_type(name: &str) -> super::types::Type<'_> {
+    super::types::Type::Builtin(match name {
+        "Int64" => "Int",
+        "Float64" => "Float",
+        "UInt64" => "UInt",
+        "Byte" => "UInt8",
+        name => name,
+    })
 }

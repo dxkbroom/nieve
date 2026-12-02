@@ -437,7 +437,7 @@ fn cold_chain_package_shows_inferred_and_explicit_generic_calls() {
             "prefer_verified(reported: sensor",
             "Bool",
         ),
-        ("dispatch.nv", "prefer_verified[Int](", "Int"),
+        ("dispatch.nv", "prefer_verified<Int>(", "Int"),
     ] {
         let file = format!("examples/packages/cold_chain/src/{file}");
         let source = std::fs::read_to_string(&file).unwrap();

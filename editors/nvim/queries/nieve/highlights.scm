@@ -11,8 +11,12 @@
 "pub" @keyword
 ["scope" "import" "members" "types"] @keyword
 (comment) @comment
-(integer) @number
-(type_name) @type
+[(integer) (float)] @number
+(string) @string
+["impl" "for" "type"] @keyword
+(numeric_literal type: (identifier) @type)
+(collection_impl trait: (identifier) @type target: (identifier) @type)
+(type_name name: (identifier) @type)
 (struct_declaration name: (identifier) @type)
 (struct_field name: (identifier) @property)
 (boolean) @keyword

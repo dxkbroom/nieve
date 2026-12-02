@@ -21,7 +21,7 @@ pub(super) struct CallTarget<'a> {
 
 impl<'a> CallTarget<'a> {
     fn errors(&self, escaping: &[HashSet<Type<'a>>]) -> impl Iterator<Item = Type<'a>> {
-        escaping[self.id].iter().copied().filter_map(|ty| match ty {
+        escaping[self.id].iter().cloned().filter_map(|ty| match ty {
             Type::Parameter { function, .. } if function == self.id => {
                 ty.substitute(&self.substitutions)
             }
@@ -34,7 +34,7 @@ impl<'a> Cause<'a> {
     fn errors(&self, escaping: &[HashSet<Type<'a>>]) -> Vec<Type<'a>> {
         match self {
             Self::Call(target) => target.errors(escaping).collect(),
-            Self::Throw(ty) => vec![*ty],
+            Self::Throw(ty) => vec![ty.clone()],
         }
     }
 }
@@ -56,8 +56,9 @@ pub(super) fn check<'a>(
         .map(|function| {
             function
                 .error_type
-                .into_iter()
-                .filter(|ty| *ty != Type::Builtin("Never"))
+                .iter()
+                .filter(|&ty| *ty != Type::Builtin("Never"))
+                .cloned()
                 .collect()
         })
         .collect();
@@ -84,7 +85,7 @@ pub(super) fn check<'a>(
             if declaration.error_type.is_some() {
                 None
             } else {
-                throws_label(escaping[index].iter().copied())
+                throws_label(escaping[index].iter().cloned())
             }
         })
         .collect();
@@ -139,7 +140,7 @@ pub(super) fn check<'a>(
             let mut messages: Vec<_> = errors.into_iter().filter_map(|ty| {
                 match effect.caller {
                     None => Some(format!("default or constant expressions cannot throw `{ty}`")),
-                    Some(caller) => functions[caller].error_type.filter(|allowed| *allowed != ty)
+                    Some(caller) => functions[caller].error_type.as_ref().filter(|allowed| **allowed != ty).cloned()
                         .map(|allowed| format!("this expression throws `{ty}`, but the declaration allows `{allowed}`")),
                 }
             }).collect();

@@ -30,11 +30,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -47,6 +55,18 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -103,11 +123,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -120,6 +148,44 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "associated_type",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_name",
             "named": true
           }
         ]
@@ -147,11 +213,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -164,6 +238,18 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -238,6 +324,130 @@
     }
   },
   {
+    "type": "collection",
+    "named": true,
+    "fields": {
+      "empty_entries": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": ":",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "block",
+          "named": true
+        },
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "call_expression",
+          "named": true
+        },
+        {
+          "type": "collection",
+          "named": true
+        },
+        {
+          "type": "entry",
+          "named": true
+        },
+        {
+          "type": "field_construction",
+          "named": true
+        },
+        {
+          "type": "field_expression",
+          "named": true
+        },
+        {
+          "type": "float",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "integer",
+          "named": true
+        },
+        {
+          "type": "numeric_literal",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "typed_collection",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "collection_impl",
+    "named": true,
+    "fields": {
+      "constructor": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "function_declaration",
+            "named": true
+          }
+        ]
+      },
+      "target": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "trait": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "associated_type",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "const_declaration",
     "named": true,
     "fields": {
@@ -278,11 +488,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -295,6 +513,140 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "entry",
+    "named": true,
+    "fields": {
+      "key": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "collection",
+            "named": true
+          },
+          {
+            "type": "field_construction",
+            "named": true
+          },
+          {
+            "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expression",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "collection",
+            "named": true
+          },
+          {
+            "type": "field_construction",
+            "named": true
+          },
+          {
+            "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expression",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -322,11 +674,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -339,6 +699,18 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -381,11 +753,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -398,6 +778,18 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -511,11 +903,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -528,6 +928,18 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -705,11 +1117,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -722,6 +1142,18 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -780,6 +1212,36 @@
     }
   },
   {
+    "type": "numeric_literal",
+    "named": true,
+    "fields": {
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "parameter",
     "named": true,
     "fields": {
@@ -810,11 +1272,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -827,6 +1297,18 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -881,6 +1363,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "collection_impl",
+          "named": true
+        },
         {
           "type": "const_declaration",
           "named": true
@@ -961,11 +1447,19 @@
             "named": true
           },
           {
+            "type": "collection",
+            "named": true
+          },
+          {
             "type": "field_construction",
             "named": true
           },
           {
             "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
             "named": true
           },
           {
@@ -978,6 +1472,18 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
             "named": true
           }
         ]
@@ -1036,16 +1542,27 @@
   {
     "type": "type_name",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        }
-      ]
+    "fields": {
+      "arguments": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_arguments",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -1064,7 +1581,37 @@
     }
   },
   {
+    "type": "typed_collection",
+    "named": true,
+    "fields": {
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_name",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "collection",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "#![",
+    "named": false
+  },
+  {
+    "type": "#:",
     "named": false
   },
   {
@@ -1100,7 +1647,15 @@
     "named": false
   },
   {
+    "type": "<",
+    "named": false
+  },
+  {
     "type": "=",
+    "named": false
+  },
+  {
+    "type": ">",
     "named": false
   },
   {
@@ -1137,6 +1692,14 @@
     "named": false
   },
   {
+    "type": "float",
+    "named": true
+  },
+  {
+    "type": "for",
+    "named": false
+  },
+  {
     "type": "function",
     "named": false
   },
@@ -1146,6 +1709,10 @@
   },
   {
     "type": "if",
+    "named": false
+  },
+  {
+    "type": "impl",
     "named": false
   },
   {
@@ -1177,6 +1744,10 @@
     "named": false
   },
   {
+    "type": "string",
+    "named": true
+  },
+  {
     "type": "struct",
     "named": false
   },
@@ -1186,6 +1757,10 @@
   },
   {
     "type": "true",
+    "named": false
+  },
+  {
+    "type": "type",
     "named": false
   },
   {

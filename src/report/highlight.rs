@@ -66,6 +66,7 @@ fn style(kind: HighlightKind) -> Style {
         HighlightKind::Keyword => Style::new().magenta(),
         HighlightKind::Comment => Style::new().dimmed(),
         HighlightKind::Number => Style::new().yellow(),
+        HighlightKind::String => Style::new().green(),
         HighlightKind::Type => Style::new().cyan(),
         HighlightKind::Function => Style::new().blue(),
         HighlightKind::Parameter => Style::new().green(),

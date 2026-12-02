@@ -17,6 +17,7 @@ pub(super) enum Mismatch<'a> {
         expected: Type<'a>,
         actual: Type<'a>,
         inferred_from: Option<usize>,
+        explicit: bool,
     },
     CannotInfer(usize),
     Default {
@@ -33,54 +34,7 @@ pub(super) fn match_call<'a>(
     arguments: &[Option<Type<'a>>],
     slots: &[usize],
 ) -> Result<Vec<Option<Type<'a>>>, Mismatch<'a>> {
-    let mut substitutions = vec![None; target.type_parameters.len()];
-    if let Some(explicit) = explicit {
-        if explicit.len() != substitutions.len() {
-            return Err(Mismatch::TypeArgumentCount(explicit.len()));
-        }
-        for (slot, ty) in substitutions.iter_mut().zip(explicit) {
-            *slot = Some(*ty);
-        }
-    }
-    for (index, (argument, &slot)) in arguments.iter().zip(slots).enumerate() {
-        let parameter = &target.parameters[slot];
-        let (Some(actual), Some(expected)) = (*argument, parameter.ty) else {
-            continue;
-        };
-        let Type::Parameter { index: slot, .. } = expected else {
-            if expected != actual {
-                return Err(Mismatch::Argument {
-                    index,
-                    expected,
-                    actual,
-                });
-            }
-            continue;
-        };
-        if let Some(previous) = substitutions[slot] {
-            if previous != actual {
-                let inferred_from = if explicit.is_none() {
-                    slots[..index]
-                        .iter()
-                        .zip(arguments)
-                        .position(|(&slot, actual)| {
-                            target.parameters[slot].ty == Some(expected) && actual.is_some()
-                        })
-                } else {
-                    None
-                };
-                return Err(Mismatch::Inconsistent {
-                    parameter: slot,
-                    index,
-                    expected: previous,
-                    actual,
-                    inferred_from,
-                });
-            }
-        } else {
-            substitutions[slot] = Some(actual);
-        }
-    }
+    let substitutions = infer_arguments(target, explicit, arguments, slots)?;
     if let Some(slot) = substitutions.iter().position(Option::is_none) {
         if slots.iter().any(|&parameter| {
             matches!(target.parameters[parameter].ty, Some(Type::Parameter { index, .. }) if index == slot)
@@ -91,10 +45,14 @@ pub(super) fn match_call<'a>(
     }
     for (index, parameter) in target.parameters.iter().enumerate() {
         if !slots.contains(&index)
-            && let Some(expected) = parameter.ty.and_then(|ty| ty.substitute(&substitutions))
+            && let Some(expected) = parameter
+                .ty
+                .as_ref()
+                .and_then(|ty| ty.substitute(&substitutions))
             && let Some(actual) = parameter
                 .default_type
-                .get()
+                .borrow()
+                .clone()
                 .and_then(|ty| ty.substitute(&substitutions))
             && expected != actual
         {
@@ -106,6 +64,111 @@ pub(super) fn match_call<'a>(
         }
     }
     Ok(substitutions)
+}
+
+pub(super) fn infer_arguments<'a>(
+    target: &FunctionInfo<'a>,
+    explicit: Option<&[Type<'a>]>,
+    arguments: &[Option<Type<'a>>],
+    slots: &[usize],
+) -> Result<Vec<Option<Type<'a>>>, Mismatch<'a>> {
+    let mut substitutions = vec![None; target.type_parameters.len()];
+    if let Some(explicit) = explicit {
+        if explicit.len() != substitutions.len() {
+            return Err(Mismatch::TypeArgumentCount(explicit.len()));
+        }
+        for (slot, ty) in substitutions.iter_mut().zip(explicit) {
+            *slot = Some(ty.clone());
+        }
+    }
+    for (index, (argument, &slot)) in arguments.iter().zip(slots).enumerate() {
+        let parameter = &target.parameters[slot];
+        let (Some(actual), Some(expected)) = (argument.as_ref(), parameter.ty.as_ref()) else {
+            continue;
+        };
+        match_argument(
+            target,
+            explicit,
+            arguments,
+            slots,
+            &mut substitutions,
+            index,
+            expected,
+            actual,
+        )?;
+    }
+    Ok(substitutions)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn match_argument<'a>(
+    target: &FunctionInfo<'a>,
+    explicit: Option<&[Type<'a>]>,
+    arguments: &[Option<Type<'a>>],
+    slots: &[usize],
+    substitutions: &mut [Option<Type<'a>>],
+    index: usize,
+    expected: &Type<'a>,
+    actual: &Type<'a>,
+) -> Result<(), Mismatch<'a>> {
+    if *actual == Type::Builtin("Never") {
+        return Ok(());
+    }
+    if let Type::Parameter { index: slot, .. } = *expected {
+        if let Some(previous) = &substitutions[slot] {
+            if previous != actual {
+                let inferred_from = explicit
+                    .is_none()
+                    .then(|| {
+                        slots[..index]
+                            .iter()
+                            .zip(arguments)
+                            .position(|(&slot, actual)| {
+                                target.parameters[slot].ty.as_ref() == Some(expected)
+                                    && actual.is_some()
+                            })
+                    })
+                    .flatten();
+                return Err(Mismatch::Inconsistent {
+                    parameter: slot,
+                    index,
+                    expected: previous.clone(),
+                    actual: actual.clone(),
+                    inferred_from,
+                    explicit: explicit.is_some(),
+                });
+            }
+        } else {
+            substitutions[slot] = Some(actual.clone());
+        }
+        return Ok(());
+    }
+    if let (Type::Applied(left, expected), Type::Applied(right, actual)) = (expected, actual)
+        && left == right
+    {
+        for (expected, actual) in expected.iter().zip(actual.iter()) {
+            match_argument(
+                target,
+                explicit,
+                arguments,
+                slots,
+                substitutions,
+                index,
+                expected,
+                actual,
+            )?;
+        }
+        return Ok(());
+    }
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(Mismatch::Argument {
+            index,
+            expected: expected.clone(),
+            actual: actual.clone(),
+        })
+    }
 }
 
 impl Mismatch<'_> {
@@ -151,12 +214,15 @@ impl Mismatch<'_> {
                 expected,
                 actual,
                 inferred_from,
+                explicit,
             } => {
                 let name = target.type_parameters[parameter];
                 let expected = if let Some(first) = inferred_from {
                     format!("argument {} inferred `{name}` as `{expected}`", first + 1)
-                } else {
+                } else if explicit {
                     format!("the explicit type argument sets `{name}` to `{expected}`")
+                } else {
+                    format!("inferred `{name}` as `{expected}`")
                 };
                 (
                     "nv::semantic::type_argument_conflict",

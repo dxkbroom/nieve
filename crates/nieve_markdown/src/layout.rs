@@ -16,6 +16,7 @@ pub enum Role {
     Keyword,
     Comment,
     Number,
+    String,
     Type,
     Function,
     Parameter,

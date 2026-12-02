@@ -77,6 +77,23 @@ impl<'a> ModuleAnalysis<'a> {
         self.models[file].diagnostics()
     }
 
+    pub fn collection_fixes(
+        &self,
+        file: usize,
+        range: Range<usize>,
+    ) -> Vec<super::model::CollectionFix> {
+        let model = &self.models[file];
+        model
+            .collection_fixes
+            .iter()
+            .filter(|fix| {
+                range.start <= fix.diagnostic.span.end && fix.diagnostic.span.start <= range.end
+            })
+            .filter(|fix| model.diagnostics.contains(&fix.diagnostic))
+            .cloned()
+            .collect()
+    }
+
     pub fn inferred_throws(&self, file: usize) -> &[InferredThrows] {
         &self.models[file].inferred_throws
     }

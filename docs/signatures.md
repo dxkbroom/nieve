@@ -12,7 +12,7 @@ Preferred Swift-inspired grammar:
 
 ```nieve
 function connect(host: String, port: Int = 443) -> Connection { /* ... */ }
-function repeat<T>(_ value: T, times count: Int) -> List<T>
+function <T> repeat(_ value: T, times count: Int) -> List<T>
 when T: Clone { /* ... */ }
 
 connect(host: "example.org");
@@ -125,7 +125,7 @@ type Connector = function(host: String, port: Int = default)
     -> Connection throws NetworkError requires network;
 
 type Transform<T, U> = function(_ value: T) -> U;
-type Decoder = function<T>(_ source: Buffer) -> T
+type Decoder = function <T>(_ source: Buffer) -> T
     throws DecodeError when T: Decodable;
 ```
 
@@ -242,7 +242,7 @@ func twice(_ value: @autoclosure () -> Int) -> Int { value() + value() }
 
 Take implicit thunk construction and explicit invocation in the callee, not Scala's implicit forcing on read. Lazy memoization is a separate convention, not an inherent property of autoclosures.
 
-Generic invocation uses `decode<User>(source)` rather than Rust's `decode::<User>(source)`. Rust needs expression-context disambiguation because angle brackets compete with comparison syntax; Nieve has named comparisons. Candidate specialized callable reference: `decode<User>` without parentheses. The exact nested generic grammar and compile-time argument rules still require parser tests.
+Generic invocation uses `decode<User>(source)`, and declarations put type parameters before the name, as in `function <T> decode`. Nieve uses named comparisons. Calls and type positions accept nested generic applications. Specialized callable references without a call and compile-time generic arguments remain proposals.
 
 Contracts are additional semantic guarantees that may be retained by rich callable types; see `contracts.md`. Apply only verified/trusted guarantees after overload selection. IDE hints should show evaluation conventions, inferred effects, and refinement information.
 
@@ -253,13 +253,13 @@ Additional references: [Swift multiple variadics](https://github.com/swiftlang/s
 Preferred candidate: `effect E` binds a compile-time effect set; `requirements R` binds a set of declaration identities. These are distinct from type generics. The complete kind grammar, inference and constraints are unresolved. `when` may constrain kinds (e.g. E: NonSuspending), rather than declaring effect variables implicitly.
 
 ```
-function provide<T, requirements R, effect E>(
+function <T, requirements R, effect E> provide(
     _ context: Context<R>,
     _ action: function() -> T effects E,
 ) -> T
 effects satisfy(E, R);
 
-function try<T, effect E>(
+function <T, effect E> try(
     _ action: deferred T effects E,
 ) -> Result<T, errors_of(E)>
 effects without_errors(E);

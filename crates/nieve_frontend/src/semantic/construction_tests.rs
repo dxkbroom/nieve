@@ -71,7 +71,7 @@ function run() -> Int { policy(3000, attempts: 5) }").is_empty());
         codes("function policy(delay: Int = attempts, attempts: Int = 3) -> Int { delay }"),
         ["nv::semantic::default_parameter_scope"]
     );
-    let header = "function [T] choose(_ value: T, fallback: T = 1) -> T { fallback }";
+    let header = "function <T> choose(_ value: T, fallback: T = 1) -> T { fallback }";
     assert!(codes(&format!("{header}\nfunction run() -> Int {{ choose(2) }}")).is_empty());
     assert!(
         codes(&format!(
@@ -87,7 +87,7 @@ function run() -> Int { policy(3000, attempts: 5) }").is_empty());
     );
     assert_eq!(
         codes(
-            "function [T] choose(value: T = 1) -> T { value } function run() -> Int { choose() }"
+            "function <T> choose(value: T = 1) -> T { value } function run() -> Int { choose() }"
         ),
         ["nv::semantic::cannot_infer_type_argument"]
     );
@@ -202,7 +202,7 @@ function fail_if(_ invalid: Bool) -> Int {
 #[test]
 fn generic_thrown_types_follow_call_arguments() {
     let source = "struct Invalid {}
-function [E] fail(error: E) -> Int { throw(error) }
+function <E> fail(error: E) -> Int { throw(error) }
 function resume() -> Int { fail(error: Invalid()) }";
     let parsed = parse(source).unwrap();
     let analysis = crate::analyze_files(&[(&parsed, source)]);
@@ -252,4 +252,98 @@ struct Chunk {
         initializers[0].declaration,
         "init() throws Invalid // Validation always fails here.\n    { throw(Invalid()) }"
     );
+}
+
+#[test]
+fn checks_numeric_limits_and_preserves_literal_types() {
+    let valid = r#"
+const MIN = -0x8000_0000_0000_0000;
+const MAX = 9_223_372_036_854_775_807;
+const LARGE = #:UInt128(340282366920938463463374607431768211455);
+const OPACITY = #:Float32(2.5e-1);
+const LABEL = "ready\n\u{2744}";
+function port() -> UInt16 { #:UInt16(8080) }
+function byte() -> UInt8 { #:Byte(0xff) }
+function default_integer() -> Int64 { 1 }
+function default_float() -> Float64 { 1e5 }
+"#;
+    let parsed = crate::parse(valid).unwrap();
+    assert_eq!(parsed.diagnostics(valid), []);
+
+    for (expression, expected) in [
+        ("9223372036854775808", "nv::semantic::numeric_literal"),
+        ("#:UInt8(256)", "nv::semantic::numeric_literal"),
+        ("#:UInt16(-1)", "nv::semantic::numeric_literal"),
+        ("#:Int8(1.0)", "nv::semantic::numeric_literal"),
+        ("#:Float32(1e40)", "nv::semantic::numeric_literal"),
+        ("1e400", "nv::semantic::numeric_literal"),
+        (r#""\u{d800}""#, "nv::syntax::string_escape"),
+    ] {
+        let source = format!("const VALUE = {expression};");
+        let parsed = crate::parse(&source).unwrap();
+        let diagnostics = parsed.diagnostics(&source);
+        assert_eq!(diagnostics.len(), 1, "{expression}: {diagnostics:?}");
+        assert_eq!(diagnostics[0].code, expected, "{expression}");
+    }
+}
+
+#[test]
+fn checks_contextual_explicit_and_custom_collection_construction() {
+    let source = r#"
+struct Readings { values: List<Int> }
+impl FromElements for Readings {
+    type Element = Int;
+    function from_elements(_ values: List<Int>) -> Self { Readings(values: values) }
+}
+struct Report { values: List<Entry<String, Int>> }
+impl FromEntries for Report {
+    type Key = String;
+    type Value = Int;
+    function from_entries(_ values: List<Entry<String, Int>>) -> Self {
+        Report(values: values)
+    }
+}
+
+function <T> choose(_ values: Set<T>) -> Set<T> { values }
+function <T> empty(_ exemplar: T, _ values: List<T>) -> List<T> { values }
+function <T> pair(_ left: List<T>, _ right: Set<T>) -> Set<T> { right }
+function entry_key(_ entry: Entry<String, Int>) -> String { entry.key }
+function accept(_ readings: Readings) -> Readings { readings }
+function from_context() -> Readings { accept([0]) }
+function report() -> Report { ["cold": 1, "cold": 2] }
+function nested() -> Map<String, List<Int>> {
+    let unique: Set<Int> = choose([1, 2]);
+    let inferred = pair([1], []);
+    var mutable: Set<Int> = [];
+    mutable = [2];
+    let contextual: List<Int> = empty(0, []);
+    let explicit = Readings [10, 20];
+    let ordered: IndexMap<String, Int> = [:];
+    ["cold": [], "warm": [2]]
+}
+"#;
+    let parsed = crate::parse(source).unwrap();
+    assert_eq!(parsed.diagnostics(source), []);
+
+    for (body, code) in [
+        ("let values = [];", "nv::semantic::collection_inference"),
+        (
+            "let values = [1, true];",
+            "nv::semantic::collection_item_type",
+        ),
+        (
+            "let values: Set<UInt16> = [80];",
+            "nv::semantic::collection_item_type",
+        ),
+        (
+            "let values = Set [1: 2];",
+            "nv::semantic::collection_target",
+        ),
+    ] {
+        let source = format!("function invalid() -> Unit {{ {body} }}");
+        let parsed = crate::parse(&source).unwrap();
+        let diagnostics = parsed.diagnostics(&source);
+        assert_eq!(diagnostics.len(), 1, "{body}: {diagnostics:?}");
+        assert_eq!(diagnostics[0].code, code, "{body}");
+    }
 }

@@ -19,6 +19,8 @@ Nieve takes its name from the Spanish word for snow.
 
 Status: language design and architecture exploration.
 
+The [syntax reference](docs/reference/syntax/overview.md) describes the forms the parser and checker support today.
+
 ## Why
 
 Programming languages often treat their surrounding ecosystem as a collection of

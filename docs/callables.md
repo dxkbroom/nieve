@@ -31,7 +31,7 @@ attribute doc(_ content: Markdown) -> DocumentationEffect {
     DocumentationEffect(content)
 }
 
-function repeat<T>(_ value: T, times count: Int) -> List<T>
+function <T> repeat(_ value: T, times count: Int) -> List<T>
 when T: Clone, greater_than_or_equal(count, 0) {
     // ...
 }
@@ -273,6 +273,8 @@ let b = User::name(&user);
 
 OCaml shows that type-associated operations can live in modules without object methods. Clojure uses namespace functions and protocols, with JVM interop for object methods. Keep methods for discoverability, receiver semantics and clear ownership; pipelines remain complementary rather than mandatory.
 
+The checker supports receiverless construction requirements in implementations of the built-in collection traits. See the [collection initializer reference](reference/syntax/collection.md).
+
 ## 8. Named extensions and coherence (experimental)
 
 ```nieve
@@ -391,7 +393,7 @@ Knowing that a type participates in `reverse` does not establish that `reverse(v
 trait Reversible {
     function reverse(self) -> Self;
 }
-function reversed<T>(_ value: T) -> T
+function <T> reversed(_ value: T) -> T
 when T: Reversible {
     Reversible::reverse(value)
 }
@@ -479,7 +481,7 @@ The signature system now prefers `variadic T`, multiple labelled variadic groups
 Preferred: intrinsic callables `throw`, `try`, `try_report` and `provide` use ordinary invocation syntax, with semantic privilege attached to a resolved core identity. They are not new control-flow keywords. A user-defined same-spelled function does not obtain intrinsic behavior. `capture` expression is superseded. `synchronize` is simply a function name. `defer`, `using`, `launch`, `async`, `scoped`, `coroutine_scoped` and `supervisor_scoped` are standard-library callables, implemented in Nieve where practical over trusted primitives. `finalize` is a core operation. Contextual defer replaces lexical defer. `provide` accepts materialized Context; no special with statement.
 
 ```
-function benchmark<T, effect E>(
+function <T, effect E> benchmark(
     _ action: function() -> T effects E,
 ) -> T
 effects E

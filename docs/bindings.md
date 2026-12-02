@@ -206,7 +206,7 @@ Track binding IDs, phase, initialization state, reassignment permission, capture
 
 ## 9. Open decisions
 
-Deep mutation and reference passing; exact const/# relationship; late-field read behavior; typestate; lazy failure/cancellation policy; concurrency and reentrancy; lazy/deferred modifiers versus library types; escaping closures; resource ownership; destructuring and collection literals. None of these is settled merely by choosing `const`, `let`, `var`.
+Deep mutation and reference passing, the const/compile-time relationship, late-field reads, typestate, lazy failure and cancellation, concurrency and reentrancy, lazy and deferred bindings, escaping closures, resource ownership, and destructuring remain open. See the [collection initializer reference](reference/syntax/collection.md) for the forms supported by the checker.
 
 ## References
 

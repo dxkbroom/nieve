@@ -98,7 +98,7 @@ impl Dialect for PostgreSql;
     parameter: source,
     service: tooling::postgres_service,
 )]
-pub literal postgres_sql<T>(
+pub literal <T> postgres_sql(
     _ source: TextLiteral,
     strict: Bool = true,
 ) -> Sql<PostgreSql, T>
@@ -116,7 +116,7 @@ impl Dialect for SQLite;
     parameter: source,
     service: tooling::sqlite_service,
 )]
-pub literal sqlite_sql<T>(
+pub literal <T> sqlite_sql(
     _ source: TextLiteral,
     version: Version = #:Version("3.45.0"),
 ) -> Sql<SQLite, T>

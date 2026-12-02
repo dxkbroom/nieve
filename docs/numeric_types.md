@@ -1,6 +1,6 @@
 # Numeric types
 
-Status: preferred language-level direction; exact arithmetic contracts remain open. This document deliberately does not specify VM representation, memory layout, native ABI or implementation.
+The checker supports built-in numeric types, default numeric literals, and explicit built-in numeric interpretation. Exact arithmetic contracts remain open. See the [numeric literals reference](reference/syntax/numeric.md) for the supported syntax.
 
 ## 1. Numeric vocabulary
 
@@ -16,7 +16,7 @@ Use spelled-out PascalCase names. Fixed-width integer types are distinct nominal
 
 Binary floating-point types are `Float32` and `Float64`. Additional widths are not committed. `Byte` is an alias of `UInt8`, not a separate nominal type.
 
-Preferred portable defaults (64-bit defaults were recommended, not explicitly finalized):
+The checker uses these portable aliases:
 
 ```
 type Int = Int64;
@@ -45,7 +45,7 @@ let byte = #:Byte(255);
 
 ## 3. Literal typing and explicit conversion
 
-Ordinary integer and fractional literals have their own default types (`Int` and `Float` under the preferred defaults). An annotation does not reinterpret a literal. There are no implicit numeric conversions, including constant values that happen to fit the destination type.
+Ordinary integer and fractional literals have the default types `Int` and `Float`. An annotation does not reinterpret a literal. There are no implicit numeric conversions, including constant values that happen to fit the destination type.
 
 ```
 let count = 42;                  // Int
@@ -63,7 +63,7 @@ let huge = #:BigInt(999999999999999999999999999999);
 let amount = #:Decimal(0.1);     // Interprets the decimal source directly
 ```
 
-A quick fix may suggest an appropriate type or interpreter but must never silently change the numeric value. Ordinary integer overflow at literal construction should be diagnosed, not implicitly switch to BigInt. Base prefixes (`0xff`, `0b1010`), digit separators (`1_000_000`), exponent notation and negative literal syntax have been discussed; exact lexical grammar remains open. In particular, a signed numeric literal is distinct from a general symbolic arithmetic operator.
+A quick fix may suggest an appropriate type or interpreter but must never silently change the numeric value. Ordinary integer overflow at literal construction should be diagnosed, not implicitly switch to BigInt. The checker accepts hexadecimal, binary and octal integers, digit separators between digits, decimal exponents and a leading minus sign attached to the literal.
 
 Runtime parsing, explicit conversion and literal interpretation remain separate. `convert<T>(value)` is a candidate API; its failure, rounding and range contracts are not finalized.
 
@@ -84,7 +84,7 @@ let union = widen<UInt8 | UInt64>(small); // Valid under proposed union rules
 Conceptual signature (constraint spelling illustrative):
 
 ```
-function widen<Target, Source>(_ value: Source) -> Target
+function <Target, Source> widen(_ value: Source) -> Target
 when Source: SubtypeOf<Target>;
 ```
 
@@ -117,8 +117,8 @@ Mixed-width, signed/unsigned and mixed numeric-category arithmetic should not si
 
 ## 6. Open decisions
 
-- Confirm default aliases and primitive/core-library boundary.
-- Finalize numeric lexical grammar, sign syntax, rounding of literal input, float exceptional values and diagnostics.
+- Decide the boundary between primitive and core-library numeric types.
+- Decide how to expose exceptional floating-point values and whether to diagnose underflow.
 - Design arithmetic result types, division, remainder, overflow, checked/wrapping/saturating behavior and effects.
 - Specify explicit conversion, comparison, equality, numeric contracts and generic literal construction.
 - Defer memory representation, performance, ABI, serialization encoding and VM implementation until language semantics are established.

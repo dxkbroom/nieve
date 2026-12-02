@@ -112,7 +112,7 @@ A flexible operation does not guarantee a particular usable signature. Traits ca
 trait Reversible {
     operation nv::op::reverse(self) -> Self;
 }
-function reversed<T>(_ value: T) -> T
+function <T> reversed(_ value: T) -> T
 when T: Reversible {
     reverse(value)
 }
@@ -284,7 +284,7 @@ An operation's implementation can be generic over callback effects, preserving t
 
 ```
 impl nv::op::map for List<T> {
-    function map<U, effect E>(
+    function <U, effect E> map(
         self,
         _ transform: function(_ value: T) -> U effects E,
     ) -> List<U>

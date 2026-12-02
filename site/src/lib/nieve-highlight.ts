@@ -7,6 +7,7 @@ const classes: Record<string, string> = {
   'keyword.function': 'nv-keyword',
   comment: 'nv-comment',
   number: 'nv-number',
+  string: 'nv-string',
   type: 'nv-type',
   function: 'nv-function',
   'function.call': 'nv-function',

@@ -1,5 +1,5 @@
 use std::{
-    cell::Cell,
+    cell::RefCell,
     collections::{HashMap, HashSet},
 };
 
@@ -47,7 +47,7 @@ pub(super) fn collect<'ast, 'a>(
                 index,
                 name: name.text,
             };
-            scopes[file].insert(name.text, ty);
+            scopes[file].insert(name.text, ty.clone());
             let visibility = if declaration.public { "pub " } else { "" };
             let mut signature = format!("{visibility}struct {} {{", name.text);
             for field in &declaration.fields {
@@ -108,7 +108,7 @@ pub(super) fn collect<'ast, 'a>(
                 continue;
             };
             for member in &import.members {
-                let ty = exports[target].get(member.text).copied();
+                let ty = exports[target].get(member.text).cloned();
                 let error = match ty {
                     Some(Type::Struct { index, .. }) if !records[index].declaration.public => {
                         Some(("nv::semantic::private_member", "is private"))
@@ -172,7 +172,7 @@ pub(super) fn builder<'a>(
                     });
                 }
                 let kind = if item.mutable { "var" } else { "let" };
-                let ty = ty.map(|ty| ty.to_string()).unwrap_or_default();
+                let ty = ty.as_ref().map(|ty| ty.to_string()).unwrap_or_default();
                 model.declarations.push(Declaration {
                     id: field_id,
                     span: name.span.clone(),
@@ -198,7 +198,7 @@ pub(super) fn builder<'a>(
                     .and_then(|ty| source.get(ty.span.end..item.span.end))
                     .unwrap_or_default(),
                 has_default: item.default.is_some(),
-                default_type: Cell::new(None),
+                default_type: RefCell::new(None),
             }
         })
         .collect();
@@ -208,7 +208,7 @@ pub(super) fn builder<'a>(
         type_parameters: Vec::new(),
         parameters,
         bindings: HashMap::new(),
-        return_type: Some(record.ty),
+        return_type: Some(record.ty.clone()),
         owner: None,
         definition: DeclarationId::Struct(owner),
         error_type: None,

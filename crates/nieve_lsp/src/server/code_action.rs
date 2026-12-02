@@ -73,6 +73,30 @@ fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAc
                 ..CodeAction::default()
             }),
     );
+    actions.extend(
+        analysis
+            .collection_fixes(file, start..end)
+            .into_iter()
+            .map(|fix| {
+                let edits = fix
+                    .edits
+                    .into_iter()
+                    .map(|(offset, text)| {
+                        TextEdit::new(lsp_range(&document.text, offset..offset), text)
+                    })
+                    .collect();
+                CodeAction {
+                    title: format!("Use {}", fix.label),
+                    kind: Some(CodeActionKind::QUICKFIX),
+                    diagnostics: Some(vec![lsp_diagnostic(&document.text, &fix.diagnostic)]),
+                    edit: Some(WorkspaceEdit {
+                        changes: Some([(uri.clone(), edits)].into_iter().collect()),
+                        ..WorkspaceEdit::default()
+                    }),
+                    ..CodeAction::default()
+                }
+            }),
+    );
     Some(actions)
 }
 
@@ -108,6 +132,30 @@ mod tests {
             &documents,
         );
         serde_json::from_value(response.response_result.unwrap()).unwrap()
+    }
+
+    #[test]
+    fn qualifies_ambiguous_collection_initializers() {
+        let source = "function publish(_ value: List<Int>) -> Int { 1 }
+function publish(_ value: Set<Int>) -> Int { 2 }
+function run() -> Int { publish([1, 2]) }";
+        let offset = source.find("[1, 2]").unwrap();
+        let fixes = fixes_at(source, offset);
+        assert_eq!(fixes.len(), 2);
+        for (fix, ty) in fixes.iter().zip(["List<Int>", "Set<Int>"]) {
+            assert_eq!(fix["title"], format!("Use {ty}"));
+            let edit = &fix["edit"]["changes"]["file:///constant_name.nv"][0];
+            let insertion = edit["newText"].as_str().unwrap();
+            assert_eq!(insertion, format!("{ty} "));
+            let mut updated = source.to_owned();
+            updated.insert_str(offset, insertion);
+            assert!(
+                nieve_frontend::parse(&updated)
+                    .unwrap()
+                    .diagnostics(&updated)
+                    .is_empty()
+            );
+        }
     }
 
     #[test]

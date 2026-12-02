@@ -151,6 +151,7 @@ fn style(role: Role) -> Style {
         Role::Code => Style::new().bright_white(),
         Role::Keyword => Style::new().magenta(),
         Role::Number => Style::new().yellow(),
+        Role::String => Style::new().green(),
         Role::Type => Style::new().cyan(),
         Role::Function => Style::new().blue(),
         Role::Parameter => Style::new().green(),

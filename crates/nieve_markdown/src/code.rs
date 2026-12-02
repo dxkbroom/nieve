@@ -105,6 +105,7 @@ fn role(kind: HighlightKind) -> Role {
         HighlightKind::Keyword => Role::Keyword,
         HighlightKind::Comment => Role::Comment,
         HighlightKind::Number => Role::Number,
+        HighlightKind::String => Role::String,
         HighlightKind::Type => Role::Type,
         HighlightKind::Function => Role::Function,
         HighlightKind::Parameter => Role::Parameter,

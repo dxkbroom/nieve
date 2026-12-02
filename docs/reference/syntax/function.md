@@ -21,3 +21,5 @@ function identity(value input: Int) -> Int {
 > Use `()` for a function with no parameters. Here the caller writes `value:` and the function body uses `input`.
 
 See [function parameters](parameter.md), [function calls](call.md), and [local bindings](let.md).
+
+Put type parameters before the function name, as in `function <T> identity(_ value: T) -> T { value }`. See [generics](generics.md).

@@ -7,7 +7,7 @@ function release_temperature(booking_reading: Int, driver_reading: Int, calibrat
         driver_reading: driver_reading,
         calibrated_probe: calibrated_probe
     );
-    prefer_verified[Int](reported: booking_reading, verified: loading_reading)
+    prefer_verified<Int>(reported: booking_reading, verified: loading_reading)
 }
 
 function bay_twelve_temperature() -> Int {

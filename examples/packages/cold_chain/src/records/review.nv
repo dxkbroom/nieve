@@ -1,5 +1,5 @@
 // Once an independent check is recorded, dispatch uses the verified reading.
 // Both readings must describe the same kind of observation.
-pub function [T] prefer_verified(reported _reported: T, verified: T) -> T {
+pub function <T> prefer_verified(reported _reported: T, verified: T) -> T {
     verified
 }

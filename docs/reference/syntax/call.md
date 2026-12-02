@@ -18,3 +18,5 @@ choose(first: 1, second: identity(value: 42), 0)
 - Use `()` for a call with no arguments.
 
 See [function parameters](parameter.md) for the three parameter forms.
+
+Put explicit type arguments in angle brackets, as in `identity<Int>(1)`. See [generics](generics.md).
