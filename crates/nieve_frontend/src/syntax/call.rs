@@ -1,5 +1,13 @@
 use tree_sitter::Node;
 
+use crate::semantic::SemanticModel;
+
+pub(super) fn is_local(semantic: &SemanticModel<'_>, source: &str, callee: Node<'_>) -> bool {
+    source
+        .get(callee.byte_range())
+        .is_some_and(|name| semantic.has_local(name, callee.start_byte()))
+}
+
 pub(super) fn functions(root: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = root.walk();
     root.named_children(&mut cursor)
@@ -232,12 +240,16 @@ pub(super) fn argument_context<'tree, 'a>(
     // still identify the callee, delimiters and labels without a second parse.
     // `tokens` are yielded from the cursor backwards.
     let mut depth = 0;
+    let mut blocks = 0;
     let mut labels_rev = Vec::new();
     let mut current_label = None;
     let mut expect_label = false;
     while let Some(token) = tokens.next() {
         match token.kind() {
-            "{" | "}" => return None,
+            "}" => blocks += 1,
+            "{" if blocks == 0 => return None,
+            "{" => blocks -= 1,
+            _ if blocks > 0 => {}
             ")" => depth += 1,
             "(" if depth == 0 => {
                 if current_label.is_none() {
@@ -272,7 +284,7 @@ pub(super) fn argument_context<'tree, 'a>(
 }
 
 /// Label for the active argument when the cursor is on or just after `:`.
-fn label_before<'a>(source: &'a str, mut offset: usize) -> Option<&'a str> {
+fn label_before(source: &str, mut offset: usize) -> Option<&str> {
     let bytes = source.as_bytes();
     offset = offset.min(bytes.len());
     while offset > 0 && bytes[offset - 1].is_ascii_whitespace() {
@@ -286,9 +298,7 @@ fn label_before<'a>(source: &'a str, mut offset: usize) -> Option<&'a str> {
         return None;
     }
     let mut start = offset;
-    while start > 0
-        && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_')
-    {
+    while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
         start -= 1;
     }
     let name = source.get(start..offset)?;

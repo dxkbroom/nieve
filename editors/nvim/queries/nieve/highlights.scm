@@ -1,4 +1,5 @@
 "function" @keyword.function
+"let" @keyword
 (comment) @comment
 (integer) @number
 (type_name) @type

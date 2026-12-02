@@ -222,6 +222,7 @@ fn check_reports_semantic_diagnostics() {
     for valid in [
         "examples/semantics/valid/identity.nv",
         "examples/semantics/valid/overloads.nv",
+        "examples/semantics/valid/local_bindings.nv",
     ] {
         let clean = nieve(&["check", valid, "--format", "json"]);
         assert!(clean.status.success(), "{valid}: {clean:?}");
@@ -293,11 +294,53 @@ fn check_reports_semantic_diagnostics() {
         let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(diagnostics.len(), count, "{file}: {diagnostics:?}");
         assert!(
-            diagnostics.iter().any(|diagnostic| diagnostic["code"] == code
-                && diagnostic["message"] == message),
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic["code"] == code && diagnostic["message"] == message),
             "{file}: {diagnostics:?}"
         );
     }
+}
+
+#[test]
+fn local_bindings_are_visible_to_cli_and_editor_tools() {
+    let file = "examples/semantics/valid/local_bindings.nv";
+    let ast = nieve(&["ast", file]);
+    assert!(ast.status.success(), "{ast:?}");
+    let ast = String::from_utf8_lossy(&ast.stdout);
+    assert!(
+        ast.contains("Let selected") && ast.contains("Let input"),
+        "{ast}"
+    );
+
+    let probe = |command, position| {
+        let output = nieve(&["lsp", command, file, position]);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(
+        probe("hover", "7:5")["contents"]["value"],
+        "let selected: Int"
+    );
+    assert_eq!(probe("definition", "5:9")["range"]["start"]["line"], 3);
+    assert_eq!(probe("definition", "4:26")["range"]["start"]["line"], 1);
+    let items = probe("completion", "5:11");
+    assert_eq!(items.as_array().unwrap().len(), 1);
+    assert_eq!(items[0]["detail"], "let input: Int");
+    assert_eq!(probe("completion", "5:24"), serde_json::json!([]));
+
+    let rename = nieve(&["lsp", "rename", file, "5:9", "inner"]);
+    assert!(rename.status.success(), "{rename:?}");
+    let rename: serde_json::Value = serde_json::from_slice(&rename.stdout).unwrap();
+    let edits = rename["changes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(edits.as_array().unwrap().len(), 2);
+    assert_eq!(edits[0]["range"]["start"]["line"], 3);
+    assert_eq!(edits[1]["range"]["start"]["line"], 4);
 }
 
 #[test]

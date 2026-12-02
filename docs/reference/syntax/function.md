@@ -5,7 +5,7 @@ title: Function declarations
 description: Declare a function with a name, typed parameters, a return type, and a body.
 ---
 
-Write `function`, a name, parameters in parentheses, and `->` followed by the return type. The expression in the body supplies the result.
+Write `function`, a name, parameters in parentheses, and `->` followed by the return type. The body's final expression supplies the result if it has no trailing semicolon. A body with no final expression has type `Unit`.
 
 ## Example
 
@@ -18,4 +18,4 @@ function identity(value input: Int) -> Int {
 > [!NOTE]
 > Use `()` for a function with no parameters. Here the caller writes `value:` and the function body uses `input`.
 
-See [function parameters](parameter.md) and [function calls](call.md).
+See [function parameters](parameter.md), [function calls](call.md), and [local bindings](let.md).

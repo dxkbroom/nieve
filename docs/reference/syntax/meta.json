@@ -3,6 +3,8 @@
   "pages": [
     "function",
     "parameter",
-    "call"
+    "call",
+    "let",
+    "comment"
   ]
 }

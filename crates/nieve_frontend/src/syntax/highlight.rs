@@ -30,7 +30,7 @@ pub(super) fn collect(root: Node<'_>, source: &str) -> Vec<Highlight> {
     while let Some((matched, index)) = captures.next() {
         let capture = matched.captures[*index];
         let kind = match query.capture_names()[capture.index as usize] {
-            "keyword.function" => HighlightKind::Keyword,
+            "keyword" | "keyword.function" => HighlightKind::Keyword,
             "comment" => HighlightKind::Comment,
             "number" => HighlightKind::Number,
             "type" => HighlightKind::Type,

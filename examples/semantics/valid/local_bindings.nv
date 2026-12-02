@@ -1,0 +1,8 @@
+// The inner binding can shadow the parameter.
+function choose(_ input: Int) -> Int {
+    let selected = {
+        let input: Int = input;
+        input // Refers to the inner binding.
+    };
+    selected
+}

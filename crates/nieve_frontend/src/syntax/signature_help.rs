@@ -1,6 +1,7 @@
 use tree_sitter::Node;
 
 use super::call;
+use crate::semantic::SemanticModel;
 
 pub struct CallSignature<'a> {
     pub label: &'a str,
@@ -16,6 +17,7 @@ pub(super) fn at<'a>(
     root: Node<'_>,
     source: &'a str,
     offset: usize,
+    semantic: &SemanticModel<'a>,
 ) -> Option<CallSignatureHelp<'a>> {
     if !source.is_char_boundary(offset) {
         return None;
@@ -30,6 +32,9 @@ pub(super) fn at<'a>(
 
     let (callee, index, labels) =
         call::argument_context(call::tokens_before(root, offset), source, offset)?;
+    if call::is_local(semantic, source, callee) {
+        return None;
+    }
     let declarations = call::applicable_callees(
         &call::functions(root),
         call::local_scope(callee),

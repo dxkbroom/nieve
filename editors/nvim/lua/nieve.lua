@@ -54,6 +54,7 @@ function M.setup(opts)
         group = group,
         pattern = "nieve",
         callback = function(event)
+            vim.bo[event.buf].commentstring = "// %s"
             if load_parser() then
                 vim.treesitter.start(event.buf, "nieve")
             end

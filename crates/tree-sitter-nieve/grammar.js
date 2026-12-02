@@ -22,9 +22,20 @@ module.exports = grammar({
     ),
 
     type_name: $ => $.identifier,
-    block: $ => seq('{', field('tail', $._expression), '}'),
+    block: $ => seq(
+      '{', repeat(choice($.let_statement, $.expression_statement)),
+      optional(field('tail', $._expression)), '}',
+    ),
 
-    _expression: $ => choice($.call_expression, $.identifier, $.integer),
+    let_statement: $ => seq(
+      'let', field('binding', $.identifier),
+      optional(seq(':', field('type', $.type_name))),
+      '=', field('value', $._expression), ';',
+    ),
+
+    expression_statement: $ => seq(field('value', $._expression), ';'),
+
+    _expression: $ => choice($.call_expression, $.identifier, $.integer, $.block),
 
     call_expression: $ => seq(
       field('callee', $.identifier), field('arguments', $.argument_list),

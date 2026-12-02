@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { Language, Parser, Query } from 'web-tree-sitter';
 
 const classes: Record<string, string> = {
+  keyword: 'nv-keyword',
   'keyword.function': 'nv-keyword',
   comment: 'nv-comment',
   number: 'nv-number',

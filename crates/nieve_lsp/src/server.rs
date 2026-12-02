@@ -161,7 +161,7 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                 serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {
                         kind: MarkupKind::PlainText,
-                        value: symbol.signature.to_owned(),
+                        value: symbol.signature.into_owned(),
                     }),
                     range: None,
                 })
@@ -197,7 +197,7 @@ fn completion_items(
         .map(|item| {
             let (kind, priority) = match item.kind {
                 SymbolKind::ArgumentLabel => (CompletionItemKind::FIELD, 0),
-                SymbolKind::Parameter => (CompletionItemKind::VARIABLE, 1),
+                SymbolKind::Parameter | SymbolKind::Local => (CompletionItemKind::VARIABLE, 1),
                 SymbolKind::Function => (CompletionItemKind::FUNCTION, 2),
             };
             let text_edit = item.edit.map(|edit| {
@@ -213,7 +213,7 @@ fn completion_items(
                     item.name.to_owned()
                 },
                 kind: Some(kind),
-                detail: Some(item.signature.to_owned()),
+                detail: Some(item.signature.into_owned()),
                 sort_text: Some(format!("{priority}:{}", item.name)),
                 filter_text: text_edit.as_ref().map(|_| item.name.to_owned()),
                 text_edit,

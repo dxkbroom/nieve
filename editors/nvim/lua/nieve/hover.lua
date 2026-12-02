@@ -44,11 +44,14 @@ end
 
 local function preview_signature(signature)
     local is_function = signature:match("^function%f[^%w_]") ~= nil
+    local is_local = signature:match("^let ") ~= nil
     local lines = vim.split(signature, "\n", { plain = true })
-    local buf = open_preview(lines, is_function and " Function " or " Parameter ")
+    local title = is_function and " Function " or (is_local and " Local binding " or " Parameter ")
+    local buf = open_preview(lines, title)
     -- Parse a complete function for highlighting, then show only the signature fragment.
     local snippet = is_function and (signature .. " { 0 }")
-        or ("function hover(\n" .. signature .. "\n) -> Unit { 0 }")
+        or (is_local and ("function hover() -> Unit {\n" .. signature .. " = 0;\n}")
+            or ("function hover(\n" .. signature .. "\n) -> Unit { 0 }"))
     highlight_code(buf, snippet, lines, is_function and 0 or 1, 0)
 end
 

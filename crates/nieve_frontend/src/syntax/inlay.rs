@@ -1,19 +1,24 @@
 use tree_sitter::Node;
 
 use super::call;
+use crate::semantic::SemanticModel;
 
 pub struct ParameterTypeHint<'a> {
     pub offset: usize,
     pub expected_type: &'a str,
 }
 
-pub(super) fn collect<'a>(root: Node<'_>, source: &'a str) -> Vec<ParameterTypeHint<'a>> {
+pub(super) fn collect<'a>(
+    root: Node<'_>,
+    source: &'a str,
+    semantic: &SemanticModel<'a>,
+) -> Vec<ParameterTypeHint<'a>> {
     let functions = call::functions(root);
     let mut pending = vec![root];
     let mut hints = Vec::new();
     while let Some(node) = pending.pop() {
         if node.kind() == "call_expression" {
-            call_hints(node, &functions, source, &mut hints);
+            call_hints(node, &functions, source, semantic, &mut hints);
         }
         let mut cursor = node.walk();
         pending.extend(node.named_children(&mut cursor));
@@ -26,6 +31,7 @@ fn call_hints<'a>(
     node: Node<'_>,
     functions: &[Node<'_>],
     source: &'a str,
+    semantic: &SemanticModel<'a>,
     hints: &mut Vec<ParameterTypeHint<'a>>,
 ) {
     let (Some(callee), Some(arguments)) = (
@@ -34,6 +40,9 @@ fn call_hints<'a>(
     ) else {
         return;
     };
+    if call::is_local(semantic, source, callee) {
+        return;
+    }
     let Some(parameters) = call::callee_parameters(
         functions,
         call::local_scope(node),

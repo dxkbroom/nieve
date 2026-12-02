@@ -60,6 +60,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 local path = vim.fn.tempname() .. ".nv"
 vim.cmd.edit(path)
 assert(vim.bo.filetype == "nieve")
+assert(vim.bo.commentstring == "// %s")
 local buf = vim.api.nvim_get_current_buf()
 local source = vim.fn.readfile(root .. "/examples/syntax/valid/function_syntax.nv")
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, source)
@@ -270,5 +271,8 @@ assert(vim.wait(3000, function() return not vim.lsp.inlay_hint.is_enabled({ bufn
     "hints should start disabled with the plugin defaults")
 assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve", true)
 assert(vim.fn.maparg("K", "n", false, true).callback == custom_hover, "custom K mapping was replaced")
+vim.api.nvim_buf_set_lines(custom_buf, 0, -1, false,
+    vim.fn.readfile(root .. "/examples/semantics/valid/local_bindings.nv"))
+assert_hover({ 7, 4 }, "let selected: Int", " Local binding ", "@keyword.nieve", true)
 
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, and unsaved diagnostics passed")

@@ -4,7 +4,7 @@ use tree_sitter::Node;
 
 use super::call;
 use super::symbol::{Completion, CompletionEdit};
-use crate::semantic::SymbolKind;
+use crate::semantic::{SemanticModel, SymbolKind};
 
 pub(super) fn complete<'a>(
     root: Node<'_>,
@@ -13,6 +13,7 @@ pub(super) fn complete<'a>(
     prefix: &str,
     functions: &[Node<'_>],
     scope: Option<Node<'_>>,
+    semantic: &SemanticModel<'a>,
 ) -> Vec<Completion<'a>> {
     let start = offset - prefix.len();
     let mut tokens = call::tokens_before(root, start).peekable();
@@ -22,6 +23,9 @@ pub(super) fn complete<'a>(
     let Some((callee, index, mut labels)) = call::argument_context(tokens, source, start) else {
         return Vec::new();
     };
+    if call::is_local(semantic, source, callee) {
+        return Vec::new();
+    }
     // The user is still typing this slot's label; don't filter on a partial prefix.
     if let Some(label) = labels.get_mut(index) {
         *label = None;
@@ -35,9 +39,7 @@ pub(super) fn complete<'a>(
 
     let mut seen = HashSet::new();
     let mut items = Vec::new();
-    for declaration in
-        call::applicable_callees(functions, scope, source, callee, index, &labels)
-    {
+    for declaration in call::applicable_callees(functions, scope, source, callee, index, &labels) {
         let Some(parameters) = declaration.child_by_field_name("parameters") else {
             continue;
         };
@@ -63,7 +65,7 @@ pub(super) fn complete<'a>(
         };
         items.push(Completion {
             name,
-            signature,
+            signature: signature.into(),
             kind: SymbolKind::ArgumentLabel,
             edit: Some(CompletionEdit {
                 range: start..end,

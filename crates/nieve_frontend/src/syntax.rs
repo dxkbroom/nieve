@@ -49,7 +49,7 @@ impl ParsedSource {
     }
 
     pub fn parameter_type_hints<'a>(&self, source: &'a str) -> Vec<ParameterTypeHint<'a>> {
-        inlay::collect(self.tree.root_node(), source)
+        inlay::collect(self.tree.root_node(), source, &self.semantic(source))
     }
 
     pub fn folding_ranges(&self, source: &str) -> Vec<Fold> {
@@ -65,11 +65,21 @@ impl ParsedSource {
         source: &'a str,
         offset: usize,
     ) -> Option<CallSignatureHelp<'a>> {
-        signature_help::at(self.tree.root_node(), source, offset)
+        signature_help::at(
+            self.tree.root_node(),
+            source,
+            offset,
+            &self.semantic(source),
+        )
     }
 
     pub fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {
-        symbol::completions(self.tree.root_node(), source, offset)
+        symbol::completions(
+            self.tree.root_node(),
+            source,
+            offset,
+            &self.semantic(source),
+        )
     }
 
     /// Resolve declarations and references for this source file.
@@ -109,13 +119,18 @@ impl ParsedSource {
             .tree
             .root_node()
             .descendant_for_byte_range(offset, offset + 1)?;
-        match token.kind() {
-            "function" if !token.is_missing() => Some(KeywordDocumentation {
-                topic: documentation::find("nv::syntax::function")?,
-                span: token.byte_range(),
-            }),
-            _ => None,
+        let topic = match token.kind() {
+            "function" => "nv::syntax::function",
+            "let" => "nv::syntax::let",
+            _ => return None,
+        };
+        if token.is_missing() {
+            return None;
         }
+        Some(KeywordDocumentation {
+            topic: documentation::find(topic)?,
+            span: token.byte_range(),
+        })
     }
 }
 

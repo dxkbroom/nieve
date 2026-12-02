@@ -4,6 +4,7 @@ use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{
     PrepareRenameResponse, RenameParams, TextDocumentPositionParams, TextEdit, Uri, WorkspaceEdit,
 };
+use nieve_frontend::SymbolKind;
 
 pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
     let params: TextDocumentPositionParams = match serde_json::from_value(request.params) {
@@ -20,10 +21,19 @@ pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
         .get(&params.text_document.uri)
         .and_then(|document| {
             let offset = byte_offset(&document.text, params.position)?;
-            let symbol = document.parsed.symbol_at(&document.text, offset)?;
+            let semantic = document.parsed.semantic(&document.text);
+            let symbol = semantic.symbol_at(offset)?;
             let placeholder = document.text.get(symbol.definition.clone())?.to_owned();
+            let span = if symbol.kind == SymbolKind::Local {
+                semantic
+                    .references_at(offset, true)
+                    .into_iter()
+                    .find(|span| span.contains(&offset))?
+            } else {
+                symbol.definition
+            };
             Some(PrepareRenameResponse::RangeWithPlaceholder {
-                range: lsp_range(&document.text, symbol.definition),
+                range: lsp_range(&document.text, span),
                 placeholder,
             })
         });
@@ -50,18 +60,25 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     }
     let position = params.text_document_position;
     let uri = position.text_document.uri;
-    let result = documents.get(&uri).and_then(|document| {
-        let offset = byte_offset(&document.text, position.position)?;
-        let spans = document.parsed.references_at(&document.text, offset, true);
-        if spans.is_empty() {
-            return None;
-        }
-        let edits = spans
-            .into_iter()
-            .map(|span| TextEdit::new(lsp_range(&document.text, span), params.new_name.clone()))
-            .collect();
-        Some(workspace_edit(uri, edits))
-    });
+    let Some(document) = documents.get(&uri) else {
+        return Response::new_ok(request.id, None::<WorkspaceEdit>);
+    };
+    let Some(offset) = byte_offset(&document.text, position.position) else {
+        return Response::new_ok(request.id, None::<WorkspaceEdit>);
+    };
+    let semantic = document.parsed.semantic(&document.text);
+    let Some(spans) = semantic.rename_spans(&document.text, offset, &params.new_name) else {
+        return Response::new_err(
+            request.id,
+            ErrorCode::InvalidParams as i32,
+            "renaming this binding would change name resolution".to_owned(),
+        );
+    };
+    let edits: Vec<_> = spans
+        .into_iter()
+        .map(|span| TextEdit::new(lsp_range(&document.text, span), params.new_name.clone()))
+        .collect();
+    let result = (!edits.is_empty()).then(|| workspace_edit(uri, edits));
     Response::new_ok(request.id, result)
 }
 
@@ -78,7 +95,7 @@ fn is_identifier(name: &str) -> bool {
         return false;
     };
     name != "_"
-        && name != "function"
+        && !matches!(name, "function" | "let")
         && (first.is_ascii_alphabetic() || first == '_')
         && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }

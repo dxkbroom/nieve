@@ -2,11 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::Diagnostic;
-use crate::syntax::ast::{Argument, Block, Expr, Function, ParameterLabel, SourceFile, Text};
+use crate::syntax::ast::{
+    Argument, Block, Expr, Function, ParameterLabel, SourceFile, Statement, Text,
+};
 
 use super::builtins::{check_type, is_builtin_type};
 use super::model::{
-    Declaration, DeclarationId, FunctionInfo, Name, Parameter, Reference, SemanticModel,
+    Declaration, DeclarationId, FunctionInfo, Local, Name, Parameter, Reference, SemanticModel,
     SymbolKind,
 };
 
@@ -25,6 +27,7 @@ pub(crate) fn analyze<'a>(file: &SourceFile<'a>, source: &'a str) -> SemanticMod
         declarations: Vec::new(),
         references: Vec::new(),
         diagnostics: Vec::new(),
+        locals: Vec::new(),
     };
 
     let mut by_name: HashMap<&'a str, Vec<usize>> = HashMap::new();
@@ -45,7 +48,20 @@ pub(crate) fn analyze<'a>(file: &SourceFile<'a>, source: &'a str) -> SemanticMod
 
     for (index, function) in file.functions.iter().enumerate() {
         if let Some(body) = &function.body {
-            model.resolve_block(body, &functions[index], &functions, &families, &by_name);
+            let function = &functions[index];
+            let actual = model.resolve_block(body, function, &functions, &families, &by_name);
+            if let (Some(expected), Some(actual)) = (function.return_type, actual)
+                && type_mismatch(expected, actual)
+            {
+                model.diagnostics.push(Diagnostic {
+                    code: "nv::semantic::return_type",
+                    message: format!("expected `{expected}`, found `{actual}`"),
+                    span: body
+                        .tail
+                        .as_ref()
+                        .map_or_else(|| body.span.clone(), expression_span),
+                });
+            }
         }
     }
 
@@ -109,7 +125,7 @@ fn build_function<'a>(
         model.declarations.push(Declaration {
             id: DeclarationId::Function(index),
             span: name.span.clone(),
-            signature,
+            signature: signature.into(),
             kind: SymbolKind::Function,
         });
     }
@@ -125,7 +141,7 @@ fn build_function<'a>(
             model.declarations.push(Declaration {
                 id,
                 span: binding.span.clone(),
-                signature: parameter_signature(parameter, source),
+                signature: parameter_signature(parameter, source).into(),
                 kind: SymbolKind::Parameter,
             });
         }
@@ -140,7 +156,7 @@ fn build_function<'a>(
                 model.declarations.push(Declaration {
                     id,
                     span: label.span.clone(),
-                    signature: parameter_signature(parameter, source),
+                    signature: parameter_signature(parameter, source).into(),
                     kind: SymbolKind::ArgumentLabel,
                 });
                 (Some(label.text), Some(id))
@@ -159,7 +175,6 @@ fn build_function<'a>(
             label,
             label_id,
             ty: parameter.ty.as_ref().map(|ty| ty.text),
-            signature: parameter_signature(parameter, source),
         });
     }
 
@@ -201,7 +216,6 @@ fn build_function<'a>(
         parameters,
         bindings,
         return_type,
-        signature,
     }
 }
 
@@ -213,24 +227,84 @@ impl<'a> SemanticModel<'a> {
         functions: &[FunctionInfo<'a>],
         families: &Families<'a>,
         by_name: &HashMap<&'a str, Vec<usize>>,
-    ) {
-        let Some(tail) = &block.tail else {
-            return;
-        };
-        let actual = self.resolve_expression(tail, function, functions, families, by_name);
-        let Some(expected) = function.return_type else {
-            return;
-        };
-        let Some(actual) = actual else {
-            return;
-        };
-        if is_builtin_type(actual) && is_builtin_type(expected) && actual != expected {
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::return_type",
-                message: format!("expected `{expected}`, found `{actual}`"),
-                span: expression_span(tail),
+    ) -> Option<&'a str> {
+        let mut declared = HashSet::new();
+        for statement in &block.statements {
+            let value = match statement {
+                Statement::Let { value, .. } | Statement::Expression { value, .. } => value,
+            };
+            let actual = value.as_ref().and_then(|value| {
+                self.resolve_expression(value, function, functions, families, by_name)
             });
+            if let Statement::Let {
+                span, binding, ty, ..
+            } = statement
+            {
+                let expected = ty.as_ref().map(|ty| {
+                    check_type(&mut self.diagnostics, ty);
+                    ty.text
+                });
+                if let (Some(expected), Some(actual), Some(value)) = (expected, actual, value)
+                    && type_mismatch(expected, actual)
+                {
+                    self.diagnostics.push(Diagnostic {
+                        code: "nv::semantic::binding_type",
+                        message: format!("expected `{expected}`, found `{actual}`"),
+                        span: expression_span(value),
+                    });
+                }
+                if let Some(binding) = binding {
+                    if declared.insert(binding.text) {
+                        self.declare_local(binding, expected.or(actual), span.end..block.scope_end);
+                    } else {
+                        self.diagnostics.push(Diagnostic {
+                            code: "nv::semantic::duplicate_binding",
+                            message: format!(
+                                "local `{}` is already declared in this block",
+                                binding.text
+                            ),
+                            span: binding.span.clone(),
+                        });
+                    }
+                }
+            }
         }
+        match &block.tail {
+            Some(tail) => self.resolve_expression(tail, function, functions, families, by_name),
+            None => Some("Unit"),
+        }
+    }
+
+    fn declare_local(&mut self, binding: &Text<'a>, ty: Option<&'a str>, visible: Range<usize>) {
+        let declaration = self.declarations.len();
+        self.declarations.push(Declaration {
+            id: DeclarationId::Local(declaration),
+            span: binding.span.clone(),
+            signature: match ty {
+                Some(ty) => format!("let {}: {ty}", binding.text).into(),
+                None => format!("let {}", binding.text).into(),
+            },
+            kind: SymbolKind::Local,
+        });
+        self.locals.push(Local {
+            name: binding.text,
+            visible,
+            declaration,
+            ty,
+        });
+    }
+
+    fn resolve_local(&mut self, name: &Text<'_>) -> Option<Option<&'a str>> {
+        let local = self
+            .visible_locals(name.span.start)
+            .find(|local| local.name == name.text)?;
+        let (declaration, ty) = (local.declaration, local.ty);
+        self.references.push(Reference {
+            span: name.span.clone(),
+            target: DeclarationId::Local(declaration),
+            kind: SymbolKind::Local,
+        });
+        Some(ty)
     }
 
     fn resolve_expression(
@@ -243,7 +317,11 @@ impl<'a> SemanticModel<'a> {
     ) -> Option<&'a str> {
         match expression {
             Expr::Integer(_) => Some("Int"),
+            Expr::Block(block) => self.resolve_block(block, function, functions, families, by_name),
             Expr::Name(name) => {
+                if let Some(ty) = self.resolve_local(name) {
+                    return ty;
+                }
                 if let Some(parameter) = function.bindings.get(name.text) {
                     let Some(parameter) = parameter else {
                         return None;
@@ -253,7 +331,6 @@ impl<'a> SemanticModel<'a> {
                         self.references.push(Reference {
                             span: name.span.clone(),
                             target: id,
-                            signature: parameter.signature,
                             kind: SymbolKind::Parameter,
                         });
                     }
@@ -263,11 +340,9 @@ impl<'a> SemanticModel<'a> {
                 if let Some(indices) = by_name.get(name.text)
                     && let [index] = indices.as_slice()
                 {
-                    let target = &functions[*index];
                     self.references.push(Reference {
                         span: name.span.clone(),
                         target: DeclarationId::Function(*index),
-                        signature: target.signature,
                         kind: SymbolKind::Function,
                     });
                     return None;
@@ -325,6 +400,14 @@ impl<'a> SemanticModel<'a> {
             arguments,
             argument_types,
         } = call;
+        if self.resolve_local(callee).is_some() {
+            self.diagnostics.push(Diagnostic {
+                code: "nv::semantic::not_callable",
+                message: format!("`{}` is a local binding, not a function", callee.text),
+                span: callee.span.clone(),
+            });
+            return None;
+        }
         if function.bindings.contains_key(callee.text) {
             self.diagnostics.push(Diagnostic {
                 code: "nv::semantic::not_callable",
@@ -415,7 +498,6 @@ impl<'a> SemanticModel<'a> {
         self.references.push(Reference {
             span: callee.span.clone(),
             target: DeclarationId::Function(index),
-            signature: functions[index].signature,
             kind: SymbolKind::Function,
         });
         self.bind_argument_labels(arguments, &functions[index]);
@@ -478,7 +560,6 @@ impl<'a> SemanticModel<'a> {
                 self.references.push(Reference {
                     span: label.span.clone(),
                     target: id,
-                    signature: parameter.signature,
                     kind: SymbolKind::ArgumentLabel,
                 });
             }
@@ -490,9 +571,12 @@ fn labels_match(arguments: &[Argument<'_>], target: &FunctionInfo<'_>) -> bool {
     if arguments.len() != target.parameters.len() {
         return false;
     }
-    arguments.iter().zip(&target.parameters).all(|(argument, parameter)| {
-        parameter.label == argument.label.as_ref().map(|label| label.text)
-    })
+    arguments
+        .iter()
+        .zip(&target.parameters)
+        .all(|(argument, parameter)| {
+            parameter.label == argument.label.as_ref().map(|label| label.text)
+        })
 }
 
 fn types_match(argument_types: &[Option<&str>], target: &FunctionInfo<'_>) -> bool {
@@ -550,8 +634,13 @@ fn expression_span(expression: &Expr<'_>) -> Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
         Expr::Integer(value) => value.span.clone(),
+        Expr::Block(block) => block.span.clone(),
         Expr::Call { span, .. } => span.clone(),
     }
+}
+
+fn type_mismatch(expected: &str, actual: &str) -> bool {
+    expected != actual && is_builtin_type(expected) && is_builtin_type(actual)
 }
 
 #[cfg(test)]
@@ -560,6 +649,92 @@ mod tests {
 
     fn analyze(source: &str) -> Vec<Diagnostic> {
         parse(source).unwrap().diagnostics(source)
+    }
+
+    #[test]
+    fn checks_local_declarations_and_block_results() {
+        let cases = [
+            ("Int", "let result = 1; result", None),
+            ("Int", "let result: Int = { 1 }; result", None),
+            ("Unit", "let result = 1; result;", None),
+            ("Unit", "// empty block\n", None),
+            (
+                "Int",
+                "let result = result; result",
+                Some("nv::semantic::unknown_name"),
+            ),
+            (
+                "Int",
+                "let result = { let inner = 1; inner }; inner",
+                Some("nv::semantic::unknown_name"),
+            ),
+            (
+                "Int",
+                "let result = 1; let result = 2; result",
+                Some("nv::semantic::duplicate_binding"),
+            ),
+            (
+                "Bool",
+                "let result: Bool = 1; result",
+                Some("nv::semantic::binding_type"),
+            ),
+            (
+                "Int",
+                "let result: Missing = 1; result",
+                Some("nv::semantic::unknown_type"),
+            ),
+            (
+                "Int",
+                "let result = 1; result;",
+                Some("nv::semantic::return_type"),
+            ),
+        ];
+        for (ty, body, expected) in cases {
+            let source = format!("function example() -> {ty} {{ {body} }}");
+            let diagnostics = analyze(&source);
+            let codes: Vec<_> = diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code)
+                .collect();
+            assert_eq!(codes, expected.into_iter().collect::<Vec<_>>(), "{source}");
+        }
+    }
+
+    #[test]
+    fn comments_end_at_the_line_boundary() {
+        let valid = "// first\r\nfunction f() -> Int { let n = // initializer\r\n1; n } // at EOF";
+        assert!(analyze(valid).is_empty());
+        let invalid = "function f() -> Int { /* comment */ 1 }";
+        assert!(
+            analyze(invalid)
+                .iter()
+                .any(|diagnostic| diagnostic.code == "nv::syntax::unexpected_input")
+        );
+    }
+
+    #[test]
+    fn rejects_local_rename_that_would_capture_another_binding() {
+        let source = "function f(_ input: Int) -> Int { let local = input; input; local }";
+        let semantic = parse(source).unwrap().semantic(source);
+        let offset = source.rfind("local").unwrap();
+        assert!(semantic.rename_spans(source, offset, "input").is_none());
+        assert_eq!(
+            semantic.rename_spans(source, offset, "copy").unwrap().len(),
+            2
+        );
+    }
+
+    #[test]
+    fn completes_locals_when_the_closing_brace_is_missing() {
+        for body in ["let named = 1; na", "let named = 1;\n    "] {
+            let source = format!("function f() -> Int {{ {body}");
+            let parsed = parse(&source).unwrap();
+            let completions = parsed.completions(&source, source.len());
+            assert!(
+                completions.iter().any(|item| item.name == "named"),
+                "{source}"
+            );
+        }
     }
 
     #[test]
@@ -604,7 +779,11 @@ function wrap(_ value: Bool) -> Bool { value }
 function main() -> Int { choose(left: 1) }
 function typed() -> Int { wrap(1) }";
         let parsed = parse(source).unwrap();
-        assert!(parsed.diagnostics(source).is_empty(), "{:?}", parsed.diagnostics(source));
+        assert!(
+            parsed.diagnostics(source).is_empty(),
+            "{:?}",
+            parsed.diagnostics(source)
+        );
 
         let left_decl = source.find("choose").unwrap();
         let left_call = source.find("choose(left: 1)").unwrap();

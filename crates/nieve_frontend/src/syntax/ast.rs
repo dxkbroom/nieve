@@ -42,13 +42,30 @@ pub enum ParameterLabel<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Block<'a> {
     pub span: Range<usize>,
+    pub statements: Vec<Statement<'a>>,
     pub tail: Option<Expr<'a>>,
+    pub(crate) scope_end: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Statement<'a> {
+    Let {
+        span: Range<usize>,
+        binding: Option<Text<'a>>,
+        ty: Option<Text<'a>>,
+        value: Option<Expr<'a>>,
+    },
+    Expression {
+        span: Range<usize>,
+        value: Option<Expr<'a>>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Expr<'a> {
     Name(Text<'a>),
     Integer(Text<'a>),
+    Block(Box<Block<'a>>),
     Call {
         span: Range<usize>,
         callee: Option<Text<'a>>,

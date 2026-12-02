@@ -1,6 +1,8 @@
 use tree_sitter::Node;
 
-use super::{Argument, Block, Expr, Function, Parameter, ParameterLabel, SourceFile, Text};
+use super::{
+    Argument, Block, Expr, Function, Parameter, ParameterLabel, SourceFile, Statement, Text,
+};
 
 pub(in crate::syntax) fn lower<'a>(root: Node<'_>, source: &'a str) -> SourceFile<'a> {
     SourceFile {
@@ -17,12 +19,9 @@ fn function<'a>(node: Node<'_>, source: &'a str) -> Function<'a> {
             .map(|list| children(list, "parameter", |node| parameter(node, source)))
             .unwrap_or_default(),
         return_type: type_field(node, "return_type", source),
-        body: node.child_by_field_name("body").map(|body| Block {
-            span: body.byte_range(),
-            tail: body
-                .child_by_field_name("tail")
-                .and_then(|tail| expression(tail, source)),
-        }),
+        body: node
+            .child_by_field_name("body")
+            .map(|body| block(body, source)),
     }
 }
 
@@ -40,10 +39,54 @@ fn parameter<'a>(node: Node<'_>, source: &'a str) -> Parameter<'a> {
     }
 }
 
+fn block<'a>(node: Node<'_>, source: &'a str) -> Block<'a> {
+    let mut cursor = node.walk();
+    let statements = node
+        .named_children(&mut cursor)
+        .filter_map(|child| match child.kind() {
+            "let_statement" => Some(Statement::Let {
+                span: child.byte_range(),
+                binding: field(child, "binding", source),
+                ty: type_field(child, "type", source),
+                value: expression_field(child, "value", source),
+            }),
+            "expression_statement" => Some(Statement::Expression {
+                span: child.byte_range(),
+                value: expression_field(child, "value", source),
+            }),
+            _ => None,
+        })
+        .collect();
+    Block {
+        span: node.byte_range(),
+        statements,
+        tail: expression_field(node, "tail", source),
+        scope_end: if node
+            .children(&mut cursor)
+            .last()
+            .is_some_and(|brace| brace.is_missing())
+        {
+            let remaining = source[node.end_byte()..].trim_start();
+            if remaining.is_empty() {
+                source.len() + 1
+            } else {
+                source.len() - remaining.len()
+            }
+        } else {
+            node.end_byte()
+        },
+    }
+}
+
+fn expression_field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<Expr<'a>> {
+    expression(node.child_by_field_name(name)?, source)
+}
+
 fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
     match node.kind() {
         "identifier" => text(node, source).map(Expr::Name),
         "integer" => text(node, source).map(Expr::Integer),
+        "block" => Some(Expr::Block(Box::new(block(node, source)))),
         "call_expression" => Some(Expr::Call {
             span: node.byte_range(),
             callee: field(node, "callee", source),
@@ -53,9 +96,7 @@ fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
                     children(list, "argument", |node| Argument {
                         span: node.byte_range(),
                         label: field(node, "label", source),
-                        value: node
-                            .child_by_field_name("value")
-                            .and_then(|value| expression(value, source)),
+                        value: expression_field(node, "value", source),
                     })
                 })
                 .unwrap_or_default(),

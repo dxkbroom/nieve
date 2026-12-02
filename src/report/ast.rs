@@ -1,7 +1,7 @@
 use std::fmt::{self, Display};
 use std::ops::Range;
 
-use nieve_frontend::ast::{Expr, ParameterLabel, SourceFile, Text};
+use nieve_frontend::ast::{Block, Expr, ParameterLabel, SourceFile, Statement, Text};
 
 pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
     fmt::from_fn(move |f| {
@@ -30,8 +30,7 @@ pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
             }
             writeln!(f, "    ReturnType {}", text(function.return_type.as_ref()))?;
             if let Some(body) = &function.body {
-                writeln!(f, "    Block {}", span(&body.span))?;
-                expression(f, body.tail.as_ref(), 3)?;
+                block(f, body, 2)?;
             } else {
                 writeln!(f, "    Block <missing>")?;
             }
@@ -40,11 +39,49 @@ pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
     })
 }
 
+fn block(f: &mut fmt::Formatter<'_>, block: &Block<'_>, depth: usize) -> fmt::Result {
+    let indent = depth * 2;
+    writeln!(f, "{:indent$}Block {}", "", span(&block.span))?;
+    let indent = indent + 2;
+    for statement in &block.statements {
+        let value = match statement {
+            Statement::Let {
+                span: range,
+                binding,
+                ty,
+                value,
+            } => {
+                writeln!(
+                    f,
+                    "{:indent$}Let {} {}",
+                    "",
+                    text(binding.as_ref()),
+                    span(range)
+                )?;
+                if let Some(ty) = ty {
+                    writeln!(f, "{:indent$}  Type {}", "", text(Some(ty)))?;
+                }
+                value
+            }
+            Statement::Expression { span: range, value } => {
+                writeln!(f, "{:indent$}ExpressionStatement {}", "", span(range))?;
+                value
+            }
+        };
+        expression(f, value.as_ref(), depth + 2)?;
+    }
+    if let Some(tail) = &block.tail {
+        expression(f, Some(tail), depth + 1)?;
+    }
+    Ok(())
+}
+
 fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize) -> fmt::Result {
     let indent = depth * 2;
     match expr {
         Some(Expr::Name(name)) => writeln!(f, "{:indent$}Name {}", "", text(Some(name))),
         Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", text(Some(value))),
+        Some(Expr::Block(value)) => block(f, value, depth),
         Some(Expr::Call {
             span: range,
             callee,

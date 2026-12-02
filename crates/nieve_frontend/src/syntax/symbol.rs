@@ -1,13 +1,13 @@
-use std::{collections::HashSet, ops::Range};
+use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use tree_sitter::Node;
 
 use super::{argument_label, call};
-use crate::semantic::{Symbol, SymbolKind};
+use crate::semantic::{SemanticModel, Symbol, SymbolKind};
 
 pub struct Completion<'a> {
     pub name: &'a str,
-    pub signature: &'a str,
+    pub signature: Cow<'a, str>,
     pub kind: SymbolKind,
     pub edit: Option<CompletionEdit>,
 }
@@ -21,6 +21,7 @@ pub(super) fn completions<'a>(
     root: Node<'_>,
     source: &'a str,
     offset: usize,
+    semantic: &SemanticModel<'a>,
 ) -> Vec<Completion<'a>> {
     let Some(before) = source.get(..offset) else {
         return Vec::new();
@@ -46,38 +47,39 @@ pub(super) fn completions<'a>(
                 .is_some_and(|body| body.start_byte() < offset && offset < body.end_byte())
         })
         .and_then(|function| function.child_by_field_name("parameters"));
-    let mut items = argument_label::complete(root, source, offset, prefix, &functions, scope);
+    let mut items =
+        argument_label::complete(root, source, offset, prefix, &functions, scope, semantic);
+    items.extend(
+        semantic
+            .local_symbols_at(offset)
+            .filter_map(|symbol| candidate(symbol, prefix, source)),
+    );
     if let Some(scope) = scope {
         let mut cursor = scope.walk();
         items.extend(
             scope
                 .named_children(&mut cursor)
                 .filter_map(|node| parameter_symbol(node, source))
-                .filter_map(|symbol| candidate(symbol, SymbolKind::Parameter, prefix, source)),
+                .filter_map(|symbol| candidate(symbol, prefix, source)),
         );
     }
     items.extend(
         functions
             .into_iter()
             .filter_map(|node| function_symbol(node, source))
-            .filter_map(|symbol| candidate(symbol, SymbolKind::Function, prefix, source)),
+            .filter_map(|symbol| candidate(symbol, prefix, source)),
     );
     let mut seen = HashSet::new();
     items.retain(|item| matches!(item.kind, SymbolKind::ArgumentLabel) || seen.insert(item.name));
     items
 }
 
-fn candidate<'a>(
-    symbol: Symbol<'a>,
-    kind: SymbolKind,
-    prefix: &str,
-    source: &'a str,
-) -> Option<Completion<'a>> {
+fn candidate<'a>(symbol: Symbol<'a>, prefix: &str, source: &'a str) -> Option<Completion<'a>> {
     let name = source.get(symbol.definition)?;
     (!name.is_empty() && name.starts_with(prefix)).then_some(Completion {
         name,
         signature: symbol.signature,
-        kind,
+        kind: symbol.kind,
         edit: None,
     })
 }
@@ -85,7 +87,7 @@ fn candidate<'a>(
 fn function_symbol<'a>(function: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
     let name = function.child_by_field_name("name")?;
     Some(Symbol {
-        signature: call::signature(function, source)?,
+        signature: call::signature(function, source)?.into(),
         definition: name.byte_range(),
         kind: SymbolKind::Function,
     })
@@ -93,7 +95,7 @@ fn function_symbol<'a>(function: Node<'_>, source: &'a str) -> Option<Symbol<'a>
 
 fn parameter_symbol<'a>(parameter: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
     Some(Symbol {
-        signature: source.get(parameter.byte_range())?,
+        signature: source.get(parameter.byte_range())?.into(),
         definition: parameter.child_by_field_name("binding")?.byte_range(),
         kind: SymbolKind::Parameter,
     })
