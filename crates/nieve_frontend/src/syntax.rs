@@ -27,6 +27,7 @@ pub struct KeywordDocumentation {
     pub span: std::ops::Range<usize>,
 }
 
+#[derive(Clone)]
 pub struct ParsedSource {
     tree: Tree,
 }
@@ -84,16 +85,21 @@ impl ParsedSource {
 
     /// Resolve declarations and references for this source file.
     pub fn semantic<'a>(&self, source: &'a str) -> SemanticModel<'a> {
-        semantic::analyze(&self.ast(source), source)
+        semantic::analyze(&[(&self.ast(source), source)]).remove(0)
     }
 
     /// Report syntax errors, or semantic errors when the syntax is sound.
     pub fn diagnostics(&self, source: &str) -> Vec<Diagnostic> {
-        let mut diagnostics = Vec::new();
-        recovery::collect_diagnostics(self.tree.root_node(), &mut diagnostics);
+        let mut diagnostics = self.syntax_diagnostics();
         if diagnostics.is_empty() {
             diagnostics.extend(self.semantic(source).diagnostics().iter().cloned());
         }
+        diagnostics
+    }
+
+    pub(crate) fn syntax_diagnostics(&self) -> Vec<Diagnostic> {
+        let mut diagnostics = Vec::new();
+        recovery::collect_diagnostics(self.tree.root_node(), &mut diagnostics);
         diagnostics
     }
 

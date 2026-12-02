@@ -6,6 +6,6 @@ function take(value: Bool) -> Bool {
     value
 }
 
-function main() -> Int {
+function no_match_example() -> Int {
     take(other: 1)
 }

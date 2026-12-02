@@ -39,17 +39,19 @@ pub(crate) fn print_text(
     }
 }
 
-pub(crate) fn print_json(file: &Path, diagnostics: &[Diagnostic]) {
-    let file = file.to_string_lossy();
-    let report: Vec<_> = diagnostics
-        .iter()
-        .map(|diagnostic| {
-            serde_json::json!({
-                "file": file,
-                "code": diagnostic.code,
-                "severity": "error",
-                "message": diagnostic.message,
-                "span": { "start": diagnostic.span.start, "end": diagnostic.span.end },
+pub(crate) fn print_json<'a>(reports: impl IntoIterator<Item = (&'a Path, &'a [Diagnostic])>) {
+    let report: Vec<_> = reports
+        .into_iter()
+        .flat_map(|(file, diagnostics)| {
+            let file = file.to_string_lossy();
+            diagnostics.iter().map(move |diagnostic| {
+                serde_json::json!({
+                    "file": file,
+                    "code": diagnostic.code,
+                    "severity": "error",
+                    "message": diagnostic.message,
+                    "span": { "start": diagnostic.span.start, "end": diagnostic.span.end },
+                })
             })
         })
         .collect();

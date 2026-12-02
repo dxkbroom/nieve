@@ -78,8 +78,11 @@ fn serve(connection: &Connection) -> Result<()> {
                     return Err("received exit before shutdown".into());
                 }
                 match documents.update(notification) {
-                    Ok(Some(diagnostics)) => connection.sender.send(diagnostics.into())?,
-                    Ok(None) => {}
+                    Ok(notifications) => {
+                        for notification in notifications {
+                            connection.sender.send(notification.into())?;
+                        }
+                    }
                     Err(error) => eprintln!("nieve lsp: {error}"),
                 }
             }
@@ -156,7 +159,10 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                     range: Some(position::lsp_range(&document.text, reference.span)),
                 }));
             }
-            let symbol = document.parsed.symbol_at(&document.text, offset)?;
+            let module = documents.module(&params.text_document.uri);
+            let (file, symbol) = module
+                .analyze()
+                .symbol_at(module.index(&params.text_document.uri)?, offset)?;
             let result = if method == "textDocument/hover" {
                 serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {
@@ -166,9 +172,10 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                     range: None,
                 })
             } else {
+                let (uri, target) = module.file(file);
                 serde_json::to_value(Location::new(
-                    params.text_document.uri,
-                    position::lsp_range(&document.text, symbol.definition),
+                    uri.clone(),
+                    position::lsp_range(&target.text, symbol.definition),
                 ))
             };
             Some(result)

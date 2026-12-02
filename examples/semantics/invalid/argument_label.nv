@@ -1,7 +1,7 @@
-function one(value amount: Int) -> Int {
+function labeled_one(value amount: Int) -> Int {
     amount
 }
 
-function main() -> Int {
-    one(other: 1)
+function wrong_label() -> Int {
+    labeled_one(other: 1)
 }

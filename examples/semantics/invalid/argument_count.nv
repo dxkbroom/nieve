@@ -2,6 +2,6 @@ function one(_ value: Int) -> Int {
     value
 }
 
-function main() -> Int {
+function wrong_count() -> Int {
     one()
 }

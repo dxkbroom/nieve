@@ -39,7 +39,7 @@ cmd check help="Report syntax diagnostics" {
         }
     }
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg <FILE> help="Nieve source file to check in isolation"
+    arg <FILE> help="Nieve source file, module directory, or package directory to check"
     example "nieve check main.nv --format json" help="Inspect diagnostic codes and spans"
     output text help="Human-readable diagnostics" default=#true
     output json media_type="application/json" framing=json help="One JSON array of diagnostics"
@@ -123,7 +123,7 @@ cmd lsp help="Start or query the language server" subcommand_required=#true {
         arg <FILE> help="Nieve source file to open from disk"
         example "nieve lsp symbols examples/syntax/valid/function_syntax.nv" help="List functions and their parameters"
     }
-    cmd rename help="Rename a symbol and its same-file references" {
+    cmd rename help="Rename a symbol and its references in the module" {
         flag "-h --help" help="Print help" action=help builtin=#true
         arg <FILE> help="Nieve source file to open from disk"
         arg <POSITION> help="1-based line and column in LINE:COLUMN form"

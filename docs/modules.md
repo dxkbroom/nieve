@@ -28,6 +28,8 @@ my_workspace/
 
 A module owns declarations contributed by its directly contained source files. Child directories represent child modules. File names do not independently establish namespaces. Moving a declaration between files in the same module should preserve its identity.
 
+`nieve check path/to/file.nv` resolves declarations across sibling files and reports diagnostics for the selected file. Pass a directory to check every source file directly in that module. The language server also reads sibling files and uses unsaved editor buffers when available. For an example, see [the split overload family](../examples/modules/basic/main.nv).
+
 `module.nv` is the authority for its module, including shared imports, metadata and curated prelude. No arbitrary source-root or module-to-directory configuration is intended.
 
 ```nieve
@@ -67,6 +69,10 @@ function now() -> DateTime {
 ```
 
 ## Decentralized packages
+
+The nearest enclosing directory with a `package.nv` file establishes the package boundary. Passing the package directory to `nieve check` checks every module under `src/` and the optional `test/` tree. Each directory is checked in its own module scope. A nested `package.nv` starts a separate package. Explicitly opened files outside a package's source and test trees are analyzed in isolation.
+
+Package discovery currently uses the presence of `package.nv`. Try `nieve check examples/packages/basic` to check the [example package](../examples/packages/basic/package.nv). The configuration syntax below describes the planned manifest format.
 
 Package identity is independent of distribution. No mandatory central registry. Git, workspace and other independent sources are possible. Exact dependency resolution and version collision rules are deferred.
 

@@ -60,7 +60,7 @@ Request declaration and reference locations from a fresh language server
 List the functions and parameters declared in a source file
 .TP
 \fBlsp rename\fR
-Rename a symbol and its same\-file references
+Rename a symbol and its references in the module
 .TP
 \fBlsp inlay\-hints\fR
 Request expected argument type hints from a fresh language server
@@ -141,7 +141,7 @@ Print help
 .PP
 .TP
 \fB<FILE>\fR
-Nieve source file to check in isolation
+Nieve source file, module directory, or package directory to check
 \fBOutput:\fR
 .PP
 .TP
@@ -494,7 +494,7 @@ List functions and their parameters
 nieve lsp symbols examples/syntax/valid/function_syntax.nv
 .RE
 .SH "NIEVE LSP RENAME"
-Rename a symbol and its same\-file references
+Rename a symbol and its references in the module
 .PP
 \fBUsage:\fR nieve lsp rename [OPTIONS] <FILE> <POSITION> <NEW_NAME>
 .PP

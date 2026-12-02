@@ -83,30 +83,34 @@ impl<'a> SemanticModel<'a> {
 
     /// Resolve the identifier or label at a byte offset.
     pub fn symbol_at(&self, offset: usize) -> Option<Symbol<'a>> {
+        let (id, kind) = self.occurrence_at(offset)?;
+        self.symbol_for(id, kind)
+    }
+
+    pub(super) fn occurrence_at(&self, offset: usize) -> Option<(DeclarationId, SymbolKind)> {
         if let Some(declaration) = self
             .declarations
             .iter()
             .find(|declaration| contains(&declaration.span, offset))
         {
-            return Some(Symbol {
-                signature: declaration.signature.clone(),
-                definition: declaration.span.clone(),
-                kind: declaration.kind,
-            });
+            return Some((declaration.id, declaration.kind));
         }
 
-        let reference = self
-            .references
+        self.references
             .iter()
-            .find(|reference| contains(&reference.span, offset))?;
+            .find(|reference| contains(&reference.span, offset))
+            .map(|reference| (reference.target, reference.kind))
+    }
+
+    pub(super) fn symbol_for(&self, id: DeclarationId, kind: SymbolKind) -> Option<Symbol<'a>> {
         let declaration = self
             .declarations
             .iter()
-            .find(|declaration| declaration.id == reference.target)?;
+            .find(|declaration| declaration.id == id)?;
         Some(Symbol {
             signature: declaration.signature.clone(),
             definition: declaration.span.clone(),
-            kind: reference.kind,
+            kind,
         })
     }
 
@@ -134,9 +138,17 @@ impl<'a> SemanticModel<'a> {
 
     /// Spans that denote the same declaration as the occurrence at `offset`.
     pub fn references_at(&self, offset: usize, include_declaration: bool) -> Vec<Range<usize>> {
-        let Some(id) = self.declaration_at(offset) else {
+        let Some((id, _)) = self.occurrence_at(offset) else {
             return Vec::new();
         };
+        self.references_to(id, include_declaration)
+    }
+
+    pub(super) fn references_to(
+        &self,
+        id: DeclarationId,
+        include_declaration: bool,
+    ) -> Vec<Range<usize>> {
         let mut spans = Vec::new();
         if include_declaration
             && let Some(declaration) = self
@@ -165,49 +177,50 @@ impl<'a> SemanticModel<'a> {
         new_name: &str,
     ) -> Option<Vec<Range<usize>>> {
         let spans = self.references_at(offset, true);
-        if matches!(self.declaration_at(offset), Some(DeclarationId::Local(_))) {
-            let mut renamed = String::new();
-            let mut end = 0;
-            for span in &spans {
-                renamed.push_str(&source[end..span.start]);
-                renamed.push_str(new_name);
-                end = span.end;
-            }
-            renamed.push_str(&source[end..]);
+        if matches!(
+            self.occurrence_at(offset),
+            Some((DeclarationId::Local(_), _))
+        ) {
+            let renamed = renamed_source(source, &spans, new_name);
             let updated = parse(&renamed).ok()?.semantic(&renamed);
-            let old_len = spans.first()?.len();
-            if self.locals.len() != updated.locals.len()
-                || self.references.len() != updated.references.len()
-                || self
-                    .references
-                    .iter()
-                    .zip(&updated.references)
-                    .any(|(old, new)| {
-                        let preceding = spans.partition_point(|edit| edit.end <= old.span.start);
-                        let start =
-                            old.span.start + preceding * new_name.len() - preceding * old_len;
-                        new.span.start != start || old.target != new.target
-                    })
-            {
+            if !self.same_resolution(&updated, &spans, new_name.len()) {
                 return None;
             }
         }
         Some(spans)
     }
 
-    fn declaration_at(&self, offset: usize) -> Option<DeclarationId> {
-        if let Some(declaration) = self
-            .declarations
-            .iter()
-            .find(|declaration| contains(&declaration.span, offset))
-        {
-            return Some(declaration.id);
-        }
-        self.references
-            .iter()
-            .find(|reference| contains(&reference.span, offset))
-            .map(|reference| reference.target)
+    pub(super) fn same_resolution(
+        &self,
+        updated: &SemanticModel<'_>,
+        spans: &[Range<usize>],
+        new_len: usize,
+    ) -> bool {
+        let old_len = spans.first().map_or(0, Range::len);
+        self.locals.len() == updated.locals.len()
+            && self.references.len() == updated.references.len()
+            && self
+                .references
+                .iter()
+                .zip(&updated.references)
+                .all(|(old, new)| {
+                    let preceding = spans.partition_point(|edit| edit.end <= old.span.start);
+                    let start = old.span.start + preceding * new_len - preceding * old_len;
+                    new.span.start == start && old.target == new.target
+                })
     }
+}
+
+pub(super) fn renamed_source(source: &str, spans: &[Range<usize>], new_name: &str) -> String {
+    let mut renamed = String::new();
+    let mut end = 0;
+    for span in spans {
+        renamed.push_str(&source[end..span.start]);
+        renamed.push_str(new_name);
+        end = span.end;
+    }
+    renamed.push_str(&source[end..]);
+    renamed
 }
 
 fn contains(span: &Range<usize>, offset: usize) -> bool {

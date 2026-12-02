@@ -6,6 +6,6 @@ function take(_ value: Bool) -> Bool {
     value
 }
 
-function main() -> Int {
+function ambiguous_example() -> Int {
     take(missing)
 }

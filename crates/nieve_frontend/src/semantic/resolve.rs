@@ -22,32 +22,39 @@ struct CallSite<'call, 'a> {
     argument_types: &'call [Option<&'a str>],
 }
 
-pub(crate) fn analyze<'a>(file: &SourceFile<'a>, source: &'a str) -> SemanticModel<'a> {
-    let mut model = SemanticModel {
-        declarations: Vec::new(),
-        references: Vec::new(),
-        diagnostics: Vec::new(),
-        locals: Vec::new(),
-    };
-
-    let mut by_name: HashMap<&'a str, Vec<usize>> = HashMap::new();
-    for (index, function) in file.functions.iter().enumerate() {
-        if let Some(name) = &function.name {
-            by_name.entry(name.text).or_default().push(index);
-        }
-    }
-
-    let functions: Vec<_> = file
-        .functions
+pub(crate) fn analyze<'a>(files: &[(&SourceFile<'a>, &'a str)]) -> Vec<SemanticModel<'a>> {
+    let mut models: Vec<_> = files
+        .iter()
+        .map(|_| SemanticModel {
+            declarations: Vec::new(),
+            references: Vec::new(),
+            diagnostics: Vec::new(),
+            locals: Vec::new(),
+        })
+        .collect();
+    let declarations: Vec<_> = files
         .iter()
         .enumerate()
-        .map(|(index, function)| build_function(index, function, source, &mut model))
+        .flat_map(|(file, (ast, _))| ast.functions.iter().map(move |function| (file, function)))
         .collect();
 
-    let families = build_families(&by_name, &functions, file, &mut model.diagnostics);
+    let mut by_name: Families<'a> = HashMap::new();
+    let functions: Vec<_> = declarations
+        .iter()
+        .enumerate()
+        .map(|(index, &(file, function))| {
+            if let Some(name) = &function.name {
+                by_name.entry(name.text).or_default().push(index);
+            }
+            build_function(index, function, files[file].1, &mut models[file])
+        })
+        .collect();
 
-    for (index, function) in file.functions.iter().enumerate() {
-        if let Some(body) = &function.body {
+    let families = build_families(&by_name, &functions, &declarations, &mut models);
+
+    for (index, &(file, declaration)) in declarations.iter().enumerate() {
+        if let Some(body) = &declaration.body {
+            let model = &mut models[file];
             let function = &functions[index];
             let actual = model.resolve_block(body, function, &functions, &families, &by_name);
             if let (Some(expected), Some(actual)) = (function.return_type, actual)
@@ -65,17 +72,19 @@ pub(crate) fn analyze<'a>(file: &SourceFile<'a>, source: &'a str) -> SemanticMod
         }
     }
 
-    model
-        .diagnostics
-        .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
-    model
+    for model in &mut models {
+        model
+            .diagnostics
+            .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
+    }
+    models
 }
 
 fn build_families<'a>(
     by_name: &HashMap<&'a str, Vec<usize>>,
     functions: &[FunctionInfo<'a>],
-    file: &SourceFile<'a>,
-    diagnostics: &mut Vec<Diagnostic>,
+    declarations: &[(usize, &Function<'a>)],
+    models: &mut [SemanticModel<'a>],
 ) -> Families<'a> {
     let mut families = Families::new();
     for (name, indices) in by_name {
@@ -88,8 +97,9 @@ fn build_families<'a>(
                     members.push(index);
                 }
                 std::collections::hash_map::Entry::Occupied(_) => {
-                    if let Some(name) = &file.functions[index].name {
-                        diagnostics.push(Diagnostic {
+                    let (file, function) = declarations[index];
+                    if let Some(name) = &function.name {
+                        models[file].diagnostics.push(Diagnostic {
                             code: "nv::semantic::duplicate_declaration",
                             message: format!(
                                 "function `{}` has the same call signature as a previous declaration",

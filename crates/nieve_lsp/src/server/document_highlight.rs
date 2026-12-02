@@ -20,13 +20,16 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
         .get(&params.text_document.uri)
         .and_then(|document| {
             let offset = byte_offset(&document.text, params.position)?;
-            let symbol = document.parsed.symbol_at(&document.text, offset)?;
-            let highlights: Vec<_> = document
-                .parsed
-                .references_at(&document.text, offset, true)
+            let module = documents.module(&params.text_document.uri);
+            let index = module.index(&params.text_document.uri)?;
+            let analysis = module.analyze();
+            let (definition_file, symbol) = analysis.symbol_at(index, offset)?;
+            let highlights: Vec<_> = analysis
+                .references_at(index, offset, true)
                 .into_iter()
-                .map(|span| DocumentHighlight {
-                    kind: Some(if span == symbol.definition {
+                .filter(|(file, _)| *file == index)
+                .map(|(_, span)| DocumentHighlight {
+                    kind: Some(if definition_file == index && span == symbol.definition {
                         DocumentHighlightKind::WRITE
                     } else {
                         DocumentHighlightKind::READ

@@ -21,13 +21,19 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     if let Some(document) = documents.get(&uri)
         && let Some(offset) = position::byte_offset(&document.text, params_at.position)
     {
-        locations.extend(
-            document
-                .parsed
-                .references_at(&document.text, offset, params.context.include_declaration)
-                .into_iter()
-                .map(|span| Location::new(uri.clone(), position::lsp_range(&document.text, span))),
-        );
+        let module = documents.module(&uri);
+        if let Some(index) = module.index(&uri) {
+            locations.extend(
+                module
+                    .analyze()
+                    .references_at(index, offset, params.context.include_declaration)
+                    .into_iter()
+                    .map(|(file, span)| {
+                        let (uri, target) = module.file(file);
+                        Location::new(uri.clone(), position::lsp_range(&target.text, span))
+                    }),
+            );
+        }
     }
     Response::new_ok(request.id, locations)
 }

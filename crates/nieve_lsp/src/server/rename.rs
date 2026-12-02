@@ -1,8 +1,10 @@
+use std::collections::HashMap;
+
 use super::documents::Documents;
 use crate::position::{byte_offset, lsp_range};
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{
-    PrepareRenameResponse, RenameParams, TextDocumentPositionParams, TextEdit, Uri, WorkspaceEdit,
+    PrepareRenameResponse, RenameParams, TextDocumentPositionParams, TextEdit, WorkspaceEdit,
 };
 use nieve_frontend::SymbolKind;
 
@@ -21,14 +23,19 @@ pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
         .get(&params.text_document.uri)
         .and_then(|document| {
             let offset = byte_offset(&document.text, params.position)?;
-            let semantic = document.parsed.semantic(&document.text);
-            let symbol = semantic.symbol_at(offset)?;
-            let placeholder = document.text.get(symbol.definition.clone())?.to_owned();
-            let span = if symbol.kind == SymbolKind::Local {
+            let uri = &params.text_document.uri;
+            let module = documents.module(uri);
+            let index = module.index(uri)?;
+            let semantic = module.analyze();
+            let (file, symbol) = semantic.symbol_at(index, offset)?;
+            let (_, target) = module.file(file);
+            let placeholder = target.text.get(symbol.definition.clone())?.to_owned();
+            let span = if file != index || symbol.kind == SymbolKind::Local {
                 semantic
-                    .references_at(offset, true)
+                    .references_at(index, offset, true)
                     .into_iter()
-                    .find(|span| span.contains(&offset))?
+                    .find(|(file, span)| *file == index && span.contains(&offset))?
+                    .1
             } else {
                 symbol.definition
             };
@@ -66,27 +73,37 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     let Some(offset) = byte_offset(&document.text, position.position) else {
         return Response::new_ok(request.id, None::<WorkspaceEdit>);
     };
-    let semantic = document.parsed.semantic(&document.text);
-    let Some(spans) = semantic.rename_spans(&document.text, offset, &params.new_name) else {
+    let module = documents.module(&uri);
+    let Some(index) = module.index(&uri) else {
+        return Response::new_ok(request.id, None::<WorkspaceEdit>);
+    };
+    let semantic = module.analyze();
+    let Some(spans) = semantic.rename_spans(&module.sources(), index, offset, &params.new_name)
+    else {
         return Response::new_err(
             request.id,
             ErrorCode::InvalidParams as i32,
             "renaming this binding would change name resolution".to_owned(),
         );
     };
-    let edits: Vec<_> = spans
-        .into_iter()
-        .map(|span| TextEdit::new(lsp_range(&document.text, span), params.new_name.clone()))
-        .collect();
-    let result = (!edits.is_empty()).then(|| workspace_edit(uri, edits));
-    Response::new_ok(request.id, result)
-}
-
-fn workspace_edit(uri: Uri, edits: Vec<TextEdit>) -> WorkspaceEdit {
-    WorkspaceEdit {
-        changes: Some([(uri, edits)].into_iter().collect()),
-        ..WorkspaceEdit::default()
+    let mut changes: HashMap<usize, Vec<TextEdit>> = HashMap::new();
+    for (file, span) in spans {
+        let (_, target) = module.file(file);
+        changes.entry(file).or_default().push(TextEdit::new(
+            lsp_range(&target.text, span),
+            params.new_name.clone(),
+        ));
     }
+    let result = (!changes.is_empty()).then_some(WorkspaceEdit {
+        changes: Some(
+            changes
+                .into_iter()
+                .map(|(file, edits)| (module.file(file).0.clone(), edits))
+                .collect(),
+        ),
+        ..WorkspaceEdit::default()
+    });
+    Response::new_ok(request.id, result)
 }
 
 fn is_identifier(name: &str) -> bool {

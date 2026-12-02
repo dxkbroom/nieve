@@ -303,6 +303,155 @@ fn check_reports_semantic_diagnostics() {
 }
 
 #[test]
+fn package_checks_follow_source_roots_and_nested_boundaries() {
+    use std::{
+        fs,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    struct PackageFixture(PathBuf);
+    impl Drop for PackageFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("nieve-package-{}-{unique}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let fixture = PackageFixture(root);
+    let write = |relative: &str, text| {
+        let file = fixture.0.join(relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let check = |relative: &str| {
+        let path = fixture.0.join(relative);
+        nieve(&["check", path.to_str().unwrap(), "--format", "json"])
+    };
+
+    write("package.nv", "// Package marker.");
+    let missing_root = check("");
+    assert_eq!(missing_root.status.code(), Some(2), "{missing_root:?}");
+    assert!(String::from_utf8_lossy(&missing_root.stderr).contains("/src"));
+
+    write("src/main.nv", "function main() -> Int { helper() }");
+    write("src/helper.nv", "function helper() -> Int { 1 }");
+    write("src/child/main.nv", "function main() -> Int { 2 }");
+    write("test/check.nv", "function main() -> Int { 3 }");
+    write("src/nested/package.nv", "// Separate package.");
+    write(
+        "src/nested/src/main.nv",
+        "function main() -> Int { unknown() }",
+    );
+    write("notes/bad.nv", "function scratch() -> Int { helper() }");
+    write("notes/helper.nv", "function helper() -> Int { 4 }");
+
+    let clean = check("");
+    assert!(clean.status.success(), "{clean:?}");
+    assert_eq!(clean.stdout, b"[]\n");
+
+    let nested = check("src/nested");
+    assert_eq!(nested.status.code(), Some(1), "{nested:?}");
+    assert!(String::from_utf8_lossy(&nested.stdout).contains("unknown function `unknown`"));
+    let outside = check("notes/bad.nv");
+    assert_eq!(outside.status.code(), Some(1), "{outside:?}");
+
+    let definition = |relative: &str, position| {
+        let file = fixture.0.join(relative);
+        let result = nieve(&["lsp", "definition", file.to_str().unwrap(), position]);
+        assert!(result.status.success(), "{result:?}");
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()
+    };
+    assert!(
+        definition("src/main.nv", "1:26")["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/src/helper.nv")
+    );
+    assert!(definition("notes/bad.nv", "1:29").is_null());
+
+    write("test/check.nv", "function main() -> Int { helper() }");
+    let invalid = check("");
+    assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&invalid.stdout).unwrap();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["code"], "nv::semantic::unknown_function");
+    assert!(
+        diagnostics[0]["file"]
+            .as_str()
+            .unwrap()
+            .ends_with("/test/check.nv")
+    );
+}
+
+#[test]
+fn module_checks_and_lsp_queries_resolve_sibling_files() {
+    let directory = "examples/modules/basic";
+    let file = "examples/modules/basic/main.nv";
+    for path in [directory, file] {
+        let check = nieve(&["check", path, "--format", "json"]);
+        assert!(check.status.success(), "{check:?}");
+        assert_eq!(check.stdout, b"[]\n");
+    }
+
+    let query = |command, path, at| {
+        let output = nieve(&["lsp", command, path, at]);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let definition = query("definition", file, "2:20");
+    assert!(definition["uri"].as_str().unwrap().ends_with("/integer.nv"));
+    assert_eq!(
+        definition["range"]["start"],
+        serde_json::json!({"line": 0, "character": 9})
+    );
+    let label = query("definition", file, "2:27");
+    assert_eq!(label["uri"], definition["uri"]);
+    assert_eq!(
+        label["range"]["start"],
+        serde_json::json!({"line": 0, "character": 16})
+    );
+    let hover = query("hover", file, "2:20");
+    assert_eq!(
+        hover["contents"]["value"],
+        "function choose(value: Int) -> Int"
+    );
+    let results = query("references", "examples/modules/basic/integer.nv", "1:10");
+    let references = results.as_array().unwrap();
+    assert_eq!(references.len(), 2);
+    assert!(references[1]["uri"].as_str().unwrap().ends_with("/main.nv"));
+
+    let result = nieve(&["lsp", "rename", file, "2:20", "pick"]);
+    assert!(result.status.success(), "{result:?}");
+    let rename: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let changes = rename["changes"].as_object().unwrap();
+    assert_eq!(changes.len(), 2);
+    assert!(changes.contains_key(definition["uri"].as_str().unwrap()));
+    assert!(changes.keys().any(|uri| uri.ends_with("/main.nv")));
+
+    let check = nieve(&["check", "examples/semantics/invalid", "--format", "json"]);
+    assert_eq!(check.status.code(), Some(1), "{check:?}");
+    let invalid: Vec<serde_json::Value> = serde_json::from_slice(&check.stdout).unwrap();
+    for (suffix, code) in [
+        ("argument_label.nv", "nv::semantic::argument_label"),
+        ("unknown_name.nv", "nv::semantic::unknown_name"),
+    ] {
+        assert!(
+            invalid.iter().any(
+                |diagnostic| diagnostic["file"].as_str().unwrap().ends_with(suffix)
+                    && diagnostic["code"] == code
+            ),
+            "{invalid:?}"
+        );
+    }
+}
+
+#[test]
 fn local_bindings_are_visible_to_cli_and_editor_tools() {
     let file = "examples/semantics/valid/local_bindings.nv";
     let ast = nieve(&["ast", file]);
