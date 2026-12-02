@@ -58,6 +58,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 })
 
 local path = vim.fn.tempname() .. ".nv"
+vim.o.foldlevelstart = 0
 vim.cmd.edit(path)
 assert(vim.bo.filetype == "nieve")
 assert(vim.bo.commentstring == "// %s")
@@ -117,9 +118,15 @@ vim.lsp.buf.clear_references()
 
 assert(vim.wo.foldmethod == "expr", vim.wo.foldmethod)
 assert(vim.wo.foldexpr == "v:lua.vim.lsp.foldexpr()", vim.wo.foldexpr)
+assert(vim.wait(3000, function() return vim.fn.foldlevel(1) > 0 end), "LSP folds did not load")
+assert(vim.fn.foldclosed(1) == -1, "Nieve opened with a folded function")
+vim.cmd("1foldclose")
+assert(vim.fn.foldclosed(1) == 1, "manual folding is unavailable")
+vim.cmd("1foldopen")
 local scratch = vim.api.nvim_create_buf(false, true)
 vim.api.nvim_win_set_buf(0, scratch)
 assert(vim.wo.foldmethod == "manual", "folding leaked into a non-Nieve buffer")
+assert(vim.wo.foldlevel == 0, "Nieve foldlevel leaked into a non-Nieve buffer")
 vim.api.nvim_win_set_buf(0, buf)
 assert(vim.wo.foldmethod == "expr", "folding was not restored for the Nieve buffer")
 vim.api.nvim_buf_delete(scratch, { force = true })
@@ -274,5 +281,33 @@ assert(vim.fn.maparg("K", "n", false, true).callback == custom_hover, "custom K 
 vim.api.nvim_buf_set_lines(custom_buf, 0, -1, false,
     vim.fn.readfile(root .. "/examples/semantics/valid/local_bindings.nv"))
 assert_hover({ 7, 4 }, "let selected: Int", " Local binding ", "@keyword.nieve", true)
+
+local package_src = root .. "/examples/packages/basic/src"
+vim.cmd("hide edit " .. vim.fn.fnameescape(package_src .. "/main.nv"))
+local source_win = vim.api.nvim_get_current_win()
+assert(vim.wait(3000, function() return vim.fn.foldlevel(1) > 0 end), "package source folds did not load")
+vim.api.nvim_win_set_cursor(source_win, { 2, 19 })
+vim.lsp.buf.references()
+assert(vim.wait(3000, function() return vim.bo.buftype == "quickfix" end), "references list did not open")
+local references = vim.fn.getqflist()
+assert(#references == 2, vim.inspect(references))
+vim.api.nvim_win_call(source_win, function()
+    assert(vim.fn.foldclosed(1) == -1, "opening references folded the source window")
+end)
+vim.keymap.set("n", "q", "<cmd>cclose<cr>", { buffer = true })
+vim.api.nvim_feedkeys("q", "x", false)
+assert(vim.api.nvim_get_current_win() == source_win)
+assert(vim.fn.foldclosed(1) == -1, "closing references folded the source window")
+vim.lsp.buf.references()
+assert(vim.wait(3000, function() return vim.bo.buftype == "quickfix" end), "references list did not reopen")
+vim.cmd("cc 1")
+assert(vim.api.nvim_buf_get_name(0) == package_src .. "/integer.nv")
+assert(vim.wait(3000, function() return vim.fn.foldlevel(1) > 0 end), "reference target folds did not load")
+assert(vim.fn.foldclosed(1) == -1, "reference target opened folded")
+local quickfix_win = vim.fn.getqflist({ winid = 0 }).winid
+vim.api.nvim_win_close(quickfix_win, true)
+assert(vim.api.nvim_get_current_win() == source_win)
+assert(vim.wo.foldmethod == "expr", "closing quickfix reset the source window's folding")
+assert(vim.fn.foldclosed(1) == -1, "closing quickfix folded the reference target")
 
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, and unsaved diagnostics passed")

@@ -9,14 +9,17 @@ local function enable(win)
     if previous[win] then
         return
     end
+    local options = vim.wo[win][0]
     previous[win] = {
-        foldmethod = vim.wo[win].foldmethod,
-        foldexpr = vim.wo[win].foldexpr,
-        foldtext = vim.wo[win].foldtext,
+        foldmethod = options.foldmethod,
+        foldexpr = options.foldexpr,
+        foldtext = options.foldtext,
+        foldlevel = options.foldlevel,
     }
-    vim.wo[win].foldmethod = "expr"
-    vim.wo[win].foldexpr = "v:lua.vim.lsp.foldexpr()"
-    vim.wo[win].foldtext = "v:lua.vim.lsp.foldtext()"
+    options.foldlevel = 99
+    options.foldmethod = "expr"
+    options.foldexpr = "v:lua.vim.lsp.foldexpr()"
+    options.foldtext = "v:lua.vim.lsp.foldtext()"
 end
 
 local function disable(win)
@@ -26,9 +29,11 @@ local function disable(win)
     end
     previous[win] = nil
     if api.nvim_win_is_valid(win) then
-        vim.wo[win].foldmethod = saved.foldmethod
-        vim.wo[win].foldexpr = saved.foldexpr
-        vim.wo[win].foldtext = saved.foldtext
+        local options = vim.wo[win][0]
+        options.foldmethod = saved.foldmethod
+        options.foldexpr = saved.foldexpr
+        options.foldtext = saved.foldtext
+        options.foldlevel = saved.foldlevel
     end
 end
 
@@ -45,10 +50,14 @@ function M.setup()
             end
         end,
     })
-    api.nvim_create_autocmd({ "BufWinLeave", "WinLeave" }, {
+    api.nvim_create_autocmd("BufWinLeave", {
         group = group,
-        callback = function()
-            disable(api.nvim_get_current_win())
+        callback = function(event)
+            local win = api.nvim_get_current_win()
+            -- Closing a background quickfix window leaves the source window current.
+            if api.nvim_win_get_buf(win) == event.buf then
+                disable(win)
+            end
         end,
     })
     api.nvim_create_autocmd("WinClosed", {
