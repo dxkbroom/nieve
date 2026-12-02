@@ -2,6 +2,7 @@ mod argument_label;
 pub mod ast;
 mod call;
 mod contextual_call;
+mod field_construction;
 mod folding;
 mod highlight;
 mod import_completion;
@@ -91,8 +92,12 @@ impl ParsedSource {
         if let Some(items) = import_completion::at(&[(self, source)], 0, offset, None) {
             return items;
         }
+        let root = self.tree.root_node();
+        if let Some(items) = field_construction::complete(root, source, offset) {
+            return items;
+        }
         symbol::completions(
-            self.tree.root_node(),
+            root,
             source,
             offset,
             &self.semantic(source),
@@ -233,9 +238,12 @@ impl<'a> ModuleAnalysis<'a> {
             return items;
         }
         let (parsed, source) = files[file];
+        let root = parsed.tree.root_node();
+        if let Some(items) = field_construction::complete(root, source, offset) {
+            return items;
+        }
         let model = self.model(file);
         let functions = module_callables(files, file, model);
-        let root = parsed.tree.root_node();
         let mut items = symbol::completions(root, source, offset, model, &functions);
         let Some(before) = source.get(..offset) else {
             return items;

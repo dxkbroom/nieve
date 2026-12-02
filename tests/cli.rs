@@ -469,6 +469,29 @@ fn cold_chain_package_shows_inferred_and_explicit_generic_calls() {
 }
 
 #[test]
+fn lsp_completes_only_field_labels_in_self_construction() {
+    let file = "examples/packages/upload_client/src/transport/chunk.nv";
+    let source = std::fs::read_to_string(file).unwrap();
+    let (line, column) = source
+        .lines()
+        .enumerate()
+        .find_map(|(line, text)| {
+            text.find("Self { ")
+                .map(|start| (line + 1, start + "Self { ".len() + 1))
+        })
+        .unwrap();
+    let position = format!("{line}:{column}");
+    let completion = nieve(&["lsp", "completion", file, &position]);
+    assert!(completion.status.success(), "{completion:?}");
+    let items: Vec<serde_json::Value> = serde_json::from_slice(&completion.stdout).unwrap();
+    assert_eq!(items.len(), 2, "{items:?}");
+    assert_eq!(items[0]["label"], "offset:");
+    assert_eq!(items[0]["textEdit"]["newText"], "offset");
+    assert_eq!(items[1]["label"], "attempts_made:");
+    assert_eq!(items[1]["textEdit"]["newText"], "attempts_made");
+}
+
+#[test]
 fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
     let package = "examples/packages/upload_client";
     let file = "examples/packages/upload_client/src/resume.nv";

@@ -102,7 +102,7 @@ pub(super) fn complete<'a>(
     items
 }
 
-fn separator_follows(mut rest: &str) -> bool {
+pub(super) fn separator_follows(mut rest: &str) -> bool {
     loop {
         let next = rest.trim_start();
         let Some(comment) = next.strip_prefix("//") else {
