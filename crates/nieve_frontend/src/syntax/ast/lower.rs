@@ -45,6 +45,15 @@ fn function<'a>(node: Node<'_>, source: &'a str) -> Function<'a> {
         span: node.byte_range(),
         public: node.child_by_field_name("visibility").is_some(),
         name: field(node, "name", source),
+        type_parameters: node
+            .child_by_field_name("type_parameters")
+            .map(|list| {
+                children(list, "identifier", |node| text(node, source))
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            })
+            .unwrap_or_default(),
         parameters: node
             .child_by_field_name("parameters")
             .map(|list| children(list, "parameter", |node| parameter(node, source)))
@@ -121,6 +130,12 @@ fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
         "call_expression" => Some(Expr::Call {
             span: node.byte_range(),
             callee: field(node, "callee", source),
+            type_arguments: node.child_by_field_name("type_arguments").map(|list| {
+                children(list, "type_name", |node| type_name(node, source))
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            }),
             arguments: node
                 .child_by_field_name("arguments")
                 .map(|list| {
@@ -145,8 +160,11 @@ fn children<T>(node: Node<'_>, kind: &str, lower: impl FnMut(Node<'_>) -> T) -> 
 }
 
 fn type_field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<Text<'a>> {
-    let ty = node.child_by_field_name(name)?;
-    text(ty.named_child(0)?, source)
+    type_name(node.child_by_field_name(name)?, source)
+}
+
+fn type_name<'a>(node: Node<'_>, source: &'a str) -> Option<Text<'a>> {
+    text(node.named_child(0)?, source)
 }
 
 fn field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<Text<'a>> {

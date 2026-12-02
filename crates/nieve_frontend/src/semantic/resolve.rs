@@ -8,18 +8,27 @@ use crate::syntax::ast::{
 
 use super::builtins::{check_type, is_builtin_type};
 use super::model::{
-    Declaration, DeclarationId, FunctionInfo, Local, Name, Parameter, Reference, SemanticModel,
-    SymbolKind,
+    Declaration, DeclarationId, FunctionInfo, Local, Name, Parameter, Reference, ResolvedCall,
+    SemanticModel, SymbolKind,
 };
 
 pub(super) type Families<'a> = HashMap<&'a str, Vec<usize>>;
-type CallShape<'a> = Vec<(Option<&'a str>, Option<&'a str>)>;
+use super::types::Type;
+
+#[derive(PartialEq, Eq, Hash)]
+enum ShapeType<'a> {
+    Builtin(&'a str),
+    Parameter(usize),
+}
+
+type CallShape<'a> = (usize, Vec<(Option<&'a str>, Option<ShapeType<'a>>)>);
 
 struct CallSite<'call, 'a> {
     callee: &'call Text<'a>,
     span: &'call Range<usize>,
     arguments: &'call [Argument<'a>],
-    argument_types: &'call [Option<&'a str>],
+    argument_types: &'call [Option<Type<'a>>],
+    explicit_types: Option<&'call [Type<'a>]>,
 }
 
 pub(crate) fn analyze<'a>(
@@ -33,6 +42,7 @@ pub(crate) fn analyze<'a>(
             references: Vec::new(),
             diagnostics: Vec::new(),
             locals: Vec::new(),
+            calls: Vec::new(),
             visible_functions: Vec::new(),
         })
         .collect();
@@ -85,7 +95,7 @@ pub(crate) fn analyze<'a>(
             let actual =
                 model.resolve_block(body, function, &functions, &families[file], &names[file]);
             if let (Some(expected), Some(actual)) = (function.return_type, actual)
-                && type_mismatch(expected, actual)
+                && expected != actual
             {
                 model.diagnostics.push(Diagnostic {
                     code: "nv::semantic::return_type",
@@ -144,11 +154,18 @@ fn build_families<'a>(
 }
 
 fn call_shape<'a>(function: &FunctionInfo<'a>) -> CallShape<'a> {
-    function
+    let parameters = function
         .parameters
         .iter()
-        .map(|parameter| (parameter.label, parameter.ty))
-        .collect()
+        .map(|parameter| {
+            let ty = parameter.ty.map(|ty| match ty {
+                Type::Builtin(name) => ShapeType::Builtin(name),
+                Type::Parameter { index, .. } => ShapeType::Parameter(index),
+            });
+            (parameter.label, ty)
+        })
+        .collect();
+    (function.type_parameters.len(), parameters)
 }
 
 fn build_function<'a>(
@@ -166,6 +183,32 @@ fn build_function<'a>(
             kind: SymbolKind::Function,
         });
     }
+
+    let mut seen_types = HashSet::new();
+    let type_parameters: Vec<_> = function
+        .type_parameters
+        .iter()
+        .enumerate()
+        .map(|(parameter, name)| {
+            if !seen_types.insert(name.text) {
+                model.diagnostics.push(Diagnostic {
+                    code: "nv::semantic::duplicate_type_parameter",
+                    message: format!("type parameter `{}` is declared more than once", name.text),
+                    span: name.span.clone(),
+                });
+            }
+            model.declarations.push(Declaration {
+                id: DeclarationId::TypeParameter {
+                    function: index,
+                    parameter,
+                },
+                span: name.span.clone(),
+                signature: format!("type parameter {}", name.text).into(),
+                kind: SymbolKind::TypeParameter,
+            });
+            name.text
+        })
+        .collect();
 
     let mut parameters = Vec::new();
     for (parameter_index, parameter) in function.parameters.iter().enumerate() {
@@ -202,16 +245,20 @@ fn build_function<'a>(
             ParameterLabel::Positional(_) => (None, None),
         };
 
-        if let Some(ty) = &parameter.ty {
-            check_type(&mut model.diagnostics, ty);
-        }
-
         parameters.push(Parameter {
             binding,
             binding_id,
             label,
             label_id,
-            ty: parameter.ty.as_ref().map(|ty| ty.text),
+            ty: parameter
+                .ty
+                .as_ref()
+                .and_then(|ty| model.resolve_type(ty, index, &type_parameters)),
+            signature_prefix: parameter
+                .ty
+                .as_ref()
+                .and_then(|ty| source.get(parameter.span.start..ty.span.start))
+                .unwrap_or_default(),
         });
     }
 
@@ -244,12 +291,15 @@ fn build_function<'a>(
         }
     }
 
-    let return_type = function.return_type.as_ref().map(|ty| ty.text);
-    if let Some(ty) = &function.return_type {
-        check_type(&mut model.diagnostics, ty);
-    }
+    let return_type = function
+        .return_type
+        .as_ref()
+        .and_then(|ty| model.resolve_type(ty, index, &type_parameters));
 
     FunctionInfo {
+        id: index,
+        public: function.public,
+        type_parameters,
         parameters,
         bindings,
         return_type,
@@ -257,6 +307,34 @@ fn build_function<'a>(
 }
 
 impl<'a> SemanticModel<'a> {
+    fn resolve_type(
+        &mut self,
+        ty: &Text<'a>,
+        function: usize,
+        parameters: &[&str],
+    ) -> Option<Type<'a>> {
+        if let Some(parameter) = parameters.iter().position(|name| *name == ty.text) {
+            self.references.push(Reference {
+                span: ty.span.clone(),
+                target: DeclarationId::TypeParameter {
+                    function,
+                    parameter,
+                },
+                kind: SymbolKind::TypeParameter,
+            });
+            Some(Type::Parameter {
+                function,
+                index: parameter,
+                name: ty.text,
+            })
+        } else if is_builtin_type(ty.text) {
+            Some(Type::Builtin(ty.text))
+        } else {
+            check_type(&mut self.diagnostics, ty);
+            None
+        }
+    }
+
     fn resolve_block(
         &mut self,
         block: &Block<'a>,
@@ -264,7 +342,7 @@ impl<'a> SemanticModel<'a> {
         functions: &[FunctionInfo<'a>],
         families: &Families<'a>,
         by_name: &HashMap<&'a str, Vec<usize>>,
-    ) -> Option<&'a str> {
+    ) -> Option<Type<'a>> {
         let mut declared = HashSet::new();
         for statement in &block.statements {
             let value = match statement {
@@ -277,12 +355,11 @@ impl<'a> SemanticModel<'a> {
                 span, binding, ty, ..
             } = statement
             {
-                let expected = ty.as_ref().map(|ty| {
-                    check_type(&mut self.diagnostics, ty);
-                    ty.text
-                });
+                let expected = ty
+                    .as_ref()
+                    .and_then(|ty| self.resolve_type(ty, function.id, &function.type_parameters));
                 if let (Some(expected), Some(actual), Some(value)) = (expected, actual, value)
-                    && type_mismatch(expected, actual)
+                    && expected != actual
                 {
                     self.diagnostics.push(Diagnostic {
                         code: "nv::semantic::binding_type",
@@ -308,11 +385,11 @@ impl<'a> SemanticModel<'a> {
         }
         match &block.tail {
             Some(tail) => self.resolve_expression(tail, function, functions, families, by_name),
-            None => Some("Unit"),
+            None => Some(Type::Builtin("Unit")),
         }
     }
 
-    fn declare_local(&mut self, binding: &Text<'a>, ty: Option<&'a str>, visible: Range<usize>) {
+    fn declare_local(&mut self, binding: &Text<'a>, ty: Option<Type<'a>>, visible: Range<usize>) {
         let declaration = self.declarations.len();
         self.declarations.push(Declaration {
             id: DeclarationId::Local(declaration),
@@ -331,7 +408,7 @@ impl<'a> SemanticModel<'a> {
         });
     }
 
-    fn resolve_local(&mut self, name: &Text<'_>) -> Option<Option<&'a str>> {
+    fn resolve_local(&mut self, name: &Text<'_>) -> Option<Option<Type<'a>>> {
         let local = self
             .visible_locals(name.span.start)
             .find(|local| local.name == name.text)?;
@@ -351,9 +428,9 @@ impl<'a> SemanticModel<'a> {
         functions: &[FunctionInfo<'a>],
         families: &Families<'a>,
         by_name: &HashMap<&'a str, Vec<usize>>,
-    ) -> Option<&'a str> {
+    ) -> Option<Type<'a>> {
         match expression {
-            Expr::Integer(_) => Some("Int"),
+            Expr::Integer(_) => Some(Type::Builtin("Int")),
             Expr::Block(block) => self.resolve_block(block, function, functions, families, by_name),
             Expr::Name(name) => {
                 if let Some(ty) = self.resolve_local(name) {
@@ -396,6 +473,7 @@ impl<'a> SemanticModel<'a> {
             Expr::Call {
                 span,
                 callee,
+                type_arguments,
                 arguments,
             } => {
                 let argument_types: Vec<_> = arguments
@@ -406,20 +484,27 @@ impl<'a> SemanticModel<'a> {
                         })
                     })
                     .collect();
-                let target = callee.as_ref().and_then(|callee| {
-                    self.select_overload(
-                        CallSite {
-                            callee,
-                            span,
-                            arguments,
-                            argument_types: &argument_types,
-                        },
-                        function,
-                        functions,
-                        families,
-                    )
-                });
-                target.and_then(|index| functions[index].return_type)
+                let explicit = if let Some(types) = type_arguments {
+                    let resolved: Vec<_> = types
+                        .iter()
+                        .map(|ty| self.resolve_type(ty, function.id, &function.type_parameters))
+                        .collect();
+                    Some(resolved.into_iter().collect::<Option<Vec<_>>>()?)
+                } else {
+                    None
+                };
+                self.select_overload(
+                    CallSite {
+                        callee: callee.as_ref()?,
+                        span,
+                        arguments,
+                        argument_types: &argument_types,
+                        explicit_types: explicit.as_deref(),
+                    },
+                    function,
+                    functions,
+                    families,
+                )
             }
         }
     }
@@ -430,12 +515,13 @@ impl<'a> SemanticModel<'a> {
         function: &FunctionInfo<'a>,
         functions: &[FunctionInfo<'a>],
         families: &Families<'a>,
-    ) -> Option<usize> {
+    ) -> Option<Type<'a>> {
         let CallSite {
             callee,
             span: call_span,
             arguments,
             argument_types,
+            explicit_types,
         } = call;
         if self.resolve_local(callee).is_some() {
             self.diagnostics.push(Diagnostic {
@@ -505,17 +591,31 @@ impl<'a> SemanticModel<'a> {
             return None;
         }
 
-        let by_types: Vec<_> = by_labels
-            .iter()
-            .copied()
-            .filter(|&index| types_match(argument_types, &functions[index]))
-            .collect();
+        let mut by_types = Vec::new();
+        let mut failure = None;
+        for &index in &by_labels {
+            let target = &functions[index];
+            match super::inference::match_call(target, explicit_types, argument_types) {
+                Ok(substitutions) => by_types.push((index, substitutions)),
+                Err(error) => failure = Some(error),
+            }
+        }
         if by_types.is_empty() {
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::no_match",
-                message: format!("no overload of `{}` matches this call", callee.text),
-                span: callee.span.clone(),
-            });
+            if let [index] = by_labels.as_slice()
+                && let Some(error) = failure
+                && (explicit_types.is_some() || !functions[*index].type_parameters.is_empty())
+            {
+                if let Some(diagnostic) = error.diagnostic(&functions[*index], call_span, arguments)
+                {
+                    self.diagnostics.push(diagnostic);
+                }
+            } else {
+                self.diagnostics.push(Diagnostic {
+                    code: "nv::semantic::no_match",
+                    message: format!("no overload of `{}` matches this call", callee.text),
+                    span: callee.span.clone(),
+                });
+            }
             return None;
         }
         if by_types.len() > 1 {
@@ -531,14 +631,40 @@ impl<'a> SemanticModel<'a> {
             return None;
         }
 
-        let index = by_types[0];
+        let (index, substitutions) = by_types.pop()?;
         self.references.push(Reference {
             span: callee.span.clone(),
             target: DeclarationId::Function(index),
             kind: SymbolKind::Function,
         });
-        self.bind_argument_labels(arguments, &functions[index]);
-        Some(index)
+        let target = &functions[index];
+        self.bind_argument_labels(arguments, target);
+        let result = target
+            .return_type
+            .and_then(|ty| ty.substitute(&substitutions));
+        if !target.type_parameters.is_empty()
+            && let Some(result) = result
+            && let Some(parameters) = target
+                .parameters
+                .iter()
+                .map(|parameter| {
+                    let ty = parameter.ty?.substitute(&substitutions)?;
+                    Some(format!("{}{ty}", parameter.signature_prefix))
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let visibility = if target.public { "pub " } else { "" };
+            self.calls.push(ResolvedCall {
+                span: callee.span.clone(),
+                signature: format!(
+                    "{visibility}function {}({}) -> {result}",
+                    callee.text,
+                    parameters.join(", ")
+                ),
+                parameters,
+            });
+        }
+        result
     }
 
     fn check_arguments(&mut self, arguments: &[Argument<'a>], target: &FunctionInfo<'a>) {
@@ -616,20 +742,6 @@ fn labels_match(arguments: &[Argument<'_>], target: &FunctionInfo<'_>) -> bool {
         })
 }
 
-fn types_match(argument_types: &[Option<&str>], target: &FunctionInfo<'_>) -> bool {
-    argument_types
-        .iter()
-        .zip(&target.parameters)
-        .all(|(actual, parameter)| match (actual, parameter.ty) {
-            (Some(actual), Some(expected))
-                if is_builtin_type(actual) && is_builtin_type(expected) =>
-            {
-                *actual == expected
-            }
-            _ => true,
-        })
-}
-
 fn header<'a>(function: &Function<'a>, source: &'a str) -> &'a str {
     let end = function
         .body
@@ -667,7 +779,7 @@ fn argument_count_message(expected: usize, found: usize) -> String {
     format!("expected {expected} {noun}, found {found}")
 }
 
-fn expression_span(expression: &Expr<'_>) -> Range<usize> {
+pub(super) fn expression_span(expression: &Expr<'_>) -> Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
         Expr::Integer(value) => value.span.clone(),
@@ -676,16 +788,83 @@ fn expression_span(expression: &Expr<'_>) -> Range<usize> {
     }
 }
 
-fn type_mismatch(expected: &str, actual: &str) -> bool {
-    expected != actual && is_builtin_type(expected) && is_builtin_type(actual)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::{Diagnostic, parse};
 
     fn analyze(source: &str) -> Vec<Diagnostic> {
         parse(source).unwrap().diagnostics(source)
+    }
+
+    #[test]
+    fn infers_and_forwards_scoped_type_parameters() {
+        let source = "function [T, U] select(_ primary: T, _ context: U) -> T { primary }
+function [T] carry(_ input: T) -> T {
+    let confirmed: T = select[T, Int](input, 1);
+    confirmed
+}
+function departure(_ seal: Bool) -> Bool { carry(seal) }";
+        let diagnostics = analyze(source);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let parsed = parse(source).unwrap();
+        let callee = source.rfind("carry(seal)").unwrap();
+        let symbol = parsed.symbol_at(source, callee).unwrap();
+        assert_eq!(symbol.signature, "function carry(_ input: Bool) -> Bool");
+        let type_use = source.find("select[T").unwrap() + "select[".len();
+        let type_parameter = parsed.symbol_at(source, type_use).unwrap();
+        assert_eq!(
+            type_parameter.definition.start,
+            source.find("[T] carry").unwrap() + 1
+        );
+    }
+
+    #[test]
+    fn explains_generic_call_failures_at_the_conflict() {
+        let header = "function [T] verify(reported _reported: T, verified: T) -> T { verified }";
+        let cases = [
+            (
+                "verify(reported: 4, verified: seal)",
+                "nv::semantic::type_argument_conflict",
+                "argument 1 inferred `T` as `Int`, but argument 2 has type `Bool`",
+                "seal",
+            ),
+            (
+                "verify[Int](reported: seal, verified: 4)",
+                "nv::semantic::type_argument_conflict",
+                "the explicit type argument sets `T` to `Int`, but argument 1 has type `Bool`",
+                "seal",
+            ),
+            (
+                "verify[Int, Bool](reported: 4, verified: 5)",
+                "nv::semantic::type_argument_count",
+                "expected 1 type argument, found 2",
+                "verify[Int, Bool](reported: 4, verified: 5)",
+            ),
+        ];
+        for (body, code, message, span) in cases {
+            let source = format!("{header}\nfunction release(_ seal: Bool) -> Int {{ {body} }}");
+            let diagnostics = analyze(&source);
+            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+            assert_eq!(diagnostics[0].code, code);
+            assert_eq!(diagnostics[0].message, message);
+            assert_eq!(&source[diagnostics[0].span.clone()], span);
+        }
+        let unresolved =
+            "function [T] read() -> T { read[T]() }\nfunction report() -> Int { read() }";
+        assert_eq!(
+            analyze(unresolved)[0].code,
+            "nv::semantic::cannot_infer_type_argument"
+        );
+        assert!(analyze(&unresolved.replace("{ read() }", "{ read[Int]() }")).is_empty());
+    }
+
+    #[test]
+    fn generic_candidates_preserve_overload_ambiguity() {
+        let source = "function [T] read(_ value: T) -> T { value }
+function read(_ value: Int) -> Int { value }
+function report() -> Int { read(1) }";
+        assert_eq!(analyze(source)[0].code, "nv::semantic::ambiguous_call");
+        assert!(analyze(&source.replace("read(1)", "read[Int](1)")).is_empty());
     }
 
     #[test]

@@ -84,10 +84,11 @@ impl<'a> ModuleAnalysis<'a> {
                 .symbol_for(id, kind)
                 .map(|symbol| (file, symbol));
         }
-        self.models
-            .iter()
-            .enumerate()
-            .find_map(|(index, model)| model.symbol_for(id, kind).map(|symbol| (index, symbol)))
+        self.models.iter().enumerate().find_map(|(index, model)| {
+            model
+                .symbol_for(id, kind)
+                .map(|symbol| (index, self.models[file].with_call_signature(offset, symbol)))
+        })
     }
 
     pub fn references_at(
@@ -159,29 +160,12 @@ impl<'a> ModuleAnalysis<'a> {
             })
             .collect();
         let updated = analyze_sources(&inputs, self.layout.clone());
-        let preserved =
-            self.models
-                .iter()
-                .zip(&updated.models)
-                .zip(&spans)
-                .all(|((old, new), spans)| {
-                    let duplicates = |model: &SemanticModel<'_>| {
-                        model
-                            .diagnostics()
-                            .iter()
-                            .filter(|diagnostic| {
-                                matches!(
-                                    diagnostic.code,
-                                    "nv::semantic::import_conflict"
-                                        | "nv::semantic::duplicate_declaration"
-                                        | "nv::semantic::duplicate_binding"
-                                )
-                            })
-                            .count()
-                    };
-                    duplicates(new) <= duplicates(old)
-                        && old.same_resolution(new, spans, new_name.len())
-                });
+        let preserved = self
+            .models
+            .iter()
+            .zip(&updated.models)
+            .zip(&spans)
+            .all(|((old, new), spans)| old.same_resolution(new, spans, new_name.len()));
         preserved.then_some(edits)
     }
 }

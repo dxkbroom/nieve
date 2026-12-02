@@ -30,7 +30,9 @@ pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
             let (file, symbol) = semantic.symbol_at(index, offset)?;
             let (_, target) = module.file(file);
             let placeholder = target.text.get(symbol.definition.clone())?.to_owned();
-            let span = if file != index || symbol.kind == SymbolKind::Local {
+            let span = if file != index
+                || matches!(symbol.kind, SymbolKind::Local | SymbolKind::TypeParameter)
+            {
                 semantic
                     .references_at(index, offset, true)
                     .into_iter()

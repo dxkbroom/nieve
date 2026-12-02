@@ -1,0 +1,12 @@
+#![scope::import(records::review, members: [prefer_verified])]
+
+// Temperatures are whole degrees Celsius. The calibrated probe checks the driver's reading.
+pub function loading_temperature(driver_reading: Int, calibrated_probe: Int) -> Int {
+    let verified: Int = prefer_verified(reported: driver_reading, verified: calibrated_probe);
+    verified
+}
+
+// A manual inspection verifies the seal sensor before the trailer leaves.
+pub function seal_closed(sensor_closed: Bool, inspector_confirmed: Bool) -> Bool {
+    prefer_verified(reported: sensor_closed, verified: inspector_confirmed)
+}

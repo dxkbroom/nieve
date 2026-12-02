@@ -24,13 +24,17 @@ module.exports = grammar({
     module_path: $ => seq($.identifier, repeat(seq('::', $.identifier))),
 
     function_declaration: $ => seq(
-      optional(field('visibility', 'pub')), 'function', field('name', $.identifier),
+      optional(field('visibility', 'pub')), 'function',
+      optional(field('type_parameters', $.type_parameters)), field('name', $.identifier),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
       field('body', $.block),
     ),
 
     parameter_list: $ => seq('(', commaList($.parameter), ')'),
+
+    type_parameters: $ => seq('[', nonemptyCommaList($.identifier), ']'),
+    type_arguments: $ => seq('[', nonemptyCommaList($.type_name), ']'),
 
     parameter: $ => seq(
       optional(field('external_label', choice('_', $.identifier))),
@@ -54,7 +58,9 @@ module.exports = grammar({
     _expression: $ => choice($.call_expression, $.identifier, $.integer, $.block),
 
     call_expression: $ => seq(
-      field('callee', $.identifier), field('arguments', $.argument_list),
+      field('callee', $.identifier),
+      optional(field('type_arguments', $.type_arguments)),
+      field('arguments', $.argument_list),
     ),
 
     argument_list: $ => seq('(', commaList($.argument), ')'),
@@ -71,5 +77,9 @@ module.exports = grammar({
 });
 
 function commaList(rule) {
-  return optional(seq(rule, repeat(seq(',', rule))));
+  return optional(nonemptyCommaList(rule));
+}
+
+function nonemptyCommaList(rule) {
+  return seq(rule, repeat(seq(',', rule)));
 }

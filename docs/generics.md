@@ -4,9 +4,19 @@ Nieve uses square brackets for generic parameter declarations and generic argume
 Kotlin-inspired placement of generic parameters before callable names, and
 Scala-inspired declaration-site variance.
 
-This document records the preferred syntax and design direction. It is not yet a
-complete type-system specification. Examples assume the proposed type and trait
-semantics described below.
+The first implementation covers generic functions. The type and trait designs
+below describe further proposals.
+
+## Generic functions in the checker
+
+Declare a type parameter before the function name. A call can supply types in
+brackets or let the checker infer them from the value arguments. Each occurrence
+of the same type parameter must agree. Use an explicit type argument when the
+call arguments provide no type for that parameter.
+
+The [cold-chain handoff example](../examples/packages/cold_chain/README.md)
+uses one review rule for temperature readings and seal inspections. Run
+`nieve check examples/packages/cold_chain` to check the whole package.
 
 ## Generic syntax
 
@@ -14,17 +24,21 @@ Generic parameters follow the name of a type declaration and precede the name of
 function declaration. Generic arguments follow the name being instantiated.
 
 ```nieve
+function [T] prefer_verified(reported _reported: T, verified: T) -> T {
+    verified
+}
+
+function dispatch_temperature(booking_reading: Int, calibrated_probe: Int) -> Int {
+    prefer_verified[Int](reported: booking_reading, verified: calibrated_probe)
+}
+```
+
+Proposed generic type declarations follow the same bracket convention.
+
+```nieve
 struct Box[T] {
     value: T
 }
-
-function [T] identity(_ value: T) -> T {
-    return value
-}
-
-let box: Box[Int] = Box(value: 42)
-let value = identity[Int](42)
-let inferred = identity(42)
 ```
 
 Type arguments and ordinary value arguments use distinct delimiters: `[]` and
@@ -385,7 +399,8 @@ existing effect and context specifications.
 | Variance inference and use-site variance | Open |
 | Generic argument vs. indexing disambiguation | Open |
 | Full subtyping, trait and effect compatibility rules | Open |
-| Generic inference, specialization and runtime representation | Open |
+| Generic function inference from value arguments | Implemented |
+| Broader inference, specialization and runtime representation | Open |
 
 The generic syntax used in older design documents may still use angle brackets
 or place parameters after callable names. Those examples should be migrated when

@@ -29,6 +29,7 @@ pub struct Function<'a> {
     pub span: Range<usize>,
     pub public: bool,
     pub name: Option<Text<'a>>,
+    pub type_parameters: Vec<Text<'a>>,
     pub parameters: Vec<Parameter<'a>>,
     pub return_type: Option<Text<'a>>,
     pub body: Option<Block<'a>>,
@@ -79,6 +80,7 @@ pub enum Expr<'a> {
     Call {
         span: Range<usize>,
         callee: Option<Text<'a>>,
+        type_arguments: Option<Vec<Text<'a>>>,
         arguments: Vec<Argument<'a>>,
     },
 }

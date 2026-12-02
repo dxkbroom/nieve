@@ -47,7 +47,11 @@ fn recovered_parameters(node: Node<'_>, offset: usize) -> Option<Node<'_>> {
     } else {
         first
     };
-    if keyword.kind() != "function" || header.next()?.kind() != "identifier" {
+    let mut name = header.next()?;
+    if name.kind() == "type_parameters" {
+        name = header.next()?;
+    }
+    if keyword.kind() != "function" || name.kind() != "identifier" {
         return None;
     }
     let parameters = header.next()?;
@@ -273,16 +277,27 @@ pub(super) fn argument_context<'tree, 'a>(
             "{" if blocks == 0 => return None,
             "{" => blocks -= 1,
             _ if blocks > 0 => {}
+            "]" => skip_type_arguments(&mut tokens)?,
             ")" => depth += 1,
             "(" if depth == 0 => {
                 if current_label.is_none() {
                     current_label = label_before(source, offset);
                 }
                 labels_rev.push(current_label);
-                let callee = tokens.next()?;
-                if callee.kind() != "identifier"
-                    || tokens.next().is_some_and(|node| node.kind() == "function")
-                {
+                let mut callee = tokens.next()?;
+                if callee.kind() == "]" {
+                    skip_type_arguments(&mut tokens)?;
+                    callee = tokens.next()?;
+                }
+                if callee.kind() != "identifier" {
+                    return None;
+                }
+                let mut previous = tokens.next();
+                if previous.is_some_and(|node| node.kind() == "]") {
+                    skip_type_arguments(&mut tokens)?;
+                    previous = tokens.next();
+                }
+                if previous.is_some_and(|node| node.kind() == "function") {
                     return None;
                 }
                 labels_rev.reverse();
@@ -301,6 +316,17 @@ pub(super) fn argument_context<'tree, 'a>(
                 expect_label = false;
             }
             _ => {}
+        }
+    }
+    None
+}
+
+fn skip_type_arguments<'tree>(tokens: &mut impl Iterator<Item = Node<'tree>>) -> Option<()> {
+    for token in tokens {
+        match token.kind() {
+            "[" => return Some(()),
+            "identifier" | "," => {}
+            _ => return None,
         }
     }
     None

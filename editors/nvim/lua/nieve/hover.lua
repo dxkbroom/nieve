@@ -43,6 +43,10 @@ local function open_preview(lines, title)
 end
 
 local function preview_signature(signature)
+    if signature:match("^type parameter ") then
+        open_preview({ signature }, " Type parameter ")
+        return
+    end
     local is_function = signature:match("^function%f[^%w_]") ~= nil
         or signature:match("^pub%s+function%f[^%w_]") ~= nil
     local is_local = signature:match("^let ") ~= nil

@@ -1,0 +1,15 @@
+#![scope::import(loading::trailer, members: [loading_temperature])]
+#![scope::import(records::review, members: [prefer_verified])]
+
+// Dispatch uses the verified loading reading in place of the preliminary booking reading.
+function release_temperature(booking_reading: Int, driver_reading: Int, calibrated_probe: Int) -> Int {
+    let loading_reading = loading_temperature(
+        driver_reading: driver_reading,
+        calibrated_probe: calibrated_probe
+    );
+    prefer_verified[Int](reported: booking_reading, verified: loading_reading)
+}
+
+function bay_twelve_temperature() -> Int {
+    release_temperature(booking_reading: 4, driver_reading: 5, calibrated_probe: 3)
+}

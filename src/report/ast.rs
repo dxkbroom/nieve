@@ -29,6 +29,9 @@ pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
                 text(function.name.as_ref()),
                 span(&function.span)
             )?;
+            for parameter in &function.type_parameters {
+                writeln!(f, "    TypeParameter {}", text(Some(parameter)))?;
+            }
             for param in &function.parameters {
                 let label = match &param.external_label {
                     ParameterLabel::Implicit => param.binding.as_ref(),
@@ -102,6 +105,7 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
             span: range,
             callee,
             arguments,
+            type_arguments,
         }) => {
             writeln!(
                 f,
@@ -111,6 +115,9 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
                 span(range)
             )?;
             let indent = indent + 2;
+            for ty in type_arguments.iter().flatten() {
+                writeln!(f, "{:indent$}TypeArgument {}", "", text(Some(ty)))?;
+            }
             for arg in arguments {
                 writeln!(
                     f,

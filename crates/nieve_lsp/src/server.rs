@@ -223,6 +223,7 @@ fn completion_items(
                 SymbolKind::Module => (CompletionItemKind::MODULE, 2),
                 SymbolKind::Keyword => (CompletionItemKind::KEYWORD, 2),
                 SymbolKind::Reference => (CompletionItemKind::REFERENCE, 2),
+                SymbolKind::TypeParameter => (CompletionItemKind::TYPE_PARAMETER, 1),
             };
             let text_edit = item.edit.map(|edit| {
                 CompletionTextEdit::Edit(TextEdit::new(

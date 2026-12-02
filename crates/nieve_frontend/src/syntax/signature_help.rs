@@ -1,11 +1,13 @@
+use std::borrow::Cow;
+
 use tree_sitter::Node;
 
 use super::call;
 use crate::semantic::SemanticModel;
 
 pub struct CallSignature<'a> {
-    pub label: &'a str,
-    pub parameters: Vec<&'a str>,
+    pub label: Cow<'a, str>,
+    pub parameters: Vec<Cow<'a, str>>,
 }
 
 pub struct CallSignatureHelp<'a> {
@@ -36,6 +38,20 @@ pub(super) fn at<'a>(
     if call::is_local(semantic, source, callee) {
         return None;
     }
+    if let Some(call) = semantic.call_at(callee.start_byte()) {
+        let active_parameter = call
+            .parameters
+            .len()
+            .checked_sub(1)
+            .map(|last| index.min(last));
+        return Some(CallSignatureHelp {
+            signatures: vec![CallSignature {
+                label: call.signature.clone().into(),
+                parameters: call.parameters.iter().cloned().map(Cow::Owned).collect(),
+            }],
+            active_parameter,
+        });
+    }
     let declarations = call::applicable_callees(functions, source, callee, index, &labels);
     if declarations.is_empty() {
         return None;
@@ -50,9 +66,12 @@ pub(super) fn at<'a>(
         let parameters: Vec<_> = parameters
             .named_children(&mut cursor)
             .filter(|node| node.kind() == "parameter")
-            .map(|node| source.get(node.byte_range()))
+            .map(|node| source.get(node.byte_range()).map(Cow::Borrowed))
             .collect::<Option<_>>()?;
-        signatures.push(CallSignature { label, parameters });
+        signatures.push(CallSignature {
+            label: label.into(),
+            parameters,
+        });
     }
     let active_parameter = signatures
         .iter()

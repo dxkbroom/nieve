@@ -1,6 +1,7 @@
 use std::ops::Range;
 use std::{borrow::Cow, collections::HashMap};
 
+use super::types::Type;
 use crate::{Diagnostic, parse};
 
 /// What an identifier occurrence denotes.
@@ -13,6 +14,7 @@ pub enum SymbolKind {
     Module,
     Keyword,
     Reference,
+    TypeParameter,
 }
 
 /// A declaration or reference resolved by the semantic model.
@@ -34,6 +36,7 @@ pub(super) enum DeclarationId {
     Function(usize),
     Parameter { function: usize, parameter: usize },
     Label { function: usize, parameter: usize },
+    TypeParameter { function: usize, parameter: usize },
     Local(usize),
 }
 
@@ -55,20 +58,30 @@ pub(super) struct Parameter<'a> {
     pub(super) binding_id: Option<DeclarationId>,
     pub(super) label: Option<&'a str>,
     pub(super) label_id: Option<DeclarationId>,
-    pub(super) ty: Option<&'a str>,
+    pub(super) ty: Option<Type<'a>>,
+    pub(super) signature_prefix: &'a str,
 }
 
 pub(super) struct FunctionInfo<'a> {
+    pub(super) id: usize,
+    pub(super) public: bool,
+    pub(super) type_parameters: Vec<&'a str>,
     pub(super) parameters: Vec<Parameter<'a>>,
     pub(super) bindings: HashMap<&'a str, Option<usize>>,
-    pub(super) return_type: Option<&'a str>,
+    pub(super) return_type: Option<Type<'a>>,
 }
 
 pub(super) struct Local<'a> {
     pub(super) name: &'a str,
     pub(super) visible: Range<usize>,
     pub(super) declaration: usize,
-    pub(super) ty: Option<&'a str>,
+    pub(super) ty: Option<Type<'a>>,
+}
+
+pub(crate) struct ResolvedCall {
+    pub(crate) span: Range<usize>,
+    pub(crate) signature: String,
+    pub(crate) parameters: Vec<String>,
 }
 
 /// Resolved declarations, references and semantic diagnostics for one source file.
@@ -77,6 +90,7 @@ pub struct SemanticModel<'a> {
     pub(super) references: Vec<Reference>,
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) locals: Vec<Local<'a>>,
+    pub(super) calls: Vec<ResolvedCall>,
     pub(crate) visible_functions: Vec<(usize, usize)>,
 }
 
@@ -89,6 +103,18 @@ impl<'a> SemanticModel<'a> {
     pub fn symbol_at(&self, offset: usize) -> Option<Symbol<'a>> {
         let (id, kind) = self.occurrence_at(offset)?;
         self.symbol_for(id, kind)
+            .map(|symbol| self.with_call_signature(offset, symbol))
+    }
+
+    pub(crate) fn call_at(&self, offset: usize) -> Option<&ResolvedCall> {
+        self.calls.iter().find(|call| contains(&call.span, offset))
+    }
+
+    pub(super) fn with_call_signature(&self, offset: usize, mut symbol: Symbol<'a>) -> Symbol<'a> {
+        if let Some(call) = self.call_at(offset) {
+            symbol.signature = Cow::Owned(call.signature.clone());
+        }
+        symbol
     }
 
     pub(super) fn occurrence_at(&self, offset: usize) -> Option<(DeclarationId, SymbolKind)> {
@@ -173,7 +199,7 @@ impl<'a> SemanticModel<'a> {
         spans
     }
 
-    /// Return no edit if renaming a local would change which declarations names refer to.
+    /// Return no edit if renaming a scoped binding would change name resolution.
     pub fn rename_spans(
         &self,
         source: &str,
@@ -183,7 +209,10 @@ impl<'a> SemanticModel<'a> {
         let spans = self.references_at(offset, true);
         if matches!(
             self.occurrence_at(offset),
-            Some((DeclarationId::Local(_), _))
+            Some((
+                DeclarationId::Local(_) | DeclarationId::TypeParameter { .. },
+                _
+            ))
         ) {
             let renamed = renamed_source(source, &spans, new_name);
             let updated = parse(&renamed).ok()?.semantic(&renamed);
@@ -201,7 +230,23 @@ impl<'a> SemanticModel<'a> {
         new_len: usize,
     ) -> bool {
         let old_len = spans.first().map_or(0, Range::len);
-        self.locals.len() == updated.locals.len()
+        let conflicts = |model: &SemanticModel<'_>| {
+            model
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| {
+                    matches!(
+                        diagnostic.code,
+                        "nv::semantic::import_conflict"
+                            | "nv::semantic::duplicate_declaration"
+                            | "nv::semantic::duplicate_binding"
+                            | "nv::semantic::duplicate_type_parameter"
+                    )
+                })
+                .count()
+        };
+        conflicts(updated) <= conflicts(self)
+            && self.locals.len() == updated.locals.len()
             && self.references.len() == updated.references.len()
             && self
                 .references

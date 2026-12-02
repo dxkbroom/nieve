@@ -422,6 +422,53 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
 }
 
 #[test]
+fn cold_chain_package_shows_inferred_and_explicit_generic_calls() {
+    let check = nieve(&["check", "examples/packages/cold_chain", "--format", "json"]);
+    assert!(check.status.success(), "{check:?}");
+    assert_eq!(check.stdout, b"[]\n");
+    for (file, needle, ty) in [
+        (
+            "loading/trailer.nv",
+            "prefer_verified(reported: driver",
+            "Int",
+        ),
+        (
+            "loading/trailer.nv",
+            "prefer_verified(reported: sensor",
+            "Bool",
+        ),
+        ("dispatch.nv", "prefer_verified[Int](", "Int"),
+    ] {
+        let file = format!("examples/packages/cold_chain/src/{file}");
+        let source = std::fs::read_to_string(&file).unwrap();
+        let (line, column) = source
+            .lines()
+            .enumerate()
+            .find_map(|(line, text)| text.find(needle).map(|column| (line + 1, column + 1)))
+            .unwrap();
+        let probe = |command, position: String| {
+            let output = nieve(&["lsp", command, &file, &position]);
+            assert!(output.status.success(), "{output:?}");
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+        };
+        let call = format!("{line}:{column}");
+        let expected = format!(
+            "pub function prefer_verified(reported _reported: {ty}, verified: {ty}) -> {ty}"
+        );
+        assert_eq!(probe("hover", call.clone())["contents"]["value"], expected);
+        assert!(
+            probe("definition", call)["uri"]
+                .as_str()
+                .unwrap()
+                .ends_with("/src/records/review.nv")
+        );
+        let opening = needle.find('(').unwrap();
+        let signature = probe("signature-help", format!("{line}:{}", column + opening + 1));
+        assert_eq!(signature["signatures"][0]["label"], expected);
+    }
+}
+
+#[test]
 fn imported_functions_work_in_checks_and_lsp() {
     let package = "examples/packages/basic";
     let file = "examples/packages/basic/src/main.nv";

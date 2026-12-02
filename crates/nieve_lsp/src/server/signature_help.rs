@@ -32,14 +32,14 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
                     .signatures
                     .into_iter()
                     .map(|signature| SignatureInformation {
-                        label: signature.label.to_owned(),
+                        label: signature.label.into_owned(),
                         documentation: None,
                         parameters: Some(
                             signature
                                 .parameters
                                 .into_iter()
                                 .map(|parameter| ParameterInformation {
-                                    label: ParameterLabel::Simple(parameter.to_owned()),
+                                    label: ParameterLabel::Simple(parameter.into_owned()),
                                     documentation: None,
                                 })
                                 .collect(),
