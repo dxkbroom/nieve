@@ -264,6 +264,23 @@ vim.api.nvim_buf_set_lines(buf, 5, 6, false, { source[6] })
 assert(vim.wait(5000, function() return #vim.diagnostic.get(buf) == 0 end), "diagnostic did not clear")
 assert(vim.fn.filereadable(path) == 0, "the smoke test should exercise unsaved text")
 
+vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
+    "const PORT = #:UInt16(8080);",
+    "function sample() -> IndexMap<String, List<Int>> {",
+    '    IndexMap ["cold": [1, 2]]',
+    "}",
+})
+local map_hover = "An insertion-ordered mapping from keys of type K to values of type V."
+    .. " Construct it with IndexMap [key: value].\n\nIndexMap<K, V>"
+local list_hover = "An ordered collection of elements of type T."
+    .. " Construct it with [element, element].\n\nList<T>"
+local unsigned_hover = "An unsigned integer with the width given in bits by its type name.\n\nUInt16"
+assert_hover({ 2, 21 }, map_hover, " Built-in type ", "@type.nieve", true)
+assert_hover({ 2, 38 }, list_hover, " Built-in type ", "@type.nieve", true)
+assert_hover({ 3, 4 }, map_hover, " Built-in type ", "@type.nieve", true)
+assert_hover({ 1, 15 }, unsigned_hover, " Built-in type ", "@type.nieve", true)
+vim.api.nvim_buf_set_lines(buf, 0, -1, false, source)
+
 local custom_hover = function() end
 local default_opts = vim.deepcopy(spec.opts)
 default_opts.inlay_hints = nil

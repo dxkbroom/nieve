@@ -38,7 +38,9 @@ publish(List [1, 2]);
 
 ## Custom collections
 
-A struct can implement the built-in `FromElements` or `FromEntries` trait in the file that declares it. Each trait permits one conformance per struct. The associated types specify what the checker accepts inside the brackets.
+A struct can implement the built-in `FromElements` or `FromEntries` trait in the file that declares it. Each trait permits one conformance per struct. The associated types specify what the checker accepts inside the brackets. Use their names in the construction method’s signature. The checker resolves them to the types assigned in that `impl`.
+
+### Constructing from elements
 
 ```nieve
 struct Readings {
@@ -48,7 +50,7 @@ struct Readings {
 impl FromElements for Readings {
     type Element = Int;
 
-    function from_elements(_ values: List<Int>) -> Self {
+    function from_elements(_ values: List<Element>) -> Self {
         Readings(values: values)
     }
 }
@@ -58,6 +60,29 @@ function initial_readings() -> Readings {
 }
 ```
 
-For `FromEntries`, declare `type Key` and `type Value` and provide `function from_entries(_ entries: List<Entry<Key, Value>>) -> Self`, substituting the concrete associated types in the signature. Read an entry’s fields with `entry.key` and `entry.value`. The construction input preserves source order and duplicates. The collection determines what to do with equal elements or keys. A custom construction function can declare a typed error.
+### Constructing from entries
+
+Implement `FromEntries` and declare the associated types `Key` and `Value`. The method receives a list of entries in source order, including duplicate keys. This example uses integer keys and keeps both entries for the same zone.
+
+```nieve
+struct ZoneReport {
+    entries: List<Entry<Int, String>>
+}
+
+impl FromEntries for ZoneReport {
+    type Key = Int;
+    type Value = String;
+
+    function from_entries(_ entries: List<Entry<Key, Value>>) -> Self {
+        ZoneReport(entries: entries)
+    }
+}
+
+function zone_report() -> ZoneReport {
+    [2: "inspection started", 2: "inspection complete"]
+}
+```
+
+Read an entry’s fields with `entry.key` and `entry.value`. The collection determines what to do with equal elements or keys. A custom construction function can declare a typed error.
 
 The checker supports these two built-in construction traits for concrete structs. General trait declarations, generic structs, and user-defined trait bounds are design work.

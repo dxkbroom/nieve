@@ -94,6 +94,16 @@ impl<'a> ModuleAnalysis<'a> {
             .collect()
     }
 
+    /// Inferred types and their insertion offsets after unannotated `let` names.
+    pub fn binding_type_hints(&self, file: usize) -> impl Iterator<Item = (usize, String)> + '_ {
+        let model = &self.models[file];
+        model.locals.iter().filter_map(|local| {
+            let ty = local.ty.as_ref().filter(|_| local.show_type_hint)?;
+            let offset = model.declarations[local.declaration].span.end;
+            Some((offset, ty.to_string()))
+        })
+    }
+
     pub fn inferred_throws(&self, file: usize) -> &[InferredThrows] {
         &self.models[file].inferred_throws
     }

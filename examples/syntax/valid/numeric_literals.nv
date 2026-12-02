@@ -1,0 +1,15 @@
+// Ordinary integer and fractional literals have types Int and Float.
+const MINIMUM = -9_223_372_036_854_775_808;
+const BYTE_LIMIT = 0xff;
+const SAMPLE_FLAGS = 0b1010;
+const FILE_MODE = 0o644;
+const SAMPLE_INTERVAL = 2.5e-3;
+
+// Explicit interpretation checks the range or precision of the chosen type.
+const PORT = #:UInt16(8080);
+const MASK = #:Byte(0xff);
+const OPACITY = #:Float32(0.75);
+
+function endpoint_port() -> UInt16 {
+    PORT
+}

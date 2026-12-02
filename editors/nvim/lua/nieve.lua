@@ -4,7 +4,7 @@ local M = {}
 ---@field lsp? boolean Enable the Nieve language server (default true).
 ---@field cmd? string[] Command used to start the server (default `nieve lsp start`).
 ---@field parser_path? string Path to a compiled Nieve parser outside runtimepath.
----@field inlay_hints? boolean Show expected argument types in Nieve buffers (default false).
+---@field inlay_hints? boolean Show inlay hints in Nieve buffers (default false).
 ---@field document_highlight? boolean Highlight the symbol under the cursor (default true).
 ---@field folding? boolean Use LSP folding in Nieve windows (default true).
 ---@field selection_range? boolean Add incremental selection keymaps (default true).

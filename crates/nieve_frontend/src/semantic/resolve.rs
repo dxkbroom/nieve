@@ -22,7 +22,7 @@ pub(super) type Families<'a> = HashMap<&'a str, Vec<usize>>;
 use super::records::{self, Record, TypeScope};
 use super::types::Type;
 
-use collections::{CollectionImpls, validate_collection_impl};
+use collections::{CollectionImpls, collection_contract, validate_collection_impl};
 
 #[derive(PartialEq, Eq, Hash)]
 enum ShapeType<'a> {
@@ -100,13 +100,13 @@ fn empty_function<'a>() -> FunctionInfo<'a> {
 fn check_defaults<'s, 'a>(
     declarations: &[(usize, &Function<'a>, Option<usize>)],
     records: &[Record<'_, 'a>],
-    scope_for: impl Fn(usize) -> Scope<'s, 'a>,
+    scope_for: impl Fn(usize, usize) -> Scope<'s, 'a>,
     models: &mut [SemanticModel<'a>],
 ) where
     'a: 's,
 {
     for (id, &(file, declaration, _)) in declarations.iter().enumerate() {
-        let scope = scope_for(file);
+        let scope = scope_for(file, id);
         for (index, parameter) in declaration.parameters.iter().enumerate() {
             if let Some(default) = &parameter.default {
                 models[file].check_default(default, &scope.functions[id], index, index, scope);
@@ -114,7 +114,7 @@ fn check_defaults<'s, 'a>(
         }
     }
     for record in records {
-        let scope = scope_for(record.file);
+        let scope = scope_for(record.file, record.builder);
         let builder = &scope.functions[record.builder];
         for (index, field) in record.declaration.fields.iter().enumerate() {
             if let Some(default) = &field.default {
@@ -153,6 +153,7 @@ pub(crate) fn analyze<'a>(
         );
     }
     let mut implementations = HashMap::new();
+    let mut implementation_scopes = HashMap::new();
     for (file, (ast, _)) in files.iter().enumerate() {
         for implementation in &ast.collection_impls {
             let model = &mut models[file];
@@ -176,7 +177,14 @@ pub(crate) fn analyze<'a>(
             }
             let function = declarations.len();
             declarations.push((file, &implementation.constructor, None));
-            implementations.insert(function, (*owner, implementation));
+            let mut scope = types[file].clone();
+            scope.insert("Self", records[*owner].ty.clone());
+            let contract = collection_contract(model, implementation, &scope, function);
+            if let Some(contract) = &contract {
+                scope.extend(contract.aliases.iter().cloned());
+            }
+            implementation_scopes.insert(function, scope);
+            implementations.insert(function, (*owner, implementation, contract));
         }
     }
     let mut names = vec![Families::new(); files.len()];
@@ -191,32 +199,24 @@ pub(crate) fn analyze<'a>(
                 names[file].entry(name.text).or_default().push(index);
             }
             let owner = owner.map(|owner| (owner, records[owner].ty.clone()));
-            let mut impl_types;
-            let type_scope = if let Some((record, _)) = implementations.get(&index) {
-                impl_types = types[file].clone();
-                impl_types.insert("Self", records[*record].ty.clone());
-                &impl_types
-            } else {
-                &types[file]
-            };
             build_function(
                 index,
                 function,
                 files[file].1,
                 &mut models[file],
-                type_scope,
+                implementation_scopes.get(&index).unwrap_or(&types[file]),
                 owner,
             )
         })
         .collect();
     let mut collection_impls = CollectionImpls::new();
     for (index, &(file, _, _)) in declarations.iter().enumerate() {
-        if let Some((owner, implementation)) = implementations.get(&index) {
+        if let Some((owner, implementation, Some(contract))) = implementations.get(&index) {
             validate_collection_impl(
                 &mut models[file],
                 *owner,
                 implementation,
-                &types[file],
+                contract,
                 &functions[index],
                 &records[*owner].ty,
                 &mut collection_impls,
@@ -367,11 +367,11 @@ pub(crate) fn analyze<'a>(
             }
         }
     }
-    let scope_for = |file: usize| Scope {
+    let scope_for = |file: usize, function| Scope {
         functions: &functions,
         families: &families[file],
         names: &names[file],
-        types: &types[file],
+        types: implementation_scopes.get(&function).unwrap_or(&types[file]),
         records: &records,
         collection_impls: &collection_impls,
         constants: &constants[file],
@@ -393,8 +393,12 @@ pub(crate) fn analyze<'a>(
                 pure: false,
                 unreachable: false,
             };
-            let actual =
-                model.resolve_block(block, body, scope_for(file), function.return_type.as_ref());
+            let actual = model.resolve_block(
+                block,
+                body,
+                scope_for(file, index),
+                function.return_type.as_ref(),
+            );
             if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
                 && differs(expected, &actual)
             {
@@ -899,13 +903,15 @@ impl<'a> SemanticModel<'a> {
                 index: parameter,
                 name: ty.text,
             })
-        } else if let Some(ty @ Type::Struct { index, .. }) = types.get(ty.text).cloned() {
-            self.references.push(Reference {
-                span: source_type_span.clone(),
-                target: DeclarationId::Struct(index),
-                kind: SymbolKind::Struct,
-            });
-            Some(ty)
+        } else if let Some(ty) = types.get(ty.text) {
+            if let Type::Struct { index, .. } = ty {
+                self.references.push(Reference {
+                    span: source_type_span.clone(),
+                    target: DeclarationId::Struct(*index),
+                    kind: SymbolKind::Struct,
+                });
+            }
+            Some(ty.clone())
         } else if is_builtin_type(ty.text) {
             Some(super::builtins::builtin_type(ty.text))
         } else {
@@ -937,7 +943,14 @@ impl<'a> SemanticModel<'a> {
             };
             let result = match statement {
                 Statement::Binding(binding) => {
+                    let diagnostics_before = self.diagnostics.len();
                     let (ty, actual) = self.binding_type(binding, body, scope);
+                    let show_type_hint = binding.kind == BindingKind::Let
+                        && binding.ty.is_none()
+                        && actual
+                            .as_ref()
+                            .is_some_and(|ty| *ty != Type::Builtin("Never"))
+                        && self.diagnostics.len() == diagnostics_before;
                     if let Some(name) = &binding.name {
                         if declared.insert(name.text) {
                             let id = DeclarationId::Local(self.declarations.len());
@@ -951,6 +964,7 @@ impl<'a> SemanticModel<'a> {
                                 declaration,
                                 ty,
                                 kind: binding.kind,
+                                show_type_hint,
                             });
                         } else {
                             self.report(

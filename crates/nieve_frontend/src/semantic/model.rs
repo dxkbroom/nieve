@@ -92,6 +92,7 @@ pub(super) struct Local<'a> {
     pub(super) declaration: usize,
     pub(super) ty: Option<Type<'a>>,
     pub(super) kind: BindingKind,
+    pub(super) show_type_hint: bool,
 }
 
 pub(crate) struct ResolvedCall<'a> {

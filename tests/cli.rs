@@ -866,6 +866,29 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
             );
         }
     }
+    let map_page = nieve(&["docs", "map", "--format", "json"]);
+    assert!(map_page.status.success(), "{map_page:?}");
+    let page: serde_json::Value = serde_json::from_slice(&map_page.stdout).unwrap();
+    let line = page["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|line| line["text"].as_str().unwrap().starts_with("Use [element"))
+        .unwrap();
+    let text = line["text"].as_str().unwrap();
+    let inline: Vec<_> = line["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|span| span["role"] == "inline_code")
+        .map(|span| {
+            let start = span["start"].as_u64().unwrap() as usize;
+            let end = span["end"].as_u64().unwrap() as usize;
+            &text[start..end]
+        })
+        .collect();
+    assert_eq!(inline, ["[element, element]", "[key: value]"]);
+
     let output = nieve(&["docs", "function"]);
     assert!(output.status.success());
     let rendered = String::from_utf8(output.stdout).unwrap();

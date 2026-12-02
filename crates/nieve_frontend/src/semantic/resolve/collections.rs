@@ -15,15 +15,18 @@ pub(super) struct CollectionImpl<'a> {
 
 pub(super) type CollectionImpls<'a> = HashMap<(usize, bool), CollectionImpl<'a>>;
 
-pub(super) fn validate_collection_impl<'a>(
+pub(super) struct CollectionContract<'a> {
+    pub(super) aliases: Vec<(&'static str, Type<'a>)>,
+    entries: bool,
+    name: &'static str,
+}
+
+pub(super) fn collection_contract<'a>(
     model: &mut SemanticModel<'a>,
-    owner: usize,
     implementation: &crate::ast::CollectionImpl<'a>,
     types: &TypeScope<'a>,
-    constructor: &FunctionInfo<'a>,
-    target: &Type<'a>,
-    collection_impls: &mut CollectionImpls<'a>,
-) {
+    function: usize,
+) -> Option<CollectionContract<'a>> {
     let (entries, name, associated): (bool, _, &[_]) = match implementation.trait_name.text {
         "FromElements" => (false, "from_elements", &["Element"]),
         "FromEntries" => (true, "from_entries", &["Key", "Value"]),
@@ -33,10 +36,10 @@ pub(super) fn validate_collection_impl<'a>(
                 format!("unknown collection trait `{name}`"),
                 implementation.trait_name.span.clone(),
             );
-            return;
+            return None;
         }
     };
-    let mut inputs = Vec::new();
+    let mut aliases = Vec::new();
     for required in associated {
         let matches: Vec<_> = implementation
             .associated_types
@@ -49,12 +52,9 @@ pub(super) fn validate_collection_impl<'a>(
                 format!("expected one associated type `{required}`"),
                 implementation.trait_name.span.clone(),
             );
-            return;
+            return None;
         };
-        let Some(ty) = model.resolve_type(ty, constructor.id, &[], types) else {
-            return;
-        };
-        inputs.push(ty);
+        aliases.push((*required, model.resolve_type(ty, function, &[], types)?));
     }
     if implementation.associated_types.len() != associated.len() {
         model.report(
@@ -62,8 +62,26 @@ pub(super) fn validate_collection_impl<'a>(
             "unexpected associated type in collection conformance".into(),
             implementation.trait_name.span.clone(),
         );
-        return;
+        return None;
     }
+    Some(CollectionContract {
+        aliases,
+        entries,
+        name,
+    })
+}
+
+pub(super) fn validate_collection_impl<'a>(
+    model: &mut SemanticModel<'a>,
+    owner: usize,
+    implementation: &crate::ast::CollectionImpl<'a>,
+    contract: &CollectionContract<'a>,
+    constructor: &FunctionInfo<'a>,
+    target: &Type<'a>,
+    collection_impls: &mut CollectionImpls<'a>,
+) {
+    let CollectionContract { entries, name, .. } = *contract;
+    let inputs: Vec<_> = contract.aliases.iter().map(|(_, ty)| ty.clone()).collect();
     let element = if entries {
         Type::Applied("Entry", inputs.clone().into())
     } else {

@@ -13,6 +13,7 @@ pub enum Role {
     CodeTitle,
     LineNumber,
     Code,
+    InlineCode,
     Keyword,
     Comment,
     Number,

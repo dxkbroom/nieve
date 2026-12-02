@@ -149,6 +149,7 @@ fn style(role: Role) -> Style {
         Role::Callout => Style::new().bold().cyan(),
         Role::CodeTitle => Style::new().bold().blue(),
         Role::Code => Style::new().bright_white(),
+        Role::InlineCode => Style::new().bold().yellow(),
         Role::Keyword => Style::new().magenta(),
         Role::Number => Style::new().yellow(),
         Role::String => Style::new().green(),

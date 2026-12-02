@@ -293,13 +293,16 @@ fn checks_contextual_explicit_and_custom_collection_construction() {
 struct Readings { values: List<Int> }
 impl FromElements for Readings {
     type Element = Int;
-    function from_elements(_ values: List<Int>) -> Self { Readings(values: values) }
+    function from_elements(_ values: List<Element>) -> Self {
+        let checked: List<Element> = values;
+        Readings(values: checked)
+    }
 }
 struct Report { values: List<Entry<String, Int>> }
 impl FromEntries for Report {
     type Key = String;
     type Value = Int;
-    function from_entries(_ values: List<Entry<String, Int>>) -> Self {
+    function from_entries(_ values: List<Entry<Key, Value>>) -> Self {
         Report(values: values)
     }
 }
@@ -324,6 +327,12 @@ function nested() -> Map<String, List<Int>> {
 "#;
     let parsed = crate::parse(source).unwrap();
     assert_eq!(parsed.diagnostics(source), []);
+
+    let outside = format!("{source}\nfunction outside(_ value: Element) -> Unit {{}}");
+    let parsed = crate::parse(&outside).unwrap();
+    let diagnostics = parsed.diagnostics(&outside);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].code, "nv::semantic::unknown_type");
 
     for (body, code) in [
         ("let values = [];", "nv::semantic::collection_inference"),

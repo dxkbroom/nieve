@@ -200,7 +200,25 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                     range: None,
                 }));
             }
-            let (file, symbol) = analysis.symbol_at(current, offset)?;
+            let symbol = analysis.symbol_at(current, offset);
+            if method == "textDocument/hover"
+                && symbol.is_none()
+                && let Some(builtin) = document
+                    .parsed
+                    .builtin_type_documentation(&document.text, offset)
+            {
+                return Some(serde_json::to_value(Hover {
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: format!(
+                            "**Built-in type**\n\n{}\n\n```nieve\n{}\n```",
+                            builtin.description, builtin.signature
+                        ),
+                    }),
+                    range: Some(position::lsp_range(&document.text, builtin.span)),
+                }));
+            }
+            let (file, symbol) = symbol?;
             let result = if method == "textDocument/hover" {
                 serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {

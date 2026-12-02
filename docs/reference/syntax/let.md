@@ -7,6 +7,8 @@ description: Bind values with let, var, and const.
 
 Write `let name = expression;` to introduce a local binding. Nieve infers the type from the initializer. An explicit annotation, as in `let name: Int = expression;`, checks the initializer against that type.
 
+With inlay hints enabled, the language server displays the inferred type after an unannotated `let` binding.
+
 ## Example
 
 ```nieve

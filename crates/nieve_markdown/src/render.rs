@@ -55,7 +55,7 @@ impl Renderer {
                     self.text(&text, None);
                 }
             }
-            Event::Code(text) => self.text(&text, Some(Role::Code)),
+            Event::Code(text) => self.text(&text, Some(Role::InlineCode)),
             Event::SoftBreak => self.text(" ", None),
             Event::HardBreak => self.flush(),
             Event::Rule => {

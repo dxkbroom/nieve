@@ -1,0 +1,33 @@
+struct Readings {
+    values: List<Int>
+}
+
+impl FromElements for Readings {
+    type Element = Int;
+
+    function from_elements(_ values: List<Element>) -> Self {
+        Readings(values: values)
+    }
+}
+
+struct ZoneReport {
+    entries: List<Entry<Int, String>>
+}
+
+impl FromEntries for ZoneReport {
+    type Key = Int;
+    type Value = String;
+
+    function from_entries(_ entries: List<Entry<Key, Value>>) -> Self {
+        ZoneReport(entries: entries)
+    }
+}
+
+function sample_readings() -> Readings {
+    Readings [10, 12]
+}
+
+function zone_report() -> ZoneReport {
+    // The constructor receives both entries for zone 2 in source order.
+    [2: "inspection started", 2: "inspection complete"]
+}

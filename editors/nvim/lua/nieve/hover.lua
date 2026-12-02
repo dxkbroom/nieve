@@ -91,14 +91,21 @@ local function preview_reference(markdown)
         return
     end
     local intrinsic = summary:match("^%*%*Intrinsic%*%*\n\n") ~= nil
+    local builtin = summary:match("^%*%*Built%-in type%*%*\n\n") ~= nil
     summary = summary:gsub("^%*%*Intrinsic%*%*\n\n", "")
+    summary = summary:gsub("^%*%*Built%-in type%*%*\n\n", "")
     local lines = vim.split(summary:gsub("`([^`]+)`", "%1"), "\n", { plain = true })
     lines[#lines + 1] = ""
     local preview_row = #lines
     local code = vim.split(example, "\n", { plain = true })
     vim.list_extend(lines, code)
-    local buf = open_preview(lines, intrinsic and " Intrinsic " or " Syntax reference ")
-    highlight_code(buf, intrinsic and (example .. " {}") or example, code, 0, preview_row)
+    if builtin then
+        local buf = open_preview(lines, " Built-in type ")
+        highlight_code(buf, "function preview() ->\n" .. example .. "\n{}", code, 1, preview_row)
+    else
+        local buf = open_preview(lines, intrinsic and " Intrinsic " or " Syntax reference ")
+        highlight_code(buf, intrinsic and (example .. " {}") or example, code, 0, preview_row)
+    end
 end
 
 local function show()

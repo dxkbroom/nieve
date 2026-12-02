@@ -32,6 +32,12 @@ pub struct KeywordDocumentation {
     pub span: std::ops::Range<usize>,
 }
 
+pub struct BuiltinTypeDocumentation {
+    pub signature: String,
+    pub description: &'static str,
+    pub span: Range<usize>,
+}
+
 pub struct CallableDeclaration<'a> {
     pub name: &'a str,
     pub file: usize,
@@ -137,6 +143,40 @@ impl ParsedSource {
     ) -> Vec<std::ops::Range<usize>> {
         self.semantic(source)
             .references_at(offset, include_declaration)
+    }
+
+    pub fn builtin_type_documentation(
+        &self,
+        source: &str,
+        offset: usize,
+    ) -> Option<BuiltinTypeDocumentation> {
+        let root = self.tree.root_node();
+        if offset >= root.end_byte() {
+            return None;
+        }
+        let token = root.descendant_for_byte_range(offset, offset + 1)?;
+        let parent = token.parent()?;
+        let field = match parent.kind() {
+            "type_name" => "name",
+            "numeric_literal" => "type",
+            _ => return None,
+        };
+        if token.is_missing() || parent.child_by_field_name(field)? != token {
+            return None;
+        }
+        let span = token.byte_range();
+        let name = source.get(span.clone())?;
+        let info = semantic::builtin_type_info(name)?;
+        let signature = if info.parameters.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name}<{}>", info.parameters.join(", "))
+        };
+        Some(BuiltinTypeDocumentation {
+            signature,
+            description: info.description,
+            span,
+        })
     }
 
     pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {

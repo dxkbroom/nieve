@@ -13,6 +13,7 @@ Press `K` in a Nieve buffer or run `:NieveHover` to show a reference or signatur
 | Function name at a declaration or call | Function signature |
 | Parameter binding or use in the body | Parameter declaration with its label and type |
 | Argument label in a call | Declaration of the corresponding parameter |
+| Built-in type name | Type signature and description |
 
 ## Example
 

@@ -1,0 +1,8 @@
+const ZONE = "Montréal";
+const STATUS = "She said \"ready\".\n";
+const SNOWFLAKE = "\u{2744}";
+const REPORT_PATH = "reports\\cold.tsv";
+
+function report_heading() -> List<String> {
+    [ZONE, SNOWFLAKE, STATUS]
+}

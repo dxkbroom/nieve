@@ -1,0 +1,35 @@
+function <T> first_batch(_ batch: List<T>) -> List<T> {
+    batch
+}
+
+function readings_by_zone(_ cold_zone: Int) -> Map<Int, Set<Int>> {
+    // The return type supplies both the map type and the nested set type.
+    [cold_zone: [10, 12, 10], 3: [14]]
+}
+
+function readings_in_entry_order() -> IndexMap<String, List<Int>> {
+    let first = first_batch<Int>([10, 12]);
+    let next = first_batch([14]);
+    IndexMap ["cold": first, "warm": next]
+}
+
+function no_readings() -> Map<Int, Set<Int>> {
+    [:]
+}
+
+function no_zones() -> Set<Int> {
+    Set<Int> []
+}
+
+function publish(_ readings: List<Int>) -> List<Int> {
+    readings
+}
+
+function publish(_ readings: Set<Int>) -> Set<Int> {
+    readings
+}
+
+function publish_unique() -> Set<Int> {
+    // Both overloads accept [10, 12]. The Set prefix selects one.
+    publish(Set [10, 12])
+}
