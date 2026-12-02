@@ -14,7 +14,7 @@ use super::{
 pub(super) fn resolve_imports<'a>(
     layout: Option<&PackageLayout>,
     files: &[(&SourceFile<'a>, &'a str)],
-    declarations: &[(usize, &Function<'a>)],
+    declarations: &[(usize, &Function<'a>, Option<usize>)],
     families: &mut [Families<'a>],
     names: &mut [Families<'a>],
     models: &mut [SemanticModel<'a>],
@@ -40,7 +40,9 @@ pub(super) fn resolve_imports<'a>(
                         indices
                             .iter()
                             .copied()
-                            .filter(|&index| declarations[index].1.public)
+                            .filter(|&index| {
+                                declarations[index].1.public && declarations[index].2.is_none()
+                            })
                             .collect(),
                     )
                 })
@@ -50,6 +52,9 @@ pub(super) fn resolve_imports<'a>(
     for (file, (ast, _)) in files.iter().enumerate() {
         let model = &mut models[file];
         for import in &ast.imports {
+            if import.types {
+                continue;
+            }
             let Some(layout) = layout else {
                 report(
                     model,

@@ -16,7 +16,14 @@ pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnost
             None => (import, "expected `members: [name]` after the comma"),
             Some(selector) if selector.child_by_field_name("member").is_none() => (
                 selector,
-                "expected at least one member name inside `members: []`",
+                if selector
+                    .child_by_field_name("category")
+                    .is_some_and(|node| node.kind() == "types")
+                {
+                    "expected at least one type name inside `types: []`"
+                } else {
+                    "expected at least one member name inside `members: []`"
+                },
             ),
             Some(_) => continue,
         };

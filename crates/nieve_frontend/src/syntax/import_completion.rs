@@ -88,7 +88,7 @@ pub(super) fn at<'a>(
     };
     let selector = selector.trim_start();
     if let Some((label, list)) = selector.split_once(':')
-        && label.trim_end() == "members"
+        && matches!(label.trim_end(), "members" | "types")
         && let Some(list) = list.trim_start().strip_prefix('[')
     {
         let mut parts = list.split(',').map(str::trim_start);
@@ -98,7 +98,15 @@ pub(super) fn at<'a>(
         }
         let range = offset - prefix.len()..range_end;
         return Some(layout.map_or_else(Vec::new, |(paths, root)| {
-            let mut items = members(files, paths, root, path.trim(), prefix, range);
+            let mut items = members(
+                files,
+                paths,
+                root,
+                path.trim(),
+                prefix,
+                range,
+                label.trim_end() == "types",
+            );
             items.retain(|item| {
                 !parts
                     .clone()
@@ -107,21 +115,28 @@ pub(super) fn at<'a>(
             items
         }));
     }
-    if "members".starts_with(selector) {
-        let replacement = if source[range_end..].trim_start().starts_with(':') {
-            "members"
-        } else {
-            "members: ["
-        };
-        return Some(vec![item(
-            "members",
-            "Select public functions to import",
-            SymbolKind::Keyword,
-            offset - selector.len()..range_end,
-            replacement,
-        )]);
+    let keywords = [
+        ("members", "Select public functions to import"),
+        ("types", "Select public types to import"),
+    ];
+    let mut items = Vec::new();
+    for (name, detail) in keywords {
+        if name.starts_with(selector) {
+            let replacement = if source[range_end..].trim_start().starts_with(':') {
+                name.to_owned()
+            } else {
+                format!("{name}: [")
+            };
+            items.push(item(
+                name,
+                detail,
+                SymbolKind::Keyword,
+                offset - selector.len()..range_end,
+                &replacement,
+            ));
+        }
     }
-    None
+    (!items.is_empty()).then_some(items)
 }
 
 fn identifier(byte: u8) -> bool {
@@ -205,6 +220,7 @@ fn members<'a>(
     module: &str,
     prefix: &str,
     range: Range<usize>,
+    types: bool,
 ) -> Vec<Completion<'a>> {
     let mut path = root.to_owned();
     for part in module.split("::").map(str::trim) {
@@ -218,6 +234,25 @@ fn members<'a>(
         return Vec::new();
     };
     let (parsed, source) = files[file];
+    if types {
+        let root = parsed.tree.root_node();
+        let mut cursor = root.walk();
+        return root
+            .named_children(&mut cursor)
+            .filter(|node| {
+                node.kind() == "struct_declaration"
+                    && node.child_by_field_name("visibility").is_some()
+            })
+            .filter_map(|record| {
+                let name = source.get(record.child_by_field_name("name")?.byte_range())?;
+                (!name.is_empty() && name.starts_with(prefix)).then(|| {
+                    let mut completion = item(name, "", SymbolKind::Struct, range.clone(), name);
+                    completion.signature = format!("pub struct {name}").into();
+                    completion
+                })
+            })
+            .collect();
+    }
     let mut candidates = BTreeMap::new();
     for function in call::functions(parsed.tree.root_node()) {
         if function.child_by_field_name("visibility").is_none() {

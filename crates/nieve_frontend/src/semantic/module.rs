@@ -7,7 +7,7 @@ use crate::{Diagnostic, ParsedSource, parse};
 
 use super::{
     SemanticModel, Symbol, analyze,
-    model::{DeclarationId, renamed_source},
+    model::{DeclarationId, InferredThrows, renamed_source},
 };
 
 /// Analysis of file modules, in the same order as the input sources.
@@ -75,6 +75,22 @@ impl<'a> ModuleAnalysis<'a> {
     }
     pub fn diagnostics(&self, file: usize) -> &[Diagnostic] {
         self.models[file].diagnostics()
+    }
+
+    pub fn inferred_throws(&self, file: usize) -> &[InferredThrows] {
+        &self.models[file].inferred_throws
+    }
+
+    pub fn intrinsic_hover_at(
+        &self,
+        file: usize,
+        offset: usize,
+    ) -> Option<&super::builtins::IntrinsicHover> {
+        self.models[file]
+            .intrinsic_hovers
+            .iter()
+            .find(|(span, _)| span.contains(&offset))
+            .map(|(_, hover)| hover)
     }
 
     pub fn symbol_at(&self, file: usize, offset: usize) -> Option<(usize, Symbol<'a>)> {

@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use tree_sitter::Node;
 
-use super::call;
 use super::symbol::{Completion, CompletionEdit};
+use super::{call, contextual_call};
 use crate::semantic::{SemanticModel, SymbolKind};
 
 pub(super) fn complete<'a>(
@@ -38,6 +38,32 @@ pub(super) fn complete<'a>(
 
     let mut seen = HashSet::new();
     let mut items = Vec::new();
+    if let Some(signatures) = contextual_call::candidates(semantic, source, callee) {
+        for signature in signatures {
+            for slot in contextual_call::available_parameters(signature, &labels[..index]) {
+                let parameter = &signature.parameters[slot];
+                if let Some(name) = parameter.label
+                    && name.starts_with(prefix)
+                    && seen.insert(name)
+                {
+                    items.push(Completion {
+                        name: name.into(),
+                        signature: parameter.signature.clone().into(),
+                        kind: SymbolKind::ArgumentLabel,
+                        edit: Some(CompletionEdit {
+                            range: start..end,
+                            replacement: if colon_ready {
+                                name.to_owned()
+                            } else {
+                                format!("{name}: ")
+                            },
+                        }),
+                    });
+                }
+            }
+        }
+        return items;
+    }
     for declaration in call::applicable_callees(functions, source, callee, index, &labels) {
         let source = declaration.source;
         let Some(parameters) = declaration.node.child_by_field_name("parameters") else {

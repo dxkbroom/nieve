@@ -38,31 +38,57 @@ pub(super) fn completions<'a>(
         .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .next()
         .unwrap_or_default();
+    if let Some(base) = before[..before.len() - prefix.len()]
+        .trim_end()
+        .strip_suffix('.')
+    {
+        let end = base.trim_end().len();
+        return semantic
+            .record_expressions
+            .iter()
+            .rev()
+            .find(|(offset, _)| *offset == end)
+            .map_or_else(Vec::new, |(_, index)| {
+                semantic.fields[*index]
+                    .iter()
+                    .filter(|field| field.name.starts_with(prefix))
+                    .map(|field| Completion {
+                        name: field.name.into(),
+                        signature: field.signature.clone().into(),
+                        kind: SymbolKind::Field,
+                        edit: None,
+                    })
+                    .collect()
+            });
+    }
 
-    let functions = call::functions(root);
-    let scope = functions
-        .iter()
-        .find(|function| {
-            function
-                .child_by_field_name("body")
-                .is_some_and(|body| body.start_byte() < offset && offset < body.end_byte())
-        })
-        .and_then(|function| function.child_by_field_name("parameters"));
     let mut items = argument_label::complete(root, source, offset, prefix, callables, semantic);
     items.extend(
         semantic
             .local_symbols_at(offset)
             .filter_map(|symbol| candidate(symbol, prefix, source)),
     );
-    if let Some(scope) = scope {
-        let mut cursor = scope.walk();
+    if let Some(parameters) = parameter_scope(root, offset) {
+        let mut cursor = parameters.walk();
         items.extend(
-            scope
+            parameters
                 .named_children(&mut cursor)
+                .filter(|parameter| parameter.end_byte() <= offset)
                 .filter_map(|node| parameter_symbol(node, source))
                 .filter_map(|symbol| candidate(symbol, prefix, source)),
         );
     }
+    items.extend(
+        semantic
+            .constant_symbols()
+            .filter_map(|symbol| candidate(symbol, prefix, source)),
+    );
+    let mut cursor = root.walk();
+    items.extend(
+        root.named_children(&mut cursor)
+            .filter(|node| node.kind() == "struct_declaration")
+            .filter_map(|node| struct_candidate(node, prefix, source)),
+    );
     items.extend(callables.iter().filter_map(|function| {
         let symbol = function_symbol(function.node, function.source)?;
         candidate(symbol, prefix, function.source)
@@ -74,6 +100,34 @@ pub(super) fn completions<'a>(
     items
 }
 
+fn parameter_scope(root: Node<'_>, offset: usize) -> Option<Node<'_>> {
+    let mut node = root.descendant_for_byte_range(offset.checked_sub(1)?, offset)?;
+    while !matches!(
+        node.kind(),
+        "function_declaration" | "initializer_declaration"
+    ) {
+        node = node.parent()?;
+    }
+    let parameters = node.child_by_field_name("parameters")?;
+    let in_body = node
+        .child_by_field_name("body")
+        .is_some_and(|body| body.start_byte() < offset && offset <= body.end_byte());
+    (in_body || parameters.byte_range().contains(&offset)).then_some(parameters)
+}
+
+pub(super) fn struct_candidate<'a>(
+    record: Node<'_>,
+    prefix: &str,
+    source: &'a str,
+) -> Option<Completion<'a>> {
+    let name = source.get(record.child_by_field_name("name")?.byte_range())?;
+    (!name.is_empty() && name.starts_with(prefix)).then(|| Completion {
+        name: name.into(),
+        signature: format!("struct {name}").into(),
+        kind: SymbolKind::Struct,
+        edit: None,
+    })
+}
 fn candidate<'a>(symbol: Symbol<'a>, prefix: &str, source: &'a str) -> Option<Completion<'a>> {
     let name = source.get(symbol.definition)?;
     (!name.is_empty() && name.starts_with(prefix)).then_some(Completion {

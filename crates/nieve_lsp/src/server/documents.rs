@@ -6,8 +6,9 @@ use std::{
 
 use lsp_server::Notification;
 use lsp_types::{
-    Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, NumberOrString, PublishDiagnosticsParams, Uri,
+    Diagnostic, DiagnosticSeverity, DiagnosticTag, DidChangeTextDocumentParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, NumberOrString,
+    PublishDiagnosticsParams, Uri,
 };
 use nieve_frontend::{
     ModuleAnalysis, Package, ParsedSource, analyze_files, analyze_package, is_source_file,
@@ -185,7 +186,14 @@ impl Documents {
 pub(super) fn lsp_diagnostic(text: &str, diagnostic: &nieve_frontend::Diagnostic) -> Diagnostic {
     Diagnostic {
         range: position::lsp_range(text, diagnostic.span.clone()),
-        severity: Some(DiagnosticSeverity::ERROR),
+        severity: Some(if diagnostic.is_warning() {
+            DiagnosticSeverity::WARNING
+        } else {
+            DiagnosticSeverity::ERROR
+        }),
+        tags: diagnostic
+            .is_warning()
+            .then(|| vec![DiagnosticTag::UNNECESSARY]),
         code: Some(NumberOrString::String(diagnostic.code.to_owned())),
         source: Some("nieve".to_owned()),
         message: diagnostic.message.clone(),

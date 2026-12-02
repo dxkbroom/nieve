@@ -289,7 +289,7 @@ pub(super) fn argument_context<'tree, 'a>(
                     skip_type_arguments(&mut tokens)?;
                     callee = tokens.next()?;
                 }
-                if callee.kind() != "identifier" {
+                if !matches!(callee.kind(), "identifier" | "Self") {
                     return None;
                 }
                 let mut previous = tokens.next();

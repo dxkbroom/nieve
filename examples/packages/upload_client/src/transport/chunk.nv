@@ -1,0 +1,36 @@
+const max_upload_bytes = 1073741824;
+
+pub struct InvalidRange {
+    offset: Int,
+    length: Int,
+}
+
+pub struct UploadChunk {
+    let offset: Int,
+    let length: Int,
+    var attempts_made: Int = 0,
+
+    pub init(offset: Int, length: Int) throws InvalidRange {
+        validate_chunk(offset: offset, length: length);
+        Self { offset: offset, length: length }
+    }
+
+    pub init(start: Int, end_exclusive: Int) throws InvalidRange {
+        let length = checked_length(start, end_exclusive);
+        Self(offset: start, length: length)
+    }
+}
+
+function checked_length(_ start: Int, _ end_exclusive: Int) -> Int throws InvalidRange {
+    if less_than(start, 0) { throw(InvalidRange(offset: start, length: 0)); };
+    if less_than(end_exclusive, start) { throw(InvalidRange(offset: start, length: 0)); };
+    subtract(end_exclusive, start)
+}
+
+function validate_chunk(offset: Int, length: Int) -> Unit {
+    if less_than(offset, 0) { throw(InvalidRange(offset: offset, length: length)); };
+    if less_than(length, 1) { throw(InvalidRange(offset: offset, length: length)); };
+    if less_than(subtract(max_upload_bytes, offset), length) {
+        throw(InvalidRange(offset: offset, length: length));
+    };
+}

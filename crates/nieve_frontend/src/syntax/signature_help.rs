@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use tree_sitter::Node;
 
-use super::call;
+use super::{call, contextual_call};
 use crate::semantic::SemanticModel;
 
 pub struct CallSignature<'a> {
@@ -39,11 +39,12 @@ pub(super) fn at<'a>(
         return None;
     }
     if let Some(call) = semantic.call_at(callee.start_byte()) {
-        let active_parameter = call
-            .parameters
-            .len()
-            .checked_sub(1)
-            .map(|last| index.min(last));
+        let active_parameter = call.parameters.len().checked_sub(1).map(|last| {
+            call.slots
+                .get(index)
+                .copied()
+                .unwrap_or_else(|| index.min(last))
+        });
         return Some(CallSignatureHelp {
             signatures: vec![CallSignature {
                 label: call.signature.clone().into(),
@@ -51,6 +52,38 @@ pub(super) fn at<'a>(
             }],
             active_parameter,
         });
+    }
+    if let Some(candidates) = contextual_call::candidates(semantic, source, callee) {
+        let mut signatures = Vec::new();
+        let mut active_parameter = None;
+        for candidate in candidates {
+            let slots = contextual_call::available_parameters(candidate, &labels[..index]);
+            let active = labels[index]
+                .and_then(|label| {
+                    slots
+                        .iter()
+                        .copied()
+                        .find(|&slot| candidate.parameters[slot].label == Some(label))
+                })
+                .or_else(|| slots.first().copied());
+            if candidate.parameters.is_empty() || active.is_some() {
+                active_parameter = active_parameter.or(active);
+                signatures.push(CallSignature {
+                    label: candidate.label.clone().into(),
+                    parameters: candidate
+                        .parameters
+                        .iter()
+                        .map(|p| p.signature.clone().into())
+                        .collect(),
+                });
+            }
+        }
+        if !signatures.is_empty() {
+            return Some(CallSignatureHelp {
+                signatures,
+                active_parameter,
+            });
+        }
     }
     let declarations = call::applicable_callees(functions, source, callee, index, &labels);
     if declarations.is_empty() {

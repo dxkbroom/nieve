@@ -27,6 +27,11 @@ pub(crate) fn print_text(
     for diagnostic in diagnostics {
         let message = MietteDiagnostic::new(&diagnostic.message)
             .with_code(diagnostic.code)
+            .with_severity(if diagnostic.is_warning() {
+                miette::Severity::Warning
+            } else {
+                miette::Severity::Error
+            })
             .with_label(LabeledSpan::new_primary_with_span(
                 None,
                 diagnostic.span.clone(),
@@ -48,7 +53,7 @@ pub(crate) fn print_json<'a>(reports: impl IntoIterator<Item = (&'a Path, &'a [D
                 serde_json::json!({
                     "file": file,
                     "code": diagnostic.code,
-                    "severity": "error",
+                    "severity": if diagnostic.is_warning() { "warning" } else { "error" },
                     "message": diagnostic.message,
                     "span": { "start": diagnostic.span.start, "end": diagnostic.span.end },
                 })

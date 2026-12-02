@@ -1,7 +1,10 @@
 use std::fmt::{self, Display};
 use std::ops::Range;
 
-use nieve_frontend::ast::{Block, Expr, ParameterLabel, SourceFile, Statement, Text};
+use nieve_frontend::ast::{
+    Argument, Binding, BindingKind, Block, Expr, Function, ParameterLabel, SourceFile, Statement,
+    Text,
+};
 
 pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
     fmt::from_fn(move |f| {
@@ -21,41 +24,114 @@ pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
                 .join(", ");
             writeln!(f, "  Import {path} [{members}] {}", span(&import.span))?;
         }
-        for function in &ast.functions {
+        for constant in &ast.constants {
+            binding(f, constant, 1)?;
+        }
+        for record in &ast.structs {
             writeln!(
                 f,
-                "  {}Function {} {}",
-                if function.public { "Public " } else { "" },
-                text(function.name.as_ref()),
-                span(&function.span)
+                "  Struct {} {}",
+                text(record.name.as_ref()),
+                span(&record.span)
             )?;
-            for parameter in &function.type_parameters {
-                writeln!(f, "    TypeParameter {}", text(Some(parameter)))?;
-            }
-            for param in &function.parameters {
-                let label = match &param.external_label {
-                    ParameterLabel::Implicit => param.binding.as_ref(),
-                    ParameterLabel::Named(label) => Some(label),
-                    ParameterLabel::Positional(_) => None,
-                };
-                let label = label.map_or("_", |label| label.text);
+            for field in &record.fields {
+                let keyword = if field.mutable { "var" } else { "let" };
                 writeln!(
                     f,
-                    "    Parameter label={label} binding={} type={} {}",
-                    text(param.binding.as_ref()),
-                    text(param.ty.as_ref()),
-                    span(&param.span)
+                    "    Field {keyword} {} type={}",
+                    text(field.name.as_ref()),
+                    text(field.ty.as_ref())
                 )?;
+                if let Some(default) = &field.default {
+                    writeln!(f, "      Default")?;
+                    expression(f, Some(default), 4)?;
+                }
             }
-            writeln!(f, "    ReturnType {}", text(function.return_type.as_ref()))?;
-            if let Some(body) = &function.body {
-                block(f, body, 2)?;
-            } else {
-                writeln!(f, "    Block <missing>")?;
+            for initializer in &record.initializers {
+                callable(f, initializer, "Initializer", 2)?;
             }
+        }
+        for function in &ast.functions {
+            callable(f, function, "Function", 1)?;
         }
         Ok(())
     })
+}
+
+fn callable(
+    f: &mut fmt::Formatter<'_>,
+    function: &Function<'_>,
+    kind: &str,
+    depth: usize,
+) -> fmt::Result {
+    let indent = depth * 2;
+    let visibility = if function.public { "Public " } else { "" };
+    writeln!(
+        f,
+        "{:indent$}{visibility}{kind} {} {}",
+        "",
+        text(function.name.as_ref()),
+        span(&function.span)
+    )?;
+    let indent = indent + 2;
+    for parameter in &function.type_parameters {
+        writeln!(f, "{:indent$}TypeParameter {}", "", text(Some(parameter)))?;
+    }
+    for param in &function.parameters {
+        let label = match &param.external_label {
+            ParameterLabel::Implicit => param.binding.as_ref(),
+            ParameterLabel::Named(label) => Some(label),
+            ParameterLabel::Positional(_) => None,
+        };
+        let label = label.map_or("_", |label| label.text);
+        writeln!(
+            f,
+            "{:indent$}Parameter label={label} binding={} type={} {}",
+            "",
+            text(param.binding.as_ref()),
+            text(param.ty.as_ref()),
+            span(&param.span)
+        )?;
+        if let Some(default) = &param.default {
+            writeln!(f, "{:indent$}  Default", "")?;
+            expression(f, Some(default), depth + 3)?;
+        }
+    }
+    if kind == "Function" {
+        writeln!(
+            f,
+            "{:indent$}ReturnType {}",
+            "",
+            text(function.return_type.as_ref())
+        )?;
+    }
+    if let Some(error) = &function.error_type {
+        writeln!(f, "{:indent$}Throws {}", "", text(Some(error)))?;
+    }
+    match &function.body {
+        Some(body) => block(f, body, depth + 1),
+        None => writeln!(f, "{:indent$}Block <missing>", ""),
+    }
+}
+
+fn binding(f: &mut fmt::Formatter<'_>, binding: &Binding<'_>, depth: usize) -> fmt::Result {
+    let indent = depth * 2;
+    let keyword = match binding.kind {
+        BindingKind::Let => "Let",
+        BindingKind::Var => "Var",
+        BindingKind::Const => "Const",
+    };
+    writeln!(
+        f,
+        "{:indent$}{keyword} {} {}",
+        "",
+        text(binding.name.as_ref()),
+        span(&binding.span)
+    )?;
+    if let Some(ty) = &binding.ty {
+        writeln!(f, "{:indent$}  Type {}", "", text(Some(ty)))?;
+    }
+    expression(f, binding.value.as_ref(), depth + 1)
 }
 
 fn block(f: &mut fmt::Formatter<'_>, block: &Block<'_>, depth: usize) -> fmt::Result {
@@ -63,31 +139,18 @@ fn block(f: &mut fmt::Formatter<'_>, block: &Block<'_>, depth: usize) -> fmt::Re
     writeln!(f, "{:indent$}Block {}", "", span(&block.span))?;
     let indent = indent + 2;
     for statement in &block.statements {
-        let value = match statement {
-            Statement::Let {
-                span: range,
-                binding,
-                ty,
-                value,
-            } => {
-                writeln!(
-                    f,
-                    "{:indent$}Let {} {}",
-                    "",
-                    text(binding.as_ref()),
-                    span(range)
-                )?;
-                if let Some(ty) = ty {
-                    writeln!(f, "{:indent$}  Type {}", "", text(Some(ty)))?;
-                }
-                value
+        match statement {
+            Statement::Binding(declaration) => binding(f, declaration, depth + 1)?,
+            Statement::Assignment { target, value, .. } => {
+                writeln!(f, "{:indent$}Assignment", "")?;
+                expression(f, target.as_ref(), depth + 2)?;
+                expression(f, value.as_ref(), depth + 2)?;
             }
             Statement::Expression { span: range, value } => {
                 writeln!(f, "{:indent$}ExpressionStatement {}", "", span(range))?;
-                value
+                expression(f, value.as_ref(), depth + 2)?;
             }
-        };
-        expression(f, value.as_ref(), depth + 2)?;
+        }
     }
     if let Some(tail) = &block.tail {
         expression(f, Some(tail), depth + 1)?;
@@ -100,6 +163,32 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
     match expr {
         Some(Expr::Name(name)) => writeln!(f, "{:indent$}Name {}", "", text(Some(name))),
         Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", text(Some(value))),
+        Some(Expr::Boolean(value)) => writeln!(f, "{:indent$}Boolean {}", "", text(Some(value))),
+        Some(Expr::Field { base, name, .. }) => {
+            writeln!(f, "{:indent$}FieldAccess {}", "", text(Some(name)))?;
+            expression(f, Some(base), depth + 1)
+        }
+        Some(Expr::Construct {
+            arguments: fields,
+            span: range,
+        }) => {
+            writeln!(f, "{:indent$}FieldConstruction {}", "", span(range))?;
+            arguments(f, fields, depth + 1)
+        }
+        Some(Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        }) => {
+            writeln!(f, "{:indent$}If", "")?;
+            expression(f, Some(condition), depth + 1)?;
+            block(f, then_branch, depth + 1)?;
+            if let Some(branch) = else_branch {
+                block(f, branch, depth + 1)?;
+            }
+            Ok(())
+        }
         Some(Expr::Block(value)) => block(f, value, depth),
         Some(Expr::Call {
             span: range,
@@ -118,20 +207,25 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
             for ty in type_arguments.iter().flatten() {
                 writeln!(f, "{:indent$}TypeArgument {}", "", text(Some(ty)))?;
             }
-            for arg in arguments {
-                writeln!(
-                    f,
-                    "{:indent$}Argument label={} {}",
-                    "",
-                    arg.label.as_ref().map_or("_", |label| label.text),
-                    span(&arg.span)
-                )?;
-                expression(f, arg.value.as_ref(), depth + 2)?;
-            }
-            Ok(())
+            self::arguments(f, arguments, depth + 1)
         }
         None => writeln!(f, "{:indent$}<missing expression>", ""),
     }
+}
+
+fn arguments(f: &mut fmt::Formatter<'_>, arguments: &[Argument<'_>], depth: usize) -> fmt::Result {
+    let indent = depth * 2;
+    for arg in arguments {
+        writeln!(
+            f,
+            "{:indent$}Argument label={} {}",
+            "",
+            arg.label.as_ref().map_or("_", |label| label.text),
+            span(&arg.span)
+        )?;
+        expression(f, arg.value.as_ref(), depth + 1)?;
+    }
+    Ok(())
 }
 
 fn text<'a>(value: Option<&'a Text<'_>>) -> impl Display + 'a {

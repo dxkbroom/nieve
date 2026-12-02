@@ -3,7 +3,7 @@ local api = vim.api
 local namespace = api.nvim_create_namespace("nieve.hover")
 local padding = "  "
 
-local function highlight_code(buf, snippet, lines, source_row, preview_row)
+local function highlight_code(buf, snippet, lines, source_row, preview_row, prefix, shift)
     if not vim.treesitter.language.add("nieve") then
         return
     end
@@ -16,7 +16,11 @@ local function highlight_code(buf, snippet, lines, source_row, preview_row)
     for id, node in query:iter_captures(tree:root(), snippet) do
         local row, col, end_row, end_col = node:range()
         local line = lines[row + 1 - source_row]
-        if line and row == end_row and end_col <= #line then
+        local start = row == source_row and (prefix or 0) or 0
+        if row == source_row and shift then
+            col, end_col = col + shift, end_col + shift
+        end
+        if line and row == end_row and col >= start and end_col <= #line then
             api.nvim_buf_set_extmark(buf, namespace, preview_row + row - source_row, col + #padding, {
                 end_col = end_col + #padding,
                 hl_group = "@" .. query.captures[id] .. ".nieve",
@@ -50,6 +54,26 @@ local function preview_signature(signature)
     local is_function = signature:match("^function%f[^%w_]") ~= nil
         or signature:match("^pub%s+function%f[^%w_]") ~= nil
     local is_local = signature:match("^let ") ~= nil
+        or signature:match("^var ") ~= nil
+        or signature:match("^const ") ~= nil
+    if signature:match("^struct ") or signature:match("^pub struct ") then
+        local lines = vim.split(signature, "\n", { plain = true })
+        local buf = open_preview(lines, " Struct ")
+        highlight_code(buf, signature, lines, 0, 0)
+        return
+    end
+    local name = signature:match("^([%a_][%w_]*)%(")
+    if name then
+        local lines = vim.split(signature, "\n", { plain = true })
+        local buf = open_preview(lines, " Initializer ")
+        local snippet = "struct Preview {\ninit" .. signature:sub(#name + 1) .. " {}\n}"
+        highlight_code(buf, snippet, lines, 1, 0, #name, #name - #"init")
+        api.nvim_buf_set_extmark(buf, namespace, 0, #padding, {
+            end_col = #padding + #name,
+            hl_group = "@type.nieve",
+        })
+        return
+    end
     local lines = vim.split(signature, "\n", { plain = true })
     local title = is_function and " Function " or (is_local and " Local binding " or " Parameter ")
     local buf = open_preview(lines, title)
@@ -66,13 +90,15 @@ local function preview_reference(markdown)
         open_preview(vim.split(markdown, "\n", { plain = true }), " Syntax reference ")
         return
     end
+    local intrinsic = summary:match("^%*%*Intrinsic%*%*\n\n") ~= nil
+    summary = summary:gsub("^%*%*Intrinsic%*%*\n\n", "")
     local lines = vim.split(summary:gsub("`([^`]+)`", "%1"), "\n", { plain = true })
     lines[#lines + 1] = ""
     local preview_row = #lines
     local code = vim.split(example, "\n", { plain = true })
     vim.list_extend(lines, code)
-    local buf = open_preview(lines, " Syntax reference ")
-    highlight_code(buf, example, code, 0, preview_row)
+    local buf = open_preview(lines, intrinsic and " Intrinsic " or " Syntax reference ")
+    highlight_code(buf, intrinsic and (example .. " {}") or example, code, 0, preview_row)
 end
 
 local function show()

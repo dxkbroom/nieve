@@ -91,7 +91,9 @@ impl Check {
                 report.path = self.file.clone();
             }
         }
-        let clean = reports.is_empty();
+        let clean = reports
+            .iter()
+            .all(|report| report.diagnostics.iter().all(Diagnostic::is_warning));
         if self.format == "json" {
             report::print_json(
                 reports

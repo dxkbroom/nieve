@@ -1,6 +1,7 @@
 mod argument_label;
 pub mod ast;
 mod call;
+mod contextual_call;
 mod folding;
 mod highlight;
 mod import_completion;
@@ -133,7 +134,8 @@ impl ParsedSource {
             .descendant_for_byte_range(offset, offset + 1)?;
         let topic = match token.kind() {
             "function" => "nv::syntax::function",
-            "let" => "nv::syntax::let",
+            "let" | "var" | "const" => "nv::syntax::let",
+            "struct" | "init" => "nv::syntax::struct",
             _ => return None,
         };
         if token.is_missing() {
@@ -147,6 +149,15 @@ impl ParsedSource {
 }
 
 impl<'a> ModuleAnalysis<'a> {
+    pub fn parameter_type_hints(
+        &self,
+        parsed: &ParsedSource,
+        source: &'a str,
+        file: usize,
+    ) -> Vec<ParameterTypeHint<'a>> {
+        inlay::collect(parsed.tree.root_node(), source, self.model(file))
+    }
+
     pub fn completions(
         &self,
         files: &[(&ParsedSource, &'a str)],
@@ -159,7 +170,46 @@ impl<'a> ModuleAnalysis<'a> {
         let (parsed, source) = files[file];
         let model = self.model(file);
         let functions = module_callables(files, file, model);
-        symbol::completions(parsed.tree.root_node(), source, offset, model, &functions)
+        let root = parsed.tree.root_node();
+        let mut items = symbol::completions(root, source, offset, model, &functions);
+        let Some(before) = source.get(..offset) else {
+            return items;
+        };
+        if offset
+            .checked_sub(1)
+            .and_then(|start| root.descendant_for_byte_range(start, offset))
+            .is_some_and(|node| node.kind() == "comment")
+        {
+            return items;
+        }
+        let prefix = before
+            .rsplit(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+            .next()
+            .unwrap_or_default();
+        if before[..before.len() - prefix.len()]
+            .trim_end()
+            .ends_with('.')
+        {
+            return items;
+        }
+        for &(owner, start) in &model.visible_structs {
+            if owner == file {
+                continue;
+            }
+            let (parsed, source) = files[owner];
+            if let Some(record) = parsed
+                .tree
+                .root_node()
+                .named_descendant_for_byte_range(start, start + 1)
+                .and_then(|name| name.parent())
+                .filter(|node| node.kind() == "struct_declaration")
+                && let Some(item) = symbol::struct_candidate(record, prefix, source)
+                && !items.iter().any(|other| other.name == item.name)
+            {
+                items.push(item);
+            }
+        }
+        items
     }
 
     pub fn call_signature(

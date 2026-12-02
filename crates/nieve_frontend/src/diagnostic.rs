@@ -6,3 +6,9 @@ pub struct Diagnostic {
     pub message: String,
     pub span: Range<usize>,
 }
+
+impl Diagnostic {
+    pub fn is_warning(&self) -> bool {
+        self.code == "nv::semantic::unreachable_code"
+    }
+}

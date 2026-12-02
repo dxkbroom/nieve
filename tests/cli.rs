@@ -469,6 +469,117 @@ fn cold_chain_package_shows_inferred_and_explicit_generic_calls() {
 }
 
 #[test]
+fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
+    let package = "examples/packages/upload_client";
+    let file = "examples/packages/upload_client/src/resume.nv";
+    let check = nieve(&["check", package, "--format", "json"]);
+    assert!(check.status.success(), "{check:?}");
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&check.stdout).unwrap();
+    assert!(diagnostics.iter().all(|item| {
+        item["severity"] == "warning" && item["code"] == "nv::semantic::unreachable_code"
+    }));
+
+    let source = std::fs::read_to_string(file).unwrap();
+    let probe = |command, needle: &str, advance| {
+        let (line, column) = source
+            .lines()
+            .enumerate()
+            .find_map(|(line, text)| text.find(needle).map(|column| (line + 1, column + 1)))
+            .unwrap();
+        let position = format!("{line}:{}", column + advance);
+        let response = nieve(&["lsp", command, file, &position]);
+        assert!(response.status.success(), "{response:?}");
+        serde_json::from_slice::<serde_json::Value>(&response.stdout).unwrap()
+    };
+
+    let field = "    policy.delay_ms";
+    let field_start = field.find('.').unwrap() + 1;
+    assert_eq!(
+        probe("hover", field, field_start)["contents"]["value"],
+        "var delay_ms: Int"
+    );
+    assert!(
+        probe("definition", field, field_start)["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/src/retry/policy.nv")
+    );
+    let fields = probe("completion", field, field_start);
+    for field in ["delay_ms", "max_attempts"] {
+        assert!(
+            fields
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == field)
+        );
+    }
+
+    let call = "request_policy(deadline_ms, max_attempts: 5)";
+    let label_start = call.find("max_attempts").unwrap();
+    let labels = probe("completion", call, label_start + 1);
+    assert!(
+        labels
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["label"] == "max_attempts:")
+    );
+    let signature = probe("signature-help", call, call.find('5').unwrap());
+    assert_eq!(signature["activeParameter"], 2);
+    assert_eq!(
+        signature["signatures"][0]["parameters"][1]["label"],
+        "delay_ms: Int = divide(deadline_ms, 10)"
+    );
+
+    let constructor = "UploadChunk(start:";
+    assert_eq!(
+        probe("hover", constructor, 0)["contents"]["value"],
+        "UploadChunk(start: Int, end_exclusive: Int) throws InvalidRange"
+    );
+    assert!(
+        probe("definition", constructor, 0)["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/src/transport/chunk.nv")
+    );
+    assert_eq!(
+        probe("hover", "-> RetryPolicy", 3)["contents"]["value"],
+        "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = standard_retry_delay_ms,\n}"
+    );
+    let hover = probe("hover", "add(policy.delay_ms", 0);
+    let hover = hover["contents"]["value"].as_str().unwrap();
+    assert!(
+        hover.contains("nv::op::add")
+            && hover.contains("function add(_ left: Int, _ right: Int) -> Int")
+    );
+    let hover = probe("hover", "function resumed_chunk", "function ".len());
+    assert!(
+        hover["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .ends_with("throws InvalidRange")
+    );
+
+    let response = nieve(&["lsp", "inlay-hints", file]);
+    assert!(response.status.success(), "{response:?}");
+    let hints: Vec<serde_json::Value> = serde_json::from_slice(&response.stdout).unwrap();
+    let (line, header) = source
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.starts_with("function resumed_chunk"))
+        .unwrap();
+    assert!(
+        hints.iter().any(|hint| {
+            hint["label"] == "throws InvalidRange"
+                && hint["position"]["line"] == line
+                && hint["position"]["character"] == header.find('{').unwrap()
+        }),
+        "{hints:?}"
+    );
+}
+
+#[test]
 fn imported_functions_work_in_checks_and_lsp() {
     let package = "examples/packages/basic";
     let file = "examples/packages/basic/src/main.nv";

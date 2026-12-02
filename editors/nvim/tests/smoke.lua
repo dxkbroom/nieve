@@ -208,7 +208,9 @@ local function assert_hover(cursor, expected, title, capture, command)
     local lines = vim.api.nvim_buf_get_lines(popup, 0, -1, false)
     assert(config.border[1] == "╭", vim.inspect(config.border))
     assert(config.title[1][1] == title, vim.inspect(config.title))
-    assert(vim.deep_equal(lines, { "  " .. expected .. "  " }), vim.inspect(lines))
+    local expected_lines = vim.tbl_map(function(line) return "  " .. line .. "  " end,
+        vim.split(expected, "\n", { plain = true }))
+    assert(vim.deep_equal(lines, expected_lines), vim.inspect(lines))
     assert(vim.wo[hover_window].winblend == 0)
     local marks = vim.api.nvim_buf_get_extmarks(popup, vim.api.nvim_create_namespace("nieve.hover"),
         0, -1, { details = true })
@@ -356,5 +358,29 @@ vim.api.nvim_win_close(quickfix_win, true)
 assert(vim.api.nvim_get_current_win() == source_win)
 assert(vim.wo.foldmethod == "expr", "closing quickfix reset the source window's folding")
 assert(vim.fn.foldclosed(5) == -1, "closing quickfix folded the reference target")
+
+local upload = root .. "/examples/packages/upload_client/src/resume.nv"
+vim.cmd("hide edit " .. vim.fn.fnameescape(upload))
+local upload_buf = vim.api.nvim_get_current_buf()
+assert(vim.wait(3000, function()
+    return vim.lsp.get_clients({ name = "nieve", bufnr = upload_buf })[1] ~= nil
+end), "upload package language server did not attach")
+local function upload_position(text, advance)
+    for row, line in ipairs(vim.api.nvim_buf_get_lines(upload_buf, 0, -1, false)) do
+        local col = line:find(text, 1, true)
+        if col then
+            return { row, col - 1 + (advance or 0) }
+        end
+    end
+    error("missing text: " .. text)
+end
+assert_hover(upload_position("UploadChunk(start:"), "UploadChunk(start: Int, end_exclusive: Int) throws InvalidRange",
+    " Initializer ", "@variable.parameter.nieve", true)
+assert_hover(upload_position("-> RetryPolicy", 3),
+    "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = standard_retry_delay_ms,\n}",
+    " Struct ", "@property.nieve", true)
+assert_hover(upload_position("add(policy.delay_ms"),
+    "Adds two integers. Corresponds to nv::op::add.\n\nfunction add(_ left: Int, _ right: Int) -> Int",
+    " Intrinsic ", "@function.nieve", true)
 
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, code actions, and unsaved diagnostics passed")

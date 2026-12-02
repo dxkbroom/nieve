@@ -56,7 +56,7 @@ fn serve(connection: &Connection) -> Result<()> {
             ..SignatureHelpOptions::default()
         }),
         completion_provider: Some(CompletionOptions {
-            trigger_characters: Some(["(", ",", "!", "[", ":"].map(str::to_owned).to_vec()),
+            trigger_characters: Some(["(", ",", "!", "[", ":", "."].map(str::to_owned).to_vec()),
             ..CompletionOptions::default()
         }),
         ..ServerCapabilities::default()
@@ -176,9 +176,23 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                 }));
             }
             let module = documents.module(&params.text_document.uri);
-            let (file, symbol) = module
-                .analyze()
-                .symbol_at(module.index(&params.text_document.uri)?, offset)?;
+            let current = module.index(&params.text_document.uri)?;
+            let analysis = module.analyze();
+            if method == "textDocument/hover"
+                && let Some(intrinsic) = analysis.intrinsic_hover_at(current, offset)
+            {
+                return Some(serde_json::to_value(Hover {
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: format!(
+                            "**Intrinsic**\n\n{}\n\n```nieve\n{}\n```",
+                            intrinsic.description, intrinsic.signature
+                        ),
+                    }),
+                    range: None,
+                }));
+            }
+            let (file, symbol) = analysis.symbol_at(current, offset)?;
             let result = if method == "textDocument/hover" {
                 serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {
@@ -224,6 +238,9 @@ fn completion_items(
                 SymbolKind::Keyword => (CompletionItemKind::KEYWORD, 2),
                 SymbolKind::Reference => (CompletionItemKind::REFERENCE, 2),
                 SymbolKind::TypeParameter => (CompletionItemKind::TYPE_PARAMETER, 1),
+                SymbolKind::Struct => (CompletionItemKind::STRUCT, 2),
+                SymbolKind::Field => (CompletionItemKind::FIELD, 1),
+                SymbolKind::Constant => (CompletionItemKind::CONSTANT, 1),
             };
             let text_edit = item.edit.map(|edit| {
                 CompletionTextEdit::Edit(TextEdit::new(

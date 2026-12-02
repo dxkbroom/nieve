@@ -119,7 +119,9 @@ The example uses the experimental named-operation vocabulary from `callables.md`
 
 ### Inference versus contracts
 
-The preferred direction permits inferred or explicit error unions. Explicit contracts should be validated against all escaping errors, including relevant cleanup failures. An infallible contract must reject unhandled typed failures. An omitted clause means inference in these sketches, not a declaration of infallibility. A spelling such as `throws Never` may be considered for an explicit no-failure contract.
+The current checker infers escaping errors when a function or initializer omits its `throws` clause. Write `throws Never` to require that no typed error escapes. Hover includes the inferred clause, and enabling LSP inlay hints displays it at the declaration. A call to `throw` ends that control-flow path. Later statements on that path receive an unreachable-code warning.
+
+The preferred direction permits inferred or explicit error unions. Explicit contracts should be validated against all escaping errors, including relevant cleanup failures. An infallible contract must reject unhandled typed failures.
 
 Public inferred contracts are convenient but can accidentally change when internals evolve. Exported APIs need stable descriptors and compatibility checking; explicit public contracts or a lint requiring them are possible. Decide union normalization, nominal identity, generic effect variables, recursive inference, separate compilation, effect subtyping and whether non-error types can be thrown. Return-type-only overloads and effect-only overloads are not settled.
 

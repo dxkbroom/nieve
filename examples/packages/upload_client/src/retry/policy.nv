@@ -1,0 +1,15 @@
+const standard_retry_delay_ms = 250;
+
+pub struct RetryPolicy {
+    let max_attempts: Int = 3,
+    var delay_ms: Int = standard_retry_delay_ms,
+}
+
+// Use a tenth of the request deadline as the initial retry delay.
+pub function request_policy(
+    _ deadline_ms: Int,
+    delay_ms: Int = divide(deadline_ms, 10),
+    max_attempts: Int = 3
+) -> RetryPolicy {
+    RetryPolicy(max_attempts: max_attempts, delay_ms: delay_ms)
+}

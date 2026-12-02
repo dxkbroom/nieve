@@ -1,7 +1,9 @@
-use std::ops::Range;
+use std::cell::Cell;
 use std::{borrow::Cow, collections::HashMap};
+use std::{ops::Range, sync::Arc};
 
 use super::types::Type;
+use crate::ast::BindingKind;
 use crate::{Diagnostic, parse};
 
 /// What an identifier occurrence denotes.
@@ -15,6 +17,9 @@ pub enum SymbolKind {
     Keyword,
     Reference,
     TypeParameter,
+    Struct,
+    Field,
+    Constant,
 }
 
 /// A declaration or reference resolved by the semantic model.
@@ -37,6 +42,9 @@ pub(super) enum DeclarationId {
     Parameter { function: usize, parameter: usize },
     Label { function: usize, parameter: usize },
     TypeParameter { function: usize, parameter: usize },
+    Struct(usize),
+    Field { owner: usize, field: usize },
+    Constant { file: usize, index: usize },
     Local(usize),
 }
 
@@ -60,6 +68,9 @@ pub(super) struct Parameter<'a> {
     pub(super) label_id: Option<DeclarationId>,
     pub(super) ty: Option<Type<'a>>,
     pub(super) signature_prefix: &'a str,
+    pub(super) signature_suffix: &'a str,
+    pub(super) has_default: bool,
+    pub(super) default_type: Cell<Option<Type<'a>>>,
 }
 
 pub(super) struct FunctionInfo<'a> {
@@ -69,6 +80,9 @@ pub(super) struct FunctionInfo<'a> {
     pub(super) parameters: Vec<Parameter<'a>>,
     pub(super) bindings: HashMap<&'a str, Option<usize>>,
     pub(super) return_type: Option<Type<'a>>,
+    pub(super) owner: Option<usize>,
+    pub(super) definition: DeclarationId,
+    pub(super) error_type: Option<Type<'a>>,
 }
 
 pub(super) struct Local<'a> {
@@ -76,12 +90,27 @@ pub(super) struct Local<'a> {
     pub(super) visible: Range<usize>,
     pub(super) declaration: usize,
     pub(super) ty: Option<Type<'a>>,
+    pub(super) kind: BindingKind,
 }
 
-pub(crate) struct ResolvedCall {
+pub(crate) struct ResolvedCall<'a> {
+    pub(super) target: super::effects::CallTarget<'a>,
     pub(crate) span: Range<usize>,
     pub(crate) signature: String,
     pub(crate) parameters: Vec<String>,
+    pub(crate) slots: Vec<usize>,
+}
+
+pub(crate) struct CallableSignature<'a> {
+    pub(crate) label: String,
+    pub(crate) parameters: Vec<CallableParameter<'a>>,
+    pub(crate) field_order: bool,
+}
+
+pub(crate) struct CallableParameter<'a> {
+    pub(crate) label: Option<&'a str>,
+    pub(crate) signature: String,
+    pub(crate) has_default: bool,
 }
 
 /// Resolved declarations, references and semantic diagnostics for one source file.
@@ -90,10 +119,27 @@ pub struct SemanticModel<'a> {
     pub(super) references: Vec<Reference>,
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) locals: Vec<Local<'a>>,
-    pub(super) calls: Vec<ResolvedCall>,
+    pub(super) calls: Vec<ResolvedCall<'a>>,
     pub(crate) visible_functions: Vec<(usize, usize)>,
+    pub(crate) visible_structs: Vec<(usize, usize)>,
+    pub(crate) record_expressions: Vec<(usize, usize)>,
+    pub(crate) fields: Arc<[Vec<FieldSymbol<'a>>]>,
+    pub(crate) callable_signatures: HashMap<&'a str, Vec<CallableSignature<'a>>>,
+    pub(super) effects: Vec<super::effects::Effect<'a>>,
+    pub(super) inferred_throws: Vec<InferredThrows>,
+    pub(super) intrinsic_hovers: Vec<(Range<usize>, super::builtins::IntrinsicHover)>,
 }
 
+pub struct InferredThrows {
+    pub offset: usize,
+    pub label: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct FieldSymbol<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) signature: String,
+}
 impl<'a> SemanticModel<'a> {
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
@@ -106,7 +152,7 @@ impl<'a> SemanticModel<'a> {
             .map(|symbol| self.with_call_signature(offset, symbol))
     }
 
-    pub(crate) fn call_at(&self, offset: usize) -> Option<&ResolvedCall> {
+    pub(crate) fn call_at(&self, offset: usize) -> Option<&ResolvedCall<'a>> {
         self.calls.iter().find(|call| contains(&call.span, offset))
     }
 
@@ -157,6 +203,17 @@ impl<'a> SemanticModel<'a> {
 
     pub(crate) fn has_local(&self, name: &str, offset: usize) -> bool {
         self.visible_locals(offset).any(|local| local.name == name)
+    }
+
+    pub(crate) fn constant_symbols(&self) -> impl Iterator<Item = Symbol<'a>> {
+        self.declarations
+            .iter()
+            .filter(|declaration| declaration.kind == SymbolKind::Constant)
+            .map(|declaration| Symbol {
+                signature: declaration.signature.clone(),
+                definition: declaration.span.clone(),
+                kind: SymbolKind::Constant,
+            })
     }
 
     pub(super) fn visible_locals(&self, offset: usize) -> impl Iterator<Item = &Local<'a>> {
@@ -240,6 +297,8 @@ impl<'a> SemanticModel<'a> {
                         "nv::semantic::import_conflict"
                             | "nv::semantic::duplicate_declaration"
                             | "nv::semantic::duplicate_binding"
+                            | "nv::semantic::duplicate_type"
+                            | "nv::semantic::duplicate_field"
                             | "nv::semantic::duplicate_type_parameter"
                     )
                 })

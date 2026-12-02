@@ -1,0 +1,25 @@
+#![scope::import(retry::policy, types: [RetryPolicy])]
+#![scope::import(retry::policy, members: [request_policy])]
+#![scope::import(transport::chunk, types: [UploadChunk, InvalidRange])]
+
+// A normal request uses the standard policy. A resumed upload gets more retries.
+function standard_policy() -> RetryPolicy {
+    RetryPolicy()
+}
+
+function resume_policy(_ deadline_ms: Int) -> RetryPolicy {
+    request_policy(deadline_ms, max_attempts: 5)
+}
+
+function next_delay(_ deadline_ms: Int) -> Int {
+    var policy = request_policy(deadline_ms, delay_ms: 400);
+    policy.delay_ms = add(policy.delay_ms, 200);
+    policy.delay_ms
+}
+
+// The server reports its accepted range as start and exclusive end.
+function resumed_chunk(_ acknowledged: Int, _ boundary: Int) -> UploadChunk {
+    var chunk = UploadChunk(start: acknowledged, end_exclusive: boundary);
+    chunk.attempts_made = add(chunk.attempts_made, 1);
+    chunk
+}

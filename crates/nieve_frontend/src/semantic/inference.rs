@@ -19,6 +19,11 @@ pub(super) enum Mismatch<'a> {
         inferred_from: Option<usize>,
     },
     CannotInfer(usize),
+    Default {
+        index: usize,
+        expected: Type<'a>,
+        actual: Type<'a>,
+    },
     Unknown,
 }
 
@@ -26,6 +31,7 @@ pub(super) fn match_call<'a>(
     target: &FunctionInfo<'a>,
     explicit: Option<&[Type<'a>]>,
     arguments: &[Option<Type<'a>>],
+    slots: &[usize],
 ) -> Result<Vec<Option<Type<'a>>>, Mismatch<'a>> {
     let mut substitutions = vec![None; target.type_parameters.len()];
     if let Some(explicit) = explicit {
@@ -36,7 +42,8 @@ pub(super) fn match_call<'a>(
             *slot = Some(*ty);
         }
     }
-    for (index, (argument, parameter)) in arguments.iter().zip(&target.parameters).enumerate() {
+    for (index, (argument, &slot)) in arguments.iter().zip(slots).enumerate() {
+        let parameter = &target.parameters[slot];
         let (Some(actual), Some(expected)) = (*argument, parameter.ty) else {
             continue;
         };
@@ -53,9 +60,12 @@ pub(super) fn match_call<'a>(
         if let Some(previous) = substitutions[slot] {
             if previous != actual {
                 let inferred_from = if explicit.is_none() {
-                    target.parameters[..index].iter().zip(arguments).position(
-                        |(parameter, actual)| parameter.ty == Some(expected) && actual.is_some(),
-                    )
+                    slots[..index]
+                        .iter()
+                        .zip(arguments)
+                        .position(|(&slot, actual)| {
+                            target.parameters[slot].ty == Some(expected) && actual.is_some()
+                        })
                 } else {
                     None
                 };
@@ -72,12 +82,28 @@ pub(super) fn match_call<'a>(
         }
     }
     if let Some(slot) = substitutions.iter().position(Option::is_none) {
-        if target.parameters.iter().any(|parameter| {
-            matches!(parameter.ty, Some(Type::Parameter { index, .. }) if index == slot)
+        if slots.iter().any(|&parameter| {
+            matches!(target.parameters[parameter].ty, Some(Type::Parameter { index, .. }) if index == slot)
         }) {
             return Err(Mismatch::Unknown);
         }
         return Err(Mismatch::CannotInfer(slot));
+    }
+    for (index, parameter) in target.parameters.iter().enumerate() {
+        if !slots.contains(&index)
+            && let Some(expected) = parameter.ty.and_then(|ty| ty.substitute(&substitutions))
+            && let Some(actual) = parameter
+                .default_type
+                .get()
+                .and_then(|ty| ty.substitute(&substitutions))
+            && expected != actual
+        {
+            return Err(Mismatch::Default {
+                index,
+                expected,
+                actual,
+            });
+        }
     }
     Ok(substitutions)
 }
@@ -143,6 +169,18 @@ impl Mismatch<'_> {
                 format!(
                     "cannot infer `{}` from the arguments. Supply an explicit type argument",
                     target.type_parameters[parameter]
+                ),
+                call_span.clone(),
+            ),
+            Self::Default {
+                index,
+                expected,
+                actual,
+            } => (
+                "nv::semantic::default_argument_type",
+                format!(
+                    "default for parameter {} has type `{actual}`, expected `{expected}`",
+                    index + 1
                 ),
                 call_span.clone(),
             ),

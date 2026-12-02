@@ -4,7 +4,7 @@ use std::ops::Range;
 
 pub(super) use lower::lower;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text<'a> {
     pub text: &'a str,
     pub span: Range<usize>,
@@ -14,6 +14,8 @@ pub struct Text<'a> {
 pub struct SourceFile<'a> {
     pub imports: Vec<ModuleImport<'a>>,
     pub functions: Vec<Function<'a>>,
+    pub structs: Vec<Struct<'a>>,
+    pub constants: Vec<Binding<'a>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -22,9 +24,28 @@ pub struct ModuleImport<'a> {
     pub module: Range<usize>,
     pub path: Vec<Text<'a>>,
     pub members: Vec<Text<'a>>,
+    pub types: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct Struct<'a> {
+    pub span: Range<usize>,
+    pub public: bool,
+    pub name: Option<Text<'a>>,
+    pub fields: Vec<Field<'a>>,
+    pub initializers: Vec<Function<'a>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Field<'a> {
+    pub span: Range<usize>,
+    pub name: Option<Text<'a>>,
+    pub ty: Option<Text<'a>>,
+    pub mutable: bool,
+    pub default: Option<Expr<'a>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function<'a> {
     pub span: Range<usize>,
     pub public: bool,
@@ -32,25 +53,27 @@ pub struct Function<'a> {
     pub type_parameters: Vec<Text<'a>>,
     pub parameters: Vec<Parameter<'a>>,
     pub return_type: Option<Text<'a>>,
+    pub error_type: Option<Text<'a>>,
     pub body: Option<Block<'a>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parameter<'a> {
     pub span: Range<usize>,
     pub external_label: ParameterLabel<'a>,
     pub binding: Option<Text<'a>>,
     pub ty: Option<Text<'a>>,
+    pub default: Option<Expr<'a>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ParameterLabel<'a> {
     Implicit,
     Positional(Text<'a>),
     Named(Text<'a>),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block<'a> {
     pub span: Range<usize>,
     pub statements: Vec<Statement<'a>>,
@@ -58,12 +81,28 @@ pub struct Block<'a> {
     pub(crate) scope_end: usize,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindingKind {
+    Let,
+    Var,
+    Const,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding<'a> {
+    pub span: Range<usize>,
+    pub kind: BindingKind,
+    pub name: Option<Text<'a>>,
+    pub ty: Option<Text<'a>>,
+    pub value: Option<Expr<'a>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Statement<'a> {
-    Let {
+    Binding(Binding<'a>),
+    Assignment {
         span: Range<usize>,
-        binding: Option<Text<'a>>,
-        ty: Option<Text<'a>>,
+        target: Option<Expr<'a>>,
         value: Option<Expr<'a>>,
     },
     Expression {
@@ -72,10 +111,11 @@ pub enum Statement<'a> {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expr<'a> {
     Name(Text<'a>),
     Integer(Text<'a>),
+    Boolean(Text<'a>),
     Block(Box<Block<'a>>),
     Call {
         span: Range<usize>,
@@ -83,9 +123,24 @@ pub enum Expr<'a> {
         type_arguments: Option<Vec<Text<'a>>>,
         arguments: Vec<Argument<'a>>,
     },
+    Field {
+        span: Range<usize>,
+        base: Box<Expr<'a>>,
+        name: Text<'a>,
+    },
+    Construct {
+        span: Range<usize>,
+        arguments: Vec<Argument<'a>>,
+    },
+    If {
+        span: Range<usize>,
+        condition: Box<Expr<'a>>,
+        then_branch: Box<Block<'a>>,
+        else_branch: Option<Box<Block<'a>>>,
+    },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Argument<'a> {
     pub span: Range<usize>,
     pub label: Option<Text<'a>>,

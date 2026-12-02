@@ -5,6 +5,7 @@
     "parameter",
     "call",
     "let",
+    "struct",
     "comment"
   ]
 }

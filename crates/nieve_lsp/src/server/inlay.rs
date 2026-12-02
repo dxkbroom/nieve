@@ -18,9 +18,13 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     let Some(document) = documents.get(&params.text_document.uri) else {
         return Response::new_ok(request.id, Vec::<InlayHint>::new());
     };
-    let hints: Vec<_> = document
-        .parsed
-        .parameter_type_hints(&document.text)
+    let module = documents.module(&params.text_document.uri);
+    let Some(file) = module.index(&params.text_document.uri) else {
+        return Response::new_ok(request.id, Vec::<InlayHint>::new());
+    };
+    let analysis = module.analyze();
+    let mut hints: Vec<_> = analysis
+        .parameter_type_hints(&document.parsed, &document.text, file)
         .into_iter()
         .filter_map(|hint| {
             let position = position::position(&document.text, hint.offset);
@@ -36,5 +40,21 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
             })
         })
         .collect();
+    hints.extend(analysis.inferred_throws(file).iter().filter_map(|hint| {
+        let position = position::position(&document.text, hint.offset);
+        (params.range.start <= position && position < params.range.end).then(|| InlayHint {
+            position,
+            label: hint.label.clone().into(),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(lsp_types::InlayHintTooltip::String(
+                "Inferred from errors that can escape this body.".into(),
+            )),
+            padding_left: None,
+            padding_right: Some(true),
+            data: None,
+        })
+    }));
+    hints.sort_by_key(|hint| hint.position);
     Response::new_ok(request.id, hints)
 }
