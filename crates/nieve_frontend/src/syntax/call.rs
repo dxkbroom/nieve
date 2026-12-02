@@ -46,34 +46,142 @@ pub(super) fn callee_parameters<'tree>(
     scope: Option<Node<'_>>,
     source: &str,
     callee: Node<'_>,
+    arguments: Option<Node<'_>>,
 ) -> Option<Node<'tree>> {
-    callee_declaration(functions, scope, source, callee)?.child_by_field_name("parameters")
+    select_callee(functions, scope, source, callee, arguments)?.child_by_field_name("parameters")
 }
 
-pub(super) fn callee_declaration<'tree>(
+/// Overloads that can still accept an argument at `argument_index`.
+pub(super) fn applicable_callees<'tree>(
     functions: &[Node<'tree>],
     scope: Option<Node<'_>>,
     source: &str,
     callee: Node<'_>,
+    argument_index: usize,
+    labels: &[Option<&str>],
+) -> Vec<Node<'tree>> {
+    let candidates = callee_candidates(functions, scope, source, callee);
+    let with_slot: Vec<_> = candidates
+        .iter()
+        .copied()
+        .filter(|declaration| parameter_count(*declaration) > argument_index)
+        .filter(|declaration| matches_partial_labels(*declaration, labels, source))
+        .collect();
+    if !with_slot.is_empty() {
+        return with_slot;
+    }
+    // `name(¦)` for a nullary function: show help only when the family is unique.
+    if argument_index == 0 {
+        let empty: Vec<_> = candidates
+            .into_iter()
+            .filter(|declaration| parameter_count(*declaration) == 0)
+            .collect();
+        if empty.len() == 1 {
+            return empty;
+        }
+    }
+    Vec::new()
+}
+
+fn matches_partial_labels(declaration: Node<'_>, labels: &[Option<&str>], source: &str) -> bool {
+    let Some(parameters) = declaration.child_by_field_name("parameters") else {
+        return labels.iter().all(|label| label.is_none());
+    };
+    labels.iter().enumerate().all(|(index, label)| {
+        let Some(expected) = label else {
+            return true;
+        };
+        parameter_at(parameters, index)
+            .and_then(|parameter| external_label(parameter, source))
+            .and_then(|label| source.get(label.byte_range()))
+            == Some(*expected)
+    })
+}
+
+/// Unique overload matching the full argument list, if any.
+pub(super) fn select_callee<'tree>(
+    functions: &[Node<'tree>],
+    scope: Option<Node<'_>>,
+    source: &str,
+    callee: Node<'_>,
+    arguments: Option<Node<'_>>,
 ) -> Option<Node<'tree>> {
-    let callee = source.get(callee.byte_range())?;
+    let mut candidates = callee_candidates(functions, scope, source, callee);
+    if let Some(arguments) = arguments {
+        let arity = argument_count(arguments);
+        candidates.retain(|declaration| parameter_count(*declaration) == arity);
+        candidates.retain(|declaration| {
+            declaration
+                .child_by_field_name("parameters")
+                .is_some_and(|parameters| arguments_match(parameters, arguments, source))
+        });
+    }
+    match candidates.as_slice() {
+        [declaration] => Some(*declaration),
+        _ => None,
+    }
+}
+
+fn callee_candidates<'tree>(
+    functions: &[Node<'tree>],
+    scope: Option<Node<'_>>,
+    source: &str,
+    callee: Node<'_>,
+) -> Vec<Node<'tree>> {
+    let Some(callee) = source.get(callee.byte_range()) else {
+        return Vec::new();
+    };
     if let Some(scope) = scope {
         let mut cursor = scope.walk();
         if scope
             .named_children(&mut cursor)
             .any(|parameter| field_text(parameter, "binding", source) == Some(callee))
         {
-            return None;
+            return Vec::new();
         }
     }
-    let mut matching = functions
+    functions
         .iter()
-        .filter(|node| field_text(**node, "name", source) == Some(callee));
-    let declaration = *matching.next()?;
-    if matching.next().is_some() {
-        return None;
-    }
-    Some(declaration)
+        .copied()
+        .filter(|node| field_text(*node, "name", source) == Some(callee))
+        .collect()
+}
+
+fn parameter_count(function: Node<'_>) -> usize {
+    let Some(parameters) = function.child_by_field_name("parameters") else {
+        return 0;
+    };
+    let mut cursor = parameters.walk();
+    parameters
+        .named_children(&mut cursor)
+        .filter(|node| node.kind() == "parameter")
+        .count()
+}
+
+fn argument_count(arguments: Node<'_>) -> usize {
+    let mut cursor = arguments.walk();
+    arguments
+        .named_children(&mut cursor)
+        .filter(|node| node.kind() == "argument")
+        .count()
+}
+
+fn arguments_match(parameters: Node<'_>, arguments: Node<'_>, source: &str) -> bool {
+    let mut param_cursor = parameters.walk();
+    let mut arg_cursor = arguments.walk();
+    let params: Vec<_> = parameters
+        .named_children(&mut param_cursor)
+        .filter(|node| node.kind() == "parameter")
+        .collect();
+    let args: Vec<_> = arguments
+        .named_children(&mut arg_cursor)
+        .filter(|node| node.kind() == "argument")
+        .collect();
+    params.len() == args.len()
+        && params
+            .iter()
+            .zip(&args)
+            .all(|(parameter, argument)| matches_label(*parameter, *argument, source))
 }
 
 pub(super) fn signature<'a>(function: Node<'_>, source: &'a str) -> Option<&'a str> {
@@ -114,32 +222,77 @@ fn field_text<'a>(node: Node<'_>, field: &str, source: &'a str) -> Option<&'a st
     source.get(child.byte_range())
 }
 
-pub(super) fn argument_slot<'tree>(
+/// Callee, active argument index, and labels seen so far (including the current slot).
+pub(super) fn argument_context<'tree, 'a>(
     mut tokens: impl Iterator<Item = Node<'tree>>,
-) -> Option<(Node<'tree>, usize)> {
+    source: &'a str,
+    offset: usize,
+) -> Option<(Node<'tree>, usize, Vec<Option<&'a str>>)> {
     // An unfinished call may be inside an ERROR node. Its concrete tokens
-    // still identify the callee and delimiters without a second parse.
+    // still identify the callee, delimiters and labels without a second parse.
+    // `tokens` are yielded from the cursor backwards.
     let mut depth = 0;
-    let mut index = 0;
+    let mut labels_rev = Vec::new();
+    let mut current_label = None;
+    let mut expect_label = false;
     while let Some(token) = tokens.next() {
         match token.kind() {
             "{" | "}" => return None,
             ")" => depth += 1,
             "(" if depth == 0 => {
+                if current_label.is_none() {
+                    current_label = label_before(source, offset);
+                }
+                labels_rev.push(current_label);
                 let callee = tokens.next()?;
                 if callee.kind() != "identifier"
                     || tokens.next().is_some_and(|node| node.kind() == "function")
                 {
                     return None;
                 }
-                return Some((callee, index));
+                labels_rev.reverse();
+                let index = labels_rev.len().saturating_sub(1);
+                return Some((callee, index, labels_rev));
             }
             "(" => depth -= 1,
-            "," if depth == 0 => index += 1,
+            "," if depth == 0 => {
+                labels_rev.push(current_label);
+                current_label = None;
+                expect_label = false;
+            }
+            ":" if depth == 0 => expect_label = true,
+            "identifier" if depth == 0 && expect_label && current_label.is_none() => {
+                current_label = source.get(token.byte_range());
+                expect_label = false;
+            }
             _ => {}
         }
     }
     None
+}
+
+/// Label for the active argument when the cursor is on or just after `:`.
+fn label_before<'a>(source: &'a str, mut offset: usize) -> Option<&'a str> {
+    let bytes = source.as_bytes();
+    offset = offset.min(bytes.len());
+    while offset > 0 && bytes[offset - 1].is_ascii_whitespace() {
+        offset -= 1;
+    }
+    if offset < bytes.len() && bytes[offset] == b':' {
+        // Cursor is on the colon; the label is the identifier before it.
+    } else if offset > 0 && bytes[offset - 1] == b':' {
+        offset -= 1;
+    } else {
+        return None;
+    }
+    let mut start = offset;
+    while start > 0
+        && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_')
+    {
+        start -= 1;
+    }
+    let name = source.get(start..offset)?;
+    (!name.is_empty() && !name.as_bytes()[0].is_ascii_digit()).then_some(name)
 }
 
 pub(super) fn tokens_before(root: Node<'_>, before: usize) -> impl Iterator<Item = Node<'_>> {

@@ -1,0 +1,11 @@
+function take(value: Int) -> Int {
+    value
+}
+
+function take(value: Bool) -> Bool {
+    value
+}
+
+function main() -> Int {
+    take(other: 1)
+}

@@ -46,10 +46,7 @@ pub(super) fn completions<'a>(
                 .is_some_and(|body| body.start_byte() < offset && offset < body.end_byte())
         })
         .and_then(|function| function.child_by_field_name("parameters"));
-    let mut items: Vec<_> =
-        argument_label::complete(root, source, offset, prefix, &functions, scope)
-            .into_iter()
-            .collect();
+    let mut items = argument_label::complete(root, source, offset, prefix, &functions, scope);
     if let Some(scope) = scope {
         let mut cursor = scope.walk();
         items.extend(

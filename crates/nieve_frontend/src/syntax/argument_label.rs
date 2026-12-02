@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use tree_sitter::Node;
 
 use super::call;
@@ -11,39 +13,65 @@ pub(super) fn complete<'a>(
     prefix: &str,
     functions: &[Node<'_>],
     scope: Option<Node<'_>>,
-) -> Option<Completion<'a>> {
+) -> Vec<Completion<'a>> {
     let start = offset - prefix.len();
     let mut tokens = call::tokens_before(root, start).peekable();
-    if !matches!(tokens.peek()?.kind(), "(" | ",") {
-        return None;
+    if !matches!(tokens.peek().map(|token| token.kind()), Some("(" | ",")) {
+        return Vec::new();
     }
-    let (callee, index) = call::argument_slot(tokens)?;
-    let parameters = call::callee_parameters(functions, scope, source, callee)?;
-    let parameter = call::parameter_at(parameters, index)?;
-    let name = source.get(call::external_label(parameter, source)?.byte_range())?;
-    if !name.starts_with(prefix) {
-        return None;
+    let Some((callee, index, mut labels)) = call::argument_context(tokens, source, start) else {
+        return Vec::new();
+    };
+    // The user is still typing this slot's label; don't filter on a partial prefix.
+    if let Some(label) = labels.get_mut(index) {
+        *label = None;
     }
-
     let end = offset
         + source[offset..]
             .bytes()
             .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
             .count();
-    let replacement = if separator_follows(&source[end..]) {
-        name.to_owned()
-    } else {
-        format!("{name}: ")
-    };
-    Some(Completion {
-        name,
-        signature: source.get(parameter.byte_range())?,
-        kind: SymbolKind::ArgumentLabel,
-        edit: Some(CompletionEdit {
-            range: start..end,
-            replacement,
-        }),
-    })
+    let colon_ready = separator_follows(&source[end..]);
+
+    let mut seen = HashSet::new();
+    let mut items = Vec::new();
+    for declaration in
+        call::applicable_callees(functions, scope, source, callee, index, &labels)
+    {
+        let Some(parameters) = declaration.child_by_field_name("parameters") else {
+            continue;
+        };
+        let Some(parameter) = call::parameter_at(parameters, index) else {
+            continue;
+        };
+        let Some(label) = call::external_label(parameter, source) else {
+            continue;
+        };
+        let Some(name) = source.get(label.byte_range()) else {
+            continue;
+        };
+        if !name.starts_with(prefix) || !seen.insert(name) {
+            continue;
+        }
+        let replacement = if colon_ready {
+            name.to_owned()
+        } else {
+            format!("{name}: ")
+        };
+        let Some(signature) = source.get(parameter.byte_range()) else {
+            continue;
+        };
+        items.push(Completion {
+            name,
+            signature,
+            kind: SymbolKind::ArgumentLabel,
+            edit: Some(CompletionEdit {
+                range: start..end,
+                replacement,
+            }),
+        });
+    }
+    items
 }
 
 fn separator_follows(mut rest: &str) -> bool {
@@ -111,5 +139,26 @@ mod tests {
             });
             assert_eq!(actual, expected, "{body}");
         }
+    }
+
+    #[test]
+    fn completes_labels_across_overloads() {
+        let source = "\
+function choose(left: Int) -> Int { left }
+function choose(right: Int) -> Int { right }
+function main() -> Int {
+    choose(¦
+";
+        let offset = source.find('¦').unwrap();
+        let source = source.replace('¦', "");
+        let parsed = parse(&source).unwrap();
+        let mut labels: Vec<_> = parsed
+            .completions(&source, offset)
+            .into_iter()
+            .filter(|item| matches!(item.kind, SymbolKind::ArgumentLabel))
+            .map(|item| item.name)
+            .collect();
+        labels.sort_unstable();
+        assert_eq!(labels, ["left", "right"]);
     }
 }

@@ -1,7 +1,7 @@
-function duplicate() -> Int {
-    1
+function duplicate(_ value: Int) -> Int {
+    value
 }
 
-function duplicate() -> Int {
-    2
+function duplicate(_ amount: Int) -> Int {
+    amount
 }

@@ -5,10 +5,18 @@ use super::call;
 pub struct CallSignature<'a> {
     pub label: &'a str,
     pub parameters: Vec<&'a str>,
+}
+
+pub struct CallSignatureHelp<'a> {
+    pub signatures: Vec<CallSignature<'a>>,
     pub active_parameter: Option<usize>,
 }
 
-pub(super) fn at<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<CallSignature<'a>> {
+pub(super) fn at<'a>(
+    root: Node<'_>,
+    source: &'a str,
+    offset: usize,
+) -> Option<CallSignatureHelp<'a>> {
     if !source.is_char_boundary(offset) {
         return None;
     }
@@ -20,25 +28,70 @@ pub(super) fn at<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<C
         return None;
     }
 
-    let (callee, index) = call::argument_slot(call::tokens_before(root, offset))?;
-    let declaration = call::callee_declaration(
+    let (callee, index, labels) =
+        call::argument_context(call::tokens_before(root, offset), source, offset)?;
+    let declarations = call::applicable_callees(
         &call::functions(root),
         call::local_scope(callee),
         source,
         callee,
-    )?;
-    let label = call::signature(declaration, source)?;
-    let parameters = declaration.child_by_field_name("parameters")?;
-    let mut cursor = parameters.walk();
-    let parameters: Vec<_> = parameters
-        .named_children(&mut cursor)
-        .filter(|node| node.kind() == "parameter")
-        .map(|node| source.get(node.byte_range()))
-        .collect::<Option<_>>()?;
-    let active_parameter = parameters.len().checked_sub(1).map(|last| index.min(last));
-    Some(CallSignature {
-        label,
-        parameters,
+        index,
+        &labels,
+    );
+    if declarations.is_empty() {
+        return None;
+    }
+
+    let mut signatures = Vec::new();
+    for declaration in declarations {
+        let label = call::signature(declaration, source)?;
+        let parameters = declaration.child_by_field_name("parameters")?;
+        let mut cursor = parameters.walk();
+        let parameters: Vec<_> = parameters
+            .named_children(&mut cursor)
+            .filter(|node| node.kind() == "parameter")
+            .map(|node| source.get(node.byte_range()))
+            .collect::<Option<_>>()?;
+        signatures.push(CallSignature { label, parameters });
+    }
+    let active_parameter = signatures
+        .iter()
+        .filter_map(|signature| signature.parameters.len().checked_sub(1))
+        .min()
+        .map(|last| index.min(last));
+    Some(CallSignatureHelp {
+        signatures,
         active_parameter,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parse;
+
+    #[test]
+    fn filters_overloads_by_typed_argument_labels() {
+        let cases = [
+            "choose(right:¦",
+            "choose(right: ¦)",
+            "choose(right:¦)",
+            "choose(right¦:)",
+        ];
+        for body in cases {
+            let marked = format!(
+                "function choose(left: Int) -> Int {{ left }}\n\
+                 function choose(right: Int) -> Int {{ right }}\n\
+                 function main() -> Int {{\n    {body}\n}}\n"
+            );
+            let offset = marked.find('¦').unwrap();
+            let source = marked.replace('¦', "");
+            let help = parse(&source)
+                .unwrap()
+                .call_signature(&source, offset)
+                .unwrap();
+            assert_eq!(help.signatures.len(), 1, "{body}");
+            assert!(help.signatures[0].label.contains("right:"), "{body}");
+            assert!(!help.signatures[0].label.contains("left:"), "{body}");
+        }
+    }
 }

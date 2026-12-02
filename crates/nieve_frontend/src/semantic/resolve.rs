@@ -10,6 +10,16 @@ use super::model::{
     SymbolKind,
 };
 
+type Families<'a> = HashMap<&'a str, Vec<usize>>;
+type CallShape<'a> = Vec<(Option<&'a str>, Option<&'a str>)>;
+
+struct CallSite<'call, 'a> {
+    callee: &'call Text<'a>,
+    span: &'call Range<usize>,
+    arguments: &'call [Argument<'a>],
+    argument_types: &'call [Option<&'a str>],
+}
+
 pub(crate) fn analyze<'a>(file: &SourceFile<'a>, source: &'a str) -> SemanticModel<'a> {
     let mut model = SemanticModel {
         declarations: Vec::new(),
@@ -24,24 +34,6 @@ pub(crate) fn analyze<'a>(file: &SourceFile<'a>, source: &'a str) -> SemanticMod
         }
     }
 
-    let mut unique = HashMap::new();
-    for (name, indices) in &by_name {
-        if let [index] = indices.as_slice() {
-            unique.insert(*name, *index);
-        } else {
-            for index in &indices[1..] {
-                if let Some(name) = &file.functions[*index].name {
-                    model.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::duplicate_declaration",
-                        message: format!("function `{}` is declared more than once", name.text),
-                        span: name.span.clone(),
-                    });
-                }
-            }
-        }
-    }
-    let known: HashSet<&'a str> = by_name.keys().copied().collect();
-
     let functions: Vec<_> = file
         .functions
         .iter()
@@ -49,9 +41,11 @@ pub(crate) fn analyze<'a>(file: &SourceFile<'a>, source: &'a str) -> SemanticMod
         .map(|(index, function)| build_function(index, function, source, &mut model))
         .collect();
 
+    let families = build_families(&by_name, &functions, file, &mut model.diagnostics);
+
     for (index, function) in file.functions.iter().enumerate() {
         if let Some(body) = &function.body {
-            model.resolve_block(body, &functions[index], &functions, &unique, &known);
+            model.resolve_block(body, &functions[index], &functions, &families, &by_name);
         }
     }
 
@@ -59,6 +53,49 @@ pub(crate) fn analyze<'a>(file: &SourceFile<'a>, source: &'a str) -> SemanticMod
         .diagnostics
         .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
     model
+}
+
+fn build_families<'a>(
+    by_name: &HashMap<&'a str, Vec<usize>>,
+    functions: &[FunctionInfo<'a>],
+    file: &SourceFile<'a>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Families<'a> {
+    let mut families = Families::new();
+    for (name, indices) in by_name {
+        let mut shapes: HashMap<CallShape<'a>, usize> = HashMap::new();
+        let mut members = Vec::new();
+        for &index in indices {
+            match shapes.entry(call_shape(&functions[index])) {
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(index);
+                    members.push(index);
+                }
+                std::collections::hash_map::Entry::Occupied(_) => {
+                    if let Some(name) = &file.functions[index].name {
+                        diagnostics.push(Diagnostic {
+                            code: "nv::semantic::duplicate_declaration",
+                            message: format!(
+                                "function `{}` has the same call signature as a previous declaration",
+                                name.text
+                            ),
+                            span: name.span.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        families.insert(*name, members);
+    }
+    families
+}
+
+fn call_shape<'a>(function: &FunctionInfo<'a>) -> CallShape<'a> {
+    function
+        .parameters
+        .iter()
+        .map(|parameter| (parameter.label, parameter.ty))
+        .collect()
 }
 
 fn build_function<'a>(
@@ -174,13 +211,13 @@ impl<'a> SemanticModel<'a> {
         block: &Block<'a>,
         function: &FunctionInfo<'a>,
         functions: &[FunctionInfo<'a>],
-        unique: &HashMap<&'a str, usize>,
-        known: &HashSet<&'a str>,
+        families: &Families<'a>,
+        by_name: &HashMap<&'a str, Vec<usize>>,
     ) {
         let Some(tail) = &block.tail else {
             return;
         };
-        let actual = self.resolve_expression(tail, function, functions, unique, known);
+        let actual = self.resolve_expression(tail, function, functions, families, by_name);
         let Some(expected) = function.return_type else {
             return;
         };
@@ -201,8 +238,8 @@ impl<'a> SemanticModel<'a> {
         expression: &Expr<'a>,
         function: &FunctionInfo<'a>,
         functions: &[FunctionInfo<'a>],
-        unique: &HashMap<&'a str, usize>,
-        known: &HashSet<&'a str>,
+        families: &Families<'a>,
+        by_name: &HashMap<&'a str, Vec<usize>>,
     ) -> Option<&'a str> {
         match expression {
             Expr::Integer(_) => Some("Int"),
@@ -222,17 +259,20 @@ impl<'a> SemanticModel<'a> {
                     }
                     return parameter.ty;
                 }
-                if let Some(&index) = unique.get(name.text) {
-                    let target = &functions[index];
+                // Bare function names only bind a single-declaration family.
+                if let Some(indices) = by_name.get(name.text)
+                    && let [index] = indices.as_slice()
+                {
+                    let target = &functions[*index];
                     self.references.push(Reference {
                         span: name.span.clone(),
-                        target: DeclarationId::Function(index),
+                        target: DeclarationId::Function(*index),
                         signature: target.signature,
                         kind: SymbolKind::Function,
                     });
                     return None;
                 }
-                if !known.contains(name.text) {
+                if !by_name.contains_key(name.text) {
                     self.diagnostics.push(Diagnostic {
                         code: "nv::semantic::unknown_name",
                         message: format!("unknown name `{}`", name.text),
@@ -246,30 +286,45 @@ impl<'a> SemanticModel<'a> {
                 callee,
                 arguments,
             } => {
+                let argument_types: Vec<_> = arguments
+                    .iter()
+                    .map(|argument| {
+                        argument.value.as_ref().and_then(|value| {
+                            self.resolve_expression(value, function, functions, families, by_name)
+                        })
+                    })
+                    .collect();
                 let target = callee.as_ref().and_then(|callee| {
-                    self.resolve_callee(callee, function, functions, unique, known)
+                    self.select_overload(
+                        CallSite {
+                            callee,
+                            span,
+                            arguments,
+                            argument_types: &argument_types,
+                        },
+                        function,
+                        functions,
+                        families,
+                    )
                 });
-                if let Some(index) = target {
-                    self.check_arguments(span, arguments, &functions[index]);
-                }
-                for argument in arguments {
-                    if let Some(value) = &argument.value {
-                        self.resolve_expression(value, function, functions, unique, known);
-                    }
-                }
                 target.and_then(|index| functions[index].return_type)
             }
         }
     }
 
-    fn resolve_callee(
+    fn select_overload(
         &mut self,
-        callee: &Text<'a>,
+        call: CallSite<'_, 'a>,
         function: &FunctionInfo<'a>,
         functions: &[FunctionInfo<'a>],
-        unique: &HashMap<&'a str, usize>,
-        known: &HashSet<&'a str>,
+        families: &Families<'a>,
     ) -> Option<usize> {
+        let CallSite {
+            callee,
+            span: call_span,
+            arguments,
+            argument_types,
+        } = call;
         if function.bindings.contains_key(callee.text) {
             self.diagnostics.push(Diagnostic {
                 code: "nv::semantic::not_callable",
@@ -278,39 +333,96 @@ impl<'a> SemanticModel<'a> {
             });
             return None;
         }
-        if let Some(&index) = unique.get(callee.text) {
-            self.references.push(Reference {
-                span: callee.span.clone(),
-                target: DeclarationId::Function(index),
-                signature: functions[index].signature,
-                kind: SymbolKind::Function,
-            });
-            return Some(index);
-        }
-        if !known.contains(callee.text) {
+        let Some(family) = families.get(callee.text) else {
             self.diagnostics.push(Diagnostic {
                 code: "nv::semantic::unknown_function",
                 message: format!("unknown function `{}`", callee.text),
                 span: callee.span.clone(),
             });
+            return None;
+        };
+
+        let by_arity: Vec<_> = family
+            .iter()
+            .copied()
+            .filter(|&index| functions[index].parameters.len() == arguments.len())
+            .collect();
+        if by_arity.is_empty() {
+            if let [index] = family.as_slice() {
+                self.diagnostics.push(Diagnostic {
+                    code: "nv::semantic::argument_count",
+                    message: argument_count_message(
+                        functions[*index].parameters.len(),
+                        arguments.len(),
+                    ),
+                    span: call_span.clone(),
+                });
+            } else {
+                self.diagnostics.push(Diagnostic {
+                    code: "nv::semantic::no_match",
+                    message: format!("no overload of `{}` matches this call", callee.text),
+                    span: callee.span.clone(),
+                });
+            }
+            return None;
         }
-        None
+
+        let by_labels: Vec<_> = by_arity
+            .iter()
+            .copied()
+            .filter(|&index| labels_match(arguments, &functions[index]))
+            .collect();
+        if by_labels.is_empty() {
+            if let [index] = by_arity.as_slice() {
+                self.check_arguments(arguments, &functions[*index]);
+            } else {
+                self.diagnostics.push(Diagnostic {
+                    code: "nv::semantic::no_match",
+                    message: format!("no overload of `{}` matches this call", callee.text),
+                    span: callee.span.clone(),
+                });
+            }
+            return None;
+        }
+
+        let by_types: Vec<_> = by_labels
+            .iter()
+            .copied()
+            .filter(|&index| types_match(argument_types, &functions[index]))
+            .collect();
+        if by_types.is_empty() {
+            self.diagnostics.push(Diagnostic {
+                code: "nv::semantic::no_match",
+                message: format!("no overload of `{}` matches this call", callee.text),
+                span: callee.span.clone(),
+            });
+            return None;
+        }
+        if by_types.len() > 1 {
+            self.diagnostics.push(Diagnostic {
+                code: "nv::semantic::ambiguous_call",
+                message: format!(
+                    "call to `{}` is ambiguous between {} overloads",
+                    callee.text,
+                    by_types.len()
+                ),
+                span: callee.span.clone(),
+            });
+            return None;
+        }
+
+        let index = by_types[0];
+        self.references.push(Reference {
+            span: callee.span.clone(),
+            target: DeclarationId::Function(index),
+            signature: functions[index].signature,
+            kind: SymbolKind::Function,
+        });
+        self.bind_argument_labels(arguments, &functions[index]);
+        Some(index)
     }
 
-    fn check_arguments(
-        &mut self,
-        call_span: &Range<usize>,
-        arguments: &[Argument<'a>],
-        target: &FunctionInfo<'a>,
-    ) {
-        if arguments.len() != target.parameters.len() {
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::argument_count",
-                message: argument_count_message(target.parameters.len(), arguments.len()),
-                span: call_span.clone(),
-            });
-        }
-
+    fn check_arguments(&mut self, arguments: &[Argument<'a>], target: &FunctionInfo<'a>) {
         for (index, argument) in arguments.iter().enumerate() {
             let Some(parameter) = target.parameters.get(index) else {
                 break;
@@ -319,16 +431,7 @@ impl<'a> SemanticModel<'a> {
                 parameter.label,
                 argument.label.as_ref().map(|label| label.text),
             ) {
-                (Some(expected), Some(actual)) if expected == actual => {
-                    if let (Some(id), Some(label)) = (parameter.label_id, &argument.label) {
-                        self.references.push(Reference {
-                            span: label.span.clone(),
-                            target: id,
-                            signature: parameter.signature,
-                            kind: SymbolKind::ArgumentLabel,
-                        });
-                    }
-                }
+                (Some(expected), Some(actual)) if expected == actual => {}
                 (Some(expected), Some(actual)) => {
                     self.diagnostics.push(Diagnostic {
                         code: "nv::semantic::argument_label",
@@ -363,6 +466,47 @@ impl<'a> SemanticModel<'a> {
             }
         }
     }
+
+    fn bind_argument_labels(&mut self, arguments: &[Argument<'a>], target: &FunctionInfo<'a>) {
+        for (index, argument) in arguments.iter().enumerate() {
+            let Some(parameter) = target.parameters.get(index) else {
+                break;
+            };
+            if parameter.label.is_some()
+                && let (Some(id), Some(label)) = (parameter.label_id, &argument.label)
+            {
+                self.references.push(Reference {
+                    span: label.span.clone(),
+                    target: id,
+                    signature: parameter.signature,
+                    kind: SymbolKind::ArgumentLabel,
+                });
+            }
+        }
+    }
+}
+
+fn labels_match(arguments: &[Argument<'_>], target: &FunctionInfo<'_>) -> bool {
+    if arguments.len() != target.parameters.len() {
+        return false;
+    }
+    arguments.iter().zip(&target.parameters).all(|(argument, parameter)| {
+        parameter.label == argument.label.as_ref().map(|label| label.text)
+    })
+}
+
+fn types_match(argument_types: &[Option<&str>], target: &FunctionInfo<'_>) -> bool {
+    argument_types
+        .iter()
+        .zip(&target.parameters)
+        .all(|(actual, parameter)| match (actual, parameter.ty) {
+            (Some(actual), Some(expected))
+                if is_builtin_type(actual) && is_builtin_type(expected) =>
+            {
+                *actual == expected
+            }
+            _ => true,
+        })
 }
 
 fn header<'a>(function: &Function<'a>, source: &'a str) -> &'a str {
@@ -451,6 +595,38 @@ function main() -> Int { target(label: 1) }";
     }
 
     #[test]
+    fn selects_overloads_by_labels_and_types() {
+        let source = "\
+function choose(left: Int) -> Int { left }
+function choose(right: Int) -> Int { right }
+function wrap(_ value: Int) -> Int { value }
+function wrap(_ value: Bool) -> Bool { value }
+function main() -> Int { choose(left: 1) }
+function typed() -> Int { wrap(1) }";
+        let parsed = parse(source).unwrap();
+        assert!(parsed.diagnostics(source).is_empty(), "{:?}", parsed.diagnostics(source));
+
+        let left_decl = source.find("choose").unwrap();
+        let left_call = source.find("choose(left: 1)").unwrap();
+        assert_eq!(
+            parsed.references_at(source, left_call, true),
+            vec![left_decl..left_decl + 6, left_call..left_call + 6]
+        );
+
+        let symbol = parsed.symbol_at(source, left_call).unwrap();
+        assert_eq!(symbol.definition, left_decl..left_decl + 6);
+        assert!(symbol.signature.contains("left:"));
+        assert!(!symbol.signature.contains("right:"));
+
+        let wrap_int = source.find("function wrap").unwrap() + "function ".len();
+        let wrap_call = source.find("wrap(1)").unwrap();
+        assert_eq!(
+            parsed.references_at(source, wrap_call, true),
+            vec![wrap_int..wrap_int + 4, wrap_call..wrap_call + 4]
+        );
+    }
+
+    #[test]
     fn reports_name_and_call_errors() {
         let diagnostics = analyze("function main() -> Int { missing() }");
         assert_eq!(diagnostics.len(), 1);
@@ -485,6 +661,35 @@ function main() -> Int { target(label: 1) }";
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::argument_label");
+    }
+
+    #[test]
+    fn reports_overload_selection_errors() {
+        let diagnostics = analyze(
+            "function take(value: Int) -> Int { value }
+             function take(value: Bool) -> Bool { value }
+             function main() -> Int { take(other: 1) }",
+        );
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "nv::semantic::no_match");
+
+        let diagnostics = analyze(
+            "function take(_ value: Int) -> Int { value }
+             function take(_ value: Bool) -> Bool { value }
+             function main() -> Int { take(missing) }",
+        );
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "nv::semantic::ambiguous_call"),
+            "{diagnostics:?}"
+        );
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "nv::semantic::unknown_name"),
+            "{diagnostics:?}"
+        );
     }
 
     #[test]

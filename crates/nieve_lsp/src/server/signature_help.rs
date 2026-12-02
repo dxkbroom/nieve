@@ -22,25 +22,29 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
         .get(&params.text_document.uri)
         .and_then(|document| {
             let offset = position::byte_offset(&document.text, params.position)?;
-            let signature = document.parsed.call_signature(&document.text, offset)?;
+            let help = document.parsed.call_signature(&document.text, offset)?;
             Some(SignatureHelp {
-                signatures: vec![SignatureInformation {
-                    label: signature.label.to_owned(),
-                    documentation: None,
-                    parameters: Some(
-                        signature
-                            .parameters
-                            .into_iter()
-                            .map(|parameter| ParameterInformation {
-                                label: ParameterLabel::Simple(parameter.to_owned()),
-                                documentation: None,
-                            })
-                            .collect(),
-                    ),
-                    active_parameter: None,
-                }],
+                signatures: help
+                    .signatures
+                    .into_iter()
+                    .map(|signature| SignatureInformation {
+                        label: signature.label.to_owned(),
+                        documentation: None,
+                        parameters: Some(
+                            signature
+                                .parameters
+                                .into_iter()
+                                .map(|parameter| ParameterInformation {
+                                    label: ParameterLabel::Simple(parameter.to_owned()),
+                                    documentation: None,
+                                })
+                                .collect(),
+                        ),
+                        active_parameter: None,
+                    })
+                    .collect(),
                 active_signature: Some(0),
-                active_parameter: signature
+                active_parameter: help
                     .active_parameter
                     .and_then(|index| index.try_into().ok()),
             })
@@ -64,34 +68,38 @@ function choose(value input: Int, _ fallback: Int) -> Int { input }
 function zero() -> Int { 0 }
 function ambiguous() -> Int { 0 }
 function ambiguous() -> Int { 1 }
+function pick(left: Int) -> Int { left }
+function pick(right: Int) -> Int { right }
 ";
         let choose = "function choose(value input: Int, _ fallback: Int) -> Int";
         let zero = "function zero() -> Int";
+        let pick_left = "function pick(left: Int) -> Int";
+        let pick_right = "function pick(right: Int) -> Int";
         let cases = [
-            ("function main() -> Int { choose(¦", Some((choose, Some(0)))),
+            ("function main() -> Int { choose(¦", Some((vec![choose], Some(0)))),
             (
                 "function main() -> Int { choose(value: 42, ¦",
-                Some((choose, Some(1))),
+                Some((vec![choose], Some(1))),
             ),
             (
                 "function main() -> Int { choose(value: 4¦2, 0) }",
-                Some((choose, Some(0))),
+                Some((vec![choose], Some(0))),
             ),
             (
                 "function main() -> Int { choose(value: choose(value: 1, ¦2), 3) }",
-                Some((choose, Some(1))),
+                Some((vec![choose], Some(1))),
             ),
             (
                 "function main() -> Int { choose(value: choose(value: 1, 2)¦, 3) }",
-                Some((choose, Some(0))),
+                Some((vec![choose], Some(0))),
             ),
             (
                 "function main() -> Int { choose(value: zero(¦), 2) }",
-                Some((zero, None)),
+                Some((vec![zero], None)),
             ),
             (
                 "function main() -> Int { choose(// 雪 ❄\n    value: 1, ¦2) }",
-                Some((choose, Some(1))),
+                Some((vec![choose], Some(1))),
             ),
             (
                 "function main() -> Int { choose(// snow,¦\n    1, 2) }",
@@ -102,6 +110,18 @@ function ambiguous() -> Int { 1 }
             ("function main() -> Int { missing(¦) }", None),
             ("function main(¦) -> Int { choose(value: 1, 2) }", None),
             ("function main() -> Int { choose(value: 1, 2)¦ }", None),
+            (
+                "function main() -> Int { pick(¦",
+                Some((vec![pick_left, pick_right], Some(0))),
+            ),
+            (
+                "function main() -> Int { pick(right:¦",
+                Some((vec![pick_right], Some(0))),
+            ),
+            (
+                "function main() -> Int { pick(left: 1¦",
+                Some((vec![pick_left], Some(0))),
+            ),
         ];
 
         let mut documents = Documents::default();
@@ -143,17 +163,23 @@ function ambiguous() -> Int { 1 }
                 false,
             );
             let result = response.response_result.unwrap();
-            if let Some((label, active)) = expected {
-                let parameters = if label == choose {
-                    json!([{ "label": "value input: Int" }, { "label": "_ fallback: Int" }])
-                } else {
-                    json!([])
-                };
-                assert_eq!(
-                    result["signatures"],
-                    json!([{ "label": label, "parameters": parameters }]),
-                    "{body}"
-                );
+            if let Some((labels, active)) = expected {
+                let signatures: Vec<_> = labels
+                    .into_iter()
+                    .map(|label| {
+                        let parameters = if label == choose {
+                            json!([{ "label": "value input: Int" }, { "label": "_ fallback: Int" }])
+                        } else if label == pick_left {
+                            json!([{ "label": "left: Int" }])
+                        } else if label == pick_right {
+                            json!([{ "label": "right: Int" }])
+                        } else {
+                            json!([])
+                        };
+                        json!({ "label": label, "parameters": parameters })
+                    })
+                    .collect();
+                assert_eq!(result["signatures"], json!(signatures), "{body}");
                 assert_eq!(result["activeSignature"], json!(0), "{body}");
                 assert_eq!(
                     result.get("activeParameter").cloned(),

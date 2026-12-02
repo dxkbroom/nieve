@@ -34,9 +34,13 @@ fn call_hints<'a>(
     ) else {
         return;
     };
-    let Some(parameters) =
-        call::callee_parameters(functions, call::local_scope(node), source, callee)
-    else {
+    let Some(parameters) = call::callee_parameters(
+        functions,
+        call::local_scope(node),
+        source,
+        callee,
+        Some(arguments),
+    ) else {
         return;
     };
     let mut arg_cursor = arguments.walk();

@@ -13,7 +13,7 @@ mod tree;
 pub use folding::{Fold, FoldKind};
 pub use highlight::{Highlight, HighlightKind};
 pub use inlay::ParameterTypeHint;
-pub use signature_help::CallSignature;
+pub use signature_help::{CallSignature, CallSignatureHelp};
 pub use symbol::{Completion, CompletionEdit};
 
 use tree_sitter::{Parser, Tree};
@@ -60,7 +60,11 @@ impl ParsedSource {
         selection::ranges(self.tree.root_node(), offset)
     }
 
-    pub fn call_signature<'a>(&self, source: &'a str, offset: usize) -> Option<CallSignature<'a>> {
+    pub fn call_signature<'a>(
+        &self,
+        source: &'a str,
+        offset: usize,
+    ) -> Option<CallSignatureHelp<'a>> {
         signature_help::at(self.tree.root_node(), source, offset)
     }
 

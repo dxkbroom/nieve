@@ -1,0 +1,19 @@
+function choose(left: Int) -> Int {
+    left
+}
+
+function choose(right: Int) -> Int {
+    right
+}
+
+function wrap(_ value: Int) -> Int {
+    value
+}
+
+function wrap(_ value: Bool) -> Bool {
+    value
+}
+
+function main() -> Int {
+    choose(left: wrap(1))
+}

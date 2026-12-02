@@ -219,44 +219,66 @@ fn lsp_probes_query_a_stdio_server() {
 
 #[test]
 fn check_reports_semantic_diagnostics() {
-    let valid = "examples/semantics/valid/identity.nv";
-    let clean = nieve(&["check", valid, "--format", "json"]);
-    assert!(clean.status.success(), "{clean:?}");
-    assert_eq!(clean.stdout, b"[]\n");
+    for valid in [
+        "examples/semantics/valid/identity.nv",
+        "examples/semantics/valid/overloads.nv",
+    ] {
+        let clean = nieve(&["check", valid, "--format", "json"]);
+        assert!(clean.status.success(), "{valid}: {clean:?}");
+        assert_eq!(clean.stdout, b"[]\n", "{valid}");
+    }
 
     let cases = [
         (
             "unknown_function.nv",
             "nv::semantic::unknown_function",
             "unknown function `missing`",
+            1,
         ),
         (
             "unknown_name.nv",
             "nv::semantic::unknown_name",
             "unknown name `missing`",
+            1,
         ),
         (
             "unknown_type.nv",
             "nv::semantic::unknown_type",
             "unknown type `Missing`",
+            1,
         ),
         (
             "duplicate_declaration.nv",
             "nv::semantic::duplicate_declaration",
-            "function `duplicate` is declared more than once",
+            "function `duplicate` has the same call signature as a previous declaration",
+            1,
         ),
         (
             "argument_count.nv",
             "nv::semantic::argument_count",
             "expected 1 argument, found 0",
+            1,
         ),
         (
             "argument_label.nv",
             "nv::semantic::argument_label",
             "expected label `value` for argument 1, found `other`",
+            1,
+        ),
+        (
+            "no_match.nv",
+            "nv::semantic::no_match",
+            "no overload of `take` matches this call",
+            1,
+        ),
+        (
+            "ambiguous_call.nv",
+            "nv::semantic::ambiguous_call",
+            "call to `take` is ambiguous between 2 overloads",
+            2,
         ),
     ];
-    for (name, code, message) in cases {
+    for (name, code, message, count) in cases {
         let file = format!("examples/semantics/invalid/{name}");
         let output = nieve(&["check", &file]);
         assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
@@ -269,9 +291,12 @@ fn check_reports_semantic_diagnostics() {
         let output = nieve(&["check", &file, "--format", "json"]);
         assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
         let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(diagnostics.len(), 1, "{file}");
-        assert_eq!(diagnostics[0]["code"], code);
-        assert_eq!(diagnostics[0]["message"], message);
+        assert_eq!(diagnostics.len(), count, "{file}: {diagnostics:?}");
+        assert!(
+            diagnostics.iter().any(|diagnostic| diagnostic["code"] == code
+                && diagnostic["message"] == message),
+            "{file}: {diagnostics:?}"
+        );
     }
 }
 
