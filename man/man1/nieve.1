@@ -50,6 +50,9 @@ Request the definition location from a fresh language server
 \fIAliases: \fRgoto\-definition, go\-to\-definition
 .RE
 .TP
+\fBlsp declaration\fR
+Show function and initializer overloads with full declarations and inferred throws
+.TP
 \fBlsp completion\fR
 Request completion candidates from a fresh language server
 .TP
@@ -405,6 +408,48 @@ Jump from the argument label value to its declaration
 .PP
 .RS 4
 nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14
+.RE
+.SH "NIEVE LSP DECLARATION"
+Show function and initializer overloads with full declarations and inferred throws
+.PP
+\fBUsage:\fR nieve lsp declaration [OPTIONS] <FILE> [<NAME>]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to open from disk
+.TP
+\fB<NAME>\fR
+Function or struct name in scope. Omit to list declarations from the file.
+\fBOutput:\fR
+.PP
+.TP
+\fBjson (default)\fR
+json output with media type application/json. Overload families with signatures, full declarations, and source locations
+\fBExamples:\fR
+.PP
+Show every overload of choose
+.PP
+.RS 4
+nieve lsp declaration examples/semantics/valid/overloads.nv choose
+.RE
+.PP
+Show initializer overloads for an imported struct
+.PP
+.RS 4
+nieve lsp declaration examples/packages/upload_client/src/resume.nv UploadChunk
+.RE
+.PP
+Show all functions and explicit initializers declared in a file
+.PP
+.RS 4
+nieve lsp declaration examples/packages/upload_client/src/resume.nv
 .RE
 .SH "NIEVE LSP COMPLETION"
 Request completion candidates from a fresh language server

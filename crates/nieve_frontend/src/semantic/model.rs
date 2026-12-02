@@ -120,7 +120,7 @@ pub struct SemanticModel<'a> {
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) locals: Vec<Local<'a>>,
     pub(super) calls: Vec<ResolvedCall<'a>>,
-    pub(crate) visible_functions: Vec<(usize, usize)>,
+    pub(crate) visible_callables: Vec<(usize, usize)>,
     pub(crate) visible_structs: Vec<(usize, usize)>,
     pub(crate) record_expressions: Vec<(usize, usize)>,
     pub(crate) fields: Arc<[Vec<FieldSymbol<'a>>]>,

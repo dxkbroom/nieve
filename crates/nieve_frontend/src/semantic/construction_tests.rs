@@ -234,3 +234,22 @@ function fail() -> Int throws Never { throw(Invalid()) }";
         "nv::semantic::escaping_error"
     );
 }
+
+#[test]
+fn initializer_declaration_places_inferred_throws_after_parameters() {
+    let source = "struct Invalid {}
+struct Chunk {
+    init() // Validation always fails here.
+    { throw(Invalid()) }
+}";
+    let parsed = parse(source).unwrap();
+    let files = [(&parsed, source)];
+    let analysis = crate::analyze_files(&files);
+    assert!(analysis.diagnostics(0).is_empty());
+    let initializers = analysis.callable_declarations(&files, 0, Some("Chunk"));
+    assert_eq!(initializers.len(), 1);
+    assert_eq!(
+        initializers[0].declaration,
+        "init() throws Invalid // Validation always fails here.\n    { throw(Invalid()) }"
+    );
+}

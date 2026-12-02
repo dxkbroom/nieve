@@ -873,6 +873,116 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
 }
 
 #[test]
+fn lsp_declaration_groups_overloads_and_expands_inferred_throws() {
+    let probe = |file, name| {
+        let mut args = vec!["lsp", "declaration", file];
+        args.extend(name);
+        let response = nieve(&args);
+        assert!(response.status.success(), "{response:?}");
+        serde_json::from_slice::<serde_json::Value>(&response.stdout).unwrap()
+    };
+    let overloads = "examples/semantics/valid/overloads.nv";
+    let response = probe(overloads, Some("choose"));
+    assert_eq!(response.as_array().unwrap().len(), 1);
+    assert_eq!(response[0]["name"], "choose");
+    let family = response[0]["overloads"].as_array().unwrap();
+    assert_eq!(family.len(), 2);
+    assert_eq!(
+        family[0]["declaration"],
+        "function choose(left: Int) -> Int {\n    left\n}"
+    );
+    assert_eq!(family[1]["signature"], "function choose(right: Int) -> Int");
+    assert_eq!(family[1]["location"]["range"]["start"]["line"], 4);
+
+    let response = probe(overloads, None);
+    assert_eq!(
+        response
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|group| group["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["choose", "overload_example", "wrap"]
+    );
+    assert_eq!(probe(overloads, Some("missing")), serde_json::json!([]));
+
+    let resume = "examples/packages/upload_client/src/resume.nv";
+    let response = probe(resume, Some("resumed_chunk"));
+    let overload = &response[0]["overloads"][0];
+    assert!(
+        overload["signature"]
+            .as_str()
+            .unwrap()
+            .ends_with("-> UploadChunk throws InvalidRange")
+    );
+    let source = std::fs::read_to_string(resume).unwrap();
+    let original = source
+        .split_once("function resumed_chunk")
+        .unwrap()
+        .1
+        .trim_end();
+    let expanded = format!(
+        "function resumed_chunk{}",
+        original.replacen(
+            "-> UploadChunk {",
+            "-> UploadChunk throws InvalidRange {",
+            1,
+        )
+    );
+    assert_eq!(overload["declaration"], expanded);
+
+    let response = probe(resume, Some("request_policy"));
+    let overload = &response[0]["overloads"][0];
+    assert!(
+        overload["signature"]
+            .as_str()
+            .unwrap()
+            .contains("delay_ms: Int = divide(deadline_ms, 10)")
+    );
+    assert!(
+        overload["location"]["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/src/retry/policy.nv")
+    );
+    assert!(
+        probe(resume, None)
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|group| group["name"] != "request_policy")
+    );
+
+    let chunk = "examples/packages/upload_client/src/transport/chunk.nv";
+    let initializers = probe(resume, Some("UploadChunk"));
+    assert_eq!(initializers, probe(chunk, Some("UploadChunk")));
+    assert_eq!(initializers[0]["name"], "UploadChunk");
+    let overloads = initializers[0]["overloads"].as_array().unwrap();
+    assert_eq!(overloads.len(), 2);
+    assert_eq!(
+        overloads[0]["signature"],
+        "pub init(offset: Int, length: Int) throws InvalidRange"
+    );
+    assert_eq!(
+        overloads[1]["signature"],
+        "pub init(start: Int, end_exclusive: Int) throws InvalidRange"
+    );
+    assert!(
+        overloads[1]["declaration"]
+            .as_str()
+            .unwrap()
+            .contains("Self(offset: start, length: length)")
+    );
+    assert!(
+        probe(chunk, None)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|group| group == &initializers[0])
+    );
+}
+
+#[test]
 fn lsp_help_shows_working_examples() {
     let examples: &[(&[&str], &[&str])] = &[
         (
@@ -898,6 +1008,14 @@ fn lsp_help_shows_working_examples() {
                 "nieve lsp goto-definition examples/syntax/valid/function_syntax.nv 6:5",
                 "nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5",
                 "nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14",
+            ],
+        ),
+        (
+            &["lsp", "declaration"],
+            &[
+                "nieve lsp declaration examples/semantics/valid/overloads.nv choose",
+                "nieve lsp declaration examples/packages/upload_client/src/resume.nv",
+                "nieve lsp declaration examples/packages/upload_client/src/resume.nv UploadChunk",
             ],
         ),
         (

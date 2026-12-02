@@ -63,7 +63,7 @@ fn empty_model() -> SemanticModel<'static> {
         diagnostics: Vec::new(),
         locals: Vec::new(),
         calls: Vec::new(),
-        visible_functions: Vec::new(),
+        visible_callables: Vec::new(),
         visible_structs: Vec::new(),
         record_expressions: Vec::new(),
         fields: Default::default(),
@@ -237,18 +237,15 @@ pub(crate) fn analyze<'a>(
         .collect::<Vec<_>>()
         .into();
     for (file, model) in models.iter_mut().enumerate() {
-        model.visible_functions = families[file]
+        model.visible_callables = families[file]
             .values()
             .flatten()
             .filter_map(|&index| {
-                let (file, function, owner) = *declarations.get(index)?;
-                if owner.is_some() {
-                    return None;
-                }
+                let (file, function, _) = *declarations.get(index)?;
                 Some((file, function.name.as_ref()?.span.start))
             })
             .collect();
-        model.visible_functions.sort_unstable();
+        model.visible_callables.sort_unstable();
         model.visible_structs = types[file]
             .values()
             .filter_map(|ty| {

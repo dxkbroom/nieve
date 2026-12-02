@@ -1,4 +1,5 @@
 mod completion;
+mod declaration;
 mod definition;
 mod hover;
 mod inlay_hints;
@@ -39,6 +40,7 @@ enum Commands {
     Start(start::Start),
     Hover(hover::Hover),
     Definition(definition::Definition),
+    Declaration(declaration::Declaration),
     Completion(completion::Completion),
     References(references::References),
     Symbols(symbols::Symbols),
@@ -53,6 +55,7 @@ impl Lsp {
             Commands::Start(command) => command.run(),
             Commands::Hover(command) => command.run(),
             Commands::Definition(command) => command.run(),
+            Commands::Declaration(command) => command.run(),
             Commands::Completion(command) => command.run(),
             Commands::References(command) => command.run(),
             Commands::Symbols(command) => command.run(),

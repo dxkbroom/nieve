@@ -18,7 +18,9 @@ pub use inlay::ParameterTypeHint;
 pub use signature_help::{CallSignature, CallSignatureHelp};
 pub use symbol::{Completion, CompletionEdit};
 
-use tree_sitter::{Parser, Tree};
+use std::{borrow::Cow, ops::Range};
+
+use tree_sitter::{Node, Parser, Tree};
 
 use crate::Diagnostic;
 use crate::documentation::{self, Topic};
@@ -27,6 +29,14 @@ use crate::semantic::{self, ModuleAnalysis, SemanticModel, Symbol};
 pub struct KeywordDocumentation {
     pub topic: &'static Topic,
     pub span: std::ops::Range<usize>,
+}
+
+pub struct CallableDeclaration<'a> {
+    pub name: &'a str,
+    pub file: usize,
+    pub span: Range<usize>,
+    pub signature: Cow<'a, str>,
+    pub declaration: Cow<'a, str>,
 }
 
 #[derive(Clone)]
@@ -149,6 +159,61 @@ impl ParsedSource {
 }
 
 impl<'a> ModuleAnalysis<'a> {
+    pub fn callable_declarations(
+        &self,
+        files: &[(&ParsedSource, &'a str)],
+        file: usize,
+        name: Option<&str>,
+    ) -> Vec<CallableDeclaration<'a>> {
+        self.model(file)
+            .visible_callables
+            .iter()
+            .filter(|&&(owner, _)| owner == file || name.is_some())
+            .filter_map(|&(owner, start)| {
+                let (parsed, source) = files[owner];
+                let node = callable_at(parsed, start)?;
+                let initializer = node.kind() == "initializer_declaration";
+                let named_declaration = if initializer { node.parent()? } else { node };
+                let callable_name =
+                    source.get(named_declaration.child_by_field_name("name")?.byte_range())?;
+                if name.is_some_and(|name| name != callable_name) {
+                    return None;
+                }
+                let body_start = node
+                    .child_by_field_name("body")
+                    .map_or(node.end_byte(), |body| body.start_byte());
+                let header = source.get(node.start_byte()..body_start)?.trim_end();
+                let original = source.get(node.byte_range())?;
+                let mut signature = Cow::Borrowed(header);
+                let mut declaration = Cow::Borrowed(original);
+                if let Some(hint) = self
+                    .inferred_throws(owner)
+                    .iter()
+                    .find(|hint| hint.offset == body_start)
+                    && let Some(anchor) = node.child_by_field_name(if initializer {
+                        "parameters"
+                    } else {
+                        "return_type"
+                    })
+                    && !anchor.is_missing()
+                    && anchor.end_byte() <= node.start_byte() + header.len()
+                {
+                    let insertion = anchor.end_byte() - node.start_byte();
+                    let clause = format!(" {}", hint.label);
+                    signature.to_mut().insert_str(insertion, &clause);
+                    declaration.to_mut().insert_str(insertion, &clause);
+                }
+                Some(CallableDeclaration {
+                    name: callable_name,
+                    file: owner,
+                    span: node.byte_range(),
+                    signature,
+                    declaration,
+                })
+            })
+            .collect()
+    }
+
     pub fn parameter_type_hints(
         &self,
         parsed: &ParsedSource,
@@ -242,20 +307,31 @@ fn module_callables<'tree, 'a>(
 ) -> Vec<call::Callable<'tree, 'a>> {
     let (parsed, source) = files[current];
     let mut functions = file_callables(parsed, source);
-    for &(file, start) in &model.visible_functions {
+    for &(file, start) in &model.visible_callables {
         if file != current {
             let (parsed, source) = files[file];
-            let root = parsed.tree.root_node();
-            if let Some(node) = root
-                .named_descendant_for_byte_range(start, start + 1)
-                .and_then(|name| name.parent())
-                .filter(|node| node.kind() == "function_declaration")
+            if let Some(node) = callable_at(parsed, start)
+                && node.kind() == "function_declaration"
             {
                 functions.push(call::Callable { node, source });
             }
         }
     }
     functions
+}
+
+fn callable_at(parsed: &ParsedSource, start: usize) -> Option<Node<'_>> {
+    parsed
+        .tree
+        .root_node()
+        .descendant_for_byte_range(start, start + 1)?
+        .parent()
+        .filter(|node| {
+            matches!(
+                node.kind(),
+                "function_declaration" | "initializer_declaration"
+            )
+        })
 }
 
 pub fn parse(source: &str) -> Result<ParsedSource, String> {

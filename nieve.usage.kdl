@@ -103,6 +103,15 @@ cmd lsp help="Start or query the language server" subcommand_required=#true {
         example "nieve lsp definition examples/syntax/valid/function_syntax.nv 2:5" help="Find where the parameter input is declared"
         example "nieve lsp definition examples/syntax/valid/function_syntax.nv 6:14" help="Jump from the argument label value to its declaration"
     }
+    cmd declaration help="Show function and initializer overloads with full declarations and inferred throws" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Nieve source file to open from disk"
+        arg "[NAME]" help="Function or struct name in scope. Omit to list declarations from the file."
+        example "nieve lsp declaration examples/semantics/valid/overloads.nv choose" help="Show every overload of choose"
+        example "nieve lsp declaration examples/packages/upload_client/src/resume.nv UploadChunk" help="Show initializer overloads for an imported struct"
+        example "nieve lsp declaration examples/packages/upload_client/src/resume.nv" help="Show all functions and explicit initializers declared in a file"
+        output json media_type="application/json" framing=json help="Overload families with signatures, full declarations, and source locations" default=#true
+    }
     cmd completion help="Request completion candidates from a fresh language server" {
         flag "-h --help" help="Print help" action=help builtin=#true
         arg <FILE> help="Nieve source file to open from disk"

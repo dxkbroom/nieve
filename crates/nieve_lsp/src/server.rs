@@ -1,4 +1,5 @@
 mod code_action;
+mod declaration;
 mod document_highlight;
 mod document_symbols;
 mod documents;
@@ -19,7 +20,7 @@ use lsp_types::{
 };
 use serde_json::Value;
 
-use crate::{Result, position};
+use crate::{DECLARATION_METHOD, Result, position};
 use documents::Documents;
 
 pub fn serve_stdio() -> Result<()> {
@@ -99,6 +100,9 @@ fn serve(connection: &Connection) -> Result<()> {
 
 fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) -> Response {
     let method = request.method.as_str();
+    if method == DECLARATION_METHOD {
+        return declaration::respond(request, documents);
+    }
     if method == "textDocument/codeAction" {
         return code_action::respond(request, documents);
     }

@@ -8,11 +8,12 @@ use lsp_server::{Message, Notification, Request, RequestId};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::{Result, position};
+use crate::{DECLARATION_METHOD, Result, position};
 
 pub enum Query {
     Hover,
     Definition,
+    Declaration { name: Option<String> },
     Completion,
     References { include_declaration: bool },
     Rename { new_name: String },
@@ -26,6 +27,7 @@ impl Query {
         match self {
             Self::Hover => "textDocument/hover",
             Self::Definition => "textDocument/definition",
+            Self::Declaration { .. } => DECLARATION_METHOD,
             Self::Completion => "textDocument/completion",
             Self::References { .. } => "textDocument/references",
             Self::Rename { .. } => "textDocument/rename",
@@ -36,7 +38,10 @@ impl Query {
     }
 
     fn needs_position(&self) -> bool {
-        !matches!(self, Self::DocumentSymbol { .. } | Self::InlayHint)
+        !matches!(
+            self,
+            Self::Declaration { .. } | Self::DocumentSymbol { .. } | Self::InlayHint
+        )
     }
 }
 
@@ -94,6 +99,10 @@ pub fn query(
         }),
         Query::DocumentSymbol { .. } => json!({
             "textDocument": { "uri": uri.as_str() },
+        }),
+        Query::Declaration { name } => json!({
+            "textDocument": { "uri": uri.as_str() },
+            "name": name,
         }),
         Query::InlayHint => {
             let end = position::position(&text, text.len());

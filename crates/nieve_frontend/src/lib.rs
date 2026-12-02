@@ -12,6 +12,7 @@ pub use semantic::{
 };
 pub use source_files::{is_source_file, source_files_in_directory};
 pub use syntax::{
-    CallSignature, CallSignatureHelp, Completion, CompletionEdit, Fold, FoldKind, Highlight,
-    HighlightKind, KeywordDocumentation, ParameterTypeHint, ParsedSource, ast, parse,
+    CallSignature, CallSignatureHelp, CallableDeclaration, Completion, CompletionEdit, Fold,
+    FoldKind, Highlight, HighlightKind, KeywordDocumentation, ParameterTypeHint, ParsedSource, ast,
+    parse,
 };
