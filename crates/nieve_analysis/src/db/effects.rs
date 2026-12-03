@@ -1,6 +1,6 @@
 //! What each callable throws, as a query that iterates to a fixpoint over call cycles.
 
-use crate::semantic::{CallTarget, EffectSet};
+use crate::semantic::{BodyKey, CallTarget, EffectSet};
 
 use super::{
     Db, FunctionId,
@@ -22,7 +22,7 @@ pub(crate) fn function_effects<'db>(db: &'db dyn Db, function: FunctionId<'db>) 
     }
     let mut effects = EffectSet::default();
     for target in effect_callees(db, function) {
-        if let Some(callee) = effect_callee(db, function.package(db), target.id) {
+        if let Some(callee) = function_for_body(db, function.package(db), target.id) {
             effects.extend(target.each_error(function_effects(db, callee)));
         }
     }
@@ -44,27 +44,46 @@ fn declaration_effect_targets<'db>(db: &'db dyn Db, function: FunctionId<'db>) -
         return Vec::new();
     };
     let scoped = package_scope(db, function.package(db));
-    scoped.models[file].effect_targets(index).cloned().collect()
+    scoped.models[file]
+        .effect_targets(scoped.scope.body_key(index))
+        .cloned()
+        .collect()
 }
 
 /// Effect inference is independent of the rest of a body model, such as locals and references.
 #[salsa::tracked(returns(ref))]
 fn effect_callees<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Vec<CallTarget> {
-    let Some((index, _)) = body_owner(db, function) else {
+    let Some(owner) = callable_body_key(db, function) else {
         return Vec::new();
     };
     let body = infer_body(db, function).0.as_ref().into_iter();
     declaration_effect_targets(db, function)
         .iter()
-        .chain(body.flat_map(|body| body.effect_targets(index)))
+        .chain(body.flat_map(|body| body.effect_targets(owner)))
         .cloned()
         .collect()
 }
 
 #[salsa::tracked(returns(copy))]
-fn effect_callee(db: &dyn Db, package: super::PackageData, index: usize) -> Option<FunctionId<'_>> {
-    let key = package_scope(db, package).keys.callables.get(index)?;
+pub(super) fn function_for_body(
+    db: &dyn Db,
+    package: super::PackageData,
+    owner: BodyKey,
+) -> Option<FunctionId<'_>> {
+    let scoped = package_scope(db, package);
+    let index = scoped.scope.callable_position(owner)?;
+    let key = scoped.keys.callables.get(index)?;
     Some(FunctionId::new(db, package, key.clone()))
+}
+
+#[salsa::tracked(returns(copy))]
+fn callable_body_key<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<BodyKey> {
+    let index = function.position(db)?;
+    Some(
+        package_scope(db, function.package(db))
+            .scope
+            .body_key(index),
+    )
 }
 
 fn initial<'db>(

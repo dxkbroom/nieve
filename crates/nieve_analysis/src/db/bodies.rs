@@ -1,20 +1,25 @@
 //! Per-callable bodies and their resolution.
 
+use std::ops::Range;
+
 use crate::{
-    ast::{self, MapPositions as _},
-    semantic::{NodePath, infer_callable, model::Local},
+    ast,
+    semantic::{
+        BodyKey, NodePath, SemanticModel, infer_callable,
+        model::{FunctionInfo, Local},
+    },
 };
 
 use super::{
-    Db, FunctionId, ItemId, SourceFile, item_ast, item_tree, items::item_span_map, package_inputs,
-    package_scope,
+    Db, FunctionId, ItemId, SourceFile, item_ast, item_tree,
+    items::{ItemSpanMap, item_span_map, item_start},
+    package_inputs, package_scope,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BodySource {
     file: SourceFile,
     item: ItemId,
-    ordinal: usize,
     path: NodePath,
 }
 
@@ -25,51 +30,77 @@ fn body_source<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<BodySo
     let index = function.position(db)?;
     let &path = scope.paths.get(index)?;
     let file = package_inputs(db, package).files[scope.declaration_file(index)];
-    let (ordinal, item) = item_tree(db, file).callable_item(path)?;
-    Some(BodySource {
-        file,
-        item,
-        ordinal,
-        path,
-    })
+    let (_, item) = item_tree(db, file).callable_item(path)?;
+    Some(BodySource { file, item, path })
 }
 
-/// Bridge the item-relative body into the scope's segmented coordinates. The encoded offset
-/// stays equal even when intervening bytes move following items.
-#[salsa::tracked(returns(copy))]
-fn body_coordinates<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<(usize, usize)> {
-    let source = body_source(db, function)?;
-    let item = item_ast(db, source.item).as_deref()?;
-    let body = source.path.item_function(item)?.body.as_ref()?;
-    let location = source.file.items(db).get(source.ordinal)?;
-    let spans = item_span_map(db, source.file);
-    Some((
-        spans.relative(location.start + body.span.start),
-        spans.relative(location.start + body.span.end),
-    ))
-}
-
-/// The body of a callable in body-independent coordinates, or `None` for a declaration without
-/// one. Its syntax comes from the callable's item.
+/// The body syntax of a callable, in coordinates relative to its owning item. Missing when the
+/// declaration has no body.
 #[salsa::tracked(returns(ref))]
 pub fn function_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<ast::Block> {
     let source = body_source(db, function)?;
     let item = item_ast(db, source.item).as_deref()?;
-    let mut body = source.path.item_function(item)?.body.clone()?;
-    let (start, end) = body_coordinates(db, function)?;
-    let local = body.span.clone();
-    body.map_positions(&mut |position| {
-        if position == local.end {
-            end
-        } else {
-            start + (position - local.start)
-        }
+    source.path.item_function(item)?.body.clone()
+}
+
+fn segmented_to_item_relative(
+    spans: &ItemSpanMap,
+    base: usize,
+    range: &Range<usize>,
+) -> Range<usize> {
+    let start = spans.absolute(range.start).saturating_sub(base);
+    let end = spans.absolute(range.end).saturating_sub(base);
+    start..end
+}
+
+/// The callable declaration a body resolves against, with signature metadata in item coordinates.
+#[salsa::tracked(returns(ref))]
+pub(super) fn body_callable<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<FunctionInfo> {
+    let (key, _) = body_identity(db, function)?;
+    let scoped = package_scope(db, function.package(db));
+    let index = scoped.scope.callable_position(key)?;
+    let mut info = scoped.scope.callable(index)?.clone();
+    stabilize_callable_for_body(db, function, &mut info);
+    Some(info)
+}
+
+fn stabilize_callable_for_body(db: &dyn Db, function: FunctionId<'_>, info: &mut FunctionInfo) {
+    let Some(source) = body_source(db, function) else {
+        return;
+    };
+    let Some(base) = item_start(db, source.file, source.item) else {
+        return;
+    };
+    let spans = item_span_map(db, source.file);
+    info.itemize_parameters(&|span| segmented_to_item_relative(spans, base, &span));
+}
+
+/// Rewrite spans stored in item coordinates into the segmented file coordinates used by the
+/// package scope.
+pub(crate) fn project_body_spans<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+    file: usize,
+    model: &mut SemanticModel,
+) {
+    let Some(source) = body_source(db, function) else {
+        return;
+    };
+    let Some(base) = item_start(db, source.file, source.item) else {
+        return;
+    };
+    let spans = item_span_map(db, source.file);
+    model.map_positions(file, &|owner, position| {
+        debug_assert_eq!(owner, file);
+        spans.relative(base + position)
     });
-    Some(body)
 }
 
 /// What resolving one body adds to its file's model: locals, references, calls, effects and
-/// diagnostics, in body-independent coordinates.
+/// diagnostics, in coordinates relative to the owning item.
 pub(crate) struct BodyInference(pub(crate) Option<crate::semantic::SemanticModel>);
 
 #[salsa::tracked(returns(copy))]
@@ -84,17 +115,42 @@ pub(super) fn body_owner<'db>(
 
 #[salsa::tracked(returns(ref))]
 fn body_locals<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Vec<Local> {
-    let Some((index, file)) = body_owner(db, function) else {
+    let Some((key, file)) = body_identity(db, function) else {
         return Vec::new();
     };
     let scoped = package_scope(db, function.package(db));
-    scoped.scope.body_locals(index, &scoped.models[file])
+    let Some(index) = scoped.scope.callable_position(key) else {
+        return Vec::new();
+    };
+    let mut locals = scoped.scope.body_locals(index, &scoped.models[file]);
+    let Some(source) = body_source(db, function) else {
+        return locals;
+    };
+    let Some(base) = item_start(db, source.file, source.item) else {
+        return locals;
+    };
+    let spans = item_span_map(db, source.file);
+    for local in &mut locals {
+        local.map_visible(&|span| segmented_to_item_relative(spans, base, &span));
+    }
+    locals
+}
+
+#[salsa::tracked(returns(copy))]
+fn body_identity<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<(BodyKey, usize)> {
+    let (index, file) = body_owner(db, function)?;
+    Some((
+        package_scope(db, function.package(db))
+            .scope
+            .body_key(index),
+        file,
+    ))
 }
 
 /// Resolve a body against its own declaration and the names it uses.
 #[salsa::tracked(returns(ref), no_eq)]
 pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> BodyInference {
-    let Some((index, file)) = body_owner(db, function) else {
+    let Some((key, file)) = body_identity(db, function) else {
         return BodyInference(None);
     };
     BodyInference(function_body(db, function).as_ref().map(|block| {
@@ -102,16 +158,18 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
             db,
             package: function.package(db),
             file,
+            function,
+            owner: key,
             implementation: matches!(
                 function.key(db).kind,
                 super::CallableKind::CollectionConstructor | super::CallableKind::OperationFunction
             )
-            .then_some(index),
+            .then_some(key),
         };
         infer_callable(
             super::core_types(db),
             body_locals(db, function),
-            index,
+            key,
             block,
             &resolver,
         )

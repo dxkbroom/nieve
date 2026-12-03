@@ -93,13 +93,12 @@ impl Eq for Parameter {}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct FunctionInfo {
-    pub(super) id: usize,
     pub(super) public: bool,
     pub(super) type_parameters: Vec<Name>,
     pub(super) parameters: Vec<Parameter>,
     pub(super) bindings: HashMap<Name, Option<usize>>,
     pub(super) return_type: Option<Type>,
-    pub(super) owner: Option<usize>,
+    pub(super) owner: Option<ItemKey>,
     pub(super) definition: DefKey,
     /// Owner of the locals declared in this callable's bodies.
     pub(super) body: BodyKey,
@@ -114,6 +113,23 @@ impl FunctionInfo {
             _ => None,
         }
     }
+
+    /// Prepare a declaration for body inference: item-relative parameter binding spans and
+    /// signature fragments that do not depend on the file-wide coordinate map.
+    pub(crate) fn itemize_parameters(&mut self, map: &dyn Fn(Range<usize>) -> Range<usize>) {
+        for parameter in &mut self.parameters {
+            if let Some(binding) = &mut parameter.binding {
+                let span = binding.span.clone();
+                binding.span = map(span);
+            }
+            parameter.signature_prefix = parameter
+                .binding
+                .as_ref()
+                .map(|binding| format!("{}: ", binding.text))
+                .unwrap_or_default();
+            parameter.signature_suffix.clear();
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -125,6 +141,13 @@ pub(crate) struct Local {
     pub(super) ty: Option<Type>,
     pub(super) kind: BindingKind,
     pub(super) show_type_hint: bool,
+}
+
+impl Local {
+    pub(crate) fn map_visible(&mut self, map: &dyn Fn(Range<usize>) -> Range<usize>) {
+        let span = self.visible.clone();
+        self.visible = map(span);
+    }
 }
 
 #[derive(Clone)]
@@ -164,15 +187,15 @@ pub struct SemanticModel {
     pub(crate) operations: Vec<Name>,
     pub(crate) visible_callables: Vec<(usize, usize)>,
     pub(crate) visible_structs: Vec<(usize, usize)>,
-    pub(crate) record_expressions: Vec<(usize, usize)>,
-    pub(crate) fields: Arc<[Vec<FieldSymbol>]>,
+    pub(crate) record_expressions: Vec<(usize, ItemKey)>,
+    pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
     pub(super) effects: Vec<super::effects::Effect>,
     /// Every callable that code names, whether it calls it or uses it as a value, with the
     /// declared callable whose body or parameter default names it (`None` for file-level code
     /// such as constants). Unlike `effects`, this includes unreachable code: host capability
     /// checks read it, and naming a function is enough to call it later.
-    pub(super) function_uses: Vec<(Option<usize>, usize)>,
+    pub(super) function_uses: Vec<(BodyKey, BodyKey)>,
     pub(super) inferred_throws: Vec<InferredThrows>,
     pub(super) call_fixes: Vec<CallFix>,
     /// Bundled type declarations and literal defaults for this analysis.
@@ -200,7 +223,7 @@ pub(crate) struct FieldSymbol {
 impl SemanticModel {
     pub(crate) fn effect_targets(
         &self,
-        caller: usize,
+        caller: BodyKey,
     ) -> impl Iterator<Item = &super::effects::CallTarget> {
         self.effects
             .iter()

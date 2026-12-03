@@ -338,11 +338,16 @@ pub(crate) fn file_model(
     let mut model = models[index].clone();
     for &function in diagnostics::file_functions(db, package, file) {
         if let BodyInference(Some(body)) = bodies::infer_body(db, function) {
-            model.append_body(body);
+            let mut projected = body.clone();
+            bodies::project_body_spans(db, function, index, &mut projected);
+            model.append_body(&projected);
         }
     }
-    let escaping =
-        |callee| effects::function_effects(db, FunctionId::at(db, package, callee)).clone();
+    let escaping = |callee| {
+        effects::function_for_body(db, package, callee)
+            .map(|function| effects::function_effects(db, function).clone())
+            .unwrap_or_default()
+    };
     scope.label_effects(index, &mut model, &escaping);
     model.map_positions(index, &|owner, position| {
         items::item_span_map(db, inputs.files[owner]).absolute(position)

@@ -10,7 +10,7 @@
 
 use nieve_base::{FileId, Name};
 
-/// The kind of a file-level item that is identified by its position among items of that kind.
+/// The kind of a named file-level item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ItemKind {
     Struct,
@@ -18,19 +18,22 @@ pub(crate) enum ItemKind {
     Operation,
 }
 
-/// A struct, constant or operation: its file, kind, and ordinal among items of that kind.
+/// A struct, constant or operation, keyed by file, kind, and name. The ordinal distinguishes
+/// repeated declarations of that same name in recovered or erroneous code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct ItemKey {
     pub(crate) file: FileId,
     pub(crate) kind: ItemKind,
+    pub(crate) name: Name,
     pub(crate) ordinal: usize,
 }
 
 impl ItemKey {
-    pub(crate) fn new(file: usize, kind: ItemKind, ordinal: usize) -> Self {
+    pub(crate) fn new(file: usize, kind: ItemKind, name: Name, ordinal: usize) -> Self {
         Self {
             file: FileId::new(file),
             kind,
+            name,
             ordinal,
         }
     }

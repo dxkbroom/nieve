@@ -1,6 +1,6 @@
 use nieve_base::Name;
 
-use super::def_key::ItemKey;
+use super::def_key::{FunctionKey, ItemKey};
 use std::{
     fmt::{self, Display},
     sync::Arc,
@@ -147,14 +147,9 @@ pub(crate) enum Type {
     Builtin(Primitive),
     Hole,
     Applied(Primitive, Arc<[Type]>),
-    Struct {
-        index: usize,
-        /// The struct's owned identity; always agrees with `index` within one analysis.
-        key: ItemKey,
-        name: Name,
-    },
+    Struct(ItemKey),
     Parameter {
-        function: usize,
+        function: Arc<FunctionKey>,
         index: usize,
         name: Name,
     },
@@ -244,7 +239,7 @@ impl Extend<Type> for EffectSet {
 impl Type {
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
-            Self::Builtin(_) | Self::Hole | Self::Struct { .. } => Some(self.clone()),
+            Self::Builtin(_) | Self::Hole | Self::Struct(_) => Some(self.clone()),
             Self::Parameter { index, .. } => types[*index].clone(),
             Self::Applied(name, args) => Some(Self::Applied(
                 *name,
@@ -334,7 +329,8 @@ impl Display for Type {
         }
         f.write_str(match self {
             Self::Builtin(primitive) => primitive.display(),
-            Self::Struct { name, .. } | Self::Parameter { name, .. } => name.as_str(),
+            Self::Struct(key) => key.name.as_str(),
+            Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",
             Self::Applied(..) | Self::Function(_) => unreachable!(),
         })
@@ -346,14 +342,10 @@ mod tests {
     use nieve_base::Name;
 
     use super::{EffectSet, Primitive, Type};
-    use crate::semantic::def_key::{ItemKey, ItemKind};
+    use crate::semantic::def_key::{FunctionKey, ItemKey, ItemKind};
 
     fn error(name: &str, index: usize) -> Type {
-        Type::Struct {
-            index,
-            key: ItemKey::new(0, ItemKind::Struct, index),
-            name: Name::new(name),
-        }
+        Type::Struct(ItemKey::new(0, ItemKind::Struct, Name::new(name), index))
     }
 
     #[test]
@@ -379,7 +371,11 @@ mod tests {
     #[test]
     fn function_types_render_and_substitute() {
         let parameter = Type::Parameter {
-            function: 0,
+            function: std::sync::Arc::new(FunctionKey {
+                file: crate::FileId::new(0),
+                name: Name::new("f"),
+                overload: 0,
+            }),
             index: 0,
             name: Name::new("E"),
         };

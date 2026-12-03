@@ -30,6 +30,13 @@ pub struct ItemLocation {
     pub(crate) start: usize,
 }
 
+pub(crate) fn item_start(db: &dyn Db, file: SourceFile, item: ItemId) -> Option<usize> {
+    file.items(db)
+        .iter()
+        .find(|location| location.id == item)
+        .map(|location| location.start)
+}
+
 #[salsa::tracked(returns(ref))]
 pub fn item_ast(db: &dyn Db, item: ItemId) -> Option<Arc<ast::Item>> {
     item.syntax(db).clone()

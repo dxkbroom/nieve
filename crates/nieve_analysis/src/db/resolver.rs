@@ -1,55 +1,88 @@
 //! Typed resolver lookups. The declaration pass still produces the package's scope, and these
 //! projections let a body depend only on the parts that it uses.
 
+use std::borrow::Cow;
+
 use nieve_base::Name;
 
 use crate::semantic::{
-    Candidates, CollectionImpl, DefKey, Record, Resolver, Type, TypeScope, model::FunctionInfo,
+    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, DefKey, ItemKey, Resolver, Type,
+    TypeLookup, model::FunctionInfo,
 };
 
-use super::{Db, PackageData, package_scope};
+use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
 
 pub(super) struct BodyResolver<'db> {
     pub(super) db: &'db dyn Db,
     pub(super) package: PackageData,
     pub(super) file: usize,
-    pub(super) implementation: Option<usize>,
+    pub(super) function: FunctionId<'db>,
+    pub(super) owner: BodyKey,
+    pub(super) implementation: Option<BodyKey>,
+}
+
+impl TypeLookup for BodyResolver<'_> {
+    fn type_named(&self, name: &str) -> Option<&Type> {
+        named_type(
+            self.db,
+            self.package,
+            self.file,
+            self.implementation,
+            Name::new(name),
+        )
+        .as_ref()
+    }
+
+    fn builtin_alias(&self, name: &str) -> Option<&BuiltinTypeInfo> {
+        builtin_alias(
+            self.db,
+            self.package,
+            self.file,
+            self.implementation,
+            Name::new(name),
+        )
+        .as_ref()
+    }
 }
 
 impl Resolver for BodyResolver<'_> {
-    fn function(&self, index: usize) -> &FunctionInfo {
-        callable(self.db, self.package, index)
-            .as_ref()
-            .expect("resolved callable index")
+    fn function(&self, key: BodyKey) -> &FunctionInfo {
+        if key == self.owner {
+            body_callable(self.db, self.function)
+                .as_ref()
+                .expect("resolved callable index")
+        } else {
+            callable(self.db, self.package, key)
+                .as_ref()
+                .expect("resolved callable index")
+        }
     }
 
-    fn record(&self, index: usize) -> &Record {
-        record(self.db, self.package, index)
-            .as_ref()
-            .expect("resolved record index")
-    }
-
-    fn types(&self) -> &TypeScope {
-        body_types(self.db, self.package, self.file, self.implementation)
+    fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]> {
+        mutable_fields(self.db, self.package, key).as_deref()
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
         constant(self.db, self.package, self.file, name).as_ref()
     }
 
-    fn collection(&self, index: usize, entries: bool) -> Option<&CollectionImpl> {
-        collection(self.db, self.package, index, entries).as_ref()
+    fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
+        collection(self.db, self.package, key, entries).as_ref()
     }
 
-    fn family(&self, name: Name) -> Option<&[usize]> {
-        family(self.db, self.package, self.file, name).as_deref()
+    fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
+        family(self.db, self.package, self.file, name)
+            .as_deref()
+            .map(Cow::Borrowed)
     }
 
-    fn name(&self, name: Name) -> Option<&[usize]> {
-        value_family(self.db, self.package, self.file, name).as_deref()
+    fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
+        value_family(self.db, self.package, self.file, name)
+            .as_deref()
+            .map(Cow::Borrowed)
     }
 
-    fn qualified(&self, module: &str, member: &str) -> Option<Vec<usize>> {
+    fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>> {
         qualified_family(
             self.db,
             self.package,
@@ -66,28 +99,57 @@ impl Resolver for BodyResolver<'_> {
 }
 
 #[salsa::tracked(returns(ref))]
-fn callable(db: &dyn Db, package: PackageData, index: usize) -> Option<FunctionInfo> {
-    package_scope(db, package).scope.callable(index).cloned()
+fn callable(db: &dyn Db, package: PackageData, key: BodyKey) -> Option<FunctionInfo> {
+    let scoped = package_scope(db, package);
+    scoped
+        .scope
+        .callable(scoped.scope.callable_position(key)?)
+        .cloned()
 }
 
 #[salsa::tracked(returns(ref))]
-fn record(db: &dyn Db, package: PackageData, index: usize) -> Option<Record> {
-    package_scope(db, package).scope.record_at(index).cloned()
+fn mutable_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Vec<bool>> {
+    package_scope(db, package)
+        .scope
+        .scope(key.file.index(), None)
+        .mutable_fields(key)
+        .map(<[_]>::to_vec)
 }
 
 #[salsa::tracked(returns(ref))]
-fn body_types(
+fn named_type(
     db: &dyn Db,
     package: PackageData,
     file: usize,
-    implementation: Option<usize>,
-) -> TypeScope {
+    implementation: Option<BodyKey>,
+    name: Name,
+) -> Option<Type> {
     let scoped = package_scope(db, package);
-    if file < scoped.models.len() {
-        scoped.scope.scope(file, implementation).types().clone()
-    } else {
-        TypeScope::default()
-    }
+    scoped.models.get(file)?;
+    let index = implementation.and_then(|key| scoped.scope.callable_position(key));
+    scoped
+        .scope
+        .scope(file, index)
+        .type_named(name.as_str())
+        .cloned()
+}
+
+#[salsa::tracked(returns(ref))]
+fn builtin_alias(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    implementation: Option<BodyKey>,
+    name: Name,
+) -> Option<BuiltinTypeInfo> {
+    let scoped = package_scope(db, package);
+    scoped.models.get(file)?;
+    let index = implementation.and_then(|key| scoped.scope.callable_position(key));
+    scoped
+        .scope
+        .scope(file, index)
+        .builtin_alias(name.as_str())
+        .cloned()
 }
 
 #[salsa::tracked(returns(ref))]
@@ -106,32 +168,41 @@ fn constant(
 fn collection(
     db: &dyn Db,
     package: PackageData,
-    index: usize,
+    key: ItemKey,
     entries: bool,
 ) -> Option<CollectionImpl> {
     package_scope(db, package)
         .scope
         .scope(0, None)
-        .collection(index, entries)
+        .collection(key, entries)
         .cloned()
 }
 
 #[salsa::tracked(returns(ref))]
-fn family(db: &dyn Db, package: PackageData, file: usize, name: Name) -> Option<Vec<usize>> {
+fn family(db: &dyn Db, package: PackageData, file: usize, name: Name) -> Option<Vec<BodyKey>> {
     let scoped = package_scope(db, package);
     scoped.models.get(file)?;
     scoped
         .scope
         .scope(file, None)
         .family(name)
-        .map(<[_]>::to_vec)
+        .map(Cow::into_owned)
 }
 
 #[salsa::tracked(returns(ref))]
-fn value_family(db: &dyn Db, package: PackageData, file: usize, name: Name) -> Option<Vec<usize>> {
+fn value_family(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    name: Name,
+) -> Option<Vec<BodyKey>> {
     let scoped = package_scope(db, package);
     scoped.models.get(file)?;
-    scoped.scope.scope(file, None).name(name).map(<[_]>::to_vec)
+    scoped
+        .scope
+        .scope(file, None)
+        .name(name)
+        .map(Cow::into_owned)
 }
 
 #[salsa::tracked(returns(ref))]
@@ -141,7 +212,7 @@ fn qualified_family(
     file: usize,
     module: Name,
     member: Name,
-) -> Option<Vec<usize>> {
+) -> Option<Vec<BodyKey>> {
     let scoped = package_scope(db, package);
     scoped.models.get(file)?;
     scoped

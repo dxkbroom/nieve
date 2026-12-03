@@ -9,14 +9,14 @@ use crate::{
 use super::{
     core,
     model::{
-        Declaration, DefKey, FunctionInfo, ItemKey, ItemKind, Reference, SemanticModel, SymbolKind,
+        BodyKey, Declaration, DefKey, FunctionInfo, ItemKey, ItemKind, Reference, SemanticModel,
+        SymbolKind,
     },
     module::{Modules, normalize, path_name},
-    records::Record,
     types::{Primitive, Type},
 };
 
-type OperationId = (usize, usize);
+type OperationId = ItemKey;
 
 struct Operation {
     name: Name,
@@ -41,8 +41,8 @@ pub(super) struct Operations {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Candidates {
-    pub(super) functions: Vec<usize>,
-    pub(super) providers: HashMap<usize, String>,
+    pub(super) functions: Vec<BodyKey>,
+    pub(super) providers: HashMap<BodyKey, String>,
     pub(super) operation: DefKey,
 }
 
@@ -79,9 +79,9 @@ impl Operations {
         };
         for (file, (ast, _)) in files.iter().enumerate() {
             let model = &mut models[file];
-            for (index, operation) in ast.operations.iter().enumerate() {
+            for operation in &ast.operations {
                 core::check_annotations(&operation.annotations, &[], model);
-                let id = (file, index);
+                let id = ItemKey::new(file, ItemKind::Operation, operation.name.text, 0);
                 if operations.by_module[file].contains_key(&operation.name.text) {
                     model.diagnostics.push(Diagnostic {
                         code: "nv::semantic::duplicate_declaration",
@@ -188,13 +188,12 @@ impl Operations {
         &mut self,
         file: usize,
         overload: (&OperationImpl, &Function),
-        info: &FunctionInfo,
-        records: &[Record],
+        callable: (usize, &FunctionInfo),
         modules: &Modules,
         model: &mut SemanticModel,
     ) -> Option<OperationId> {
         let (implementation, function) = overload;
-        let index = info.id;
+        let (index, info) = callable;
         let Some(id) = self.identity(file, implementation.name.text.as_str(), modules) else {
             model.diagnostics.push(Diagnostic {
                 code: "nv::semantic::unknown_operation",
@@ -218,7 +217,7 @@ impl Operations {
         }
         let receiver = info.parameters.first()?.ty.as_ref()?;
         let owner = match receiver {
-            Type::Struct { index, .. } => records[*index].file,
+            Type::Struct(key) => key.file.index(),
             Type::Builtin(_) | Type::Applied(..) => modules.core_file(),
             Type::Parameter { .. } => {
                 model.diagnostics.push(Diagnostic {
@@ -332,6 +331,7 @@ impl Operations {
         file: usize,
         name: &str,
         modules: &Modules,
+        functions: &[FunctionInfo],
     ) -> Option<Candidates> {
         let normalized = normalize(name);
         let qualified = normalized.rsplit_once("::");
@@ -342,7 +342,7 @@ impl Operations {
             self.declarations
                 .iter()
                 .any(|(id, operation)| {
-                    (operation.public || id.0 == file)
+                    (operation.public || id.file.index() == file)
                         && operation.name == verb
                         && operation.functions.iter().any(|contribution| {
                             contribution.provider == provider
@@ -358,7 +358,7 @@ impl Operations {
             let (_, verb) = qualified?;
             let provider = provider?;
             let mut provided = self.declarations.iter().filter(|(id, op)| {
-                (op.public || id.0 == file)
+                (op.public || id.file.index() == file)
                     && op.name == verb
                     && op
                         .functions
@@ -388,7 +388,8 @@ impl Operations {
             if !visible || !contribution.public && file != contribution.provider {
                 continue;
             }
-            candidates.functions.push(contribution.function);
+            let key = functions[contribution.function].body;
+            candidates.functions.push(key);
             if let Some(provider) = modules.aliases[file]
                 .iter()
                 .filter(|(_, target)| **target == contribution.provider)
@@ -396,9 +397,7 @@ impl Operations {
                 .min()
                 .or(modules.names[contribution.provider].as_ref())
             {
-                candidates
-                    .providers
-                    .insert(contribution.function, provider.clone());
+                candidates.providers.insert(key, provider.clone());
             }
         }
         Some(candidates)
@@ -421,6 +420,6 @@ fn receiver_matches(pattern: &Type, actual: &Type) -> bool {
     }
 }
 
-fn declaration((file, index): OperationId) -> DefKey {
-    DefKey::Item(ItemKey::new(file, ItemKind::Operation, index))
+fn declaration(id: OperationId) -> DefKey {
+    DefKey::Item(id)
 }

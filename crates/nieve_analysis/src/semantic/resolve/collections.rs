@@ -2,7 +2,7 @@ use super::{Body, Scope, differs, expression_span};
 use crate::ast::Expr;
 use crate::semantic::{
     effects::{CallTarget, Effect},
-    model::{DefKey, FunctionInfo, Reference, SemanticModel, SymbolKind},
+    model::{BodyKey, DefKey, FunctionInfo, ItemKey, Reference, SemanticModel, SymbolKind},
     records::TypeScope,
     types::{Primitive, Type},
 };
@@ -12,10 +12,10 @@ use std::collections::HashMap;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct CollectionImpl {
     inputs: Vec<Type>,
-    function: usize,
+    function: BodyKey,
 }
 
-pub(super) type CollectionImpls = HashMap<(usize, bool), CollectionImpl>;
+pub(super) type CollectionImpls = HashMap<(ItemKey, bool), CollectionImpl>;
 
 pub(super) struct CollectionContract {
     pub(super) aliases: Vec<(&'static str, Type)>,
@@ -27,7 +27,6 @@ pub(super) fn collection_contract(
     model: &mut SemanticModel,
     implementation: &crate::ast::CollectionImpl,
     types: &TypeScope,
-    function: usize,
 ) -> Option<CollectionContract> {
     let (entries, name, associated): (bool, _, &[_]) = match implementation.trait_name.text.as_str()
     {
@@ -57,10 +56,7 @@ pub(super) fn collection_contract(
             );
             return None;
         };
-        aliases.push((
-            *required,
-            model.resolve_type(ty, function, &[], None, types)?,
-        ));
+        aliases.push((*required, model.resolve_type(ty, &[], None, types)?));
     }
     if implementation.associated_types.len() != associated.len() {
         model.report(
@@ -79,7 +75,7 @@ pub(super) fn collection_contract(
 
 pub(super) fn validate_collection_impl(
     model: &mut SemanticModel,
-    owner: usize,
+    owner: ItemKey,
     implementation: &crate::ast::CollectionImpl,
     contract: &CollectionContract,
     constructor: &FunctionInfo,
@@ -114,7 +110,7 @@ pub(super) fn validate_collection_impl(
         std::collections::hash_map::Entry::Vacant(slot) => {
             slot.insert(CollectionImpl {
                 inputs,
-                function: constructor.id,
+                function: constructor.body,
             });
         }
         std::collections::hash_map::Entry::Occupied(_) => model.report(
@@ -148,10 +144,9 @@ impl SemanticModel {
         {
             Some(self.resolve_type(
                 target,
-                body.function.id,
                 &body.function.type_parameters,
                 body.function.key(),
-                scope.resolver.types(),
+                scope.resolver,
             )?)
         } else {
             expected.cloned()
@@ -161,7 +156,7 @@ impl SemanticModel {
             .map(|target| target.name.text)
             .or(match expected.as_ref() {
                 Some(Type::Applied(primitive, _)) => Some(Name::new(primitive.display())),
-                Some(Type::Struct { name, .. }) => Some(*name),
+                Some(Type::Struct(key)) => Some(key.name),
                 _ => None,
             })
             .unwrap_or(if *entries {
@@ -170,24 +165,19 @@ impl SemanticModel {
                 Name::new("List")
             });
         let custom = match &expected {
-            Some(Type::Struct {
-                index,
-                name: expected_name,
-                ..
-            }) if *expected_name == name => expected.clone().map(|ty| (*index, ty)),
+            Some(Type::Struct(key)) if key.name == name => expected.clone().map(|ty| (*key, ty)),
             _ => scope
                 .resolver
-                .types()
-                .get(name.as_str())
+                .type_named(name.as_str())
                 .and_then(|ty| match ty {
-                    Type::Struct { index, .. } => Some((*index, ty.clone())),
+                    Type::Struct(key) => Some((*key, ty.clone())),
                     _ => None,
                 }),
         }
-        .and_then(|(index, ty)| {
+        .and_then(|(key, ty)| {
             scope
                 .resolver
-                .collection(index, *entries)
+                .collection(key, *entries)
                 .map(|implementation| (implementation, ty))
         });
         let supported = if *entries {
@@ -262,7 +252,7 @@ impl SemanticModel {
         if let Some((implementation, ty)) = custom {
             if !body.unreachable {
                 self.effects.push(Effect {
-                    caller: (!body.pure).then_some(body.function.id),
+                    caller: (!body.pure).then_some(body.function.body),
                     target: CallTarget {
                         id: implementation.function,
                         substitutions: Vec::new(),
@@ -272,7 +262,7 @@ impl SemanticModel {
                 });
             }
             if let Some(target) = target {
-                let Type::Struct { key, .. } = ty else {
+                let Type::Struct(key) = ty else {
                     unreachable!()
                 };
                 self.references.push(Reference {

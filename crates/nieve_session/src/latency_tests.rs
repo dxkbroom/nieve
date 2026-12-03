@@ -4,9 +4,14 @@
 //! ```text
 //! mise run bench:incremental
 //! ```
+//!
+//! Stack `#59` regression targets at 8,000 functions (release, with diagnostics):
+//! cold check ≈ 202 ms, body edit ≈ 62 ms, append ≈ 244 ms with 7,999 `infer_body` runs before
+//! stable bodies. Re-run `large_file_report` after changes and update the summary at the end of
+//! its output.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     ops::Range,
     sync::{Arc, Mutex},
@@ -15,6 +20,7 @@ use std::{
 
 use indoc::{formatdoc, indoc};
 use nieve_base::VfsPath;
+use salsa::{EventKind, plumbing::AsId};
 
 use super::{
     FilePosition, PackageData, PackageKind, Session, SourceFile, StdVfs, scope_tests::executed,
@@ -161,6 +167,21 @@ impl Bench {
         self.session
             .set_file_text(VfsPath::in_memory(path), text.into());
     }
+}
+
+fn mean_ms(samples: &[Sample]) -> f64 {
+    samples
+        .iter()
+        .map(|(time, _)| time.as_secs_f64() * 1e3)
+        .sum::<f64>()
+        / samples.len() as f64
+}
+
+fn infer_body_count(samples: &[Sample]) -> usize {
+    samples
+        .last()
+        .and_then(|(_, counts)| counts.get("infer_body").copied())
+        .unwrap_or(0)
 }
 
 fn report(name: &str, samples: &[Sample]) {
@@ -336,6 +357,15 @@ impl Bench {
             .unwrap()
     }
 
+    /// Re-run only the package declaration pass on a warm session.
+    fn declaration_pass(&self) -> Sample {
+        self.log.lock().unwrap().clear();
+        let start = Instant::now();
+        let snapshot = self.session.snapshot();
+        let _ = nieve_analysis::db::package_functions(&snapshot.db, self.package);
+        (start.elapsed(), self.executed())
+    }
+
     fn edit_samples(&mut self, path: &VfsPath, edit: &Edit<'_>) -> Vec<Sample> {
         (0..RUNS)
             .map(|_| {
@@ -350,6 +380,83 @@ impl Bench {
                 (elapsed, counts)
             })
             .collect()
+    }
+
+    fn declaration_samples(
+        &mut self,
+        path: &VfsPath,
+        offset: usize,
+        label: &str,
+        remove: bool,
+    ) -> Vec<Sample> {
+        let mut final_bodies = BTreeSet::new();
+        let samples = (0..RUNS)
+            .map(|run| {
+                let item = format!("pub function probe_{label}_{run}() -> Int {{ 1 }}\n\n");
+                let edit = Edit {
+                    offset,
+                    before: "",
+                    after: &item,
+                };
+                if remove {
+                    edit.apply(self, path);
+                    self.check();
+                }
+                let start = Instant::now();
+                if remove {
+                    edit.reset(self, path);
+                } else {
+                    edit.apply(self, path);
+                }
+                let diagnostics = self.diagnostics();
+                let elapsed = start.elapsed();
+                assert!(diagnostics.is_empty(), "{diagnostics:?}");
+                let events = std::mem::take(&mut *self.log.lock().unwrap());
+                let mut counts = BTreeMap::new();
+                let mut bodies = Vec::new();
+                for event in events {
+                    if let EventKind::WillExecute { database_key } = event.kind {
+                        let name = salsa::Database::ingredient_debug_name(
+                            &self.session.db,
+                            database_key.ingredient_index(),
+                        );
+                        if name == "infer_body" {
+                            bodies.push(database_key.key_index());
+                        }
+                        *counts.entry(name.into_owned()).or_default() += 1;
+                    }
+                }
+                if run + 1 == RUNS {
+                    let snapshot = self.session.snapshot();
+                    let db = &snapshot.db;
+                    let keys = nieve_analysis::db::package_functions(db, self.package)
+                        .iter()
+                        .map(|&function| (function.as_id(), function.key(db)))
+                        .collect::<std::collections::HashMap<_, _>>();
+                    for id in bodies {
+                        if let Some(key) = keys.get(&id) {
+                            final_bodies.insert((*key).clone());
+                        }
+                    }
+                }
+                if !remove {
+                    edit.reset(self, path);
+                    self.check();
+                }
+                (elapsed, counts)
+            })
+            .collect();
+        let preview: Vec<_> = final_bodies
+            .iter()
+            .take(4)
+            .map(|key| format!("{}::{}[{}]", key.module, key.name, key.overload))
+            .collect();
+        println!(
+            "  {} body identities: {}",
+            final_bodies.len(),
+            preview.join(", ")
+        );
+        samples
     }
 
     fn broken_samples(&mut self, path: &VfsPath, edit: &Edit<'_>, check: bool) -> Vec<Sample> {
@@ -382,6 +489,7 @@ impl Bench {
 #[test]
 #[ignore = "timing probe; run with mise run bench:incremental"]
 fn large_file_report() {
+    let mut targets_8k = None::<(f64, f64, usize, f64, usize, f64, usize, usize, usize)>;
     for functions in [500, 2_000, 8_000] {
         let path = VfsPath::in_memory("/large/main.nv");
         let source = large_text(functions);
@@ -394,6 +502,8 @@ fn large_file_report() {
         let (cold, counts) = bench.check();
         report("cold setup + check", &[(setup + cold, counts.clone())]);
         report("cold check", &[(cold, counts)]);
+        report("warm declaration pass", &[bench.declaration_pass()]);
+        let mut body_edit_samples = None;
         for (name, edit) in [
             (
                 "body edit + check",
@@ -412,14 +522,6 @@ fn large_file_report() {
                 },
             ),
             (
-                "add item + check",
-                Edit {
-                    offset: source.len(),
-                    before: "",
-                    after: "pub function added() -> Int { 1 }\n",
-                },
-            ),
-            (
                 "rename item + check",
                 Edit {
                     offset: source.rfind(&last_name).unwrap(),
@@ -428,8 +530,52 @@ fn large_file_report() {
                 },
             ),
         ] {
-            report(name, &bench.edit_samples(&path, &edit));
+            let samples = bench.edit_samples(&path, &edit);
+            report(name, &samples);
+            if functions == 8_000 && name == "body edit + check" {
+                body_edit_samples = Some(samples);
+            }
         }
+        let middle_offset = source
+            .find(&format!("pub function f{}(", functions / 2))
+            .unwrap();
+        let mut append = None;
+        let mut prepend = None;
+        let mut middle_samples = None;
+        let mut remove_samples = None;
+        for (label, offset, remove_item) in [
+            ("append", source.len(), false),
+            ("prepend", 0, false),
+            ("middle", middle_offset, false),
+            ("remove", middle_offset, true),
+        ] {
+            let samples = bench.declaration_samples(&path, offset, label, remove_item);
+            report(&format!("{label} item + check"), &samples);
+            match label {
+                "append" => append = Some(samples),
+                "prepend" => prepend = Some(samples),
+                "middle" => middle_samples = Some(samples),
+                "remove" => remove_samples = Some(samples),
+                _ => {}
+            }
+        }
+
+        if functions == 8_000 {
+            let body_edit = body_edit_samples.as_ref().unwrap();
+            let cold_ms = cold.as_secs_f64() * 1e3;
+            targets_8k = Some((
+                cold_ms,
+                mean_ms(body_edit),
+                infer_body_count(body_edit),
+                mean_ms(append.as_ref().unwrap()),
+                infer_body_count(append.as_ref().unwrap()),
+                mean_ms(prepend.as_ref().unwrap()),
+                infer_body_count(prepend.as_ref().unwrap()),
+                infer_body_count(middle_samples.as_ref().unwrap()),
+                infer_body_count(remove_samples.as_ref().unwrap()),
+            ));
+        }
+
         let broken = Edit {
             offset: body_offset,
             before: "0",
@@ -442,6 +588,28 @@ fn large_file_report() {
         report(
             "broken edit + repair checks",
             &bench.broken_samples(&path, &broken, true),
+        );
+    }
+    if let Some((
+        cold_ms,
+        body_edit_ms,
+        body_edit_infer,
+        append_ms,
+        append_infer,
+        prepend_ms,
+        prepend_infer,
+        middle_infer,
+        remove_infer,
+    )) = targets_8k
+    {
+        println!(
+            "\nstable-bodies targets (8k functions, release):\n  \
+             cold check {cold_ms:.0} ms (baseline 202 ms)\n  \
+             body edit {body_edit_ms:.0} ms, infer_body={body_edit_infer} (baseline 62 ms, 1 body)\n  \
+             append {append_ms:.0} ms, infer_body={append_infer} (baseline 244 ms, 7,999 bodies)\n  \
+             prepend {prepend_ms:.0} ms, infer_body={prepend_infer} (target 1)\n  \
+             middle infer_body={middle_infer} (target 1)\n  \
+             remove infer_body={remove_infer} (target 0)"
         );
     }
 }

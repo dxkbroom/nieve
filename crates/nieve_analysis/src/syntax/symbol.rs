@@ -37,9 +37,12 @@ pub(super) fn completions<'a>(
             .iter()
             .rev()
             .find(|(offset, _)| *offset == end)
-            .map_or_else(Vec::new, |(_, index)| {
-                semantic.fields[*index]
-                    .iter()
+            .map_or_else(Vec::new, |(_, key)| {
+                semantic
+                    .fields
+                    .get(key)
+                    .into_iter()
+                    .flatten()
                     .filter(|field| field.name.as_str().starts_with(prefix))
                     .map(|field| Completion {
                         name: field.name.to_string().into(),
