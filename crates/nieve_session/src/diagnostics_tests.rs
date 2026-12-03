@@ -264,7 +264,7 @@ fn user_type_aliases_and_throws_unions_are_accepted() {
             type Errors = NetworkError | Timeout;
 
             function parse(_ value: Int) -> Int throws Errors {
-                value
+                throw(NetworkError())
             }
 
             function identity(_ action: function(_ id: Int) -> Int) -> Int {
