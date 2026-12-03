@@ -81,7 +81,7 @@ pub(super) fn corpus(session: &mut Session) -> Vec<PackageData> {
     units
 }
 
-fn executed(session: &Session, log: &Mutex<Vec<salsa::Event>>) -> Vec<String> {
+pub(super) fn executed(session: &Session, log: &Mutex<Vec<salsa::Event>>) -> Vec<String> {
     std::mem::take(&mut *log.lock().unwrap())
         .into_iter()
         .filter_map(|event| match event.kind {
@@ -92,6 +92,17 @@ fn executed(session: &Session, log: &Mutex<Vec<salsa::Event>>) -> Vec<String> {
             salsa::Database::ingredient_debug_name(&session.db, key.ingredient_index()).into_owned()
         })
         .collect()
+}
+
+/// Assert counts for the queries relevant to an edit, including queries expected to stay cached.
+fn assert_executions(ran: &[String], expected: &[(&str, usize)]) {
+    for &(query, count) in expected {
+        assert_eq!(
+            ran.iter().filter(|name| *name == query).count(),
+            count,
+            "unexpected execution count for {query}; ran {ran:?}"
+        );
+    }
 }
 
 #[test]
@@ -191,8 +202,7 @@ fn editing_one_body_reresolves_only_that_body() {
     );
     let _ = session.snapshot().analysis(package).unwrap();
     let first = executed(&session, &log);
-    let bodies = |ran: &[String]| ran.iter().filter(|query| *query == "infer_body").count();
-    assert!(bodies(&first) > 3, "{first:?}");
+    assert!(first.iter().filter(|name| *name == "infer_body").count() > 3);
 
     session.set_file_text(
         path,
@@ -206,9 +216,14 @@ fn editing_one_body_reresolves_only_that_body() {
         snapshot.diagnostics(package, file).unwrap(),
         Some(Vec::new())
     );
-    let ran = executed(&session, &log);
-    assert_eq!(bodies(&ran), 1, "{ran:?}");
-    assert!(!ran.contains(&"package_scope".to_owned()), "{ran:?}");
+    assert_executions(
+        &executed(&session, &log),
+        &[
+            ("infer_body", 1),
+            ("file_diagnostics", 1),
+            ("package_scope", 0),
+        ],
+    );
 }
 
 #[test]
