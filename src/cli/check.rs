@@ -4,7 +4,7 @@ use std::{
 };
 
 use nieve_frontend::{
-    Diagnostic, Package, ParsedSource, analyze_files, analyze_package, is_source_directory,
+    Diagnostic, FileId, Package, ParsedSource, analyze_files, analyze_package, is_source_directory,
     is_source_file,
 };
 
@@ -157,7 +157,7 @@ fn check_sources(
         None => analyze_files(&inputs),
     };
     let diagnostics: Vec<_> = (0..sources.len())
-        .map(|index| analysis.diagnostics(index).to_vec())
+        .map(|index| analysis.diagnostics(FileId::new(index)).to_vec())
         .collect();
     Ok(paths
         .into_iter()

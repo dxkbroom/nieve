@@ -20,6 +20,7 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
 - `examples/syntax/` contains valid input and isolated syntax errors to inspect with `nieve tree` and `nieve check`.
 - `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.
+- `crates/nieve_base/` holds leaf types shared by every other crate: `FileId`, `VfsPath`, `Diagnostic`, source-file classification, and byte/UTF-16 position conversion. It depends on no parsing, analysis, or protocol crate.
 - `crates/nieve_frontend/` parses source and provides diagnostics and symbol lookup. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes.
 - `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic index and completion values from page frontmatter. `docs/` outside that directory holds language design notes.
 - `crates/nieve_markdown/` renders shared Markdown as text lines and styled spans. The CLI applies terminal colors or exports JSON. A bare `nieve docs` lists pages. An interactive terminal reader is deferred, and `nieve docs list` remains the explicit index command.

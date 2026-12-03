@@ -6,7 +6,7 @@ use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{
     PrepareRenameResponse, RenameParams, TextDocumentPositionParams, TextEdit, WorkspaceEdit,
 };
-use nieve_frontend::SymbolKind;
+use nieve_frontend::{FileId, SymbolKind};
 
 pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
     let params: TextDocumentPositionParams = match serde_json::from_value(request.params) {
@@ -96,10 +96,10 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
 
 pub(super) fn workspace_edit(
     module: &ModuleDocuments<'_>,
-    spans: Vec<(usize, Range<usize>)>,
+    spans: Vec<(FileId, Range<usize>)>,
     new_name: &str,
 ) -> Option<WorkspaceEdit> {
-    let mut changes: HashMap<usize, Vec<TextEdit>> = HashMap::new();
+    let mut changes: HashMap<FileId, Vec<TextEdit>> = HashMap::new();
     for (file, span) in spans {
         let (_, target) = module.file(file);
         changes.entry(file).or_default().push(TextEdit::new(

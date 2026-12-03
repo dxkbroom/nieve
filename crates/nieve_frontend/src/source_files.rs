@@ -1,16 +1,11 @@
 use std::{
-    ffi::OsStr,
     fs, io,
     path::{Path, PathBuf},
 };
 
-use crate::is_source_directory;
+pub use nieve_base::is_source_file;
 
-pub fn is_source_file(path: &Path) -> bool {
-    path.extension() == Some(OsStr::new("nv"))
-        && path.file_name() != Some(OsStr::new("workspace.nv"))
-        && path.file_name() != Some(OsStr::new("package.nv"))
-}
+use crate::is_source_directory;
 
 /// List source files directly inside a directory.
 pub fn source_files_in_directory(directory: &Path) -> io::Result<Vec<PathBuf>> {

@@ -25,9 +25,9 @@ use std::{borrow::Cow, ops::Range};
 
 use tree_sitter::{Node, Parser, Tree};
 
-use crate::Diagnostic;
 use crate::documentation::{self, Topic};
 use crate::semantic::{self, ModuleAnalysis, SemanticModel, Symbol};
+use crate::{Diagnostic, FileId};
 
 pub struct KeywordDocumentation {
     pub topic: &'static Topic,
@@ -42,7 +42,7 @@ pub struct BuiltinTypeDocumentation {
 
 pub struct CallableDeclaration<'a> {
     pub name: &'a str,
-    pub file: usize,
+    pub file: FileId,
     pub span: Range<usize>,
     pub signature: Cow<'a, str>,
     pub declaration: Cow<'a, str>,
@@ -231,9 +231,10 @@ impl<'a> ModuleAnalysis<'a> {
     pub fn callable_declarations(
         &self,
         files: &[(&ParsedSource, &'a str)],
-        file: usize,
+        file: FileId,
         name: Option<&str>,
     ) -> Vec<CallableDeclaration<'a>> {
+        let file = file.index();
         self.model(file)
             .visible_callables
             .iter()
@@ -259,7 +260,7 @@ impl<'a> ModuleAnalysis<'a> {
                 let mut signature = Cow::Borrowed(header);
                 let mut declaration = Cow::Borrowed(original);
                 if let Some(hint) = self
-                    .inferred_throws(owner)
+                    .inferred_throws(FileId::new(owner))
                     .iter()
                     .find(|hint| hint.offset == body_start)
                     && let Some(anchor) = node.child_by_field_name(if initializer {
@@ -277,7 +278,7 @@ impl<'a> ModuleAnalysis<'a> {
                 }
                 Some(CallableDeclaration {
                     name: callable_name,
-                    file: owner,
+                    file: FileId::new(owner),
                     span: node.byte_range(),
                     signature,
                     declaration,
@@ -290,17 +291,18 @@ impl<'a> ModuleAnalysis<'a> {
         &self,
         parsed: &ParsedSource,
         source: &'a str,
-        file: usize,
+        file: FileId,
     ) -> Vec<ParameterTypeHint<'a>> {
-        inlay::collect(parsed.tree.root_node(), source, self.model(file))
+        inlay::collect(parsed.tree.root_node(), source, self.model(file.index()))
     }
 
     pub fn completions(
         &self,
         files: &[(&ParsedSource, &'a str)],
-        file: usize,
+        file: FileId,
         offset: usize,
     ) -> Vec<Completion<'a>> {
+        let file = file.index();
         let (parsed, source) = files[file];
         let root = parsed.tree.root_node();
         let bundled = self
@@ -367,9 +369,10 @@ impl<'a> ModuleAnalysis<'a> {
     pub fn call_signature(
         &self,
         files: &[(&ParsedSource, &'a str)],
-        file: usize,
+        file: FileId,
         offset: usize,
     ) -> Option<CallSignatureHelp<'a>> {
+        let file = file.index();
         let (parsed, source) = files[file];
         let model = self.model(file);
         let functions = module_callables(files, file, self);
