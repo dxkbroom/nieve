@@ -22,7 +22,7 @@ export default defineConfig({
     tanstackStart(),
     react(),
     nitro({
-      preset: 'vercel',
+      preset: 'node-server',
     }),
   ],
   resolve: {

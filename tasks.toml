@@ -57,7 +57,7 @@ run = [
 ["site:install"]
 description = "Install the reference site Node dependencies"
 dir = "site"
-run = "npm ci"
+run = "npm ci --loglevel=error"
 
 ["site:dev"]
 description = "Run the Fumadocs reference site locally"

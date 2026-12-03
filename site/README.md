@@ -12,7 +12,7 @@ first WebAssembly build may download the WASI SDK.
 
 ```sh
 mise install
-mise exec -- npm ci
+mise exec -- npm ci --loglevel=error
 mise exec -- npm run dev
 ```
 
