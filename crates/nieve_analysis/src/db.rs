@@ -300,7 +300,7 @@ pub(crate) fn file_model(
         |callee| effects::function_effects(db, FunctionId::at(db, package, callee)).clone();
     scope.label_effects(index, &mut model, &escaping);
     model.map_positions(index, &|owner, position| {
-        virtual_file(db, inputs.files[owner]).absolute(position)
+        items::item_span_map(db, inputs.files[owner]).absolute(position)
     });
     model.set_diagnostics(
         file_diagnostics(db, package, file)

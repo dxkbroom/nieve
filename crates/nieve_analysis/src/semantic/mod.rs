@@ -31,7 +31,7 @@ pub use signature::{
     CallableKey, CallableKind, FieldData, FunctionSignature, ModuleScope, ParameterSignature,
     StructData, StructKey,
 };
-pub(crate) use source_text::SourceText;
+pub(crate) use source_text::{SourcePiece, SourceText};
 pub(crate) use types::EffectSet;
 
 #[cfg(test)]

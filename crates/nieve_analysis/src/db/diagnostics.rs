@@ -8,7 +8,7 @@ use nieve_base::Diagnostic;
 
 use super::{
     Db, FunctionId, PackageData, SourceFile, bodies::infer_body, effects::function_effects,
-    package_functions, package_inputs, package_scope, virtual_file,
+    items::item_span_map, package_functions, package_inputs, package_scope,
 };
 use crate::semantic::with_syntax_errors;
 
@@ -70,9 +70,10 @@ pub fn file_diagnostics(
         initializer_delegations(db, package),
         &escaping,
     );
-    let text = virtual_file(db, file);
+    let spans = item_span_map(db, file);
     for diagnostic in &mut diagnostics {
-        diagnostic.span = text.absolute(diagnostic.span.start)..text.absolute(diagnostic.span.end);
+        diagnostic.span =
+            spans.absolute(diagnostic.span.start)..spans.absolute(diagnostic.span.end);
     }
     Some(with_syntax_errors(
         file.parse(db).source().syntax_diagnostics(),
