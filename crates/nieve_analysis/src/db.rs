@@ -5,12 +5,14 @@
 //! Nothing here reads the disk.
 
 mod bodies;
+mod diagnostics;
 mod effects;
 mod graph;
 mod items;
 mod signatures;
 
 pub use bodies::function_body;
+pub use diagnostics::{FileDiagnostics, file_diagnostics, package_diagnostics};
 pub use effects::check_function_effects;
 pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
