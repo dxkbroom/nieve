@@ -4,10 +4,12 @@
 //! tree) and stores the parse next to the text as one input. Queries start from that parse.
 //! Nothing here reads the disk.
 
+mod bodies;
 mod graph;
 mod items;
 mod signatures;
 
+pub use bodies::function_body;
 pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
     package_inputs, package_manifest, workspace_packages,
@@ -25,6 +27,7 @@ use salsa::{Durability, Setter};
 
 use crate::semantic::SourceText;
 use crate::{ModuleAnalysis, ParsedSource, ast, parse};
+use bodies::BodyInference;
 
 /// The query surface of Nieve analysis.
 #[salsa::db]
@@ -186,8 +189,8 @@ pub(crate) struct ScopedPackage {
     pub(crate) models: Vec<crate::semantic::SemanticModel>,
 }
 
-/// Whole-package analysis: the package scope, then every body, then effects. Positions are
-/// absolute.
+/// Whole-package analysis: the package scope, then each body's [`infer_body`](bodies::infer_body)
+/// result in declaration order, then effects. Positions are absolute.
 ///
 /// The result is not compared across revisions; any change to an input recomputes it.
 #[salsa::tracked(returns(ref), no_eq)]
@@ -200,13 +203,9 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
         .map(|&file| virtual_file(db, file))
         .collect();
     let mut models = models.clone();
-    for index in 0..scope.declaration_count() {
-        let file = scope.declaration_file(index);
-        let body = scope.paths[index]
-            .get(&files[file].ast)
-            .and_then(|function| function.body.as_ref());
-        if let Some(block) = body {
-            scope.resolve_body(index, block, &mut models[file]);
+    for &function in package_functions(db, package) {
+        if let BodyInference(Some(body)) = bodies::infer_body(db, function) {
+            models[scope.declaration_file(function.index(db))].append_body(body);
         }
     }
     scope.finish(&mut models);
