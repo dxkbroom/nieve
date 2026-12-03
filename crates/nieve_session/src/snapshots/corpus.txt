@@ -186,7 +186,7 @@
   definition Some("<bundled nv>/src/core.nv:719..722") references <bundled nv>/src/core.nv:719..722
 -- <bundled nv>/src/text.nv
 @224 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @242 Operation <bundled nv>/src/op.nv:528..534 pub operation equals;
   definition Some("<bundled nv>/src/op.nv:528..534") references <bundled nv>/src/op.nv:528..534 <bundled nv>/src/num.nv:3256..3270 <bundled nv>/src/core.nv:204..218 <bundled nv>/src/text.nv:242..256
 @246 Operation <bundled nv>/src/op.nv:528..534 pub operation equals;
@@ -194,7 +194,7 @@
 @250 Operation <bundled nv>/src/op.nv:528..534 pub operation equals;
   definition Some("<bundled nv>/src/op.nv:528..534") references <bundled nv>/src/op.nv:528..534 <bundled nv>/src/num.nv:3256..3270 <bundled nv>/src/core.nv:204..218 <bundled nv>/src/text.nv:242..256
 @261 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @327 Function <bundled nv>/src/text.nv:327..333 function equals(self, _ rhs: String) -> Bool;
   definition Some("<bundled nv>/src/text.nv:327..333") references <bundled nv>/src/text.nv:327..333
 @334 Parameter <bundled nv>/src/text.nv:334..338 self
@@ -202,7 +202,7 @@
 @342 Parameter <bundled nv>/src/text.nv:342..345 _ rhs: String
   definition Some("<bundled nv>/src/text.nv:342..345") references <bundled nv>/src/text.nv:342..345
 @347 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @358 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
   definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
 @376 Operation <bundled nv>/src/op.nv:596..602 pub operation concat;
@@ -212,7 +212,7 @@
 @384 Operation <bundled nv>/src/op.nv:596..602 pub operation concat;
   definition Some("<bundled nv>/src/op.nv:596..602") references <bundled nv>/src/op.nv:596..602 <bundled nv>/src/text.nv:376..390 <bundled nv>/src/collections.nv:231..245
 @395 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @461 Function <bundled nv>/src/text.nv:461..467 function concat(self, _ rhs: String) -> String;
   definition Some("<bundled nv>/src/text.nv:461..467") references <bundled nv>/src/text.nv:461..467
 @468 Parameter <bundled nv>/src/text.nv:468..472 self
@@ -220,9 +220,9 @@
 @476 Parameter <bundled nv>/src/text.nv:476..479 _ rhs: String
   definition Some("<bundled nv>/src/text.nv:476..479") references <bundled nv>/src/text.nv:476..479
 @481 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @492 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @636 BuiltinType <bundled nv>/src/text.nv:636..640 pub type Text;
   definition Some("<bundled nv>/src/text.nv:636..640") references <bundled nv>/src/text.nv:636..640
 -- <bundled nv>/src/collections.nv
@@ -368,7 +368,7 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 @818 TypeParameter <bundled nv>/src/outcome.nv:818..819 type parameter T
   definition Some("<bundled nv>/src/outcome.nv:818..819") references <bundled nv>/src/outcome.nv:818..819 <bundled nv>/src/outcome.nv:831..832 <bundled nv>/src/outcome.nv:930..931 <bundled nv>/src/outcome.nv:936..937
 @821 TypeParameter <bundled nv>/src/outcome.nv:821..822 type parameter E
@@ -377,7 +377,7 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 @831 TypeParameter <bundled nv>/src/outcome.nv:818..819 type parameter T
   definition Some("<bundled nv>/src/outcome.nv:818..819") references <bundled nv>/src/outcome.nv:818..819 <bundled nv>/src/outcome.nv:831..832 <bundled nv>/src/outcome.nv:930..931 <bundled nv>/src/outcome.nv:936..937
 @834 TypeParameter <bundled nv>/src/outcome.nv:821..822 type parameter E
@@ -419,7 +419,7 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 @1177 TypeParameter <bundled nv>/src/outcome.nv:1096..1097 type parameter U
   definition Some("<bundled nv>/src/outcome.nv:1096..1097") references <bundled nv>/src/outcome.nv:1096..1097 <bundled nv>/src/outcome.nv:1159..1160 <bundled nv>/src/outcome.nv:1177..1178
 @1180 TypeParameter <bundled nv>/src/outcome.nv:821..822 type parameter E
@@ -443,11 +443,87 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 @1336 TypeParameter <bundled nv>/src/outcome.nv:818..819 type parameter T
   definition Some("<bundled nv>/src/outcome.nv:818..819") references <bundled nv>/src/outcome.nv:818..819 <bundled nv>/src/outcome.nv:831..832 <bundled nv>/src/outcome.nv:1336..1337
 @1339 TypeParameter <bundled nv>/src/outcome.nv:1255..1256 type parameter F
   definition Some("<bundled nv>/src/outcome.nv:1255..1256") references <bundled nv>/src/outcome.nv:1255..1256 <bundled nv>/src/outcome.nv:1318..1319 <bundled nv>/src/outcome.nv:1339..1340
+@1416 Enum <bundled nv>/src/outcome.nv:1416..1422 pub enum Report<E> {
+    Issued(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:1416..1422") references <bundled nv>/src/outcome.nv:1416..1422 <bundled nv>/src/outcome.nv:1454..1460 <bundled nv>/src/outcome.nv:1543..1549 <bundled nv>/src/outcome.nv:1728..1734 <bundled nv>/src/outcome.nv:1846..1852 <bundled nv>/src/outcome.nv:1966..1972 <bundled nv>/src/control.nv:551..557
+@1451 TypeParameter <bundled nv>/src/outcome.nv:1451..1452 type parameter E
+  definition Some("<bundled nv>/src/outcome.nv:1451..1452") references <bundled nv>/src/outcome.nv:1451..1452 <bundled nv>/src/outcome.nv:1537..1538 <bundled nv>/src/outcome.nv:1550..1551
+@1454 Enum <bundled nv>/src/outcome.nv:1416..1422 pub enum Report<E> {
+    Issued(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:1416..1422") references <bundled nv>/src/outcome.nv:1416..1422 <bundled nv>/src/outcome.nv:1454..1460 <bundled nv>/src/outcome.nv:1543..1549 <bundled nv>/src/outcome.nv:1728..1734 <bundled nv>/src/outcome.nv:1846..1852 <bundled nv>/src/outcome.nv:1966..1972 <bundled nv>/src/control.nv:551..557
+@1461 TypeParameter <bundled nv>/src/outcome.nv:1451..1452 type parameter E
+  definition Some("<bundled nv>/src/outcome.nv:1451..1452") references <bundled nv>/src/outcome.nv:1451..1452 <bundled nv>/src/outcome.nv:1461..1462 <bundled nv>/src/outcome.nv:1630..1631
+@1524 Function <bundled nv>/src/outcome.nv:1524..1527 pub function new(_ error: E) -> Report<E>;
+  definition Some("<bundled nv>/src/outcome.nv:1524..1527") references <bundled nv>/src/outcome.nv:1524..1527
+@1530 Parameter <bundled nv>/src/outcome.nv:1530..1535 _ error: E
+  definition Some("<bundled nv>/src/outcome.nv:1530..1535") references <bundled nv>/src/outcome.nv:1530..1535
+@1537 TypeParameter <bundled nv>/src/outcome.nv:1451..1452 type parameter E
+  definition Some("<bundled nv>/src/outcome.nv:1451..1452") references <bundled nv>/src/outcome.nv:1451..1452 <bundled nv>/src/outcome.nv:1537..1538 <bundled nv>/src/outcome.nv:1550..1551
+@1543 Enum <bundled nv>/src/outcome.nv:1416..1422 pub enum Report<E> {
+    Issued(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:1416..1422") references <bundled nv>/src/outcome.nv:1416..1422 <bundled nv>/src/outcome.nv:1454..1460 <bundled nv>/src/outcome.nv:1543..1549 <bundled nv>/src/outcome.nv:1728..1734 <bundled nv>/src/outcome.nv:1846..1852 <bundled nv>/src/outcome.nv:1966..1972 <bundled nv>/src/control.nv:551..557
+@1550 TypeParameter <bundled nv>/src/outcome.nv:1451..1452 type parameter E
+  definition Some("<bundled nv>/src/outcome.nv:1451..1452") references <bundled nv>/src/outcome.nv:1451..1452 <bundled nv>/src/outcome.nv:1537..1538 <bundled nv>/src/outcome.nv:1550..1551
+@1615 Function <bundled nv>/src/outcome.nv:1615..1620 pub function error(self) -> E;
+  definition Some("<bundled nv>/src/outcome.nv:1615..1620") references <bundled nv>/src/outcome.nv:1615..1620
+@1621 Parameter <bundled nv>/src/outcome.nv:1621..1625 self
+  definition Some("<bundled nv>/src/outcome.nv:1621..1625") references <bundled nv>/src/outcome.nv:1621..1625
+@1630 TypeParameter <bundled nv>/src/outcome.nv:1451..1452 type parameter E
+  definition Some("<bundled nv>/src/outcome.nv:1451..1452") references <bundled nv>/src/outcome.nv:1451..1452 <bundled nv>/src/outcome.nv:1461..1462 <bundled nv>/src/outcome.nv:1630..1631
+@1695 Function <bundled nv>/src/outcome.nv:1695..1701 pub function attach(self, _ value: String) -> Report<E>;
+  definition Some("<bundled nv>/src/outcome.nv:1695..1701") references <bundled nv>/src/outcome.nv:1695..1701
+@1702 Parameter <bundled nv>/src/outcome.nv:1702..1706 self
+  definition Some("<bundled nv>/src/outcome.nv:1702..1706") references <bundled nv>/src/outcome.nv:1702..1706
+@1710 Parameter <bundled nv>/src/outcome.nv:1710..1715 _ value: String
+  definition Some("<bundled nv>/src/outcome.nv:1710..1715") references <bundled nv>/src/outcome.nv:1710..1715
+@1717 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@1728 Enum <bundled nv>/src/outcome.nv:1416..1422 pub enum Report<E> {
+    Issued(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:1416..1422") references <bundled nv>/src/outcome.nv:1416..1422 <bundled nv>/src/outcome.nv:1454..1460 <bundled nv>/src/outcome.nv:1543..1549 <bundled nv>/src/outcome.nv:1728..1734 <bundled nv>/src/outcome.nv:1846..1852 <bundled nv>/src/outcome.nv:1966..1972 <bundled nv>/src/control.nv:551..557
+@1735 TypeParameter <bundled nv>/src/outcome.nv:1451..1452 type parameter E
+  definition Some("<bundled nv>/src/outcome.nv:1451..1452") references <bundled nv>/src/outcome.nv:1451..1452 <bundled nv>/src/outcome.nv:1461..1462 <bundled nv>/src/outcome.nv:1735..1736
+@1808 Function <bundled nv>/src/outcome.nv:1808..1821 pub function attach_opaque<T>(self, _ value: T) -> Report<E>;
+  definition Some("<bundled nv>/src/outcome.nv:1808..1821") references <bundled nv>/src/outcome.nv:1808..1821
+@1822 TypeParameter <bundled nv>/src/outcome.nv:1822..1823 type parameter T
+  definition Some("<bundled nv>/src/outcome.nv:1822..1823") references <bundled nv>/src/outcome.nv:1822..1823 <bundled nv>/src/outcome.nv:1840..1841
+@1825 Parameter <bundled nv>/src/outcome.nv:1825..1829 self
+  definition Some("<bundled nv>/src/outcome.nv:1825..1829") references <bundled nv>/src/outcome.nv:1825..1829
+@1833 Parameter <bundled nv>/src/outcome.nv:1833..1838 _ value: T
+  definition Some("<bundled nv>/src/outcome.nv:1833..1838") references <bundled nv>/src/outcome.nv:1833..1838
+@1840 TypeParameter <bundled nv>/src/outcome.nv:1822..1823 type parameter T
+  definition Some("<bundled nv>/src/outcome.nv:1822..1823") references <bundled nv>/src/outcome.nv:1822..1823 <bundled nv>/src/outcome.nv:1840..1841
+@1846 Enum <bundled nv>/src/outcome.nv:1416..1422 pub enum Report<E> {
+    Issued(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:1416..1422") references <bundled nv>/src/outcome.nv:1416..1422 <bundled nv>/src/outcome.nv:1454..1460 <bundled nv>/src/outcome.nv:1543..1549 <bundled nv>/src/outcome.nv:1728..1734 <bundled nv>/src/outcome.nv:1846..1852 <bundled nv>/src/outcome.nv:1966..1972 <bundled nv>/src/control.nv:551..557
+@1853 TypeParameter <bundled nv>/src/outcome.nv:1451..1452 type parameter E
+  definition Some("<bundled nv>/src/outcome.nv:1451..1452") references <bundled nv>/src/outcome.nv:1451..1452 <bundled nv>/src/outcome.nv:1461..1462 <bundled nv>/src/outcome.nv:1853..1854
+@1927 Function <bundled nv>/src/outcome.nv:1927..1941 pub function change_context<F>(self, _ error: F) -> Report<F>;
+  definition Some("<bundled nv>/src/outcome.nv:1927..1941") references <bundled nv>/src/outcome.nv:1927..1941
+@1942 TypeParameter <bundled nv>/src/outcome.nv:1942..1943 type parameter F
+  definition Some("<bundled nv>/src/outcome.nv:1942..1943") references <bundled nv>/src/outcome.nv:1942..1943 <bundled nv>/src/outcome.nv:1960..1961 <bundled nv>/src/outcome.nv:1973..1974
+@1945 Parameter <bundled nv>/src/outcome.nv:1945..1949 self
+  definition Some("<bundled nv>/src/outcome.nv:1945..1949") references <bundled nv>/src/outcome.nv:1945..1949
+@1953 Parameter <bundled nv>/src/outcome.nv:1953..1958 _ error: F
+  definition Some("<bundled nv>/src/outcome.nv:1953..1958") references <bundled nv>/src/outcome.nv:1953..1958
+@1960 TypeParameter <bundled nv>/src/outcome.nv:1942..1943 type parameter F
+  definition Some("<bundled nv>/src/outcome.nv:1942..1943") references <bundled nv>/src/outcome.nv:1942..1943 <bundled nv>/src/outcome.nv:1960..1961 <bundled nv>/src/outcome.nv:1973..1974
+@1966 Enum <bundled nv>/src/outcome.nv:1416..1422 pub enum Report<E> {
+    Issued(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:1416..1422") references <bundled nv>/src/outcome.nv:1416..1422 <bundled nv>/src/outcome.nv:1454..1460 <bundled nv>/src/outcome.nv:1543..1549 <bundled nv>/src/outcome.nv:1728..1734 <bundled nv>/src/outcome.nv:1846..1852 <bundled nv>/src/outcome.nv:1966..1972 <bundled nv>/src/control.nv:551..557
+@1973 TypeParameter <bundled nv>/src/outcome.nv:1942..1943 type parameter F
+  definition Some("<bundled nv>/src/outcome.nv:1942..1943") references <bundled nv>/src/outcome.nv:1942..1943 <bundled nv>/src/outcome.nv:1960..1961 <bundled nv>/src/outcome.nv:1973..1974
 -- <bundled nv>/src/fs.nv
 @219 BuiltinType <bundled nv>/src/fs.nv:219..223 pub type Path;
   definition Some("<bundled nv>/src/fs.nv:219..223") references <bundled nv>/src/fs.nv:219..223
@@ -478,11 +554,34 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 @342 TypeParameter <bundled nv>/src/control.nv:313..314 type parameter T
   definition Some("<bundled nv>/src/control.nv:313..314") references <bundled nv>/src/control.nv:313..314 <bundled nv>/src/control.nv:329..330 <bundled nv>/src/control.nv:342..343
 @345 TypeParameter <bundled nv>/src/control.nv:316..317 type parameter E
   definition Some("<bundled nv>/src/control.nv:316..317") references <bundled nv>/src/control.nv:316..317 <bundled nv>/src/control.nv:345..346
+@508 Function <bundled nv>/src/control.nv:508..518 pub function try_report<T, E>(_ action: T) -> Result<T, Report<E>>;
+  definition Some("<bundled nv>/src/control.nv:508..518") references <bundled nv>/src/control.nv:508..518
+@519 TypeParameter <bundled nv>/src/control.nv:519..520 type parameter T
+  definition Some("<bundled nv>/src/control.nv:519..520") references <bundled nv>/src/control.nv:519..520 <bundled nv>/src/control.nv:535..536 <bundled nv>/src/control.nv:548..549
+@522 TypeParameter <bundled nv>/src/control.nv:522..523 type parameter E
+  definition Some("<bundled nv>/src/control.nv:522..523") references <bundled nv>/src/control.nv:522..523 <bundled nv>/src/control.nv:558..559
+@527 Parameter <bundled nv>/src/control.nv:527..533 _ action: T
+  definition Some("<bundled nv>/src/control.nv:527..533") references <bundled nv>/src/control.nv:527..533
+@535 TypeParameter <bundled nv>/src/control.nv:519..520 type parameter T
+  definition Some("<bundled nv>/src/control.nv:519..520") references <bundled nv>/src/control.nv:519..520 <bundled nv>/src/control.nv:535..536 <bundled nv>/src/control.nv:548..549
+@541 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@548 TypeParameter <bundled nv>/src/control.nv:519..520 type parameter T
+  definition Some("<bundled nv>/src/control.nv:519..520") references <bundled nv>/src/control.nv:519..520 <bundled nv>/src/control.nv:535..536 <bundled nv>/src/control.nv:548..549
+@551 Enum <bundled nv>/src/outcome.nv:1416..1422 pub enum Report<E> {
+    Issued(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:1416..1422") references <bundled nv>/src/outcome.nv:1416..1422 <bundled nv>/src/outcome.nv:1454..1460 <bundled nv>/src/outcome.nv:1543..1549 <bundled nv>/src/outcome.nv:1728..1734 <bundled nv>/src/outcome.nv:1846..1852 <bundled nv>/src/outcome.nv:1966..1972 <bundled nv>/src/control.nv:551..557
+@558 TypeParameter <bundled nv>/src/control.nv:522..523 type parameter E
+  definition Some("<bundled nv>/src/control.nv:522..523") references <bundled nv>/src/control.nv:522..523 <bundled nv>/src/control.nv:558..559
 -- <bundled nv>/src/lang.nv
 -- <bundled nv>/src/prelude.nv
 == packages/basic
@@ -2469,7 +2568,7 @@ diag nv::syntax::unexpected_input 29..30
 @167 BuiltinType <bundled nv>/src/collections.nv:209..213 pub type List<T>;
   definition Some("<bundled nv>/src/collections.nv:209..213") references syntax/valid/string_literals.nv:167..171 <bundled nv>/src/collections.nv:209..213 <bundled nv>/src/collections.nv:250..254 <bundled nv>/src/collections.nv:335..339 <bundled nv>/src/collections.nv:347..351 <bundled nv>/src/collections.nv:387..391
 @172 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @187 Constant syntax/valid/string_literals.nv:6..10 const ZONE: String
   definition Some("syntax/valid/string_literals.nv:6..10") references syntax/valid/string_literals.nv:6..10 syntax/valid/string_literals.nv:187..191
 @193 Constant syntax/valid/string_literals.nv:72..81 const SNOWFLAKE: String
@@ -2491,7 +2590,7 @@ diag nv::syntax::unexpected_input 29..30
 @167 BuiltinType <bundled nv>/src/collections.nv:209..213 pub type List<T>;
   definition Some("<bundled nv>/src/collections.nv:209..213") references syntax/valid/string_literals.nv:167..171 <bundled nv>/src/collections.nv:209..213 <bundled nv>/src/collections.nv:250..254 <bundled nv>/src/collections.nv:335..339 <bundled nv>/src/collections.nv:347..351 <bundled nv>/src/collections.nv:387..391
 @172 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @187 Constant syntax/valid/string_literals.nv:6..10 const ZONE: String
   definition Some("syntax/valid/string_literals.nv:6..10") references syntax/valid/string_literals.nv:6..10 syntax/valid/string_literals.nv:187..191
 @193 Constant syntax/valid/string_literals.nv:72..81 const SNOWFLAKE: String
@@ -2513,7 +2612,7 @@ diag nv::syntax::unexpected_input 29..30
 @167 BuiltinType <bundled nv>/src/collections.nv:209..213 pub type List<T>;
   definition Some("<bundled nv>/src/collections.nv:209..213") references syntax/valid/string_literals.nv:167..171 <bundled nv>/src/collections.nv:209..213 <bundled nv>/src/collections.nv:250..254 <bundled nv>/src/collections.nv:335..339 <bundled nv>/src/collections.nv:347..351 <bundled nv>/src/collections.nv:387..391
 @172 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @187 Constant syntax/valid/string_literals.nv:6..10 const ZONE: String
   definition Some("syntax/valid/string_literals.nv:6..10") references syntax/valid/string_literals.nv:6..10 syntax/valid/string_literals.nv:187..191
 @193 Constant syntax/valid/string_literals.nv:72..81 const SNOWFLAKE: String
@@ -2535,7 +2634,7 @@ diag nv::syntax::unexpected_input 29..30
 @167 BuiltinType <bundled nv>/src/collections.nv:209..213 pub type List<T>;
   definition Some("<bundled nv>/src/collections.nv:209..213") references syntax/valid/string_literals.nv:167..171 <bundled nv>/src/collections.nv:209..213 <bundled nv>/src/collections.nv:250..254 <bundled nv>/src/collections.nv:335..339 <bundled nv>/src/collections.nv:347..351 <bundled nv>/src/collections.nv:387..391
 @172 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @187 Constant syntax/valid/string_literals.nv:6..10 const ZONE: String
   definition Some("syntax/valid/string_literals.nv:6..10") references syntax/valid/string_literals.nv:6..10 syntax/valid/string_literals.nv:187..191
 @193 Constant syntax/valid/string_literals.nv:72..81 const SNOWFLAKE: String
@@ -2557,7 +2656,7 @@ diag nv::syntax::unexpected_input 29..30
 @167 BuiltinType <bundled nv>/src/collections.nv:209..213 pub type List<T>;
   definition Some("<bundled nv>/src/collections.nv:209..213") references syntax/valid/string_literals.nv:167..171 <bundled nv>/src/collections.nv:209..213 <bundled nv>/src/collections.nv:250..254 <bundled nv>/src/collections.nv:335..339 <bundled nv>/src/collections.nv:347..351 <bundled nv>/src/collections.nv:387..391
 @172 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @187 Constant syntax/valid/string_literals.nv:6..10 const ZONE: String
   definition Some("syntax/valid/string_literals.nv:6..10") references syntax/valid/string_literals.nv:6..10 syntax/valid/string_literals.nv:187..191
 @193 Constant syntax/valid/string_literals.nv:72..81 const SNOWFLAKE: String
@@ -2579,7 +2678,7 @@ diag nv::syntax::unexpected_input 29..30
 @167 BuiltinType <bundled nv>/src/collections.nv:209..213 pub type List<T>;
   definition Some("<bundled nv>/src/collections.nv:209..213") references syntax/valid/string_literals.nv:167..171 <bundled nv>/src/collections.nv:209..213 <bundled nv>/src/collections.nv:250..254 <bundled nv>/src/collections.nv:335..339 <bundled nv>/src/collections.nv:347..351 <bundled nv>/src/collections.nv:387..391
 @172 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
-  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
 @187 Constant syntax/valid/string_literals.nv:6..10 const ZONE: String
   definition Some("syntax/valid/string_literals.nv:6..10") references syntax/valid/string_literals.nv:6..10 syntax/valid/string_literals.nv:187..191
 @193 Constant syntax/valid/string_literals.nv:72..81 const SNOWFLAKE: String
