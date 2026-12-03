@@ -5,11 +5,13 @@
 //! Nothing here reads the disk.
 
 mod bodies;
+mod effects;
 mod graph;
 mod items;
 mod signatures;
 
 pub use bodies::function_body;
+pub use effects::check_function_effects;
 pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
     package_inputs, package_manifest, workspace_packages,
@@ -190,7 +192,9 @@ pub(crate) struct ScopedPackage {
 }
 
 /// Whole-package analysis: the package scope, then each body's [`infer_body`](bodies::infer_body)
-/// result in declaration order, then effects. Positions are absolute.
+/// result in declaration order, then each callable's
+/// [`function_effects`](effects::function_effects) to label and check them. Positions are
+/// absolute.
 ///
 /// The result is not compared across revisions; any change to an input recomputes it.
 #[salsa::tracked(returns(ref), no_eq)]
@@ -208,7 +212,10 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
             models[scope.declaration_file(function.index(db))].append_body(body);
         }
     }
-    let _ = scope.finish(&mut models);
+    let effects: Vec<_> = (0..scope.function_count())
+        .map(|index| effects::function_effects(db, FunctionId::new(db, package, index)).clone())
+        .collect();
+    scope.finish_with(&mut models, &effects);
     for (file, model) in models.iter_mut().enumerate() {
         model.map_positions(file, &|file, position| files[file].absolute(position));
     }
