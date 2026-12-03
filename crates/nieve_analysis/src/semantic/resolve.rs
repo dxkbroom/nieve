@@ -4,13 +4,13 @@ mod collections;
 use std::sync::Arc;
 use std::{borrow::Cow, ops::Range};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::Mutex,
 };
 
 use crate::syntax::ast::{
-    Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
-    Statement, Text, TypeKind, TypeName,
+    Argument, Binding, BindingKind, Block, DollarKind, Expr, Function, Literal, ParameterLabel,
+    SourceFile, Statement, Text, TypeKind, TypeName,
 };
 use crate::{Diagnostic, FileId, ast};
 
@@ -1798,6 +1798,147 @@ impl SemanticModel {
         }
     }
 
+    fn resolve_dollar(
+        &mut self,
+        kind: DollarKind,
+        span: Range<usize>,
+        _body: Body<'_>,
+        _scope: Scope<'_>,
+    ) -> Option<Type> {
+        match kind {
+            DollarKind::Implicit(index) => {
+                let name = Text {
+                    text: implicit_parameter_name(index),
+                    span: span.clone(),
+                };
+                if let Some(ty) = self.resolve_local(&name) {
+                    return ty;
+                }
+                self.report(
+                    "nv::semantic::implicit_parameter",
+                    format!("`${index}` is not a parameter of the nearest lambda"),
+                    span,
+                );
+                None
+            }
+            DollarKind::Hole | DollarKind::Topic => None,
+        }
+    }
+
+    fn resolve_lambda(
+        &mut self,
+        parameters: &[crate::syntax::ast::Parameter],
+        block: &Block,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let Some(Type::Function(function_ty)) = expected else {
+            self.report(
+                "nv::semantic::untyped_lambda",
+                "this lambda needs an expected function type".into(),
+                block.span.clone(),
+            );
+            return None;
+        };
+        let implicit = implicit_indices_in_block(block);
+        if !parameters.is_empty() && !implicit.is_empty() {
+            self.report(
+                "nv::semantic::mixed_lambda_parameters",
+                "a lambda cannot mix explicit parameters with `$n`".into(),
+                block.span.clone(),
+            );
+        }
+        let arity = function_ty.parameters.len();
+        if !parameters.is_empty() && parameters.len() != arity {
+            self.report(
+                "nv::semantic::lambda_arity",
+                format!("expected {arity} parameters, found {}", parameters.len()),
+                block.span.clone(),
+            );
+        }
+        if let Some(&index) = implicit.iter().next_back()
+            && index as usize >= arity
+        {
+            self.report(
+                "nv::semantic::lambda_arity",
+                format!("`${index}` is past the expected arity {arity}"),
+                block.span.clone(),
+            );
+        }
+        if parameters.is_empty() {
+            for (index, parameter) in function_ty.parameters.iter().enumerate() {
+                let name = implicit_parameter_name(index as u32);
+                self.declare_lambda_binding(
+                    Text {
+                        text: name,
+                        span: block.span.start..block.span.start,
+                    },
+                    Some(parameter.ty.clone()),
+                    block,
+                    body,
+                );
+            }
+        } else {
+            for (index, parameter) in parameters.iter().enumerate() {
+                let ty = function_ty
+                    .parameters
+                    .get(index)
+                    .map(|param| param.ty.clone());
+                let Some(name) = parameter.binding.clone() else {
+                    continue;
+                };
+                self.declare_lambda_binding(name, ty, block, body);
+            }
+        }
+        let result = self.resolve_block(block, body, scope, Some(&function_ty.return_type));
+        if let (Some(actual), expected_return) = (result.as_ref(), &function_ty.return_type)
+            && differs(expected_return, actual)
+        {
+            self.report(
+                "nv::semantic::return_type",
+                format!("expected `{expected_return}`, found `{actual}`"),
+                block
+                    .tail
+                    .as_ref()
+                    .map(expression_span)
+                    .unwrap_or_else(|| block.span.clone()),
+            );
+        }
+        expected.cloned()
+    }
+
+    fn declare_lambda_binding(
+        &mut self,
+        name: Text,
+        ty: Option<Type>,
+        block: &Block,
+        body: Body<'_>,
+    ) {
+        let owner = body.function.body;
+        let id = DefKey::Local {
+            owner,
+            index: self
+                .locals
+                .iter()
+                .filter(|local| {
+                    matches!(local.key, DefKey::Local { owner: other, .. } if other == owner)
+                })
+                .count(),
+        };
+        let declaration = self.declarations.len();
+        self.declare_binding(&name, ty.clone(), BindingKind::Let, id);
+        self.locals.push(Local {
+            key: id,
+            name: name.text,
+            visible: block.span.start..block.scope_end,
+            declaration,
+            ty,
+            kind: BindingKind::Let,
+            show_type_hint: false,
+        });
+    }
+
     fn resolve_block(
         &mut self,
         block: &Block,
@@ -2485,11 +2626,37 @@ impl SemanticModel {
                     None,
                 )
             }
-            Expr::Block(block) => self.resolve_block(block, body, scope, expected),
+            Expr::Block(block) => {
+                if matches!(expected, Some(Type::Function(_))) {
+                    self.resolve_lambda(&[], block, expected, body, scope)
+                } else if !implicit_indices_in_block(block).is_empty() {
+                    self.report(
+                        "nv::semantic::untyped_lambda",
+                        "this lambda needs an expected function type".into(),
+                        block.span.clone(),
+                    );
+                    None
+                } else {
+                    self.resolve_block(block, body, scope, expected)
+                }
+            }
             Expr::Lambda {
-                body: lambda_body, ..
-            } => self.resolve_block(lambda_body, body, scope, expected),
-            Expr::Dollar { .. } => None,
+                parameters,
+                body: lambda_body,
+                span,
+            } => {
+                if matches!(expected, Some(Type::Function(_))) {
+                    self.resolve_lambda(parameters, lambda_body, expected, body, scope)
+                } else {
+                    self.report(
+                        "nv::semantic::untyped_lambda",
+                        "this lambda needs an expected function type".into(),
+                        span.clone(),
+                    );
+                    None
+                }
+            }
+            Expr::Dollar { span, kind } => self.resolve_dollar(*kind, span.clone(), body, scope),
             Expr::Name(name) => {
                 if let Some(ty) = self.resolve_local(name) {
                     return ty;
@@ -4156,11 +4323,134 @@ fn argument_count_message(expected: usize, found: usize) -> String {
     format!("expected {expected} {noun}, found {found}")
 }
 
+fn implicit_parameter_name(index: u32) -> Name {
+    Name::new(&format!("${index}"))
+}
+
+fn implicit_indices_in_block(block: &Block) -> BTreeSet<u32> {
+    let mut indices = BTreeSet::new();
+    for statement in &block.statements {
+        match statement {
+            Statement::Binding(binding) => {
+                if let Some(value) = &binding.value {
+                    collect_implicit_indices(value, &mut indices);
+                }
+            }
+            Statement::Assignment { target, value, .. } => {
+                if let Some(target) = target {
+                    collect_implicit_indices(target, &mut indices);
+                }
+                if let Some(value) = value {
+                    collect_implicit_indices(value, &mut indices);
+                }
+            }
+            Statement::Expression { value, .. } => {
+                if let Some(value) = value {
+                    collect_implicit_indices(value, &mut indices);
+                }
+            }
+        }
+    }
+    if let Some(tail) = &block.tail {
+        collect_implicit_indices(tail, &mut indices);
+    }
+    indices
+}
+
+fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
+    match expression {
+        Expr::Dollar {
+            kind: DollarKind::Implicit(index),
+            ..
+        } => {
+            into.insert(*index);
+        }
+        Expr::Lambda { .. } => {}
+        Expr::Block(block) => {
+            if implicit_indices_in_block(block).is_empty() {
+                for statement in &block.statements {
+                    match statement {
+                        Statement::Binding(binding) => {
+                            if let Some(value) = &binding.value {
+                                collect_implicit_indices(value, into);
+                            }
+                        }
+                        Statement::Assignment { target, value, .. } => {
+                            if let Some(target) = target {
+                                collect_implicit_indices(target, into);
+                            }
+                            if let Some(value) = value {
+                                collect_implicit_indices(value, into);
+                            }
+                        }
+                        Statement::Expression { value, .. } => {
+                            if let Some(value) = value {
+                                collect_implicit_indices(value, into);
+                            }
+                        }
+                    }
+                }
+                if let Some(tail) = &block.tail {
+                    collect_implicit_indices(tail, into);
+                }
+            }
+        }
+        Expr::Pipeline { left, stage, .. } => {
+            collect_implicit_indices(left, into);
+            collect_implicit_indices(stage, into);
+        }
+        Expr::Call {
+            callee, arguments, ..
+        } => {
+            if let Some(callee) = callee {
+                collect_implicit_indices(callee, into);
+            }
+            for argument in arguments {
+                if let Some(value) = &argument.value {
+                    collect_implicit_indices(value, into);
+                }
+            }
+        }
+        Expr::Field { base, .. } => collect_implicit_indices(base, into),
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            collect_implicit_indices(condition, into);
+            into.extend(implicit_indices_in_block(then_branch));
+            if let Some(branch) = else_branch {
+                into.extend(implicit_indices_in_block(branch));
+            }
+        }
+        Expr::Collection { items, .. } => {
+            for item in items {
+                if let Some(key) = &item.key {
+                    collect_implicit_indices(key, into);
+                }
+                collect_implicit_indices(&item.value, into);
+            }
+        }
+        Expr::Construct { arguments, .. }
+        | Expr::VariantShorthand {
+            arguments: Some(arguments),
+            ..
+        } => {
+            for argument in arguments {
+                if let Some(value) = &argument.value {
+                    collect_implicit_indices(value, into);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn needs_collection_context(expression: &Expr) -> bool {
     match expression {
-        Expr::Collection { .. } | Expr::VariantShorthand { .. } => true,
-        Expr::Block(block) => block.tail.as_ref().is_some_and(needs_collection_context),
-        Expr::Lambda { body, .. } => body.tail.as_ref().is_some_and(needs_collection_context),
+        Expr::Collection { .. } | Expr::VariantShorthand { .. } | Expr::Lambda { .. } => true,
+        Expr::Block(_) => true,
         Expr::If {
             then_branch,
             else_branch,

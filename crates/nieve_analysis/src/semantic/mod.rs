@@ -42,6 +42,8 @@ pub(crate) use types::{EffectSet, Type};
 
 #[cfg(test)]
 mod construction_tests;
+#[cfg(test)]
+mod lambda_tests;
 
 #[cfg(test)]
 mod purity_tests {
