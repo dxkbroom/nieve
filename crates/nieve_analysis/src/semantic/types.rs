@@ -244,10 +244,40 @@ impl Type {
 
     /// Whether a value of this type may be used where `expected` is required.
     ///
-    /// `Never` inhabits every type. It does not erase a thrown error. Any other type inhabits
-    /// only itself.
+    /// `Never` inhabits every type. It does not erase a thrown error. A function type inhabits
+    /// another when labels, parameter types, and the return type agree and every thrown error is
+    /// allowed. Any other type inhabits only itself.
     pub(super) fn inhabits(&self, expected: &Self) -> bool {
-        self.is_never() || self == expected
+        if self.is_never() || self == expected {
+            return true;
+        }
+        let (Self::Function(actual), Self::Function(wanted)) = (self, expected) else {
+            return false;
+        };
+        actual.parameters == wanted.parameters
+            && actual.return_type == wanted.return_type
+            && actual
+                .effects
+                .iter()
+                .all(|error| wanted.effects.iter().any(|allowed| allowed == error))
+    }
+
+    /// Errors this function type throws that `expected` does not allow, when labels, parameter
+    /// types, and the return type already agree.
+    pub(super) fn throws_beyond(&self, expected: &Self) -> Option<Vec<Type>> {
+        let (Self::Function(actual), Self::Function(wanted)) = (self, expected) else {
+            return None;
+        };
+        if actual.parameters != wanted.parameters || actual.return_type != wanted.return_type {
+            return None;
+        }
+        let extra: Vec<Type> = actual
+            .effects
+            .iter()
+            .filter(|error| !wanted.effects.iter().any(|allowed| allowed == *error))
+            .cloned()
+            .collect();
+        (!extra.is_empty()).then_some(extra)
     }
 
     pub(super) fn union(members: impl IntoIterator<Item = Type>) -> Self {

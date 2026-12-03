@@ -279,3 +279,123 @@ fn user_type_aliases_and_throws_unions_are_accepted() {
         .unwrap();
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
+
+fn file_codes(session: &Session, package: PackageData) -> Vec<(&'static str, String)> {
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    snapshot
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|diagnostic| (diagnostic.code, diagnostic.message))
+        .collect()
+}
+
+#[test]
+fn function_values_can_be_passed_stored_and_called() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            function despawn(_ id: Int) -> Int {
+                id
+            }
+
+            function apply(
+                _ action: function(_ id: Int) -> Int,
+                _ id: Int
+            ) -> Int {
+                action(id)
+            }
+
+            function after_despawn() -> Int {
+                apply(despawn, 7)
+            }
+
+            function stored(_ id: Int) -> Int {
+                let action: function(_ id: Int) -> Int = despawn;
+                action(id)
+            }
+        "#},
+    );
+    let snapshot = session.snapshot();
+    let file = session.file(&path).unwrap();
+    let diagnostics = file_diagnostics(&snapshot.db, package, file)
+        .as_ref()
+        .unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
+
+#[test]
+fn greet_does_not_inhabit_shout() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            function greet(to name: String) -> String {
+                name
+            }
+
+            function shout(_ text: String) -> String {
+                text
+            }
+
+            function apply(_ action: function(to name: String) -> String) -> String {
+                action(to: "hi")
+            }
+
+            function run() -> String {
+                apply(shout)
+            }
+        "#},
+    );
+    let codes = file_codes(&session, package);
+    assert_eq!(
+        codes,
+        [(
+            "nv::semantic::no_match",
+            "no overload of `apply` matches this call".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_throwing_function_does_not_inhabit_an_infallible_function_type() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            struct WorldError {}
+
+            function despawn(_ id: Int) -> Int throws WorldError {
+                id
+            }
+
+            function apply(
+                _ action: function(_ id: Int) -> Int,
+                _ id: Int
+            ) -> Int {
+                action(id)
+            }
+
+            function after_despawn() -> Int {
+                apply(despawn, 7)
+            }
+        "#},
+    );
+    let codes = file_codes(&session, package);
+    assert_eq!(
+        codes,
+        [(
+            "nv::semantic::escaping_error",
+            "this function throws `WorldError`, but the expected type allows no errors".to_owned()
+        )]
+    );
+}

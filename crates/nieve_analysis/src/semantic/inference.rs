@@ -29,6 +29,11 @@ pub(super) enum Mismatch {
         actual: Type,
     },
     Unknown,
+    Escaping {
+        index: usize,
+        error: Type,
+        expected: Type,
+    },
 }
 
 pub(super) fn match_call(
@@ -166,7 +171,14 @@ fn match_argument(
         }
         return Ok(());
     }
-    if expected == actual {
+    if let Some(errors) = actual.throws_beyond(expected) {
+        return Err(Mismatch::Escaping {
+            index,
+            error: errors[0].clone(),
+            expected: expected.clone(),
+        });
+    }
+    if actual.inhabits(expected) {
         Ok(())
     } else {
         Err(Mismatch::Argument {
@@ -256,6 +268,27 @@ impl Mismatch {
                 ),
                 call_span.clone(),
             ),
+            Self::Escaping {
+                index,
+                error,
+                expected,
+            } => {
+                let message = match &expected {
+                    Type::Function(function) if function.effects.iter().next().is_some() => {
+                        format!(
+                            "this function throws `{error}`, but the expected type allows `{expected}`"
+                        )
+                    }
+                    _ => format!(
+                        "this function throws `{error}`, but the expected type allows no errors"
+                    ),
+                };
+                (
+                    "nv::semantic::escaping_error",
+                    message,
+                    argument_span(index),
+                )
+            }
             Self::Unknown => return None,
         };
         Some(Diagnostic {

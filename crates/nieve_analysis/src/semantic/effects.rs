@@ -30,6 +30,9 @@ impl ProjectedBodyForDiagnostics {
 pub(crate) struct CallTarget {
     pub(crate) id: BodyKey,
     pub substitutions: Vec<Option<Type>>,
+    /// When set, the call is through a function value and these errors are thrown instead of
+    /// looking up a callee.
+    pub value_errors: Option<EffectSet>,
 }
 
 impl CallTarget {
@@ -169,7 +172,11 @@ pub(super) fn check<'a>(
             }
             None => None,
         };
-        let thrown = escaping(effect.target.id);
+        let thrown = effect
+            .target
+            .value_errors
+            .clone()
+            .unwrap_or_else(|| escaping(effect.target.id));
         let errors = effect.target.each_error(&thrown);
         let mut messages: Vec<_> = errors
             .filter_map(|ty| match allowed {

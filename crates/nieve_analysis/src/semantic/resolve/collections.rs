@@ -257,6 +257,7 @@ impl SemanticModel {
                     target: CallTarget {
                         id: implementation.function,
                         substitutions: Vec::new(),
+                        value_errors: None,
                     },
                     span: span.clone(),
                     delegation: false,

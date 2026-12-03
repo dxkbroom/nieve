@@ -316,6 +316,31 @@ fn differs(expected: &Type, actual: &Type) -> bool {
     !actual.inhabits(expected)
 }
 
+fn declared_function_type(function: &FunctionInfo) -> Type {
+    Type::function(
+        function
+            .parameters
+            .iter()
+            .map(|parameter| FunctionParam {
+                label: parameter.label,
+                binding: parameter.binding.as_ref().map(|binding| binding.text),
+                ty: parameter.ty.clone().unwrap_or(Type::Hole),
+            })
+            .collect(),
+        function.return_type.clone().unwrap_or(Type::Hole),
+        super::effects::declared(function),
+    )
+}
+
+fn escaping_function_message(error: &Type, expected: &Type) -> String {
+    match expected {
+        Type::Function(function) if function.effects.iter().next().is_some() => {
+            format!("this function throws `{error}`, but the expected type allows `{expected}`")
+        }
+        _ => format!("this function throws `{error}`, but the expected type allows no errors"),
+    }
+}
+
 /// Everything before bodies: modules, types, records, signatures, imports, operations,
 /// constants and parameter defaults.
 pub(crate) fn analyze_scope(
@@ -1740,14 +1765,22 @@ impl SemanticModel {
                 }
                 actual = self.resolve_expected(value, expected.as_ref(), body, scope);
             }
-            if let (Some(expected), Some(actual)) = (expected.as_ref(), actual.as_ref())
-                && differs(expected, actual)
-            {
-                self.report(
-                    "nv::semantic::binding_type",
-                    format!("expected `{expected}`, found `{actual}`"),
-                    expression_span(value),
-                );
+            if let (Some(expected), Some(actual)) = (expected.as_ref(), actual.as_ref()) {
+                if let Some(errors) = actual.throws_beyond(expected) {
+                    for error in errors {
+                        self.report(
+                            "nv::semantic::escaping_error",
+                            escaping_function_message(&error, expected),
+                            expression_span(value),
+                        );
+                    }
+                } else if differs(expected, actual) {
+                    self.report(
+                        "nv::semantic::binding_type",
+                        format!("expected `{expected}`, found `{actual}`"),
+                        expression_span(value),
+                    );
+                }
             }
         }
         (expected.or_else(|| actual.clone()), actual)
@@ -2118,11 +2151,13 @@ impl SemanticModel {
                         self.use_function(body, key);
                     }
                     if let [key] = indices.as_ref() {
+                        let function = scope.resolver.function(*key);
                         self.references.push(Reference {
                             span: name.span.clone(),
-                            target: scope.resolver.function(*key).definition,
+                            target: function.definition,
                             kind: SymbolKind::Function,
                         });
+                        return Some(declared_function_type(function));
                     }
                 } else {
                     self.diagnostics.push(Diagnostic {
@@ -2172,6 +2207,115 @@ impl SemanticModel {
         }
     }
 
+    fn call_function_value(
+        &mut self,
+        call: CallSite<'_>,
+        mut body: Body<'_>,
+        ty: Option<&Type>,
+        kind: &str,
+    ) -> Option<Type> {
+        let callee = call.callee;
+        let Type::Function(function) = ty? else {
+            self.diagnostics.push(Diagnostic {
+                code: "nv::semantic::not_callable",
+                message: format!("`{}` is a {kind}, not a function", callee.text),
+                span: callee.span.clone(),
+            });
+            return None;
+        };
+        if call.arguments.len() != function.parameters.len() {
+            self.diagnostics.push(Diagnostic {
+                code: "nv::semantic::argument_count",
+                message: argument_count_message(function.parameters.len(), call.arguments.len()),
+                span: call.span.clone(),
+            });
+            return None;
+        }
+        for (index, (argument, parameter)) in
+            call.arguments.iter().zip(&function.parameters).enumerate()
+        {
+            match (
+                parameter.label,
+                argument.label.as_ref().map(|label| label.text),
+            ) {
+                (Some(expected), Some(actual)) if expected == actual => {}
+                (Some(expected), Some(actual)) => {
+                    self.diagnostics.push(Diagnostic {
+                        code: "nv::semantic::argument_label",
+                        message: format!(
+                            "expected label `{expected}` for argument {}, found `{actual}`",
+                            index + 1
+                        ),
+                        span: argument
+                            .label
+                            .as_ref()
+                            .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
+                    });
+                }
+                (Some(expected), None) => {
+                    self.diagnostics.push(Diagnostic {
+                        code: "nv::semantic::argument_label",
+                        message: format!("expected label `{expected}` for argument {}", index + 1),
+                        span: argument.span.clone(),
+                    });
+                }
+                (None, Some(_)) => {
+                    self.diagnostics.push(Diagnostic {
+                        code: "nv::semantic::argument_label",
+                        message: format!("argument {} is positional", index + 1),
+                        span: argument
+                            .label
+                            .as_ref()
+                            .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
+                    });
+                }
+                (None, None) => {}
+            }
+            if let (Some(expected), Some(actual)) = (
+                Some(&parameter.ty),
+                call.argument_types.get(index).and_then(Option::as_ref),
+            ) {
+                if let Some(errors) = actual.throws_beyond(expected) {
+                    for error in errors {
+                        self.report(
+                            "nv::semantic::escaping_error",
+                            escaping_function_message(&error, expected),
+                            argument
+                                .value
+                                .as_ref()
+                                .map_or_else(|| argument.span.clone(), expression_span),
+                        );
+                    }
+                } else if differs(expected, actual) {
+                    self.report(
+                        "nv::semantic::argument_type",
+                        format!("expected `{expected}`, found `{actual}`"),
+                        argument
+                            .value
+                            .as_ref()
+                            .map_or_else(|| argument.span.clone(), expression_span),
+                    );
+                }
+            }
+            if call.argument_types.get(index) == Some(&Some(Type::Builtin(Primitive::Never))) {
+                body.unreachable = true;
+            }
+        }
+        if !body.unreachable {
+            self.effects.push(super::effects::Effect {
+                caller: (!body.pure).then_some(body.function.body),
+                target: super::effects::CallTarget {
+                    id: body.function.body,
+                    substitutions: Vec::new(),
+                    value_errors: Some(function.effects.clone()),
+                },
+                span: call.span.clone(),
+                delegation: false,
+            });
+        }
+        Some(function.return_type.clone())
+    }
+
     fn select_overload(
         &mut self,
         call: CallSite<'_>,
@@ -2180,21 +2324,33 @@ impl SemanticModel {
     ) -> Option<Type> {
         let callee = call.callee;
         let function = body.function;
-        if self.resolve_local(callee).is_some() {
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::not_callable",
-                message: format!("`{}` is a local binding, not a function", callee.text),
-                span: callee.span.clone(),
-            });
-            return None;
+        if let Some(ty) = self.resolve_local(callee) {
+            return self.call_function_value(call, body, ty.as_ref(), "local binding");
         }
-        if function.bindings.contains_key(&callee.text) {
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::not_callable",
-                message: format!("`{}` is a parameter, not a function", callee.text),
-                span: callee.span.clone(),
-            });
-            return None;
+        if let Some(parameter) = function.bindings.get(&callee.text) {
+            let Some(parameter) = parameter else {
+                return None;
+            };
+            if *parameter >= body.parameters {
+                self.report(
+                    "nv::semantic::default_parameter_scope",
+                    format!(
+                        "default cannot refer to parameter `{}` before it is bound",
+                        callee.text
+                    ),
+                    callee.span.clone(),
+                );
+                return None;
+            }
+            let parameter = &function.parameters[*parameter];
+            if let Some(id) = parameter.binding_id {
+                self.references.push(Reference {
+                    span: callee.span.clone(),
+                    target: id,
+                    kind: SymbolKind::Parameter,
+                });
+            }
+            return self.call_function_value(call, body, parameter.ty.as_ref(), "parameter");
         }
         let operation = if scope.resolver.family(callee.text).is_some() {
             None
@@ -2423,7 +2579,18 @@ impl SemanticModel {
             }
             if let [(index, _)] = by_labels.as_slice()
                 && let Some(error) = failure
-                && (explicit_types.is_some()
+                && (matches!(
+                    error,
+                    super::inference::Mismatch::Escaping { .. }
+                        | super::inference::Mismatch::Argument {
+                            expected: Type::Function(_),
+                            ..
+                        }
+                        | super::inference::Mismatch::Argument {
+                            actual: Type::Function(_),
+                            ..
+                        }
+                ) || explicit_types.is_some()
                     || !functions[*index].type_parameters.is_empty()
                     || matches!(functions[*index].return_type, Some(Type::Struct(_))))
             {
@@ -2678,6 +2845,7 @@ impl SemanticModel {
         let call_target = super::effects::CallTarget {
             id: target.body,
             substitutions,
+            value_errors: None,
         };
         self.use_function(body, index);
         if !body.unreachable {
