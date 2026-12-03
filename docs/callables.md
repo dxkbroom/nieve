@@ -169,8 +169,8 @@ error. A trailing lambda is the last argument of the call:
 short `(Int) -> Int` form.
 
 The notes below keep the earlier comparison with Kotlin, Swift, and Rust. Prefer `$n` over `it`.
-`self` denotes a receiver; `$$` will be the pipeline topic in later work. These roles do not
-implicitly bleed into each other.
+`self` denotes a receiver; `$$` is the pipeline topic. These roles do not implicitly bleed into
+each other. See [value flow](value_flow.md).
 
 ```nieve
 let names = users |> map { it.name };
@@ -207,41 +207,41 @@ nesting. A nested implicit `it` shadows the outer one; use an explicit outer nam
 Require contextual arity/type evidence before introducing `it`; unresolved arity should diagnose
 rather than guess.
 
-Do not assume automatic currying or placeholder-generated functions. `map(_.name)` would compete
-with pipeline `_`; prefer `map { it.name }`. Capture by value/reference, escaping closures, closure
-identity, trailing-lambda label rules, empty lambdas and overload inference remain open. A lambda
-body is an ordinary expression block.
+Do not assume automatic currying or placeholder-generated functions. `map($$.name)` is a pipeline
+topic, not a lambda; prefer `map { $0.name }`. Capture by value/reference, escaping closures,
+closure identity, trailing-lambda label rules, empty lambdas and overload inference remain open. A
+lambda body is an ordinary expression block.
 
-## 6. Pipelines (preferred)
+## 6. Pipelines
 
-Use one general `|>` operator. Proposed default: pass the left-hand value as the first positional
-argument of the right-hand call when no placeholder occurs. `_` explicitly places that value,
-including nested argument expressions and receivers.
+Shipped rules live in [value flow](value_flow.md) and the
+[pipeline reference](reference/syntax/pipeline.md). Use one general `|>` operator. When a stage
+does not mention `$$`, the left-hand value is inserted as the first unlabeled argument. `$$` places
+that value, including nested argument expressions and method receivers. Bare callable stages are
+allowed. Insertion does not search for a labeled parameter. Pipelines do not look up methods;
+write `|> $$.method()` for a method stage.
 
 ```nieve
-value |> transform(a, b);          // transform(value, a, b)
-value |> transform(a, _, b);       // transform(a, value, b)
-value |> save(encode(_));          // save(encode(value))
-value |> write(to: path, data: _); // write(to: path, data: value)
-value |> _.normalize();            // value.normalize()
-value |> _.name;                   // value.name
-value |> Type::convert();          // Type::convert(value)
+value |> transform(a, b)           // transform(value, a, b)
+value |> transform(a, $$, b)       // transform(a, value, b)
+value |> save(encode($$))          // save(encode(value))
+value |> write(to: path, data: $$) // write(to: path, data: value)
+value |> $$.normalize()            // value.normalize()
+value |> $$.name                   // value.name
+value |> Type::convert()           // Type::convert(value)
+input |> trim |> lowercase
 ```
 
 The left operand evaluates exactly once and before the stage's other argument expressions. Repeated
-placeholders refer to the same evaluated value; validity of repeated consumption depends on the
-future ownership model. A placeholder belongs to its nearest pipeline stage; whether it may appear
-inside a nested closure is unresolved (initially forbid implicit capture across lambda boundaries).
-Labels still follow the ordinary call rules; no automatic guessing of a missing external label. Bare
-`value |> f` versus required `value |> f()` remains open; the latter favors explicit call syntax.
+`$$` tokens refer to the same evaluated value. A topic belongs to its nearest pipeline stage. A
+lambda does not capture an outer `$$`.
 
 ```nieve
-let output = generate_id() |> pair(_, _);
-// Conceptual lowering, not an AST substitution that duplicates evaluation:
-let output = {
-    let temp = generate_id();
-    pair(temp, temp)
-};
+function pair(_ left: Int, _ right: Int) -> Int { left }
+
+function output() -> Int {
+    generate_id() |> pair($$, $$)
+}
 ```
 
 Ordinary calls preserve `Option`, `Result`, tasks and other containers. No automatic unwrapping.
@@ -291,7 +291,7 @@ val user = loadUser().also { logger.debug(it.toString()) }
 
 ```nieve
 let user = load_user(id)
-    |> tap { logger.debug(it); }
+    |> tap { logger.debug($0); }
     |> validate_user();
 ```
 
@@ -319,15 +319,14 @@ impl User {
 user.display_name();
 User::display_name(user);
 user |> User::display_name();
-user |> _.display_name();
+user |> $$.display_name();
 User::from_json(source);
 ```
 
 These identify one callable when equivalent (including effects and docs), not unrelated wrappers.
 `user.display_name()` and `User::display_name(user)` are the same method. PascalCase enum variants
 are preferred; `Option::Some` and contextual `.Some` do not conflict lexically with snake_case
-member names. A leading-dot pipeline receiver shorthand is optional; explicit `_` already works.
-Pipeline method stages such as `user |> _.display_name()` wait for the pipeline stack.
+member names. Pipelines remain complementary rather than mandatory.
 
 Rust inspiration:
 
