@@ -4,6 +4,8 @@
 //! Analysis runs as salsa queries over the inputs in [`db`]: item trees, the package scope,
 //! one query per body and per callable's effects, merged by `package_analysis`.
 
+#[cfg(feature = "assembly_probe")]
+pub mod assembly_probe;
 pub mod db;
 mod package;
 mod semantic;

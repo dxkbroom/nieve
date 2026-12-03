@@ -14,5 +14,8 @@ salsa = "=0.28.7"
 [dev-dependencies]
 indoc = "2"
 
+[features]
+assembly_probe = ["nieve_analysis/assembly_probe"]
+
 [lints.rust]
 unsafe_code = "forbid"
