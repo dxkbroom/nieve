@@ -368,7 +368,7 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
 @818 TypeParameter <bundled nv>/src/outcome.nv:818..819 type parameter T
   definition Some("<bundled nv>/src/outcome.nv:818..819") references <bundled nv>/src/outcome.nv:818..819 <bundled nv>/src/outcome.nv:831..832 <bundled nv>/src/outcome.nv:930..931 <bundled nv>/src/outcome.nv:936..937
 @821 TypeParameter <bundled nv>/src/outcome.nv:821..822 type parameter E
@@ -377,7 +377,7 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
 @831 TypeParameter <bundled nv>/src/outcome.nv:818..819 type parameter T
   definition Some("<bundled nv>/src/outcome.nv:818..819") references <bundled nv>/src/outcome.nv:818..819 <bundled nv>/src/outcome.nv:831..832 <bundled nv>/src/outcome.nv:930..931 <bundled nv>/src/outcome.nv:936..937
 @834 TypeParameter <bundled nv>/src/outcome.nv:821..822 type parameter E
@@ -419,7 +419,7 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
 @1177 TypeParameter <bundled nv>/src/outcome.nv:1096..1097 type parameter U
   definition Some("<bundled nv>/src/outcome.nv:1096..1097") references <bundled nv>/src/outcome.nv:1096..1097 <bundled nv>/src/outcome.nv:1159..1160 <bundled nv>/src/outcome.nv:1177..1178
 @1180 TypeParameter <bundled nv>/src/outcome.nv:821..822 type parameter E
@@ -443,7 +443,7 @@
     Ok(T),
     Err(E),
 }
-  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
 @1336 TypeParameter <bundled nv>/src/outcome.nv:818..819 type parameter T
   definition Some("<bundled nv>/src/outcome.nv:818..819") references <bundled nv>/src/outcome.nv:818..819 <bundled nv>/src/outcome.nv:831..832 <bundled nv>/src/outcome.nv:1336..1337
 @1339 TypeParameter <bundled nv>/src/outcome.nv:1255..1256 type parameter F
@@ -464,6 +464,25 @@
   definition Some("<bundled nv>/src/core.nv:604..609") references <bundled nv>/src/core.nv:604..609 <bundled nv>/src/control.nv:147..152
 @160 TypeParameter <bundled nv>/src/control.nv:129..130 type parameter E
   definition Some("<bundled nv>/src/control.nv:129..130") references <bundled nv>/src/control.nv:129..130 <bundled nv>/src/control.nv:141..142 <bundled nv>/src/control.nv:160..161
+@309 Function <bundled nv>/src/control.nv:309..312 pub function try<T, E>(_ action: T) -> Result<T, E>;
+  definition Some("<bundled nv>/src/control.nv:309..312") references <bundled nv>/src/control.nv:309..312
+@313 TypeParameter <bundled nv>/src/control.nv:313..314 type parameter T
+  definition Some("<bundled nv>/src/control.nv:313..314") references <bundled nv>/src/control.nv:313..314 <bundled nv>/src/control.nv:329..330 <bundled nv>/src/control.nv:342..343
+@316 TypeParameter <bundled nv>/src/control.nv:316..317 type parameter E
+  definition Some("<bundled nv>/src/control.nv:316..317") references <bundled nv>/src/control.nv:316..317 <bundled nv>/src/control.nv:345..346
+@321 Parameter <bundled nv>/src/control.nv:321..327 _ action: T
+  definition Some("<bundled nv>/src/control.nv:321..327") references <bundled nv>/src/control.nv:321..327
+@329 TypeParameter <bundled nv>/src/control.nv:313..314 type parameter T
+  definition Some("<bundled nv>/src/control.nv:313..314") references <bundled nv>/src/control.nv:313..314 <bundled nv>/src/control.nv:329..330 <bundled nv>/src/control.nv:342..343
+@335 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341
+@342 TypeParameter <bundled nv>/src/control.nv:313..314 type parameter T
+  definition Some("<bundled nv>/src/control.nv:313..314") references <bundled nv>/src/control.nv:313..314 <bundled nv>/src/control.nv:329..330 <bundled nv>/src/control.nv:342..343
+@345 TypeParameter <bundled nv>/src/control.nv:316..317 type parameter E
+  definition Some("<bundled nv>/src/control.nv:316..317") references <bundled nv>/src/control.nv:316..317 <bundled nv>/src/control.nv:345..346
 -- <bundled nv>/src/lang.nv
 -- <bundled nv>/src/prelude.nv
 == packages/basic
