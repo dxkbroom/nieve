@@ -6,7 +6,7 @@
 //! ```
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     ops::Range,
     sync::{Arc, Mutex},
@@ -15,12 +15,15 @@ use std::{
 
 use indoc::{formatdoc, indoc};
 use nieve_base::VfsPath;
+use salsa::{EventKind, plumbing::AsId};
 
 use super::{
     FilePosition, PackageData, PackageKind, Session, SourceFile, StdVfs, scope_tests::executed,
 };
 
 type Sample = (Duration, BTreeMap<String, usize>);
+
+const ADDED_FUNCTION: &str = "pub function added() -> Int { 1 }\n\n";
 
 const MODULES: usize = 40;
 const FUNCTIONS: usize = 50;
@@ -352,6 +355,61 @@ impl Bench {
             .collect()
     }
 
+    fn declaration_samples(&mut self, path: &VfsPath, edit: &Edit<'_>) -> Vec<Sample> {
+        let mut final_bodies = BTreeSet::new();
+        let samples = (0..RUNS)
+            .map(|run| {
+                let start = Instant::now();
+                edit.apply(self, path);
+                let diagnostics = self.diagnostics();
+                let elapsed = start.elapsed();
+                assert!(diagnostics.is_empty(), "{diagnostics:?}");
+                let events = std::mem::take(&mut *self.log.lock().unwrap());
+                let mut counts = BTreeMap::new();
+                let mut bodies = Vec::new();
+                for event in events {
+                    if let EventKind::WillExecute { database_key } = event.kind {
+                        let name = salsa::Database::ingredient_debug_name(
+                            &self.session.db,
+                            database_key.ingredient_index(),
+                        );
+                        if name == "infer_body" {
+                            bodies.push(database_key.key_index());
+                        }
+                        *counts.entry(name.into_owned()).or_default() += 1;
+                    }
+                }
+                if run + 1 == RUNS {
+                    let snapshot = self.session.snapshot();
+                    let db = &snapshot.db;
+                    let keys = nieve_analysis::db::package_functions(db, self.package)
+                        .iter()
+                        .map(|&function| (function.as_id(), function.key(db)))
+                        .collect::<std::collections::HashMap<_, _>>();
+                    for id in bodies {
+                        if let Some(key) = keys.get(&id) {
+                            final_bodies.insert((*key).clone());
+                        }
+                    }
+                }
+                edit.reset(self, path);
+                self.check();
+                (elapsed, counts)
+            })
+            .collect();
+        let preview: Vec<_> = final_bodies
+            .iter()
+            .take(4)
+            .map(|key| format!("{}::{}[{}]", key.module, key.name, key.overload))
+            .collect();
+        println!(
+            "  {} body identities: {}",
+            final_bodies.len(),
+            preview.join(", ")
+        );
+        samples
+    }
+
     fn broken_samples(&mut self, path: &VfsPath, edit: &Edit<'_>, check: bool) -> Vec<Sample> {
         (0..RUNS)
             .map(|_| {
@@ -412,14 +470,6 @@ fn large_file_report() {
                 },
             ),
             (
-                "add item + check",
-                Edit {
-                    offset: source.len(),
-                    before: "",
-                    after: "pub function added() -> Int { 1 }\n",
-                },
-            ),
-            (
                 "rename item + check",
                 Edit {
                     offset: source.rfind(&last_name).unwrap(),
@@ -430,6 +480,34 @@ fn large_file_report() {
         ] {
             report(name, &bench.edit_samples(&path, &edit));
         }
+        let middle = source
+            .find(&format!("pub function f{}(", functions / 2))
+            .unwrap();
+        for (name, offset) in [
+            ("append item + check", source.len()),
+            ("prepend item + check", 0),
+            ("insert middle + check", middle),
+        ] {
+            let edit = Edit {
+                offset,
+                before: "",
+                after: ADDED_FUNCTION,
+            };
+            let samples = bench.declaration_samples(&path, &edit);
+            report(name, &samples);
+        }
+        let removal = Edit {
+            offset: middle,
+            before: ADDED_FUNCTION,
+            after: "",
+        };
+        removal.reset(&mut bench, &path);
+        bench.check();
+        let samples = bench.declaration_samples(&path, &removal);
+        report("remove item + check", &samples);
+        removal.apply(&mut bench, &path);
+        bench.check();
+
         let broken = Edit {
             offset: body_offset,
             before: "0",

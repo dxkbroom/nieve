@@ -371,3 +371,41 @@ fn a_same_length_body_edit_reuses_the_file_item_tree() {
         &[("item_ast", 1), ("item_tree", 0), ("infer_body", 1)],
     );
 }
+
+#[test]
+fn adding_a_missing_callable_rechecks_the_caller() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {"
+        function caller() -> Int { missing() }
+        function unrelated() -> Int { 2 }
+    "};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let diagnostics = |session: &Session| {
+        session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(diagnostics(&session).len(), 1);
+    executed(&session, &log);
+
+    assert_eq!(
+        session.edit_file(
+            &path,
+            text.len()..text.len(),
+            "function missing() -> Int { 1 }\n"
+        ),
+        Some(file),
+    );
+    assert!(diagnostics(&session).is_empty());
+    assert_executions(&executed(&session, &log), &[("infer_body", 2)]);
+}
