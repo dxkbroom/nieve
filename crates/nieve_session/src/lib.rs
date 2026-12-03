@@ -340,4 +340,6 @@ mod graph_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
+mod signature_tests;
+#[cfg(test)]
 mod tests;
