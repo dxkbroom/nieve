@@ -457,6 +457,13 @@ impl Modules {
         left == right
             || self.packages[left].is_some() && self.packages[left] == self.packages[right]
     }
+
+    /// Inherent impls may live in any module of the type's package. Detached files in one
+    /// analysis unit share that identity; they cannot add methods to a packaged type.
+    pub(super) fn can_impl(&self, impl_file: usize, type_file: usize) -> bool {
+        self.same_package(impl_file, type_file)
+            || (self.package_names[impl_file].is_none() && self.package_names[type_file].is_none())
+    }
 }
 
 pub(super) fn normalize(path: &str) -> String {

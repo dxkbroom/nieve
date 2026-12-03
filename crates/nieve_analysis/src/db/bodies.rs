@@ -192,7 +192,10 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
             owner: key,
             implementation: matches!(
                 function.key(db).kind,
-                super::CallableKind::CollectionConstructor | super::CallableKind::OperationFunction
+                super::CallableKind::CollectionConstructor
+                    | super::CallableKind::OperationFunction
+                    | super::CallableKind::Method
+                    | super::CallableKind::AssociatedFunction
             )
             .then_some(key),
         };

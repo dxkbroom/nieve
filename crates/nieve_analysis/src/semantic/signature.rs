@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::ast::{Function, ParameterLabel};
+
 use super::resolve::{NodePath, PackageScope};
 
 /// What kind of callable a [`CallableKey`] names.
@@ -14,6 +16,10 @@ pub enum CallableKind {
     Initializer,
     CollectionConstructor,
     OperationFunction,
+    /// An instance method declared in an inherent `impl`, with a `self` receiver.
+    Method,
+    /// An associated function declared in an inherent `impl`, without a receiver.
+    AssociatedFunction,
     /// The builder synthesized for a struct, which named construction calls.
     Builder,
 }
@@ -105,6 +111,10 @@ pub struct EnumData {
     pub public: bool,
     pub type_parameters: Vec<String>,
     pub variants: Vec<VariantData>,
+    /// Instance methods from inherent impls of this type.
+    pub methods: Vec<CallableKey>,
+    /// Associated functions from inherent impls of this type.
+    pub associated_functions: Vec<CallableKey>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -129,6 +139,10 @@ pub struct StructData {
     pub fields: Vec<FieldData>,
     /// Its custom initializers.
     pub initializers: Vec<CallableKey>,
+    /// Instance methods from inherent impls of this type.
+    pub methods: Vec<CallableKey>,
+    /// Associated functions from inherent impls of this type.
+    pub associated_functions: Vec<CallableKey>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -206,6 +220,13 @@ impl PackageScope {
                                 CallableKind::CollectionConstructor
                             }
                             NodePath::OperationFunction { .. } => CallableKind::OperationFunction,
+                            NodePath::InherentFunction { .. } => {
+                                if is_self_receiver(declaration) {
+                                    CallableKind::Method
+                                } else {
+                                    CallableKind::AssociatedFunction
+                                }
+                            }
                         };
                         let name = match owner {
                             Some(owner) => struct_name(*owner),
@@ -347,6 +368,13 @@ impl PackageScope {
                 .filter(|(_, (_, _, owner))| *owner == Some(index))
                 .map(|(position, _)| keys.callables[position].clone())
                 .collect(),
+            methods: inherent_keys(self, keys, record.key, CallableKind::Method),
+            associated_functions: inherent_keys(
+                self,
+                keys,
+                record.key,
+                CallableKind::AssociatedFunction,
+            ),
         })
     }
 
@@ -398,6 +426,42 @@ impl PackageScope {
                     },
                 })
                 .collect(),
+            methods: inherent_keys(self, keys, enumeration.key, CallableKind::Method),
+            associated_functions: inherent_keys(
+                self,
+                keys,
+                enumeration.key,
+                CallableKind::AssociatedFunction,
+            ),
         })
     }
+}
+
+fn inherent_keys(
+    scope: &PackageScope,
+    scope_keys: &ScopeKeys,
+    owner: super::def_key::ItemKey,
+    kind: CallableKind,
+) -> Vec<CallableKey> {
+    let mut members: Vec<_> = scope
+        .inherent_indices(owner)
+        .filter(|&index| {
+            scope_keys
+                .callables
+                .get(index)
+                .is_some_and(|key| key.kind == kind)
+        })
+        .map(|index| scope_keys.callables[index].clone())
+        .collect();
+    members.sort();
+    members
+}
+
+fn is_self_receiver(function: &Function) -> bool {
+    function.parameters.first().is_some_and(|parameter| {
+        matches!(
+            &parameter.external_label,
+            ParameterLabel::Positional(label) if label.text.as_str() == "self"
+        )
+    })
 }

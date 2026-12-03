@@ -24,7 +24,7 @@ pub use graph::{
 pub use host::{function_host_calls, module_host_calls};
 pub use ide::{call_signature, completions, references_at, symbol_at};
 pub use items::{ItemId, ItemTree, item_ast, item_tree};
-pub use lookup::{items_named, operation_overloads};
+pub use lookup::{items_named, methods_named, operation_overloads};
 pub use signatures::{
     CallableKey, CallableKind, EnumData, EnumId, EnumKey, FieldData, FunctionId, FunctionSignature,
     ModuleId, ModuleScope, ParameterSignature, StructData, StructId, StructKey, VariantData,

@@ -732,3 +732,57 @@ fn an_unrelated_record_keeps_field_access_cached() {
     assert_eq!(diagnostics(&session)[0].code, "nv::semantic::return_type");
     assert_executions(&executed(&session, &log), &[("infer_body", 1)]);
 }
+
+#[test]
+fn an_unrelated_impl_does_not_rerun_bodies_that_never_use_that_type() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {r#"
+        struct Used {
+            value: Int,
+        }
+
+        function main() -> Int {
+            Used(value: 1).value
+        }
+    "#};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let diagnostics = |session: &Session| {
+        session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(diagnostics(&session).is_empty());
+    executed(&session, &log);
+
+    assert_eq!(
+        session.edit_file(
+            &path,
+            text.len()..text.len(),
+            indoc! {r#"
+                struct Unused {
+                    value: Int,
+                }
+
+                impl Unused {
+                    function extra(self) -> Int {
+                        self.value
+                    }
+                }
+            "#},
+        ),
+        Some(file),
+    );
+    assert!(diagnostics(&session).is_empty());
+    // The new method body is inferred once; `main` does not re-run.
+    assert_executions(&executed(&session, &log), &[("infer_body", 1)]);
+}

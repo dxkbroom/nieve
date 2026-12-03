@@ -2,7 +2,9 @@
 
 use nieve_base::Name;
 
-use super::{CallableKey, Db, ModuleId, module_paths, module_scope, package_scope};
+use super::{
+    CallableKey, Db, ModuleId, StructId, module_paths, module_scope, package_scope, struct_data,
+};
 
 /// The ordinary callable family visible under an unqualified name, including constructors.
 /// Dependents stay cached when a different name gains an overload.
@@ -29,4 +31,19 @@ pub fn operation_overloads<'db>(
         .position(|path| path == module.path(db))?;
     let scoped = package_scope(db, package);
     scoped.scope.operation_overloads(index, name, &scoped.keys)
+}
+
+/// Inherent methods and associated functions of `id` named `name`. Dependents stay cached when
+/// another type, or another name on this type, gains a member.
+#[salsa::tracked(returns(ref))]
+pub fn methods_named<'db>(db: &'db dyn Db, id: StructId<'db>, name: Name) -> Vec<CallableKey> {
+    let Some(data) = struct_data(db, id) else {
+        return Vec::new();
+    };
+    data.methods
+        .iter()
+        .chain(&data.associated_functions)
+        .filter(|key| key.name == name.as_str())
+        .cloned()
+        .collect()
 }

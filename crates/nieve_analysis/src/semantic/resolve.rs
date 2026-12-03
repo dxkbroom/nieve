@@ -217,6 +217,7 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         enum_shorthands: Vec::new(),
         enum_variants: HashMap::new(),
         fields: Default::default(),
+        methods: Default::default(),
         callable_signatures: HashMap::new(),
         effects: Vec::new(),
         function_uses: Vec::new(),
@@ -480,6 +481,62 @@ pub(crate) fn analyze_scope(
             }
         }
     }
+    let mut inherent_functions = HashMap::new();
+    for (file, (ast, _)) in files.iter().enumerate() {
+        for implementation in &ast.inherent_impls {
+            let Some((name, _)) = implementation.target.named() else {
+                models[file].report(
+                    "nv::semantic::inherent_impl",
+                    "inherent methods can only be added to a type defined in this package".into(),
+                    implementation.target.span.clone(),
+                );
+                continue;
+            };
+            let Some(target) = types[file].get(&normalize(name.text.as_str())) else {
+                models[file].report(
+                    "nv::semantic::inherent_impl",
+                    "inherent methods can only be added to a type defined in this package".into(),
+                    name.span.clone(),
+                );
+                continue;
+            };
+            let (key, ty, type_file) = match target {
+                Type::Struct(key) => {
+                    let record = &records[record_positions[key]];
+                    (*key, record.ty.clone(), record.file)
+                }
+                Type::Enum(enumeration) => {
+                    let enumeration = &enumerations[enum_positions[&enumeration.key]];
+                    (enumeration.key, enumeration.ty.clone(), enumeration.file)
+                }
+                _ => {
+                    models[file].report(
+                        "nv::semantic::inherent_impl",
+                        "inherent methods can only be added to a type defined in this package"
+                            .into(),
+                        name.span.clone(),
+                    );
+                    continue;
+                }
+            };
+            if !modules.can_impl(file, type_file) {
+                models[file].report(
+                    "nv::semantic::inherent_impl",
+                    "an inherent impl must be in the same package as the type".into(),
+                    name.span.clone(),
+                );
+                continue;
+            }
+            let mut scope = types[file].clone();
+            scope.insert("Self".into(), ty);
+            for function in &implementation.functions {
+                let index = declarations.len();
+                inherent_functions.insert(index, key);
+                implementation_scopes.insert(index, scope.clone());
+                declarations.push((file, function, None));
+            }
+        }
+    }
     let mut names = vec![Families::new(); files.len()];
     // Initializers take their struct's name; unnamed callables share the empty name.
     let function_keys =
@@ -498,7 +555,9 @@ pub(crate) fn analyze_scope(
                 .and_then(|owner| records[owner].declaration.name.as_ref())
                 .or(function.name.as_ref());
             if let Some(name) = name.filter(|_| {
-                !implementations.contains_key(&index) && !operation_functions.contains_key(&index)
+                !implementations.contains_key(&index)
+                    && !operation_functions.contains_key(&index)
+                    && !inherent_functions.contains_key(&index)
             }) {
                 names[file].entry(name.text).or_default().push(index);
             }
@@ -670,6 +729,23 @@ pub(crate) fn analyze_scope(
         })
         .collect::<HashMap<_, _>>()
         .into();
+    let mut methods_by_type = HashMap::<ItemKey, Vec<FieldSymbol>>::new();
+    let mut inherent_named = HashMap::<(ItemKey, Name), Vec<usize>>::new();
+    for (&index, &owner) in &inherent_functions {
+        let function = declarations[index].1;
+        let Some(name) = function.name.as_ref() else {
+            continue;
+        };
+        inherent_named
+            .entry((owner, name.text))
+            .or_default()
+            .push(index);
+        methods_by_type.entry(owner).or_default().push(FieldSymbol {
+            name: name.text,
+            signature: callable_signature(name.text.as_str(), &functions[index], None).label,
+        });
+    }
+    let methods: Arc<HashMap<_, _>> = methods_by_type.into();
     let callable_positions: HashMap<_, _> = functions
         .iter()
         .enumerate()
@@ -712,6 +788,7 @@ pub(crate) fn analyze_scope(
         model.visible_structs.sort_unstable();
         model.visible_structs.dedup();
         model.fields = fields.clone();
+        model.methods = methods.clone();
         for (&name, indices) in &families[file] {
             if indices.iter().any(|&index| {
                 let target = &functions[index];
@@ -759,6 +836,7 @@ pub(crate) fn analyze_scope(
         collection_impls,
         implementation_scopes,
         function_files,
+        inherent_named,
         constants: vec![HashMap::new(); files.len()],
     };
     for (file, (ast, _)) in files.iter().enumerate() {
@@ -809,6 +887,7 @@ pub(crate) enum NodePath {
     Initializer { owner: usize, index: usize },
     CollectionConstructor(usize),
     OperationFunction { implementation: usize, index: usize },
+    InherentFunction { implementation: usize, index: usize },
 }
 
 impl NodePath {
@@ -837,6 +916,14 @@ impl NodePath {
                 });
             }
         }
+        for (implementation, inherent) in ast.inherent_impls.iter().enumerate() {
+            if let Some(index) = inherent.functions.iter().position(same) {
+                return Some(Self::InherentFunction {
+                    implementation,
+                    index,
+                });
+            }
+        }
         None
     }
 
@@ -850,6 +937,9 @@ impl NodePath {
                 Some(&item.constructor)
             }
             (Self::OperationFunction { index, .. }, ast::Item::OperationImpl(item)) => {
+                item.functions.get(index)
+            }
+            (Self::InherentFunction { index, .. }, ast::Item::InherentImpl(item)) => {
                 item.functions.get(index)
             }
             _ => None,
@@ -881,6 +971,7 @@ pub(crate) struct PackageScope {
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
+    inherent_named: HashMap<(ItemKey, Name), Vec<usize>>,
     pub(super) constants: Vec<HashMap<Name, (DefKey, Option<Type>)>>,
 }
 
@@ -943,6 +1034,24 @@ impl PackageScope {
     pub(crate) fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape> {
         self.enumeration_by_key(key)
             .map(records::Enumeration::shape)
+    }
+
+    pub(crate) fn inherent_methods(&self, file: usize, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+        self.inherent_named
+            .get(&(owner, name))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&index| self.function_files[index] == file || self.functions[index].public)
+            .map(|index| self.body_key(index))
+            .collect()
+    }
+
+    pub(crate) fn inherent_indices(&self, owner: ItemKey) -> impl Iterator<Item = usize> + '_ {
+        self.inherent_named
+            .iter()
+            .filter(move |((key, _), _)| *key == owner)
+            .flat_map(|(_, indices)| indices.iter().copied())
     }
 
     /// Preserve the default expressions' local identities within this callable.
