@@ -88,7 +88,7 @@ mod tests {
             let source = format!("{header}\n\nfunction listener_port() -> Int {{ https_port() }}");
             let parsed = parse(&source).unwrap();
             assert_eq!(parsed.ast(&source).functions.len(), 1);
-            let diagnostics = parsed.diagnostics(&source);
+            let diagnostics = parsed.syntax_diagnostics();
             assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
             let diagnostic = &diagnostics[0];
             assert_eq!(diagnostic.code, "nv::syntax::missing_token");

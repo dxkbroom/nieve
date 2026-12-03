@@ -1,22 +1,10 @@
-use std::{borrow::Cow, collections::HashSet, ops::Range};
+use std::collections::HashSet;
 
 use tree_sitter::Node;
 
+use super::Completion;
 use super::{argument_label, call};
 use crate::semantic::{SemanticModel, Symbol, SymbolKind};
-
-pub struct Completion<'a> {
-    pub name: Cow<'a, str>,
-    pub signature: Cow<'a, str>,
-    pub kind: SymbolKind,
-    pub edit: Option<CompletionEdit>,
-}
-
-pub struct CompletionEdit {
-    pub range: Range<usize>,
-    pub replacement: String,
-    pub snippet: Option<String>,
-}
 
 pub(super) fn completions<'a>(
     root: Node<'_>,

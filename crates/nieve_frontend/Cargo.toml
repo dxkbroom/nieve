@@ -6,15 +6,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-nieve_base = { path = "../nieve_base" }
-smol_str = "0.3"
-tree-sitter = "0.26"
-tree-sitter-nieve = { path = "../tree-sitter-nieve" }
-
-[build-dependencies]
-pulldown-cmark = { version = "0.13", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_yaml_ng = "0.10"
+nieve_analysis = { path = "../nieve_analysis" }
 
 [lints.rust]
 unsafe_code = "forbid"

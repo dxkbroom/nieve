@@ -73,6 +73,7 @@ mod purity_tests {
 
 #[cfg(test)]
 mod ownership_tests {
+    use crate::SourceAnalysis as _;
     use crate::{FileId, ModuleAnalysis, SemanticModel, analyze_files, ast::SourceFile, parse};
 
     /// Lower and analyze a buffer that is dropped before the results are used.
@@ -119,6 +120,7 @@ function main() -> Int { area(width: 2, height: missing) }"
 #[cfg(test)]
 mod def_key_tests {
     use super::def_key::{BodyKey, DefKey};
+    use crate::SourceAnalysis as _;
     use crate::{FileId, analyze_files, parse};
 
     const AREA: &str = "function area(width: Int) -> Int {

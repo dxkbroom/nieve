@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use tree_sitter::Node;
 
-use super::symbol::{Completion, CompletionEdit};
+use super::{Completion, CompletionEdit};
 use super::{call, contextual_call};
 use crate::semantic::{SemanticModel, SymbolKind};
 
@@ -125,6 +125,7 @@ pub(super) fn separator_follows(mut rest: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::SourceAnalysis as _;
     use crate::{SymbolKind, parse};
 
     #[test]

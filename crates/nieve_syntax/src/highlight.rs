@@ -21,7 +21,7 @@ pub struct Highlight {
 pub(super) fn collect(root: Node<'_>, source: &str) -> Vec<Highlight> {
     static QUERY: OnceLock<Query> = OnceLock::new();
     let query = QUERY.get_or_init(|| {
-        let highlights = include_str!("../../../../editors/nvim/queries/nieve/highlights.scm");
+        let highlights = include_str!("../../../editors/nvim/queries/nieve/highlights.scm");
         Query::new(&tree_sitter_nieve::LANGUAGE.into(), highlights)
             .expect("Nieve highlight query matches its grammar")
     });

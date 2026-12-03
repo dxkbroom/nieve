@@ -18,6 +18,7 @@ use lsp_types::{
     SignatureHelpOptions, TextDocumentPositionParams, TextDocumentSyncCapability,
     TextDocumentSyncKind, WorkDoneProgressOptions,
 };
+use nieve_frontend::SourceAnalysis as _;
 use serde_json::Value;
 
 use crate::{DECLARATION_METHOD, Result, position};

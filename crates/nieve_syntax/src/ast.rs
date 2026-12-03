@@ -148,7 +148,7 @@ pub struct Block {
     pub span: Range<usize>,
     pub statements: Vec<Statement>,
     pub tail: Option<Expr>,
-    pub(crate) scope_end: usize,
+    pub scope_end: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

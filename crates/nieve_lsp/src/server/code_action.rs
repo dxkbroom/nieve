@@ -101,6 +101,7 @@ fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAc
 #[cfg(test)]
 mod tests {
     use lsp_server::{Notification, Request};
+    use nieve_frontend::SourceAnalysis as _;
     use serde_json::{Value, json};
 
     use crate::{position::position, server::documents::Documents};

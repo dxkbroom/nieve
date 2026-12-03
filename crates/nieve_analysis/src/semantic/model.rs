@@ -7,25 +7,10 @@ use nieve_base::Name;
 pub(crate) use super::def_key::{BodyKey, DefKey, FunctionKey, ItemKey, ItemKind};
 use super::types::Type;
 use crate::ast::BindingKind;
+use crate::syntax::SourceAnalysis as _;
 use crate::{Diagnostic, parse};
 
-/// What an identifier occurrence denotes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SymbolKind {
-    ArgumentLabel,
-    Function,
-    Operation,
-    Parameter,
-    Local,
-    Module,
-    Keyword,
-    Reference,
-    TypeParameter,
-    Struct,
-    BuiltinType,
-    Field,
-    Constant,
-}
+pub use nieve_syntax::SymbolKind;
 
 /// A declaration or reference resolved by the semantic model.
 #[derive(Clone, Debug, PartialEq, Eq)]

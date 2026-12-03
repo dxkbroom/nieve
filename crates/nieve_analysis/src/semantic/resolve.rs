@@ -2675,6 +2675,7 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
 
 #[cfg(test)]
 mod tests {
+    use crate::SourceAnalysis as _;
     use crate::{Diagnostic, parse};
 
     fn analyze(source: &str) -> Vec<Diagnostic> {

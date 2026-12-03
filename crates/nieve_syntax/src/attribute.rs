@@ -2,9 +2,21 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::{Completion, CompletionEdit, KeywordDocumentation};
-use crate::documentation;
-use crate::semantic::{SymbolKind, core};
+use crate::{Completion, CompletionEdit, KeywordDocumentation, SymbolKind, documentation};
+
+/// The documentation attribute, in its short form.
+pub const DOC_ATTRIBUTE: &str = "meta::doc";
+/// The documentation attribute under its full `nv` path.
+pub const QUALIFIED_DOC_ATTRIBUTE: &str = "nv::meta::doc";
+/// Compiler hooks a bundled type declaration may use.
+pub const TYPE_ATTRIBUTES: &[&str] = &["compiler::primitive", "compiler::display"];
+/// Compiler hooks a bodiless bundled function may use.
+pub const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
+
+/// Whether `name` spells the documentation attribute.
+pub fn is_doc_attribute(name: &str) -> bool {
+    matches!(name, DOC_ATTRIBUTE | QUALIFIED_DOC_ATTRIBUTE)
+}
 
 pub(super) fn documentation(
     root: Node<'_>,
@@ -19,12 +31,12 @@ pub(super) fn documentation(
     };
     let annotation = path.parent().filter(|node| node.kind() == "annotation")?;
     if annotation.child_by_field_name("name")? != path
-        || !core::is_doc_attribute(source.get(path.byte_range())?)
+        || !is_doc_attribute(source.get(path.byte_range())?)
     {
         return None;
     }
     Some(KeywordDocumentation {
-        topic: documentation::find(core::DOC_ATTRIBUTE)?,
+        topic: documentation::find(DOC_ATTRIBUTE)?,
         span: path.byte_range(),
     })
 }
@@ -33,7 +45,7 @@ fn path_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':')
 }
 
-pub(super) fn name_edit<'tree, 'a>(
+pub fn name_edit<'tree, 'a>(
     root: Node<'tree>,
     source: &'a str,
     offset: usize,
@@ -52,7 +64,7 @@ pub(super) fn name_edit<'tree, 'a>(
     Some((opener, start..end, &before[start..]))
 }
 
-pub(super) fn complete<'a>(
+pub fn complete<'a>(
     root: Node<'_>,
     source: &str,
     offset: usize,
@@ -63,19 +75,19 @@ pub(super) fn complete<'a>(
         .parent()
         .filter(|node| node.kind() == "annotation")
         .and_then(|node| node.parent());
-    let mut names = vec![core::DOC_ATTRIBUTE, core::QUALIFIED_DOC_ATTRIBUTE];
+    let mut names = vec![DOC_ATTRIBUTE, QUALIFIED_DOC_ATTRIBUTE];
     if bundled {
         match target {
-            Some(node) if node.kind() == "type_declaration" => names.extend(core::TYPE_ATTRIBUTES),
+            Some(node) if node.kind() == "type_declaration" => names.extend(TYPE_ATTRIBUTES),
             Some(node)
                 if matches!(node.kind(), "function_declaration" | "operation_function")
                     && node.child_by_field_name("body").is_none() =>
             {
-                names.extend(core::INTRINSIC_ATTRIBUTES);
+                names.extend(INTRINSIC_ATTRIBUTES);
             }
             None => {
-                names.extend(core::TYPE_ATTRIBUTES);
-                names.extend(core::INTRINSIC_ATTRIBUTES);
+                names.extend(TYPE_ATTRIBUTES);
+                names.extend(INTRINSIC_ATTRIBUTES);
             }
             _ => {}
         }
@@ -84,9 +96,9 @@ pub(super) fn complete<'a>(
         names
             .into_iter()
             .filter(|name| name.starts_with(prefix))
-            .filter(|&name| !prefix.is_empty() || name != core::QUALIFIED_DOC_ATTRIBUTE)
+            .filter(|&name| !prefix.is_empty() || name != QUALIFIED_DOC_ATTRIBUTE)
             .map(|name| {
-                let (signature, arguments) = if core::is_doc_attribute(name) {
+                let (signature, arguments) = if is_doc_attribute(name) {
                     (format!("{name}(#:md(\"Description\"))"), "#:md(\"$1\")")
                 } else {
                     (format!("{name}(\"name\")"), "\"$1\"")
@@ -97,7 +109,7 @@ pub(super) fn complete<'a>(
     )
 }
 
-pub(super) fn call_completion<'a>(
+pub fn call_completion<'a>(
     name: &'a str,
     signature: impl Into<std::borrow::Cow<'a, str>>,
     arguments: &str,
