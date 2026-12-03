@@ -56,13 +56,41 @@ nieve_session              Session (the one writer) and Snapshot (read-only, Sen
 nieve (CLI)  nieve_lsp  nieve_embed
 ```
 
-A `Session` owns the salsa database. Its inputs are source files (text and parse), packages,
-workspaces, the bundled `nv` package and the host packages, which have high durability. Everything
-else is a query: the package graph, each package's inputs, item trees without bodies, the package
-scope, per-callable signatures, bodies and thrown errors, per-file diagnostics, and the host
-functions a module reaches. Callables, structs and modules are identified by keys built from their
-module path and name, not by position, so inserting a declaration leaves the identity of the others
-unchanged.
+A `Session` owns the Salsa database. It stores source text, incremental parse trees, owned
+top-level items, packages and workspaces. The bundled `nv` inputs and host packages use high
+durability. The main query paths are:
+
+```text
+package graph -> package inputs -> module identities
+file parse -> item_ast -> item headers -> item_tree -> package_scope
+                   |                                       |
+                   |                                       v
+                   +-> function_body -> infer_body <- typed name and signature queries
+                                            |
+                                            v
+                                     function_effects
+                                            |
+                                            v
+                                   file diagnostics and models
+```
+
+An owned item stores byte offsets relative to its start. The item span map translates these
+offsets into the segmented coordinates used by the declaration pass and back to absolute offsets
+for diagnostics and editor results. A body edit can reuse the other items and the file's
+declarations. The file AST used by the CLI is assembled from the owned items.
+
+The package scope resolves declarations and imports. Module, name, signature and struct queries
+expose comparable projections. Body inference depends on the typed entries it uses. Callable,
+struct and module identities use keys derived from module paths and names. Some typed projections
+still carry indexes from the declaration pass, so inserting an item can invalidate otherwise
+unchanged bodies when those indexes shift.
+
+Callable effects follow the call graph and use a Salsa cycle fixpoint for recursion. Diagnostics
+and editor models read bodies from their own file. Hover and definition can read the target file as
+well. Reference queries use an index keyed by declaration identity.
+
+An edit within an intact function can validate error recovery against a scratch parse of just that
+function. The parser uses a fresh file parse when the edit can affect recovery across items.
 
 Every consumer reads through a `Snapshot`. `nieve check` builds a session for one run. The language
 server keeps one session for its lifetime, applies `didChange` edits incrementally and answers each

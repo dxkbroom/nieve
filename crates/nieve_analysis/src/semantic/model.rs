@@ -53,7 +53,46 @@ pub(super) struct Parameter {
     pub(super) default_type: std::sync::Mutex<Option<Type>>,
 }
 
-pub(super) struct FunctionInfo {
+impl Clone for Parameter {
+    fn clone(&self) -> Self {
+        Self {
+            binding: self.binding.clone(),
+            binding_id: self.binding_id,
+            label: self.label,
+            label_id: self.label_id,
+            ty: self.ty.clone(),
+            signature_prefix: self.signature_prefix.clone(),
+            signature_suffix: self.signature_suffix.clone(),
+            has_default: self.has_default,
+            default_type: std::sync::Mutex::new(self.default_type()),
+        }
+    }
+}
+
+impl Parameter {
+    fn default_type(&self) -> Option<Type> {
+        self.default_type.lock().expect("default type lock").clone()
+    }
+}
+
+impl PartialEq for Parameter {
+    fn eq(&self, other: &Self) -> bool {
+        self.binding == other.binding
+            && self.binding_id == other.binding_id
+            && self.label == other.label
+            && self.label_id == other.label_id
+            && self.ty == other.ty
+            && self.signature_prefix == other.signature_prefix
+            && self.signature_suffix == other.signature_suffix
+            && self.has_default == other.has_default
+            && self.default_type() == other.default_type()
+    }
+}
+
+impl Eq for Parameter {}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct FunctionInfo {
     pub(super) id: usize,
     pub(super) public: bool,
     pub(super) type_parameters: Vec<Name>,
@@ -77,8 +116,8 @@ impl FunctionInfo {
     }
 }
 
-#[derive(Clone)]
-pub(super) struct Local {
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Local {
     pub(super) key: DefKey,
     pub(super) name: Name,
     pub(super) visible: Range<usize>,
@@ -159,6 +198,15 @@ pub(crate) struct FieldSymbol {
     pub(crate) signature: String,
 }
 impl SemanticModel {
+    pub(crate) fn effect_targets(
+        &self,
+        caller: usize,
+    ) -> impl Iterator<Item = &super::effects::CallTarget> {
+        self.effects
+            .iter()
+            .filter_map(move |effect| (effect.caller == Some(caller)).then_some(&effect.target))
+    }
+
     /// Rewrite every byte position, for results computed in other coordinates. `map` takes the
     /// file a position belongs to, since visible callables and structs point into other files.
     pub(crate) fn map_positions(&mut self, file: usize, map: &dyn Fn(usize, usize) -> usize) {
@@ -253,14 +301,14 @@ impl SemanticModel {
         self.calls.iter().find(|call| contains(&call.span, offset))
     }
 
-    pub(super) fn with_call_signature(&self, offset: usize, mut symbol: Symbol) -> Symbol {
+    pub(crate) fn with_call_signature(&self, offset: usize, mut symbol: Symbol) -> Symbol {
         if let Some(call) = self.call_at(offset) {
             symbol.signature = Cow::Owned(call.signature.clone());
         }
         symbol
     }
 
-    pub(super) fn occurrence_at(&self, offset: usize) -> Option<(DefKey, SymbolKind)> {
+    pub(crate) fn occurrence_at(&self, offset: usize) -> Option<(DefKey, SymbolKind)> {
         if let Some(declaration) = self
             .declarations
             .iter()
@@ -275,7 +323,7 @@ impl SemanticModel {
             .map(|reference| (reference.target, reference.kind))
     }
 
-    pub(super) fn symbol_for(&self, id: DefKey, kind: SymbolKind) -> Option<Symbol> {
+    pub(crate) fn symbol_for(&self, id: DefKey, kind: SymbolKind) -> Option<Symbol> {
         let declaration = self
             .declarations
             .iter()
@@ -334,7 +382,16 @@ impl SemanticModel {
         self.references_to(id, include_declaration)
     }
 
-    pub(super) fn references_to(&self, id: DefKey, include_declaration: bool) -> Vec<Range<usize>> {
+    pub(crate) fn reference_names(&self) -> std::collections::HashSet<DefKey> {
+        self.declarations
+            .iter()
+            .map(|declaration| declaration.id)
+            .chain(self.references.iter().map(|reference| reference.target))
+            .filter(|key| !matches!(key, DefKey::Local { .. }))
+            .collect()
+    }
+
+    pub(crate) fn references_to(&self, id: DefKey, include_declaration: bool) -> Vec<Range<usize>> {
         let mut spans = Vec::new();
         if include_declaration
             && let Some(declaration) = self

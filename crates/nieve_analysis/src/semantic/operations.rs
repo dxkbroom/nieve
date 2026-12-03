@@ -39,10 +39,31 @@ pub(super) struct Operations {
     enabled: Vec<HashSet<(OperationId, usize)>>,
 }
 
-pub(super) struct Candidates {
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Candidates {
     pub(super) functions: Vec<usize>,
     pub(super) providers: HashMap<usize, String>,
     pub(super) operation: DefKey,
+}
+
+impl Candidates {
+    pub(super) fn filter_receiver(
+        &mut self,
+        receiver: Option<&Type>,
+        resolver: &dyn super::resolve::Resolver,
+    ) {
+        if let Some(receiver) = receiver {
+            self.functions.retain(|&index| {
+                resolver.function(index).parameters[0]
+                    .ty
+                    .as_ref()
+                    .is_none_or(|pattern| receiver_matches(pattern, receiver))
+            });
+            // Diagnostics may inspect providers for the filtered candidates only.
+            self.providers
+                .retain(|index, _| self.functions.contains(index));
+        }
+    }
 }
 
 impl Operations {
@@ -310,8 +331,6 @@ impl Operations {
         &self,
         file: usize,
         name: &str,
-        receiver: Option<&Type>,
-        functions: &[FunctionInfo],
         modules: &Modules,
     ) -> Option<Candidates> {
         let normalized = normalize(name);
@@ -367,14 +386,6 @@ impl Operations {
                     || self.enabled[file].contains(&(operation, contribution.provider))
             };
             if !visible || !contribution.public && file != contribution.provider {
-                continue;
-            }
-            if receiver.is_some_and(|receiver| {
-                functions[contribution.function].parameters[0]
-                    .ty
-                    .as_ref()
-                    .is_some_and(|pattern| !receiver_matches(pattern, receiver))
-            }) {
                 continue;
             }
             candidates.functions.push(contribution.function);

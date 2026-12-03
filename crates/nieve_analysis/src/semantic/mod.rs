@@ -21,18 +21,24 @@ pub(crate) use builtins::CoreTypes;
 pub use constant_name::ConstantNameFix;
 pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
+pub(crate) use def_key::DefKey;
+pub(crate) use effects::CallTarget;
 pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, with_syntax_errors};
-pub(crate) use resolve::{PackageScope, analyze_scope};
+pub(crate) use operations::Candidates;
+pub(crate) use records::{Record, TypeScope};
+pub(crate) use resolve::{
+    CollectionImpl, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
+};
 pub(crate) use signature::ScopeKeys;
 pub use signature::{
     CallableKey, CallableKind, FieldData, FunctionSignature, ModuleScope, ParameterSignature,
     StructData, StructKey,
 };
-pub(crate) use source_text::SourceText;
-pub(crate) use types::EffectSet;
+pub(crate) use source_text::{SourcePiece, SourceText};
+pub(crate) use types::{EffectSet, Type};
 
 #[cfg(test)]
 mod construction_tests;

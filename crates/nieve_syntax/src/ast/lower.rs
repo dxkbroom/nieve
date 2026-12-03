@@ -2,62 +2,42 @@ use tree_sitter::Node;
 
 use super::{
     Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Expr, Field,
-    Function, Literal, ModuleImport, Name, Operation, OperationImpl, Parameter, ParameterLabel,
-    SourceFile, Statement, Struct, Text, TypeDeclaration, TypeName,
+    Function, Item, Literal, ModuleImport, Name, Operation, OperationImpl, Parameter,
+    ParameterLabel, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
-    SourceFile {
-        operations: children(root, "operation_declaration", |node| {
-            Some(Operation {
-                name: field(node, "name", source)?,
-                public: node.child_by_field_name("visibility").is_some(),
-                annotations: annotations(node, source),
-            })
-        })
-        .into_iter()
-        .flatten()
-        .collect(),
-        operation_impls: children(root, "operation_impl", |node| operation_impl(node, source))
-            .into_iter()
-            .flatten()
-            .collect(),
-        types: children(root, "type_declaration", |node| {
-            Some(TypeDeclaration {
-                name: field(node, "name", source)?,
-                parameters: type_parameters(node, source),
-                target: type_field(node, "target", source),
-                annotations: annotations(node, source),
-            })
-        })
-        .into_iter()
-        .flatten()
-        .collect(),
-        activations: children(root, "operation_activation", |node| {
-            module_import(node, source)
-        })
-        .into_iter()
-        .flatten()
-        .collect(),
-        exports: children(root, "core_directive", |node| module_import(node, source))
-            .into_iter()
-            .flatten()
-            .collect(),
-        literal_defaults: children(root, "core_directive", |node| {
-            Some((
-                field(node, "integer", source)?,
-                field(node, "fractional", source)?,
-            ))
-        })
-        .into_iter()
-        .flatten()
-        .next(),
-        imports: children(root, "module_import", |node| module_import(node, source))
-            .into_iter()
-            .flatten()
-            .collect(),
-        functions: children(root, "function_declaration", |node| function(node, source)),
-        structs: children(root, "struct_declaration", |node| Struct {
+    let mut file = SourceFile::default();
+    for node in root.named_children(&mut root.walk()) {
+        if let Some(item) = lower_item(node, source) {
+            file.push_item(item);
+        }
+    }
+    file
+}
+
+pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
+    Some(match node.kind() {
+        "operation_declaration" => Item::Operation(Operation {
+            name: field(node, "name", source)?,
+            public: node.child_by_field_name("visibility").is_some(),
+            annotations: annotations(node, source),
+        }),
+        "operation_impl" => Item::OperationImpl(operation_impl(node, source)?),
+        "type_declaration" => Item::Type(TypeDeclaration {
+            name: field(node, "name", source)?,
+            parameters: type_parameters(node, source),
+            target: type_field(node, "target", source),
+            annotations: annotations(node, source),
+        }),
+        "operation_activation" => Item::Activation(module_import(node, source)?),
+        "core_directive" => Item::CoreDirective {
+            export: module_import(node, source),
+            literal_defaults: literal_defaults(node, source),
+        },
+        "module_import" => Item::Import(module_import(node, source)?),
+        "function_declaration" => Item::Function(function(node, source)),
+        "struct_declaration" => Item::Struct(Struct {
             span: node.byte_range(),
             public: node.child_by_field_name("visibility").is_some(),
             name: field(node, "name", source),
@@ -72,27 +52,30 @@ pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
                 function(node, source)
             }),
         }),
-        collection_impls: children(root, "collection_impl", |node| {
-            Some(CollectionImpl {
-                trait_name: field(node, "trait", source)?,
-                target: field(node, "target", source)?,
-                associated_types: children(node, "associated_type", |item| {
-                    Some((
-                        field(item, "name", source)?,
-                        type_field(item, "value", source)?,
-                    ))
-                })
-                .into_iter()
-                .flatten()
-                .collect(),
-                constructor: function(node.child_by_field_name("constructor")?, source),
+        "collection_impl" => Item::CollectionImpl(CollectionImpl {
+            trait_name: field(node, "trait", source)?,
+            target: field(node, "target", source)?,
+            associated_types: children(node, "associated_type", |item| {
+                Some((
+                    field(item, "name", source)?,
+                    type_field(item, "value", source)?,
+                ))
             })
-        })
-        .into_iter()
-        .flatten()
-        .collect(),
-        constants: children(root, "const_declaration", |node| binding(node, source)),
-    }
+            .into_iter()
+            .flatten()
+            .collect(),
+            constructor: function(node.child_by_field_name("constructor")?, source),
+        }),
+        "const_declaration" => Item::Constant(binding(node, source)),
+        _ => return None,
+    })
+}
+
+fn literal_defaults(node: Node<'_>, source: &str) -> Option<(Text, Text)> {
+    Some((
+        field(node, "integer", source)?,
+        field(node, "fractional", source)?,
+    ))
 }
 
 fn module_import(node: Node<'_>, source: &str) -> Option<ModuleImport> {

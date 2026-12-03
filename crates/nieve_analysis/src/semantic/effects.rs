@@ -10,9 +10,9 @@ use super::{
     types::{EffectSet, Primitive, Type},
 };
 
-#[derive(Clone)]
-pub(super) struct CallTarget {
-    pub id: usize,
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct CallTarget {
+    pub(crate) id: usize,
     pub substitutions: Vec<Option<Type>>,
 }
 
@@ -24,7 +24,7 @@ impl CallTarget {
 
     /// The callee's errors with this call's type arguments substituted, one per callee error,
     /// so two errors that substitute to the same type appear twice.
-    pub(super) fn each_error<'a>(
+    pub(crate) fn each_error<'a>(
         &'a self,
         callee: &'a EffectSet,
     ) -> impl Iterator<Item = Type> + 'a {
@@ -144,23 +144,26 @@ pub(super) fn check<'a>(
                 span: effect.span.clone(),
             });
         }
+        let allowed = match effect.caller {
+            Some(caller) => {
+                let Some(allowed) = functions[caller].error_type.as_ref() else {
+                    continue;
+                };
+                Some(allowed)
+            }
+            None => None,
+        };
         let thrown = escaping(effect.target.id);
         let errors = effect.target.each_error(&thrown);
         let mut messages: Vec<_> = errors
-            .filter_map(|ty| match effect.caller {
+            .filter_map(|ty| match allowed {
                 None => Some(format!(
                     "default or constant expressions cannot throw `{ty}`"
                 )),
-                Some(caller) => functions[caller]
-                    .error_type
-                    .as_ref()
-                    .filter(|allowed| **allowed != ty)
-                    .cloned()
-                    .map(|allowed| {
-                        format!(
-                            "this expression throws `{ty}`, but the declaration allows `{allowed}`"
-                        )
-                    }),
+                Some(allowed) if *allowed != ty => Some(format!(
+                    "this expression throws `{ty}`, but the declaration allows `{allowed}`"
+                )),
+                Some(_) => None,
             })
             .collect();
         messages.sort();

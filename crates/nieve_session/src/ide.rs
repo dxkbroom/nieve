@@ -1,10 +1,9 @@
 //! Editor queries on a [`Snapshot`]: symbols, references, rename, completion, signature help,
 //! hints and fixes.
 //!
-//! Each method analyzes a file as part of a package. The package's analysis is the cached
-//! [`package_analysis`](nieve_analysis::db) query, so after an edit only the changed bodies are
-//! inferred again. Every method returns [`Cancelled`] once the session has changed an input after
-//! the snapshot was taken.
+//! Each method analyzes a file as part of a package. Position queries use the requesting file's
+//! model and read the relevant declaration or reference index when needed. Every method returns
+//! [`Cancelled`] once the session has changed an input after the snapshot was taken.
 
 use std::{ops::Range, panic::AssertUnwindSafe};
 
@@ -81,19 +80,16 @@ impl Snapshot {
 
     /// The declaration or reference at a position and the file that defines it.
     pub fn symbol_at(&self, at: FilePosition) -> Result<Option<(SourceFile, Symbol)>, Cancelled> {
-        self.catch(|| {
-            let context = self.context(at.package, at.file)?;
-            let (file, symbol) = context.analysis.symbol_at(context.file, at.offset)?;
-            Some((context.inputs[file.index()], symbol))
-        })
+        self.catch(|| db::symbol_at(&self.db, at.package, at.file, at.offset))
     }
 
     /// Where the symbol at a position is defined.
     pub fn definition(&self, at: FilePosition) -> Result<Option<Location>, Cancelled> {
-        self.catch(|| {
-            let context = self.context(at.package, at.file)?;
-            let (file, symbol) = context.analysis.symbol_at(context.file, at.offset)?;
-            Some(context.location(file, symbol.definition))
+        self.symbol_at(at).map(|result| {
+            result.map(|(file, symbol)| Location {
+                file,
+                span: symbol.definition,
+            })
         })
     }
 
@@ -104,15 +100,16 @@ impl Snapshot {
         include_declaration: bool,
     ) -> Result<Vec<Location>, Cancelled> {
         self.catch(|| {
-            let Some(context) = self.context(at.package, at.file) else {
-                return Vec::new();
-            };
-            context
-                .analysis
-                .references_at(context.file, at.offset, include_declaration)
-                .into_iter()
-                .map(|(file, span)| context.location(file, span))
-                .collect()
+            db::references_at(
+                &self.db,
+                at.package,
+                at.file,
+                at.offset,
+                include_declaration,
+            )
+            .into_iter()
+            .map(|(file, span)| Location { file, span })
+            .collect()
         })
     }
 
@@ -143,14 +140,7 @@ impl Snapshot {
 
     /// Completion candidates at a position.
     pub fn completions(&self, at: FilePosition) -> Result<Vec<Completion<'_>>, Cancelled> {
-        self.catch(|| {
-            let Some(context) = self.context(at.package, at.file) else {
-                return Vec::new();
-            };
-            context
-                .analysis
-                .completions(&context.sources, context.file, at.offset)
-        })
+        self.catch(|| db::completions(&self.db, at.package, at.file, at.offset))
     }
 
     /// The call whose arguments surround a position, and which parameter is active.
@@ -158,12 +148,7 @@ impl Snapshot {
         &self,
         at: FilePosition,
     ) -> Result<Option<CallSignatureHelp<'_>>, Cancelled> {
-        self.catch(|| {
-            let context = self.context(at.package, at.file)?;
-            context
-                .analysis
-                .call_signature(&context.sources, context.file, at.offset)
-        })
+        self.catch(|| db::call_signature(&self.db, at.package, at.file, at.offset))
     }
 
     /// Callables declared in `file`, or every visible callable named `name`.

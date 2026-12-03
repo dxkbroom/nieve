@@ -12,6 +12,8 @@ Nieve code yet.
 - `mise run build` / `mise run b` builds the root CLI.
 - `mise run test` / `mise run t` runs the Rust tests.
 - `mise run test:cli` runs the CLI invocation corpus.
+- `mise run bench:incremental` runs release probes for edit latency, the first hover after an edit,
+  and Salsa query executions.
 - `mise run nvim:build` builds the binary and Neovim parser with the Tree-sitter CLI.
 - `mise run nvim:test` verifies the editor integration in headless Neovim.
 - `mise run render` regenerates Usage KDL, shell completions, and the man page.
@@ -46,28 +48,32 @@ Nieve code yet.
   salsa or tree-sitter types. The CLI and the language server depend on `nieve_analysis` and
   `nieve_session` directly, and `nieve_markdown` only on `nieve_syntax`. Only `nieve_analysis` and
   `nieve_session` depend on salsa, pinned to an exact version; `nieve_analysis::db` holds the inputs
-  and tracked queries, including the package graph (`package_manifest`, `package_graph`,
-  `package_inputs`) and package analysis. `item_tree` stores a file's declarations without callable
-  bodies in coordinates that body edits do not move (`db/items.rs`); `package_scope` runs everything
-  before bodies from item trees, `FunctionId`/`StructId` are interned from position-free keys
-  (`CallableKey`: module path, name, kind and overload), `module_scope(ModuleId)` projects what
-  names mean inside one module, `function_signature(FunctionId)` and `struct_data(StructId)` project
-  comparable signatures and struct shapes from it, `infer_body(FunctionId)` resolves one body (read
-  through `function_body`) against it, `function_effects(FunctionId)` computes what a callable
-  throws as a salsa cycle fixpoint, and `package_analysis` merges the bodies in declaration order,
-  labels and checks effects and maps positions back to absolute offsets.
-  `package_diagnostics`/`file_diagnostics` expose each input's diagnostics as compared plain vectors
-  (not accumulators), which `Snapshot::diagnostics` and `nieve check` read. A file with syntax
-  errors reports them together with the semantic diagnostics of its recovered tree, minus those that
-  overlap a syntax error (`with_syntax_errors`). The session parses text before storing it as an
-  input. Speculative edits (rename and quick-fix verification) run on `db::Fork`, a scratch database
+  and tracked queries. The package graph (`package_manifest`, `package_graph`, `package_inputs`)
+  supplies file and module identities. A source file stores its incremental parse and ordered item
+  inputs. `item_ast(ItemId)` reads one owned item in item-relative byte coordinates.
+  `ItemSpanMap` maps between file coordinates and the segmented coordinates used by semantic
+  analysis. The CLI's `ast_file` view assembles absolute spans from the same items.
+  `item_tree` assembles body-free headers and source fragments for `package_scope`. The scope
+  computes declarations, imports and types. Its module and name projections expose visible overload
+  sets, and its signature and struct projections compare individual values.
+  `function_body(FunctionId)` reads the callable's own item. `infer_body` reads typed projections
+  for the names it uses. `function_effects` follows the callable's effect targets and uses a Salsa
+  cycle fixpoint for recursion. The scope still uses positional indexes internally, so insertion
+  can invalidate queries whose indexes shift. Semantic models and diagnostics read the bodies in
+  their own file and convert positions to absolute offsets. A file with syntax errors also reports
+  semantic diagnostics from its recovered tree when they do not overlap syntax errors.
+  Hover and definition read the requesting file and the definition's file. Completion and signature
+  help use the requesting file's model. References use an index of files by declaration identity.
+  Speculative edits (rename and quick-fix verification) run on `db::Fork`, a scratch database
   that copies the input handles lazily and shares parsed text, so nothing outside salsa analyzes a
   package. `Snapshot` also answers editor queries (`nieve_session::ide`: symbols, definitions,
   references, rename, completion, signature help, hints and fixes) and returns `Cancelled` once the
   session changes. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes on a
   `Session`: open documents overlay disk files, `didChange` edits are applied incrementally
-  (`Session::edit_file` reparses with `tree.edit`), and each request runs on a snapshot in its own
-  thread and answers `ContentModified` when a change cancels it. Analysis keeps no process-wide
+  (`Session::edit_file` reparses with `tree.edit`). A scratch parse of an intact edited function
+  can validate local error recovery, and edits that may affect other items use a fresh file parse.
+  Each request runs on a snapshot in its own thread and answers `ContentModified` when a change
+  cancels it. Analysis keeps no process-wide
   state other than the append-only `nieve_base::Symbol` interner behind `Name`, and never writes
   files. Code under `semantic/` never reads the disk either: packages, manifests and origins come
   from the package graph, and only `package.rs` and session discovery read the disk; the bundled

@@ -18,6 +18,10 @@ run = "cargo test --locked"
 description = "Run the CLI invocation corpus"
 run = "cargo test --locked --test cli"
 
+["bench:incremental"]
+description = "Measure incremental analysis latency and Salsa query executions"
+run = "cargo test --locked --release -p nieve_session latency_tests:: -- --ignored --nocapture --test-threads=1"
+
 ["nvim:build"]
 description = "Build the Nieve binary and Tree-sitter parser for Neovim"
 depends = ["build"]
