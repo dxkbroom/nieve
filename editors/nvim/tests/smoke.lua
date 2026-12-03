@@ -289,6 +289,18 @@ assert_hover({ 2, 21 }, map_hover, " Built-in type ", "@type.nieve", true, true)
 assert_hover({ 2, 38 }, list_hover, " Built-in type ", "@type.nieve", true, true)
 assert_hover({ 3, 4 }, map_hover, " Built-in type ", "@type.nieve", true, true)
 assert_hover({ 1, 15 }, unsigned_hover, " Built-in type ", "@type.nieve", true, true)
+assert_hover({ 2, 21 }, "nv::collections::IndexMap", " Built-in type ", "@type.nieve", true, true)
+
+vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
+    "struct Option { value: Int }",
+    "function make(_ value: Option) -> Int { value.value }",
+})
+assert(vim.wait(5000, function()
+    local diagnostics = vim.diagnostic.get(buf)
+    return #diagnostics == 1 and diagnostics[1].severity == vim.diagnostic.severity.WARN
+end), vim.inspect(vim.diagnostic.get(buf)))
+assert_hover({ 2, 24 }, "Shadows `nv::outcome::Option` from the prelude", " Declaration ", "@type.nieve",
+    true, true)
 
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
     [[#[meta::doc(#:md("Returns **one** as an `Int`.\n\n```nieve\nconst ONE = 1;\n```"))]] .. "]",
