@@ -7,8 +7,8 @@ license = "MIT"
 publish = false
 
 [workspace]
-members = ["crates/nieve_frontend", "crates/nieve_lsp", "crates/nieve_markdown", "crates/tree-sitter-nieve"]
 resolver = "3"
+members = ["crates/nieve_base", "crates/nieve_frontend", "crates/nieve_lsp", "crates/nieve_markdown", "crates/tree-sitter-nieve"]
 
 [dependencies]
 miette = { version = "7.6", default-features = false, features = ["fancy-no-backtrace"] }

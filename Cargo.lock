@@ -376,9 +376,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nieve_base"
+version = "0.0.0"
+
+[[package]]
 name = "nieve_frontend"
 version = "0.0.0"
 dependencies = [
+ "nieve_base",
  "pulldown-cmark",
  "serde",
  "serde_yaml_ng",
@@ -392,6 +397,7 @@ version = "0.0.0"
 dependencies = [
  "lsp-server",
  "lsp-types",
+ "nieve_base",
  "nieve_frontend",
  "serde_json",
  "url",

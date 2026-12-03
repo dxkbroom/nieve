@@ -1,11 +1,10 @@
-mod diagnostic;
 pub mod documentation;
 mod package;
 mod semantic;
 mod source_files;
 mod syntax;
 
-pub use diagnostic::Diagnostic;
+pub use nieve_base::{Diagnostic, FileId, VfsPath};
 pub use package::{Package, is_source_directory};
 pub use semantic::{
     ConstantNameFix, ImportFix, ModuleAnalysis, SemanticModel, Symbol, SymbolKind, analyze_files,

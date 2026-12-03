@@ -1,0 +1,10 @@
+[package]
+name = "nieve_base"
+version = "0.0.0"
+edition = "2024"
+description = "Shared identifiers, paths, positions, and diagnostics for Nieve tooling"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
