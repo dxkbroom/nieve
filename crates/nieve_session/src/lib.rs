@@ -7,6 +7,7 @@
 //! return [`Cancelled`].
 
 mod discovery;
+mod host;
 
 use std::{
     collections::HashMap,
@@ -49,6 +50,7 @@ pub struct Session {
     files: HashMap<VfsPath, SourceFile>,
     packages: HashMap<VfsPath, PackageData>,
     workspaces: HashMap<VfsPath, WorkspaceData>,
+    host_packages: HashMap<String, db::HostPackage>,
     config: SessionConfig,
 }
 
@@ -78,6 +80,7 @@ impl Session {
             files: HashMap::new(),
             packages: HashMap::new(),
             workspaces: HashMap::new(),
+            host_packages: HashMap::new(),
             config,
         }
     }
@@ -376,7 +379,9 @@ impl Snapshot {
 
 mod ide;
 
+pub use host::{HostApiError, HostModuleSource, HostPackageSource, host_module_path};
 pub use ide::{Declaration, FilePosition, Location};
+pub use nieve_analysis::db::{CallableKey, CallableKind};
 
 #[cfg(test)]
 mod diagnostics_tests;
@@ -384,6 +389,8 @@ mod diagnostics_tests;
 mod effect_tests;
 #[cfg(test)]
 mod graph_tests;
+#[cfg(test)]
+mod host_tests;
 #[cfg(test)]
 mod ide_tests;
 #[cfg(test)]
