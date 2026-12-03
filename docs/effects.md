@@ -8,7 +8,8 @@ grammar. Distinguish computational effects here from materialized attribute/scop
 
 A computational effect is behavior in a callable contract beyond its successful return value.
 Initial dimensions: typed expected errors (`throws`), mandatory/optional contextual requirements
-(`requires`), and potential suspension (`suspend`). These are not a purity system: mutation,
+(`requires`), and potential suspension (`suspend`). `throws A | B` is writable, including on a
+function type, and a `type` alias may name that union. These are not a purity system: mutation,
 allocation, determinism and memory/thread safety are not yet modeled by an empty effect set.
 Semantic contracts such as calls-in-place and type traits describe guarantees, not effects. Runtime
 defects and cancellation remain separate from expected errors. No mandatory await at each suspending

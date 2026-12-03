@@ -220,11 +220,13 @@ trait Writer<-T> {
 
 Ordinary function types are proposed to be contravariant in their input types and
 covariant in their output types, subject to compatibility of the rest of their
-signature, including effects and requirements.
+signature, including effects. How requirements are written in a function type is
+still open. Write the type with the word `function`; there is no short
+`(Int) -> Int` form.
 
 ```nieve
-let handler: (InputEvent) -> ReadError = ...
-let keyboard_handler: (KeyboardEvent) -> IoError = handler
+let handler: function(_ event: InputEvent) -> ReadError = ...
+let keyboard_handler: function(_ event: KeyboardEvent) -> IoError = handler
 ```
 
 The supplied function accepts every keyboard event and only returns errors
@@ -324,7 +326,9 @@ does not establish these laws.
 | `Result` | `(Type, Type) -> Type` |
 | `Functor` | `(Type -> Type) -> Type` |
 
-Type aliases can adapt a multi-parameter constructor to a unary constructor:
+A `type` alias may name a union or a function type, as in
+`type Errors = NetworkError | Timeout`. Type aliases can also adapt a
+multi-parameter constructor to a unary constructor:
 
 ```nieve
 type Fallible<T> = Result<T, IoError>
