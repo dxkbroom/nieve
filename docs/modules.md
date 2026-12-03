@@ -81,7 +81,7 @@ Package identity is independent of distribution. No mandatory central registry. 
 
 ## Open decisions
 
-Manifest restrictions, entrypoint discovery, workspace package discovery, lockfile placement for standalone packages, visibility defaults, shadowing and conflict rules, initialization cycles and dependency resolution algorithms. The exact manifest attribute API and the illustrative declaration syntax are not finalized.
+Manifest restrictions, entrypoint discovery, workspace package discovery, lockfile placement for standalone packages, visibility defaults, initialization cycles and dependency resolution algorithms. The exact manifest attribute API and the illustrative declaration syntax are not finalized.
 
 ## Package-supplied literal and tooling extensions (exploratory)
 
@@ -111,3 +111,24 @@ Everything Nieve ships lives under `nv`; there is no separate standard library. 
 The prelude re-exports the numeric types, everything in `nv::core`, `String`, the collections, `Option`, `Result`, `throw`, and the `add`, `subtract`, `divide` and `less_than` operations. Reach anything else by its full path or import it, for example `#![scope::import(nv::text, types: [Text])]`.
 
 The attribute namespaces are still recognized by the frontend rather than declared in `nv::lang`; see [attributes](attributes.md).
+
+## The prelude and shadowing
+
+A name resolves in this order: local declarations, then explicit imports, then the prelude.
+
+- A struct, function or operation that reuses a prelude name hides the prelude item in that module. The checker reports the warning `nv::semantic::shadows_prelude`.
+- The bundled item stays reachable through its qualified path, for example `nv::outcome::Option<Int>` or `nv::op::add(1, 2)`.
+- An explicit import can bring in a name the prelude already provides, without a warning.
+- Importing a name that a local declaration or another import already binds is still the error `nv::semantic::import_conflict`.
+- `nv` is reserved. A module alias named `nv` is the error `nv::semantic::reserved_name`, and every `nv::` path refers to the bundled package.
+
+```nieve
+struct Option {
+    value: Int,
+}
+
+function local(_ value: Option) -> Int { value.value }
+function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> { value }
+```
+
+Hover shows which declaration a name resolved to. A bundled type shows its `nv::` path, and a shadowing struct names the prelude type it hides.

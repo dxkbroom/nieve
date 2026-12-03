@@ -53,9 +53,7 @@ pub(super) fn collect<'ast>(
             let Some(name) = &declaration.name else {
                 continue;
             };
-            if scopes[file].contains_key(name.text.as_str())
-                || models[file].core.is_builtin_type(name.text.as_str())
-            {
+            if scopes[file].contains_key(name.text.as_str()) {
                 models[file].diagnostics.push(Diagnostic {
                     code: "nv::semantic::duplicate_type",
                     message: format!("type `{}` is already declared", name.text),
@@ -145,7 +143,6 @@ pub(super) fn collect<'ast>(
                     let local = member.text.as_str();
                     if scopes[file].contains_key(local)
                         || scopes[file].builtin_aliases.contains_key(local)
-                        || models[file].core.info(local).is_some()
                     {
                         models[file].diagnostics.push(Diagnostic {
                             code: "nv::semantic::import_conflict",
@@ -169,10 +166,7 @@ pub(super) fn collect<'ast>(
                     Some(Type::Struct { index, .. }) if !records[index].declaration.public => {
                         Some(("nv::semantic::private_member", "is private"))
                     }
-                    Some(_)
-                        if scopes[file].contains_key(member.text.as_str())
-                            || models[file].core.is_builtin_type(member.text.as_str()) =>
-                    {
+                    Some(_) if scopes[file].contains_key(member.text.as_str()) => {
                         Some(("nv::semantic::import_conflict", "is already in scope"))
                     }
                     None => Some(("nv::semantic::unknown_member", "is absent from this module")),

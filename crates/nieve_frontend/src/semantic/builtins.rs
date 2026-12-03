@@ -96,6 +96,15 @@ impl CoreTypes {
         self.types.get(name)
     }
 
+    /// The qualified path of a type the prelude exports under `name`.
+    pub(super) fn prelude_path(&self, name: &str) -> Option<String> {
+        if name.contains("::") {
+            return None;
+        }
+        self.info(name)
+            .map(|info| format!("nv::{}::{name}", core::SOURCES[info.module].0))
+    }
+
     pub(super) fn is_builtin_type(&self, name: &str) -> bool {
         self.info(name)
             .is_some_and(|info| info.parameters.is_empty())

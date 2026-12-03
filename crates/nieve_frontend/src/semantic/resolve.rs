@@ -179,8 +179,14 @@ pub(crate) fn analyze(
             if let Some(docs) = core::documentation(&ty.annotations) {
                 models[file].documentation.insert(id, docs);
             }
+            if let Some(path) = &modules.names[file] {
+                models[file]
+                    .provenance
+                    .insert(id, format!("`{path}::{}`", ty.name.text));
+            }
         }
     }
+    super::prelude::check(files, &modules, &mut models);
     let mut operations = Operations::collect(files, &mut models);
     let (mut records, types) = records::collect(files, &modules, &mut models);
     let mut declarations: Vec<_> = files
@@ -1020,10 +1026,15 @@ impl SemanticModel {
     ) -> Option<Type> {
         let name = ty.name.text;
         let normalized = normalize(name.as_str());
+        // Explicit imports and local declarations rank above the prelude.
         if let Some(info) = types
             .builtin_aliases
             .get(&normalized)
-            .or_else(|| self.core.info(&normalized))
+            .or_else(|| {
+                (!types.contains_key(&normalized))
+                    .then(|| self.core.info(&normalized))
+                    .flatten()
+            })
             .cloned()
         {
             let arity = info.parameters.len();

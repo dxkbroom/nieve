@@ -537,7 +537,7 @@ function name(_ value: Text, at path: files::Path) -> nv::text::Text { value }
         ["nv::semantic::unknown_type", "nv::semantic::unknown_type"]
     );
     assert_eq!(
-        codes("#![scope::import(nv::core, types: [Bool])]"),
+        codes("#![scope::import(nv::text, types: [Text])]\nstruct Text { value: Int }"),
         ["nv::semantic::import_conflict"]
     );
     assert_eq!(
@@ -566,13 +566,83 @@ function shown() -> Int { qualified(1) }
 }
 
 #[test]
-fn bundled_generic_names_take_precedence_over_same_named_structs() {
-    // Pins current resolution order: a bundled name wins over a struct with the same name.
-    // Whether source declarations should shadow bundled types is an open design question.
+fn a_struct_shadows_a_prelude_type_with_a_warning() {
     let source = "struct Option {
     value: Int,
 }
 function make(_ value: Option) -> Int { value.value }
+function build() -> Option { Option(value: 1) }
+function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> { value }
 ";
-    assert_eq!(codes(source), ["nv::semantic::type_argument_count"]);
+    let diagnostics = parse(source).unwrap().diagnostics(source);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].code, "nv::semantic::shadows_prelude");
+    assert!(diagnostics[0].is_warning());
+    assert_eq!(&source[diagnostics[0].span.clone()], "Option");
+    assert!(diagnostics[0].message.contains("`nv::outcome::Option`"));
+
+    let parsed = parse(source).unwrap();
+    let analysis = crate::analyze_files(&[(&parsed, source)]);
+    let file = crate::FileId::new(0);
+    let (_, local) = analysis
+        .symbol_at(file, source.find("_ value: Option").unwrap() + 9)
+        .unwrap();
+    assert_eq!(local.kind, crate::SymbolKind::Struct);
+    assert_eq!(
+        local.origin.as_deref(),
+        Some("Shadows `nv::outcome::Option` from the prelude")
+    );
+    let (_, bundled) = analysis
+        .symbol_at(file, source.find("nv::outcome::Option").unwrap() + 14)
+        .unwrap();
+    assert_eq!(bundled.kind, crate::SymbolKind::BuiltinType);
+    assert_eq!(bundled.origin.as_deref(), Some("`nv::outcome::Option`"));
+}
+
+#[test]
+fn a_struct_can_shadow_a_non_generic_prelude_type() {
+    let source = "struct Int { flag: Bool }
+function flag(_ value: Int) -> Bool { value.flag }
+function count() -> nv::num::Int { 1 }
+";
+    assert_eq!(codes(source), ["nv::semantic::shadows_prelude"]);
+}
+
+#[test]
+fn callables_shadow_prelude_members_with_a_warning() {
+    let source = "function add(_ left: String, _ right: String) -> String { left }
+function joined() -> String { add(\"a\", \"b\") }
+function sum() -> Int { nv::op::add(1, 2) }
+";
+    assert_eq!(codes(source), ["nv::semantic::shadows_prelude"]);
+    assert_eq!(
+        codes(
+            "function sum() -> Int { add(1, 2) }\nfunction add(_ text: String) -> String { text }"
+        ),
+        [
+            "nv::semantic::argument_count",
+            "nv::semantic::shadows_prelude"
+        ]
+    );
+    assert_eq!(codes("operation throw;"), ["nv::semantic::shadows_prelude"]);
+}
+
+#[test]
+fn explicit_imports_rank_above_the_prelude() {
+    assert_eq!(
+        codes("#![scope::import(nv::core, types: [Bool])]"),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes("#![scope::import(nv::op, members: [add])]\nfunction sum() -> Int { add(1, 2) }"),
+        [] as [&str; 0]
+    );
+}
+
+#[test]
+fn the_nv_root_is_reserved() {
+    let source = "#![scope::import(nv::text, as: nv)]
+function size() -> nv::num::Int { 1 }
+";
+    assert_eq!(codes(source), ["nv::semantic::reserved_name"]);
 }

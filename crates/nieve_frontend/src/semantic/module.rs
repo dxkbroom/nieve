@@ -381,7 +381,11 @@ impl Modules {
         };
         for (file, (ast, _)) in files.iter().enumerate() {
             for import in &ast.imports {
-                let Some(alias) = &import.alias else {
+                let Some(alias) = import
+                    .alias
+                    .as_ref()
+                    .filter(|alias| alias.text != super::prelude::RESERVED_ROOT)
+                else {
                     continue;
                 };
                 if let Some(target) = modules.resolve(file, &path_name(&import.path)) {

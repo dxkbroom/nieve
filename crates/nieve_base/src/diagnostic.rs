@@ -9,6 +9,9 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     pub fn is_warning(&self) -> bool {
-        self.code == "nv::semantic::unreachable_code"
+        matches!(
+            self.code,
+            "nv::semantic::unreachable_code" | "nv::semantic::shadows_prelude"
+        )
     }
 }
