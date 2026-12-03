@@ -312,7 +312,7 @@ fn check_defaults<'s>(
 }
 
 fn differs(expected: &Type, actual: &Type) -> bool {
-    expected != actual && *actual != Type::Builtin(Primitive::Never)
+    !actual.inhabits(expected)
 }
 
 /// Everything before bodies: modules, types, records, signatures, imports, operations,
@@ -1984,9 +1984,6 @@ impl SemanticModel {
             }
             Expr::Construct { span, arguments } => {
                 let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
-                if !contextual && argument_types.contains(&Some(Type::Builtin(Primitive::Never))) {
-                    return Some(Type::Builtin(Primitive::Never));
-                }
                 let Some(owner) = function.owner.filter(|_| body.initializer_body) else {
                     self.report(
                         "nv::semantic::invalid_field_construction",
@@ -2082,9 +2079,6 @@ impl SemanticModel {
                 arguments,
             } => {
                 let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
-                if !contextual && argument_types.contains(&Some(Type::Builtin(Primitive::Never))) {
-                    return Some(Type::Builtin(Primitive::Never));
-                }
                 let explicit = if let Some(types) = type_arguments {
                     let resolved: Vec<_> = types
                         .iter()
@@ -2617,12 +2611,8 @@ impl SemanticModel {
 
         let (index, substitutions, slots) = by_types.pop()?;
         let target = &functions[index];
-        if contextual
-            && self
-                .contextual_arguments(arguments, body, scope, target, slots, &substitutions)
-                .contains(&Some(Type::Builtin(Primitive::Never)))
-        {
-            return Some(Type::Builtin(Primitive::Never));
+        if contextual {
+            self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
         }
         let call_target = super::effects::CallTarget {
             id: target.body,

@@ -174,6 +174,18 @@ impl Type {
             effects,
         }))
     }
+
+    pub(super) fn is_never(&self) -> bool {
+        *self == Self::Builtin(Primitive::Never)
+    }
+
+    /// Whether a value of this type may be used where `expected` is required.
+    ///
+    /// `Never` inhabits every type. It does not erase a thrown error. Any other type inhabits
+    /// only itself.
+    pub(super) fn inhabits(&self, expected: &Self) -> bool {
+        self.is_never() || self == expected
+    }
 }
 
 /// The errors a computation may throw, as a set of types.
