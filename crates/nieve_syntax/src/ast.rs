@@ -40,6 +40,7 @@ pub struct SourceFile {
     pub imports: Vec<ModuleImport>,
     pub functions: Vec<Function>,
     pub structs: Vec<Struct>,
+    pub enums: Vec<Enum>,
     pub constants: Vec<Binding>,
     pub collection_impls: Vec<CollectionImpl>,
     pub operations: Vec<Operation>,
@@ -56,6 +57,7 @@ pub enum Item {
     Import(ModuleImport),
     Function(Function),
     Struct(Struct),
+    Enum(Enum),
     Constant(Binding),
     CollectionImpl(CollectionImpl),
     Operation(Operation),
@@ -84,6 +86,7 @@ impl SourceFile {
             Item::Import(item) => self.imports.push(item),
             Item::Function(item) => self.functions.push(item),
             Item::Struct(item) => self.structs.push(item),
+            Item::Enum(item) => self.enums.push(item),
             Item::Constant(item) => self.constants.push(item),
             Item::CollectionImpl(item) => self.collection_impls.push(item),
             Item::Operation(item) => self.operations.push(item),
@@ -157,6 +160,36 @@ pub struct Struct {
     pub name: Option<Text>,
     pub fields: Vec<Field>,
     pub initializers: Vec<Function>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Enum {
+    pub span: Range<usize>,
+    pub public: bool,
+    pub name: Option<Text>,
+    pub type_parameters: Vec<Text>,
+    pub variants: Vec<EnumVariant>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnumVariant {
+    pub span: Range<usize>,
+    pub name: Option<Text>,
+    pub payload: EnumPayload,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EnumPayload {
+    Unit,
+    Positional(Option<TypeName>),
+    Named(Vec<EnumField>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnumField {
+    pub span: Range<usize>,
+    pub name: Option<Text>,
+    pub ty: Option<TypeName>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -297,3 +330,6 @@ pub struct CollectionItem {
     pub key: Option<Expr>,
     pub value: Expr,
 }
+
+#[cfg(test)]
+mod enum_tests;

@@ -7,8 +7,8 @@ module.exports = grammar({
 
   rules: {
     source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive, $.project_directive)), repeat(choice(
-      $.function_declaration, $.struct_declaration, $.const_declaration, $.collection_impl,
-      $.operation_declaration, $.operation_impl, $.type_declaration,
+      $.function_declaration, $.struct_declaration, $.enum_declaration, $.const_declaration,
+      $.collection_impl, $.operation_declaration, $.operation_impl, $.type_declaration,
     ))),
 
     // Keep incomplete selectors in the import so recovery can continue at the next declaration.
@@ -98,6 +98,25 @@ module.exports = grammar({
       optional(field('visibility', 'pub')), 'struct', field('name', $.identifier), '{',
       repeat(seq($.struct_field, ',')), optional($.struct_field),
       repeat($.initializer_declaration), '}',
+    ),
+
+    enum_declaration: $ => seq(
+      optional(field('visibility', 'pub')), 'enum', field('name', $.identifier),
+      optional(field('type_parameters', $.type_parameters)), '{',
+      repeat(seq($.enum_variant, ',')), optional($.enum_variant),
+      '}',
+    ),
+
+    enum_variant: $ => seq(
+      field('name', $.identifier),
+      optional(choice(
+        seq('(', field('payload', $.type_name), ')'),
+        seq('{', repeat(seq($.enum_field, ',')), optional($.enum_field), '}'),
+      )),
+    ),
+
+    enum_field: $ => seq(
+      field('name', $.identifier), ':', field('type', $.type_name),
     ),
 
     struct_field: $ => seq(

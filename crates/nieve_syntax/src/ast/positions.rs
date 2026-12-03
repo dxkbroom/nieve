@@ -6,9 +6,10 @@
 use std::ops::Range;
 
 use super::{
-    Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Expr, Field, Function,
-    Item, Literal, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile,
-    Statement, Struct, Text, TypeDeclaration, TypeName,
+    Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum, EnumField,
+    EnumPayload, EnumVariant, Expr, Field, Function, Item, Literal, ModuleImport, Operation,
+    OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text, TypeDeclaration,
+    TypeName,
 };
 
 /// Visit every byte position of a node, letting `map` replace it.
@@ -73,7 +74,7 @@ fields! {
     Literal { span }
     TypeName { name, span, arguments }
     SourceFile {
-        imports, functions, structs, constants, collection_impls, operations, operation_impls,
+        imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
         activations, exports, literal_defaults, types
     }
     Annotation { name, content }
@@ -83,6 +84,9 @@ fields! {
     CollectionImpl { trait_name, target, associated_types, constructor }
     ModuleImport { span, module, path, members, alias }
     Struct { span, name, fields, initializers }
+    Enum { span, name, type_parameters, variants }
+    EnumVariant { span, name, payload }
+    EnumField { span, name, ty }
     Field { span, name, ty, default }
     Function {
         header_start, annotations, span, name, type_parameters, parameters, return_type,
@@ -101,6 +105,7 @@ impl MapPositions for Item {
             Self::Import(item) | Self::Activation(item) => item.map_positions(map),
             Self::Function(item) => item.map_positions(map),
             Self::Struct(item) => item.map_positions(map),
+            Self::Enum(item) => item.map_positions(map),
             Self::Constant(item) => item.map_positions(map),
             Self::CollectionImpl(item) => item.map_positions(map),
             Self::Operation(item) => item.map_positions(map),
@@ -113,6 +118,16 @@ impl MapPositions for Item {
                 literal_defaults.map_positions(map);
             }
             Self::Type(item) => item.map_positions(map),
+        }
+    }
+}
+
+impl MapPositions for EnumPayload {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Unit => {}
+            Self::Positional(ty) => ty.map_positions(map),
+            Self::Named(fields) => fields.map_positions(map),
         }
     }
 }
@@ -226,6 +241,7 @@ mod tests {
         let source = "#![scope::import(a::b, members: [c])]\n\
             const LIMIT = 3;\n\
             pub struct Point { x: Int = 1\n init(_ v: Int) { Point(x: v) } }\n\
+            pub enum Slot<T> { Empty, Filled(T), Moved { x: Int, y: Int }, }\n\
             function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; if true { value } else { value } |> g(_) }\n";
         let parsed = crate::parse(source).unwrap();
         let ast = parsed.ast(source);
