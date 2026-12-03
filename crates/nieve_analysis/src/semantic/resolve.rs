@@ -2144,13 +2144,9 @@ impl SemanticModel {
                     });
                     return ty.clone();
                 }
-                // A function used as a value may be any member of its family, so each counts as
-                // used. Bare function names only bind a single-declaration family.
                 if let Some(indices) = scope.resolver.name(name.text) {
-                    for &key in indices.iter() {
-                        self.use_function(body, key);
-                    }
                     if let [key] = indices.as_ref() {
+                        self.use_function(body, *key);
                         let function = scope.resolver.function(*key);
                         self.references.push(Reference {
                             span: name.span.clone(),
@@ -2158,6 +2154,56 @@ impl SemanticModel {
                             kind: SymbolKind::Function,
                         });
                         return Some(declared_function_type(function));
+                    }
+                    let matches: Vec<_> = indices
+                        .iter()
+                        .copied()
+                        .filter_map(|key| {
+                            let ty = declared_function_type(scope.resolver.function(key));
+                            match expected {
+                                Some(expected)
+                                    if ty.inhabits(expected)
+                                        || ty.throws_beyond(expected).is_some() =>
+                                {
+                                    Some((key, ty))
+                                }
+                                Some(_) => None,
+                                None => Some((key, ty)),
+                            }
+                        })
+                        .collect();
+                    match matches.as_slice() {
+                        [(key, ty)] if expected.is_some() => {
+                            self.use_function(body, *key);
+                            self.references.push(Reference {
+                                span: name.span.clone(),
+                                target: scope.resolver.function(*key).definition,
+                                kind: SymbolKind::Function,
+                            });
+                            return Some(ty.clone());
+                        }
+                        [] if expected.is_some() => {
+                            self.report(
+                                "nv::semantic::no_match",
+                                format!(
+                                    "no overload of `{}` matches the expected function type",
+                                    name.text
+                                ),
+                                name.span.clone(),
+                            );
+                        }
+                        [_, _, ..] if expected.is_some() => {
+                            self.report(
+                                "nv::semantic::ambiguous_call",
+                                format!(
+                                    "`{}` is ambiguous between {} overloads",
+                                    name.text,
+                                    matches.len()
+                                ),
+                                name.span.clone(),
+                            );
+                        }
+                        _ => {}
                     }
                 } else {
                     self.diagnostics.push(Diagnostic {

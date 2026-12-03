@@ -358,8 +358,9 @@ fn greet_does_not_inhabit_shout() {
     assert_eq!(
         codes,
         [(
-            "nv::semantic::no_match",
-            "no overload of `apply` matches this call".to_owned()
+            "nv::semantic::argument_type",
+            "expected `function(to name: String) -> String`, found `function(_ text: String) -> String`"
+                .to_owned()
         )]
     );
 }
@@ -396,6 +397,107 @@ fn a_throwing_function_does_not_inhabit_an_infallible_function_type() {
         [(
             "nv::semantic::escaping_error",
             "this function throws `WorldError`, but the expected type allows no errors".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_expected_function_type_selects_one_overload() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            function add(_ x: Int) -> Int {
+                x
+            }
+
+            function add(_ x: Int, _ y: Int) -> Int {
+                y
+            }
+
+            function apply(_ action: function(_ x: Int) -> Int) -> Int {
+                action(1)
+            }
+
+            function run() -> Int {
+                apply(add)
+            }
+        "#},
+    );
+    let snapshot = session.snapshot();
+    let file = session.file(&path).unwrap();
+    let diagnostics = file_diagnostics(&snapshot.db, package, file)
+        .as_ref()
+        .unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
+
+#[test]
+fn an_ambiguous_function_value_is_an_error() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            function scale(_ x: Int) -> Int {
+                x
+            }
+
+            function scale(_ n: Int) -> Int {
+                n
+            }
+
+            function apply(_ action: function(_ x: Int) -> Int) -> Int {
+                action(1)
+            }
+
+            function run() -> Int {
+                apply(scale)
+            }
+        "#},
+    );
+    assert_eq!(
+        file_codes(&session, package),
+        [(
+            "nv::semantic::ambiguous_call",
+            "`scale` is ambiguous between 2 overloads".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_mismatched_overload_is_an_error() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            function add(_ x: Int, _ y: Int) -> Int {
+                y
+            }
+
+            function add(_ x: Int, _ y: Int, _ z: Int) -> Int {
+                z
+            }
+
+            function apply(_ action: function(_ x: Int) -> Int) -> Int {
+                action(1)
+            }
+
+            function run() -> Int {
+                apply(add)
+            }
+        "#},
+    );
+    assert_eq!(
+        file_codes(&session, package),
+        [(
+            "nv::semantic::no_match",
+            "no overload of `add` matches the expected function type".to_owned()
         )]
     );
 }
