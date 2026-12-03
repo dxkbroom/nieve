@@ -10,7 +10,7 @@ use std::{
 
 use crate::syntax::ast::{
     Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
-    Statement, Text, TypeName,
+    Statement, Text, TypeKind, TypeName,
 };
 use crate::{Diagnostic, FileId, ast};
 
@@ -43,6 +43,7 @@ enum ShapeType {
     /// Two function types have the same shape when their parameters and results do; the
     /// errors they throw do not distinguish overloads.
     Function(Vec<ShapeType>, Box<ShapeType>),
+    Union(Vec<ShapeType>),
 }
 
 type CallShape = (usize, Vec<(Option<Name>, Option<ShapeType>)>);
@@ -327,7 +328,6 @@ pub(crate) fn analyze_scope(
     for (file, (ast, source)) in files.iter().enumerate() {
         for (declaration, ty) in ast.types.iter().enumerate() {
             let Some(module) = modules.core_module(file) else {
-                models[file].report("nv::semantic::type_declaration", "primitive and alias declarations are currently supplied by the bundled nv package".into(), ty.name.span.clone());
                 continue;
             };
             core::check_annotations(&ty.annotations, core::TYPE_ATTRIBUTES, &mut models[file]);
@@ -421,15 +421,14 @@ pub(crate) fn analyze_scope(
                 let index = declarations.len();
                 operation_functions.insert(index, implementation);
                 let mut scope = types[file].clone();
-                if implementation.target.arguments.is_empty()
+                if let Some((name, arguments)) = implementation.target.named()
+                    && arguments.is_empty()
                     && let Some(ty) = types[file]
-                        .get(&normalize(implementation.target.name.text.as_str()))
+                        .get(&normalize(name.text.as_str()))
                         .cloned()
                         .or_else(|| {
-                            core.is_builtin_type(implementation.target.name.text.as_str())
-                                .then(|| {
-                                    core.builtin_type(implementation.target.name.text.as_str())
-                                })
+                            core.is_builtin_type(name.text.as_str())
+                                .then(|| core.builtin_type(name.text.as_str()))
                                 .flatten()
                         })
                 {
@@ -1078,6 +1077,7 @@ fn shape_type(ty: &Type) -> ShapeType {
             function.parameters.iter().map(shape_type).collect(),
             Box::new(shape_type(&function.return_type)),
         ),
+        Type::Union(members) => ShapeType::Union(members.iter().map(shape_type).collect()),
     }
 }
 
@@ -1419,8 +1419,56 @@ impl SemanticModel {
         owner: Option<FunctionKey>,
         types: &dyn TypeLookup,
     ) -> Option<Type> {
-        let name = ty.name.text;
-        let normalized = normalize(name.as_str());
+        match &ty.kind {
+            TypeKind::Union { members } => members
+                .iter()
+                .map(|member| self.resolve_type(member, parameters, owner, types))
+                .collect::<Option<Vec<_>>>()
+                .map(Type::union),
+            TypeKind::Function {
+                parameters: slots,
+                return_type,
+                error_type,
+            } => {
+                let parameter_types = slots
+                    .iter()
+                    .map(|parameter| {
+                        parameter
+                            .ty
+                            .as_ref()
+                            .and_then(|ty| self.resolve_type(ty, parameters, owner, types))
+                    })
+                    .collect::<Option<_>>()?;
+                let return_type = return_type
+                    .as_deref()
+                    .and_then(|ty| self.resolve_type(ty, parameters, owner, types))?;
+                let mut effects = EffectSet::default();
+                if let Some(error) = error_type.as_deref() {
+                    let ty = self.resolve_type(error, parameters, owner, types)?;
+                    for member in ty.members() {
+                        if *member != Type::Builtin(Primitive::Never) {
+                            effects.insert(member.clone());
+                        }
+                    }
+                }
+                Some(Type::function(parameter_types, return_type, effects))
+            }
+            TypeKind::Named { name, arguments } => {
+                self.resolve_named_type(name, arguments, &ty.span, parameters, owner, types)
+            }
+        }
+    }
+
+    fn resolve_named_type(
+        &mut self,
+        name: &Text,
+        arguments: &[TypeName],
+        span: &Range<usize>,
+        parameters: &[Name],
+        owner: Option<FunctionKey>,
+        types: &dyn TypeLookup,
+    ) -> Option<Type> {
+        let normalized = normalize(name.text.as_str());
         // Explicit imports and local declarations rank above the prelude.
         if let Some(info) = types
             .builtin_alias(&normalized)
@@ -1432,18 +1480,18 @@ impl SemanticModel {
             .cloned()
         {
             let arity = info.parameters.len();
-            if ty.arguments.len() != arity {
+            if arguments.len() != arity {
                 self.report(
                     "nv::semantic::type_argument_count",
-                    format!("`{name}` expects {arity} type arguments"),
-                    ty.span.clone(),
+                    format!("`{}` expects {arity} type arguments", name.text),
+                    span.clone(),
                 );
                 return None;
             }
             // Type parameters stay source-level bindings even if a bundled type has that name.
-            if !parameters.contains(&name) || arity > 0 {
+            if !parameters.contains(&name.text) || arity > 0 {
                 self.references.push(Reference {
-                    span: ty.name.span.clone(),
+                    span: name.span.clone(),
                     target: DefKey::BuiltinType {
                         module: info.module,
                         declaration: info.declaration,
@@ -1453,28 +1501,26 @@ impl SemanticModel {
                 if arity == 0 {
                     return Some(Type::Builtin(info.primitive));
                 }
-                let arguments = ty
-                    .arguments
+                let arguments = arguments
                     .iter()
                     .map(|argument| self.resolve_type(argument, parameters, owner, types))
                     .collect::<Option<_>>()?;
                 return Some(Type::Applied(info.primitive, arguments));
             }
         }
-        if !ty.arguments.is_empty() {
+        if !arguments.is_empty() {
             self.report(
                 "nv::semantic::type_argument_count",
-                format!("`{name}` does not accept type arguments"),
-                ty.span.clone(),
+                format!("`{}` does not accept type arguments", name.text),
+                span.clone(),
             );
             return None;
         }
-        let ty = &ty.name;
-        let source_type_span = &ty.span;
-        if let Some(parameter) = parameters.iter().position(|name| *name == ty.text) {
+        let source_type_span = &name.span;
+        if let Some(parameter) = parameters.iter().position(|item| *item == name.text) {
             let owner = owner.expect("type parameters belong to a declared function");
             self.references.push(Reference {
-                span: ty.span.clone(),
+                span: name.span.clone(),
                 target: DefKey::TypeParameter {
                     owner,
                     index: parameter,
@@ -1484,10 +1530,10 @@ impl SemanticModel {
             Some(Type::Parameter {
                 function: Arc::new(owner),
                 index: parameter,
-                name: ty.text,
+                name: name.text,
             })
         } else if let Some(ty) =
-            types.type_named(super::module::normalize(ty.text.as_str()).as_str())
+            types.type_named(super::module::normalize(name.text.as_str()).as_str())
         {
             if let Type::Struct(key) = ty {
                 self.references.push(Reference {
@@ -1497,10 +1543,10 @@ impl SemanticModel {
                 });
             }
             Some(ty.clone())
-        } else if self.core.is_builtin_type(ty.text.as_str()) {
-            self.core.builtin_type(ty.text.as_str())
+        } else if self.core.is_builtin_type(name.text.as_str()) {
+            self.core.builtin_type(name.text.as_str())
         } else {
-            self.core.check_type(&mut self.diagnostics, ty);
+            self.core.check_type(&mut self.diagnostics, name);
             None
         }
     }

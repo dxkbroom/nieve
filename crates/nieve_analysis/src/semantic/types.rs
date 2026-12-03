@@ -153,9 +153,10 @@ pub(crate) enum Type {
         index: usize,
         name: Name,
     },
-    /// The type of a callable. The language has no syntax for it yet; analysis uses it to
-    /// describe declared callables. Boxed so other types stay small.
+    /// The type of a callable. Boxed so other types stay small.
     Function(Arc<FunctionType>),
+    /// A `|` union of types, used in `throws A | B` and in `type` aliases.
+    Union(Arc<[Type]>),
 }
 
 /// A callable's parameter types, return type and the errors it may throw.
@@ -185,6 +186,30 @@ impl Type {
     /// only itself.
     pub(super) fn inhabits(&self, expected: &Self) -> bool {
         self.is_never() || self == expected
+    }
+
+    pub(super) fn union(members: impl IntoIterator<Item = Type>) -> Self {
+        let mut types: Vec<Type> = Vec::new();
+        for member in members {
+            match member {
+                Self::Union(nested) => types.extend(nested.iter().cloned()),
+                other => types.push(other),
+            }
+        }
+        types.sort_by_key(|left| left.to_string());
+        types.dedup();
+        match types.len() {
+            0 => Self::Builtin(Primitive::Never),
+            1 => types.pop().unwrap(),
+            _ => Self::Union(types.into()),
+        }
+    }
+
+    pub(super) fn members(&self) -> &[Type] {
+        match self {
+            Self::Union(members) => members.as_ref(),
+            other => std::slice::from_ref(other),
+        }
     }
 }
 
@@ -268,6 +293,11 @@ impl Type {
                 function.return_type.substitute(types)?,
                 function.effects.substitute(types),
             )),
+            Self::Union(members) => members
+                .iter()
+                .map(|ty| ty.substitute(types))
+                .collect::<Option<Vec<_>>>()
+                .map(Self::union),
         }
     }
 }
@@ -296,6 +326,9 @@ impl Type {
                     .map(|ty| ty.partially_substitute(types))
                     .collect(),
             ),
+            Self::Union(members) => {
+                Self::union(members.iter().map(|ty| ty.partially_substitute(types)))
+            }
             _ => self.clone(),
         }
     }
@@ -307,7 +340,9 @@ impl Type {
             Self::Function(function) => {
                 function.parameters.iter().any(Self::contains_hole)
                     || function.return_type.contains_hole()
+                    || function.effects.iter().any(Self::contains_hole)
             }
+            Self::Union(members) => members.iter().any(Self::contains_hole),
             _ => false,
         }
     }
@@ -339,12 +374,21 @@ impl Display for Type {
             }
             return Ok(());
         }
+        if let Self::Union(members) = self {
+            for (index, member) in members.iter().enumerate() {
+                if index > 0 {
+                    f.write_str(" | ")?;
+                }
+                write!(f, "{member}")?;
+            }
+            return Ok(());
+        }
         f.write_str(match self {
             Self::Builtin(primitive) => primitive.display(),
             Self::Struct(key) => key.name.as_str(),
             Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",
-            Self::Applied(..) | Self::Function(_) => unreachable!(),
+            Self::Applied(..) | Self::Function(_) | Self::Union(_) => unreachable!(),
         })
     }
 }

@@ -66,6 +66,7 @@ pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
     function
         .error_type
         .iter()
+        .flat_map(Type::members)
         .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
         .cloned()
         .collect()
@@ -175,9 +176,11 @@ pub(super) fn check<'a>(
                 None => Some(format!(
                     "default or constant expressions cannot throw `{ty}`"
                 )),
-                Some(allowed) if *allowed != ty => Some(format!(
-                    "this expression throws `{ty}`, but the declaration allows `{allowed}`"
-                )),
+                Some(allowed) if !allowed.members().iter().any(|member| member == &ty) => {
+                    Some(format!(
+                        "this expression throws `{ty}`, but the declaration allows `{allowed}`"
+                    ))
+                }
                 Some(_) => None,
             })
             .collect();

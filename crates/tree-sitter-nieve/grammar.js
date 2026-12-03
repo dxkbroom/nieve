@@ -143,7 +143,23 @@ module.exports = grammar({
       optional(seq('=', field('default', $._expression))),
     ),
 
-    type_name: $ => seq(field('name', choice($.identifier, $.qualified_name)), optional(field('arguments', $.type_arguments))),
+    // Named types keep the historical `type_name` shape (`name` / `arguments`).
+    // Function types and unions are the same node with different fields, so
+    // highlights and recovery that look for `type_name` still match.
+    type_name: $ => choice(
+      prec.left(1, seq(field('left', $.type_name), '|', field('right', $.type_name))),
+      prec.right(2, seq(
+        'function',
+        field('parameters', $.parameter_list),
+        '->',
+        field('return_type', $.type_name),
+        optional(seq('throws', field('error_type', $.type_name))),
+      )),
+      seq(
+        field('name', choice($.identifier, $.qualified_name)),
+        optional(field('arguments', $.type_arguments)),
+      ),
+    ),
     block: $ => seq(
       '{', repeat(choice($.let_statement, $.const_declaration, $.assignment, $.expression_statement)),
       optional(field('tail', $._expression)), '}',

@@ -30,9 +30,34 @@ pub struct Literal {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeName {
-    pub name: Text,
     pub span: Range<usize>,
-    pub arguments: Vec<TypeName>,
+    pub kind: TypeKind,
+}
+
+/// A written type: a path, a `function(...)` type, or a `|` union.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypeKind {
+    Named {
+        name: Text,
+        arguments: Vec<TypeName>,
+    },
+    Function {
+        parameters: Vec<Parameter>,
+        return_type: Option<Box<TypeName>>,
+        error_type: Option<Box<TypeName>>,
+    },
+    Union {
+        members: Vec<TypeName>,
+    },
+}
+
+impl TypeName {
+    pub fn named(&self) -> Option<(&Text, &[TypeName])> {
+        match &self.kind {
+            TypeKind::Named { name, arguments } => Some((name, arguments)),
+            TypeKind::Function { .. } | TypeKind::Union { .. } => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -130,6 +155,7 @@ pub struct OperationImpl {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeDeclaration {
     pub name: Text,
+    pub public: bool,
     pub parameters: Vec<Text>,
     pub target: Option<TypeName>,
     pub annotations: Vec<Annotation>,
@@ -333,3 +359,86 @@ pub struct CollectionItem {
 
 #[cfg(test)]
 mod enum_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::{ParameterLabel, TypeKind};
+    use crate::parse;
+    use indoc::indoc;
+
+    #[test]
+    fn lowers_function_types_unions_and_aliases() {
+        let source = indoc! {r#"
+            type Errors = NetworkError | Timeout;
+
+            function apply(
+                _ action: function(_ id: Int) -> Int throws Errors,
+                _ id: Int
+            ) -> Int throws Errors {
+                1
+            }
+        "#};
+        let parsed = parse(source).unwrap();
+        assert!(
+            parsed.syntax_diagnostics().is_empty(),
+            "{:?}",
+            parsed.syntax_diagnostics()
+        );
+        let ast = parsed.ast(source);
+        let alias = &ast.types[0];
+        assert_eq!(alias.name.text.as_str(), "Errors");
+        let TypeKind::Union { members } = &alias.target.as_ref().unwrap().kind else {
+            panic!("alias target: {:?}", alias.target);
+        };
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[0].named().unwrap().0.text.as_str(), "NetworkError");
+        assert_eq!(members[1].named().unwrap().0.text.as_str(), "Timeout");
+
+        let action = &ast.functions[0].parameters[0];
+        let TypeKind::Function {
+            parameters,
+            return_type,
+            error_type,
+        } = &action.ty.as_ref().unwrap().kind
+        else {
+            panic!("parameter type: {:?}", action.ty);
+        };
+        assert!(matches!(
+            parameters[0].external_label,
+            ParameterLabel::Positional(_)
+        ));
+        assert_eq!(
+            return_type
+                .as_ref()
+                .unwrap()
+                .named()
+                .unwrap()
+                .0
+                .text
+                .as_str(),
+            "Int"
+        );
+        assert_eq!(
+            error_type
+                .as_ref()
+                .unwrap()
+                .named()
+                .unwrap()
+                .0
+                .text
+                .as_str(),
+            "Errors"
+        );
+    }
+
+    #[test]
+    fn does_not_parse_a_short_arrow_function_type() {
+        let source = "function apply(_ action: (Int) -> Int, _ id: Int) -> Int { 1 }\n";
+        let parsed = parse(source).unwrap();
+        assert!(
+            !parsed.syntax_diagnostics().is_empty(),
+            "{}",
+            parsed.pretty_tree(source)
+        );
+    }
+}

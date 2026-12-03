@@ -4,7 +4,7 @@ use super::{
     Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Enum,
     EnumField, EnumPayload, EnumVariant, Expr, Field, Function, Item, Literal, ModuleImport, Name,
     Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text,
-    TypeDeclaration, TypeName,
+    TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -27,6 +27,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
         "operation_impl" => Item::OperationImpl(operation_impl(node, source)?),
         "type_declaration" => Item::Type(TypeDeclaration {
             name: field(node, "name", source)?,
+            public: node.child_by_field_name("visibility").is_some(),
             parameters: type_parameters(node, source),
             target: type_field(node, "target", source),
             annotations: annotations(node, source),
@@ -475,19 +476,59 @@ fn type_field(node: Node<'_>, name: &str, source: &str) -> Option<TypeName> {
 }
 
 fn type_name(node: Node<'_>, source: &str) -> Option<TypeName> {
+    let span = node.byte_range();
+    if let Some(left) = node.child_by_field_name("left") {
+        let right = node.child_by_field_name("right")?;
+        let mut members = Vec::new();
+        flatten_union(type_name(left, source)?, &mut members);
+        flatten_union(type_name(right, source)?, &mut members);
+        return Some(TypeName {
+            span,
+            kind: TypeKind::Union { members },
+        });
+    }
+    if node.child_by_field_name("parameters").is_some() {
+        return Some(TypeName {
+            span,
+            kind: TypeKind::Function {
+                parameters: node
+                    .child_by_field_name("parameters")
+                    .map(|list| children(list, "parameter", |child| parameter(child, source)))
+                    .unwrap_or_default(),
+                return_type: type_field(node, "return_type", source).map(Box::new),
+                error_type: type_field(node, "error_type", source).map(Box::new),
+            },
+        });
+    }
     Some(TypeName {
-        name: field(node, "name", source)?,
-        span: node.byte_range(),
-        arguments: node
-            .child_by_field_name("arguments")
-            .map(|list| {
-                children(list, "type_name", |child| type_name(child, source))
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            })
-            .unwrap_or_default(),
+        span,
+        kind: TypeKind::Named {
+            name: field(node, "name", source)?,
+            arguments: node
+                .child_by_field_name("arguments")
+                .map(|list| {
+                    children(list, "type_name", |child| type_name(child, source))
+                        .into_iter()
+                        .flatten()
+                        .collect()
+                })
+                .unwrap_or_default(),
+        },
     })
+}
+
+fn flatten_union(ty: TypeName, members: &mut Vec<TypeName>) {
+    match ty.kind {
+        TypeKind::Union { members: nested } => {
+            for member in nested {
+                flatten_union(member, members);
+            }
+        }
+        kind => members.push(TypeName {
+            span: ty.span,
+            kind,
+        }),
+    }
 }
 
 fn field(node: Node<'_>, name: &str, source: &str) -> Option<Text> {

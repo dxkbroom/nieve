@@ -141,4 +141,26 @@ mod tests {
             "{diagnostics:?}"
         );
     }
+
+    #[test]
+    fn recovers_an_incomplete_function_type_without_swallowing_the_next_function() {
+        let source = indoc! {r#"
+            function apply() -> Int {
+                let action: function(_ id: Int
+                1
+            }
+
+            function next() -> Int { 2 }
+        "#};
+        let parsed = parse(source).unwrap();
+        assert_eq!(parsed.ast(source).functions.len(), 2);
+        assert!(
+            parsed
+                .syntax_diagnostics()
+                .iter()
+                .any(|diagnostic| diagnostic.code.starts_with("nv::syntax::")),
+            "{:?}",
+            parsed.syntax_diagnostics()
+        );
+    }
 }

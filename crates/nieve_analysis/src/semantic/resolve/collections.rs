@@ -138,10 +138,11 @@ impl SemanticModel {
         else {
             unreachable!();
         };
-        let expected = if let Some(target) = target
-            .as_ref()
-            .filter(|target| !target.arguments.is_empty())
-        {
+        let expected = if let Some(target) = target.as_ref().filter(|target| {
+            target
+                .named()
+                .is_some_and(|(_, arguments)| !arguments.is_empty())
+        }) {
             Some(self.resolve_type(
                 target,
                 &body.function.type_parameters,
@@ -153,7 +154,7 @@ impl SemanticModel {
         };
         let name = target
             .as_ref()
-            .map(|target| target.name.text)
+            .and_then(|target| target.named().map(|(name, _)| name.text))
             .or(match expected.as_ref() {
                 Some(Type::Applied(primitive, _)) => Some(Name::new(primitive.display())),
                 Some(Type::Struct(key)) => Some(key.name),
@@ -266,7 +267,10 @@ impl SemanticModel {
                     unreachable!()
                 };
                 self.references.push(Reference {
-                    span: target.name.span.clone(),
+                    span: target
+                        .named()
+                        .map(|(name, _)| name.span.clone())
+                        .unwrap_or_else(|| target.span.clone()),
                     target: DefKey::Item(key),
                     kind: SymbolKind::Struct,
                 });

@@ -249,3 +249,33 @@ fn defaults_still_cannot_throw() {
         )]
     );
 }
+
+#[test]
+fn user_type_aliases_and_throws_unions_are_accepted() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            struct NetworkError {}
+            struct Timeout {}
+
+            type Errors = NetworkError | Timeout;
+
+            function parse(_ value: Int) -> Int throws Errors {
+                value
+            }
+
+            function identity(_ action: function(_ id: Int) -> Int) -> Int {
+                1
+            }
+        "#},
+    );
+    let snapshot = session.snapshot();
+    let file = session.file(&path).unwrap();
+    let diagnostics = file_diagnostics(&snapshot.db, package, file)
+        .as_ref()
+        .unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}

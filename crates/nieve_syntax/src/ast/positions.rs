@@ -9,7 +9,7 @@ use super::{
     Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum, EnumField,
     EnumPayload, EnumVariant, Expr, Field, Function, Item, Literal, ModuleImport, Operation,
     OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text, TypeDeclaration,
-    TypeName,
+    TypeKind, TypeName,
 };
 
 /// Visit every byte position of a node, letting `map` replace it.
@@ -72,7 +72,7 @@ macro_rules! fields {
 fields! {
     Text { span }
     Literal { span }
-    TypeName { name, span, arguments }
+    TypeName { span, kind }
     SourceFile {
         imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
         activations, exports, literal_defaults, types
@@ -128,6 +128,27 @@ impl MapPositions for EnumPayload {
             Self::Unit => {}
             Self::Positional(ty) => ty.map_positions(map),
             Self::Named(fields) => fields.map_positions(map),
+        }
+    }
+}
+
+impl MapPositions for TypeKind {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Named { name, arguments } => {
+                name.map_positions(map);
+                arguments.map_positions(map);
+            }
+            Self::Function {
+                parameters,
+                return_type,
+                error_type,
+            } => {
+                parameters.map_positions(map);
+                return_type.map_positions(map);
+                error_type.map_positions(map);
+            }
+            Self::Union { members } => members.map_positions(map),
         }
     }
 }
@@ -242,7 +263,9 @@ mod tests {
             const LIMIT = 3;\n\
             pub struct Point { x: Int = 1\n init(_ v: Int) { Point(x: v) } }\n\
             pub enum Slot<T> { Empty, Filled(T), Moved { x: Int, y: Int }, }\n\
-            function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; if true { value } else { value } |> g(_) }\n";
+            function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; if true { value } else { value } |> g(_) }\n\
+            type Errors = A | B;\n\
+            function apply(_ action: function(to name: String) -> String throws Errors) -> Int { 1 }\n";
         let parsed = crate::parse(source).unwrap();
         let ast = parsed.ast(source);
         let mut shifted = ast.clone();
