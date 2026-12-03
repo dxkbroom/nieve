@@ -160,6 +160,19 @@ impl ParsedSource {
         replacement: &str,
         new_text: &str,
     ) -> Result<ParsedSource, String> {
+        self.reparse_with_function(old_text, range, replacement, new_text)
+            .map(|(parsed, _)| parsed)
+    }
+
+    /// Reparse and report the start of the only changed top-level function, when the edit and
+    /// the parser's changed ranges are contained within its intact body.
+    pub fn reparse_with_function(
+        &self,
+        old_text: &str,
+        range: Range<usize>,
+        replacement: &str,
+        new_text: &str,
+    ) -> Result<(ParsedSource, Option<usize>), String> {
         let point = |text: &str, offset: usize| {
             let before = &text[..offset];
             let row = before.matches('\n').count();
@@ -178,17 +191,19 @@ impl ParsedSource {
         });
         let parsed = parse_with(new_text, Some(&tree))?;
         if parsed.root().has_error()
-            && !reparse::verified_function_recovery(
-                self,
-                &parsed,
-                range.start..range.end,
-                new_end,
-                new_text,
-            )
+            && !reparse::verified_function_recovery(self, &parsed, range.clone(), new_end, new_text)
         {
-            return parse_with(new_text, None);
+            return parse_with(new_text, None).map(|parsed| (parsed, None));
         }
-        Ok(parsed)
+        let confined = reparse::contained_function(self, &parsed, &range, new_end)
+            .filter(|function| {
+                tree.changed_ranges(&parsed.tree).all(|changed| {
+                    function.start_byte() <= changed.start_byte
+                        && changed.end_byte <= function.end_byte()
+                })
+            })
+            .map(|function| function.start_byte());
+        Ok((parsed, confined))
     }
 }
 

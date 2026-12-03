@@ -144,23 +144,26 @@ pub(super) fn check<'a>(
                 span: effect.span.clone(),
             });
         }
+        let allowed = match effect.caller {
+            Some(caller) => {
+                let Some(allowed) = functions[caller].error_type.as_ref() else {
+                    continue;
+                };
+                Some(allowed)
+            }
+            None => None,
+        };
         let thrown = escaping(effect.target.id);
         let errors = effect.target.each_error(&thrown);
         let mut messages: Vec<_> = errors
-            .filter_map(|ty| match effect.caller {
+            .filter_map(|ty| match allowed {
                 None => Some(format!(
                     "default or constant expressions cannot throw `{ty}`"
                 )),
-                Some(caller) => functions[caller]
-                    .error_type
-                    .as_ref()
-                    .filter(|allowed| **allowed != ty)
-                    .cloned()
-                    .map(|allowed| {
-                        format!(
-                            "this expression throws `{ty}`, but the declaration allows `{allowed}`"
-                        )
-                    }),
+                Some(allowed) if *allowed != ty => Some(format!(
+                    "this expression throws `{ty}`, but the declaration allows `{allowed}`"
+                )),
+                Some(_) => None,
             })
             .collect();
         messages.sort();

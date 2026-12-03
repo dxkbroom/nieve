@@ -334,3 +334,40 @@ fn a_signature_edit_reexecutes_only_the_callee_and_its_three_callers() {
         ],
     );
 }
+
+#[test]
+fn a_same_length_body_edit_reuses_the_file_item_tree() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {"
+        function first() -> Int { 1 }
+        function second() -> Int { first() }
+    "};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let check = |session: &Session| {
+        assert_eq!(
+            session.snapshot().diagnostics(package, file).unwrap(),
+            Some(Vec::new())
+        );
+    };
+    check(&session);
+    executed(&session, &log);
+
+    let offset = text.find('1').unwrap();
+    assert_eq!(
+        session.edit_file(&path, offset..offset + 1, "7"),
+        Some(file)
+    );
+    check(&session);
+    assert_executions(
+        &executed(&session, &log),
+        &[("item_ast", 1), ("item_tree", 0), ("infer_body", 1)],
+    );
+}

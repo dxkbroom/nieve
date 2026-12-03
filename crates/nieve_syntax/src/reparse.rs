@@ -45,6 +45,25 @@ pub(super) fn verified_function_recovery(
             .is_some_and(|only| same_syntax_shape(only, after))
 }
 
+/// The old and new item must occupy the same region once the edit delta is applied. The
+/// caller also checks the parser's changed ranges before treating this as an item-only edit.
+pub(super) fn contained_function<'tree>(
+    previous: &ParsedSource,
+    parsed: &'tree ParsedSource,
+    old: &Range<usize>,
+    new_end: usize,
+) -> Option<Node<'tree>> {
+    let before = enclosing_function(previous.root(), old.clone())?;
+    let after = enclosing_function(parsed.root(), old.start..new_end)?;
+    let delta = new_end as isize - old.end as isize;
+    (before.start_byte() == after.start_byte()
+        && before.end_byte().checked_add_signed(delta) == Some(after.end_byte())
+        && previous.root().child_count() == parsed.root().child_count()
+        && intact_body(before, old)
+        && intact_body(after, &(old.start..new_end)))
+    .then_some(after)
+}
+
 fn enclosing_function(root: Node<'_>, range: Range<usize>) -> Option<Node<'_>> {
     let mut node = root.named_descendant_for_byte_range(range.start, range.end)?;
     while let Some(parent) = node.parent() {

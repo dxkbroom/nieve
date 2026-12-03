@@ -14,7 +14,7 @@ use crate::{
     semantic::{NodePath, SourcePiece},
 };
 
-use super::{Db, Parse, SourceFile, ast_file};
+use super::{Db, Parse, SourceFile};
 
 /// The identity of one top-level item while it is present in its file. The stored AST contains
 /// only that item's syntax, so a positional shift leaves the input and its consumers unchanged.
@@ -50,6 +50,56 @@ pub(crate) fn new_items(
             start: node.start_byte(),
         })
         .collect()
+}
+
+/// Refresh the one item identified by an edit confined to a function body. A length change
+/// moves the later locations without rewriting their syntax inputs.
+pub(crate) fn update_function_item(
+    db: &mut dyn Db,
+    file: SourceFile,
+    parse: &Parse,
+    text: &str,
+    start: usize,
+) -> bool {
+    let Ok(index) = file
+        .items(db)
+        .binary_search_by_key(&start, |item| item.start)
+    else {
+        return false;
+    };
+    let id = file.items(db)[index].id;
+    if !matches!(id.syntax(db).as_deref(), Some(ast::Item::Function(_))) {
+        return false;
+    }
+    let root = parse.source().root();
+    let Some(mut node) = root.named_descendant_for_byte_range(start, start + 1) else {
+        return false;
+    };
+    while let Some(parent) = node.parent() {
+        if parent == root {
+            break;
+        }
+        node = parent;
+    }
+    if node.kind() != "function_declaration" || node.start_byte() != start {
+        return false;
+    }
+    let syntax = ast::Item::from_node(node, text).map(Arc::new);
+    if id.syntax(db) != &syntax {
+        id.set_syntax(db).to(syntax);
+    }
+    let delta = text.len() as isize - file.text(db).len() as isize;
+    if delta != 0 {
+        let mut items = file.items(db).clone();
+        for location in &mut items[index + 1..] {
+            location.start = location
+                .start
+                .checked_add_signed(delta)
+                .expect("shifted item start");
+        }
+        file.set_items(db).to(items);
+    }
+    true
 }
 
 /// Refresh item inputs while both the old and new trees are available. A reused node has the
@@ -156,18 +206,13 @@ impl ItemSpanMap {
     }
 }
 
-/// The file-wide AST in segmented, item-relative coordinates.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VirtualFile {
-    pub(crate) ast: ast::SourceFile,
-}
-
 #[salsa::tracked(returns(ref))]
 pub(crate) fn item_span_map(db: &dyn Db, file: SourceFile) -> ItemSpanMap {
     let starts = file.items(db).iter().map(|item| item.start).collect();
-    ItemSpanMap::new(starts, &item_body_ranges(db, file))
+    ItemSpanMap::new(starts, item_body_ranges(db, file))
 }
 
+#[salsa::tracked(returns(ref))]
 fn item_body_ranges(db: &dyn Db, file: SourceFile) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     for location in file.items(db) {
@@ -215,44 +260,14 @@ impl ItemTree {
     }
 }
 
-#[salsa::tracked(returns(ref))]
-pub fn virtual_file(db: &dyn Db, file: SourceFile) -> VirtualFile {
-    let mut ast = ast_file(db, file).clone();
-    let spans = item_span_map(db, file);
-    ast.map_positions(&mut |position| spans.relative(position));
-    VirtualFile { ast }
-}
-
 /// The declarations of `file` with every callable body left empty. Editing inside a body leaves
 /// it equal, so queries over item trees are not re-run.
 #[salsa::tracked(returns(ref))]
 pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
-    let text = file.text(db);
     let spans = item_span_map(db, file);
-    let bodies = if spans.starts.len() > 1 {
-        item_body_ranges(db, file)
-    } else {
-        Vec::new()
-    };
-    let mut pieces = Vec::new();
-    let mut next_body = 0;
-    for (index, &start) in spans.starts.iter().enumerate() {
-        while bodies.get(next_body).is_some_and(|body| body.end <= start) {
-            next_body += 1;
-        }
-        let segment_end = spans.starts.get(index + 1).copied().unwrap_or(text.len());
-        let end = bodies
-            .get(next_body)
-            .map_or(segment_end, |body| segment_end.min(body.start));
-        pieces.push(SourcePiece {
-            start: spans.relative(start),
-            end: spans.relative(end),
-            text: text[start..end].to_owned(),
-        });
-    }
     let mut tree = ItemTree {
         ast: ast::SourceFile::default(),
-        text: pieces,
+        text: scope_text(db, file).clone(),
         functions: Vec::new(),
         structs: Vec::new(),
         collections: Vec::new(),
@@ -274,6 +289,36 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
         tree.ast.push_item(header);
     }
     tree
+}
+
+/// Source fragments used for declarations and signatures. Compare them before rebuilding
+/// the file's item tree so a body edit can reuse the assembled declarations.
+#[salsa::tracked(returns(ref))]
+fn scope_text(db: &dyn Db, file: SourceFile) -> Vec<SourcePiece> {
+    let text = file.text(db);
+    let spans = item_span_map(db, file);
+    let bodies = if spans.starts.len() > 1 {
+        item_body_ranges(db, file).as_slice()
+    } else {
+        &[]
+    };
+    let mut pieces = Vec::new();
+    let mut next_body = 0;
+    for (index, &start) in spans.starts.iter().enumerate() {
+        while bodies.get(next_body).is_some_and(|body| body.end <= start) {
+            next_body += 1;
+        }
+        let segment_end = spans.starts.get(index + 1).copied().unwrap_or(text.len());
+        let end = bodies
+            .get(next_body)
+            .map_or(segment_end, |body| segment_end.min(body.start));
+        pieces.push(SourcePiece {
+            start: spans.relative(start),
+            end: spans.relative(end),
+            text: text[start..end].to_owned(),
+        });
+    }
+    pieces
 }
 
 #[salsa::tracked(returns(ref))]

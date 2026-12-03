@@ -23,7 +23,7 @@ pub use graph::{
 };
 pub use host::{function_host_calls, module_host_calls};
 pub use ide::{call_signature, completions, references_at, symbol_at};
-pub use items::{ItemId, ItemTree, VirtualFile, item_ast, item_tree, virtual_file};
+pub use items::{ItemId, ItemTree, item_ast, item_tree};
 pub use lookup::{items_named, operation_overloads};
 pub use signatures::{
     CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ModuleId, ModuleScope,
@@ -109,13 +109,23 @@ impl SourceFile {
 
     /// Replace the text and its parse, keeping the file's durability.
     pub fn set_parsed_text(self, db: &mut dyn Db, text: Arc<str>) {
-        self.set_parse_and_text(db, parse_text(&text), text);
+        self.set_parse_and_text(db, parse_text(&text), text, None);
     }
 
-    fn set_parse_and_text(self, db: &mut dyn Db, parse: Parse, text: Arc<str>) {
-        let items = items::update_items(db, self, &parse, &text);
-        if self.items(db) != &items {
-            self.set_items(db).to(items);
+    fn set_parse_and_text(
+        self,
+        db: &mut dyn Db,
+        parse: Parse,
+        text: Arc<str>,
+        edited_function: Option<usize>,
+    ) {
+        if !edited_function
+            .is_some_and(|start| items::update_function_item(db, self, &parse, &text, start))
+        {
+            let items = items::update_items(db, self, &parse, &text);
+            if self.items(db) != &items {
+                self.set_items(db).to(items);
+            }
         }
         self.set_text(db).to(text);
         self.set_parse(db).to(parse);
@@ -143,13 +153,12 @@ impl SourceFile {
         text.push_str(&old[..range.start]);
         text.push_str(replacement);
         text.push_str(&old[range.end..]);
-        let parse = Parse::new(
-            self.parse(db)
-                .source()
-                .reparse(&old, range, replacement, &text)
-                .expect("the Nieve grammar loads"),
-        );
-        self.set_parse_and_text(db, parse, text.into());
+        let (parse, edited_function) = self
+            .parse(db)
+            .source()
+            .reparse_with_function(&old, range, replacement, &text)
+            .expect("the Nieve grammar loads");
+        self.set_parse_and_text(db, Parse::new(parse), text.into(), edited_function);
         true
     }
 }
@@ -542,7 +551,7 @@ impl Scratch {
         for index in std::mem::take(&mut self.edited) {
             if !edits.iter().any(|(file, _)| file.index() == index) {
                 let (text, parse) = self.texts[index].clone();
-                self.inputs[index].set_parse_and_text(&mut self.db, parse, text);
+                self.inputs[index].set_parse_and_text(&mut self.db, parse, text, None);
             }
         }
         for (file, text) in edits {
