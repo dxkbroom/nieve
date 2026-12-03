@@ -41,7 +41,12 @@ pub(super) fn complete<'a>(
                     && name.starts_with(prefix)
                     && seen.insert(name)
                 {
-                    items.push(item(name, parameter.signature.clone(), source, range.clone()));
+                    items.push(item(
+                        name,
+                        parameter.signature.clone(),
+                        source,
+                        range.clone(),
+                    ));
                 }
             }
         }
@@ -95,7 +100,11 @@ pub(super) fn item<'a>(
         name: name.into(),
         signature: signature.into(),
         kind: SymbolKind::ArgumentLabel,
-        edit: Some(CompletionEdit { range, replacement, snippet: None }),
+        edit: Some(CompletionEdit {
+            range,
+            replacement,
+            snippet: None,
+        }),
     }
 }
 
