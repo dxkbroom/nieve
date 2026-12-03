@@ -89,8 +89,18 @@ impl HostPackage {
 
 /// Analysis state for one VM: the host API and the loaded scripts.
 ///
-/// Each script is analyzed on its own. It sees the host packages and the bundled `nv` package,
-/// but not the declarations of other scripts.
+/// A script reaches only what it imports. Host packages are imported like any other package;
+/// the host provides them instead of a manifest declaring them. The bundled `nv` package is
+/// always in scope, and nothing else is: one script never sees the declarations of another. With
+/// `engine::world` registered, this script can call `spawn` and nothing from any other script:
+///
+/// ```nieve
+/// #![scope::import(engine::world, members: [spawn])]
+///
+/// function joined() -> Int {
+///     spawn("ada")
+/// }
+/// ```
 pub struct Engine {
     session: Session,
     hosts: BTreeMap<String, HostPackage>,

@@ -44,7 +44,7 @@ pub struct Player {
 pub function spawn(_ player: Player) -> Int;
 ```
 
-`nieve check script.nv --host path/to/engine` checks a script against the `.nv` files under a directory, named after it. In Rust, `Session::set_host_api` replaces the whole host API with high durability, and `Snapshot::host_calls` lists the host functions that a module's callables reach, directly or through other callables, so a host can refuse a script before it runs. The `nieve_embed` crate wraps this for embedders: an `Engine` holds one session per VM, with `register_host`, `load`, `check` (diagnostics with spans, lines and columns) and `host_calls`. Each loaded script is analyzed on its own; `crates/nieve_embed/examples/embed.rs` shows a complete host in 17 lines.
+`nieve check script.nv --host path/to/engine` checks a script against the `.nv` files under a directory, named after it. In Rust, `Session::set_host_api` replaces the whole host API with high durability, and `Snapshot::host_calls` lists the host functions that a module's callables reach, directly or through other callables, so a host can refuse a script before it runs. The `nieve_embed` crate wraps this for embedders: an `Engine` holds one session per VM, with `register_host`, `load`, `check` (diagnostics with spans, lines and columns) and `host_calls`. A script reaches only what it imports: host packages are ordinary-looking imports that the host provides instead of a manifest, the bundled `nv` package is always in scope, and one loaded script never sees the declarations of another. `crates/nieve_embed/examples/embed.rs` shows a complete host.
 
 ## Custom tooling
 
