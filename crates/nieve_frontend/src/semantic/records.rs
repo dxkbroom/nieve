@@ -5,7 +5,8 @@ use std::{
 };
 
 use super::{
-    model::{Declaration, DeclarationId, FunctionInfo, Parameter, SemanticModel, SymbolKind},
+    def_key::{BodyKey, ItemKey, ItemKind},
+    model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
     module::{Modules, path_name},
     types::Type,
 };
@@ -34,6 +35,7 @@ impl DerefMut for TypeScope {
 
 pub(super) struct Record<'ast> {
     pub file: usize,
+    pub key: ItemKey,
     pub declaration: &'ast Struct,
     pub ty: Type,
     pub builder: usize,
@@ -47,7 +49,7 @@ pub(super) fn collect<'ast>(
     let mut records = Vec::new();
     let mut scopes = vec![TypeScope::default(); files.len()];
     for (file, (ast, source)) in files.iter().enumerate() {
-        for declaration in &ast.structs {
+        for (ordinal, declaration) in ast.structs.iter().enumerate() {
             let Some(name) = &declaration.name else {
                 continue;
             };
@@ -62,8 +64,10 @@ pub(super) fn collect<'ast>(
                 continue;
             }
             let index = records.len();
+            let key = ItemKey::new(file, ItemKind::Struct, ordinal);
             let ty = Type::Struct {
                 index,
+                key,
                 name: name.text,
             };
             scopes[file].insert(name.text.to_string(), ty.clone());
@@ -81,13 +85,14 @@ pub(super) fn collect<'ast>(
             }
             signature.push('}');
             models[file].declarations.push(Declaration {
-                id: DeclarationId::Struct(index),
+                id: DefKey::Item(key),
                 span: name.span.clone(),
                 signature: signature.into(),
                 kind: SymbolKind::Struct,
             });
             records.push(Record {
                 file,
+                key,
                 declaration,
                 ty,
                 builder: 0,
@@ -148,7 +153,7 @@ pub(super) fn collect<'ast>(
                     scopes[file].insert(member.text.to_string(), ty);
                     models[file].references.push(super::model::Reference {
                         span: member.span.clone(),
-                        target: DeclarationId::Struct(index),
+                        target: DefKey::Item(records[index].key),
                         kind: SymbolKind::Struct,
                     });
                 }
@@ -203,7 +208,6 @@ pub(super) fn collect<'ast>(
 }
 
 pub(super) fn builder(
-    owner: usize,
     record: &Record<'_>,
     id: usize,
     scope: &TypeScope,
@@ -221,8 +225,11 @@ pub(super) fn builder(
             let ty = item
                 .ty
                 .as_ref()
-                .and_then(|ty| model.resolve_type(ty, id, &[], scope));
-            let field_id = DeclarationId::Field { owner, field };
+                .and_then(|ty| model.resolve_type(ty, id, &[], None, scope));
+            let field_id = DefKey::Field {
+                owner: record.key,
+                index: field,
+            };
             if let Some(name) = &item.name {
                 if !seen.insert(name.text) {
                     model.diagnostics.push(Diagnostic {
@@ -272,7 +279,8 @@ pub(super) fn builder(
         bindings: HashMap::new(),
         return_type: Some(record.ty.clone()),
         owner: None,
-        definition: DeclarationId::Struct(owner),
+        definition: DefKey::Item(record.key),
+        body: BodyKey::Item(record.key),
         error_type: None,
     }
 }

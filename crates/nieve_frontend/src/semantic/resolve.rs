@@ -8,16 +8,17 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
-use crate::Diagnostic;
 use crate::syntax::ast::{
     Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
     Statement, Text, TypeName,
 };
+use crate::{Diagnostic, FileId};
 
 use super::CoreTypes;
 use super::model::{
-    CallableParameter, CallableSignature, Declaration, DeclarationId, FieldSymbol, FunctionInfo,
-    Local, Parameter, Reference, ResolvedCall, SemanticModel, SpannedName, SymbolKind,
+    BodyKey, CallableParameter, CallableSignature, Declaration, DefKey, FieldSymbol, FunctionInfo,
+    FunctionKey, ItemKey, ItemKind, Local, Parameter, Reference, ResolvedCall, SemanticModel,
+    SpannedName, SymbolKind,
 };
 use super::{
     core,
@@ -65,7 +66,7 @@ struct Scope<'s> {
     records: &'s [Record<'s>],
     collection_impls: &'s CollectionImpls,
     pipe: Option<&'s Option<Type>>,
-    constants: &'s HashMap<Name, (DeclarationId, Option<Type>)>,
+    constants: &'s HashMap<Name, (DefKey, Option<Type>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -99,7 +100,8 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     }
 }
 
-fn empty_function() -> FunctionInfo {
+fn empty_function(file: usize) -> FunctionInfo {
+    let file = FileId::new(file);
     FunctionInfo {
         id: usize::MAX,
         public: false,
@@ -108,7 +110,12 @@ fn empty_function() -> FunctionInfo {
         bindings: HashMap::new(),
         return_type: None,
         owner: None,
-        definition: DeclarationId::Function(usize::MAX),
+        definition: DefKey::Function(FunctionKey {
+            file,
+            name: Name::new(""),
+            overload: usize::MAX,
+        }),
+        body: BodyKey::File(file),
         error_type: None,
     }
 }
@@ -157,7 +164,7 @@ pub(crate) fn analyze(
                 continue;
             };
             core::check_annotations(&ty.annotations, core::TYPE_ATTRIBUTES, &mut models[file]);
-            let id = DeclarationId::BuiltinType {
+            let id = DefKey::BuiltinType {
                 module,
                 declaration,
             };
@@ -261,6 +268,15 @@ pub(crate) fn analyze(
         }
     }
     let mut names = vec![Families::new(); files.len()];
+    // Initializers take their struct's name; unnamed callables share the empty name.
+    let function_keys =
+        super::def_key::function_keys(declarations.iter().map(|&(file, function, owner)| {
+            let name = owner
+                .and_then(|owner| records[owner].declaration.name.as_ref())
+                .or(function.name.as_ref())
+                .map_or_else(|| Name::new(""), |name| name.text);
+            (file, name)
+        }));
     let mut functions: Vec<_> = declarations
         .iter()
         .enumerate()
@@ -276,6 +292,7 @@ pub(crate) fn analyze(
             let owner = owner.map(|owner| (owner, records[owner].ty.clone()));
             build_function(
                 index,
+                function_keys[index],
                 function,
                 files[file].1,
                 &mut models[file],
@@ -305,7 +322,7 @@ pub(crate) fn analyze(
     super::imports::resolve_imports(
         &modules,
         files,
-        &declarations,
+        &functions,
         &mut families,
         &mut names,
         &mut models,
@@ -377,10 +394,9 @@ pub(crate) fn analyze(
         }
     }
     operations.activate(files, &modules, &mut models);
-    for (owner, record) in records.iter_mut().enumerate() {
+    for record in &mut records {
         record.builder = functions.len();
         functions.push(records::builder(
-            owner,
             record,
             record.builder,
             &types[record.file],
@@ -502,8 +518,8 @@ pub(crate) fn analyze(
     let mut function_files: Vec<_> = declarations.iter().map(|(file, _, _)| *file).collect();
     function_files.extend(records.iter().map(|record| record.file));
     let mut constants = vec![HashMap::new(); files.len()];
-    let dummy = empty_function();
     for (file, (ast, _)) in files.iter().enumerate() {
+        let dummy = empty_function(file);
         for (index, binding) in ast.constants.iter().enumerate() {
             let scope = Scope {
                 functions: &functions,
@@ -529,7 +545,7 @@ pub(crate) fn analyze(
             };
             let (ty, _) = models[file].binding_type(binding, body, scope);
             if let Some(name) = &binding.name {
-                let id = DeclarationId::Constant { file, index };
+                let id = DefKey::Item(ItemKey::new(file, ItemKind::Constant, index));
                 models[file].declare_binding(name, ty.clone(), BindingKind::Const, id);
                 if constants[file].insert(name.text, (id, ty)).is_some() {
                     models[file].report(
@@ -666,6 +682,7 @@ fn shape_type(ty: &Type) -> ShapeType {
 
 fn build_function(
     index: usize,
+    key: FunctionKey,
     function: &Function,
     source: &str,
     model: &mut SemanticModel,
@@ -674,13 +691,11 @@ fn build_function(
 ) -> FunctionInfo {
     let signature = header(function, source);
     if let Some(docs) = core::documentation(&function.annotations) {
-        model
-            .documentation
-            .insert(DeclarationId::Function(index), docs);
+        model.documentation.insert(DefKey::Function(key), docs);
     }
     if let Some(name) = &function.name {
         model.declarations.push(Declaration {
-            id: DeclarationId::Function(index),
+            id: DefKey::Function(key),
             span: name.span.clone(),
             signature: signature.to_owned().into(),
             kind: SymbolKind::Function,
@@ -701,9 +716,9 @@ fn build_function(
                 });
             }
             model.declarations.push(Declaration {
-                id: DeclarationId::TypeParameter {
-                    function: index,
-                    parameter,
+                id: DefKey::TypeParameter {
+                    owner: key,
+                    index: parameter,
                 },
                 span: name.span.clone(),
                 signature: format!("type parameter {}", name.text).into(),
@@ -716,9 +731,9 @@ fn build_function(
     let mut parameters = Vec::new();
     for (parameter_index, parameter) in function.parameters.iter().enumerate() {
         let binding = parameter.binding.as_ref().map(name);
-        let binding_id = binding.as_ref().map(|_| DeclarationId::Parameter {
-            function: index,
-            parameter: parameter_index,
+        let binding_id = binding.as_ref().map(|_| DefKey::Parameter {
+            owner: key,
+            index: parameter_index,
         });
         if let (Some(binding), Some(id)) = (&binding, binding_id) {
             model.declarations.push(Declaration {
@@ -732,9 +747,9 @@ fn build_function(
         let (label, label_id) = match &parameter.external_label {
             ParameterLabel::Named(label) => {
                 let label = name(label);
-                let id = DeclarationId::Label {
-                    function: index,
-                    parameter: parameter_index,
+                let id = DefKey::Label {
+                    owner: key,
+                    index: parameter_index,
                 };
                 model.declarations.push(Declaration {
                     id,
@@ -757,7 +772,7 @@ fn build_function(
             ty: parameter
                 .ty
                 .as_ref()
-                .and_then(|ty| model.resolve_type(ty, index, &type_parameters, types)),
+                .and_then(|ty| model.resolve_type(ty, index, &type_parameters, Some(key), types)),
             signature_prefix: if receiver {
                 "_ self: ".to_owned()
             } else {
@@ -815,12 +830,12 @@ fn build_function(
     let return_type = function
         .return_type
         .as_ref()
-        .and_then(|ty| model.resolve_type(ty, index, &type_parameters, types));
+        .and_then(|ty| model.resolve_type(ty, index, &type_parameters, Some(key), types));
 
     let error_type = function
         .error_type
         .as_ref()
-        .and_then(|ty| model.resolve_type(ty, index, &type_parameters, types));
+        .and_then(|ty| model.resolve_type(ty, index, &type_parameters, Some(key), types));
     FunctionInfo {
         id: index,
         public: function.public,
@@ -829,7 +844,8 @@ fn build_function(
         bindings,
         return_type: owner.as_ref().map(|(_, ty)| ty.clone()).or(return_type),
         owner: owner.map(|(id, _)| id),
-        definition: DeclarationId::Function(index),
+        definition: DefKey::Function(key),
+        body: BodyKey::Function(key),
         error_type,
     }
 }
@@ -999,6 +1015,7 @@ impl SemanticModel {
         ty: &TypeName,
         function: usize,
         parameters: &[Name],
+        owner: Option<FunctionKey>,
         types: &TypeScope,
     ) -> Option<Type> {
         let name = ty.name.text;
@@ -1022,7 +1039,7 @@ impl SemanticModel {
             if !parameters.contains(&name) || arity > 0 {
                 self.references.push(Reference {
                     span: ty.name.span.clone(),
-                    target: DeclarationId::BuiltinType {
+                    target: DefKey::BuiltinType {
                         module: info.module,
                         declaration: info.declaration,
                     },
@@ -1034,7 +1051,7 @@ impl SemanticModel {
                 let arguments = ty
                     .arguments
                     .iter()
-                    .map(|argument| self.resolve_type(argument, function, parameters, types))
+                    .map(|argument| self.resolve_type(argument, function, parameters, owner, types))
                     .collect::<Option<_>>()?;
                 return Some(Type::Applied(info.primitive, arguments));
             }
@@ -1052,9 +1069,9 @@ impl SemanticModel {
         if let Some(parameter) = parameters.iter().position(|name| *name == ty.text) {
             self.references.push(Reference {
                 span: ty.span.clone(),
-                target: DeclarationId::TypeParameter {
-                    function,
-                    parameter,
+                target: DefKey::TypeParameter {
+                    owner: owner.expect("type parameters belong to a declared function"),
+                    index: parameter,
                 },
                 kind: SymbolKind::TypeParameter,
             });
@@ -1064,10 +1081,10 @@ impl SemanticModel {
                 name: ty.text,
             })
         } else if let Some(ty) = types.get(super::module::normalize(ty.text.as_str()).as_str()) {
-            if let Type::Struct { index, .. } = ty {
+            if let Type::Struct { key, .. } = ty {
                 self.references.push(Reference {
                     span: source_type_span.clone(),
-                    target: DeclarationId::Struct(*index),
+                    target: DefKey::Item(*key),
                     kind: SymbolKind::Struct,
                 });
             }
@@ -1113,12 +1130,21 @@ impl SemanticModel {
                         && self.diagnostics.len() == diagnostics_before;
                     if let Some(name) = &binding.name {
                         if declared.insert(name.text) {
-                            let id = DeclarationId::Local(self.declarations.len());
-                            self.declare_binding(name, ty.clone(), binding.kind, id);
-                            let DeclarationId::Local(declaration) = id else {
-                                unreachable!()
+                            let owner = body.function.body;
+                            let id = DefKey::Local {
+                                owner,
+                                index: self
+                                    .locals
+                                    .iter()
+                                    .filter(|local| {
+                                        matches!(local.key, DefKey::Local { owner: other, .. } if other == owner)
+                                    })
+                                    .count(),
                             };
+                            let declaration = self.declarations.len();
+                            self.declare_binding(name, ty.clone(), binding.kind, id);
                             self.locals.push(Local {
+                                key: id,
                                 name: name.text,
                                 visible: binding.span.end..block.scope_end,
                                 declaration,
@@ -1228,6 +1254,7 @@ impl SemanticModel {
                 ty,
                 body.function.id,
                 &body.function.type_parameters,
+                body.function.key(),
                 scope.types,
             )
         });
@@ -1279,13 +1306,7 @@ impl SemanticModel {
         }
     }
 
-    fn declare_binding(
-        &mut self,
-        binding: &Text,
-        ty: Option<Type>,
-        kind: BindingKind,
-        id: DeclarationId,
-    ) {
+    fn declare_binding(&mut self, binding: &Text, ty: Option<Type>, kind: BindingKind, id: DefKey) {
         if kind == BindingKind::Const && !super::constant_name::is_valid(binding.text.as_str()) {
             self.report(
                 super::constant_name::CODE,
@@ -1305,7 +1326,13 @@ impl SemanticModel {
                 Some(ty) => format!("{keyword} {}: {ty}", binding.text).into(),
                 None => format!("{keyword} {}", binding.text).into(),
             },
-            kind: if matches!(id, DeclarationId::Constant { .. }) {
+            kind: if matches!(
+                id,
+                DefKey::Item(ItemKey {
+                    kind: ItemKind::Constant,
+                    ..
+                })
+            ) {
                 SymbolKind::Constant
             } else {
                 SymbolKind::Local
@@ -1376,9 +1403,9 @@ impl SemanticModel {
         {
             self.references.push(Reference {
                 span: name.span.clone(),
-                target: DeclarationId::Field {
-                    owner: index,
-                    field,
+                target: DefKey::Field {
+                    owner: record.key,
+                    index: field,
                 },
                 kind: SymbolKind::Field,
             });
@@ -1407,10 +1434,10 @@ impl SemanticModel {
         let local = self
             .visible_locals(name.span.start)
             .find(|local| local.name == name.text)?;
-        let (declaration, ty) = (local.declaration, local.ty.clone());
+        let (key, ty) = (local.key, local.ty.clone());
         self.references.push(Reference {
             span: name.span.clone(),
-            target: DeclarationId::Local(declaration),
+            target: key,
             kind: SymbolKind::Local,
         });
         Some(ty)
@@ -1626,7 +1653,7 @@ impl SemanticModel {
                 {
                     self.references.push(Reference {
                         span: name.span.clone(),
-                        target: DeclarationId::Function(*index),
+                        target: scope.functions[*index].definition,
                         kind: SymbolKind::Function,
                     });
                     return None;
@@ -1658,6 +1685,7 @@ impl SemanticModel {
                                 ty,
                                 function.id,
                                 &function.type_parameters,
+                                function.key(),
                                 scope.types,
                             )
                         })
@@ -1822,7 +1850,7 @@ impl SemanticModel {
         } = call;
         let functions = scope.functions;
         if let [index] = family
-            && matches!(functions[*index].definition, DeclarationId::Struct(_))
+            && functions[*index].definition.is_struct()
             && let Err(error) = field_slots(arguments, &functions[*index])
         {
             let (code, message, span) = error.diagnostic(call_span);
@@ -2226,7 +2254,7 @@ impl SemanticModel {
         self.references.push(Reference {
             span: callee.span.clone(),
             target: target.definition,
-            kind: if matches!(target.definition, DeclarationId::Struct(_)) {
+            kind: if target.definition.is_struct() {
                 SymbolKind::Struct
             } else {
                 SymbolKind::Function
@@ -2334,7 +2362,7 @@ impl SemanticModel {
                 self.references.push(Reference {
                     span: label.span.clone(),
                     target: id,
-                    kind: if matches!(id, DeclarationId::Field { .. }) {
+                    kind: if matches!(id, DefKey::Field { .. }) {
                         SymbolKind::Field
                     } else {
                         SymbolKind::ArgumentLabel
@@ -2346,7 +2374,7 @@ impl SemanticModel {
 }
 
 fn is_constructor(function: &FunctionInfo) -> bool {
-    function.owner.is_some() || matches!(function.definition, DeclarationId::Struct(_))
+    function.owner.is_some() || function.definition.is_struct()
 }
 
 fn callable_signature(
@@ -2401,7 +2429,7 @@ fn callable_signature(
     CallableSignature {
         label,
         parameters,
-        field_order: matches!(target.definition, DeclarationId::Struct(_)),
+        field_order: target.definition.is_struct(),
     }
 }
 
@@ -2451,7 +2479,7 @@ fn specificity(left: &ShapeType, right: &ShapeType) -> Option<bool> {
 }
 
 fn argument_slots(arguments: &[Argument], target: &FunctionInfo) -> Option<Vec<usize>> {
-    if matches!(target.definition, DeclarationId::Struct(_)) {
+    if target.definition.is_struct() {
         return field_slots(arguments, target).ok();
     }
     let mut next = 0;

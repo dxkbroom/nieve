@@ -1,12 +1,9 @@
 use std::ops::Range;
 
-use crate::{
-    Diagnostic,
-    ast::{Function, SourceFile},
-};
+use crate::{Diagnostic, ast::SourceFile};
 
 use super::{
-    model::{DeclarationId, Reference, SemanticModel, SymbolKind},
+    model::{Reference, SemanticModel, SymbolKind},
     module::{Modules, path_name},
     operations::Operations,
     resolve::Families,
@@ -15,7 +12,7 @@ use super::{
 pub(super) fn resolve_imports(
     modules: &Modules,
     files: &[(&SourceFile, &str)],
-    declarations: &[(usize, &Function, Option<usize>)],
+    functions: &[super::model::FunctionInfo],
     families: &mut [Families],
     names: &mut [Families],
     models: &mut [SemanticModel],
@@ -33,7 +30,7 @@ pub(super) fn resolve_imports(
                             .iter()
                             .copied()
                             .filter(|&index| {
-                                declarations[index].1.public && declarations[index].2.is_none()
+                                functions[index].public && functions[index].owner.is_none()
                             })
                             .collect(),
                     )
@@ -118,7 +115,7 @@ pub(super) fn resolve_imports(
                 if let [declaration] = exported.as_slice() {
                     model.references.push(Reference {
                         span: member.span.clone(),
-                        target: DeclarationId::Function(*declaration),
+                        target: functions[*declaration].definition,
                         kind: SymbolKind::Function,
                     });
                 }

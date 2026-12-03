@@ -1,10 +1,13 @@
-use std::{collections::HashSet, ops::Range};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 use crate::Diagnostic;
 use crate::ast::Function;
 
 use super::{
-    model::{DeclarationId, FunctionInfo, InferredThrows, SemanticModel},
+    model::{DefKey, FunctionInfo, InferredThrows, SemanticModel},
     types::{Primitive, Type},
 };
 
@@ -95,10 +98,15 @@ pub(super) fn check(
         }
     }
 
+    let function_indices: HashMap<_, _> = functions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, function)| Some((function.key()?, index)))
+        .collect();
     for model in models {
         for declaration in &mut model.declarations {
-            if let DeclarationId::Function(index) = declaration.id
-                && let Some(Some(label)) = labels.get(index)
+            if let DefKey::Function(key) = declaration.id
+                && let Some(Some(label)) = function_indices.get(&key).map(|&index| &labels[index])
             {
                 declaration.signature.to_mut().push(' ');
                 declaration.signature.to_mut().push_str(label);
