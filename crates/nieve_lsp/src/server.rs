@@ -18,7 +18,7 @@ use lsp_types::{
     SignatureHelpOptions, TextDocumentPositionParams, TextDocumentSyncCapability,
     TextDocumentSyncKind, WorkDoneProgressOptions,
 };
-use nieve_frontend::SourceAnalysis as _;
+use nieve_analysis::SourceAnalysis as _;
 use nieve_session::Cancelled;
 use serde_json::Value;
 
@@ -280,7 +280,7 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
             let symbol = analysis.symbol_at(current, offset);
             if method == "textDocument/hover"
                 && symbol.as_ref().is_none_or(|(_, symbol)| {
-                    symbol.kind == nieve_frontend::SymbolKind::BuiltinType
+                    symbol.kind == nieve_analysis::SymbolKind::BuiltinType
                 })
                 && let Some(builtin) = document
                     .parsed
@@ -315,13 +315,13 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
                         value: if symbol.documentation.is_some() || symbol.origin.is_some() {
                             let operation = matches!(
                                 symbol.kind,
-                                nieve_frontend::SymbolKind::Function
-                                    | nieve_frontend::SymbolKind::Operation
+                                nieve_analysis::SymbolKind::Function
+                                    | nieve_analysis::SymbolKind::Operation
                             ) && symbol.origin.is_some()
-                                || symbol.kind == nieve_frontend::SymbolKind::Operation;
+                                || symbol.kind == nieve_analysis::SymbolKind::Operation;
                             let mut summary = String::from(if operation {
                                 "**Operation**"
-                            } else if symbol.kind == nieve_frontend::SymbolKind::BuiltinType {
+                            } else if symbol.kind == nieve_analysis::SymbolKind::BuiltinType {
                                 "**Built-in type**"
                             } else {
                                 "**Declaration**"
@@ -356,13 +356,13 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
 
 fn completion_items(
     text: &str,
-    items: Vec<nieve_frontend::Completion<'_>>,
+    items: Vec<nieve_analysis::Completion<'_>>,
     snippets: bool,
 ) -> Vec<lsp_types::CompletionItem> {
     use lsp_types::{
         CompletionItem, CompletionItemKind, CompletionTextEdit, InsertTextFormat, TextEdit,
     };
-    use nieve_frontend::SymbolKind;
+    use nieve_analysis::SymbolKind;
 
     items
         .into_iter()

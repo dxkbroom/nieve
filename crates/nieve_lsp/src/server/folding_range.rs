@@ -1,6 +1,6 @@
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{FoldingRange, FoldingRangeKind, FoldingRangeParams};
-use nieve_frontend::FoldKind;
+use nieve_analysis::FoldKind;
 
 use super::documents::View;
 use crate::position;

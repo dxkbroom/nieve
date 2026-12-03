@@ -18,8 +18,8 @@ use lsp_types::{
     DidChangeWatchedFilesParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     FileChangeType, Location, NumberOrString, PublishDiagnosticsParams, Uri,
 };
+use nieve_analysis::{FileId, ModuleAnalysis, Package, ParsedSource, is_source_file};
 use nieve_base::VfsPath;
-use nieve_frontend::{FileId, ModuleAnalysis, Package, ParsedSource, is_source_file};
 use nieve_session::{Cancelled, PackageData, PackageKind, Session, Snapshot, SourceFile};
 use url::Url;
 
@@ -398,7 +398,7 @@ fn package_root(path: &Path) -> Option<PathBuf> {
     package.root().canonicalize().ok()
 }
 
-pub(super) fn lsp_diagnostic(text: &str, diagnostic: &nieve_frontend::Diagnostic) -> Diagnostic {
+pub(super) fn lsp_diagnostic(text: &str, diagnostic: &nieve_analysis::Diagnostic) -> Diagnostic {
     Diagnostic {
         range: position::lsp_range(text, diagnostic.span.clone()),
         severity: Some(if diagnostic.is_warning() {
@@ -602,7 +602,7 @@ mod tests {
             let view = documents.view();
             let document = view.get(&uri_value).unwrap();
             assert_eq!(document.text, text, "{}", path.display());
-            let fresh = nieve_frontend::parse(&text).unwrap();
+            let fresh = nieve_analysis::parse(&text).unwrap();
             assert_eq!(
                 document.parsed.pretty_tree(&text),
                 fresh.pretty_tree(&text),

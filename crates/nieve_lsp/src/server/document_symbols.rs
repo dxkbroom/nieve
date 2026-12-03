@@ -3,7 +3,7 @@ use lsp_types::{
     DocumentSymbol, DocumentSymbolParams, DocumentSymbolResponse, Location, SymbolInformation,
     SymbolKind, Uri,
 };
-use nieve_frontend::ast::{Function, Parameter};
+use nieve_analysis::ast::{Function, Parameter};
 
 use super::documents::View;
 use crate::position::lsp_range;

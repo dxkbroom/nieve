@@ -1,6 +1,6 @@
 use std::io::{self, IsTerminal};
 
-use nieve_frontend::documentation::{self, Topic};
+use nieve_analysis::documentation::{self, Topic};
 use nieve_markdown::{Line, Role};
 use owo_colors::Style;
 use serde_json::{Value, json};

@@ -5,7 +5,7 @@ mod highlight;
 use std::{io::IsTerminal, path::Path, sync::Arc};
 
 use miette::{LabeledSpan, MietteDiagnostic, MietteHandlerOpts, NamedSource, ReportHandler};
-use nieve_frontend::{Diagnostic, ParsedSource};
+use nieve_analysis::{Diagnostic, ParsedSource};
 
 pub(crate) fn print_text(
     file: &Path,

@@ -3,7 +3,7 @@ use std::{
     process::ExitCode,
 };
 
-use nieve_frontend::{Diagnostic, Package, ParsedSource, is_source_directory, is_source_file};
+use nieve_analysis::{Diagnostic, Package, ParsedSource, is_source_directory, is_source_file};
 use nieve_session::{HostPackageSource, Session};
 
 use crate::report;
@@ -227,7 +227,7 @@ fn parent_directory(file: &Path) -> &Path {
 }
 
 fn source_files_in_directory(directory: &Path) -> Result<Vec<PathBuf>, String> {
-    nieve_frontend::source_files_in_directory(directory)
+    nieve_analysis::source_files_in_directory(directory)
         .map_err(|error| path_error(directory, error))
 }
 

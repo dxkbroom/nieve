@@ -1,7 +1,7 @@
 use std::fmt::{self, Display};
 use std::ops::Range;
 
-use nieve_frontend::ast::{
+use nieve_analysis::ast::{
     Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
     Statement, Text, TypeName,
 };

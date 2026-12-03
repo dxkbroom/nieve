@@ -8,11 +8,11 @@ publish = false
 
 [workspace]
 resolver = "3"
-members = ["crates/nieve_analysis", "crates/nieve_base", "crates/nieve_core_lib", "crates/nieve_docs", "crates/nieve_embed", "crates/nieve_frontend", "crates/nieve_session", "crates/nieve_syntax", "crates/nieve_lsp", "crates/nieve_markdown", "crates/tree-sitter-nieve"]
+members = ["crates/nieve_analysis", "crates/nieve_base", "crates/nieve_core_lib", "crates/nieve_docs", "crates/nieve_embed", "crates/nieve_session", "crates/nieve_syntax", "crates/nieve_lsp", "crates/nieve_markdown", "crates/tree-sitter-nieve"]
 
 [dependencies]
 miette = { version = "7.6", default-features = false, features = ["fancy-no-backtrace"] }
-nieve_frontend = { path = "crates/nieve_frontend" }
+nieve_analysis = { path = "crates/nieve_analysis" }
 nieve_lsp = { path = "crates/nieve_lsp" }
 nieve_markdown = { path = "crates/nieve_markdown" }
 nieve_session = { path = "crates/nieve_session" }

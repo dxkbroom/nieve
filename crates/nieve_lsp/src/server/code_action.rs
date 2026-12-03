@@ -101,7 +101,7 @@ fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>
 #[cfg(test)]
 mod tests {
     use lsp_server::{Notification, Request};
-    use nieve_frontend::SourceAnalysis as _;
+    use nieve_analysis::SourceAnalysis as _;
     use serde_json::{Value, json};
 
     use crate::{position::position, server::documents::Documents};
@@ -149,7 +149,7 @@ function run() -> Int { publish([1, 2]) }";
             let mut updated = source.to_owned();
             updated.insert_str(offset, insertion);
             assert!(
-                nieve_frontend::parse(&updated)
+                nieve_analysis::parse(&updated)
                     .unwrap()
                     .diagnostics(&updated)
                     .is_empty()

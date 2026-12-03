@@ -6,7 +6,7 @@ use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{
     PrepareRenameResponse, RenameParams, TextDocumentPositionParams, TextEdit, WorkspaceEdit,
 };
-use nieve_frontend::{FileId, SymbolKind};
+use nieve_analysis::{FileId, SymbolKind};
 
 pub(super) fn prepare(request: Request, documents: &View) -> Response {
     let params: TextDocumentPositionParams = match serde_json::from_value(request.params) {

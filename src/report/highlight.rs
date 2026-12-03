@@ -2,7 +2,7 @@ use miette::{
     SpanContents,
     highlighters::{Highlighter, HighlighterState},
 };
-use nieve_frontend::{Highlight, HighlightKind};
+use nieve_analysis::{Highlight, HighlightKind};
 use owo_colors::{Style, Styled};
 
 pub(super) struct NieveHighlighter(pub Vec<Highlight>);

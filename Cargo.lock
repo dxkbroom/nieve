@@ -472,7 +472,7 @@ name = "nieve"
 version = "0.0.0"
 dependencies = [
  "miette",
- "nieve_frontend",
+ "nieve_analysis",
  "nieve_lsp",
  "nieve_markdown",
  "nieve_session",
@@ -520,20 +520,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "nieve_frontend"
-version = "0.0.0"
-dependencies = [
- "nieve_analysis",
-]
-
-[[package]]
 name = "nieve_lsp"
 version = "0.0.0"
 dependencies = [
  "lsp-server",
  "lsp-types",
+ "nieve_analysis",
  "nieve_base",
- "nieve_frontend",
  "nieve_session",
  "serde_json",
  "url",
@@ -543,7 +536,7 @@ dependencies = [
 name = "nieve_markdown"
 version = "0.0.0"
 dependencies = [
- "nieve_frontend",
+ "nieve_syntax",
  "pulldown-cmark",
  "serde",
  "textwrap",
