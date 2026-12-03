@@ -657,14 +657,14 @@ pub(crate) struct PackageScope {
     pub(super) functions: Vec<FunctionInfo>,
     operations: Operations,
     modules: Modules,
-    families: Vec<Families>,
+    pub(super) families: Vec<Families>,
     names: Vec<Families>,
-    types: Vec<TypeScope>,
+    pub(super) types: Vec<TypeScope>,
     pub(super) records: Vec<Record>,
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
-    constants: Vec<HashMap<Name, (DefKey, Option<Type>)>>,
+    pub(super) constants: Vec<HashMap<Name, (DefKey, Option<Type>)>>,
 }
 
 impl PackageScope {

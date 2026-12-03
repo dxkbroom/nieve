@@ -3,7 +3,7 @@
 //! These are what other code needs to know about a callable or struct without its body: when a
 //! body changes they stay equal, so queries built on them are not re-run.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::resolve::{NodePath, PackageScope};
 
@@ -36,6 +36,18 @@ pub struct StructKey {
     pub module: String,
     pub name: String,
     pub overload: usize,
+}
+
+/// What names mean inside one module: callables (declared, imported or from the prelude), types
+/// and constants, sorted by name. It changes only when one of those names changes meaning, not
+/// when a body or an unrelated module changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModuleScope {
+    pub callables: BTreeMap<String, Vec<CallableKey>>,
+    /// Each type name and the type it denotes.
+    pub types: BTreeMap<String, String>,
+    /// Each constant and its type, if known.
+    pub constants: BTreeMap<String, Option<String>>,
 }
 
 /// The stable keys of a package scope's callables and structs, and the reverse maps.
@@ -186,6 +198,31 @@ impl PackageScope {
             modules,
             callables,
             structs,
+        }
+    }
+
+    /// What names mean inside input file `file`.
+    pub(crate) fn module_scope(&self, file: usize, keys: &ScopeKeys) -> ModuleScope {
+        ModuleScope {
+            callables: self.families[file]
+                .iter()
+                .map(|(name, indices)| {
+                    let mut callables: Vec<_> = indices
+                        .iter()
+                        .map(|&index| keys.callables[index].clone())
+                        .collect();
+                    callables.sort();
+                    (name.to_string(), callables)
+                })
+                .collect(),
+            types: self.types[file]
+                .iter()
+                .map(|(name, ty)| (name.clone(), ty.to_string()))
+                .collect(),
+            constants: self.constants[file]
+                .iter()
+                .map(|(name, (_, ty))| (name.to_string(), ty.as_ref().map(ToString::to_string)))
+                .collect(),
         }
     }
 

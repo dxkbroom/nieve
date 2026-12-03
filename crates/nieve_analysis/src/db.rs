@@ -20,9 +20,9 @@ pub use graph::{
 };
 pub use items::{ItemTree, VirtualFile, item_tree, virtual_file};
 pub use signatures::{
-    CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ParameterSignature,
-    StructData, StructId, StructKey, function_signature, package_functions, package_structs,
-    struct_data,
+    CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ModuleId, ModuleScope,
+    ParameterSignature, StructData, StructId, StructKey, function_signature, module_scope,
+    package_functions, package_modules, package_structs, struct_data,
 };
 
 use std::sync::{Arc, Mutex};

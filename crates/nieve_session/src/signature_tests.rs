@@ -282,3 +282,86 @@ fn function_ids_survive_inserting_a_function_above() {
         "only the new function's arity runs: {ran:?}"
     );
 }
+
+/// Reads only a module's scope.
+#[salsa::tracked(returns(copy))]
+fn visible_callables<'db>(db: &'db dyn Db, module: nieve_analysis::db::ModuleId<'db>) -> usize {
+    nieve_analysis::db::module_scope(db, module).callables.len()
+}
+
+#[test]
+fn module_scopes_cut_off_changes_to_other_modules() {
+    use nieve_analysis::db::{ModuleId, module_scope};
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let a = VfsPath::in_memory("/memory/a.nv");
+    let b = VfsPath::in_memory("/memory/b.nv");
+    let a_file = session.set_file_text(
+        a,
+        "struct Point { x: Int }\n\nfunction helper(value: Int) -> Int { value }\n".into(),
+    );
+    let b_file = session.set_file_text(b.clone(), "function other() -> Int { 1 }\n".into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![a_file, b_file],
+    );
+    let counts = |snapshot: &Snapshot| {
+        let db = &snapshot.db;
+        let a = ModuleId::new(db, package, "/memory/a.nv".to_owned());
+        let b = ModuleId::new(db, package, "/memory/b.nv".to_owned());
+        (visible_callables(db, a), visible_callables(db, b))
+    };
+    let before = {
+        let snapshot = session.snapshot();
+        let db = &snapshot.db;
+        let scope = module_scope(db, ModuleId::new(db, package, "/memory/a.nv".to_owned()));
+        assert_eq!(
+            scope.callables["helper"],
+            [CallableKey {
+                module: "/memory/a.nv".to_owned(),
+                name: "helper".to_owned(),
+                kind: CallableKind::Function,
+                overload: 0,
+            }]
+        );
+        assert_eq!(scope.types["Point"], "Point");
+        counts(&snapshot)
+    };
+    log.lock().unwrap().clear();
+
+    session.set_file_text(
+        b,
+        "function other() -> Int { 1 }\n\nfunction another() -> Int { 2 }\n".into(),
+    );
+    let snapshot = session.snapshot();
+    let after = counts(&snapshot);
+    assert_eq!(after.0, before.0);
+    assert_eq!(after.1, before.1 + 1);
+    let ran: Vec<_> = std::mem::take(&mut *log.lock().unwrap())
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::WillExecute { database_key } => Some(database_key),
+            _ => None,
+        })
+        .map(|key| {
+            salsa::Database::ingredient_debug_name(&snapshot.db, key.ingredient_index())
+                .into_owned()
+        })
+        .collect();
+    assert!(ran.contains(&"package_scope".to_owned()), "{ran:?}");
+    assert_eq!(
+        ran.iter().filter(|query| *query == "module_scope").count(),
+        2,
+        "{ran:?}"
+    );
+    assert_eq!(
+        ran.iter()
+            .filter(|query| *query == "visible_callables")
+            .count(),
+        1,
+        "only the edited module's dependents re-run: {ran:?}"
+    );
+}

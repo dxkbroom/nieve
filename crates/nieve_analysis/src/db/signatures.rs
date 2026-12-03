@@ -4,8 +4,8 @@
 //! that read a changed signature.
 
 pub use crate::semantic::{
-    CallableKey, CallableKind, FieldData, FunctionSignature, ParameterSignature, StructData,
-    StructKey,
+    CallableKey, CallableKind, FieldData, FunctionSignature, ModuleScope, ParameterSignature,
+    StructData, StructKey,
 };
 
 use super::{Db, PackageData, package_scope};
@@ -97,4 +97,47 @@ pub fn function_signature<'db>(
 pub fn struct_data<'db>(db: &'db dyn Db, id: StructId<'db>) -> Option<StructData> {
     let scoped = package_scope(db, id.package(db));
     scoped.scope.struct_data(id.position(db)?, &scoped.keys)
+}
+
+/// A module of a package's analysis, by its path (such as `app::main` or `nv::num`; a
+/// detached file uses its path).
+#[salsa::interned(debug)]
+pub struct ModuleId<'db> {
+    #[returns(copy)]
+    pub package: PackageData,
+    #[returns(ref)]
+    pub path: String,
+}
+
+impl<'db> ModuleId<'db> {
+    /// The module's input file position in the current package scope.
+    pub(crate) fn position(self, db: &'db dyn Db) -> Option<usize> {
+        package_scope(db, self.package(db))
+            .keys
+            .modules
+            .iter()
+            .position(|module| module == self.path(db))
+    }
+}
+
+/// Every module of `package`'s analysis, in input order.
+#[salsa::tracked(returns(ref))]
+pub fn package_modules(db: &dyn Db, package: PackageData) -> Vec<ModuleId<'_>> {
+    package_scope(db, package)
+        .keys
+        .modules
+        .iter()
+        .map(|module| ModuleId::new(db, package, module.clone()))
+        .collect()
+}
+
+/// What names mean inside a module. Queries that only need one module's names read this, so
+/// they are not re-run when the package scope is recomputed without changing it.
+#[salsa::tracked(returns(ref))]
+pub fn module_scope<'db>(db: &'db dyn Db, module: ModuleId<'db>) -> ModuleScope {
+    let scoped = package_scope(db, module.package(db));
+    module
+        .position(db)
+        .map(|file| scoped.scope.module_scope(file, &scoped.keys))
+        .unwrap_or_default()
 }
