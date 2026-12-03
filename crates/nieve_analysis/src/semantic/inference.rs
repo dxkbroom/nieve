@@ -5,11 +5,7 @@ use crate::{
     ast::{Argument, Expr},
 };
 
-use super::{
-    model::FunctionInfo,
-    resolve::expression_span,
-    types::{Primitive, Type},
-};
+use super::{model::FunctionInfo, resolve::expression_span, types::Type};
 
 pub(super) enum Mismatch {
     TypeArgumentCount(usize),
@@ -64,7 +60,7 @@ pub(super) fn match_call(
                 .expect("default type lock")
                 .clone()
                 .and_then(|ty| ty.substitute(&substitutions))
-            && expected != actual
+            && !actual.inhabits(&expected)
         {
             return Err(Mismatch::Default {
                 index,
@@ -121,7 +117,7 @@ fn match_argument(
     expected: &Type,
     actual: &Type,
 ) -> Result<(), Mismatch> {
-    if *actual == Type::Builtin(Primitive::Never) {
+    if actual.is_never() {
         return Ok(());
     }
     if let Type::Parameter { index: slot, .. } = *expected {

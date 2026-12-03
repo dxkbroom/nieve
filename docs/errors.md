@@ -143,8 +143,12 @@ computational operators are now rejected.
 
 The current checker infers escaping errors when a function or initializer omits its `throws` clause.
 Write `throws Never` to require that no typed error escapes. Hover includes the inferred clause, and
-enabling LSP inlay hints displays it at the declaration. A call to `throw` ends that control-flow
-path. Later statements on that path receive an unreachable-code warning.
+enabling LSP inlay hints displays it at the declaration. A call to `throw` is an ordinary call with
+type `Never`. `Never` inhabits every type in expression position, so `throw(...)` is accepted
+wherever a value of type `T` is required, including `if` tails, arguments, and annotated bindings.
+It does not erase the thrown error. A call to `throw` ends that control-flow path. Later statements
+on that path receive an unreachable-code warning. Default and constant expressions still cannot
+throw.
 
 The preferred direction permits inferred or explicit error unions. Explicit contracts should be
 validated against all escaping errors, including relevant cleanup failures. An infallible contract

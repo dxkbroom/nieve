@@ -3,7 +3,10 @@
 use std::sync::{Arc, Mutex};
 
 use indoc::{formatdoc, indoc};
-use nieve_analysis::db::{Db, file_diagnostics, package_diagnostics};
+use nieve_analysis::{
+    FileId,
+    db::{Db, file_diagnostics, package_diagnostics},
+};
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
@@ -111,4 +114,138 @@ fn unchanged_diagnostics_are_not_republished() {
     session.set_file_text(path, text("also_missing").into());
     assert_eq!(error_count(&session.snapshot().db, package), 2);
     assert!(executed(&session).contains(&"error_count".to_owned()));
+}
+
+const NEVER_ERRORS: &str = indoc! {r#"
+    struct Failure { code: Int }
+
+"#};
+
+fn never_package(session: &mut Session, text: &str) -> PackageData {
+    let path = VfsPath::in_memory("/memory/main.nv");
+    detached(session, &path, &format!("{NEVER_ERRORS}{text}"))
+}
+
+fn never_codes(session: &Session, package: PackageData) -> Vec<(&'static str, String)> {
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    snapshot
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|diagnostic| (diagnostic.code, diagnostic.message))
+        .collect()
+}
+
+fn never_inferred(session: &Session, package: PackageData) -> Vec<String> {
+    let snapshot = session.snapshot();
+    let analysis = snapshot.analysis(package).unwrap();
+    analysis
+        .inferred_throws(FileId::new(0))
+        .iter()
+        .map(|throws| throws.label.clone())
+        .collect()
+}
+
+#[test]
+fn never_inhabits_if_tails_arguments_and_bindings() {
+    let mut session = Session::new();
+    let if_tail = never_package(
+        &mut session,
+        indoc! {r#"
+            function parse(_ value: Int) -> Int {
+                if less_than(value, 0) {
+                    throw(Failure(code: value))
+                } else {
+                    value
+                }
+            }
+        "#},
+    );
+    assert_eq!(never_codes(&session, if_tail), Vec::new());
+    assert_eq!(never_inferred(&session, if_tail), ["throws Failure"]);
+
+    let mut session = Session::new();
+    let argument = never_package(
+        &mut session,
+        indoc! {r#"
+            function id(_ value: Int) -> Int { value }
+            function fail() -> Int { id(throw(Failure(code: 1))) }
+        "#},
+    );
+    assert_eq!(never_codes(&session, argument), Vec::new());
+    assert_eq!(never_inferred(&session, argument), ["throws Failure"]);
+
+    let mut session = Session::new();
+    let binding = never_package(
+        &mut session,
+        indoc! {r#"
+            function fail() -> Int {
+                let value: Int = throw(Failure(code: 1));
+            }
+        "#},
+    );
+    assert_eq!(never_codes(&session, binding), Vec::new());
+    assert_eq!(never_inferred(&session, binding), ["throws Failure"]);
+}
+
+#[test]
+fn throw_on_a_path_still_makes_later_code_unreachable() {
+    let mut session = Session::new();
+    let package = never_package(
+        &mut session,
+        indoc! {r#"
+            function fail() -> Int {
+                let value: Int = throw(Failure(code: 1));
+                value
+            }
+        "#},
+    );
+    assert_eq!(
+        never_codes(&session, package),
+        [(
+            "nv::semantic::unreachable_code",
+            "this code is unreachable".to_owned()
+        )]
+    );
+    assert_eq!(never_inferred(&session, package), ["throws Failure"]);
+}
+
+#[test]
+fn throws_never_still_rejects_a_throwing_body() {
+    let mut session = Session::new();
+    let package = never_package(
+        &mut session,
+        indoc! {r#"
+            function fail() -> Int throws Never { throw(Failure(code: 1)) }
+        "#},
+    );
+    assert_eq!(
+        never_codes(&session, package),
+        [(
+            "nv::semantic::escaping_error",
+            "this expression throws `Failure`, but the declaration allows `Never`".to_owned()
+        )]
+    );
+    assert!(never_inferred(&session, package).is_empty());
+}
+
+#[test]
+fn defaults_still_cannot_throw() {
+    let mut session = Session::new();
+    let package = never_package(
+        &mut session,
+        indoc! {r#"
+            function boom() -> Int { throw(Failure(code: 1)) }
+            function retry(count: Int = boom()) -> Int { count }
+        "#},
+    );
+    assert_eq!(
+        never_codes(&session, package),
+        [(
+            "nv::semantic::escaping_error",
+            "default or constant expressions cannot throw `Failure`".to_owned()
+        )]
+    );
 }
