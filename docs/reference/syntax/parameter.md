@@ -50,3 +50,5 @@ for how to pass arguments.
 Use [`label: default`](call.md#select-a-default-explicitly) to supply a label while retaining the
 declaration's default. The default is evaluated in parameter order along with other defaults, and it
 does not supply a type argument for generic inference.
+
+The same labels appear on a [function type](function.md#function-types). Defaults do not.

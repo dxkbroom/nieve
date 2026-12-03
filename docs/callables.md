@@ -52,6 +52,10 @@ directions. Swift-style `_` labels and exact generic grammar remain provisional.
 for Rust-inspired type constraints and Elixir-inspired value guards. The named comparison in the
 example anticipates the experimental operation vocabulary, not an existing primitive.
 
+A function type uses the full word `function`, not a short `(Int) -> Int` form. Labels are part of
+the type; defaults are not. See [signatures](signatures.md#6-rich-callable-types). UFCS was
+considered and rejected.
+
 ### Swift inspiration
 
 ```swift
