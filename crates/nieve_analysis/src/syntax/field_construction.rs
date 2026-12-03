@@ -104,6 +104,7 @@ fn owning_struct(mut node: Node<'_>) -> Option<Node<'_>> {
 
 #[cfg(test)]
 mod tests {
+    use crate::SourceAnalysis as _;
     use crate::{SymbolKind, parse};
 
     #[test]

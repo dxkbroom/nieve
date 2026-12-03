@@ -1,0 +1,18 @@
+[package]
+name = "nieve_analysis"
+version = "0.0.0"
+edition = "2024"
+description = "Semantic analysis and editor features for Nieve"
+license = "MIT"
+publish = false
+
+[dependencies]
+nieve_base = { path = "../nieve_base" }
+nieve_core_lib = { path = "../nieve_core_lib" }
+nieve_docs = { path = "../nieve_docs" }
+nieve_syntax = { path = "../nieve_syntax" }
+smol_str = "0.3"
+tree-sitter = "0.26"
+
+[lints.rust]
+unsafe_code = "forbid"

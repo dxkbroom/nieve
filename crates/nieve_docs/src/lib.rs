@@ -1,3 +1,5 @@
+//! The Nieve reference topics, generated from `docs/reference` by the build script.
+
 pub struct Topic {
     pub id: &'static str,
     pub aliases: &'static [&'static str],

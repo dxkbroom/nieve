@@ -21,8 +21,7 @@ pub(super) fn at<'a>(
     let after = source.get(offset..)?;
     if let Some(previous) = offset.checked_sub(1)
         && parsed
-            .tree
-            .root_node()
+            .root()
             .descendant_for_byte_range(previous, offset)
             .is_some_and(|node| node.kind() == "comment")
     {
@@ -235,7 +234,7 @@ fn members<'a>(
     };
     let (parsed, source) = files[file];
     if types {
-        let root = parsed.tree.root_node();
+        let root = parsed.root();
         let mut cursor = root.walk();
         return root
             .named_children(&mut cursor)
@@ -254,7 +253,7 @@ fn members<'a>(
             .collect();
     }
     let mut candidates = BTreeMap::new();
-    for function in call::functions(parsed.tree.root_node()) {
+    for function in call::functions(parsed.root()) {
         if function.child_by_field_name("visibility").is_none() {
             continue;
         }

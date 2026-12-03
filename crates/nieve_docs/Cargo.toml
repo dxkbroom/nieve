@@ -1,0 +1,15 @@
+[package]
+name = "nieve_docs"
+version = "0.0.0"
+edition = "2024"
+description = "The Nieve reference topics, embedded from docs/reference at build time"
+license = "MIT"
+publish = false
+
+[build-dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+
+[lints.rust]
+unsafe_code = "forbid"

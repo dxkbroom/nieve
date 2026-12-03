@@ -482,7 +482,7 @@ assert_hover(upload_position("add(policy.delay_ms"),
     "Adds two signed 64-bit integers.\n\nnv::op::add from nv::num\n\n```nieve\npub function add(_ self: Int, _ rhs: Int) -> Int",
     " Operation ", "@function.nieve", true, true)
 
-vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/crates/nieve_frontend/nv/src/collections.nv"))
+vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/crates/nieve_core_lib/nv/src/collections.nv"))
 local core_buf = vim.api.nvim_get_current_buf()
 local core_client
 assert(vim.wait(3000, function()

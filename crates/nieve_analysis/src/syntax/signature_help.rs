@@ -121,6 +121,7 @@ pub(super) fn at<'a>(
 
 #[cfg(test)]
 mod tests {
+    use crate::SourceAnalysis as _;
     use crate::parse;
 
     #[test]

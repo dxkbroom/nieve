@@ -1,0 +1,17 @@
+[package]
+name = "nieve_syntax"
+version = "0.0.0"
+edition = "2024"
+description = "Parsing, the owned AST, and syntax-only editor features for Nieve"
+license = "MIT"
+publish = false
+
+[dependencies]
+nieve_base = { path = "../nieve_base" }
+nieve_docs = { path = "../nieve_docs" }
+smol_str = "0.3"
+tree-sitter = "0.26"
+tree-sitter-nieve = { path = "../tree-sitter-nieve" }
+
+[lints.rust]
+unsafe_code = "forbid"

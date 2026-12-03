@@ -1,43 +1,14 @@
 use nieve_base::Name;
 use std::path::Path;
 
+pub(crate) use nieve_core_lib::SOURCES;
+use nieve_core_lib::{DEVELOPMENT_PATHS, MANIFEST, RELATIVE_PATHS};
+
 use crate::{
     ParsedSource,
     ast::{Annotation, SourceFile},
     parse,
 };
-
-pub(crate) const SOURCES: &[(&str, &str)] = &[
-    ("op", include_str!("../../nv/src/op.nv")),
-    ("num", include_str!("../../nv/src/num.nv")),
-    ("core", include_str!("../../nv/src/core.nv")),
-    ("text", include_str!("../../nv/src/text.nv")),
-    ("collections", include_str!("../../nv/src/collections.nv")),
-    ("outcome", include_str!("../../nv/src/outcome.nv")),
-    ("fs", include_str!("../../nv/src/fs.nv")),
-    ("control", include_str!("../../nv/src/control.nv")),
-    ("lang", include_str!("../../nv/src/lang.nv")),
-    ("prelude", include_str!("../../nv/src/prelude.nv")),
-];
-
-const MANIFEST: &str = include_str!("../../nv/package.nv");
-
-/// Paths of the bundled sources in the checkout that built this binary.
-///
-/// Analysis treats a package file at one of these paths as the bundled module it defines, so the
-/// `nv` package can be edited in place.
-const DEVELOPMENT_PATHS: &[&str] = &[
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/op.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/num.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/core.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/text.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/collections.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/outcome.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/fs.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/control.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/prelude.nv"),
-];
 
 /// One module of the bundled `nv` package.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,19 +29,6 @@ pub struct BundledPackage {
     pub manifest: &'static str,
     pub sources: Vec<BundledSource>,
 }
-
-const RELATIVE_PATHS: &[&str] = &[
-    "src/op.nv",
-    "src/num.nv",
-    "src/core.nv",
-    "src/text.nv",
-    "src/collections.nv",
-    "src/outcome.nv",
-    "src/fs.nv",
-    "src/control.nv",
-    "src/lang.nv",
-    "src/prelude.nv",
-];
 
 pub(crate) fn bundled_source(module: usize) -> Option<BundledSource> {
     let (name, text) = *SOURCES.get(module)?;
@@ -152,14 +110,7 @@ pub(super) fn annotation<'t>(annotations: &'t [Annotation], name: &str) -> Optio
         })
 }
 
-pub(crate) const DOC_ATTRIBUTE: &str = "meta::doc";
-pub(crate) const QUALIFIED_DOC_ATTRIBUTE: &str = "nv::meta::doc";
-pub(crate) const TYPE_ATTRIBUTES: &[&str] = &["compiler::primitive", "compiler::display"];
-pub(crate) const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
-
-pub(crate) fn is_doc_attribute(name: &str) -> bool {
-    matches!(name, DOC_ATTRIBUTE | QUALIFIED_DOC_ATTRIBUTE)
-}
+pub(crate) use nieve_syntax::attribute::{INTRINSIC_ATTRIBUTES, TYPE_ATTRIBUTES, is_doc_attribute};
 
 pub(super) fn check_annotations(
     annotations: &[Annotation],

@@ -398,20 +398,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "nieve_analysis"
+version = "0.0.0"
+dependencies = [
+ "nieve_base",
+ "nieve_core_lib",
+ "nieve_docs",
+ "nieve_syntax",
+ "smol_str",
+ "tree-sitter",
+]
+
+[[package]]
 name = "nieve_base"
 version = "0.0.0"
+
+[[package]]
+name = "nieve_core_lib"
+version = "0.0.0"
+
+[[package]]
+name = "nieve_docs"
+version = "0.0.0"
+dependencies = [
+ "pulldown-cmark",
+ "serde",
+ "serde_yaml_ng",
+]
 
 [[package]]
 name = "nieve_frontend"
 version = "0.0.0"
 dependencies = [
- "nieve_base",
- "pulldown-cmark",
- "serde",
- "serde_yaml_ng",
- "smol_str",
- "tree-sitter",
- "tree-sitter-nieve",
+ "nieve_analysis",
 ]
 
 [[package]]
@@ -435,6 +454,21 @@ dependencies = [
  "serde",
  "textwrap",
  "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "nieve_session"
+version = "0.0.0"
+
+[[package]]
+name = "nieve_syntax"
+version = "0.0.0"
+dependencies = [
+ "nieve_base",
+ "nieve_docs",
+ "smol_str",
+ "tree-sitter",
+ "tree-sitter-nieve",
 ]
 
 [[package]]

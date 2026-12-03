@@ -91,7 +91,7 @@ A package can export named literal families, e.g. `postgres_sql`, and advertise 
 
 Use `#![scope::import(printing::press, as: Press)]` to bind a module alias. For an operation, `Press::resize(...)` selects that module's contributions. `#![scope::operations(Press, members: [resize])]` makes them eligible for ordinary lookup in that file. Import the operation identity separately to use `resize(...)`.
 
-The frontend bundles [the `nv` package](../crates/nieve_frontend/nv/src/prelude.nv). Its source declares the curated prelude, literal default type names, public aliases, and core operation signatures. A restricted bootstrap lets the bundled package bind primitive type and callable hooks. The public API is analyzed alongside ordinary modules.
+The frontend bundles [the `nv` package](../crates/nieve_core_lib/nv/src/prelude.nv). Its source declares the curated prelude, literal default type names, public aliases, and core operation signatures. A restricted bootstrap lets the bundled package bind primitive type and callable hooks. The public API is analyzed alongside ordinary modules.
 
 Everything Nieve ships lives under `nv`; there is no separate standard library. The modules are:
 

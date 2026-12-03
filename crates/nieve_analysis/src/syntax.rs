@@ -1,46 +1,25 @@
-use nieve_base::Name;
+//! Editor features that combine the syntax tree with semantic analysis.
 
 mod argument_label;
-pub mod ast;
-mod attribute;
 mod call;
 mod contextual_call;
 mod field_construction;
-mod folding;
-mod highlight;
 mod import_completion;
 mod inlay;
-mod project;
-mod recovery;
-mod selection;
 mod signature_help;
 mod symbol;
-mod tree;
 
-pub use folding::{Fold, FoldKind};
-pub use highlight::{Highlight, HighlightKind};
 pub use inlay::ParameterTypeHint;
+pub use nieve_syntax::*;
 pub use signature_help::{CallSignature, CallSignatureHelp};
-pub use symbol::{Completion, CompletionEdit};
 
 use std::{borrow::Cow, ops::Range};
 
-use tree_sitter::{Node, Parser, Tree};
+use nieve_base::Name;
+use tree_sitter::Node;
 
-use crate::documentation::{self, Topic};
 use crate::semantic::{self, ModuleAnalysis, SemanticModel, Symbol};
 use crate::{Diagnostic, FileId};
-
-pub struct KeywordDocumentation {
-    pub topic: &'static Topic,
-    pub span: std::ops::Range<usize>,
-}
-
-pub struct BuiltinTypeDocumentation {
-    pub signature: String,
-    pub description: String,
-    pub span: Range<usize>,
-}
 
 pub struct CallableDeclaration<'a> {
     pub name: &'a str,
@@ -50,47 +29,44 @@ pub struct CallableDeclaration<'a> {
     pub declaration: Cow<'a, str>,
 }
 
-#[derive(Clone)]
-pub struct ParsedSource {
-    tree: Tree,
+/// Semantic features of a single parsed file, analyzed on its own with the bundled package.
+pub trait SourceAnalysis {
+    fn parameter_type_hints<'a>(&self, source: &'a str) -> Vec<ParameterTypeHint<'a>>;
+
+    fn call_signature<'a>(&self, source: &'a str, offset: usize) -> Option<CallSignatureHelp<'a>>;
+
+    fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>>;
+
+    /// Resolve declarations and references for this source file.
+    fn semantic(&self, source: &str) -> SemanticModel;
+
+    /// Report syntax errors, or semantic errors when the syntax is sound.
+    fn diagnostics(&self, source: &str) -> Vec<Diagnostic>;
+
+    fn symbol_at(&self, source: &str, offset: usize) -> Option<Symbol>;
+
+    fn references_at(
+        &self,
+        source: &str,
+        offset: usize,
+        include_declaration: bool,
+    ) -> Vec<std::ops::Range<usize>>;
+
+    fn builtin_type_documentation(
+        &self,
+        source: &str,
+        offset: usize,
+    ) -> Option<BuiltinTypeDocumentation>;
 }
 
-impl ParsedSource {
-    pub fn syntax_tree(&self) -> String {
-        self.tree.root_node().to_sexp()
+impl SourceAnalysis for ParsedSource {
+    fn parameter_type_hints<'a>(&self, source: &'a str) -> Vec<ParameterTypeHint<'a>> {
+        inlay::collect(self.root(), source, &self.semantic(source))
     }
 
-    pub fn pretty_tree(&self, source: &str) -> String {
-        tree::pretty(self.tree.root_node(), source)
-    }
-
-    pub fn ast(&self, source: &str) -> ast::SourceFile {
-        ast::lower(self.tree.root_node(), source)
-    }
-
-    pub fn highlights(&self, source: &str) -> Vec<Highlight> {
-        highlight::collect(self.tree.root_node(), source)
-    }
-
-    pub fn parameter_type_hints<'a>(&self, source: &'a str) -> Vec<ParameterTypeHint<'a>> {
-        inlay::collect(self.tree.root_node(), source, &self.semantic(source))
-    }
-
-    pub fn folding_ranges(&self, source: &str) -> Vec<Fold> {
-        folding::collect(self.tree.root_node(), source)
-    }
-
-    pub fn selection_ranges(&self, offset: usize) -> Vec<std::ops::Range<usize>> {
-        selection::ranges(self.tree.root_node(), offset)
-    }
-
-    pub fn call_signature<'a>(
-        &self,
-        source: &'a str,
-        offset: usize,
-    ) -> Option<CallSignatureHelp<'a>> {
+    fn call_signature<'a>(&self, source: &'a str, offset: usize) -> Option<CallSignatureHelp<'a>> {
         signature_help::at(
-            self.tree.root_node(),
+            self.root(),
             source,
             offset,
             &self.semantic(source),
@@ -98,8 +74,8 @@ impl ParsedSource {
         )
     }
 
-    pub fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {
-        let root = self.tree.root_node();
+    fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {
+        let root = self.root();
         if let Some(items) = attribute::complete(root, source, offset, false) {
             return items;
         }
@@ -118,24 +94,13 @@ impl ParsedSource {
         )
     }
 
-    pub fn package_completions(&self, source: &str, offset: usize) -> Vec<Completion<'static>> {
-        project::complete(self.tree.root_node(), source, offset)
-    }
-
-    pub(crate) fn project_directives(
-        &self,
-        source: &str,
-    ) -> impl Iterator<Item = (&'static str, String)> {
-        project::directives(self.tree.root_node(), source)
-    }
-
     /// Resolve declarations and references for this source file.
-    pub fn semantic(&self, source: &str) -> SemanticModel {
+    fn semantic(&self, source: &str) -> SemanticModel {
         semantic::analyze_files(&[(self, source)]).into_model()
     }
 
     /// Report syntax errors, or semantic errors when the syntax is sound.
-    pub fn diagnostics(&self, source: &str) -> Vec<Diagnostic> {
+    fn diagnostics(&self, source: &str) -> Vec<Diagnostic> {
         let mut diagnostics = self.syntax_diagnostics();
         if diagnostics.is_empty() {
             diagnostics.extend(self.semantic(source).diagnostics().iter().cloned());
@@ -143,17 +108,11 @@ impl ParsedSource {
         diagnostics
     }
 
-    pub(crate) fn syntax_diagnostics(&self) -> Vec<Diagnostic> {
-        let mut diagnostics = Vec::new();
-        recovery::collect_diagnostics(self.tree.root_node(), &mut diagnostics);
-        diagnostics
-    }
-
-    pub fn symbol_at(&self, source: &str, offset: usize) -> Option<Symbol> {
+    fn symbol_at(&self, source: &str, offset: usize) -> Option<Symbol> {
         self.semantic(source).symbol_at(offset)
     }
 
-    pub fn references_at(
+    fn references_at(
         &self,
         source: &str,
         offset: usize,
@@ -163,12 +122,12 @@ impl ParsedSource {
             .references_at(offset, include_declaration)
     }
 
-    pub fn builtin_type_documentation(
+    fn builtin_type_documentation(
         &self,
         source: &str,
         offset: usize,
     ) -> Option<BuiltinTypeDocumentation> {
-        let root = self.tree.root_node();
+        let root = self.root();
         if offset >= root.end_byte() {
             return None;
         }
@@ -202,37 +161,6 @@ impl ParsedSource {
             signature,
             description: info.description.clone(),
             span,
-        })
-    }
-
-    pub fn attribute_documentation(
-        &self,
-        source: &str,
-        offset: usize,
-    ) -> Option<KeywordDocumentation> {
-        attribute::documentation(self.tree.root_node(), source, offset)
-    }
-
-    pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {
-        if offset >= self.tree.root_node().end_byte() {
-            return None;
-        }
-        let token = self
-            .tree
-            .root_node()
-            .descendant_for_byte_range(offset, offset + 1)?;
-        let topic = match token.kind() {
-            "function" => "nv::syntax::function",
-            "let" | "var" | "const" => "nv::syntax::let",
-            "struct" | "init" => "nv::syntax::struct",
-            _ => return project::documentation(token, offset),
-        };
-        if token.is_missing() {
-            return None;
-        }
-        Some(KeywordDocumentation {
-            topic: documentation::find(topic)?,
-            span: token.byte_range(),
         })
     }
 }
@@ -303,7 +231,7 @@ impl<'a> ModuleAnalysis {
         source: &'a str,
         file: FileId,
     ) -> Vec<ParameterTypeHint<'a>> {
-        inlay::collect(parsed.tree.root_node(), source, self.model(file.index()))
+        inlay::collect(parsed.root(), source, self.model(file.index()))
     }
 
     pub fn completions(
@@ -314,7 +242,7 @@ impl<'a> ModuleAnalysis {
     ) -> Vec<Completion<'a>> {
         let file = file.index();
         let (parsed, source) = files[file];
-        let root = parsed.tree.root_node();
+        let root = parsed.root();
         let bundled = self
             .package_layout()
             .is_some_and(|(paths, _)| semantic::core::module_at_path(&paths[file]).is_some());
@@ -362,8 +290,7 @@ impl<'a> ModuleAnalysis {
                 continue;
             };
             if let Some(record) = parsed
-                .tree
-                .root_node()
+                .root()
                 .named_descendant_for_byte_range(start, start + 1)
                 .and_then(|name| name.parent())
                 .filter(|node| node.kind() == "struct_declaration")
@@ -386,7 +313,7 @@ impl<'a> ModuleAnalysis {
         let (parsed, source) = files[file];
         let model = self.model(file);
         let functions = module_callables(files, file, self);
-        signature_help::at(parsed.tree.root_node(), source, offset, model, &functions)
+        signature_help::at(parsed.root(), source, offset, model, &functions)
     }
 }
 
@@ -394,7 +321,7 @@ fn file_callables<'tree, 'a>(
     parsed: &'tree ParsedSource,
     source: &'a str,
 ) -> Vec<call::Callable<'tree, 'a>> {
-    call::functions(parsed.tree.root_node())
+    call::functions(parsed.root())
         .into_iter()
         .map(|node| call::Callable { node, source })
         .collect()
@@ -429,8 +356,7 @@ fn module_callables<'tree, 'a>(
 
 fn callable_at(parsed: &ParsedSource, start: usize) -> Option<Node<'_>> {
     parsed
-        .tree
-        .root_node()
+        .root()
         .descendant_for_byte_range(start, start + 1)?
         .parent()
         .filter(|node| {
@@ -439,15 +365,4 @@ fn callable_at(parsed: &ParsedSource, start: usize) -> Option<Node<'_>> {
                 "function_declaration" | "initializer_declaration" | "operation_function"
             )
         })
-}
-
-pub fn parse(source: &str) -> Result<ParsedSource, String> {
-    let mut parser = Parser::new();
-    parser
-        .set_language(&tree_sitter_nieve::LANGUAGE.into())
-        .map_err(|error| error.to_string())?;
-    let tree = parser
-        .parse(source, None)
-        .ok_or_else(|| "parser did not produce a syntax tree".to_owned())?;
-    Ok(ParsedSource { tree })
 }

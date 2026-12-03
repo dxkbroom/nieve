@@ -1,3 +1,4 @@
+use crate::SourceAnalysis as _;
 use crate::parse;
 
 fn codes(source: &str) -> Vec<&'static str> {

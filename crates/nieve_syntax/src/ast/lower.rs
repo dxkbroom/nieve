@@ -6,7 +6,7 @@ use super::{
     SourceFile, Statement, Struct, Text, TypeDeclaration, TypeName,
 };
 
-pub(in crate::syntax) fn lower(root: Node<'_>, source: &str) -> SourceFile {
+pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
     SourceFile {
         operations: children(root, "operation_declaration", |node| {
             Some(Operation {
