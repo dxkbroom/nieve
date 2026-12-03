@@ -76,6 +76,15 @@ impl ParsedSource {
     /// The `project::*` directives of a manifest, with their single argument.
     pub fn project_directives(&self, source: &str) -> impl Iterator<Item = (&'static str, String)> {
         project::directives(self.tree.root_node(), source)
+            .map(|(directive, name, _)| (directive, name))
+    }
+
+    /// The `project::*` directives of a manifest, with their argument and its span.
+    pub fn project_directive_spans(
+        &self,
+        source: &str,
+    ) -> impl Iterator<Item = (&'static str, String, std::ops::Range<usize>)> {
+        project::directives(self.tree.root_node(), source)
     }
 
     /// Report the syntax errors recovered while parsing.
