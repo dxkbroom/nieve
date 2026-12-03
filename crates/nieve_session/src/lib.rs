@@ -338,4 +338,6 @@ impl Snapshot {
 #[cfg(test)]
 mod graph_tests;
 #[cfg(test)]
+mod scope_tests;
+#[cfg(test)]
 mod tests;
