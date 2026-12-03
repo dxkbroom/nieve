@@ -2388,6 +2388,28 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("syntax/valid/string_literals.nv:72..81") references syntax/valid/string_literals.nv:72..81 syntax/valid/string_literals.nv:193..202
 @204 Constant syntax/valid/string_literals.nv:32..38 const STATUS: String
   definition Some("syntax/valid/string_literals.nv:32..38") references syntax/valid/string_literals.nv:32..38 syntax/valid/string_literals.nv:204..210
+== syntax/valid
+-- syntax/valid/string_literals.nv
+@6 Constant syntax/valid/string_literals.nv:6..10 const ZONE: String
+  definition Some("syntax/valid/string_literals.nv:6..10") references syntax/valid/string_literals.nv:6..10 syntax/valid/string_literals.nv:187..191
+@32 Constant syntax/valid/string_literals.nv:32..38 const STATUS: String
+  definition Some("syntax/valid/string_literals.nv:32..38") references syntax/valid/string_literals.nv:32..38 syntax/valid/string_literals.nv:204..210
+@72 Constant syntax/valid/string_literals.nv:72..81 const SNOWFLAKE: String
+  definition Some("syntax/valid/string_literals.nv:72..81") references syntax/valid/string_literals.nv:72..81 syntax/valid/string_literals.nv:193..202
+@102 Constant syntax/valid/string_literals.nv:102..113 const REPORT_PATH: String
+  definition Some("syntax/valid/string_literals.nv:102..113") references syntax/valid/string_literals.nv:102..113
+@147 Function syntax/valid/string_literals.nv:147..161 function report_heading() -> List<String>
+  definition Some("syntax/valid/string_literals.nv:147..161") references syntax/valid/string_literals.nv:147..161
+@167 BuiltinType <bundled nv>/src/collections.nv:209..213 pub type List<T>;
+  definition Some("<bundled nv>/src/collections.nv:209..213") references syntax/valid/string_literals.nv:167..171 <bundled nv>/src/collections.nv:209..213 <bundled nv>/src/collections.nv:250..254 <bundled nv>/src/collections.nv:335..339 <bundled nv>/src/collections.nv:347..351 <bundled nv>/src/collections.nv:387..391
+@172 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references syntax/valid/string_literals.nv:172..178 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498
+@187 Constant syntax/valid/string_literals.nv:6..10 const ZONE: String
+  definition Some("syntax/valid/string_literals.nv:6..10") references syntax/valid/string_literals.nv:6..10 syntax/valid/string_literals.nv:187..191
+@193 Constant syntax/valid/string_literals.nv:72..81 const SNOWFLAKE: String
+  definition Some("syntax/valid/string_literals.nv:72..81") references syntax/valid/string_literals.nv:72..81 syntax/valid/string_literals.nv:193..202
+@204 Constant syntax/valid/string_literals.nv:32..38 const STATUS: String
+  definition Some("syntax/valid/string_literals.nv:32..38") references syntax/valid/string_literals.nv:32..38 syntax/valid/string_literals.nv:204..210
 == semantics/invalid
 -- semantics/invalid/unknown_type.nv
 diag nv::semantic::unknown_type 23..30

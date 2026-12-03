@@ -158,34 +158,39 @@ fn duplicate<T>(value: T) -> (T, T)
 where T: Clone { (value.clone(), value) }
 ```
 
-## 6. Rich callable types (proposal)
+## 6. Rich callable types
 
-`Function<A, B>` is inadequate as the canonical surface representation: labels, defaultable slots,
-receiver mode, generic binders and effects matter. Reuse a bodyless signature with a `function`
-introducer, reserving parentheses for callable argument/parameter lists rather than grouping.
+`Function<A, B>` is inadequate as the canonical surface representation: labels, generic binders and
+effects matter. A function type reuses a bodyless signature with the word `function`. Parentheses
+are a parameter list, not grouping. There is no short `(Int) -> Int` form.
+
+External labels are part of the type. Local binding names are not. Defaults are not part of the
+type: `connect(host: String, port: Int = 443)` inhabits `function(host: String, port: Int) -> ...`.
+Calling the original declaration may omit `port`; calling through a function value must pass every
+slot the type lists.
 
 ```nieve
-type Connector = function(host: String, port: Int = default)
-    -> Connection throws NetworkError requires network;
-
+type Connector = function(host: String, port: Int) -> Connection throws NetworkError;
 type Transform<T, U> = function(_ value: T) -> U;
-type Decoder = function<T>(_ source: Buffer) -> T
-    throws DecodeError when T: Decodable;
+type Errors = NetworkError | Timeout;
 ```
 
-`= default` is an experimental marker for an omitted argument accepted by the callable, not a
-default expression evaluated in a type. The concrete callable supplies its default. Generic function
-values such as `Decoder` are more demanding than monomorphic closures; rank, instantiation and ABI
-support are open. Suspension syntax is also open; a callable type must track it independently of
-whether calls require `await`.
+How requirements are written in a function type is still open; do not write them here. Generic
+function values such as a parameterized `Decoder` are more demanding than monomorphic closures;
+rank, instantiation and ABI support are open. Suspension syntax is also open; a callable type must
+track it independently of whether calls require `await`.
 
 ```nieve
+function connect(host: String, port: Int = 443) -> Connection throws NetworkError {
+    // ...
+}
+
 let connect_remote: Connector = connect;
-connect_remote(host: "example.org");
+connect_remote(host: "example.org", port: 443);
 ```
 
 Swift function declarations have labels, but Swift function *types* erase those labels and do not
-preserve declaration defaults:
+preserve declaration defaults. Nieve keeps labels on the type and omits defaults:
 
 ```swift
 func connect(host: String, port: Int = 443) -> String { host }
@@ -193,11 +198,16 @@ let f: (String, Int) -> String = connect
 let result = f("example.org", 443)
 ```
 
-Nieve should explore retaining labels in callable types instead. Internal names, concrete default
-expressions, docs, source spans and declaration identity belong to descriptors, not structural type
-equality. External labels and default availability affect which calls are legal and should be
-preserved if invocation through a value is to retain the same syntax. Whether an unlabeled
-positional adapter can be inferred is open; explicit adapters are safer.
+```nieve
+function connect(host: String, port: Int = 443) -> String { host }
+let f: function(host: String, port: Int) -> String = connect;
+let result = f(host: "example.org", port: 443);
+```
+
+Internal names, concrete default expressions, docs, source spans and declaration identity belong to
+descriptors, not structural type equality. External labels affect which calls are legal and are
+preserved so invocation through a value retains the same syntax. Whether an unlabeled positional
+adapter can be inferred is open; explicit adapters are safer. UFCS was considered and rejected.
 
 Kotlin inspiration for receiver and suspension types:
 

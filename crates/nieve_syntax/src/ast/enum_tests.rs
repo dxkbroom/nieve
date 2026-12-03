@@ -36,7 +36,9 @@ fn lowers_unit_positional_and_named_variants() {
     );
     assert_eq!(enumeration.variants[0].payload, EnumPayload::Unit);
     match &enumeration.variants[1].payload {
-        EnumPayload::Positional(Some(ty)) => assert_eq!(ty.name.text, Name::new("T")),
+        EnumPayload::Positional(Some(ty)) => {
+            assert_eq!(ty.named().unwrap().0.text, Name::new("T"))
+        }
         payload => panic!("{payload:?}"),
     }
     match &enumeration.variants[2].payload {
@@ -47,7 +49,11 @@ fn lowers_unit_positional_and_named_variants() {
                 Some(Name::new("x"))
             );
             assert_eq!(
-                fields[0].ty.as_ref().map(|ty| ty.name.text),
+                fields[0]
+                    .ty
+                    .as_ref()
+                    .and_then(|ty| ty.named())
+                    .map(|(name, _)| name.text),
                 Some(Name::new("Int"))
             );
             assert_eq!(

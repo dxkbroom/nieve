@@ -22,6 +22,10 @@ pub(crate) fn function_effects<'db>(db: &'db dyn Db, function: FunctionId<'db>) 
     }
     let mut effects = EffectSet::default();
     for target in effect_callees(db, function) {
+        if let Some(errors) = &target.value_errors {
+            effects.extend(target.each_error(errors));
+            continue;
+        }
         if let Some(callee) = function_for_body(db, function.package(db), target.id) {
             effects.extend(target.each_error(function_effects(db, callee)));
         }

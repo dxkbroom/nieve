@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use nieve_analysis::ast::{
     Argument, Binding, BindingKind, Block, EnumPayload, Expr, Function, Literal, ParameterLabel,
-    SourceFile, Statement, Text, TypeName,
+    SourceFile, Statement, Text, TypeKind, TypeName,
 };
 
 pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
@@ -360,16 +360,53 @@ fn literal(value: &Literal) -> impl Display + '_ {
 fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
     fmt::from_fn(move |f| match ty {
         Some(ty) => {
-            write!(f, "{}", ty.name.text)?;
-            if !ty.arguments.is_empty() {
-                f.write_str("<")?;
-                for (index, arg) in ty.arguments.iter().enumerate() {
-                    if index > 0 {
-                        f.write_str(", ")?;
+            match &ty.kind {
+                TypeKind::Named { name, arguments } => {
+                    write!(f, "{}", name.text)?;
+                    if !arguments.is_empty() {
+                        f.write_str("<")?;
+                        for (index, arg) in arguments.iter().enumerate() {
+                            if index > 0 {
+                                f.write_str(", ")?;
+                            }
+                            write!(f, "{}", type_name(Some(arg)))?;
+                        }
+                        f.write_str(">")?;
                     }
-                    write!(f, "{}", type_name(Some(arg)))?;
                 }
-                f.write_str(">")?;
+                TypeKind::Function {
+                    parameters,
+                    return_type,
+                    error_type,
+                } => {
+                    f.write_str("function(")?;
+                    for (index, parameter) in parameters.iter().enumerate() {
+                        if index > 0 {
+                            f.write_str(", ")?;
+                        }
+                        match &parameter.external_label {
+                            ParameterLabel::Named(label) => write!(f, "{} ", label.text)?,
+                            ParameterLabel::Positional(_) => f.write_str("_ ")?,
+                            ParameterLabel::Implicit => {}
+                        }
+                        if let Some(binding) = &parameter.binding {
+                            write!(f, "{}", binding.text)?;
+                        }
+                        write!(f, ": {}", type_name(parameter.ty.as_ref()))?;
+                    }
+                    write!(f, ") -> {}", type_name(return_type.as_deref()))?;
+                    if let Some(error) = error_type {
+                        write!(f, " throws {}", type_name(Some(error)))?;
+                    }
+                }
+                TypeKind::Union { members } => {
+                    for (index, member) in members.iter().enumerate() {
+                        if index > 0 {
+                            f.write_str(" | ")?;
+                        }
+                        write!(f, "{}", type_name(Some(member)))?;
+                    }
+                }
             }
             write!(f, " {}", span(&ty.span))
         }

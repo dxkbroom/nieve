@@ -115,7 +115,37 @@ pub(super) fn collect(
             });
         }
     }
-    let exports = scopes.clone();
+    let mut exports = scopes.clone();
+    for (file, (ast, _)) in files.iter().enumerate() {
+        if modules.core_module(file).is_some() {
+            continue;
+        }
+        for declaration in &ast.types {
+            let Some(target) = &declaration.target else {
+                models[file].diagnostics.push(Diagnostic {
+                    code: "nv::semantic::type_declaration",
+                    message: "a type alias needs a right-hand type".into(),
+                    span: declaration.name.span.clone(),
+                });
+                continue;
+            };
+            if scopes[file].contains_key(declaration.name.text.as_str()) {
+                models[file].diagnostics.push(Diagnostic {
+                    code: "nv::semantic::duplicate_type",
+                    message: format!("type `{}` is already declared", declaration.name.text),
+                    span: declaration.name.span.clone(),
+                });
+                continue;
+            }
+            let Some(ty) = models[file].resolve_type(target, &[], None, &scopes[file]) else {
+                continue;
+            };
+            scopes[file].insert(declaration.name.text.to_string(), ty.clone());
+            if declaration.public {
+                exports[file].insert(declaration.name.text.to_string(), ty);
+            }
+        }
+    }
     for (file, (ast, _)) in files.iter().enumerate() {
         for import in ast.imports.iter().filter(|import| import.types) {
             let path = path_name(&import.path);
@@ -186,6 +216,8 @@ pub(super) fn collect(
                         target: DefKey::Item(key),
                         kind: SymbolKind::Struct,
                     });
+                } else if let Some(ty) = ty {
+                    scopes[file].insert(member.text.to_string(), ty);
                 }
             }
         }
@@ -211,10 +243,10 @@ pub(super) fn collect(
                 continue;
             }
             for (name, ty) in types.iter() {
-                let Type::Struct(key) = ty else {
-                    continue;
-                };
-                if target != file && !records[positions[key]].declaration.public {
+                if let Type::Struct(key) = ty
+                    && target != file
+                    && !records[positions[key]].declaration.public
+                {
                     continue;
                 }
                 for (alias, &index) in &modules.aliases[file] {

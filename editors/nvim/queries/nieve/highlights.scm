@@ -29,7 +29,7 @@
 (call_expression callee: (identifier) @function.call)
 (parameter binding: (identifier) @variable.parameter)
 ["operation" "operations" "export" "as" "literal_defaults"] @keyword
-"|>" @operator
+["|>" "|"] @operator
 ((argument label: (identifier) value: (identifier) @keyword)
   (#eq? @keyword "default"))
 (operation_declaration name: (identifier) @function)

@@ -1,0 +1,14 @@
+type Errors = Int | String;
+
+type Mapper = function(_ id: Int) -> Int throws Errors;
+
+function apply(
+    _ action: function(_ id: Int) -> Int,
+    _ id: Int
+) -> Int {
+    1
+}
+
+function greet(_ to: function(to name: String) -> String) -> String {
+    "ok"
+}

@@ -27,3 +27,26 @@ See [function parameters](parameter.md), [function calls](call.md), and [local b
 
 Put type parameters after the function name, as in
 `function identity<T>(_ value: T) -> T { value }`. See [generics](generics.md).
+
+## Function types
+
+A type can be a function type. Write the word `function`, a parameter list, `->`, and a return
+type. Labels are part of the type; defaults are not. There is no short `(Int) -> Int` form.
+
+```nieve
+type Mapper = function(_ id: Int) -> Int;
+
+function apply(_ action: Mapper, _ id: Int) -> Int {
+    action(id)
+}
+```
+
+`throws` on a function type may name a union, and a `type` alias may be a union:
+
+```nieve
+type Errors = NetworkError | Timeout;
+
+function parse(_ value: Int) -> Int throws NetworkError | Timeout {
+    value
+}
+```

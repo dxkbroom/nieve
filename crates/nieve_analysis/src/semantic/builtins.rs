@@ -53,9 +53,14 @@ impl CoreTypes {
             let path = format!("nv::{}", core::SOURCES[module].0);
             for (declaration, ty) in ast.types.iter().enumerate() {
                 let primitive = ty.target.as_ref().map_or(ty, |target| {
+                    let target_name = target
+                        .named()
+                        .expect("nv type alias names a type in its module")
+                        .0
+                        .text;
                     ast.types
                         .iter()
-                        .find(|item| item.name.text == target.name.text && item.target.is_none())
+                        .find(|item| item.name.text == target_name && item.target.is_none())
                         .expect("nv type alias resolves to a primitive in its module")
                 });
                 let hook = core::annotation(&primitive.annotations, "compiler::primitive")

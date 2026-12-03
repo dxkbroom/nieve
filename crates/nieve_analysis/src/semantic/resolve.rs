@@ -10,7 +10,7 @@ use std::{
 
 use crate::syntax::ast::{
     Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
-    Statement, Text, TypeName,
+    Statement, Text, TypeKind, TypeName,
 };
 use crate::{Diagnostic, FileId, ast};
 
@@ -29,7 +29,7 @@ use super::{
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeLookup, TypeScope};
 use super::source_text::{Input, SourceText};
-use super::types::{EffectSet, Primitive, Type};
+use super::types::{EffectSet, FunctionParam, Primitive, Type};
 
 pub(crate) use collections::CollectionImpl;
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
@@ -43,6 +43,7 @@ enum ShapeType {
     /// Two function types have the same shape when their parameters and results do; the
     /// errors they throw do not distinguish overloads.
     Function(Vec<ShapeType>, Box<ShapeType>),
+    Union(Vec<ShapeType>),
 }
 
 type CallShape = (usize, Vec<(Option<Name>, Option<ShapeType>)>);
@@ -315,6 +316,31 @@ fn differs(expected: &Type, actual: &Type) -> bool {
     !actual.inhabits(expected)
 }
 
+fn declared_function_type(function: &FunctionInfo) -> Type {
+    Type::function(
+        function
+            .parameters
+            .iter()
+            .map(|parameter| FunctionParam {
+                label: parameter.label,
+                binding: parameter.binding.as_ref().map(|binding| binding.text),
+                ty: parameter.ty.clone().unwrap_or(Type::Hole),
+            })
+            .collect(),
+        function.return_type.clone().unwrap_or(Type::Hole),
+        super::effects::declared(function),
+    )
+}
+
+fn escaping_function_message(error: &Type, expected: &Type) -> String {
+    match expected {
+        Type::Function(function) if function.effects.iter().next().is_some() => {
+            format!("this function throws `{error}`, but the expected type allows `{expected}`")
+        }
+        _ => format!("this function throws `{error}`, but the expected type allows no errors"),
+    }
+}
+
 /// Everything before bodies: modules, types, records, signatures, imports, operations,
 /// constants and parameter defaults.
 pub(crate) fn analyze_scope(
@@ -327,7 +353,6 @@ pub(crate) fn analyze_scope(
     for (file, (ast, source)) in files.iter().enumerate() {
         for (declaration, ty) in ast.types.iter().enumerate() {
             let Some(module) = modules.core_module(file) else {
-                models[file].report("nv::semantic::type_declaration", "primitive and alias declarations are currently supplied by the bundled nv package".into(), ty.name.span.clone());
                 continue;
             };
             core::check_annotations(&ty.annotations, core::TYPE_ATTRIBUTES, &mut models[file]);
@@ -421,15 +446,14 @@ pub(crate) fn analyze_scope(
                 let index = declarations.len();
                 operation_functions.insert(index, implementation);
                 let mut scope = types[file].clone();
-                if implementation.target.arguments.is_empty()
+                if let Some((name, arguments)) = implementation.target.named()
+                    && arguments.is_empty()
                     && let Some(ty) = types[file]
-                        .get(&normalize(implementation.target.name.text.as_str()))
+                        .get(&normalize(name.text.as_str()))
                         .cloned()
                         .or_else(|| {
-                            core.is_builtin_type(implementation.target.name.text.as_str())
-                                .then(|| {
-                                    core.builtin_type(implementation.target.name.text.as_str())
-                                })
+                            core.is_builtin_type(name.text.as_str())
+                                .then(|| core.builtin_type(name.text.as_str()))
                                 .flatten()
                         })
                 {
@@ -1003,7 +1027,11 @@ impl PackageScope {
             function
                 .parameters
                 .iter()
-                .map(|parameter| parameter.ty.clone().unwrap_or(Type::Hole))
+                .map(|parameter| FunctionParam {
+                    label: parameter.label,
+                    binding: parameter.binding.as_ref().map(|binding| binding.text),
+                    ty: parameter.ty.clone().unwrap_or(Type::Hole),
+                })
                 .collect(),
             function.return_type.clone().unwrap_or(Type::Hole),
             effects,
@@ -1075,9 +1103,14 @@ fn shape_type(ty: &Type) -> ShapeType {
             ShapeType::Applied(*primitive, arguments.iter().map(shape_type).collect())
         }
         Type::Function(function) => ShapeType::Function(
-            function.parameters.iter().map(shape_type).collect(),
+            function
+                .parameters
+                .iter()
+                .map(|parameter| shape_type(&parameter.ty))
+                .collect(),
             Box::new(shape_type(&function.return_type)),
         ),
+        Type::Union(members) => ShapeType::Union(members.iter().map(shape_type).collect()),
     }
 }
 
@@ -1419,8 +1452,63 @@ impl SemanticModel {
         owner: Option<FunctionKey>,
         types: &dyn TypeLookup,
     ) -> Option<Type> {
-        let name = ty.name.text;
-        let normalized = normalize(name.as_str());
+        match &ty.kind {
+            TypeKind::Union { members } => members
+                .iter()
+                .map(|member| self.resolve_type(member, parameters, owner, types))
+                .collect::<Option<Vec<_>>>()
+                .map(Type::union),
+            TypeKind::Function {
+                parameters: slots,
+                return_type,
+                error_type,
+            } => {
+                let parameter_types = slots
+                    .iter()
+                    .map(|parameter| {
+                        let ty = parameter
+                            .ty
+                            .as_ref()
+                            .and_then(|ty| self.resolve_type(ty, parameters, owner, types))?;
+                        let binding = parameter.binding.as_ref().map(|binding| binding.text);
+                        let label = match &parameter.external_label {
+                            ParameterLabel::Positional(_) => None,
+                            ParameterLabel::Named(label) => Some(label.text),
+                            ParameterLabel::Implicit => binding,
+                        };
+                        Some(FunctionParam { label, binding, ty })
+                    })
+                    .collect::<Option<_>>()?;
+                let return_type = return_type
+                    .as_deref()
+                    .and_then(|ty| self.resolve_type(ty, parameters, owner, types))?;
+                let mut effects = EffectSet::default();
+                if let Some(error) = error_type.as_deref() {
+                    let ty = self.resolve_type(error, parameters, owner, types)?;
+                    for member in ty.members() {
+                        if *member != Type::Builtin(Primitive::Never) {
+                            effects.insert(member.clone());
+                        }
+                    }
+                }
+                Some(Type::function(parameter_types, return_type, effects))
+            }
+            TypeKind::Named { name, arguments } => {
+                self.resolve_named_type(name, arguments, &ty.span, parameters, owner, types)
+            }
+        }
+    }
+
+    fn resolve_named_type(
+        &mut self,
+        name: &Text,
+        arguments: &[TypeName],
+        span: &Range<usize>,
+        parameters: &[Name],
+        owner: Option<FunctionKey>,
+        types: &dyn TypeLookup,
+    ) -> Option<Type> {
+        let normalized = normalize(name.text.as_str());
         // Explicit imports and local declarations rank above the prelude.
         if let Some(info) = types
             .builtin_alias(&normalized)
@@ -1432,18 +1520,18 @@ impl SemanticModel {
             .cloned()
         {
             let arity = info.parameters.len();
-            if ty.arguments.len() != arity {
+            if arguments.len() != arity {
                 self.report(
                     "nv::semantic::type_argument_count",
-                    format!("`{name}` expects {arity} type arguments"),
-                    ty.span.clone(),
+                    format!("`{}` expects {arity} type arguments", name.text),
+                    span.clone(),
                 );
                 return None;
             }
             // Type parameters stay source-level bindings even if a bundled type has that name.
-            if !parameters.contains(&name) || arity > 0 {
+            if !parameters.contains(&name.text) || arity > 0 {
                 self.references.push(Reference {
-                    span: ty.name.span.clone(),
+                    span: name.span.clone(),
                     target: DefKey::BuiltinType {
                         module: info.module,
                         declaration: info.declaration,
@@ -1453,28 +1541,26 @@ impl SemanticModel {
                 if arity == 0 {
                     return Some(Type::Builtin(info.primitive));
                 }
-                let arguments = ty
-                    .arguments
+                let arguments = arguments
                     .iter()
                     .map(|argument| self.resolve_type(argument, parameters, owner, types))
                     .collect::<Option<_>>()?;
                 return Some(Type::Applied(info.primitive, arguments));
             }
         }
-        if !ty.arguments.is_empty() {
+        if !arguments.is_empty() {
             self.report(
                 "nv::semantic::type_argument_count",
-                format!("`{name}` does not accept type arguments"),
-                ty.span.clone(),
+                format!("`{}` does not accept type arguments", name.text),
+                span.clone(),
             );
             return None;
         }
-        let ty = &ty.name;
-        let source_type_span = &ty.span;
-        if let Some(parameter) = parameters.iter().position(|name| *name == ty.text) {
+        let source_type_span = &name.span;
+        if let Some(parameter) = parameters.iter().position(|item| *item == name.text) {
             let owner = owner.expect("type parameters belong to a declared function");
             self.references.push(Reference {
-                span: ty.span.clone(),
+                span: name.span.clone(),
                 target: DefKey::TypeParameter {
                     owner,
                     index: parameter,
@@ -1484,10 +1570,10 @@ impl SemanticModel {
             Some(Type::Parameter {
                 function: Arc::new(owner),
                 index: parameter,
-                name: ty.text,
+                name: name.text,
             })
         } else if let Some(ty) =
-            types.type_named(super::module::normalize(ty.text.as_str()).as_str())
+            types.type_named(super::module::normalize(name.text.as_str()).as_str())
         {
             if let Type::Struct(key) = ty {
                 self.references.push(Reference {
@@ -1497,10 +1583,10 @@ impl SemanticModel {
                 });
             }
             Some(ty.clone())
-        } else if self.core.is_builtin_type(ty.text.as_str()) {
-            self.core.builtin_type(ty.text.as_str())
+        } else if self.core.is_builtin_type(name.text.as_str()) {
+            self.core.builtin_type(name.text.as_str())
         } else {
-            self.core.check_type(&mut self.diagnostics, ty);
+            self.core.check_type(&mut self.diagnostics, name);
             None
         }
     }
@@ -1678,15 +1764,39 @@ impl SemanticModel {
                     self.report("nv::semantic::typed_literal_annotation", "a binding initialized directly by a typed literal cannot have a type annotation".into(), expression_span(value));
                 }
                 actual = self.resolve_expected(value, expected.as_ref(), body, scope);
+                if expected.is_none()
+                    && actual.is_none()
+                    && let Expr::Name(name) = value
+                    && let Some(indices) = scope.resolver.name(name.text)
+                    && indices.len() > 1
+                {
+                    self.report(
+                        "nv::semantic::ambiguous_call",
+                        format!(
+                            "`{}` is ambiguous between {} overloads",
+                            name.text,
+                            indices.len()
+                        ),
+                        name.span.clone(),
+                    );
+                }
             }
-            if let (Some(expected), Some(actual)) = (expected.as_ref(), actual.as_ref())
-                && differs(expected, actual)
-            {
-                self.report(
-                    "nv::semantic::binding_type",
-                    format!("expected `{expected}`, found `{actual}`"),
-                    expression_span(value),
-                );
+            if let (Some(expected), Some(actual)) = (expected.as_ref(), actual.as_ref()) {
+                if let Some(errors) = actual.throws_beyond(expected) {
+                    for error in errors {
+                        self.report(
+                            "nv::semantic::escaping_error",
+                            escaping_function_message(&error, expected),
+                            expression_span(value),
+                        );
+                    }
+                } else if differs(expected, actual) {
+                    self.report(
+                        "nv::semantic::binding_type",
+                        format!("expected `{expected}`, found `{actual}`"),
+                        expression_span(value),
+                    );
+                }
             }
         }
         (expected.or_else(|| actual.clone()), actual)
@@ -2050,18 +2160,63 @@ impl SemanticModel {
                     });
                     return ty.clone();
                 }
-                // A function used as a value may be any member of its family, so each counts as
-                // used. Bare function names only bind a single-declaration family.
                 if let Some(indices) = scope.resolver.name(name.text) {
-                    for &key in indices.iter() {
-                        self.use_function(body, key);
-                    }
                     if let [key] = indices.as_ref() {
+                        self.use_function(body, *key);
+                        let function = scope.resolver.function(*key);
                         self.references.push(Reference {
                             span: name.span.clone(),
-                            target: scope.resolver.function(*key).definition,
+                            target: function.definition,
                             kind: SymbolKind::Function,
                         });
+                        return Some(declared_function_type(function));
+                    }
+                    if let Some(wanted @ Type::Function(_)) = expected {
+                        let matches: Vec<_> = indices
+                            .iter()
+                            .copied()
+                            .filter_map(|key| {
+                                let ty = declared_function_type(scope.resolver.function(key));
+                                (ty.inhabits(wanted) || ty.throws_beyond(wanted).is_some())
+                                    .then_some((key, ty))
+                            })
+                            .collect();
+                        match matches.as_slice() {
+                            [(key, ty)] => {
+                                self.use_function(body, *key);
+                                self.references.push(Reference {
+                                    span: name.span.clone(),
+                                    target: scope.resolver.function(*key).definition,
+                                    kind: SymbolKind::Function,
+                                });
+                                return Some(ty.clone());
+                            }
+                            [] => {
+                                self.report(
+                                    "nv::semantic::no_match",
+                                    format!(
+                                        "no overload of `{}` matches the expected function type",
+                                        name.text
+                                    ),
+                                    name.span.clone(),
+                                );
+                            }
+                            _ => {
+                                self.report(
+                                    "nv::semantic::ambiguous_call",
+                                    format!(
+                                        "`{}` is ambiguous between {} overloads",
+                                        name.text,
+                                        matches.len()
+                                    ),
+                                    name.span.clone(),
+                                );
+                            }
+                        }
+                    } else {
+                        for &key in indices.iter() {
+                            self.use_function(body, key);
+                        }
                     }
                 } else {
                     self.diagnostics.push(Diagnostic {
@@ -2078,7 +2233,41 @@ impl SemanticModel {
                 type_arguments,
                 arguments,
             } => {
-                let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
+                let (contextual, mut argument_types) =
+                    self.prepare_arguments(arguments, body, scope);
+                if !contextual
+                    && let Some(name) = callee.as_ref()
+                    && let Some(family) = scope.resolver.family(name.text)
+                    && let [key] = family.as_ref()
+                {
+                    let target = scope.resolver.function(*key);
+                    if let Some(slots) = argument_slots(arguments, target) {
+                        for (index, argument) in arguments.iter().enumerate() {
+                            if argument_types.get(index) != Some(&None) {
+                                continue;
+                            }
+                            let Some(Expr::Name(argument_name)) = argument.value.as_ref() else {
+                                continue;
+                            };
+                            let Some(overloads) = scope.resolver.name(argument_name.text) else {
+                                continue;
+                            };
+                            if overloads.len() < 2 {
+                                continue;
+                            }
+                            let expected = target.parameters[slots[index]]
+                                .ty
+                                .as_ref()
+                                .map(|ty| ty.partially_substitute(&[]));
+                            argument_types[index] = self.resolve_expected(
+                                argument.value.as_ref().unwrap(),
+                                expected.as_ref(),
+                                body,
+                                scope,
+                            );
+                        }
+                    }
+                }
                 let explicit = if let Some(types) = type_arguments {
                     let resolved: Vec<_> = types
                         .iter()
@@ -2111,6 +2300,115 @@ impl SemanticModel {
         }
     }
 
+    fn call_function_value(
+        &mut self,
+        call: CallSite<'_>,
+        mut body: Body<'_>,
+        ty: Option<&Type>,
+        kind: &str,
+    ) -> Option<Type> {
+        let callee = call.callee;
+        let Type::Function(function) = ty? else {
+            self.diagnostics.push(Diagnostic {
+                code: "nv::semantic::not_callable",
+                message: format!("`{}` is a {kind}, not a function", callee.text),
+                span: callee.span.clone(),
+            });
+            return None;
+        };
+        if call.arguments.len() != function.parameters.len() {
+            self.diagnostics.push(Diagnostic {
+                code: "nv::semantic::argument_count",
+                message: argument_count_message(function.parameters.len(), call.arguments.len()),
+                span: call.span.clone(),
+            });
+            return None;
+        }
+        for (index, (argument, parameter)) in
+            call.arguments.iter().zip(&function.parameters).enumerate()
+        {
+            match (
+                parameter.label,
+                argument.label.as_ref().map(|label| label.text),
+            ) {
+                (Some(expected), Some(actual)) if expected == actual => {}
+                (Some(expected), Some(actual)) => {
+                    self.diagnostics.push(Diagnostic {
+                        code: "nv::semantic::argument_label",
+                        message: format!(
+                            "expected label `{expected}` for argument {}, found `{actual}`",
+                            index + 1
+                        ),
+                        span: argument
+                            .label
+                            .as_ref()
+                            .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
+                    });
+                }
+                (Some(expected), None) => {
+                    self.diagnostics.push(Diagnostic {
+                        code: "nv::semantic::argument_label",
+                        message: format!("expected label `{expected}` for argument {}", index + 1),
+                        span: argument.span.clone(),
+                    });
+                }
+                (None, Some(_)) => {
+                    self.diagnostics.push(Diagnostic {
+                        code: "nv::semantic::argument_label",
+                        message: format!("argument {} is positional", index + 1),
+                        span: argument
+                            .label
+                            .as_ref()
+                            .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
+                    });
+                }
+                (None, None) => {}
+            }
+            if let (Some(expected), Some(actual)) = (
+                Some(&parameter.ty),
+                call.argument_types.get(index).and_then(Option::as_ref),
+            ) {
+                if let Some(errors) = actual.throws_beyond(expected) {
+                    for error in errors {
+                        self.report(
+                            "nv::semantic::escaping_error",
+                            escaping_function_message(&error, expected),
+                            argument
+                                .value
+                                .as_ref()
+                                .map_or_else(|| argument.span.clone(), expression_span),
+                        );
+                    }
+                } else if differs(expected, actual) {
+                    self.report(
+                        "nv::semantic::argument_type",
+                        format!("expected `{expected}`, found `{actual}`"),
+                        argument
+                            .value
+                            .as_ref()
+                            .map_or_else(|| argument.span.clone(), expression_span),
+                    );
+                }
+            }
+            if call.argument_types.get(index) == Some(&Some(Type::Builtin(Primitive::Never))) {
+                body.unreachable = true;
+            }
+        }
+        if !body.unreachable {
+            self.effects.push(super::effects::Effect {
+                caller: (!body.pure).then_some(body.function.body),
+                target: super::effects::CallTarget {
+                    id: body.function.body,
+                    substitutions: Vec::new(),
+                    value_errors: Some(function.effects.clone()),
+                },
+                span: call.span.clone(),
+                delegation: false,
+            });
+        }
+        Some(function.return_type.clone())
+    }
+
     fn select_overload(
         &mut self,
         call: CallSite<'_>,
@@ -2119,21 +2417,33 @@ impl SemanticModel {
     ) -> Option<Type> {
         let callee = call.callee;
         let function = body.function;
-        if self.resolve_local(callee).is_some() {
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::not_callable",
-                message: format!("`{}` is a local binding, not a function", callee.text),
-                span: callee.span.clone(),
-            });
-            return None;
+        if let Some(ty) = self.resolve_local(callee) {
+            return self.call_function_value(call, body, ty.as_ref(), "local binding");
         }
-        if function.bindings.contains_key(&callee.text) {
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::not_callable",
-                message: format!("`{}` is a parameter, not a function", callee.text),
-                span: callee.span.clone(),
-            });
-            return None;
+        if let Some(parameter) = function.bindings.get(&callee.text) {
+            let Some(parameter) = parameter else {
+                return None;
+            };
+            if *parameter >= body.parameters {
+                self.report(
+                    "nv::semantic::default_parameter_scope",
+                    format!(
+                        "default cannot refer to parameter `{}` before it is bound",
+                        callee.text
+                    ),
+                    callee.span.clone(),
+                );
+                return None;
+            }
+            let parameter = &function.parameters[*parameter];
+            if let Some(id) = parameter.binding_id {
+                self.references.push(Reference {
+                    span: callee.span.clone(),
+                    target: id,
+                    kind: SymbolKind::Parameter,
+                });
+            }
+            return self.call_function_value(call, body, parameter.ty.as_ref(), "parameter");
         }
         let operation = if scope.resolver.family(callee.text).is_some() {
             None
@@ -2362,7 +2672,18 @@ impl SemanticModel {
             }
             if let [(index, _)] = by_labels.as_slice()
                 && let Some(error) = failure
-                && (explicit_types.is_some()
+                && (matches!(
+                    error,
+                    super::inference::Mismatch::Escaping { .. }
+                        | super::inference::Mismatch::Argument {
+                            expected: Type::Function(_),
+                            ..
+                        }
+                        | super::inference::Mismatch::Argument {
+                            actual: Type::Function(_),
+                            ..
+                        }
+                ) || explicit_types.is_some()
                     || !functions[*index].type_parameters.is_empty()
                     || matches!(functions[*index].return_type, Some(Type::Struct(_))))
             {
@@ -2611,12 +2932,23 @@ impl SemanticModel {
 
         let (index, substitutions, slots) = by_types.pop()?;
         let target = &functions[index];
-        if contextual {
+        let needs_function_expected = arguments.iter().any(|argument| {
+            matches!(
+                &argument.value,
+                Some(Expr::Name(name))
+                    if scope
+                        .resolver
+                        .name(name.text)
+                        .is_some_and(|indices| indices.len() > 1)
+            )
+        });
+        if contextual || needs_function_expected {
             self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
         }
         let call_target = super::effects::CallTarget {
             id: target.body,
             substitutions,
+            value_errors: None,
         };
         self.use_function(body, index);
         if !body.unreachable {

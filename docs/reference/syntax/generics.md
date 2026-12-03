@@ -33,3 +33,11 @@ provides too little evidence. For example, `keep<List<Int>>([])` gives the empty
 element type.
 
 See [collection initializers](collection.md) for contextual typing of brackets.
+
+Write `type Name = Type` to name a type. The right-hand side may be a union or a
+[function type](function.md#function-types).
+
+```nieve
+type Errors = NetworkError | Timeout;
+type Mapper = function(_ id: Int) -> Int throws Errors;
+```

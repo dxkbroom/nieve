@@ -53,11 +53,11 @@ fn signatures_and_struct_shapes_come_from_the_package_scope() {
     assert_eq!(checked.initializer_of, None);
     assert_eq!(
         checked.declared_type,
-        "function(Int, Int) -> Int throws InvalidRange"
+        "function(_ start: Int, _ end_exclusive: Int) -> Int throws InvalidRange"
     );
     assert_eq!(
         signature(&snapshot, package, "validate_chunk").declared_type,
-        "function(Int, Int) -> Unit"
+        "function(offset: Int, length: Int) -> Unit"
     );
     assert!(!checked.public);
 
@@ -121,6 +121,48 @@ fn signatures_and_struct_shapes_come_from_the_package_scope() {
                 |initializer| initializer.initializer_of.as_ref() == Some(chunk_id.key(db))
                     && initializer.error_type.as_deref() == Some("InvalidRange")
             )
+    );
+}
+
+#[test]
+fn declared_function_types_include_labels_and_omit_defaults() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let file = session.set_file_text(
+        path,
+        indoc! {r#"
+            function greet(to name: String) -> String {
+                name
+            }
+
+            function shout(_ text: String) -> String {
+                text
+            }
+
+            function connect(host: String, port: Int = 443) -> String {
+                host
+            }
+        "#}
+        .into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    assert_eq!(
+        signature(&snapshot, package, "greet").declared_type,
+        "function(to name: String) -> String"
+    );
+    assert_eq!(
+        signature(&snapshot, package, "shout").declared_type,
+        "function(_ text: String) -> String"
+    );
+    assert_eq!(
+        signature(&snapshot, package, "connect").declared_type,
+        "function(host: String, port: Int) -> String"
     );
 }
 

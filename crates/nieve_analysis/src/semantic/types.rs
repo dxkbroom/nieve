@@ -3,6 +3,7 @@ use nieve_base::Name;
 use super::def_key::{FunctionKey, ItemKey};
 use std::{
     fmt::{self, Display},
+    hash::{Hash, Hasher},
     sync::Arc,
 };
 
@@ -153,21 +154,83 @@ pub(crate) enum Type {
         index: usize,
         name: Name,
     },
-    /// The type of a callable. The language has no syntax for it yet; analysis uses it to
-    /// describe declared callables. Boxed so other types stay small.
+    /// The type of a callable. Boxed so other types stay small.
     Function(Arc<FunctionType>),
+    /// A `|` union of types, used in `throws A | B` and in `type` aliases.
+    Union(Arc<[Type]>),
 }
 
 /// A callable's parameter types, return type and the errors it may throw.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FunctionType {
-    pub(super) parameters: Vec<Type>,
+    pub(super) parameters: Vec<FunctionParam>,
     pub(super) return_type: Type,
     pub(super) effects: EffectSet,
 }
 
+/// One slot of a function type. Defaults are not part of the type. Binding names are
+/// rendered but not compared.
+#[derive(Clone, Debug)]
+pub(crate) struct FunctionParam {
+    /// `None` is a positional slot (`_`).
+    pub(super) label: Option<Name>,
+    pub(super) binding: Option<Name>,
+    pub(super) ty: Type,
+}
+
+impl PartialEq for FunctionParam {
+    fn eq(&self, other: &Self) -> bool {
+        self.label == other.label && self.ty == other.ty
+    }
+}
+
+impl Eq for FunctionParam {}
+
+impl Hash for FunctionParam {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.label.hash(state);
+        self.ty.hash(state);
+    }
+}
+
+impl FunctionParam {
+    fn substitute(&self, types: &[Option<Type>]) -> Option<Self> {
+        Some(Self {
+            label: self.label,
+            binding: self.binding,
+            ty: self.ty.substitute(types)?,
+        })
+    }
+
+    fn partially_substitute(&self, types: &[Option<Type>]) -> Self {
+        Self {
+            label: self.label,
+            binding: self.binding,
+            ty: self.ty.partially_substitute(types),
+        }
+    }
+}
+
+impl Display for FunctionParam {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match (self.label, self.binding) {
+            (None, None) => write!(f, "{}", self.ty),
+            (None, Some(binding)) => write!(f, "_ {binding}: {}", self.ty),
+            (Some(label), None) => write!(f, "{label}: {}", self.ty),
+            (Some(label), Some(binding)) if label == binding => {
+                write!(f, "{label}: {}", self.ty)
+            }
+            (Some(label), Some(binding)) => write!(f, "{label} {binding}: {}", self.ty),
+        }
+    }
+}
+
 impl Type {
-    pub(super) fn function(parameters: Vec<Type>, return_type: Type, effects: EffectSet) -> Self {
+    pub(super) fn function(
+        parameters: Vec<FunctionParam>,
+        return_type: Type,
+        effects: EffectSet,
+    ) -> Self {
         Self::Function(Arc::new(FunctionType {
             parameters,
             return_type,
@@ -181,10 +244,64 @@ impl Type {
 
     /// Whether a value of this type may be used where `expected` is required.
     ///
-    /// `Never` inhabits every type. It does not erase a thrown error. Any other type inhabits
-    /// only itself.
+    /// `Never` inhabits every type. It does not erase a thrown error. A function type inhabits
+    /// another when labels, parameter types, and the return type agree and every thrown error is
+    /// allowed. Any other type inhabits only itself.
     pub(super) fn inhabits(&self, expected: &Self) -> bool {
-        self.is_never() || self == expected
+        if self.is_never() || self == expected {
+            return true;
+        }
+        let (Self::Function(actual), Self::Function(wanted)) = (self, expected) else {
+            return false;
+        };
+        actual.parameters == wanted.parameters
+            && actual.return_type == wanted.return_type
+            && actual
+                .effects
+                .iter()
+                .all(|error| wanted.effects.iter().any(|allowed| allowed == error))
+    }
+
+    /// Errors this function type throws that `expected` does not allow, when labels, parameter
+    /// types, and the return type already agree.
+    pub(super) fn throws_beyond(&self, expected: &Self) -> Option<Vec<Type>> {
+        let (Self::Function(actual), Self::Function(wanted)) = (self, expected) else {
+            return None;
+        };
+        if actual.parameters != wanted.parameters || actual.return_type != wanted.return_type {
+            return None;
+        }
+        let extra: Vec<Type> = actual
+            .effects
+            .iter()
+            .filter(|error| !wanted.effects.iter().any(|allowed| allowed == *error))
+            .cloned()
+            .collect();
+        (!extra.is_empty()).then_some(extra)
+    }
+
+    pub(super) fn union(members: impl IntoIterator<Item = Type>) -> Self {
+        let mut types: Vec<Type> = Vec::new();
+        for member in members {
+            match member {
+                Self::Union(nested) => types.extend(nested.iter().cloned()),
+                other => types.push(other),
+            }
+        }
+        types.sort_by_key(|left| left.to_string());
+        types.dedup();
+        match types.len() {
+            0 => Self::Builtin(Primitive::Never),
+            1 => types.pop().unwrap(),
+            _ => Self::Union(types.into()),
+        }
+    }
+
+    pub(super) fn members(&self) -> &[Type] {
+        match self {
+            Self::Union(members) => members.as_ref(),
+            other => std::slice::from_ref(other),
+        }
     }
 }
 
@@ -263,11 +380,16 @@ impl Type {
                 function
                     .parameters
                     .iter()
-                    .map(|ty| ty.substitute(types))
+                    .map(|parameter| parameter.substitute(types))
                     .collect::<Option<_>>()?,
                 function.return_type.substitute(types)?,
                 function.effects.substitute(types),
             )),
+            Self::Union(members) => members
+                .iter()
+                .map(|ty| ty.substitute(types))
+                .collect::<Option<Vec<_>>>()
+                .map(Self::union),
         }
     }
 }
@@ -287,7 +409,7 @@ impl Type {
                 function
                     .parameters
                     .iter()
-                    .map(|ty| ty.partially_substitute(types))
+                    .map(|parameter| parameter.partially_substitute(types))
                     .collect(),
                 function.return_type.partially_substitute(types),
                 function
@@ -296,6 +418,9 @@ impl Type {
                     .map(|ty| ty.partially_substitute(types))
                     .collect(),
             ),
+            Self::Union(members) => {
+                Self::union(members.iter().map(|ty| ty.partially_substitute(types)))
+            }
             _ => self.clone(),
         }
     }
@@ -305,9 +430,14 @@ impl Type {
             Self::Hole => true,
             Self::Applied(_, args) => args.iter().any(Self::contains_hole),
             Self::Function(function) => {
-                function.parameters.iter().any(Self::contains_hole)
+                function
+                    .parameters
+                    .iter()
+                    .any(|parameter| parameter.ty.contains_hole())
                     || function.return_type.contains_hole()
+                    || function.effects.iter().any(Self::contains_hole)
             }
+            Self::Union(members) => members.iter().any(Self::contains_hole),
             _ => false,
         }
     }
@@ -339,12 +469,21 @@ impl Display for Type {
             }
             return Ok(());
         }
+        if let Self::Union(members) = self {
+            for (index, member) in members.iter().enumerate() {
+                if index > 0 {
+                    f.write_str(" | ")?;
+                }
+                write!(f, "{member}")?;
+            }
+            return Ok(());
+        }
         f.write_str(match self {
             Self::Builtin(primitive) => primitive.display(),
             Self::Struct(key) => key.name.as_str(),
             Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",
-            Self::Applied(..) | Self::Function(_) => unreachable!(),
+            Self::Applied(..) | Self::Function(_) | Self::Union(_) => unreachable!(),
         })
     }
 }
@@ -353,8 +492,16 @@ impl Display for Type {
 mod tests {
     use nieve_base::Name;
 
-    use super::{EffectSet, Primitive, Type};
+    use super::{EffectSet, FunctionParam, Primitive, Type};
     use crate::semantic::def_key::{FunctionKey, ItemKey, ItemKind};
+
+    fn unlabeled(ty: Type) -> FunctionParam {
+        FunctionParam {
+            label: None,
+            binding: None,
+            ty,
+        }
+    }
 
     fn error(name: &str, index: usize) -> Type {
         Type::Struct(ItemKey::new(0, ItemKind::Struct, Name::new(name), index))
@@ -392,7 +539,10 @@ mod tests {
             name: Name::new("E"),
         };
         let ty = Type::function(
-            vec![Type::Builtin(Primitive::Int64), Type::Hole],
+            vec![
+                unlabeled(Type::Builtin(Primitive::Int64)),
+                unlabeled(Type::Hole),
+            ],
             Type::Builtin(Primitive::Bool),
             [parameter, error("Invalid", 1)].into_iter().collect(),
         );

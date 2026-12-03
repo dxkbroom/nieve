@@ -73,8 +73,10 @@ pub struct FunctionSignature {
     pub error_type: Option<String>,
     /// For an initializer, the struct it initializes.
     pub initializer_of: Option<StructKey>,
-    /// The declared function type, such as `function(Int, Int) -> Int throws InvalidRange`.
-    /// Unknown types render as `?`; errors are only those named by `throws`.
+    /// The declared function type, such as
+    /// `function(_ start: Int, _ end_exclusive: Int) -> Int throws InvalidRange`.
+    /// Labels are part of the type; defaults are not. Unknown types render as `?`; errors are
+    /// only those named by `throws`.
     pub declared_type: String,
 }
 

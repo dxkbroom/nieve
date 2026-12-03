@@ -52,6 +52,10 @@ directions. Swift-style `_` labels and exact generic grammar remain provisional.
 for Rust-inspired type constraints and Elixir-inspired value guards. The named comparison in the
 example anticipates the experimental operation vocabulary, not an existing primitive.
 
+A function type uses the full word `function`, not a short `(Int) -> Int` form. Labels are part of
+the type; defaults are not. See [signatures](signatures.md#6-rich-callable-types). UFCS was
+considered and rejected.
+
 ### Swift inspiration
 
 ```swift
@@ -517,7 +521,8 @@ assumption that an ordinary by-value argument can mutate a binding.
 
 Conventional `a + b * c` relies on precedence; `add(a, multiply(b, c))` states the tree explicitly.
 Consider reserving parentheses for callable signatures/invocation rather than grouping, tuples or
-unit literals. This is a hypothesis, not a ban already adopted. Tuples, function types, casts, unary
+unit literals. This is a hypothesis, not a ban already adopted. Function types use the word
+`function` with a parameter list; they are not a short `(Int) -> Int` form. Tuples, casts, unary
 signs and unit syntax need independent solutions. Braced expression blocks can provide explicit
 grouping where valid.
 

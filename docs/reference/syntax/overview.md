@@ -11,7 +11,8 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
   selection.
 - [Declaration documentation](documentation.md) covers attaching Markdown for hover.
 - [Function declarations](function.md), [parameters](parameter.md), and [calls](call.md) cover
-  labels, defaults, result types, and typed `throws`.
+  labels, defaults, result types, typed `throws`, and `function(...)` types. A `type` alias may
+  name a union or a function type.
 - [Generics](generics.md) covers angle-bracket type parameters and arguments.
 - [Local bindings](let.md) covers `let`, `var`, and `const`.
 - [Structs](struct.md) covers fields, initializers, `Self` construction, and field access.

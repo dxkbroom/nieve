@@ -50,6 +50,44 @@ fn definitions_in_bundled_modules_name_their_source() {
     assert!(snapshot.bundled_source(file).is_none());
 }
 
+#[test]
+fn hover_shows_a_function_value_type() {
+    let mut session = Session::new();
+    let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {r#"
+        function despawn(_ id: Int) -> Int {
+            id
+        }
+
+        function stored(_ id: Int) -> Int {
+            let action: function(_ id: Int) -> Int = despawn;
+            action(id)
+        }
+    "#};
+    let file = session.set_file_text(path, text.into());
+    let package = session.set_package(
+        nieve_base::VfsPath::in_memory("/memory"),
+        super::PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    let offset = text.find("action:").unwrap();
+    let (_, symbol) = snapshot
+        .symbol_at(FilePosition {
+            package,
+            file,
+            offset,
+        })
+        .unwrap()
+        .expect("action resolves");
+    assert!(
+        symbol.signature.contains("function(_ id: Int) -> Int"),
+        "{}",
+        symbol.signature
+    );
+}
+
 /// Editing one body of a 50-file package re-runs a bounded number of queries before the next
 /// hover and diagnostics, however many files the package has.
 #[test]

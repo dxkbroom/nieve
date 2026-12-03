@@ -30,6 +30,9 @@ impl ProjectedBodyForDiagnostics {
 pub(crate) struct CallTarget {
     pub(crate) id: BodyKey,
     pub substitutions: Vec<Option<Type>>,
+    /// When set, the call is through a function value and these errors are thrown instead of
+    /// looking up a callee.
+    pub value_errors: Option<EffectSet>,
 }
 
 impl CallTarget {
@@ -66,6 +69,7 @@ pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
     function
         .error_type
         .iter()
+        .flat_map(Type::members)
         .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
         .cloned()
         .collect()
@@ -168,16 +172,22 @@ pub(super) fn check<'a>(
             }
             None => None,
         };
-        let thrown = escaping(effect.target.id);
+        let thrown = effect
+            .target
+            .value_errors
+            .clone()
+            .unwrap_or_else(|| escaping(effect.target.id));
         let errors = effect.target.each_error(&thrown);
         let mut messages: Vec<_> = errors
             .filter_map(|ty| match allowed {
                 None => Some(format!(
                     "default or constant expressions cannot throw `{ty}`"
                 )),
-                Some(allowed) if *allowed != ty => Some(format!(
-                    "this expression throws `{ty}`, but the declaration allows `{allowed}`"
-                )),
+                Some(allowed) if !allowed.members().iter().any(|member| member == &ty) => {
+                    Some(format!(
+                        "this expression throws `{ty}`, but the declaration allows `{allowed}`"
+                    ))
+                }
                 Some(_) => None,
             })
             .collect();
