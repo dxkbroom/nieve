@@ -10,7 +10,7 @@ pub struct ImportFix {
     pub insertion: String,
 }
 
-impl ModuleAnalysis<'_> {
+impl ModuleAnalysis {
     pub fn import_fixes(
         &self,
         files: &[(&ParsedSource, &str)],
@@ -101,7 +101,7 @@ fn module_name(root: &Path, path: &Path) -> Option<String> {
     Some(parts.join("::"))
 }
 
-fn import_edit(ast: &SourceFile<'_>, source: &str, module: &str, name: &str) -> (usize, String) {
+fn import_edit(ast: &SourceFile, source: &str, module: &str, name: &str) -> (usize, String) {
     for import in &ast.imports {
         if import
             .path

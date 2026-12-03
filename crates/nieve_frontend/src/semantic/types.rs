@@ -1,3 +1,4 @@
+use nieve_base::Name;
 use std::{
     fmt::{self, Display},
     sync::Arc,
@@ -140,22 +141,22 @@ impl Primitive {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Type<'a> {
+pub(super) enum Type {
     Builtin(Primitive),
     Hole,
-    Applied(Primitive, Arc<[Type<'a>]>),
+    Applied(Primitive, Arc<[Type]>),
     Struct {
         index: usize,
-        name: &'a str,
+        name: Name,
     },
     Parameter {
         function: usize,
         index: usize,
-        name: &'a str,
+        name: Name,
     },
 }
 
-impl<'a> Type<'a> {
+impl Type {
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
             Self::Builtin(_) | Self::Hole | Self::Struct { .. } => Some(self.clone()),
@@ -170,7 +171,7 @@ impl<'a> Type<'a> {
     }
 }
 
-impl<'a> Type<'a> {
+impl Type {
     pub(super) fn partially_substitute(&self, types: &[Option<Self>]) -> Self {
         match self {
             Self::Parameter { index, .. } => types[*index].clone().unwrap_or(Self::Hole),
@@ -194,7 +195,7 @@ impl<'a> Type<'a> {
     }
 }
 
-impl Display for Type<'_> {
+impl Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Self::Applied(name, arguments) = self {
             write!(f, "{}<", name.display())?;
@@ -208,7 +209,7 @@ impl Display for Type<'_> {
         }
         f.write_str(match self {
             Self::Builtin(primitive) => primitive.display(),
-            Self::Struct { name, .. } | Self::Parameter { name, .. } => name,
+            Self::Struct { name, .. } | Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",
             Self::Applied(..) => unreachable!(),
         })

@@ -1,12 +1,13 @@
+use nieve_base::Name;
 use tree_sitter::Node;
 
 use crate::semantic::model::{CallableSignature, SemanticModel};
 
-pub(super) fn candidates<'s, 'a>(
-    semantic: &'s SemanticModel<'a>,
+pub(super) fn candidates<'s>(
+    semantic: &'s SemanticModel,
     source: &str,
     mut callee: Node<'_>,
-) -> Option<&'s [CallableSignature<'a>]> {
+) -> Option<&'s [CallableSignature]> {
     if callee.kind() == "Self" {
         while callee.kind() != "struct_declaration" {
             callee = callee.parent()?;
@@ -20,7 +21,7 @@ pub(super) fn candidates<'s, 'a>(
 }
 
 pub(super) fn available_parameters(
-    signature: &CallableSignature<'_>,
+    signature: &CallableSignature,
     supplied: &[Option<&str>],
 ) -> Vec<usize> {
     let parameters = &signature.parameters;
@@ -31,13 +32,15 @@ pub(super) fn available_parameters(
             parameters
                 .iter()
                 .enumerate()
-                .find(|(index, parameter)| parameter.label == label && !used.contains(index))
+                .find(|(index, parameter)| {
+                    parameter.label.as_ref().map(Name::as_str) == label && !used.contains(index)
+                })
                 .map(|(index, _)| index)
         } else {
             let mut remaining = parameters.iter().enumerate().skip(next);
             remaining
                 .find_map(|(index, parameter)| {
-                    if parameter.label == label {
+                    if parameter.label == label.map(Name::new) {
                         Some(Some(index))
                     } else if label.is_none() || !parameter.has_default {
                         Some(None)

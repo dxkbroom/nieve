@@ -12,16 +12,16 @@ use super::{
     resolve::Families,
 };
 
-pub(super) fn resolve_imports<'a>(
+pub(super) fn resolve_imports(
     modules: &Modules,
-    files: &[(&SourceFile<'a>, &'a str)],
-    declarations: &[(usize, &Function<'a>, Option<usize>)],
-    families: &mut [Families<'a>],
-    names: &mut [Families<'a>],
-    models: &mut [SemanticModel<'a>],
-    operations: &mut Operations<'a>,
+    files: &[(&SourceFile, &str)],
+    declarations: &[(usize, &Function, Option<usize>)],
+    families: &mut [Families],
+    names: &mut [Families],
+    models: &mut [SemanticModel],
+    operations: &mut Operations,
 ) {
-    let exports: Vec<Families<'a>> = families
+    let exports: Vec<Families> = families
         .iter()
         .map(|families| {
             families
@@ -84,11 +84,11 @@ pub(super) fn resolve_imports<'a>(
                     target,
                     member,
                     model,
-                    names[file].contains_key(member.text),
+                    names[file].contains_key(&member.text),
                 ) {
                     continue;
                 }
-                let Some(exported) = exports[target].get(member.text) else {
+                let Some(exported) = exports[target].get(&member.text) else {
                     report(
                         model,
                         "nv::semantic::unknown_member",
@@ -106,7 +106,7 @@ pub(super) fn resolve_imports<'a>(
                     );
                     continue;
                 }
-                if names[file].contains_key(member.text) {
+                if names[file].contains_key(&member.text) {
                     report(
                         model,
                         "nv::semantic::import_conflict",
@@ -129,7 +129,7 @@ pub(super) fn resolve_imports<'a>(
     }
 }
 
-fn report(model: &mut SemanticModel<'_>, code: &'static str, message: String, span: Range<usize>) {
+fn report(model: &mut SemanticModel, code: &'static str, message: String, span: Range<usize>) {
     model.diagnostics.push(Diagnostic {
         code,
         message,

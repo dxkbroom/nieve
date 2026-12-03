@@ -2,11 +2,11 @@ use std::fmt::{self, Display};
 use std::ops::Range;
 
 use nieve_frontend::ast::{
-    Argument, Binding, BindingKind, Block, Expr, Function, ParameterLabel, SourceFile, Statement,
-    Text, TypeName,
+    Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
+    Statement, Text, TypeName,
 };
 
-pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
+pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
     fmt::from_fn(move |f| {
         writeln!(f, "SourceFile")?;
         for import in &ast.imports {
@@ -93,7 +93,7 @@ pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
 
 fn callable(
     f: &mut fmt::Formatter<'_>,
-    function: &Function<'_>,
+    function: &Function,
     kind: &str,
     depth: usize,
 ) -> fmt::Result {
@@ -116,7 +116,7 @@ fn callable(
             ParameterLabel::Named(label) => Some(label),
             ParameterLabel::Positional(_) => None,
         };
-        let label = label.map_or("_", |label| label.text);
+        let label = label.map_or("_", |label| label.text.as_str());
         writeln!(
             f,
             "{:indent$}Parameter label={label} binding={} type={} {}",
@@ -147,7 +147,7 @@ fn callable(
     }
 }
 
-fn binding(f: &mut fmt::Formatter<'_>, binding: &Binding<'_>, depth: usize) -> fmt::Result {
+fn binding(f: &mut fmt::Formatter<'_>, binding: &Binding, depth: usize) -> fmt::Result {
     let indent = depth * 2;
     let keyword = match binding.kind {
         BindingKind::Let => "Let",
@@ -167,7 +167,7 @@ fn binding(f: &mut fmt::Formatter<'_>, binding: &Binding<'_>, depth: usize) -> f
     expression(f, binding.value.as_ref(), depth + 1)
 }
 
-fn block(f: &mut fmt::Formatter<'_>, block: &Block<'_>, depth: usize) -> fmt::Result {
+fn block(f: &mut fmt::Formatter<'_>, block: &Block, depth: usize) -> fmt::Result {
     let indent = depth * 2;
     writeln!(f, "{:indent$}Block {}", "", span(&block.span))?;
     let indent = indent + 2;
@@ -191,7 +191,7 @@ fn block(f: &mut fmt::Formatter<'_>, block: &Block<'_>, depth: usize) -> fmt::Re
     Ok(())
 }
 
-fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize) -> fmt::Result {
+fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> fmt::Result {
     let indent = depth * 2;
     match expr {
         Some(Expr::DefaultArgument(range)) => {
@@ -207,9 +207,9 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
             expression(f, Some(stage), depth + 1)
         }
         Some(Expr::Name(name)) => writeln!(f, "{:indent$}Name {}", "", text(Some(name))),
-        Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", text(Some(value))),
-        Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", text(Some(value))),
-        Some(Expr::String(value)) => writeln!(f, "{:indent$}String {}", "", text(Some(value))),
+        Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", literal(value)),
+        Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", literal(value)),
+        Some(Expr::String(value)) => writeln!(f, "{:indent$}String {}", "", literal(value)),
         Some(Expr::NumericLiteral {
             span: range,
             target,
@@ -249,7 +249,7 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
             }
             Ok(())
         }
-        Some(Expr::Boolean(value)) => writeln!(f, "{:indent$}Boolean {}", "", text(Some(value))),
+        Some(Expr::Boolean(value)) => writeln!(f, "{:indent$}Boolean {}", "", literal(value)),
         Some(Expr::Field { base, name, .. }) => {
             writeln!(f, "{:indent$}FieldAccess {}", "", text(Some(name)))?;
             expression(f, Some(base), depth + 1)
@@ -299,14 +299,14 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize)
     }
 }
 
-fn arguments(f: &mut fmt::Formatter<'_>, arguments: &[Argument<'_>], depth: usize) -> fmt::Result {
+fn arguments(f: &mut fmt::Formatter<'_>, arguments: &[Argument], depth: usize) -> fmt::Result {
     let indent = depth * 2;
     for arg in arguments {
         writeln!(
             f,
             "{:indent$}Argument label={} {}",
             "",
-            arg.label.as_ref().map_or("_", |label| label.text),
+            arg.label.as_ref().map_or("_", |label| label.text.as_str()),
             span(&arg.span)
         )?;
         expression(f, arg.value.as_ref(), depth + 1)?;
@@ -314,14 +314,18 @@ fn arguments(f: &mut fmt::Formatter<'_>, arguments: &[Argument<'_>], depth: usiz
     Ok(())
 }
 
-fn text<'a>(value: Option<&'a Text<'_>>) -> impl Display + 'a {
+fn text<'a>(value: Option<&'a Text>) -> impl Display + 'a {
     fmt::from_fn(move |f| match value {
         Some(value) => write!(f, "{} {}", value.text, span(&value.span)),
         None => f.write_str("<missing>"),
     })
 }
 
-fn type_name<'a>(ty: Option<&'a TypeName<'_>>) -> impl Display + 'a {
+fn literal(value: &Literal) -> impl Display + '_ {
+    fmt::from_fn(move |f| write!(f, "{} {}", value.text, span(&value.span)))
+}
+
+fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
     fmt::from_fn(move |f| match ty {
         Some(ty) => {
             write!(f, "{}", ty.name.text)?;

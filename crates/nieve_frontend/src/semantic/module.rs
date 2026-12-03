@@ -12,9 +12,9 @@ use super::{
 };
 
 /// Analysis of file modules, in the same order as the input sources.
-pub struct ModuleAnalysis<'a> {
+pub struct ModuleAnalysis {
     core: super::core::CoreLibrary,
-    models: Vec<SemanticModel<'a>>,
+    models: Vec<SemanticModel>,
     layout: Option<PackageLayout>,
     source_count: usize,
     appended_core: Vec<usize>,
@@ -34,27 +34,27 @@ pub(crate) struct PackageLayout {
 /// in-memory packages analyze the same way as files on disk.
 pub type PackageManifests = BTreeMap<PathBuf, String>;
 
-pub fn analyze_files<'a>(files: &[(&ParsedSource, &'a str)]) -> ModuleAnalysis<'a> {
+pub fn analyze_files(files: &[(&ParsedSource, &str)]) -> ModuleAnalysis {
     analyze_sources(files, None)
 }
 
 /// Analyze package sources, reading the `package.nv` manifests that own `paths` from disk.
-pub fn analyze_package<'a>(
-    files: &[(&ParsedSource, &'a str)],
+pub fn analyze_package(
+    files: &[(&ParsedSource, &str)],
     paths: Vec<PathBuf>,
     source_root: &Path,
-) -> ModuleAnalysis<'a> {
+) -> ModuleAnalysis {
     let manifests = crate::package::read_manifests(&paths, source_root);
     analyze_package_with_manifests(files, paths, source_root, manifests)
 }
 
 /// Analyze package sources with caller-supplied manifests and no filesystem access.
-pub fn analyze_package_with_manifests<'a>(
-    files: &[(&ParsedSource, &'a str)],
+pub fn analyze_package_with_manifests(
+    files: &[(&ParsedSource, &str)],
     paths: Vec<PathBuf>,
     source_root: &Path,
     manifests: PackageManifests,
-) -> ModuleAnalysis<'a> {
+) -> ModuleAnalysis {
     assert_eq!(files.len(), paths.len());
     analyze_sources(
         files,
@@ -66,10 +66,10 @@ pub fn analyze_package_with_manifests<'a>(
     )
 }
 
-fn analyze_sources<'a>(
-    files: &[(&ParsedSource, &'a str)],
+fn analyze_sources(
+    files: &[(&ParsedSource, &str)],
     layout: Option<PackageLayout>,
-) -> ModuleAnalysis<'a> {
+) -> ModuleAnalysis {
     let asts: Vec<_> = files
         .iter()
         .map(|(parsed, text)| parsed.ast(text))
@@ -137,8 +137,8 @@ fn analyze_sources<'a>(
     }
 }
 
-impl<'a> ModuleAnalysis<'a> {
-    pub(crate) fn into_model(mut self) -> SemanticModel<'a> {
+impl ModuleAnalysis {
+    pub(crate) fn into_model(mut self) -> SemanticModel {
         self.models.remove(0)
     }
 
@@ -164,10 +164,10 @@ impl<'a> ModuleAnalysis<'a> {
             .map(|layout| (layout.paths.as_slice(), layout.source_root.as_path()))
     }
     /// Re-analyze edited inputs under this analysis' package layout and manifests.
-    pub(crate) fn reanalyze<'b>(&self, files: &[(&ParsedSource, &'b str)]) -> ModuleAnalysis<'b> {
+    pub(crate) fn reanalyze(&self, files: &[(&ParsedSource, &str)]) -> ModuleAnalysis {
         analyze_sources(files, self.layout.clone())
     }
-    pub(crate) fn model(&self, file: usize) -> &SemanticModel<'a> {
+    pub(crate) fn model(&self, file: usize) -> &SemanticModel {
         &self.models[file]
     }
     pub fn diagnostics(&self, file: FileId) -> &[Diagnostic] {
@@ -201,7 +201,7 @@ impl<'a> ModuleAnalysis<'a> {
         &self.models[file.index()].inferred_throws
     }
 
-    pub fn symbol_at(&self, file: FileId, offset: usize) -> Option<(FileId, Symbol<'a>)> {
+    pub fn symbol_at(&self, file: FileId, offset: usize) -> Option<(FileId, Symbol)> {
         let current = &self.models[file.index()];
         let (id, kind) = current.occurrence_at(offset)?;
         if matches!(id, DeclarationId::Local(_)) {
@@ -319,7 +319,7 @@ pub(super) struct Modules {
 
 impl Modules {
     pub(super) fn new(
-        files: &[(&crate::ast::SourceFile<'_>, &str)],
+        files: &[(&crate::ast::SourceFile, &str)],
         layout: Option<&PackageLayout>,
         core_files: &[usize],
     ) -> Self {
@@ -383,7 +383,7 @@ impl Modules {
                 };
                 if let Some(target) = modules.resolve(file, &path_name(&import.path)) {
                     modules.aliases[file]
-                        .entry(alias.text.to_owned())
+                        .entry(alias.text.to_string())
                         .or_insert(target);
                 }
             }
@@ -450,7 +450,7 @@ pub(super) fn normalize(path: &str) -> String {
         .join("::")
 }
 
-pub(super) fn path_name(path: &[crate::ast::Text<'_>]) -> String {
+pub(super) fn path_name(path: &[crate::ast::Text]) -> String {
     path.iter()
         .map(|part| part.text)
         .collect::<Vec<_>>()

@@ -19,7 +19,7 @@ pub(super) fn at<'a>(
     root: Node<'_>,
     source: &'a str,
     offset: usize,
-    semantic: &SemanticModel<'a>,
+    semantic: &SemanticModel,
     functions: &[call::Callable<'_, 'a>],
 ) -> Option<CallSignatureHelp<'a>> {
     if !source.is_char_boundary(offset) {
@@ -61,10 +61,11 @@ pub(super) fn at<'a>(
             let slots = contextual_call::available_parameters(candidate, &labels[..index]);
             let active = labels[index]
                 .and_then(|label| {
-                    slots
-                        .iter()
-                        .copied()
-                        .find(|&slot| candidate.parameters[slot].label == Some(label))
+                    slots.iter().copied().find(|&slot| {
+                        candidate.parameters[slot]
+                            .label
+                            .is_some_and(|name| name == label)
+                    })
                 })
                 .or_else(|| slots.first().copied());
             if candidate.parameters.is_empty() || active.is_some() {

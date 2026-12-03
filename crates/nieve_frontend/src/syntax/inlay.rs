@@ -11,7 +11,7 @@ pub struct ParameterTypeHint<'a> {
 pub(super) fn collect<'a>(
     root: Node<'_>,
     source: &'a str,
-    semantic: &SemanticModel<'a>,
+    semantic: &SemanticModel,
 ) -> Vec<ParameterTypeHint<'a>> {
     let functions = call::functions(root);
     let mut pending = vec![root];
@@ -31,7 +31,7 @@ fn call_hints<'a>(
     node: Node<'_>,
     functions: &[Node<'_>],
     source: &'a str,
-    semantic: &SemanticModel<'a>,
+    semantic: &SemanticModel,
     hints: &mut Vec<ParameterTypeHint<'a>>,
 ) {
     let (Some(callee), Some(arguments)) = (

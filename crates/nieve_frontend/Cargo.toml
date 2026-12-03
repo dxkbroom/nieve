@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 nieve_base = { path = "../nieve_base" }
+smol_str = "0.3"
 tree-sitter = "0.26"
 tree-sitter-nieve = { path = "../tree-sitter-nieve" }
 

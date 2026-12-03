@@ -68,3 +68,48 @@ mod purity_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod ownership_tests {
+    use crate::{FileId, ModuleAnalysis, SemanticModel, analyze_files, ast::SourceFile, parse};
+
+    /// Lower and analyze a buffer that is dropped before the results are used.
+    fn analyze_temporary(source: String) -> (SourceFile, SemanticModel, ModuleAnalysis) {
+        let parsed = parse(&source).unwrap();
+        let ast = parsed.ast(&source);
+        let model = parsed.semantic(&source);
+        let analysis = analyze_files(&[(&parsed, &source)]);
+        drop(source);
+        (ast, model, analysis)
+    }
+
+    #[test]
+    fn ast_and_analysis_outlive_the_source_text() {
+        let source = "function area(width: Int, height: Int) -> Int { width }
+function main() -> Int { area(width: 2, height: missing) }"
+            .to_owned();
+        let call = source.rfind("area").unwrap();
+        let (ast, model, analysis) = analyze_temporary(source);
+
+        assert_eq!(ast.functions[0].name.as_ref().unwrap().text, "area");
+        assert_eq!(ast.functions[0].parameters.len(), 2);
+        let codes: Vec<_> = analysis
+            .diagnostics(FileId::new(0))
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(codes, ["nv::semantic::unknown_name"]);
+        let symbol = model.symbol_at(call).unwrap();
+        assert!(symbol.signature.contains("area(width: Int, height: Int)"));
+    }
+
+    #[test]
+    fn identifiers_are_interned_once() {
+        let source = "function f(value: Int) -> Int { value }";
+        let ast = parse(source).unwrap().ast(source);
+        let other = parse(source).unwrap().ast(source);
+        let name = |ast: &SourceFile| ast.functions[0].parameters[0].binding.clone().unwrap().text;
+        assert_eq!(name(&ast), name(&other));
+        assert!(std::ptr::eq(name(&ast).as_str(), name(&other).as_str()));
+    }
+}

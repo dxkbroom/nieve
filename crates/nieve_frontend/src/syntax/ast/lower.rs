@@ -2,11 +2,11 @@ use tree_sitter::Node;
 
 use super::{
     Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Expr, Field,
-    Function, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile,
-    Statement, Struct, Text, TypeDeclaration, TypeName,
+    Function, Literal, ModuleImport, Name, Operation, OperationImpl, Parameter, ParameterLabel,
+    SourceFile, Statement, Struct, Text, TypeDeclaration, TypeName,
 };
 
-pub(in crate::syntax) fn lower<'a>(root: Node<'_>, source: &'a str) -> SourceFile<'a> {
+pub(in crate::syntax) fn lower(root: Node<'_>, source: &str) -> SourceFile {
     SourceFile {
         operations: children(root, "operation_declaration", |node| {
             Some(Operation {
@@ -95,7 +95,7 @@ pub(in crate::syntax) fn lower<'a>(root: Node<'_>, source: &'a str) -> SourceFil
     }
 }
 
-fn module_import<'a>(node: Node<'_>, source: &'a str) -> Option<ModuleImport<'a>> {
+fn module_import(node: Node<'_>, source: &str) -> Option<ModuleImport> {
     if node.has_error() {
         return None;
     }
@@ -129,13 +129,13 @@ fn module_import<'a>(node: Node<'_>, source: &'a str) -> Option<ModuleImport<'a>
     })
 }
 
-fn annotations<'a>(node: Node<'_>, source: &'a str) -> Vec<Annotation<'a>> {
+fn annotations(node: Node<'_>, source: &str) -> Vec<Annotation> {
     children(node, "annotation", |node| {
         let content = node.child_by_field_name("content")?;
         Some(Annotation {
             markdown: content.kind() == "markdown_literal",
             name: field(node, "name", source)?,
-            content: text(
+            content: literal(
                 content.child_by_field_name("text").unwrap_or(content),
                 source,
             )?,
@@ -146,7 +146,7 @@ fn annotations<'a>(node: Node<'_>, source: &'a str) -> Vec<Annotation<'a>> {
     .collect()
 }
 
-fn type_parameters<'a>(node: Node<'_>, source: &'a str) -> Vec<Text<'a>> {
+fn type_parameters(node: Node<'_>, source: &str) -> Vec<Text> {
     node.child_by_field_name("type_parameters")
         .map(|list| {
             children(list, "identifier", |node| text(node, source))
@@ -157,7 +157,7 @@ fn type_parameters<'a>(node: Node<'_>, source: &'a str) -> Vec<Text<'a>> {
         .unwrap_or_default()
 }
 
-fn operation_impl<'a>(node: Node<'_>, source: &'a str) -> Option<OperationImpl<'a>> {
+fn operation_impl(node: Node<'_>, source: &str) -> Option<OperationImpl> {
     let target = type_field(node, "target", source)?;
     Some(OperationImpl {
         name: field(node, "operation", source)?,
@@ -184,7 +184,7 @@ fn operation_impl<'a>(node: Node<'_>, source: &'a str) -> Option<OperationImpl<'
     })
 }
 
-fn function<'a>(node: Node<'_>, source: &'a str) -> Function<'a> {
+fn function(node: Node<'_>, source: &str) -> Function {
     let mut cursor = node.walk();
     let header_start = node
         .children(&mut cursor)
@@ -209,7 +209,7 @@ fn function<'a>(node: Node<'_>, source: &'a str) -> Function<'a> {
     }
 }
 
-fn parameter<'a>(node: Node<'_>, source: &'a str) -> Parameter<'a> {
+fn parameter(node: Node<'_>, source: &str) -> Parameter {
     let external_label = match field(node, "external_label", source) {
         Some(label) if label.text == "_" => ParameterLabel::Positional(label),
         Some(label) => ParameterLabel::Named(label),
@@ -224,7 +224,7 @@ fn parameter<'a>(node: Node<'_>, source: &'a str) -> Parameter<'a> {
     }
 }
 
-fn block<'a>(node: Node<'_>, source: &'a str) -> Block<'a> {
+fn block(node: Node<'_>, source: &str) -> Block {
     let mut cursor = node.walk();
     let statements = node
         .named_children(&mut cursor)
@@ -270,7 +270,7 @@ fn mutable(node: Node<'_>) -> bool {
         .is_some_and(|node| node.kind() == "var")
 }
 
-fn binding<'a>(node: Node<'_>, source: &'a str) -> Binding<'a> {
+fn binding(node: Node<'_>, source: &str) -> Binding {
     Binding {
         span: node.byte_range(),
         kind: match node.kind() {
@@ -284,22 +284,22 @@ fn binding<'a>(node: Node<'_>, source: &'a str) -> Binding<'a> {
     }
 }
 
-fn expression_field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<Expr<'a>> {
+fn expression_field(node: Node<'_>, name: &str, source: &str) -> Option<Expr> {
     expression(node.child_by_field_name(name)?, source)
 }
 
-fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
+fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
     match node.kind() {
         "identifier" => text(node, source).map(Expr::Name),
-        "integer" => text(node, source).map(Expr::Integer),
-        "float" => text(node, source).map(Expr::Float),
-        "string" => text(node, source).map(Expr::String),
+        "integer" => literal(node, source).map(Expr::Integer),
+        "float" => literal(node, source).map(Expr::Float),
+        "string" => literal(node, source).map(Expr::String),
         "numeric_literal" => {
             let value = node.child_by_field_name("value")?;
             Some(Expr::NumericLiteral {
                 span: node.byte_range(),
                 target: field(node, "type", source)?,
-                value: text(value, source)?,
+                value: literal(value, source)?,
                 fractional: value.kind() == "float",
             })
         }
@@ -334,7 +334,7 @@ fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
                 items,
             })
         }
-        "boolean" => text(node, source).map(Expr::Boolean),
+        "boolean" => literal(node, source).map(Expr::Boolean),
         "field_expression" => {
             let base = expression_field(node, "base", source)?;
             if let Some(name) = field(node, "name", source) {
@@ -378,7 +378,10 @@ fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
                         Argument {
                             span: span.clone(),
                             label: None,
-                            value: Some(Expr::Name(Text { text: "_", span })),
+                            value: Some(Expr::Name(Text {
+                                text: Name::new("_"),
+                                span,
+                            })),
                         },
                     );
                 }
@@ -425,7 +428,7 @@ fn has_placeholder(node: Node<'_>, source: &str) -> bool {
         .any(|child| has_placeholder(child, source))
 }
 
-fn arguments<'a>(node: Node<'_>, source: &'a str) -> Vec<Argument<'a>> {
+fn arguments(node: Node<'_>, source: &str) -> Vec<Argument> {
     children(node, "argument", |node| {
         let label = field(node, "label", source);
         let value = expression_field(node, "value", source).map(|value| match value {
@@ -450,11 +453,11 @@ fn children<T>(node: Node<'_>, kind: &str, lower: impl FnMut(Node<'_>) -> T) -> 
         .collect()
 }
 
-fn type_field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<TypeName<'a>> {
+fn type_field(node: Node<'_>, name: &str, source: &str) -> Option<TypeName> {
     type_name(node.child_by_field_name(name)?, source)
 }
 
-fn type_name<'a>(node: Node<'_>, source: &'a str) -> Option<TypeName<'a>> {
+fn type_name(node: Node<'_>, source: &str) -> Option<TypeName> {
     Some(TypeName {
         name: field(node, "name", source)?,
         span: node.byte_range(),
@@ -470,17 +473,28 @@ fn type_name<'a>(node: Node<'_>, source: &'a str) -> Option<TypeName<'a>> {
     })
 }
 
-fn field<'a>(node: Node<'_>, name: &str, source: &'a str) -> Option<Text<'a>> {
+fn field(node: Node<'_>, name: &str, source: &str) -> Option<Text> {
     text(node.child_by_field_name(name)?, source)
 }
 
-fn text<'a>(node: Node<'_>, source: &'a str) -> Option<Text<'a>> {
+fn text(node: Node<'_>, source: &str) -> Option<Text> {
     if node.is_missing() {
         return None;
     }
     let span = node.byte_range();
     Some(Text {
-        text: source.get(span.clone())?,
+        text: Name::new(source.get(span.clone())?),
+        span,
+    })
+}
+
+fn literal(node: Node<'_>, source: &str) -> Option<Literal> {
+    if node.is_missing() {
+        return None;
+    }
+    let span = node.byte_range();
+    Some(Literal {
+        text: source.get(span.clone())?.into(),
         span,
     })
 }

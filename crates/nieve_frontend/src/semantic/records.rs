@@ -15,35 +15,35 @@ use crate::{
 };
 
 #[derive(Clone, Default)]
-pub(super) struct TypeScope<'a> {
-    names: HashMap<String, Type<'a>>,
+pub(super) struct TypeScope {
+    names: HashMap<String, Type>,
     pub(super) builtin_aliases: HashMap<String, super::builtins::BuiltinTypeInfo>,
 }
 
-impl<'a> Deref for TypeScope<'a> {
-    type Target = HashMap<String, Type<'a>>;
+impl Deref for TypeScope {
+    type Target = HashMap<String, Type>;
     fn deref(&self) -> &Self::Target {
         &self.names
     }
 }
-impl DerefMut for TypeScope<'_> {
+impl DerefMut for TypeScope {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.names
     }
 }
 
-pub(super) struct Record<'ast, 'a> {
+pub(super) struct Record<'ast> {
     pub file: usize,
-    pub declaration: &'ast Struct<'a>,
-    pub ty: Type<'a>,
+    pub declaration: &'ast Struct,
+    pub ty: Type,
     pub builder: usize,
 }
 
-pub(super) fn collect<'ast, 'a>(
-    files: &[(&'ast SourceFile<'a>, &'a str)],
+pub(super) fn collect<'ast>(
+    files: &[(&'ast SourceFile, &str)],
     modules: &Modules,
-    models: &mut [SemanticModel<'a>],
-) -> (Vec<Record<'ast, 'a>>, Vec<TypeScope<'a>>) {
+    models: &mut [SemanticModel],
+) -> (Vec<Record<'ast>>, Vec<TypeScope>) {
     let mut records = Vec::new();
     let mut scopes = vec![TypeScope::default(); files.len()];
     for (file, (ast, source)) in files.iter().enumerate() {
@@ -51,7 +51,8 @@ pub(super) fn collect<'ast, 'a>(
             let Some(name) = &declaration.name else {
                 continue;
             };
-            if scopes[file].contains_key(name.text) || models[file].core.is_builtin_type(name.text)
+            if scopes[file].contains_key(name.text.as_str())
+                || models[file].core.is_builtin_type(name.text.as_str())
             {
                 models[file].diagnostics.push(Diagnostic {
                     code: "nv::semantic::duplicate_type",
@@ -65,7 +66,7 @@ pub(super) fn collect<'ast, 'a>(
                 index,
                 name: name.text,
             };
-            scopes[file].insert(name.text.to_owned(), ty.clone());
+            scopes[file].insert(name.text.to_string(), ty.clone());
             let visibility = if declaration.public { "pub " } else { "" };
             let mut signature = format!("{visibility}struct {} {{", name.text);
             for field in &declaration.fields {
@@ -123,14 +124,14 @@ pub(super) fn collect<'ast, 'a>(
                 continue;
             };
             for member in &import.members {
-                let ty = exports[target].get(member.text).cloned();
+                let ty = exports[target].get(member.text.as_str()).cloned();
                 let error = match ty {
                     Some(Type::Struct { index, .. }) if !records[index].declaration.public => {
                         Some(("nv::semantic::private_member", "is private"))
                     }
                     Some(_)
-                        if scopes[file].contains_key(member.text)
-                            || models[file].core.is_builtin_type(member.text) =>
+                        if scopes[file].contains_key(member.text.as_str())
+                            || models[file].core.is_builtin_type(member.text.as_str()) =>
                     {
                         Some(("nv::semantic::import_conflict", "is already in scope"))
                     }
@@ -144,7 +145,7 @@ pub(super) fn collect<'ast, 'a>(
                         span: member.span.clone(),
                     });
                 } else if let Some(ty @ Type::Struct { index, .. }) = ty {
-                    scopes[file].insert(member.text.to_owned(), ty);
+                    scopes[file].insert(member.text.to_string(), ty);
                     models[file].references.push(super::model::Reference {
                         span: member.span.clone(),
                         target: DeclarationId::Struct(index),
@@ -201,14 +202,14 @@ pub(super) fn collect<'ast, 'a>(
     (records, scopes)
 }
 
-pub(super) fn builder<'a>(
+pub(super) fn builder(
     owner: usize,
-    record: &Record<'_, 'a>,
+    record: &Record<'_>,
     id: usize,
-    scope: &TypeScope<'a>,
-    model: &mut SemanticModel<'a>,
-    source: &'a str,
-) -> FunctionInfo<'a> {
+    scope: &TypeScope,
+    model: &mut SemanticModel,
+    source: &str,
+) -> FunctionInfo {
     let mut seen = HashSet::new();
     let parameters = record
         .declaration
@@ -250,12 +251,14 @@ pub(super) fn builder<'a>(
                     .as_ref()
                     .zip(item.ty.as_ref())
                     .and_then(|(name, ty)| source.get(name.span.start..ty.span.start))
-                    .unwrap_or_default(),
+                    .unwrap_or_default()
+                    .to_owned(),
                 signature_suffix: item
                     .ty
                     .as_ref()
                     .and_then(|ty| source.get(ty.span.end..item.span.end))
-                    .unwrap_or_default(),
+                    .unwrap_or_default()
+                    .to_owned(),
                 has_default: item.default.is_some(),
                 default_type: RefCell::new(None),
             }

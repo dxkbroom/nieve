@@ -1,3 +1,4 @@
+use nieve_base::Name;
 use std::path::Path;
 
 use crate::{
@@ -105,7 +106,7 @@ impl CoreLibrary {
         Some((self.parsed.get(module)?, SOURCES[module].1))
     }
 
-    pub(crate) fn asts(&self) -> Vec<SourceFile<'static>> {
+    pub(crate) fn asts(&self) -> Vec<SourceFile> {
         self.parsed
             .iter()
             .zip(SOURCES)
@@ -115,7 +116,7 @@ impl CoreLibrary {
 }
 
 /// The default integer and fractional literal types declared by the bundled prelude.
-pub(super) fn literal_defaults(asts: &[SourceFile<'static>]) -> (&'static str, &'static str) {
+pub(super) fn literal_defaults(asts: &[SourceFile]) -> (Name, Name) {
     let (integer, fraction) = asts
         .iter()
         .find_map(|ast| ast.literal_defaults.as_ref())
@@ -123,7 +124,7 @@ pub(super) fn literal_defaults(asts: &[SourceFile<'static>]) -> (&'static str, &
     (integer.text, fraction.text)
 }
 
-pub(super) fn annotation<'a>(annotations: &[Annotation<'a>], name: &str) -> Option<&'a str> {
+pub(super) fn annotation<'t>(annotations: &'t [Annotation], name: &str) -> Option<&'t str> {
     annotations
         .iter()
         .find(|item| item.name.text == name)
@@ -132,7 +133,7 @@ pub(super) fn annotation<'a>(annotations: &[Annotation<'a>], name: &str) -> Opti
                 .text
                 .strip_prefix('"')
                 .and_then(|text| text.strip_suffix('"'))
-                .unwrap_or(item.content.text)
+                .unwrap_or(&item.content.text)
         })
 }
 
@@ -146,13 +147,13 @@ pub(crate) fn is_doc_attribute(name: &str) -> bool {
 }
 
 pub(super) fn check_annotations(
-    annotations: &[Annotation<'_>],
+    annotations: &[Annotation],
     allowed_compiler_attributes: &[&str],
-    model: &mut super::model::SemanticModel<'_>,
+    model: &mut super::model::SemanticModel,
 ) {
     let mut doc_seen = false;
     for annotation in annotations {
-        let invalid = if is_doc_attribute(annotation.name.text) {
+        let invalid = if is_doc_attribute(annotation.name.text.as_str()) {
             if std::mem::replace(&mut doc_seen, true) {
                 Some("a declaration has at most one documentation attribute")
             } else if !annotation.markdown {
@@ -160,7 +161,7 @@ pub(super) fn check_annotations(
             } else {
                 None
             }
-        } else if !allowed_compiler_attributes.contains(&annotation.name.text) {
+        } else if !allowed_compiler_attributes.contains(&annotation.name.text.as_str()) {
             Some("attribute is not supported on this declaration")
         } else if annotation.markdown {
             Some("a compiler hook name must be a string")
@@ -173,7 +174,7 @@ pub(super) fn check_annotations(
                 message: message.into(),
                 span: annotation.name.span.clone(),
             });
-        } else if let Some(span) = super::literals::string_escape_error(annotation.content.text) {
+        } else if let Some(span) = super::literals::string_escape_error(&annotation.content.text) {
             model.diagnostics.push(crate::Diagnostic {
                 code: "nv::syntax::string_escape",
                 message: "invalid string escape".into(),
@@ -184,11 +185,11 @@ pub(super) fn check_annotations(
     }
 }
 
-pub(super) fn documentation(annotations: &[Annotation<'_>]) -> Option<String> {
+pub(super) fn documentation(annotations: &[Annotation]) -> Option<String> {
     let annotation = annotations
         .iter()
-        .find(|item| is_doc_attribute(item.name.text) && item.markdown)?;
-    let text = annotation.content.text;
+        .find(|item| is_doc_attribute(item.name.text.as_str()) && item.markdown)?;
+    let text = annotation.content.text.as_str();
     super::literals::string_escape_error(text)
         .is_none()
         .then_some(())?;
@@ -240,13 +241,13 @@ fn cached_module(path: &Path) -> Option<usize> {
     (src == "src" && core == "core" && nieve == "nieve").then_some(module)
 }
 
-pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionInfo<'_>) -> bool {
+pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionInfo) -> bool {
     let types: Vec<_> = function
         .parameters
         .iter()
         .map(|parameter| {
             (
-                parameter.label,
+                parameter.label.as_ref().map(Name::as_str),
                 parameter.ty.as_ref().map(ToString::to_string),
             )
         })

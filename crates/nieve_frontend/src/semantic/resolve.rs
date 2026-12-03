@@ -1,3 +1,4 @@
+use nieve_base::Name;
 mod collections;
 
 use std::ops::Range;
@@ -9,14 +10,14 @@ use std::{
 
 use crate::Diagnostic;
 use crate::syntax::ast::{
-    Argument, Binding, BindingKind, Block, Expr, Function, ParameterLabel, SourceFile, Statement,
-    Text, TypeName,
+    Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
+    Statement, Text, TypeName,
 };
 
 use super::CoreTypes;
 use super::model::{
     CallableParameter, CallableSignature, Declaration, DeclarationId, FieldSymbol, FunctionInfo,
-    Local, Name, Parameter, Reference, ResolvedCall, SemanticModel, SymbolKind,
+    Local, Parameter, Reference, ResolvedCall, SemanticModel, SpannedName, SymbolKind,
 };
 use super::{
     core,
@@ -24,7 +25,7 @@ use super::{
     operations::{Candidates, Operations},
 };
 
-pub(super) type Families<'a> = HashMap<&'a str, Vec<usize>>;
+pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeScope};
 use super::types::{Primitive, Type};
 
@@ -38,45 +39,45 @@ enum ShapeType {
     Applied(Primitive, Vec<ShapeType>),
 }
 
-type CallShape<'a> = (usize, Vec<(Option<&'a str>, Option<ShapeType>)>);
+type CallShape = (usize, Vec<(Option<Name>, Option<ShapeType>)>);
 
 #[derive(Clone, Copy)]
-struct CallSite<'call, 'a> {
-    callee: &'call Text<'a>,
+struct CallSite<'call> {
+    callee: &'call Text,
     span: &'call Range<usize>,
-    arguments: &'call [Argument<'a>],
-    argument_types: &'call [Option<Type<'a>>],
+    arguments: &'call [Argument],
+    argument_types: &'call [Option<Type>],
     contextual: bool,
-    explicit_types: Option<&'call [Type<'a>]>,
+    explicit_types: Option<&'call [Type]>,
 }
 
 #[derive(Clone, Copy)]
-struct Scope<'s, 'a> {
-    functions: &'s [FunctionInfo<'a>],
-    operation_lookup: &'s Operations<'a>,
+struct Scope<'s> {
+    functions: &'s [FunctionInfo],
+    operation_lookup: &'s Operations,
     modules: &'s Modules,
-    all_families: &'s [Families<'a>],
+    all_families: &'s [Families],
     function_files: &'s [usize],
     file: usize,
-    families: &'s Families<'a>,
-    names: &'s Families<'a>,
-    types: &'s TypeScope<'a>,
-    records: &'s [Record<'s, 'a>],
-    collection_impls: &'s CollectionImpls<'a>,
-    pipe: Option<&'s Option<Type<'a>>>,
-    constants: &'s HashMap<&'a str, (DeclarationId, Option<Type<'a>>)>,
+    families: &'s Families,
+    names: &'s Families,
+    types: &'s TypeScope,
+    records: &'s [Record<'s>],
+    collection_impls: &'s CollectionImpls,
+    pipe: Option<&'s Option<Type>>,
+    constants: &'s HashMap<Name, (DeclarationId, Option<Type>)>,
 }
 
 #[derive(Clone, Copy)]
-struct Body<'s, 'a> {
-    function: &'s FunctionInfo<'a>,
+struct Body<'s> {
+    function: &'s FunctionInfo,
     parameters: usize,
     initializer_body: bool,
     pure: bool,
     unreachable: bool,
 }
 
-fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel<'static> {
+fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
         declarations: Vec::new(),
         documentation: HashMap::new(),
@@ -98,7 +99,7 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel<'static> {
     }
 }
 
-fn empty_function<'a>() -> FunctionInfo<'a> {
+fn empty_function() -> FunctionInfo {
     FunctionInfo {
         id: usize::MAX,
         public: false,
@@ -112,14 +113,12 @@ fn empty_function<'a>() -> FunctionInfo<'a> {
     }
 }
 
-fn check_defaults<'s, 'a>(
-    declarations: &[(usize, &Function<'a>, Option<usize>)],
-    records: &[Record<'_, 'a>],
-    scope_for: impl Fn(usize, usize) -> Scope<'s, 'a>,
-    models: &mut [SemanticModel<'a>],
-) where
-    'a: 's,
-{
+fn check_defaults<'s>(
+    declarations: &[(usize, &Function, Option<usize>)],
+    records: &[Record<'_>],
+    scope_for: impl Fn(usize, usize) -> Scope<'s>,
+    models: &mut [SemanticModel],
+) {
     for (id, &(file, declaration, _)) in declarations.iter().enumerate() {
         let scope = scope_for(file, id);
         for (index, parameter) in declaration.parameters.iter().enumerate() {
@@ -139,16 +138,16 @@ fn check_defaults<'s, 'a>(
     }
 }
 
-fn differs(expected: &Type<'_>, actual: &Type<'_>) -> bool {
+fn differs(expected: &Type, actual: &Type) -> bool {
     expected != actual && *actual != Type::Builtin(Primitive::Never)
 }
 
-pub(crate) fn analyze<'a>(
-    files: &[(&SourceFile<'a>, &'a str)],
+pub(crate) fn analyze(
+    files: &[(&SourceFile, &str)],
     layout: Option<&super::module::PackageLayout>,
     core_files: &[usize],
     core: &Arc<CoreTypes>,
-) -> Vec<SemanticModel<'a>> {
+) -> Vec<SemanticModel> {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
     let modules = Modules::new(files, layout, core_files);
     for (file, (ast, source)) in files.iter().enumerate() {
@@ -201,7 +200,7 @@ pub(crate) fn analyze<'a>(
         for implementation in &ast.collection_impls {
             let model = &mut models[file];
             let Some(Type::Struct { index: owner, .. }) =
-                types[file].get(implementation.target.text)
+                types[file].get(implementation.target.text.as_str())
             else {
                 model.report(
                     "nv::semantic::collection_impl",
@@ -244,11 +243,13 @@ pub(crate) fn analyze<'a>(
                 let mut scope = types[file].clone();
                 if implementation.target.arguments.is_empty()
                     && let Some(ty) = types[file]
-                        .get(&normalize(implementation.target.name.text))
+                        .get(&normalize(implementation.target.name.text.as_str()))
                         .cloned()
                         .or_else(|| {
-                            core.is_builtin_type(implementation.target.name.text)
-                                .then(|| core.builtin_type(implementation.target.name.text))
+                            core.is_builtin_type(implementation.target.name.text.as_str())
+                                .then(|| {
+                                    core.builtin_type(implementation.target.name.text.as_str())
+                                })
                                 .flatten()
                         })
                 {
@@ -321,7 +322,7 @@ pub(crate) fn analyze<'a>(
             .resolve(prelude, &path_name(&export.path))
             .expect("nv export resolves");
         for member in &export.members {
-            let Some(entries) = families[target].get(member.text).cloned() else {
+            let Some(entries) = families[target].get(&member.text).cloned() else {
                 continue;
             };
             for family in &mut families {
@@ -451,7 +452,8 @@ pub(crate) fn analyze<'a>(
             })
             .collect();
         for name in operations.visible_names(file) {
-            let Some(candidates) = operations.candidates(file, name, None, &functions, &modules)
+            let Some(candidates) =
+                operations.candidates(file, name.as_str(), None, &functions, &modules)
             else {
                 continue;
             };
@@ -489,9 +491,11 @@ pub(crate) fn analyze<'a>(
             }) {
                 let signatures = indices
                     .iter()
-                    .map(|&index| callable_signature(name, &functions[index], None))
+                    .map(|&index| callable_signature(name.as_str(), &functions[index], None))
                     .collect();
-                model.callable_signatures.insert(name, signatures);
+                model
+                    .callable_signatures
+                    .insert(Name::new(name.as_str()), signatures);
             }
         }
     }
@@ -599,12 +603,12 @@ pub(crate) fn analyze<'a>(
     models
 }
 
-fn build_families<'a>(
-    by_name: &HashMap<&'a str, Vec<usize>>,
-    functions: &[FunctionInfo<'a>],
-    declarations: &[(usize, &Function<'a>, Option<usize>)],
-    models: &mut [SemanticModel<'a>],
-) -> Families<'a> {
+fn build_families(
+    by_name: &HashMap<Name, Vec<usize>>,
+    functions: &[FunctionInfo],
+    declarations: &[(usize, &Function, Option<usize>)],
+    models: &mut [SemanticModel],
+) -> Families {
     let mut families = Families::new();
     for (name, indices) in by_name {
         let mut shapes = HashSet::new();
@@ -636,7 +640,7 @@ fn build_families<'a>(
     families
 }
 
-fn call_shape<'a>(function: &FunctionInfo<'a>) -> CallShape<'a> {
+fn call_shape(function: &FunctionInfo) -> CallShape {
     let parameters = function
         .parameters
         .iter()
@@ -648,7 +652,7 @@ fn call_shape<'a>(function: &FunctionInfo<'a>) -> CallShape<'a> {
     (function.type_parameters.len(), parameters)
 }
 
-fn shape_type(ty: &Type<'_>) -> ShapeType {
+fn shape_type(ty: &Type) -> ShapeType {
     match ty {
         Type::Builtin(primitive) => ShapeType::Builtin(*primitive),
         Type::Hole => unreachable!(),
@@ -660,14 +664,14 @@ fn shape_type(ty: &Type<'_>) -> ShapeType {
     }
 }
 
-fn build_function<'a>(
+fn build_function(
     index: usize,
-    function: &Function<'a>,
-    source: &'a str,
-    model: &mut SemanticModel<'a>,
-    types: &TypeScope<'a>,
-    owner: Option<(usize, Type<'a>)>,
-) -> FunctionInfo<'a> {
+    function: &Function,
+    source: &str,
+    model: &mut SemanticModel,
+    types: &TypeScope,
+    owner: Option<(usize, Type)>,
+) -> FunctionInfo {
     let signature = header(function, source);
     if let Some(docs) = core::documentation(&function.annotations) {
         model
@@ -678,7 +682,7 @@ fn build_function<'a>(
         model.declarations.push(Declaration {
             id: DeclarationId::Function(index),
             span: name.span.clone(),
-            signature: signature.into(),
+            signature: signature.to_owned().into(),
             kind: SymbolKind::Function,
         });
     }
@@ -720,7 +724,7 @@ fn build_function<'a>(
             model.declarations.push(Declaration {
                 id,
                 span: binding.span.clone(),
-                signature: parameter_signature(parameter, source).into(),
+                signature: parameter_signature(parameter, source).to_owned().into(),
                 kind: SymbolKind::Parameter,
             });
         }
@@ -735,7 +739,7 @@ fn build_function<'a>(
                 model.declarations.push(Declaration {
                     id,
                     span: label.span.clone(),
-                    signature: parameter_signature(parameter, source).into(),
+                    signature: parameter_signature(parameter, source).to_owned().into(),
                     kind: SymbolKind::ArgumentLabel,
                 });
                 (Some(label.text), Some(id))
@@ -755,22 +759,24 @@ fn build_function<'a>(
                 .as_ref()
                 .and_then(|ty| model.resolve_type(ty, index, &type_parameters, types)),
             signature_prefix: if receiver {
-                "_ self: "
+                "_ self: ".to_owned()
             } else {
                 parameter
                     .ty
                     .as_ref()
                     .and_then(|ty| source.get(parameter.span.start..ty.span.start))
                     .unwrap_or_default()
+                    .to_owned()
             },
             signature_suffix: if receiver {
-                ""
+                String::new()
             } else {
                 parameter
                     .ty
                     .as_ref()
                     .and_then(|ty| source.get(ty.span.end..parameter.span.end))
                     .unwrap_or_default()
+                    .to_owned()
             },
             has_default: parameter.default.is_some(),
             default_type: RefCell::new(None),
@@ -790,18 +796,18 @@ fn build_function<'a>(
         }
     }
 
-    let mut counts: HashMap<&'a str, usize> = HashMap::new();
+    let mut counts: HashMap<Name, usize> = HashMap::new();
     for parameter in &parameters {
         if let Some(binding) = &parameter.binding {
             *counts.entry(binding.text).or_default() += 1;
         }
     }
-    let mut bindings: HashMap<&'a str, Option<usize>> = HashMap::new();
+    let mut bindings: HashMap<Name, Option<usize>> = HashMap::new();
     for (parameter, info) in parameters.iter().enumerate() {
         if let Some(binding) = &info.binding {
             bindings.insert(
                 binding.text,
-                (counts[binding.text] == 1).then_some(parameter),
+                (counts[&binding.text] == 1).then_some(parameter),
             );
         }
     }
@@ -828,14 +834,14 @@ fn build_function<'a>(
     }
 }
 
-impl<'a> SemanticModel<'a> {
+impl SemanticModel {
     fn check_default(
         &mut self,
-        expression: &Expr<'a>,
-        function: &FunctionInfo<'a>,
+        expression: &Expr,
+        function: &FunctionInfo,
         parameters: usize,
         target_index: usize,
-        scope: Scope<'_, 'a>,
+        scope: Scope<'_>,
     ) {
         let body = Body {
             function,
@@ -867,10 +873,10 @@ impl<'a> SemanticModel<'a> {
 
     fn prepare_arguments(
         &mut self,
-        arguments: &[Argument<'a>],
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> (bool, Vec<Option<Type<'a>>>) {
+        arguments: &[Argument],
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> (bool, Vec<Option<Type>>) {
         if !arguments
             .iter()
             .filter_map(|arg| arg.value.as_ref())
@@ -895,10 +901,10 @@ impl<'a> SemanticModel<'a> {
 
     fn argument_types(
         &mut self,
-        arguments: &[Argument<'a>],
-        mut body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> Vec<Option<Type<'a>>> {
+        arguments: &[Argument],
+        mut body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Vec<Option<Type>> {
         arguments
             .iter()
             .map(|argument| {
@@ -914,13 +920,13 @@ impl<'a> SemanticModel<'a> {
 
     fn contextual_arguments(
         &mut self,
-        arguments: &[Argument<'a>],
-        mut body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-        target: &FunctionInfo<'a>,
+        arguments: &[Argument],
+        mut body: Body<'_>,
+        scope: Scope<'_>,
+        target: &FunctionInfo,
         slots: &[usize],
-        substitutions: &[Option<Type<'a>>],
-    ) -> Vec<Option<Type<'a>>> {
+        substitutions: &[Option<Type>],
+    ) -> Vec<Option<Type>> {
         arguments
             .iter()
             .zip(slots)
@@ -941,12 +947,12 @@ impl<'a> SemanticModel<'a> {
 
     fn probe_contextual_arguments(
         &self,
-        call: CallSite<'_, 'a>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-        target: &FunctionInfo<'a>,
+        call: CallSite<'_>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+        target: &FunctionInfo,
         slots: &[usize],
-    ) -> Result<(Vec<Option<Type<'a>>>, Vec<Diagnostic>), super::inference::Mismatch<'a>> {
+    ) -> Result<(Vec<Option<Type>>, Vec<Diagnostic>), super::inference::Mismatch> {
         let mut substitutions = super::inference::infer_arguments(
             target,
             call.explicit_types,
@@ -990,13 +996,13 @@ impl<'a> SemanticModel<'a> {
 
     pub(super) fn resolve_type(
         &mut self,
-        ty: &TypeName<'a>,
+        ty: &TypeName,
         function: usize,
-        parameters: &[&str],
-        types: &TypeScope<'a>,
-    ) -> Option<Type<'a>> {
+        parameters: &[Name],
+        types: &TypeScope,
+    ) -> Option<Type> {
         let name = ty.name.text;
-        let normalized = normalize(name);
+        let normalized = normalize(name.as_str());
         if let Some(info) = types
             .builtin_aliases
             .get(&normalized)
@@ -1057,7 +1063,7 @@ impl<'a> SemanticModel<'a> {
                 index: parameter,
                 name: ty.text,
             })
-        } else if let Some(ty) = types.get(super::module::normalize(ty.text).as_str()) {
+        } else if let Some(ty) = types.get(super::module::normalize(ty.text.as_str()).as_str()) {
             if let Type::Struct { index, .. } = ty {
                 self.references.push(Reference {
                     span: source_type_span.clone(),
@@ -1066,8 +1072,8 @@ impl<'a> SemanticModel<'a> {
                 });
             }
             Some(ty.clone())
-        } else if self.core.is_builtin_type(ty.text) {
-            self.core.builtin_type(ty.text)
+        } else if self.core.is_builtin_type(ty.text.as_str()) {
+            self.core.builtin_type(ty.text.as_str())
         } else {
             self.core.check_type(&mut self.diagnostics, ty);
             None
@@ -1076,11 +1082,11 @@ impl<'a> SemanticModel<'a> {
 
     fn resolve_block(
         &mut self,
-        block: &Block<'a>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-        expected: Option<&Type<'a>>,
-    ) -> Option<Type<'a>> {
+        block: &Block,
+        body: Body<'_>,
+        scope: Scope<'_>,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
         let mut declared = HashSet::new();
         let mut diverges = false;
         for statement in &block.statements {
@@ -1213,10 +1219,10 @@ impl<'a> SemanticModel<'a> {
 
     fn binding_type(
         &mut self,
-        binding: &Binding<'a>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> (Option<Type<'a>>, Option<Type<'a>>) {
+        binding: &Binding,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> (Option<Type>, Option<Type>) {
         let expected = binding.ty.as_ref().and_then(|ty| {
             self.resolve_type(
                 ty,
@@ -1252,12 +1258,7 @@ impl<'a> SemanticModel<'a> {
         (expected.or_else(|| actual.clone()), actual)
     }
 
-    fn constant_expression(
-        &self,
-        expression: &Expr<'_>,
-        body: Body<'_, '_>,
-        scope: Scope<'_, '_>,
-    ) -> bool {
+    fn constant_expression(&self, expression: &Expr, body: Body<'_>, scope: Scope<'_>) -> bool {
         match expression {
             Expr::Integer(_)
             | Expr::Float(_)
@@ -1269,8 +1270,8 @@ impl<'a> SemanticModel<'a> {
                 .find(|local| local.name == name.text)
                 .map_or_else(
                     || {
-                        !body.function.bindings.contains_key(name.text)
-                            && scope.constants.contains_key(name.text)
+                        !body.function.bindings.contains_key(&name.text)
+                            && scope.constants.contains_key(&name.text)
                     },
                     |local| local.kind == BindingKind::Const,
                 ),
@@ -1280,12 +1281,12 @@ impl<'a> SemanticModel<'a> {
 
     fn declare_binding(
         &mut self,
-        binding: &Text<'a>,
-        ty: Option<Type<'a>>,
+        binding: &Text,
+        ty: Option<Type>,
         kind: BindingKind,
         id: DeclarationId,
     ) {
-        if kind == BindingKind::Const && !super::constant_name::is_valid(binding.text) {
+        if kind == BindingKind::Const && !super::constant_name::is_valid(binding.text.as_str()) {
             self.report(
                 super::constant_name::CODE,
                 format!("constant `{}` must use SCREAMING_SNAKE_CASE", binding.text),
@@ -1314,10 +1315,10 @@ impl<'a> SemanticModel<'a> {
 
     fn place(
         &mut self,
-        expression: &Expr<'a>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> (Option<Type<'a>>, bool) {
+        expression: &Expr,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> (Option<Type>, bool) {
         match expression {
             Expr::Name(name) => {
                 let writable = self
@@ -1337,10 +1338,10 @@ impl<'a> SemanticModel<'a> {
 
     fn resolve_field(
         &mut self,
-        base: Option<Type<'a>>,
-        name: &Text<'a>,
-        scope: Scope<'_, 'a>,
-    ) -> (Option<Type<'a>>, bool) {
+        base: Option<Type>,
+        name: &Text,
+        scope: Scope<'_>,
+    ) -> (Option<Type>, bool) {
         let Some(base) = base else {
             return (None, false);
         };
@@ -1348,7 +1349,7 @@ impl<'a> SemanticModel<'a> {
             return (Some(base), true);
         }
         if let Type::Applied(Primitive::Entry, arguments) = &base {
-            let field = match name.text {
+            let field = match name.text.as_str() {
                 "key" => arguments.first(),
                 "value" => arguments.get(1),
                 _ => None,
@@ -1402,7 +1403,7 @@ impl<'a> SemanticModel<'a> {
         });
     }
 
-    fn resolve_local(&mut self, name: &Text<'_>) -> Option<Option<Type<'a>>> {
+    fn resolve_local(&mut self, name: &Text) -> Option<Option<Type>> {
         let local = self
             .visible_locals(name.span.start)
             .find(|local| local.name == name.text)?;
@@ -1417,20 +1418,20 @@ impl<'a> SemanticModel<'a> {
 
     fn resolve_expression(
         &mut self,
-        expression: &Expr<'a>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> Option<Type<'a>> {
+        expression: &Expr,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
         self.resolve_expected(expression, None, body, scope)
     }
 
     fn resolve_expected(
         &mut self,
-        expression: &Expr<'a>,
-        expected: Option<&Type<'a>>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> Option<Type<'a>> {
+        expression: &Expr,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
         let ty = self.resolve_expression_type(expression, expected, body, scope);
         if let Some(Type::Struct { index, .. }) = ty {
             self.record_expressions
@@ -1439,19 +1440,22 @@ impl<'a> SemanticModel<'a> {
         ty
     }
 
-    fn number(&mut self, target: &'a str, value: &Text<'a>, fractional: bool) -> Option<Type<'a>> {
-        let primitive = self.core.info(target).map(|info| info.primitive);
-        if let Err(message) =
-            super::literals::number_type(primitive, target, value.text, fractional)
-        {
+    fn number(&mut self, target: Name, value: &Literal, fractional: bool) -> Option<Type> {
+        let primitive = self.core.info(target.as_str()).map(|info| info.primitive);
+        if let Err(message) = super::literals::number_type(
+            primitive,
+            target.as_str(),
+            value.text.as_str(),
+            fractional,
+        ) {
             self.report("nv::semantic::numeric_literal", message, value.span.clone());
             return None;
         }
-        self.core.builtin_type(target)
+        self.core.builtin_type(target.as_str())
     }
 
-    fn string(&mut self, value: &Text<'a>) -> Option<Type<'a>> {
-        if let Some(span) = super::literals::string_escape_error(value.text) {
+    fn string(&mut self, value: &Literal) -> Option<Type> {
+        if let Some(span) = super::literals::string_escape_error(value.text.as_str()) {
             self.report(
                 "nv::syntax::string_escape",
                 "invalid string escape".into(),
@@ -1464,11 +1468,11 @@ impl<'a> SemanticModel<'a> {
 
     fn resolve_expression_type(
         &mut self,
-        expression: &Expr<'a>,
-        expected: Option<&Type<'a>>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> Option<Type<'a>> {
+        expression: &Expr,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
         let function = body.function;
         match expression {
             Expr::DefaultArgument(_) => None,
@@ -1559,7 +1563,7 @@ impl<'a> SemanticModel<'a> {
                     return None;
                 };
                 let callee = Text {
-                    text: "Self",
+                    text: Name::new("Self"),
                     span: span.start..span.start + 4,
                 };
                 self.resolve_candidates(
@@ -1583,7 +1587,7 @@ impl<'a> SemanticModel<'a> {
                 if let Some(ty) = self.resolve_local(name) {
                     return ty;
                 }
-                if let Some(parameter) = function.bindings.get(name.text) {
+                if let Some(parameter) = function.bindings.get(&name.text) {
                     let Some(parameter) = parameter else {
                         return None;
                     };
@@ -1608,7 +1612,7 @@ impl<'a> SemanticModel<'a> {
                     }
                     return parameter.ty.clone();
                 }
-                if let Some((id, ty)) = scope.constants.get(name.text) {
+                if let Some((id, ty)) = scope.constants.get(&name.text) {
                     self.references.push(Reference {
                         span: name.span.clone(),
                         target: *id,
@@ -1617,7 +1621,7 @@ impl<'a> SemanticModel<'a> {
                     return ty.clone();
                 }
                 // Bare function names only bind a single-declaration family.
-                if let Some(indices) = scope.names.get(name.text)
+                if let Some(indices) = scope.names.get(&name.text)
                     && let [index] = indices.as_slice()
                 {
                     self.references.push(Reference {
@@ -1627,7 +1631,7 @@ impl<'a> SemanticModel<'a> {
                     });
                     return None;
                 }
-                if !scope.names.contains_key(name.text) {
+                if !scope.names.contains_key(&name.text) {
                     self.diagnostics.push(Diagnostic {
                         code: "nv::semantic::unknown_name",
                         message: format!("unknown name `{}`", name.text),
@@ -1680,10 +1684,10 @@ impl<'a> SemanticModel<'a> {
 
     fn select_overload(
         &mut self,
-        call: CallSite<'_, 'a>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> Option<Type<'a>> {
+        call: CallSite<'_>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
         let callee = call.callee;
         let function = body.function;
         if self.resolve_local(callee).is_some() {
@@ -1694,7 +1698,7 @@ impl<'a> SemanticModel<'a> {
             });
             return None;
         }
-        if function.bindings.contains_key(callee.text) {
+        if function.bindings.contains_key(&callee.text) {
             self.diagnostics.push(Diagnostic {
                 code: "nv::semantic::not_callable",
                 message: format!("`{}` is a parameter, not a function", callee.text),
@@ -1702,12 +1706,12 @@ impl<'a> SemanticModel<'a> {
             });
             return None;
         }
-        let operation = if scope.families.contains_key(callee.text) {
+        let operation = if scope.families.contains_key(&callee.text) {
             None
         } else {
             scope.operation_lookup.candidates(
                 scope.file,
-                callee.text,
+                callee.text.as_str(),
                 call.argument_types.first().and_then(Option::as_ref),
                 scope.functions,
                 scope.modules,
@@ -1753,13 +1757,13 @@ impl<'a> SemanticModel<'a> {
             let name = scope.records[owner].declaration.name.as_ref()?.text;
             delegated = scope
                 .families
-                .get(name)?
+                .get(&name)?
                 .iter()
                 .copied()
                 .filter(|&target| scope.functions[target].owner == Some(owner))
                 .collect::<Vec<_>>();
             Some(delegated.as_slice())
-        } else if let Some((module, member)) = normalize(callee.text).rsplit_once("::") {
+        } else if let Some((module, member)) = normalize(callee.text.as_str()).rsplit_once("::") {
             qualified = scope
                 .modules
                 .resolve(scope.file, module)
@@ -1777,10 +1781,10 @@ impl<'a> SemanticModel<'a> {
                 });
             qualified.as_deref()
         } else {
-            scope.families.get(callee.text).map(Vec::as_slice)
+            scope.families.get(&callee.text).map(Vec::as_slice)
         };
         let Some(family) = family.filter(|family| !family.is_empty()) else {
-            if scope.types.contains_key(callee.text) {
+            if scope.types.contains_key(callee.text.as_str()) {
                 self.report(
                     "nv::semantic::inaccessible_initializer",
                     format!("type `{}` has no accessible initializer", callee.text),
@@ -1801,13 +1805,13 @@ impl<'a> SemanticModel<'a> {
 
     fn resolve_candidates(
         &mut self,
-        call: CallSite<'_, 'a>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
+        call: CallSite<'_>,
+        body: Body<'_>,
+        scope: Scope<'_>,
         family: &[usize],
         delegation: bool,
         operation: Option<&Candidates>,
-    ) -> Option<Type<'a>> {
+    ) -> Option<Type> {
         let CallSite {
             callee,
             span: call_span,
@@ -2016,7 +2020,7 @@ impl<'a> SemanticModel<'a> {
                                     _,
                                 ) => {}
                                 Type::Struct { name, .. }
-                                    if scope.types.get(*name) == Some(&ty) => {}
+                                    if scope.types.get(name.as_str()) == Some(&ty) => {}
                                 _ => return None,
                             }
                             Some((span.start, ty.to_string()))
@@ -2039,7 +2043,12 @@ impl<'a> SemanticModel<'a> {
                         .iter()
                         .map(|(index, substitutions, _)| {
                             let signature = callable_signature(
-                                callee.text.rsplit("::").next().unwrap_or(callee.text),
+                                callee
+                                    .text
+                                    .as_str()
+                                    .rsplit("::")
+                                    .next()
+                                    .unwrap_or(callee.text.as_str()),
                                 &functions[*index],
                                 Some(substitutions),
                             );
@@ -2069,9 +2078,9 @@ impl<'a> SemanticModel<'a> {
                     .iter()
                     .filter_map(|(index, _, _)| {
                         let provider = operation.providers.get(index)?;
-                        let verb = callee.text.rsplit("::").next()?.trim();
+                        let verb = callee.text.as_str().rsplit("::").next()?.trim();
                         let qualifier = format!("{provider}::{verb}");
-                        if qualifier == callee.text {
+                        if qualifier == callee.text.as_str() {
                             return None;
                         }
                         let selection = scope.operation_lookup.candidates(
@@ -2244,7 +2253,8 @@ impl<'a> SemanticModel<'a> {
             } else {
                 callee.text
             };
-            let signature = callable_signature(name, target, Some(&call_target.substitutions));
+            let signature =
+                callable_signature(name.as_str(), target, Some(&call_target.substitutions));
             self.calls.push(ResolvedCall {
                 target: call_target,
                 span: callee.span.clone(),
@@ -2263,7 +2273,7 @@ impl<'a> SemanticModel<'a> {
         result
     }
 
-    fn check_arguments(&mut self, arguments: &[Argument<'a>], target: &FunctionInfo<'a>) {
+    fn check_arguments(&mut self, arguments: &[Argument], target: &FunctionInfo) {
         for (index, argument) in arguments.iter().enumerate() {
             let Some(parameter) = target.parameters.get(index) else {
                 break;
@@ -2310,8 +2320,8 @@ impl<'a> SemanticModel<'a> {
 
     fn bind_argument_labels(
         &mut self,
-        arguments: &[Argument<'a>],
-        target: &FunctionInfo<'a>,
+        arguments: &[Argument],
+        target: &FunctionInfo,
         slots: &[usize],
     ) {
         for (argument, &index) in arguments.iter().zip(slots) {
@@ -2335,16 +2345,16 @@ impl<'a> SemanticModel<'a> {
     }
 }
 
-fn is_constructor(function: &FunctionInfo<'_>) -> bool {
+fn is_constructor(function: &FunctionInfo) -> bool {
     function.owner.is_some() || matches!(function.definition, DeclarationId::Struct(_))
 }
 
-fn callable_signature<'a>(
+fn callable_signature(
     name: &str,
-    target: &FunctionInfo<'a>,
-    substitutions: Option<&[Option<Type<'a>>]>,
-) -> CallableSignature<'a> {
-    let render_type = |ty: Option<&Type<'a>>| {
+    target: &FunctionInfo,
+    substitutions: Option<&[Option<Type>]>,
+) -> CallableSignature {
+    let render_type = |ty: Option<&Type>| {
         ty.and_then(|ty| {
             substitutions.map_or_else(|| Some(ty.clone()), |types| ty.substitute(types))
         })
@@ -2396,11 +2406,11 @@ fn callable_signature<'a>(
 }
 
 fn stronger_match(
-    left: &FunctionInfo<'_>,
+    left: &FunctionInfo,
     left_slots: &[usize],
-    right: &FunctionInfo<'_>,
+    right: &FunctionInfo,
     right_slots: &[usize],
-    arguments: &[Argument<'_>],
+    arguments: &[Argument],
 ) -> bool {
     let mut stricter = false;
     for ((&left_slot, &right_slot), argument) in left_slots.iter().zip(right_slots).zip(arguments) {
@@ -2440,7 +2450,7 @@ fn specificity(left: &ShapeType, right: &ShapeType) -> Option<bool> {
     }
 }
 
-fn argument_slots<'a>(arguments: &[Argument<'a>], target: &FunctionInfo<'a>) -> Option<Vec<usize>> {
+fn argument_slots(arguments: &[Argument], target: &FunctionInfo) -> Option<Vec<usize>> {
     if matches!(target.definition, DeclarationId::Struct(_)) {
         return field_slots(arguments, target).ok();
     }
@@ -2468,12 +2478,12 @@ fn argument_slots<'a>(arguments: &[Argument<'a>], target: &FunctionInfo<'a>) -> 
         .then_some(slots)
 }
 
-enum FieldError<'a> {
+enum FieldError<'t> {
     Unlabeled(Range<usize>),
-    Unknown(&'a Text<'a>),
-    Duplicate(&'a Text<'a>),
-    NoDefault(&'a Text<'a>),
-    Missing(&'a str),
+    Unknown(&'t Text),
+    Duplicate(&'t Text),
+    NoDefault(&'t Text),
+    Missing(Name),
 }
 
 impl FieldError<'_> {
@@ -2511,12 +2521,11 @@ impl FieldError<'_> {
     }
 }
 
-fn field_slots<'s, 'a>(
-    arguments: &'s [Argument<'a>],
-    target: &'s FunctionInfo<'a>,
+fn field_slots<'s>(
+    arguments: &'s [Argument],
+    target: &'s FunctionInfo,
 ) -> Result<Vec<usize>, FieldError<'s>>
 where
-    'a: 's,
 {
     let mut slots = Vec::new();
     for argument in arguments {
@@ -2552,7 +2561,7 @@ where
     Ok(slots)
 }
 
-fn header<'a>(function: &Function<'a>, source: &'a str) -> &'a str {
+fn header<'s>(function: &Function, source: &'s str) -> &'s str {
     let end = function
         .body
         .as_ref()
@@ -2563,18 +2572,15 @@ fn header<'a>(function: &Function<'a>, source: &'a str) -> &'a str {
         .trim_end()
 }
 
-fn parameter_signature<'a>(
-    parameter: &crate::syntax::ast::Parameter<'a>,
-    source: &'a str,
-) -> &'a str {
+fn parameter_signature<'s>(parameter: &crate::syntax::ast::Parameter, source: &'s str) -> &'s str {
     source
         .get(parameter.span.clone())
         .unwrap_or_default()
         .trim_end()
 }
 
-fn name<'a>(text: &Text<'a>) -> Name<'a> {
-    Name {
+fn name(text: &Text) -> SpannedName {
+    SpannedName {
         text: text.text,
         span: text.span.clone(),
     }
@@ -2589,7 +2595,7 @@ fn argument_count_message(expected: usize, found: usize) -> String {
     format!("expected {expected} {noun}, found {found}")
 }
 
-fn needs_collection_context(expression: &Expr<'_>) -> bool {
+fn needs_collection_context(expression: &Expr) -> bool {
     match expression {
         Expr::Collection { .. } => true,
         Expr::Block(block) => block.tail.as_ref().is_some_and(needs_collection_context),
@@ -2611,7 +2617,7 @@ fn needs_collection_context(expression: &Expr<'_>) -> bool {
     }
 }
 
-pub(super) fn expression_span(expression: &Expr<'_>) -> Range<usize> {
+pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
         Expr::DefaultArgument(span) | Expr::Pipeline { span, .. } => span.clone(),

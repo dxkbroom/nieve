@@ -9,13 +9,13 @@ use super::{
 };
 
 #[derive(Clone)]
-pub(super) struct CallTarget<'a> {
+pub(super) struct CallTarget {
     pub id: usize,
-    pub substitutions: Vec<Option<Type<'a>>>,
+    pub substitutions: Vec<Option<Type>>,
 }
 
-impl<'a> CallTarget<'a> {
-    fn errors(&self, escaping: &[HashSet<Type<'a>>]) -> impl Iterator<Item = Type<'a>> {
+impl CallTarget {
+    fn errors(&self, escaping: &[HashSet<Type>]) -> impl Iterator<Item = Type> {
         escaping[self.id].iter().cloned().filter_map(|ty| match ty {
             Type::Parameter { function, .. } if function == self.id => {
                 ty.substitute(&self.substitutions)
@@ -25,17 +25,17 @@ impl<'a> CallTarget<'a> {
     }
 }
 
-pub(super) struct Effect<'a> {
+pub(super) struct Effect {
     pub caller: Option<usize>,
-    pub target: CallTarget<'a>,
+    pub target: CallTarget,
     pub span: Range<usize>,
     pub delegation: bool,
 }
 
-pub(super) fn check<'a>(
-    functions: &[FunctionInfo<'a>],
-    declarations: &[(usize, &Function<'a>, Option<usize>)],
-    models: &mut [SemanticModel<'a>],
+pub(super) fn check(
+    functions: &[FunctionInfo],
+    declarations: &[(usize, &Function, Option<usize>)],
+    models: &mut [SemanticModel],
 ) {
     let mut escaping: Vec<HashSet<_>> = functions
         .iter()
@@ -143,7 +143,7 @@ pub(super) fn check<'a>(
     }
 }
 
-fn throws_label<'a>(errors: impl Iterator<Item = Type<'a>>) -> Option<String> {
+fn throws_label(errors: impl Iterator<Item = Type>) -> Option<String> {
     let mut names: Vec<_> = errors.map(|ty| ty.to_string()).collect();
     names.sort_unstable();
     names.dedup();

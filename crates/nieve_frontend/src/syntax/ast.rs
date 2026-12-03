@@ -1,137 +1,153 @@
+//! An owned AST lowered from the tree-sitter tree.
+//!
+//! Nodes own their data: identifiers are interned [`Name`]s and raw syntax text (literals,
+//! documentation) is a [`SmolStr`], so nothing here borrows the source string.
+
 mod lower;
 
 use std::ops::Range;
 
+pub use nieve_base::Name;
+pub use smol_str::SmolStr;
+
 pub(super) use lower::lower;
 
+/// An identifier occurrence: its interned name and where it was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Text<'a> {
-    pub text: &'a str,
+pub struct Text {
+    pub text: Name,
+    pub span: Range<usize>,
+}
+
+/// Raw syntax text that is not a name, such as a literal or documentation content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Literal {
+    pub text: SmolStr,
     pub span: Range<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TypeName<'a> {
-    pub name: Text<'a>,
+pub struct TypeName {
+    pub name: Text,
     pub span: Range<usize>,
-    pub arguments: Vec<TypeName<'a>>,
+    pub arguments: Vec<TypeName>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct SourceFile<'a> {
-    pub imports: Vec<ModuleImport<'a>>,
-    pub functions: Vec<Function<'a>>,
-    pub structs: Vec<Struct<'a>>,
-    pub constants: Vec<Binding<'a>>,
-    pub collection_impls: Vec<CollectionImpl<'a>>,
-    pub operations: Vec<Operation<'a>>,
-    pub operation_impls: Vec<OperationImpl<'a>>,
-    pub activations: Vec<ModuleImport<'a>>,
-    pub exports: Vec<ModuleImport<'a>>,
-    pub literal_defaults: Option<(Text<'a>, Text<'a>)>,
-    pub types: Vec<TypeDeclaration<'a>>,
+pub struct SourceFile {
+    pub imports: Vec<ModuleImport>,
+    pub functions: Vec<Function>,
+    pub structs: Vec<Struct>,
+    pub constants: Vec<Binding>,
+    pub collection_impls: Vec<CollectionImpl>,
+    pub operations: Vec<Operation>,
+    pub operation_impls: Vec<OperationImpl>,
+    pub activations: Vec<ModuleImport>,
+    pub exports: Vec<ModuleImport>,
+    pub literal_defaults: Option<(Text, Text)>,
+    pub types: Vec<TypeDeclaration>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Annotation<'a> {
+pub struct Annotation {
     pub markdown: bool,
-    pub name: Text<'a>,
-    pub content: Text<'a>,
+    pub name: Text,
+    pub content: Literal,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Operation<'a> {
-    pub name: Text<'a>,
+pub struct Operation {
+    pub name: Text,
     pub public: bool,
-    pub annotations: Vec<Annotation<'a>>,
+    pub annotations: Vec<Annotation>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct OperationImpl<'a> {
-    pub name: Text<'a>,
-    pub target: TypeName<'a>,
-    pub functions: Vec<Function<'a>>,
+pub struct OperationImpl {
+    pub name: Text,
+    pub target: TypeName,
+    pub functions: Vec<Function>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct TypeDeclaration<'a> {
-    pub name: Text<'a>,
-    pub parameters: Vec<Text<'a>>,
-    pub target: Option<TypeName<'a>>,
-    pub annotations: Vec<Annotation<'a>>,
+pub struct TypeDeclaration {
+    pub name: Text,
+    pub parameters: Vec<Text>,
+    pub target: Option<TypeName>,
+    pub annotations: Vec<Annotation>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct CollectionImpl<'a> {
-    pub trait_name: Text<'a>,
-    pub target: Text<'a>,
-    pub associated_types: Vec<(Text<'a>, TypeName<'a>)>,
-    pub constructor: Function<'a>,
+pub struct CollectionImpl {
+    pub trait_name: Text,
+    pub target: Text,
+    pub associated_types: Vec<(Text, TypeName)>,
+    pub constructor: Function,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct ModuleImport<'a> {
+pub struct ModuleImport {
     pub span: Range<usize>,
     pub module: Range<usize>,
-    pub path: Vec<Text<'a>>,
-    pub members: Vec<Text<'a>>,
+    pub path: Vec<Text>,
+    pub members: Vec<Text>,
     pub types: bool,
-    pub alias: Option<Text<'a>>,
+    pub alias: Option<Text>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Struct<'a> {
+pub struct Struct {
     pub span: Range<usize>,
     pub public: bool,
-    pub name: Option<Text<'a>>,
-    pub fields: Vec<Field<'a>>,
-    pub initializers: Vec<Function<'a>>,
+    pub name: Option<Text>,
+    pub fields: Vec<Field>,
+    pub initializers: Vec<Function>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Field<'a> {
+pub struct Field {
     pub span: Range<usize>,
-    pub name: Option<Text<'a>>,
-    pub ty: Option<TypeName<'a>>,
+    pub name: Option<Text>,
+    pub ty: Option<TypeName>,
     pub mutable: bool,
-    pub default: Option<Expr<'a>>,
+    pub default: Option<Expr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Function<'a> {
+pub struct Function {
     pub header_start: usize,
-    pub annotations: Vec<Annotation<'a>>,
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub public: bool,
-    pub name: Option<Text<'a>>,
-    pub type_parameters: Vec<Text<'a>>,
-    pub parameters: Vec<Parameter<'a>>,
-    pub return_type: Option<TypeName<'a>>,
-    pub error_type: Option<TypeName<'a>>,
-    pub body: Option<Block<'a>>,
+    pub name: Option<Text>,
+    pub type_parameters: Vec<Text>,
+    pub parameters: Vec<Parameter>,
+    pub return_type: Option<TypeName>,
+    pub error_type: Option<TypeName>,
+    pub body: Option<Block>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Parameter<'a> {
+pub struct Parameter {
     pub span: Range<usize>,
-    pub external_label: ParameterLabel<'a>,
-    pub binding: Option<Text<'a>>,
-    pub ty: Option<TypeName<'a>>,
-    pub default: Option<Expr<'a>>,
+    pub external_label: ParameterLabel,
+    pub binding: Option<Text>,
+    pub ty: Option<TypeName>,
+    pub default: Option<Expr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ParameterLabel<'a> {
+pub enum ParameterLabel {
     Implicit,
-    Positional(Text<'a>),
-    Named(Text<'a>),
+    Positional(Text),
+    Named(Text),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Block<'a> {
+pub struct Block {
     pub span: Range<usize>,
-    pub statements: Vec<Statement<'a>>,
-    pub tail: Option<Expr<'a>>,
+    pub statements: Vec<Statement>,
+    pub tail: Option<Expr>,
     pub(crate) scope_end: usize,
 }
 
@@ -143,86 +159,86 @@ pub enum BindingKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Binding<'a> {
+pub struct Binding {
     pub span: Range<usize>,
     pub kind: BindingKind,
-    pub name: Option<Text<'a>>,
-    pub ty: Option<TypeName<'a>>,
-    pub value: Option<Expr<'a>>,
+    pub name: Option<Text>,
+    pub ty: Option<TypeName>,
+    pub value: Option<Expr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Statement<'a> {
-    Binding(Binding<'a>),
+pub enum Statement {
+    Binding(Binding),
     Assignment {
         span: Range<usize>,
-        target: Option<Expr<'a>>,
-        value: Option<Expr<'a>>,
+        target: Option<Expr>,
+        value: Option<Expr>,
     },
     Expression {
         span: Range<usize>,
-        value: Option<Expr<'a>>,
+        value: Option<Expr>,
     },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Expr<'a> {
-    Name(Text<'a>),
+pub enum Expr {
+    Name(Text),
     DefaultArgument(Range<usize>),
     Pipeline {
         span: Range<usize>,
-        left: Box<Expr<'a>>,
-        stage: Box<Expr<'a>>,
+        left: Box<Expr>,
+        stage: Box<Expr>,
     },
-    Integer(Text<'a>),
-    Float(Text<'a>),
-    String(Text<'a>),
+    Integer(Literal),
+    Float(Literal),
+    String(Literal),
     NumericLiteral {
         span: Range<usize>,
-        target: Text<'a>,
-        value: Text<'a>,
+        target: Text,
+        value: Literal,
         fractional: bool,
     },
     Collection {
         span: Range<usize>,
-        target: Option<TypeName<'a>>,
+        target: Option<TypeName>,
         entries: bool,
-        items: Vec<CollectionItem<'a>>,
+        items: Vec<CollectionItem>,
     },
-    Boolean(Text<'a>),
-    Block(Box<Block<'a>>),
+    Boolean(Literal),
+    Block(Box<Block>),
     Call {
         span: Range<usize>,
-        callee: Option<Text<'a>>,
-        type_arguments: Option<Vec<TypeName<'a>>>,
-        arguments: Vec<Argument<'a>>,
+        callee: Option<Text>,
+        type_arguments: Option<Vec<TypeName>>,
+        arguments: Vec<Argument>,
     },
     Field {
         span: Range<usize>,
-        base: Box<Expr<'a>>,
-        name: Text<'a>,
+        base: Box<Expr>,
+        name: Text,
     },
     Construct {
         span: Range<usize>,
-        arguments: Vec<Argument<'a>>,
+        arguments: Vec<Argument>,
     },
     If {
         span: Range<usize>,
-        condition: Box<Expr<'a>>,
-        then_branch: Box<Block<'a>>,
-        else_branch: Option<Box<Block<'a>>>,
+        condition: Box<Expr>,
+        then_branch: Box<Block>,
+        else_branch: Option<Box<Block>>,
     },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Argument<'a> {
+pub struct Argument {
     pub span: Range<usize>,
-    pub label: Option<Text<'a>>,
-    pub value: Option<Expr<'a>>,
+    pub label: Option<Text>,
+    pub value: Option<Expr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CollectionItem<'a> {
-    pub key: Option<Expr<'a>>,
-    pub value: Expr<'a>,
+pub struct CollectionItem {
+    pub key: Option<Expr>,
+    pub value: Expr,
 }

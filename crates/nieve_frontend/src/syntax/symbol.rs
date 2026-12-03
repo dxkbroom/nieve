@@ -22,7 +22,7 @@ pub(super) fn completions<'a>(
     root: Node<'_>,
     source: &'a str,
     offset: usize,
-    semantic: &SemanticModel<'a>,
+    semantic: &SemanticModel,
     callables: &[call::Callable<'_, 'a>],
 ) -> Vec<Completion<'a>> {
     let Some(before) = source.get(..offset) else {
@@ -52,9 +52,9 @@ pub(super) fn completions<'a>(
             .map_or_else(Vec::new, |(_, index)| {
                 semantic.fields[*index]
                     .iter()
-                    .filter(|field| field.name.starts_with(prefix))
+                    .filter(|field| field.name.as_str().starts_with(prefix))
                     .map(|field| Completion {
-                        name: field.name.into(),
+                        name: field.name.to_string().into(),
                         signature: field.signature.clone().into(),
                         kind: SymbolKind::Field,
                         edit: None,
@@ -68,9 +68,9 @@ pub(super) fn completions<'a>(
         semantic
             .operations
             .iter()
-            .filter(|name| name.starts_with(prefix))
+            .filter(|name| name.as_str().starts_with(prefix))
             .map(|name| Completion {
-                name: (*name).into(),
+                name: name.to_string().into(),
                 signature: format!("operation {name}").into(),
                 kind: SymbolKind::Operation,
                 edit: None,
@@ -141,7 +141,7 @@ pub(super) fn struct_candidate<'a>(
         edit: None,
     })
 }
-fn candidate<'a>(symbol: Symbol<'a>, prefix: &str, source: &'a str) -> Option<Completion<'a>> {
+fn candidate<'a>(symbol: Symbol, prefix: &str, source: &'a str) -> Option<Completion<'a>> {
     let name = source.get(symbol.definition)?;
     (!name.is_empty() && name.starts_with(prefix)).then_some(Completion {
         name: name.into(),
@@ -151,22 +151,22 @@ fn candidate<'a>(symbol: Symbol<'a>, prefix: &str, source: &'a str) -> Option<Co
     })
 }
 
-fn function_symbol<'a>(function: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
+fn function_symbol(function: Node<'_>, source: &str) -> Option<Symbol> {
     let name = function.child_by_field_name("name")?;
     Some(Symbol {
         documentation: None,
         origin: None,
-        signature: call::signature(function, source)?.into(),
+        signature: call::signature(function, source)?.to_owned().into(),
         definition: name.byte_range(),
         kind: SymbolKind::Function,
     })
 }
 
-fn parameter_symbol<'a>(parameter: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
+fn parameter_symbol(parameter: Node<'_>, source: &str) -> Option<Symbol> {
     Some(Symbol {
         documentation: None,
         origin: None,
-        signature: source.get(parameter.byte_range())?.into(),
+        signature: source.get(parameter.byte_range())?.to_owned().into(),
         definition: parameter.child_by_field_name("binding")?.byte_range(),
         kind: SymbolKind::Parameter,
     })

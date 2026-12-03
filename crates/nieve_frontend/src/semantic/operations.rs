@@ -1,3 +1,4 @@
+use nieve_base::Name;
 use std::collections::{HashMap, HashSet};
 
 use crate::{
@@ -15,8 +16,8 @@ use super::{
 
 type OperationId = (usize, usize);
 
-struct Operation<'a> {
-    name: &'a str,
+struct Operation {
+    name: Name,
     public: bool,
     documentation: Option<String>,
     functions: Vec<Contribution>,
@@ -29,10 +30,10 @@ struct Contribution {
     public: bool,
 }
 
-pub(super) struct Operations<'a> {
-    declarations: HashMap<OperationId, Operation<'a>>,
-    by_module: Vec<HashMap<&'a str, OperationId>>,
-    bindings: Vec<HashMap<&'a str, OperationId>>,
+pub(super) struct Operations {
+    declarations: HashMap<OperationId, Operation>,
+    by_module: Vec<HashMap<Name, OperationId>>,
+    bindings: Vec<HashMap<Name, OperationId>>,
     enabled: Vec<HashSet<(OperationId, usize)>>,
 }
 
@@ -42,11 +43,8 @@ pub(super) struct Candidates {
     pub(super) operation: DeclarationId,
 }
 
-impl<'a> Operations<'a> {
-    pub(super) fn collect(
-        files: &[(&SourceFile<'a>, &'a str)],
-        models: &mut [SemanticModel<'a>],
-    ) -> Self {
+impl Operations {
+    pub(super) fn collect(files: &[(&SourceFile, &str)], models: &mut [SemanticModel]) -> Self {
         let mut operations = Self {
             declarations: HashMap::new(),
             by_module: vec![HashMap::new(); files.len()],
@@ -58,7 +56,7 @@ impl<'a> Operations<'a> {
             for (index, operation) in ast.operations.iter().enumerate() {
                 core::check_annotations(&operation.annotations, &[], model);
                 let id = (file, index);
-                if operations.by_module[file].contains_key(operation.name.text) {
+                if operations.by_module[file].contains_key(&operation.name.text) {
                     model.diagnostics.push(Diagnostic {
                         code: "nv::semantic::duplicate_declaration",
                         message: format!("operation `{}` is already declared", operation.name.text),
@@ -100,11 +98,11 @@ impl<'a> Operations<'a> {
         &mut self,
         file: usize,
         target: usize,
-        member: &Text<'a>,
-        model: &mut SemanticModel<'a>,
+        member: &Text,
+        model: &mut SemanticModel,
         clashes: bool,
     ) -> bool {
-        let Some(&id) = self.by_module[target].get(member.text) else {
+        let Some(&id) = self.by_module[target].get(&member.text) else {
             return false;
         };
         let operation = &self.declarations[&id];
@@ -114,7 +112,7 @@ impl<'a> Operations<'a> {
                 message: format!("operation `{}` is private", member.text),
                 span: member.span.clone(),
             });
-        } else if clashes || self.bindings[file].contains_key(member.text) {
+        } else if clashes || self.bindings[file].contains_key(&member.text) {
             model.diagnostics.push(Diagnostic {
                 code: "nv::semantic::import_conflict",
                 message: format!("name `{}` is already in scope", member.text),
@@ -134,8 +132,8 @@ impl<'a> Operations<'a> {
     pub(super) fn prelude(
         &mut self,
         modules: &Modules,
-        files: &[(&SourceFile<'a>, &'a str)],
-        names: &[super::resolve::Families<'a>],
+        files: &[(&SourceFile, &str)],
+        names: &[super::resolve::Families],
     ) {
         let prelude = modules
             .resolve(modules.core_file(), "nv::prelude")
@@ -148,11 +146,11 @@ impl<'a> Operations<'a> {
                 .resolve(prelude, &path_name(&export.path))
                 .expect("nv export resolves");
             for member in &export.members {
-                let Some(&id) = self.by_module[target].get(member.text) else {
+                let Some(&id) = self.by_module[target].get(&member.text) else {
                     continue;
                 };
                 for (bindings, local) in self.bindings.iter_mut().zip(names) {
-                    if !local.contains_key(member.text) {
+                    if !local.contains_key(&member.text) {
                         bindings.entry(member.text).or_insert(id);
                     }
                 }
@@ -163,15 +161,15 @@ impl<'a> Operations<'a> {
     pub(super) fn register(
         &mut self,
         file: usize,
-        overload: (&OperationImpl<'a>, &Function<'a>),
-        info: &FunctionInfo<'a>,
-        records: &[Record<'_, 'a>],
+        overload: (&OperationImpl, &Function),
+        info: &FunctionInfo,
+        records: &[Record<'_>],
         modules: &Modules,
-        model: &mut SemanticModel<'a>,
+        model: &mut SemanticModel,
     ) -> Option<OperationId> {
         let (implementation, function) = overload;
         let index = info.id;
-        let Some(id) = self.identity(file, implementation.name.text, modules) else {
+        let Some(id) = self.identity(file, implementation.name.text.as_str(), modules) else {
             model.diagnostics.push(Diagnostic {
                 code: "nv::semantic::unknown_operation",
                 message: format!("unknown operation `{}`", implementation.name.text),
@@ -221,7 +219,10 @@ impl<'a> Operations<'a> {
         if let Some(provider) = &modules.names[file] {
             model.provenance.insert(
                 DeclarationId::Function(index),
-                format!("{} from {provider}", normalize(implementation.name.text)),
+                format!(
+                    "{} from {provider}",
+                    normalize(implementation.name.text.as_str())
+                ),
             );
         }
         if !model
@@ -258,9 +259,9 @@ impl<'a> Operations<'a> {
 
     pub(super) fn activate(
         &mut self,
-        files: &[(&SourceFile<'a>, &'a str)],
+        files: &[(&SourceFile, &str)],
         modules: &Modules,
-        models: &mut [SemanticModel<'a>],
+        models: &mut [SemanticModel],
     ) {
         for (file, (ast, _)) in files.iter().enumerate() {
             for activation in &ast.activations {
@@ -279,7 +280,7 @@ impl<'a> Operations<'a> {
                         .map(|(&id, _)| id)
                         .collect();
                     let id = self.bindings[file]
-                        .get(member.text)
+                        .get(&member.text)
                         .filter(|id| matches.contains(id))
                         .copied();
                     if let (Some(id), Some(provider)) = (id, provider) {
@@ -296,7 +297,7 @@ impl<'a> Operations<'a> {
         }
     }
 
-    pub(super) fn visible_names(&self, file: usize) -> impl Iterator<Item = &'a str> + '_ {
+    pub(super) fn visible_names(&self, file: usize) -> impl Iterator<Item = Name> + '_ {
         self.bindings[file].keys().copied()
     }
 
@@ -304,8 +305,8 @@ impl<'a> Operations<'a> {
         &self,
         file: usize,
         name: &str,
-        receiver: Option<&Type<'_>>,
-        functions: &[FunctionInfo<'_>],
+        receiver: Option<&Type>,
+        functions: &[FunctionInfo],
         modules: &Modules,
     ) -> Option<Candidates> {
         let normalized = normalize(name);
@@ -388,7 +389,7 @@ impl<'a> Operations<'a> {
     }
 }
 
-fn receiver_matches(pattern: &Type<'_>, actual: &Type<'_>) -> bool {
+fn receiver_matches(pattern: &Type, actual: &Type) -> bool {
     match (pattern, actual) {
         (Type::Parameter { .. } | Type::Hole, _)
         | (_, Type::Hole | Type::Builtin(Primitive::Never)) => true,
