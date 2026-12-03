@@ -3,10 +3,10 @@ use std::ops::Range;
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{SelectionRange, SelectionRangeParams};
 
-use super::documents::Documents;
+use super::documents::View;
 use crate::position::{byte_offset, lsp_range};
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: SelectionRangeParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -24,8 +24,8 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
                 .positions
                 .into_iter()
                 .map(|position| {
-                    let offset = byte_offset(&document.text, position)?;
-                    nested(&document.text, &document.parsed.selection_ranges(offset))
+                    let offset = byte_offset(document.text, position)?;
+                    nested(document.text, &document.parsed.selection_ranges(offset))
                 })
                 .collect::<Option<Vec<_>>>()
         });

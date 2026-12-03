@@ -293,9 +293,9 @@ fn item<'a>(
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use indoc::indoc;
 
-    use crate::{analyze_package, parse};
+    use crate::test_support::Analyzed;
 
     #[test]
     fn completes_unfinished_imports_and_filters_private_members() {
@@ -314,18 +314,19 @@ mod tests {
                 "https_port",
             ),
         ];
-        let exports =
-            "pub function https_port() -> Int { 443 }\nfunction private_port() -> Int { 80 }";
-        let target = parse(exports).unwrap();
+        let exports = indoc! {r#"
+                pub function https_port() -> Int { 443 }
+                function private_port() -> Int { 80 }"#};
         for (input, label, replacement) in cases {
-            let parsed = parse(input).unwrap();
-            let files = [(&parsed, input), (&target, exports)];
-            let analysis = analyze_package(
-                &files,
-                vec!["src/main.nv".into(), "src/network/ports.nv".into()],
-                Path::new("src"),
+            let analyzed = Analyzed::package(
+                &[
+                    ("/app/package.nv", "#![project::package(app)]"),
+                    ("/app/src/main.nv", input),
+                    ("/app/src/network/ports.nv", exports),
+                ],
+                "/app",
             );
-            let items = analysis.completions(&files, crate::FileId::new(0), input.len());
+            let items = analyzed.completions(input.len());
             assert_eq!(items.len(), 1, "{input}");
             assert_eq!(items[0].name, label, "{input}");
             assert_eq!(items[0].edit.as_ref().unwrap().replacement, replacement);

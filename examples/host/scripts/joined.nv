@@ -1,0 +1,6 @@
+#![scope::import(engine::world, members: [spawn])]
+#![scope::import(engine::world, types: [Player])]
+
+function player_joined(name: String) -> Int {
+    spawn(Player(name: name))
+}

@@ -1,7 +1,7 @@
 mod list;
 mod search;
 
-use nieve_frontend::documentation::{self, Topic};
+use nieve_analysis::documentation::{self, Topic};
 
 use crate::report::documentation::{self as report, Format};
 

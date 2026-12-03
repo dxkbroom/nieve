@@ -50,7 +50,7 @@ pub(super) fn complete(root: Node<'_>, source: &str, offset: usize) -> Vec<Compl
 pub(super) fn directives<'tree, 'a>(
     root: Node<'tree>,
     source: &'a str,
-) -> impl Iterator<Item = (&'static str, String)> + use<'tree, 'a> {
+) -> impl Iterator<Item = (&'static str, String, std::ops::Range<usize>)> + use<'tree, 'a> {
     (0..root.named_child_count()).filter_map(move |index| {
         let node = root.named_child(index as u32)?;
         if node.kind() != "project_directive" || node.has_error() {
@@ -61,6 +61,7 @@ pub(super) fn directives<'tree, 'a>(
             return None;
         }
         let name = node.child_by_field_name("name")?;
+        let span = name.byte_range();
         let mut cursor = name.walk();
         let name = name
             .named_children(&mut cursor)
@@ -68,7 +69,7 @@ pub(super) fn directives<'tree, 'a>(
             .map(|part| &source[part.byte_range()])
             .collect::<Vec<_>>()
             .join("::");
-        Some((directive, name))
+        Some((directive, name, span))
     })
 }
 

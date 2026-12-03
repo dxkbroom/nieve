@@ -75,10 +75,6 @@ impl CoreLibrary {
         Self { parsed }
     }
 
-    pub(crate) fn input(&self, module: usize) -> Option<(&ParsedSource, &'static str)> {
-        Some((self.parsed.get(module)?, SOURCES[module].1))
-    }
-
     pub(crate) fn asts(&self) -> Vec<SourceFile> {
         self.parsed
             .iter()
@@ -283,8 +279,7 @@ mod tests {
     fn each_analysis_parses_its_own_core_library() {
         let first = super::CoreLibrary::parse();
         let second = super::CoreLibrary::parse();
-        let (first, _) = first.input(0).unwrap();
-        let (second, _) = second.input(0).unwrap();
+        let (first, second) = (&first.parsed[0], &second.parsed[0]);
         assert!(!std::ptr::eq(first, second));
         assert_eq!(first.syntax_tree(), second.syntax_tree());
     }

@@ -360,6 +360,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "indoc"
+version = "2.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a37b2691796cffeb8a8cd305ac66e65841559f147f4e63231d0eafa4db5384d1"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "intrusive-collections"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -471,10 +480,12 @@ dependencies = [
 name = "nieve"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "miette",
- "nieve_frontend",
+ "nieve_analysis",
  "nieve_lsp",
  "nieve_markdown",
+ "nieve_session",
  "owo-colors",
  "serde_json",
  "terminal_size",
@@ -485,6 +496,7 @@ dependencies = [
 name = "nieve_analysis"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "nieve_base",
  "nieve_core_lib",
  "nieve_docs",
@@ -512,20 +524,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "nieve_frontend"
+name = "nieve_embed"
 version = "0.0.0"
 dependencies = [
- "nieve_analysis",
+ "indoc",
+ "nieve_session",
 ]
 
 [[package]]
 name = "nieve_lsp"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "lsp-server",
  "lsp-types",
+ "nieve_analysis",
  "nieve_base",
- "nieve_frontend",
+ "nieve_session",
  "serde_json",
  "url",
 ]
@@ -534,7 +549,8 @@ dependencies = [
 name = "nieve_markdown"
 version = "0.0.0"
 dependencies = [
- "nieve_frontend",
+ "indoc",
+ "nieve_syntax",
  "pulldown-cmark",
  "serde",
  "textwrap",
@@ -544,11 +560,18 @@ dependencies = [
 [[package]]
 name = "nieve_session"
 version = "0.0.0"
+dependencies = [
+ "indoc",
+ "nieve_analysis",
+ "nieve_base",
+ "salsa",
+]
 
 [[package]]
 name = "nieve_syntax"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "nieve_base",
  "nieve_docs",
  "smol_str",

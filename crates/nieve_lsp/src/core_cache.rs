@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use nieve_frontend::{BundledPackage, BundledSource, bundled_package};
+use nieve_analysis::{BundledPackage, BundledSource, bundled_package};
 
 /// A file path for `source`, preferring the checkout that built this binary when it still holds
 /// the same text.
@@ -113,7 +113,7 @@ fn fingerprint(package: &BundledPackage) -> u64 {
 mod tests {
     use std::fs;
 
-    use nieve_frontend::bundled_package;
+    use nieve_analysis::bundled_package;
 
     use super::{fingerprint, materialize};
 

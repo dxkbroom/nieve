@@ -1,11 +1,11 @@
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{FoldingRange, FoldingRangeKind, FoldingRangeParams};
-use nieve_frontend::FoldKind;
+use nieve_analysis::FoldKind;
 
-use super::documents::Documents;
+use super::documents::View;
 use crate::position;
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: FoldingRangeParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -21,11 +21,11 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
         .map(|document| {
             document
                 .parsed
-                .folding_ranges(&document.text)
+                .folding_ranges(document.text)
                 .into_iter()
                 .map(|fold| {
-                    let start = position::position(&document.text, fold.span.start);
-                    let end = position::position(&document.text, fold.span.end);
+                    let start = position::position(document.text, fold.span.start);
+                    let end = position::position(document.text, fold.span.end);
                     FoldingRange {
                         start_line: start.line,
                         start_character: Some(start.character),

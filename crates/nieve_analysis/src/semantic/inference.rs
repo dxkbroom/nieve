@@ -60,7 +60,8 @@ pub(super) fn match_call(
             .and_then(|ty| ty.substitute(&substitutions))
             && let Some(actual) = parameter
                 .default_type
-                .borrow()
+                .lock()
+                .expect("default type lock")
                 .clone()
                 .and_then(|ty| ty.substitute(&substitutions))
             && expected != actual

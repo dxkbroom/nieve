@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::{Diagnostic, ast::SourceFile};
+use crate::Diagnostic;
 
 use super::{
     model::{Reference, SemanticModel, SymbolKind},
@@ -11,7 +11,7 @@ use super::{
 
 pub(super) fn resolve_imports(
     modules: &Modules,
-    files: &[(&SourceFile, &str)],
+    files: &[super::source_text::Input<'_>],
     functions: &[super::model::FunctionInfo],
     families: &mut [Families],
     names: &mut [Families],
@@ -47,21 +47,11 @@ pub(super) fn resolve_imports(
             }
             let path = path_name(&import.path);
             let Some(target) = modules.resolve(file, &path) else {
-                if modules.names[file].is_none() {
-                    report(
-                        model,
-                        "nv::semantic::import_outside_package",
-                        "module imports require a package".into(),
-                        import.span.clone(),
-                    );
-                } else {
-                    report(
-                        model,
-                        "nv::semantic::unknown_module",
-                        format!("unknown module `{path}`"),
-                        import.module.clone(),
-                    );
-                }
+                model.diagnostics.push(modules.unresolved_import(
+                    file,
+                    &path,
+                    import.module.clone(),
+                ));
                 continue;
             };
             if let Some(alias) = &import.alias {
@@ -136,53 +126,43 @@ fn report(model: &mut SemanticModel, code: &'static str, message: String, span: 
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use crate::test_support::Analyzed;
 
-    use crate::{analyze_package, parse};
+    fn codes(analyzed: &Analyzed, file: &str) -> Vec<&'static str> {
+        analyzed
+            .analysis()
+            .diagnostics(analyzed.file(file))
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect()
+    }
 
     #[test]
     fn imports_are_file_scoped_and_require_public_members() {
-        let sources = [
-            (
-                "src/main.nv",
-                "#![scope::import(tools::names, members: [open, hidden, missing, clash])]
+        let analyzed = Analyzed::package(
+            &[
+                ("/app/package.nv", "#![project::package(app)]"),
+                (
+                    "/app/src/main.nv",
+                    "#![scope::import(tools::names, members: [open, hidden, missing, clash])]
 #![scope::import(missing, members: [open])]
 function main() -> Int { open(1) }
 function clash() -> Int { 0 }
 function other() -> Int { unselected() }",
-            ),
-            ("src/sibling.nv", "function main() -> Int { open(1) }"),
-            (
-                "src/tools/names.nv",
-                "pub function open(_ value: Int) -> Int { value }
+                ),
+                ("/app/src/sibling.nv", "function main() -> Int { open(1) }"),
+                (
+                    "/app/src/tools/names.nv",
+                    "pub function open(_ value: Int) -> Int { value }
 function hidden() -> Int { 0 }
 pub function clash() -> Int { 0 }
 pub function unselected() -> Int { 0 }",
-            ),
-        ];
-        let parsed: Vec<_> = sources
-            .iter()
-            .map(|(_, text)| parse(text).unwrap())
-            .collect();
-        let inputs: Vec<_> = parsed
-            .iter()
-            .zip(sources)
-            .map(|(parsed, (_, text))| (parsed, text))
-            .collect();
-        let analysis = analyze_package(
-            &inputs,
-            sources.iter().map(|(path, _)| (*path).into()).collect(),
-            Path::new("src"),
+                ),
+            ],
+            "/app",
         );
-        let codes = |file| {
-            analysis
-                .diagnostics(file)
-                .iter()
-                .map(|diagnostic| diagnostic.code)
-                .collect::<Vec<_>>()
-        };
         assert_eq!(
-            codes(crate::FileId::new(0)),
+            codes(&analyzed, "src/main.nv"),
             [
                 "nv::semantic::private_member",
                 "nv::semantic::unknown_member",
@@ -192,10 +172,10 @@ pub function unselected() -> Int { 0 }",
             ]
         );
         assert_eq!(
-            codes(crate::FileId::new(1)),
+            codes(&analyzed, "src/sibling.nv"),
             ["nv::semantic::unknown_function"]
         );
-        assert!(codes(crate::FileId::new(2)).is_empty());
+        assert!(codes(&analyzed, "tools/names.nv").is_empty());
     }
 
     #[test]
@@ -204,33 +184,22 @@ pub function unselected() -> Int { 0 }",
 
 function main() -> Int { square(3) }";
         let area = "pub function square(_ side: Int) -> Int { side * side }";
-        let parsed = [parse(app).unwrap(), parse(area).unwrap()];
-        let inputs = [(&parsed[0], app), (&parsed[1], area)];
-        // None of these paths exist: every package fact comes from the manifests below.
-        let workspace = Path::new("/nieve-in-memory/workspace/packages");
-        let paths = vec![
-            workspace.join("app/src/main.nv"),
-            workspace.join("shapes/src/area.nv"),
-        ];
+        // None of these paths exist: every package fact comes from the manifests.
         let codes = |app_manifest: &str| {
-            let manifests = crate::PackageManifests::from([
-                (workspace.join("app"), app_manifest.to_owned()),
-                (
-                    workspace.join("shapes"),
-                    "#![project::package(shapes)]".to_owned(),
-                ),
-            ]);
-            let analysis = crate::analyze_package_with_manifests(
-                &inputs,
-                paths.clone(),
-                &workspace.join("app/src"),
-                manifests,
+            let analyzed = Analyzed::package(
+                &[
+                    ("/workspace/workspace.nv", ""),
+                    ("/workspace/packages/app/package.nv", app_manifest),
+                    ("/workspace/packages/app/src/main.nv", app),
+                    (
+                        "/workspace/packages/shapes/package.nv",
+                        "#![project::package(shapes)]",
+                    ),
+                    ("/workspace/packages/shapes/src/area.nv", area),
+                ],
+                "/workspace/packages/app",
             );
-            analysis
-                .diagnostics(crate::FileId::new(0))
-                .iter()
-                .map(|diagnostic| diagnostic.code)
-                .collect::<Vec<_>>()
+            codes(&analyzed, "app/src/main.nv")
         };
 
         assert!(

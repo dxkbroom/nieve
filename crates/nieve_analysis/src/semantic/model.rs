@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::{borrow::Cow, collections::HashMap};
 use std::{ops::Range, sync::Arc};
 
@@ -6,9 +5,8 @@ use nieve_base::Name;
 
 pub(crate) use super::def_key::{BodyKey, DefKey, FunctionKey, ItemKey, ItemKind};
 use super::types::Type;
+use crate::Diagnostic;
 use crate::ast::BindingKind;
-use crate::syntax::SourceAnalysis as _;
-use crate::{Diagnostic, parse};
 
 pub use nieve_syntax::SymbolKind;
 
@@ -28,6 +26,7 @@ pub(super) struct SpannedName {
     pub(super) span: Range<usize>,
 }
 
+#[derive(Clone)]
 pub(super) struct Declaration {
     pub(super) id: DefKey,
     pub(super) span: Range<usize>,
@@ -35,6 +34,7 @@ pub(super) struct Declaration {
     pub(super) kind: SymbolKind,
 }
 
+#[derive(Clone)]
 pub(super) struct Reference {
     pub(super) span: Range<usize>,
     pub(super) target: DefKey,
@@ -50,7 +50,7 @@ pub(super) struct Parameter {
     pub(super) signature_prefix: String,
     pub(super) signature_suffix: String,
     pub(super) has_default: bool,
-    pub(super) default_type: RefCell<Option<Type>>,
+    pub(super) default_type: std::sync::Mutex<Option<Type>>,
 }
 
 pub(super) struct FunctionInfo {
@@ -88,6 +88,7 @@ pub(super) struct Local {
     pub(super) show_type_hint: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct ResolvedCall {
     pub(super) target: super::effects::CallTarget,
     pub(crate) span: Range<usize>,
@@ -97,12 +98,14 @@ pub(crate) struct ResolvedCall {
     pub(crate) implicit_receiver: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct CallableSignature {
     pub(crate) label: String,
     pub(crate) parameters: Vec<CallableParameter>,
     pub(crate) field_order: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct CallableParameter {
     pub(crate) label: Option<Name>,
     pub(crate) signature: String,
@@ -110,6 +113,7 @@ pub(crate) struct CallableParameter {
 }
 
 /// Resolved declarations, references and semantic diagnostics for one source file.
+#[derive(Clone)]
 pub struct SemanticModel {
     pub(super) declarations: Vec<Declaration>,
     pub(super) documentation: HashMap<DefKey, String>,
@@ -125,6 +129,11 @@ pub struct SemanticModel {
     pub(crate) fields: Arc<[Vec<FieldSymbol>]>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
     pub(super) effects: Vec<super::effects::Effect>,
+    /// Every callable that code names, whether it calls it or uses it as a value, with the
+    /// declared callable whose body or parameter default names it (`None` for file-level code
+    /// such as constants). Unlike `effects`, this includes unreachable code: host capability
+    /// checks read it, and naming a function is enough to call it later.
+    pub(super) function_uses: Vec<(Option<usize>, usize)>,
     pub(super) inferred_throws: Vec<InferredThrows>,
     pub(super) call_fixes: Vec<CallFix>,
     /// Bundled type declarations and literal defaults for this analysis.
@@ -138,6 +147,7 @@ pub struct CallFix {
     pub label: String,
 }
 
+#[derive(Clone)]
 pub struct InferredThrows {
     pub offset: usize,
     pub label: String,
@@ -149,6 +159,85 @@ pub(crate) struct FieldSymbol {
     pub(crate) signature: String,
 }
 impl SemanticModel {
+    /// Rewrite every byte position, for results computed in other coordinates. `map` takes the
+    /// file a position belongs to, since visible callables and structs point into other files.
+    pub(crate) fn map_positions(&mut self, file: usize, map: &dyn Fn(usize, usize) -> usize) {
+        let position = |offset: &mut usize| *offset = map(file, *offset);
+        let range = |span: &mut Range<usize>| {
+            span.start = map(file, span.start);
+            span.end = map(file, span.end);
+        };
+        self.declarations
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        self.references
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        self.diagnostics
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        self.locals
+            .iter_mut()
+            .for_each(|item| range(&mut item.visible));
+        self.calls.iter_mut().for_each(|item| range(&mut item.span));
+        self.effects
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        for (offset, _) in &mut self.record_expressions {
+            position(offset);
+        }
+        for throws in &mut self.inferred_throws {
+            position(&mut throws.offset);
+        }
+        for fix in &mut self.call_fixes {
+            range(&mut fix.diagnostic.span);
+            fix.edits.iter_mut().for_each(|(span, _)| range(span));
+        }
+        for (owner, offset) in self
+            .visible_callables
+            .iter_mut()
+            .chain(&mut self.visible_structs)
+        {
+            *offset = map(*owner, *offset);
+        }
+    }
+
+    /// Replace the diagnostics with `diagnostics`, computed per file by the database.
+    pub(crate) fn set_diagnostics(&mut self, diagnostics: Vec<Diagnostic>) {
+        self.diagnostics = diagnostics;
+    }
+
+    /// Append what one body added, as returned by `PackageScope::infer_body`.
+    pub(crate) fn append_body(&mut self, body: &SemanticModel) {
+        let offset = self.declarations.len();
+        self.declarations.extend(body.declarations.iter().cloned());
+        self.references.extend(body.references.iter().cloned());
+        self.diagnostics.extend(body.diagnostics.iter().cloned());
+        self.locals.extend(body.locals.iter().map(|local| Local {
+            declaration: local.declaration + offset,
+            ..local.clone()
+        }));
+        self.calls.extend(body.calls.iter().cloned());
+        self.effects.extend(body.effects.iter().cloned());
+        self.function_uses
+            .extend(body.function_uses.iter().copied());
+        self.record_expressions
+            .extend(body.record_expressions.iter().copied());
+        self.call_fixes.extend(body.call_fixes.iter().cloned());
+        self.inferred_throws
+            .extend(body.inferred_throws.iter().cloned());
+        self.documentation.extend(
+            body.documentation
+                .iter()
+                .map(|(key, value)| (*key, value.clone())),
+        );
+        self.provenance.extend(
+            body.provenance
+                .iter()
+                .map(|(key, value)| (*key, value.clone())),
+        );
+    }
+
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }
@@ -264,36 +353,6 @@ impl SemanticModel {
         spans.sort_by_key(|span| span.start);
         spans.dedup();
         spans
-    }
-
-    /// Return no edit if renaming a scoped binding would change name resolution.
-    pub fn rename_spans(
-        &self,
-        source: &str,
-        offset: usize,
-        new_name: &str,
-    ) -> Option<Vec<Range<usize>>> {
-        let spans = self.references_at(offset, true);
-        if matches!(
-            self.occurrence_at(offset),
-            Some((
-                DefKey::Local { .. }
-                    | DefKey::Item(ItemKey {
-                        kind: ItemKind::Constant,
-                        ..
-                    })
-                    | DefKey::TypeParameter { .. },
-                _
-            ))
-        ) {
-            let renamed = renamed_source(source, &spans, new_name);
-            let updated = parse(&renamed).ok()?.semantic(&renamed);
-            let renamed_keys = renamed_keys([(self, &updated)]);
-            if !self.same_resolution(&updated, &spans, new_name.len(), &renamed_keys) {
-                return None;
-            }
-        }
-        Some(spans)
     }
 
     pub(super) fn same_resolution(

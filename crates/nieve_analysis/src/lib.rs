@@ -1,26 +1,28 @@
 //! Semantic analysis for Nieve: modules, name resolution, types, effects, and the editor
 //! features that combine syntax with those results.
 //!
-//! The analysis still runs as one pass over a set of files. Salsa queries replace that pass in
-//! later steps of the Session plan.
+//! Analysis runs as salsa queries over the inputs in [`db`]: item trees, the package scope,
+//! one query per body and per callable's effects, merged by `package_analysis`.
 
 pub mod db;
 mod package;
 mod semantic;
 mod source_files;
 mod syntax;
+#[cfg(test)]
+mod test_support;
 
 pub use nieve_base::{Diagnostic, FileId, VfsPath};
 pub use nieve_docs as documentation;
 pub use package::{Package, is_source_directory};
 pub use semantic::{
-    BundledPackage, BundledSource, ConstantNameFix, ImportFix, ModuleAnalysis, PackageManifests,
-    SemanticModel, Symbol, SymbolKind, analyze_files, analyze_package,
-    analyze_package_with_manifests, bundled_package,
+    BundledPackage, BundledSource, CallFix, ConstantNameFix, ImportFix, InferredThrows,
+    ModuleAnalysis, ModuleOrigin, PackageOrigin, SemanticModel, Speculation, Symbol, SymbolKind,
+    bundled_package,
 };
 pub use source_files::{is_source_file, source_files_in_directory};
 pub use syntax::{
     BuiltinTypeDocumentation, CallSignature, CallSignatureHelp, CallableDeclaration, Completion,
     CompletionEdit, Fold, FoldKind, Highlight, HighlightKind, KeywordDocumentation,
-    ParameterTypeHint, ParsedSource, SourceAnalysis, ast, parse,
+    ParameterTypeHint, ParsedSource, ast, builtin_type_documentation, parse,
 };

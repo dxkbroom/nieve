@@ -6,5 +6,13 @@ description = "The long-lived Nieve analysis session and its snapshots"
 license = "MIT"
 publish = false
 
+[dependencies]
+nieve_analysis = { path = "../nieve_analysis" }
+nieve_base = { path = "../nieve_base" }
+salsa = "=0.28.7"
+
+[dev-dependencies]
+indoc = "2"
+
 [lints.rust]
 unsafe_code = "forbid"

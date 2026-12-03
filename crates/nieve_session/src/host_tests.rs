@@ -1,0 +1,378 @@
+//! Host packages: scripts type-check against declarations the host provides.
+
+use std::sync::{Arc, Mutex};
+
+use indoc::{formatdoc, indoc};
+use nieve_base::VfsPath;
+use salsa::EventKind;
+
+use super::{
+    CallableKind, HostApiError, HostModuleSource, HostPackageSource, PackageData, PackageKind,
+    Session, StdVfs,
+};
+
+const WORLD: &str = indoc! {r#"
+    pub struct Player { name: String }
+
+    pub function spawn(_ player: Player) -> Int;
+
+    pub function despawn(_ id: Int) -> Int;
+"#};
+
+const SCRIPT: &str = indoc! {r#"
+    #![scope::import(engine::world, members: [spawn])]
+    #![scope::import(engine::world, types: [Player])]
+
+    function joined(name: String) -> Int { spawn(Player(name: name)) }
+
+    function main() -> Int { joined(name: "ada") }
+"#};
+
+fn engine(world: &str) -> Vec<HostPackageSource> {
+    vec![HostPackageSource {
+        name: "engine".to_owned(),
+        modules: vec![HostModuleSource {
+            path: "world".to_owned(),
+            text: world.into(),
+        }],
+    }]
+}
+
+fn script(session: &mut Session, text: &str) -> PackageData {
+    let file = session.set_file_text(VfsPath::in_memory("/scripts/main.nv"), text.into());
+    session.set_package(
+        VfsPath::in_memory("/scripts"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    )
+}
+
+fn codes(session: &Session, package: PackageData) -> Vec<&'static str> {
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    snapshot
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|diagnostic| diagnostic.code)
+        .collect()
+}
+
+#[test]
+fn scripts_type_check_against_the_host_api() {
+    let mut session = Session::new();
+    let package = script(&mut session, SCRIPT);
+    assert!(
+        codes(&session, package).contains(&"nv::semantic::import_outside_package"),
+        "{:?}",
+        codes(&session, package)
+    );
+
+    session.set_host_api(engine(WORLD)).unwrap();
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+
+    // The host changes `spawn` to take an id: the script no longer type-checks.
+    session
+        .set_host_api(engine(
+            &WORLD.replace("spawn(_ player: Player)", "spawn(_ id: Int)"),
+        ))
+        .unwrap();
+    assert_eq!(codes(&session, package), ["nv::semantic::no_match"]);
+
+    session.set_host_api(Vec::new()).unwrap();
+    assert!(codes(&session, package).contains(&"nv::semantic::import_outside_package"));
+}
+
+fn messages(session: &Session, package: PackageData) -> Vec<(&'static str, String)> {
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    snapshot
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .filter(|diagnostic| {
+            diagnostic.code.ends_with("_module") || diagnostic.code.ends_with("_package")
+        })
+        .map(|diagnostic| (diagnostic.code, diagnostic.message))
+        .collect()
+}
+
+#[test]
+fn unresolved_imports_in_a_script_say_what_is_missing_and_how_to_fix_it() {
+    let mut session = Session::new();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+            #![scope::import(helpers, members: [tidy])]
+            #![scope::import(engine::world, members: [spawn])]
+            #![scope::import(engine::lobby, members: [wait])]
+            #![scope::import(nv::missing, members: [thing])]
+        "#},
+    );
+    let outside = |path: &str| {
+        (
+            "nv::semantic::import_outside_package",
+            format!(
+                "cannot import `{path}`: this file is not in a package and no host package named \
+                 `engine` is loaded; add a `package.nv` to an enclosing directory, or load the host \
+                 package that provides `engine`"
+            ),
+        )
+    };
+    let not_in_a_package = (
+        "nv::semantic::import_outside_package",
+        "cannot import `helpers`: this file is not in a package; add a `package.nv` to an \
+         enclosing directory to import the package's modules"
+            .to_owned(),
+    );
+    let unknown = |path: &str| {
+        (
+            "nv::semantic::unknown_module",
+            format!("unknown module `{path}`"),
+        )
+    };
+    assert_eq!(
+        messages(&session, package),
+        [
+            not_in_a_package.clone(),
+            outside("engine::world"),
+            outside("engine::lobby"),
+            unknown("nv::missing"),
+        ]
+    );
+
+    // With the host package loaded, `engine::world` resolves and a missing module of it is
+    // simply unknown.
+    session.set_host_api(engine(WORLD)).unwrap();
+    assert_eq!(
+        messages(&session, package),
+        [
+            not_in_a_package,
+            unknown("engine::lobby"),
+            unknown("nv::missing")
+        ]
+    );
+}
+
+#[test]
+fn host_modules_are_importable_from_packages_without_a_dependency() {
+    let mut session = Session::new();
+    session.set_host_api(engine(WORLD)).unwrap();
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/game/package.nv"),
+        "#![project::package(game)]\n".into(),
+    );
+    let main = session.set_file_text(VfsPath::in_memory("/game/src/main.nv"), SCRIPT.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/game"),
+        PackageKind::User,
+        Some(manifest),
+        vec![main],
+    );
+    let snapshot = session.snapshot();
+    assert!(snapshot.project_diagnostics(package).unwrap().is_empty());
+    assert_eq!(
+        snapshot.diagnostics(package, main).unwrap().unwrap(),
+        Vec::new()
+    );
+}
+
+#[test]
+fn a_package_cannot_take_a_host_package_name() {
+    let mut session = Session::new();
+    session.set_host_api(engine(WORLD)).unwrap();
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/engine/package.nv"),
+        "#![project::package(engine)]\n".into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/engine"),
+        PackageKind::User,
+        Some(manifest),
+        Vec::new(),
+    );
+    let diagnostics = session.snapshot().project_diagnostics(package).unwrap();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(
+        diagnostics[0].diagnostic.code,
+        "nv::project::reserved_package_name"
+    );
+    assert_eq!(
+        diagnostics[0].diagnostic.message,
+        "the package name `engine` is taken by a package the host provides"
+    );
+}
+
+#[test]
+fn bodyless_functions_stay_errors_outside_host_packages() {
+    let mut session = Session::new();
+    session.set_host_api(engine(WORLD)).unwrap();
+    let package = script(&mut session, "pub function spawn(_ name: String) -> Int;\n");
+    assert_eq!(
+        codes(&session, package),
+        ["nv::semantic::invalid_intrinsic"]
+    );
+    // The host module itself has no diagnostics.
+    let snapshot = session.snapshot();
+    let host = session
+        .file(&super::host_module_path("engine", "world"))
+        .unwrap();
+    assert_eq!(
+        snapshot.diagnostics(package, host).unwrap().unwrap(),
+        Vec::new()
+    );
+}
+
+#[test]
+fn host_calls_follow_calls_through_script_functions() {
+    let mut session = Session::new();
+    session.set_host_api(engine(WORLD)).unwrap();
+    let package = script(
+        &mut session,
+        &formatdoc! {r#"
+            {SCRIPT}
+            function ping(n: Int) -> Int {{ pong(n: n) }}
+
+            function pong(n: Int) -> Int {{ ping(n: subtract(n, 1)) }}
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    let calls = snapshot.host_calls(package, file).unwrap();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].module, "engine::world");
+    assert_eq!(calls[0].name, "spawn");
+    assert_eq!(calls[0].kind, CallableKind::Function);
+
+    // `despawn` is declared but never called, so only calling it adds it.
+    drop(snapshot);
+    let package = script(
+        &mut session,
+        &formatdoc! {r#"
+            {SCRIPT}
+            function leave() -> Int {{ despawn(1) }}
+        "#}
+        .replace("members: [spawn]", "members: [spawn, despawn]"),
+    );
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    let names: Vec<_> = snapshot
+        .host_calls(package, file)
+        .unwrap()
+        .into_iter()
+        .map(|call| call.name)
+        .collect();
+    assert_eq!(names, ["despawn", "spawn"]);
+}
+
+#[test]
+fn invalid_host_apis_are_refused_and_change_nothing() {
+    let mut session = Session::new();
+    session.set_host_api(engine(WORLD)).unwrap();
+    let package = script(&mut session, SCRIPT);
+    let mut reserved = engine(WORLD);
+    reserved[0].name = "nv".to_owned();
+    assert_eq!(
+        session.set_host_api(reserved),
+        Err(HostApiError::ReservedPackageName("nv".to_owned()))
+    );
+    let mut invalid = engine(WORLD);
+    invalid[0].modules[0].path = "world::".to_owned();
+    assert!(matches!(
+        session.set_host_api(invalid),
+        Err(HostApiError::InvalidModulePath { .. })
+    ));
+    let duplicate = [engine(WORLD), engine(WORLD)].concat();
+    assert_eq!(
+        session.set_host_api(duplicate),
+        Err(HostApiError::DuplicatePackage("engine".to_owned()))
+    );
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+}
+
+fn executed(session: &Session, log: &Mutex<Vec<salsa::Event>>) -> Vec<String> {
+    std::mem::take(&mut *log.lock().unwrap())
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::WillExecute { database_key } => Some(database_key),
+            _ => None,
+        })
+        .map(|key| {
+            salsa::Database::ingredient_debug_name(&session.db, key.ingredient_index()).into_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn replacing_the_host_api_reruns_only_the_queries_that_read_it() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    session.set_host_api(engine(WORLD)).unwrap();
+    let package = script(&mut session, SCRIPT);
+    let core = session.core();
+    let analyze = |session: &Session| {
+        let snapshot = session.snapshot();
+        let _ = snapshot.analysis(core).unwrap();
+        let _ = snapshot.analysis(package).unwrap();
+    };
+    analyze(&session);
+    let first = executed(&session, &log);
+    let scopes = |names: &[String]| names.iter().filter(|name| *name == "package_scope").count();
+    assert_eq!(scopes(&first), 2, "{first:?}");
+
+    // Setting the same API again is not a change.
+    session.set_host_api(engine(WORLD)).unwrap();
+    analyze(&session);
+    assert_eq!(executed(&session, &log), Vec::<String>::new());
+
+    // A new declaration re-runs the script's analysis, not the bundled package's.
+    session
+        .set_host_api(engine(&formatdoc! {r#"
+            {WORLD}
+            pub function tick() -> Int;
+        "#}))
+        .unwrap();
+    analyze(&session);
+    let changed = executed(&session, &log);
+    assert_eq!(scopes(&changed), 1, "{changed:?}");
+    // Only the module's text changed, so the package list and graph are not recomputed.
+    assert!(
+        !changed.contains(&"package_inputs".to_owned()),
+        "{changed:?}"
+    );
+    assert!(
+        !changed.contains(&"package_graph".to_owned()),
+        "{changed:?}"
+    );
+
+    // A new host package changes the inputs of the script only.
+    let mut more = engine(WORLD);
+    more.push(HostPackageSource {
+        name: "audio".to_owned(),
+        modules: vec![HostModuleSource {
+            path: "mixer".to_owned(),
+            text: "pub function play(_ sound: String) -> Int;\n".into(),
+        }],
+    });
+    session.set_host_api(more).unwrap();
+    analyze(&session);
+    let added = executed(&session, &log);
+    assert_eq!(scopes(&added), 1, "{added:?}");
+    let inputs = added
+        .iter()
+        .filter(|name| *name == "package_inputs")
+        .count();
+    assert_eq!(inputs, 1, "{added:?}");
+
+    // Editing the script does not re-read the host module.
+    let file = session.snapshot().package_files(package)[0];
+    let path = session.snapshot().path(file).clone();
+    session.set_file_text(path, SCRIPT.replace("\"ada\"", "\"grace\"").into());
+    analyze(&session);
+    let edited = executed(&session, &log);
+    assert_eq!(scopes(&edited), 0, "{edited:?}");
+}

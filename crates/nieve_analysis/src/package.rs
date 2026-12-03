@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -28,11 +27,6 @@ impl Package {
             }
         }
         Ok(None)
-    }
-
-    pub(crate) fn name_at(root: &Path) -> String {
-        let manifest = fs::read_to_string(root.join("package.nv")).unwrap_or_default();
-        name_from_manifest(root, &manifest)
     }
 
     pub fn source_root(&self) -> PathBuf {
@@ -64,51 +58,6 @@ impl Package {
         }
         paths.sort();
         Ok(paths)
-    }
-
-    /// Source files from this package and its declared workspace dependencies.
-    pub fn analysis_source_files(&self) -> io::Result<Vec<PathBuf>> {
-        let root = self.root.canonicalize()?;
-        let mut pending = vec![root.clone()];
-        let mut seen = BTreeSet::new();
-        let mut files = BTreeSet::new();
-        while let Some(root) = pending.pop() {
-            if !seen.insert(root.clone()) {
-                continue;
-            }
-            let package = Self { root: root.clone() };
-            files.extend(package.source_files()?);
-            if let Some(workspace) = root
-                .ancestors()
-                .find(|dir| dir.join("workspace.nv").is_file())
-            {
-                let manifest = fs::read_to_string(root.join("package.nv"))?;
-                for name in workspace_dependencies(&manifest) {
-                    let candidates = [workspace.join("packages"), workspace.to_owned()];
-                    let mut dependency = None;
-                    for directory in candidates.into_iter().filter(|dir| dir.is_dir()) {
-                        for entry in fs::read_dir(directory)? {
-                            let entry = entry?;
-                            let path = entry.path();
-                            if entry.file_type()?.is_dir()
-                                && Self::at(&path)?.is_some()
-                                && Self::name_at(&path) == name
-                            {
-                                dependency = Some(path);
-                                break;
-                            }
-                        }
-                        if dependency.is_some() {
-                            break;
-                        }
-                    }
-                    if let Some(path) = dependency {
-                        pending.push(path);
-                    }
-                }
-            }
-        }
-        Ok(files.into_iter().collect())
     }
 
     /// Find source directories under `src/` and, when present, `test/`.
@@ -160,41 +109,6 @@ pub(crate) fn name_from_manifest(root: &Path, manifest: &str) -> String {
         .and_then(|name| name.to_str())
         .unwrap_or("package")
         .to_owned()
-}
-
-/// Read the `package.nv` manifest of every package that owns one of `paths`.
-///
-/// The package that owns `source_root` is always included when it has a manifest.
-pub(crate) fn read_manifests(
-    paths: &[PathBuf],
-    source_root: &Path,
-) -> crate::semantic::PackageManifests {
-    let mut manifests = crate::semantic::PackageManifests::new();
-    let roots = paths
-        .iter()
-        .flat_map(|path| path.ancestors().skip(1))
-        .chain(source_root.parent());
-    for root in roots {
-        if manifests.contains_key(root) {
-            continue;
-        }
-        if let Ok(text) = fs::read_to_string(root.join("package.nv")) {
-            manifests.insert(root.to_owned(), text);
-        }
-    }
-    manifests
-}
-
-pub(crate) fn workspace_dependencies(manifest: &str) -> Vec<String> {
-    crate::parse(manifest).map_or_else(
-        |_| Vec::new(),
-        |parsed| {
-            parsed
-                .project_directives(manifest)
-                .filter_map(|(directive, name)| (directive == "dependency").then_some(name))
-                .collect()
-        },
-    )
 }
 
 fn check_root(path: &Path, optional: bool) -> io::Result<bool> {

@@ -4,6 +4,7 @@
 //! documentation) is a [`SmolStr`], so nothing here borrows the source string.
 
 mod lower;
+mod positions;
 
 use std::ops::Range;
 
@@ -11,6 +12,7 @@ pub use nieve_base::Name;
 pub use smol_str::SmolStr;
 
 pub(super) use lower::lower;
+pub use positions::MapPositions;
 
 /// An identifier occurrence: its interned name and where it was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,7 +35,7 @@ pub struct TypeName {
     pub arguments: Vec<TypeName>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceFile {
     pub imports: Vec<ModuleImport>,
     pub functions: Vec<Function>,
@@ -55,21 +57,21 @@ pub struct Annotation {
     pub content: Literal,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Operation {
     pub name: Text,
     pub public: bool,
     pub annotations: Vec<Annotation>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperationImpl {
     pub name: Text,
     pub target: TypeName,
     pub functions: Vec<Function>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeDeclaration {
     pub name: Text,
     pub parameters: Vec<Text>,
@@ -77,7 +79,7 @@ pub struct TypeDeclaration {
     pub annotations: Vec<Annotation>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CollectionImpl {
     pub trait_name: Text,
     pub target: Text,
@@ -85,7 +87,7 @@ pub struct CollectionImpl {
     pub constructor: Function,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleImport {
     pub span: Range<usize>,
     pub module: Range<usize>,
@@ -95,7 +97,7 @@ pub struct ModuleImport {
     pub alias: Option<Text>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Struct {
     pub span: Range<usize>,
     pub public: bool,
@@ -104,7 +106,7 @@ pub struct Struct {
     pub initializers: Vec<Function>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     pub span: Range<usize>,
     pub name: Option<Text>,

@@ -18,11 +18,11 @@ use lsp_types::{
     SignatureHelpOptions, TextDocumentPositionParams, TextDocumentSyncCapability,
     TextDocumentSyncKind, WorkDoneProgressOptions,
 };
-use nieve_frontend::SourceAnalysis as _;
+use nieve_session::Cancelled;
 use serde_json::Value;
 
 use crate::{DECLARATION_METHOD, Result, position};
-use documents::Documents;
+use documents::{Documents, View, unwind};
 
 pub fn serve_stdio() -> Result<()> {
     let (connection, threads) = Connection::stdio();
@@ -35,7 +35,9 @@ pub fn serve_stdio() -> Result<()> {
 fn serve(connection: &Connection) -> Result<()> {
     let capabilities = ServerCapabilities {
         position_encoding: Some(PositionEncodingKind::UTF16),
-        text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+        text_document_sync: Some(TextDocumentSyncCapability::Kind(
+            TextDocumentSyncKind::INCREMENTAL,
+        )),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
         document_highlight_provider: Some(OneOf::Left(true)),
@@ -77,6 +79,14 @@ fn serve(connection: &Connection) -> Result<()> {
         .and_then(Value::as_bool)
         .unwrap_or_default();
 
+    if initialize
+        .pointer("/capabilities/workspace/didChangeWatchedFiles/dynamicRegistration")
+        .and_then(Value::as_bool)
+        .unwrap_or_default()
+    {
+        connection.sender.send(watch_source_files().into())?;
+    }
+
     let mut documents = Documents::new(completion_snippets);
     for message in &connection.receiver {
         match message {
@@ -84,19 +94,34 @@ fn serve(connection: &Connection) -> Result<()> {
                 if connection.handle_shutdown(&request)? {
                     return Ok(());
                 }
-                connection
-                    .sender
-                    .send(respond(request, &documents, hierarchical_symbols).into())?;
+                // Requests run on a snapshot in their own thread. A later change cancels them,
+                // and they answer `ContentModified`.
+                let view = documents.view();
+                let sender = connection.sender.clone();
+                std::thread::spawn(move || {
+                    let _ = sender.send(handle(request, &view, hierarchical_symbols).into());
+                });
             }
             Message::Notification(notification) => {
                 if notification.method == "exit" {
                     return Err("received exit before shutdown".into());
                 }
-                match documents.update(notification) {
+                match documents.apply(notification) {
                     Ok(notifications) => {
                         for notification in notifications {
                             connection.sender.send(notification.into())?;
                         }
+                        // Diagnostics are computed off the main thread too. A pass that a newer
+                        // change cancels publishes nothing; the newer pass replaces it.
+                        let view = documents.view();
+                        let sender = connection.sender.clone();
+                        std::thread::spawn(move || {
+                            if let Ok(notifications) = view.diagnostics() {
+                                for notification in notifications {
+                                    let _ = sender.send(notification.into());
+                                }
+                            }
+                        });
                     }
                     Err(error) => eprintln!("nieve lsp: {error}"),
                 }
@@ -107,7 +132,53 @@ fn serve(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Ask the client to report changes to Nieve files on disk, so files that are not open stay
+/// current.
+fn watch_source_files() -> Request {
+    use lsp_types::{
+        DidChangeWatchedFilesRegistrationOptions, FileSystemWatcher, GlobPattern, Registration,
+        RegistrationParams,
+    };
+    let options = DidChangeWatchedFilesRegistrationOptions {
+        watchers: vec![FileSystemWatcher {
+            glob_pattern: GlobPattern::String("**/*.nv".to_owned()),
+            kind: None,
+        }],
+    };
+    Request::new(
+        "nieve/watch-source-files".to_owned().into(),
+        "client/registerCapability".to_owned(),
+        RegistrationParams {
+            registrations: vec![Registration {
+                id: "nieve-source-files".to_owned(),
+                method: "workspace/didChangeWatchedFiles".to_owned(),
+                register_options: serde_json::to_value(options).ok(),
+            }],
+        },
+    )
+}
+
+/// Answer a request on a view, or `ContentModified` if a change cancelled it.
+fn handle(request: Request, view: &View, hierarchical_symbols: bool) -> Response {
+    let id = request.id.clone();
+    Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+        dispatch(request, view, hierarchical_symbols)
+    }))
+    .unwrap_or_else(|_| {
+        Response::new_err(
+            id,
+            ErrorCode::ContentModified as i32,
+            "the document changed while the request ran".to_owned(),
+        )
+    })
+}
+
+#[cfg(test)]
 fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) -> Response {
+    handle(request, &documents.view(), hierarchical_symbols)
+}
+
+fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> Response {
     let method = request.method.as_str();
     if method == DECLARATION_METHOD {
         return declaration::respond(request, documents);
@@ -162,23 +233,20 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
     let result = documents
         .get(&params.text_document.uri)
         .and_then(|document| {
-            let offset = position::byte_offset(&document.text, params.position)?;
+            let offset = position::byte_offset(document.text, params.position)?;
             if method == "textDocument/completion" {
                 if documents::is_package_manifest(&params.text_document.uri) {
-                    let items = document.parsed.package_completions(&document.text, offset);
+                    let items = document.parsed.package_completions(document.text, offset);
                     return Some(serde_json::to_value(completion_items(
-                        &document.text,
+                        document.text,
                         items,
                         documents.completion_snippets,
                     )));
                 }
-                let module = documents.module(&params.text_document.uri);
-                let file = module.index(&params.text_document.uri)?;
-                let items = module
-                    .analyze()
-                    .completions(&module.sources(), file, offset);
+                let at = documents.at(&params.text_document.uri, offset)?;
+                let items = unwind(documents.snapshot().completions(at));
                 return Some(serde_json::to_value(completion_items(
-                    &document.text,
+                    document.text,
                     items,
                     documents.completion_snippets,
                 )));
@@ -188,7 +256,7 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                     document.parsed.keyword_documentation(offset).or_else(|| {
                         document
                             .parsed
-                            .attribute_documentation(&document.text, offset)
+                            .attribute_documentation(document.text, offset)
                     })
             {
                 return Some(serde_json::to_value(Hover {
@@ -199,20 +267,20 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                             reference.topic.summary, reference.topic.example
                         ),
                     }),
-                    range: Some(position::lsp_range(&document.text, reference.span)),
+                    range: Some(position::lsp_range(document.text, reference.span)),
                 }));
             }
-            let module = documents.module(&params.text_document.uri);
-            let current = module.index(&params.text_document.uri)?;
-            let analysis = module.analyze();
-            let symbol = analysis.symbol_at(current, offset);
+            let at = documents.at(&params.text_document.uri, offset)?;
+            let symbol = unwind(documents.snapshot().symbol_at(at));
             if method == "textDocument/hover"
                 && symbol.as_ref().is_none_or(|(_, symbol)| {
-                    symbol.kind == nieve_frontend::SymbolKind::BuiltinType
+                    symbol.kind == nieve_analysis::SymbolKind::BuiltinType
                 })
-                && let Some(builtin) = document
-                    .parsed
-                    .builtin_type_documentation(&document.text, offset)
+                && let Some(builtin) = nieve_analysis::builtin_type_documentation(
+                    document.parsed,
+                    document.text,
+                    offset,
+                )
             {
                 // Name the declaration the reference resolved to, such as `nv::outcome::Option`.
                 let origin = symbol
@@ -228,7 +296,7 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                             builtin.description, builtin.signature
                         ),
                     }),
-                    range: Some(position::lsp_range(&document.text, builtin.span)),
+                    range: Some(position::lsp_range(document.text, builtin.span)),
                 }));
             }
             let (file, symbol) = symbol?;
@@ -243,13 +311,13 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                         value: if symbol.documentation.is_some() || symbol.origin.is_some() {
                             let operation = matches!(
                                 symbol.kind,
-                                nieve_frontend::SymbolKind::Function
-                                    | nieve_frontend::SymbolKind::Operation
+                                nieve_analysis::SymbolKind::Function
+                                    | nieve_analysis::SymbolKind::Operation
                             ) && symbol.origin.is_some()
-                                || symbol.kind == nieve_frontend::SymbolKind::Operation;
+                                || symbol.kind == nieve_analysis::SymbolKind::Operation;
                             let mut summary = String::from(if operation {
                                 "**Operation**"
-                            } else if symbol.kind == nieve_frontend::SymbolKind::BuiltinType {
+                            } else if symbol.kind == nieve_analysis::SymbolKind::BuiltinType {
                                 "**Built-in type**"
                             } else {
                                 "**Declaration**"
@@ -268,7 +336,10 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                     range: None,
                 })
             } else {
-                serde_json::to_value(module.location(&analysis, file, symbol.definition)?)
+                serde_json::to_value(documents.location(&nieve_session::Location {
+                    file,
+                    span: symbol.definition,
+                })?)
             };
             Some(result)
         });
@@ -284,13 +355,13 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
 
 fn completion_items(
     text: &str,
-    items: Vec<nieve_frontend::Completion<'_>>,
+    items: Vec<nieve_analysis::Completion<'_>>,
     snippets: bool,
 ) -> Vec<lsp_types::CompletionItem> {
     use lsp_types::{
         CompletionItem, CompletionItemKind, CompletionTextEdit, InsertTextFormat, TextEdit,
     };
-    use nieve_frontend::SymbolKind;
+    use nieve_analysis::SymbolKind;
 
     items
         .into_iter()

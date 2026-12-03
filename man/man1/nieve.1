@@ -138,6 +138,9 @@ Diagnostic output format
 \fIDefault: \fRtext
 .RE
 .TP
+\fB\-\-host\fR \fI<DIR>\fR
+Directory of a host package: its `.nv` files declare what a host application provides, and scripts import them as `<directory name>::<module>`
+.TP
 \fB\-h, \-\-help\fR
 Print help
 \fBArguments:\fR
@@ -170,6 +173,12 @@ Inspect diagnostic codes and spans
 .PP
 .RS 4
 nieve check main.nv \-\-format json
+.RE
+.PP
+Check a script against the declarations a host application provides
+.PP
+.RS 4
+nieve check examples/host/scripts/joined.nv \-\-host examples/host/engine
 .RE
 .SH "NIEVE DOCS"
 Read the embedded Nieve language reference

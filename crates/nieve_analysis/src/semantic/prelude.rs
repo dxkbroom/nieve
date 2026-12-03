@@ -13,7 +13,7 @@ use super::{
     model::{DefKey, SemanticModel},
     module::{Modules, path_name},
 };
-use crate::{Diagnostic, ast::SourceFile};
+use crate::Diagnostic;
 
 /// Warning reported when a declaration hides a prelude name.
 pub(crate) const SHADOWS_PRELUDE: &str = "nv::semantic::shadows_prelude";
@@ -23,7 +23,7 @@ pub(crate) const RESERVED_NAME: &str = "nv::semantic::reserved_name";
 pub(super) const RESERVED_ROOT: &str = "nv";
 
 /// The callable and operation names the prelude exports, with their qualified paths.
-fn members(files: &[(&SourceFile, &str)], modules: &Modules) -> HashMap<Name, String> {
+fn members(files: &[super::source_text::Input<'_>], modules: &Modules) -> HashMap<Name, String> {
     let prelude = modules
         .resolve(modules.core_file(), "nv::prelude")
         .expect("bundled prelude");
@@ -44,7 +44,7 @@ fn members(files: &[(&SourceFile, &str)], modules: &Modules) -> HashMap<Name, St
 
 /// Report declarations that shadow the prelude and imports that rebind `nv`.
 pub(super) fn check(
-    files: &[(&SourceFile, &str)],
+    files: &[super::source_text::Input<'_>],
     modules: &Modules,
     models: &mut [SemanticModel],
 ) {

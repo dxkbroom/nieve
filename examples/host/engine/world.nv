@@ -1,0 +1,9 @@
+// Declarations a game engine provides. The engine implements the bodyless functions.
+
+pub struct Player {
+    name: String,
+}
+
+pub function spawn(_ player: Player) -> Int;
+
+pub function despawn(_ id: Int) -> Int;

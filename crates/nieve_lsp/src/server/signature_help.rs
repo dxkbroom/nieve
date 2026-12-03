@@ -3,10 +3,10 @@ use lsp_types::{
     ParameterInformation, ParameterLabel, SignatureHelp, SignatureHelpParams, SignatureInformation,
 };
 
-use super::documents::Documents;
+use super::documents::{View, unwind};
 use crate::position;
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: SignatureHelpParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -21,12 +21,9 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     let result = documents
         .get(&params.text_document.uri)
         .and_then(|document| {
-            let offset = position::byte_offset(&document.text, params.position)?;
-            let module = documents.module(&params.text_document.uri);
-            let file = module.index(&params.text_document.uri)?;
-            let help = module
-                .analyze()
-                .call_signature(&module.sources(), file, offset)?;
+            let offset = position::byte_offset(document.text, params.position)?;
+            let at = documents.at(&params.text_document.uri, offset)?;
+            let help = unwind(documents.snapshot().call_signature(at))?;
             Some(SignatureHelp {
                 signatures: help
                     .signatures
@@ -58,6 +55,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use indoc::indoc;
     use lsp_server::{Notification, Request};
     use serde_json::json;
 
@@ -105,11 +103,15 @@ function pick(right: Int) -> Int { right }
                 Some((vec![zero], None)),
             ),
             (
-                "function main() -> Int { choose(// 雪 ❄\n    value: 1, ¦2) }",
+                indoc! {r#"
+                    function main() -> Int { choose(// 雪 ❄
+                        value: 1, ¦2) }"#},
                 Some((vec![choose], Some(1))),
             ),
             (
-                "function main() -> Int { choose(// snow,¦\n    1, 2) }",
+                indoc! {r#"
+                    function main() -> Int { choose(// snow,¦
+                        1, 2) }"#},
                 None,
             ),
             ("function main(_ choose: Int) -> Int { choose(¦", None),

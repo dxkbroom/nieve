@@ -1,0 +1,222 @@
+//! Rewriting every byte position in an AST node.
+//!
+//! Analysis moves items into position-independent coordinates so that an edit inside one item
+//! leaves the others equal. This visitor is the one place that knows where positions live.
+
+use std::ops::Range;
+
+use super::{
+    Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Expr, Field, Function,
+    Literal, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile,
+    Statement, Struct, Text, TypeDeclaration, TypeName,
+};
+
+/// Visit every byte position of a node, letting `map` replace it.
+pub trait MapPositions {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize);
+}
+
+impl MapPositions for usize {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        *self = map(*self);
+    }
+}
+
+impl MapPositions for Range<usize> {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        self.start = map(self.start);
+        self.end = map(self.end);
+    }
+}
+
+impl<T: MapPositions> MapPositions for Option<T> {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        if let Some(value) = self {
+            value.map_positions(map);
+        }
+    }
+}
+
+impl<T: MapPositions> MapPositions for Vec<T> {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        for value in self {
+            value.map_positions(map);
+        }
+    }
+}
+
+impl<T: MapPositions> MapPositions for Box<T> {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        (**self).map_positions(map);
+    }
+}
+
+impl<A: MapPositions, B: MapPositions> MapPositions for (A, B) {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        self.0.map_positions(map);
+        self.1.map_positions(map);
+    }
+}
+
+macro_rules! fields {
+    ($($ty:ty { $($field:ident),* })*) => {
+        $(impl MapPositions for $ty {
+            fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+                $(self.$field.map_positions(map);)*
+            }
+        })*
+    };
+}
+
+fields! {
+    Text { span }
+    Literal { span }
+    TypeName { name, span, arguments }
+    SourceFile {
+        imports, functions, structs, constants, collection_impls, operations, operation_impls,
+        activations, exports, literal_defaults, types
+    }
+    Annotation { name, content }
+    Operation { name, annotations }
+    OperationImpl { name, target, functions }
+    TypeDeclaration { name, parameters, target, annotations }
+    CollectionImpl { trait_name, target, associated_types, constructor }
+    ModuleImport { span, module, path, members, alias }
+    Struct { span, name, fields, initializers }
+    Field { span, name, ty, default }
+    Function {
+        header_start, annotations, span, name, type_parameters, parameters, return_type,
+        error_type, body
+    }
+    Parameter { span, external_label, binding, ty, default }
+    Block { span, statements, tail, scope_end }
+    Binding { span, name, ty, value }
+    Argument { span, label, value }
+    CollectionItem { key, value }
+}
+
+impl MapPositions for ParameterLabel {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Implicit => {}
+            Self::Positional(text) | Self::Named(text) => text.map_positions(map),
+        }
+    }
+}
+
+impl MapPositions for Statement {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Binding(binding) => binding.map_positions(map),
+            Self::Assignment {
+                span,
+                target,
+                value,
+            } => {
+                span.map_positions(map);
+                target.map_positions(map);
+                value.map_positions(map);
+            }
+            Self::Expression { span, value } => {
+                span.map_positions(map);
+                value.map_positions(map);
+            }
+        }
+    }
+}
+
+impl MapPositions for Expr {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Name(text) => text.map_positions(map),
+            Self::DefaultArgument(span) => span.map_positions(map),
+            Self::Pipeline { span, left, stage } => {
+                span.map_positions(map);
+                left.map_positions(map);
+                stage.map_positions(map);
+            }
+            Self::Integer(literal)
+            | Self::Float(literal)
+            | Self::String(literal)
+            | Self::Boolean(literal) => literal.map_positions(map),
+            Self::NumericLiteral {
+                span,
+                target,
+                value,
+                fractional: _,
+            } => {
+                span.map_positions(map);
+                target.map_positions(map);
+                value.map_positions(map);
+            }
+            Self::Collection {
+                span,
+                target,
+                entries: _,
+                items,
+            } => {
+                span.map_positions(map);
+                target.map_positions(map);
+                items.map_positions(map);
+            }
+            Self::Block(block) => block.map_positions(map),
+            Self::Call {
+                span,
+                callee,
+                type_arguments,
+                arguments,
+            } => {
+                span.map_positions(map);
+                callee.map_positions(map);
+                type_arguments.map_positions(map);
+                arguments.map_positions(map);
+            }
+            Self::Field { span, base, name } => {
+                span.map_positions(map);
+                base.map_positions(map);
+                name.map_positions(map);
+            }
+            Self::Construct { span, arguments } => {
+                span.map_positions(map);
+                arguments.map_positions(map);
+            }
+            Self::If {
+                span,
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                span.map_positions(map);
+                condition.map_positions(map);
+                then_branch.map_positions(map);
+                else_branch.map_positions(map);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MapPositions;
+
+    #[test]
+    fn every_position_is_visited() {
+        let source = "#![scope::import(a::b, members: [c])]\n\
+            const LIMIT = 3;\n\
+            pub struct Point { x: Int = 1\n init(_ v: Int) { Point(x: v) } }\n\
+            function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; if true { value } else { value } |> g(_) }\n";
+        let parsed = crate::parse(source).unwrap();
+        let ast = parsed.ast(source);
+        let mut shifted = ast.clone();
+        shifted.map_positions(&mut |position| position + 1000);
+        assert_ne!(shifted, ast);
+        let mut minimum = usize::MAX;
+        shifted.map_positions(&mut |position| {
+            minimum = minimum.min(position);
+            position
+        });
+        assert!(minimum >= 1000);
+        shifted.map_positions(&mut |position| position - 1000);
+        assert_eq!(shifted, ast);
+    }
+}

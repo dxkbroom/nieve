@@ -14,8 +14,11 @@ pub(super) struct Ast {
 
 impl Ast {
     pub(super) fn run(self) -> Result<(), String> {
-        let (source, parsed) = source::parse_file(&self.file)?;
-        print!("{}", report::ast::display(&parsed.ast(&source)));
+        let (snapshot, file) = source::load_file(&self.file)?;
+        let ast = snapshot
+            .ast(file)
+            .map_err(|_| "analysis was cancelled".to_owned())?;
+        print!("{}", report::ast::display(ast));
         Ok(())
     }
 }

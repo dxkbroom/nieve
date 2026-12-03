@@ -6,11 +6,14 @@ license = "MIT"
 publish = false
 
 [dependencies]
-nieve_frontend = { path = "../nieve_frontend" }
+nieve_syntax = { path = "../nieve_syntax" }
 pulldown-cmark = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 textwrap = "0.16"
 unicode-width = "0.2"
+
+[dev-dependencies]
+indoc = "2"
 
 [lints.rust]
 unsafe_code = "forbid"

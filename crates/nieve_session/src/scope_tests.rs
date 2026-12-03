@@ -1,0 +1,276 @@
+//! The example corpus, and what body edits re-run.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+use indoc::{formatdoc, indoc};
+use nieve_base::VfsPath;
+use salsa::EventKind;
+
+use super::{PackageData, PackageKind, Session, StdVfs};
+
+fn examples() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .canonicalize()
+        .unwrap()
+}
+
+fn source_files(directory: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<_> = walk(directory)
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|extension| extension == "nv"))
+        .filter(|path| {
+            !matches!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some("package.nv" | "workspace.nv")
+            )
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn walk(directory: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            paths.extend(walk(&path));
+        } else {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+/// Every analysis unit in the examples: the bundled package, each package and workspace
+/// member, the module example as one detached unit, and each syntax and semantics example on
+/// its own.
+pub(super) fn corpus(session: &mut Session) -> Vec<PackageData> {
+    let examples = examples();
+    let mut units = vec![session.core()];
+    for name in ["basic", "cold_chain", "upload_client"] {
+        units.push(
+            session
+                .load_package(&examples.join("packages").join(name))
+                .unwrap(),
+        );
+    }
+    let workspace = session
+        .load_workspace(&examples.join("workspaces/resize"))
+        .unwrap();
+    units.extend(workspace.members(&session.db).iter().copied());
+    let modules = examples.join("modules/basic");
+    units.push(
+        session
+            .load_detached(&modules, &source_files(&modules))
+            .unwrap(),
+    );
+    for group in ["syntax", "semantics"] {
+        for path in source_files(&examples.join(group)) {
+            units.push(
+                session
+                    .load_detached(path.parent().unwrap(), std::slice::from_ref(&path))
+                    .unwrap(),
+            );
+        }
+    }
+    units
+}
+
+fn executed(session: &Session, log: &Mutex<Vec<salsa::Event>>) -> Vec<String> {
+    std::mem::take(&mut *log.lock().unwrap())
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::WillExecute { database_key } => Some(database_key),
+            _ => None,
+        })
+        .map(|key| {
+            salsa::Database::ingredient_debug_name(&session.db, key.ingredient_index()).into_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn editing_a_body_does_not_recompute_the_package_scope() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = |body: &str| {
+        formatdoc! {r#"
+            function helper(value: Int) -> Int {{ {body} }}
+
+            function main() -> Int {{ helper(value: 1) }}
+        "#}
+    };
+    let file = session.set_file_text(path.clone(), text("value").into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let _ = session.snapshot().analysis(package).unwrap();
+    let first = executed(&session, &log);
+    assert!(first.contains(&"package_scope".to_owned()), "{first:?}");
+
+    session.set_file_text(
+        path.clone(),
+        text(indoc! {r#"
+            let copied: Int = value;
+                copied"#})
+        .into(),
+    );
+    let snapshot = session.snapshot();
+    let diagnostics = snapshot.diagnostics(package, file).unwrap().unwrap();
+    assert_eq!(diagnostics, Vec::new());
+    let edited = executed(&session, &log);
+    assert!(edited.contains(&"item_tree".to_owned()), "{edited:?}");
+    // Diagnostics come from the edited file's own query; nothing merges the package's bodies.
+    assert!(
+        edited.contains(&"file_diagnostics".to_owned()),
+        "{edited:?}"
+    );
+    assert!(
+        !edited.contains(&"package_analysis".to_owned()),
+        "{edited:?}"
+    );
+    assert!(!edited.contains(&"package_scope".to_owned()), "{edited:?}");
+
+    // The `main` call now lies after a longer body; its position still resolves.
+    let text = snapshot.text(file);
+    let call = text.rfind("helper").unwrap();
+    let (_, symbol) = snapshot
+        .analysis(package)
+        .unwrap()
+        .symbol_at(nieve_analysis::FileId::new(0), call + 1)
+        .unwrap();
+    assert_eq!(symbol.definition, 9..15);
+    drop(snapshot);
+
+    session.set_file_text(
+        path,
+        indoc! {r#"
+            function helper(value: Int, extra: Int) -> Int { value }
+
+            function main() -> Int { helper(value: 1) }
+        "#}
+        .into(),
+    );
+    let _ = session.snapshot().analysis(package).unwrap();
+    let signature = executed(&session, &log);
+    assert!(
+        signature.contains(&"package_scope".to_owned()),
+        "{signature:?}"
+    );
+}
+
+#[test]
+fn editing_one_body_reresolves_only_that_body() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = |body: &str| {
+        formatdoc! {r#"
+            function first() -> Int {{ 1 }}
+
+            function helper(value: Int) -> Int {{ {body} }}
+
+            function main() -> Int {{ helper(value: first()) }}
+        "#}
+    };
+    let file = session.set_file_text(path.clone(), text("value").into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let _ = session.snapshot().analysis(package).unwrap();
+    let first = executed(&session, &log);
+    let bodies = |ran: &[String]| ran.iter().filter(|query| *query == "infer_body").count();
+    assert!(bodies(&first) > 3, "{first:?}");
+
+    session.set_file_text(
+        path,
+        text(indoc! {r#"
+        let copied: Int = value;
+            copied"#})
+        .into(),
+    );
+    let snapshot = session.snapshot();
+    assert_eq!(
+        snapshot.diagnostics(package, file).unwrap(),
+        Some(Vec::new())
+    );
+    let ran = executed(&session, &log);
+    assert_eq!(bodies(&ran), 1, "{ran:?}");
+    assert!(!ran.contains(&"package_scope".to_owned()), "{ran:?}");
+}
+
+#[test]
+fn the_bundled_type_index_is_built_once() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = |parameter: &str| {
+        formatdoc! {r#"
+            function helper({parameter}: Int) -> Int {{ {parameter} }}
+        "#}
+    };
+    let file = session.set_file_text(path.clone(), text("value").into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let count = |session: &Session| {
+        executed(session, &log)
+            .iter()
+            .filter(|name| *name == "core_types")
+            .count()
+    };
+    let _ = session.snapshot().analysis(package).unwrap();
+    assert_eq!(count(&session), 1);
+    // A new signature recomputes the package scope but not the bundled index.
+    session.set_file_text(path, text("other").into());
+    let _ = session.snapshot().analysis(package).unwrap();
+    assert_eq!(count(&session), 0);
+}
+
+#[test]
+fn editing_a_body_rebuilds_only_that_files_model() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let edited_path = VfsPath::in_memory("/memory/edited.nv");
+    let text = |body: &str| {
+        formatdoc! {r#"
+            function edited() -> Int {{ {body} }}
+        "#}
+    };
+    let edited = session.set_file_text(edited_path.clone(), text("1").into());
+    let other = session.set_file_text(
+        VfsPath::in_memory("/memory/other.nv"),
+        "function other() -> Int { 2 }\n".into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![edited, other],
+    );
+    let _ = session.snapshot().analysis(package).unwrap();
+    let _ = executed(&session, &log);
+
+    session.set_file_text(edited_path, text("3").into());
+    let _ = session.snapshot().analysis(package).unwrap();
+    let ran = executed(&session, &log);
+    let count = |name: &str| ran.iter().filter(|query| *query == name).count();
+    assert_eq!(count("file_model"), 1, "{ran:?}");
+    assert_eq!(count("infer_body"), 1, "{ran:?}");
+    assert_eq!(count("package_scope"), 0, "{ran:?}");
+}

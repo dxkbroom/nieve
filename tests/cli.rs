@@ -1,3 +1,5 @@
+use indoc::indoc;
+
 use std::process::{Command, Output};
 
 fn nieve(args: &[&str]) -> Output {
@@ -81,9 +83,31 @@ fn syntax_examples_report_errors_and_keep_the_parse_tree() {
         let output = nieve(&["check", &file, "--format", "json"]);
         assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
         let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(diagnostics.len(), 1, "{file}");
-        assert_eq!(diagnostics[0]["code"], code);
-        assert_eq!(diagnostics[0]["message"], message);
+        let syntax: Vec<_> = diagnostics
+            .iter()
+            .filter(|diagnostic| {
+                diagnostic["code"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("nv::syntax::")
+            })
+            .collect();
+        assert_eq!(syntax.len(), 1, "{file}");
+        assert_eq!(syntax[0]["code"], code);
+        assert_eq!(syntax[0]["message"], message);
+        // Semantic diagnostics of the recovered tree are reported too: the call to the
+        // undeclared `identity` survives the missing `)`.
+        let semantic: Vec<_> = diagnostics
+            .iter()
+            .filter(|diagnostic| !syntax.contains(diagnostic))
+            .map(|diagnostic| diagnostic["code"].as_str().unwrap())
+            .collect();
+        let expected: &[&str] = if name == "missing_closing_paren.nv" {
+            &["nv::semantic::unknown_function"]
+        } else {
+            &[]
+        };
+        assert_eq!(semantic, expected, "{file}");
     }
 
     let missing_paren = "examples/syntax/invalid/missing_closing_paren.nv";
@@ -341,7 +365,9 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
 
     write(
         "src/main.nv",
-        "#![scope::import(helper, members: [helper])]\nfunction main() -> Int { helper(value: 1) }",
+        indoc! {r#"
+            #![scope::import(helper, members: [helper])]
+            function main() -> Int { helper(value: 1) }"#},
     );
     write(
         "src/helper.nv",
@@ -403,13 +429,19 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
             .ends_with("/test/check.nv")
     );
 
-    let broken_import = "#![scope::import(helper, )]\n\nfunction main() -> Int { helper() }";
+    let broken_import = indoc! {r#"
+        #![scope::import(helper, )]
+
+        function main() -> Int { helper() }"#};
     write("src/main.nv", broken_import);
     let broken = check("src/main.nv");
     assert_eq!(broken.status.code(), Some(1), "{broken:?}");
     let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&broken.stdout).unwrap();
     let insertion = broken_import.find(')').unwrap();
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    // The syntax error comes first, then what the recovered file means: the import selects
+    // nothing, so `helper` is unknown.
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    assert_eq!(diagnostics[1]["code"], "nv::semantic::unknown_function");
     assert_eq!(diagnostics[0]["code"], "nv::syntax::missing_token");
     assert_eq!(
         diagnostics[0]["message"],
@@ -568,7 +600,11 @@ fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
     );
     assert_eq!(
         probe("hover", "-> RetryPolicy", 3)["contents"]["value"],
-        "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}"
+        indoc! {r#"
+            pub struct RetryPolicy {
+                let max_attempts: Int = 3,
+                var delay_ms: Int = STANDARD_RETRY_DELAY_MS,
+            }"#}
     );
     let hover = probe("hover", "add(policy.delay_ms", 0);
     let hover = hover["contents"]["value"].as_str().unwrap();
@@ -935,7 +971,10 @@ fn lsp_declaration_groups_overloads_and_expands_inferred_throws() {
     assert_eq!(family.len(), 2);
     assert_eq!(
         family[0]["declaration"],
-        "function choose(left: Int) -> Int {\n    left\n}"
+        indoc! {r#"
+            function choose(left: Int) -> Int {
+                left
+            }"#}
     );
     assert_eq!(family[1]["signature"], "function choose(right: Int) -> Int");
     assert_eq!(family[1]["location"]["range"]["start"]["line"], 4);
@@ -1138,4 +1177,159 @@ fn operation_providers_and_documentation_work_across_workspace_packages() {
     assert!(hover.contains("printing::press"), "{hover}");
     assert!(hover.contains("dpi: Int = 300"), "{hover}");
     assert!(hover.contains("sets its print density"), "{hover}");
+}
+
+#[test]
+fn check_resolves_imports_against_host_packages() {
+    let script = "examples/host/scripts/joined.nv";
+    let without = nieve(&["check", script, "--format", "json"]);
+    assert_eq!(without.status.code(), Some(1), "{without:?}");
+    let without = String::from_utf8(without.stdout).unwrap();
+    assert!(
+        without.contains("nv::semantic::import_outside_package"),
+        "{without}"
+    );
+
+    let with = nieve(&[
+        "check",
+        script,
+        "--host",
+        "examples/host/engine",
+        "--format",
+        "json",
+    ]);
+    assert!(with.status.success(), "{with:?}");
+    assert_eq!(with.stdout, b"[]\n");
+
+    let twice = nieve(&[
+        "check",
+        script,
+        "--host",
+        "examples/host/engine",
+        "--host",
+        "examples/host/engine",
+    ]);
+    assert_eq!(twice.status.code(), Some(2), "{twice:?}");
+    assert_eq!(
+        String::from_utf8(twice.stderr).unwrap().trim(),
+        "error: two host packages are named `engine`"
+    );
+}
+
+#[test]
+fn check_reports_manifest_and_workspace_errors() {
+    use std::{
+        fs,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let fixture = Fixture(
+        std::env::temp_dir().join(format!("nieve-manifest-{}-{unique}", std::process::id())),
+    );
+    let write = |relative: &str, text: &str| {
+        let file = fixture.0.join(relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write("workspace.nv", "// Outer workspace.\n");
+    write("inner/workspace.nv", "// Nested workspace.\n");
+    write("inner/packages/nv/package.nv", "#![project::package(nv)]\n");
+    write(
+        "inner/packages/nv/src/main.nv",
+        "function main() -> Int { 1 }\n",
+    );
+
+    let package = fixture.0.join("inner/packages/nv");
+    let output = nieve(&["check", package.to_str().unwrap(), "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let diagnostics: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let codes: Vec<_> = diagnostics
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|diagnostic| diagnostic["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            "nv::project::reserved_package_name",
+            "nv::project::nested_workspace"
+        ],
+        "{diagnostics:#}"
+    );
+}
+
+#[test]
+fn check_reports_unknown_dependencies_and_duplicate_package_names() {
+    use std::{
+        fs,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let fixture =
+        Fixture(std::env::temp_dir().join(format!("nieve-names-{}-{unique}", std::process::id())));
+    let write = |relative: &str, text: &str| {
+        let file = fixture.0.join(relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write("workspace.nv", "// Workspace.\n");
+    write(
+        "packages/app/package.nv",
+        indoc! {r#"
+            #![project::package(app)]
+            #![project::dependency(audio, source: workspace())]
+        "#},
+    );
+    write("packages/app/src/main.nv", "function main() -> Int { 1 }\n");
+    write("packages/left/package.nv", "#![project::package(shared)]\n");
+    write("packages/left/src/lib.nv", "function left() -> Int { 1 }\n");
+    write(
+        "packages/right/package.nv",
+        "#![project::package(shared)]\n",
+    );
+    write(
+        "packages/right/src/lib.nv",
+        "function right() -> Int { 1 }\n",
+    );
+
+    let codes = |package: &str| {
+        let path = fixture.0.join("packages").join(package);
+        let output = nieve(&["check", path.to_str().unwrap(), "--format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let diagnostics: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|diagnostic| diagnostic["code"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes("app"), ["nv::project::unknown_dependency"]);
+    assert_eq!(codes("left"), ["nv::project::duplicate_package_name"]);
+    assert_eq!(codes("right"), ["nv::project::duplicate_package_name"]);
 }

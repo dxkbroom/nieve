@@ -1,14 +1,15 @@
-use std::{collections::HashMap, ops::Range};
+use std::collections::HashMap;
 
-use super::documents::{Documents, ModuleDocuments};
+use super::documents::{View, unwind};
 use crate::position::{byte_offset, lsp_range};
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{
     PrepareRenameResponse, RenameParams, TextDocumentPositionParams, TextEdit, WorkspaceEdit,
 };
-use nieve_frontend::{FileId, SymbolKind};
+use nieve_analysis::SymbolKind;
+use nieve_session::{Location, SourceFile};
 
-pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
+pub(super) fn prepare(request: Request, documents: &View) -> Response {
     let params: TextDocumentPositionParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -22,37 +23,36 @@ pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
     let result = documents
         .get(&params.text_document.uri)
         .and_then(|document| {
-            let offset = byte_offset(&document.text, params.position)?;
-            let uri = &params.text_document.uri;
-            let module = documents.module(uri);
-            let index = module.index(uri)?;
-            let semantic = module.analyze();
-            let (file, symbol) = semantic.symbol_at(index, offset)?;
-            if semantic.bundled_source(file).is_some() {
+            let offset = byte_offset(document.text, params.position)?;
+            let at = documents.at(&params.text_document.uri, offset)?;
+            let snapshot = documents.snapshot();
+            let (file, symbol) = unwind(snapshot.symbol_at(at))?;
+            if documents.is_bundled(file) {
                 return None;
             }
-            let (_, target) = module.file(file);
-            let placeholder = target.text.get(symbol.definition.clone())?.to_owned();
-            let span = if file != index
+            let placeholder = documents
+                .text(file)
+                .get(symbol.definition.clone())?
+                .to_owned();
+            let span = if file != at.file
                 || matches!(symbol.kind, SymbolKind::Local | SymbolKind::TypeParameter)
             {
-                semantic
-                    .references_at(index, offset, true)
+                unwind(snapshot.references(at, true))
                     .into_iter()
-                    .find(|(file, span)| *file == index && span.contains(&offset))?
-                    .1
+                    .find(|location| location.file == at.file && location.span.contains(&offset))?
+                    .span
             } else {
                 symbol.definition
             };
             Some(PrepareRenameResponse::RangeWithPlaceholder {
-                range: lsp_range(&document.text, span),
+                range: lsp_range(document.text, span),
                 placeholder,
             })
         });
     Response::new_ok(request.id, result)
 }
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: RenameParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -75,35 +75,35 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     let Some(document) = documents.get(&uri) else {
         return Response::new_ok(request.id, None::<WorkspaceEdit>);
     };
-    let Some(offset) = byte_offset(&document.text, position.position) else {
+    let Some(offset) = byte_offset(document.text, position.position) else {
         return Response::new_ok(request.id, None::<WorkspaceEdit>);
     };
-    let module = documents.module(&uri);
-    let Some(index) = module.index(&uri) else {
+    let Some(at) = documents.at(&uri, offset) else {
         return Response::new_ok(request.id, None::<WorkspaceEdit>);
     };
-    let semantic = module.analyze();
-    let Some(spans) = semantic.rename_spans(&module.sources(), index, offset, &params.new_name)
-    else {
+    let Some(spans) = unwind(documents.snapshot().rename(at, &params.new_name)) else {
         return Response::new_err(
             request.id,
             ErrorCode::InvalidParams as i32,
             "renaming this binding would change name resolution".to_owned(),
         );
     };
-    Response::new_ok(request.id, workspace_edit(&module, spans, &params.new_name))
+    Response::new_ok(
+        request.id,
+        workspace_edit(documents, spans, &params.new_name),
+    )
 }
 
+/// Replace every span with `new_name`, grouped by document.
 pub(super) fn workspace_edit(
-    module: &ModuleDocuments<'_>,
-    spans: Vec<(FileId, Range<usize>)>,
+    documents: &View,
+    spans: Vec<Location>,
     new_name: &str,
 ) -> Option<WorkspaceEdit> {
-    let mut changes: HashMap<FileId, Vec<TextEdit>> = HashMap::new();
-    for (file, span) in spans {
-        let (_, target) = module.file(file);
+    let mut changes: HashMap<SourceFile, Vec<TextEdit>> = HashMap::new();
+    for Location { file, span } in spans {
         changes.entry(file).or_default().push(TextEdit::new(
-            lsp_range(&target.text, span),
+            lsp_range(documents.text(file), span),
             new_name.to_owned(),
         ));
     }
@@ -111,7 +111,7 @@ pub(super) fn workspace_edit(
         changes: Some(
             changes
                 .into_iter()
-                .map(|(file, edits)| (module.file(file).0.clone(), edits))
+                .map(|(file, edits)| (documents.uri(file), edits))
                 .collect(),
         ),
         ..WorkspaceEdit::default()

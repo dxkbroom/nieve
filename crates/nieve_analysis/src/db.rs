@@ -4,12 +4,37 @@
 //! tree) and stores the parse next to the text as one input. Queries start from that parse.
 //! Nothing here reads the disk.
 
+mod bodies;
+mod diagnostics;
+mod effects;
+mod graph;
+mod host;
+mod items;
+mod signatures;
+
+pub use bodies::function_body;
+pub use diagnostics::{FileDiagnostics, file_diagnostics, package_diagnostics};
+pub use graph::{
+    Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
+    package_inputs, package_manifest, workspace_packages,
+};
+pub use host::{function_host_calls, module_host_calls};
+pub use items::{ItemTree, VirtualFile, item_tree, virtual_file};
+pub use signatures::{
+    CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ModuleId, ModuleScope,
+    ParameterSignature, StructData, StructId, StructKey, function_signature, module_scope,
+    package_functions, package_modules, package_structs, struct_data,
+};
+
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
-use crate::{ParsedSource, ast, parse};
+use crate::semantic::SourceText;
+use crate::{ModuleAnalysis, ParsedSource, ast, parse};
+use bodies::BodyInference;
 
 /// The query surface of Nieve analysis.
 #[salsa::db]
@@ -72,31 +97,114 @@ impl SourceFile {
     }
 }
 
+impl SourceFile {
+    /// Replace `range` of the text with `replacement`, reparsing incrementally from the current
+    /// tree. Returns `false`, changing nothing, if `range` is not a byte range of the text on
+    /// character boundaries.
+    pub fn edit_text(
+        self,
+        db: &mut dyn Db,
+        range: std::ops::Range<usize>,
+        replacement: &str,
+    ) -> bool {
+        let old = self.text(db).clone();
+        if range.start > range.end
+            || !old.is_char_boundary(range.start)
+            || !old.is_char_boundary(range.end)
+        {
+            return false;
+        }
+        let mut text = String::with_capacity(old.len() - range.len() + replacement.len());
+        text.push_str(&old[..range.start]);
+        text.push_str(replacement);
+        text.push_str(&old[range.end..]);
+        let parse = Parse::new(
+            self.parse(db)
+                .source()
+                .reparse(&old, range, replacement, &text)
+                .expect("the Nieve grammar loads"),
+        );
+        self.set_text(db).to(text.into());
+        self.set_parse(db).to(parse);
+        true
+    }
+}
+
 fn parse_text(text: &str) -> Parse {
     Parse::new(parse(text).expect("the Nieve grammar loads"))
 }
 
-/// One package: its root and the source files that belong to it.
+/// What a package is, which decides how its files are analyzed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PackageKind {
+    /// The bundled `nv` package. Every other package depends on it implicitly.
+    Bundled,
+    /// A package with a `package.nv` manifest.
+    User,
+    /// Files outside any package. They see the bundled package and each other's declarations,
+    /// but have no module paths.
+    Detached,
+}
+
+/// A package: its root, its manifest and its own source files. Dependencies come from
+/// [`package_graph`], not from this input.
 #[salsa::input(debug)]
 pub struct PackageData {
+    /// The canonical package root, or the directory of detached files.
     #[returns(ref)]
     pub root: VfsPath,
+    #[returns(copy)]
+    pub kind: PackageKind,
+    /// The `package.nv` file, read as an ordinary source file so unsaved edits apply.
+    #[returns(copy)]
+    pub manifest: Option<SourceFile>,
+    /// The package's files under `src/` and `test/`, sorted by path.
     #[returns(ref)]
     pub files: Vec<SourceFile>,
 }
 
-/// Settings shared by the whole session, including the bundled `nv` package.
+/// A workspace: a grouping of packages under a directory with a `workspace.nv` file. Packages
+/// resolve `source: workspace()` dependencies among the members of their workspaces.
+#[salsa::input(debug)]
+pub struct WorkspaceData {
+    #[returns(ref)]
+    pub root: VfsPath,
+    #[returns(copy)]
+    pub manifest: Option<SourceFile>,
+    #[returns(ref)]
+    pub members: Vec<PackageData>,
+}
+
+/// Settings shared by the whole session: the bundled package and every loaded package and
+/// workspace.
 #[salsa::input(singleton, debug)]
 pub struct SessionConfig {
+    #[returns(copy)]
+    pub core: PackageData,
     #[returns(ref)]
-    pub core: Vec<SourceFile>,
+    pub packages: Vec<PackageData>,
+    #[returns(ref)]
+    pub workspaces: Vec<WorkspaceData>,
 }
 
-/// Declarations a host application provides. Empty until host packages land.
+/// A package a host application provides under a name it chooses. Its modules are ordinary
+/// `.nv` files whose functions may leave out their bodies: the host implements them.
 #[salsa::input(debug)]
+pub struct HostPackage {
+    /// The name scripts import it by, such as `engine` in `engine::world`.
+    #[returns(ref)]
+    pub name: String,
+    /// Each module's path below the package, such as `world` or `world::entities`, and its file.
+    #[returns(ref)]
+    pub modules: Vec<(String, SourceFile)>,
+}
+
+/// The host packages every user package and detached file can import without declaring a
+/// dependency. The bundled `nv` package does not see them.
+#[salsa::input(singleton, debug)]
 pub struct HostApi {
     #[returns(ref)]
-    pub files: Vec<SourceFile>,
+    pub packages: Vec<HostPackage>,
 }
 
 /// The owned AST of a file.
@@ -105,10 +213,313 @@ pub fn ast_file(db: &dyn Db, file: SourceFile) -> ast::SourceFile {
     file.parse(db).source().ast(file.text(db))
 }
 
-/// Add the bundled `nv` sources as high-durability inputs and record them in the session
-/// config.
+/// The index of the bundled types, built once from the compiled-in `nv` sources. It reads no
+/// input, so it is computed on first use and never again, instead of re-parsing the bundled
+/// package whenever a package scope is recomputed.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(crate) fn core_types(_db: &dyn Db) -> Arc<crate::semantic::CoreTypes> {
+    let core = crate::semantic::CoreLibrary::parse();
+    Arc::new(crate::semantic::CoreTypes::new(&core.asts()))
+}
+
+/// The package-level part of analysis: modules, declarations, signatures, imports, operations,
+/// constants and parameter defaults, computed from the item trees of the package's inputs.
+///
+/// Item trees leave bodies out, so editing inside a body does not re-run this query.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage {
+    let inputs = package_inputs(db, package);
+    let trees: Vec<_> = inputs
+        .files
+        .iter()
+        .map(|&file| item_tree(db, file))
+        .collect();
+    let files: Vec<_> = trees
+        .iter()
+        .map(|tree| (&tree.ast, SourceText(&tree.text)))
+        .collect();
+    let core = core_types(db).clone();
+    let (scope, models) = crate::semantic::analyze_scope(&files, &inputs.origins, &core);
+    let modules = inputs
+        .files
+        .iter()
+        .zip(&inputs.origins)
+        .map(|(file, origin)| match origin {
+            crate::ModuleOrigin::Package { package, module } => {
+                format!("{}::{module}", package.name)
+            }
+            &crate::ModuleOrigin::Bundled(module) => {
+                format!("nv::{}", nieve_core_lib::SOURCES[module].0)
+            }
+            crate::ModuleOrigin::Host { package, module } => format!("{package}::{module}"),
+            crate::ModuleOrigin::Detached => file.path(db).as_path().display().to_string(),
+        })
+        .collect();
+    let keys = scope.keys(modules);
+    ScopedPackage {
+        scope,
+        models,
+        keys,
+    }
+}
+
+/// The result of [`package_scope`]: the scope bodies resolve against, and each file's model
+/// before bodies.
+pub(crate) struct ScopedPackage {
+    pub(crate) scope: crate::semantic::PackageScope,
+    pub(crate) models: Vec<crate::semantic::SemanticModel>,
+    /// Stable keys of the scope's callables and structs.
+    pub(crate) keys: crate::semantic::ScopeKeys,
+}
+
+/// One file's finished model: its part of the package scope with the bodies it declares
+/// appended, labelled with what callables throw, in absolute positions and with its final
+/// diagnostics. `None` if `package` does not read `file`.
+///
+/// A body edit re-runs this query only for that file and for files whose models point into it,
+/// not for the rest of the package.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(crate) fn file_model(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+) -> Option<Arc<crate::semantic::SemanticModel>> {
+    let inputs = package_inputs(db, package);
+    let index = inputs.files.iter().position(|&input| input == file)?;
+    let ScopedPackage { scope, models, .. } = package_scope(db, package);
+    let mut model = models[index].clone();
+    for &function in package_functions(db, package) {
+        if let Some(position) = function.position(db)
+            && scope.declaration_file(position) == index
+            && let BodyInference(Some(body)) = bodies::infer_body(db, function)
+        {
+            model.append_body(body);
+        }
+    }
+    let escaping =
+        |callee| effects::function_effects(db, FunctionId::at(db, package, callee)).clone();
+    scope.label_effects(index, &mut model, &escaping);
+    model.map_positions(index, &|owner, position| {
+        virtual_file(db, inputs.files[owner]).absolute(position)
+    });
+    model.set_diagnostics(
+        file_diagnostics(db, package, file)
+            .clone()
+            .unwrap_or_default(),
+    );
+    Some(Arc::new(model))
+}
+
+/// Whole-package analysis: every file's [`file_model`]. Positions are absolute.
+///
+/// The result is not compared across revisions; any change to an input recomputes it, but the
+/// models are shared, so only the files an edit touches are rebuilt.
+#[salsa::tracked(returns(ref), no_eq)]
+pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
+    let inputs = package_inputs(db, package);
+    let models = inputs
+        .files
+        .iter()
+        .map(|&file| file_model(db, package, file).clone().unwrap())
+        .collect();
+    ModuleAnalysis::from_models(models, inputs.origins.clone(), analysis_paths(db, package))
+}
+
+/// Input paths and the source root of a user package, which import completion and fixes read.
+fn analysis_paths(
+    db: &dyn Db,
+    package: PackageData,
+) -> Option<(Vec<std::path::PathBuf>, std::path::PathBuf)> {
+    (package.kind(db) == PackageKind::User).then(|| {
+        let paths = package_inputs(db, package)
+            .files
+            .iter()
+            .map(|file| file.path(db).as_path().to_owned())
+            .collect();
+        (paths, package.root(db).as_path().join("src"))
+    })
+}
+
+/// A private copy of a session's inputs for analyzing edits nobody has made: candidate import
+/// fixes and renames are checked by analyzing the edited text here, so the session never
+/// changes and readers on other threads are never cancelled.
+///
+/// Nothing is copied until the first [`Speculation`](crate::Speculation) call, so a request
+/// that finds nothing to check costs nothing. Then the fork copies input handles, not analysis
+/// (text and parses are shared) and analyzes the package once; later calls re-run only the
+/// queries an edit affects, as in the session.
+pub struct Fork<'a> {
+    source: &'a dyn Db,
+    package: PackageData,
+    scratch: Option<Scratch>,
+}
+
+impl<'a> Fork<'a> {
+    /// A fork of `package` as `db` sees it.
+    pub fn new(db: &'a dyn Db, package: PackageData) -> Self {
+        Self {
+            source: db,
+            package,
+            scratch: None,
+        }
+    }
+}
+
+struct Scratch {
+    db: Database,
+    package: PackageData,
+    /// Every input of the package, in the order of the original package's inputs.
+    inputs: Vec<SourceFile>,
+    /// The original text of each input, to restore inputs that a later call does not edit.
+    texts: Vec<(Arc<str>, Parse)>,
+    edited: Vec<usize>,
+}
+
+impl Scratch {
+    /// Copy the inputs that `package` sees from `db`.
+    fn new(db: &dyn Db, package: PackageData) -> Self {
+        let mut scratch = Database::default();
+        let config = load_core(&mut scratch);
+        let original = SessionConfig::get(db);
+        let mut copier = Copier {
+            db,
+            files: original
+                .core(db)
+                .files(db)
+                .iter()
+                .copied()
+                .zip(config.core(&scratch).files(&scratch).iter().copied())
+                .collect(),
+            packages: HashMap::from([(original.core(db), config.core(&scratch))]),
+        };
+        let packages: Vec<_> = original
+            .packages(db)
+            .iter()
+            .map(|&package| copier.package(&scratch, package))
+            .collect();
+        let workspaces: Vec<_> = original
+            .workspaces(db)
+            .iter()
+            .map(|&workspace| {
+                let manifest = workspace
+                    .manifest(db)
+                    .map(|file| copier.file(&scratch, file));
+                let members = workspace
+                    .members(db)
+                    .iter()
+                    .map(|&member| copier.package(&scratch, member))
+                    .collect();
+                WorkspaceData::new(&scratch, workspace.root(db).clone(), manifest, members)
+            })
+            .collect();
+        let target = copier.package(&scratch, package);
+        let hosts: Vec<_> = HostApi::get(db)
+            .packages(db)
+            .iter()
+            .map(|&host| {
+                let modules = host
+                    .modules(db)
+                    .iter()
+                    .map(|(module, file)| (module.clone(), copier.file(&scratch, *file)))
+                    .collect();
+                HostPackage::new(&scratch, host.name(db).clone(), modules)
+            })
+            .collect();
+        let inputs: Vec<_> = package_inputs(db, package)
+            .files
+            .iter()
+            .map(|&file| copier.file(&scratch, file))
+            .collect();
+        config.set_packages(&mut scratch).to(packages);
+        config.set_workspaces(&mut scratch).to(workspaces);
+        HostApi::get(&scratch).set_packages(&mut scratch).to(hosts);
+        debug_assert_eq!(inputs, package_inputs(&scratch, target).files);
+        let texts = inputs
+            .iter()
+            .map(|file| (file.text(&scratch).clone(), file.parse(&scratch).clone()))
+            .collect();
+        Self {
+            db: scratch,
+            package: target,
+            inputs,
+            texts,
+            edited: Vec::new(),
+        }
+    }
+}
+
+/// Copies input handles from one database into another, once each.
+struct Copier<'a> {
+    db: &'a dyn Db,
+    files: HashMap<SourceFile, SourceFile>,
+    packages: HashMap<PackageData, PackageData>,
+}
+
+impl Copier<'_> {
+    fn file(&mut self, scratch: &Database, file: SourceFile) -> SourceFile {
+        let db = self.db;
+        *self.files.entry(file).or_insert_with(|| {
+            SourceFile::new(
+                scratch,
+                file.path(db).clone(),
+                file.text(db).clone(),
+                file.parse(db).clone(),
+            )
+        })
+    }
+
+    fn package(&mut self, scratch: &Database, package: PackageData) -> PackageData {
+        if let Some(&copied) = self.packages.get(&package) {
+            return copied;
+        }
+        let db = self.db;
+        let manifest = package.manifest(db).map(|file| self.file(scratch, file));
+        let files = package
+            .files(db)
+            .iter()
+            .map(|&file| self.file(scratch, file))
+            .collect();
+        let copied = PackageData::new(
+            scratch,
+            package.root(db).clone(),
+            package.kind(db),
+            manifest,
+            files,
+        );
+        self.packages.insert(package, copied);
+        copied
+    }
+}
+
+impl crate::Speculation for Fork<'_> {
+    fn analysis_with(&mut self, edits: &[(crate::FileId, String)]) -> &ModuleAnalysis {
+        let (source, package) = (self.source, self.package);
+        self.scratch
+            .get_or_insert_with(|| Scratch::new(source, package))
+            .analysis_with(edits)
+    }
+}
+
+impl Scratch {
+    fn analysis_with(&mut self, edits: &[(crate::FileId, String)]) -> &ModuleAnalysis {
+        for index in std::mem::take(&mut self.edited) {
+            if !edits.iter().any(|(file, _)| file.index() == index) {
+                let (text, parse) = self.texts[index].clone();
+                self.inputs[index].set_text(&mut self.db).to(text);
+                self.inputs[index].set_parse(&mut self.db).to(parse);
+            }
+        }
+        for (file, text) in edits {
+            self.inputs[file.index()].set_parsed_text(&mut self.db, text.as_str().into());
+            self.edited.push(file.index());
+        }
+        package_analysis(&self.db, self.package)
+    }
+}
+
+/// Add the bundled `nv` package as high-durability inputs and record it in the session config.
 pub fn load_core(db: &mut dyn Db) -> SessionConfig {
-    let core: Vec<_> = nieve_core_lib::SOURCES
+    let files: Vec<_> = nieve_core_lib::SOURCES
         .iter()
         .zip(nieve_core_lib::RELATIVE_PATHS)
         .map(|(&(_, text), relative)| {
@@ -120,7 +531,24 @@ pub fn load_core(db: &mut dyn Db) -> SessionConfig {
             )
         })
         .collect();
-    SessionConfig::builder(core)
+    let manifest = SourceFile::parsed(
+        db,
+        VfsPath::in_memory("<bundled nv>/package.nv"),
+        nieve_core_lib::MANIFEST.into(),
+        Durability::HIGH,
+    );
+    let core = PackageData::builder(
+        VfsPath::in_memory("<bundled nv>"),
+        PackageKind::Bundled,
+        Some(manifest),
+        files,
+    )
+    .durability(Durability::HIGH)
+    .new(db);
+    let _host = HostApi::builder(Vec::new())
+        .durability(Durability::HIGH)
+        .new(db);
+    SessionConfig::builder(core, Vec::new(), Vec::new())
         .durability(Durability::HIGH)
         .new(db)
 }
@@ -151,6 +579,7 @@ impl Db for Database {}
 
 #[cfg(test)]
 mod tests {
+    use indoc::indoc;
     use std::sync::{Arc, Mutex};
 
     use nieve_base::VfsPath;
@@ -197,7 +626,10 @@ mod tests {
 
         a.set_parsed_text(
             &mut db,
-            "function a() -> Int { 1 }\nfunction c() -> Int { 3 }".into(),
+            indoc! {r#"
+                function a() -> Int { 1 }
+                function c() -> Int { 3 }"#}
+            .into(),
         );
         assert_eq!(ast_file(&db, a).functions.len(), 2);
         assert_eq!(ast_file(&db, b).functions.len(), 1);
@@ -208,7 +640,7 @@ mod tests {
     fn editing_a_user_file_does_not_reexecute_core_queries() {
         let log = Log::default();
         let mut db = Database::with_event_log(log.clone());
-        let core = load_core(&mut db).core(&db).clone();
+        let core = load_core(&mut db).core(&db).files(&db).clone();
         let user = file(&db, "main.nv", "function main() -> Int { 1 }");
         for &file in core.iter().chain([&user]) {
             let _ = ast_file(&db, file);
@@ -225,7 +657,7 @@ mod tests {
     #[test]
     fn core_files_are_the_bundled_sources() {
         let mut db = Database::default();
-        let core = load_core(&mut db).core(&db).clone();
+        let core = load_core(&mut db).core(&db).files(&db).clone();
         assert_eq!(core.len(), nieve_core_lib::SOURCES.len());
         let prelude = core
             .iter()

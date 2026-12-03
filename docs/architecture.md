@@ -33,6 +33,22 @@ The semantic model includes entities, scopes, types, declaration identities, Cod
 
 Compile-time and runtime execution must have distinct capability environments. Reusing FuseVM for compile-time evaluation is a preferred implementation direction, not yet a verified integration contract. Native extensions and host callbacks must obey the relevant phase and permission boundaries.
 
+## Implementation today
+
+The semantic database above exists for analysis; there is no IR or VM yet. The crates layer as follows:
+
+```text
+nieve_base                 FileId, VfsPath, Diagnostic, positions
+nieve_syntax               tree-sitter parse, owned AST, syntax-only editor features
+nieve_analysis             resolution, types, effects; salsa inputs and queries (db)
+nieve_session              Session (the one writer) and Snapshot (read-only, Send)
+nieve (CLI)  nieve_lsp  nieve_embed
+```
+
+A `Session` owns the salsa database. Its inputs are source files (text and parse), packages, workspaces, the bundled `nv` package and the host packages, which have high durability. Everything else is a query: the package graph, each package's inputs, item trees without bodies, the package scope, per-callable signatures, bodies and thrown errors, per-file diagnostics, and the host functions a module reaches. Callables, structs and modules are identified by keys built from their module path and name, not by position, so inserting a declaration leaves the identity of the others unchanged.
+
+Every consumer reads through a `Snapshot`. `nieve check` builds a session for one run. The language server keeps one session for its lifetime, applies `didChange` edits incrementally and answers each request on a snapshot in its own thread. A request that a newer edit cancels answers `ContentModified`. `nieve_embed` gives each VM an `Engine` with one session, in which scripts are checked against host packages: `.nv` declarations whose bodyless functions the host implements.
+
 ## Computational contracts and runtime boundary
 
 The semantic database records callable effect sets (typed expected errors, named requirements, suspension), optional dependencies, effect-polymorphic substitutions and pending managed-lifetime effects. These are distinct from materialized attribute effects. Context<R> stores typed materialized bindings; provide overlays a context. Layer recipes and memoization remain separate construction concerns. Userland functions can express verified effect transforms.

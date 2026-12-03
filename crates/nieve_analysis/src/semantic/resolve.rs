@@ -4,8 +4,8 @@ mod collections;
 use std::ops::Range;
 use std::sync::Arc;
 use std::{
-    cell::RefCell,
     collections::{HashMap, HashSet},
+    sync::Mutex,
 };
 
 use crate::syntax::ast::{
@@ -28,7 +28,8 @@ use super::{
 
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeScope};
-use super::types::{Primitive, Type};
+use super::source_text::{Input, SourceText};
+use super::types::{EffectSet, Primitive, Type};
 
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
 
@@ -38,6 +39,9 @@ enum ShapeType {
     Parameter(usize),
     Struct(usize),
     Applied(Primitive, Vec<ShapeType>),
+    /// Two function types have the same shape when their parameters and results do; the
+    /// errors they throw do not distinguish overloads.
+    Function(Vec<ShapeType>, Box<ShapeType>),
 }
 
 type CallShape = (usize, Vec<(Option<Name>, Option<ShapeType>)>);
@@ -63,7 +67,7 @@ struct Scope<'s> {
     families: &'s Families,
     names: &'s Families,
     types: &'s TypeScope,
-    records: &'s [Record<'s>],
+    records: &'s [Record],
     collection_impls: &'s CollectionImpls,
     pipe: Option<&'s Option<Type>>,
     constants: &'s HashMap<Name, (DefKey, Option<Type>)>,
@@ -94,6 +98,7 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         fields: Default::default(),
         callable_signatures: HashMap::new(),
         effects: Vec::new(),
+        function_uses: Vec::new(),
         inferred_throws: Vec::new(),
         call_fixes: Vec::new(),
         core: Arc::clone(core),
@@ -122,7 +127,7 @@ fn empty_function(file: usize) -> FunctionInfo {
 
 fn check_defaults<'s>(
     declarations: &[(usize, &Function, Option<usize>)],
-    records: &[Record<'_>],
+    records: &[Record],
     scope_for: impl Fn(usize, usize) -> Scope<'s>,
     models: &mut [SemanticModel],
 ) {
@@ -149,14 +154,15 @@ fn differs(expected: &Type, actual: &Type) -> bool {
     expected != actual && *actual != Type::Builtin(Primitive::Never)
 }
 
-pub(crate) fn analyze(
-    files: &[(&SourceFile, &str)],
-    layout: Option<&super::module::PackageLayout>,
-    core_files: &[usize],
+/// Everything before bodies: modules, types, records, signatures, imports, operations,
+/// constants and parameter defaults.
+pub(crate) fn analyze_scope(
+    files: &[Input<'_>],
+    origins: &[super::module::ModuleOrigin],
     core: &Arc<CoreTypes>,
-) -> Vec<SemanticModel> {
+) -> (PackageScope, Vec<SemanticModel>) {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
-    let modules = Modules::new(files, layout, core_files);
+    let modules = Modules::new(files, origins);
     for (file, (ast, source)) in files.iter().enumerate() {
         for (declaration, ty) in ast.types.iter().enumerate() {
             let Some(module) = modules.core_module(file) else {
@@ -168,7 +174,7 @@ pub(crate) fn analyze(
                 module,
                 declaration,
             };
-            let tail = source.get(ty.name.span.start..).unwrap_or_default();
+            let tail = source.tail(ty.name.span.start).unwrap_or_default();
             let header = tail.split_once(';').map_or(tail, |(header, _)| header);
             models[file].declarations.push(Declaration {
                 id,
@@ -199,9 +205,9 @@ pub(crate) fn analyze(
         })
         .collect();
     for (owner, record) in records.iter().enumerate() {
+        let declaration = &files[record.file].0.structs[record.key.ordinal];
         declarations.extend(
-            record
-                .declaration
+            declaration
                 .initializers
                 .iter()
                 .map(|init| (record.file, init, Some(owner))),
@@ -386,6 +392,7 @@ pub(crate) fn analyze(
             );
         }
         if function.body.is_none()
+            && !modules.host_module(file)
             && (!trusted
                 || !core::valid_hook(
                     core::annotation(&function.annotations, "compiler::intrinsic"),
@@ -523,25 +530,33 @@ pub(crate) fn analyze(
     }
     let mut function_files: Vec<_> = declarations.iter().map(|(file, _, _)| *file).collect();
     function_files.extend(records.iter().map(|record| record.file));
-    let mut constants = vec![HashMap::new(); files.len()];
+    let paths = declarations
+        .iter()
+        .map(|&(file, function, _)| {
+            NodePath::find(files[file].0, function).expect("declared callables come from the AST")
+        })
+        .collect();
+    let mut scope = PackageScope {
+        declarations: declarations
+            .iter()
+            .map(|&(file, function, owner)| (file, Arc::new(function.clone()), owner))
+            .collect(),
+        paths,
+        functions,
+        operations,
+        modules,
+        families,
+        names,
+        types,
+        records,
+        collection_impls,
+        implementation_scopes,
+        function_files,
+        constants: vec![HashMap::new(); files.len()],
+    };
     for (file, (ast, _)) in files.iter().enumerate() {
         let dummy = empty_function(file);
         for (index, binding) in ast.constants.iter().enumerate() {
-            let scope = Scope {
-                functions: &functions,
-                operation_lookup: &operations,
-                modules: &modules,
-                all_families: &families,
-                function_files: &function_files,
-                file,
-                families: &families[file],
-                names: &names[file],
-                types: &types[file],
-                records: &records,
-                collection_impls: &collection_impls,
-                pipe: None,
-                constants: &constants[file],
-            };
             let body = Body {
                 function: &dummy,
                 parameters: 0,
@@ -549,11 +564,11 @@ pub(crate) fn analyze(
                 pure: true,
                 unreachable: false,
             };
-            let (ty, _) = models[file].binding_type(binding, body, scope);
+            let (ty, _) = models[file].binding_type(binding, body, scope.scope(file, None));
             if let Some(name) = &binding.name {
                 let id = DefKey::Item(ItemKey::new(file, ItemKind::Constant, index));
                 models[file].declare_binding(name, ty.clone(), BindingKind::Const, id);
-                if constants[file].insert(name.text, (id, ty)).is_some() {
+                if scope.constants[file].insert(name.text, (id, ty)).is_some() {
                     models[file].report(
                         "nv::semantic::duplicate_binding",
                         format!("constant `{}` is already declared", name.text),
@@ -563,66 +578,304 @@ pub(crate) fn analyze(
             }
         }
     }
-    let scope_for = |file: usize, function| Scope {
-        functions: &functions,
-        operation_lookup: &operations,
-        modules: &modules,
-        all_families: &families,
-        function_files: &function_files,
-        file,
-        families: &families[file],
-        names: &names[file],
-        types: implementation_scopes.get(&function).unwrap_or(&types[file]),
-        records: &records,
-        collection_impls: &collection_impls,
-        pipe: None,
-        constants: &constants[file],
-    };
 
     // Collect the types first, so defaults can call functions declared later in the file.
+    let scope_for = |file: usize, function| scope.scope(file, Some(function));
     let mut scratch: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
-    check_defaults(&declarations, &records, scope_for, &mut scratch);
-    check_defaults(&declarations, &records, scope_for, &mut models);
+    check_defaults(&declarations, &scope.records, scope_for, &mut scratch);
+    check_defaults(&declarations, &scope.records, scope_for, &mut models);
+    (scope, models)
+}
 
-    for (index, &(file, declaration, owner)) in declarations.iter().enumerate() {
-        if let Some(block) = &declaration.body {
-            let model = &mut models[file];
-            let function = &functions[index];
-            let body = Body {
-                function,
-                parameters: function.parameters.len(),
-                initializer_body: owner.is_some(),
-                pure: false,
-                unreachable: false,
-            };
-            let actual = model.resolve_block(
-                block,
-                body,
-                scope_for(file, index),
-                function.return_type.as_ref(),
-            );
-            if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
-                && differs(expected, &actual)
-            {
-                model.report(
-                    "nv::semantic::return_type",
-                    format!("expected `{expected}`, found `{actual}`"),
-                    block
-                        .tail
-                        .as_ref()
-                        .map_or_else(|| block.span.clone(), expression_span),
-                );
+/// Where a declared callable sits in its file's AST.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NodePath {
+    Function(usize),
+    Initializer { owner: usize, index: usize },
+    CollectionConstructor(usize),
+    OperationFunction { implementation: usize, index: usize },
+}
+
+impl NodePath {
+    fn find(ast: &SourceFile, function: &Function) -> Option<Self> {
+        let same = |candidate: &Function| std::ptr::eq(candidate, function);
+        if let Some(index) = ast.functions.iter().position(same) {
+            return Some(Self::Function(index));
+        }
+        for (owner, declaration) in ast.structs.iter().enumerate() {
+            if let Some(index) = declaration.initializers.iter().position(same) {
+                return Some(Self::Initializer { owner, index });
             }
         }
+        if let Some(index) = ast
+            .collection_impls
+            .iter()
+            .position(|implementation| same(&implementation.constructor))
+        {
+            return Some(Self::CollectionConstructor(index));
+        }
+        for (implementation, operation) in ast.operation_impls.iter().enumerate() {
+            if let Some(index) = operation.functions.iter().position(same) {
+                return Some(Self::OperationFunction {
+                    implementation,
+                    index,
+                });
+            }
+        }
+        None
     }
-    super::effects::check(&functions, &declarations, &mut models);
 
-    for model in &mut models {
-        model
-            .diagnostics
-            .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
+    /// The callable at this path in `ast`.
+    pub(crate) fn get(self, ast: &SourceFile) -> Option<&Function> {
+        match self {
+            Self::Function(index) => ast.functions.get(index),
+            Self::Initializer { owner, index } => ast.structs.get(owner)?.initializers.get(index),
+            Self::CollectionConstructor(index) => ast
+                .collection_impls
+                .get(index)
+                .map(|item| &item.constructor),
+            Self::OperationFunction {
+                implementation,
+                index,
+            } => ast
+                .operation_impls
+                .get(implementation)?
+                .functions
+                .get(index),
+        }
     }
-    models
+}
+
+/// A declared callable: its file, its syntax and the struct it initializes, if any.
+pub(super) type Declared = (usize, Arc<Function>, Option<usize>);
+
+/// Everything about a package that function bodies resolve against: declarations, signatures,
+/// imports, operations and constants. It is computed before any body and does not depend on
+/// bodies, so it can be cached while bodies change.
+pub(crate) struct PackageScope {
+    pub(super) declarations: Vec<Declared>,
+    /// The AST location of each declared callable, parallel to `declarations`.
+    pub(crate) paths: Vec<NodePath>,
+    pub(super) functions: Vec<FunctionInfo>,
+    operations: Operations,
+    modules: Modules,
+    pub(super) families: Vec<Families>,
+    names: Vec<Families>,
+    pub(super) types: Vec<TypeScope>,
+    pub(super) records: Vec<Record>,
+    collection_impls: CollectionImpls,
+    implementation_scopes: HashMap<usize, TypeScope>,
+    function_files: Vec<usize>,
+    pub(super) constants: Vec<HashMap<Name, (DefKey, Option<Type>)>>,
+}
+
+impl PackageScope {
+    fn scope(&self, file: usize, function: Option<usize>) -> Scope<'_> {
+        Scope {
+            functions: &self.functions,
+            operation_lookup: &self.operations,
+            modules: &self.modules,
+            all_families: &self.families,
+            function_files: &self.function_files,
+            file,
+            families: &self.families[file],
+            names: &self.names[file],
+            types: function
+                .and_then(|function| self.implementation_scopes.get(&function))
+                .unwrap_or(&self.types[file]),
+            records: &self.records,
+            collection_impls: &self.collection_impls,
+            pipe: None,
+            constants: &self.constants[file],
+        }
+    }
+
+    /// The number of declared callables, which is the range of body indices.
+    pub(crate) fn declaration_count(&self) -> usize {
+        self.declarations.len()
+    }
+
+    /// The file that declares callable `index`.
+    pub(crate) fn declaration_file(&self, index: usize) -> usize {
+        self.declarations[index].0
+    }
+
+    /// Resolve the body of declared callable `index` into `model`. `block` is the body; it is
+    /// passed separately so callers can supply it from outside the scope.
+    pub(crate) fn resolve_body(&self, index: usize, block: &Block, model: &mut SemanticModel) {
+        let (file, _, owner) = &self.declarations[index];
+        let function = &self.functions[index];
+        let body = Body {
+            function,
+            parameters: function.parameters.len(),
+            initializer_body: owner.is_some(),
+            pure: false,
+            unreachable: false,
+        };
+        let actual = model.resolve_block(
+            block,
+            body,
+            self.scope(*file, Some(index)),
+            function.return_type.as_ref(),
+        );
+        if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
+            && differs(expected, &actual)
+        {
+            model.report(
+                "nv::semantic::return_type",
+                format!("expected `{expected}`, found `{actual}`"),
+                block
+                    .tail
+                    .as_ref()
+                    .map_or_else(|| block.span.clone(), expression_span),
+            );
+        }
+    }
+
+    /// Resolve the body of declared callable `index` on its own, into a model holding only what
+    /// the body adds. `base` is the declaring file's model before bodies.
+    pub(crate) fn infer_body(
+        &self,
+        index: usize,
+        block: &Block,
+        base: &SemanticModel,
+    ) -> SemanticModel {
+        let owner = self.functions[index].body;
+        let mut model = empty_model(&base.core);
+        // Local keys count the locals of the same body already in the model, such as those of
+        // parameter defaults. Seed them so keys match, then drop them from the result.
+        model.locals = base
+            .locals
+            .iter()
+            .filter(
+                |local| matches!(local.key, DefKey::Local { owner: other, .. } if other == owner),
+            )
+            .cloned()
+            .collect();
+        let seeded = model.locals.len();
+        self.resolve_body(index, block, &mut model);
+        model.locals.drain(..seeded);
+        model
+    }
+
+    /// Report effects with what each callable throws, then order each file's diagnostics by
+    /// position.
+    /// Label one file's signatures, calls and `throws` hints with what each callable throws.
+    pub(crate) fn label_effects(
+        &self,
+        file: usize,
+        model: &mut SemanticModel,
+        escaping: &dyn Fn(usize) -> EffectSet,
+    ) {
+        super::effects::label(&self.functions, &self.declarations, file, model, escaping);
+    }
+
+    /// The callables each initializer delegates to, from the effects of `models`: every file's
+    /// model before bodies and every body.
+    pub(crate) fn delegations<'a>(
+        &self,
+        models: impl IntoIterator<Item = &'a SemanticModel>,
+    ) -> Vec<Vec<usize>> {
+        super::effects::delegations(self.functions.len(), models)
+    }
+
+    /// One file's semantic diagnostics: those of its model before bodies, then those of its
+    /// `bodies` in declaration order, then initializer cycles and escaping errors of their
+    /// effects, ordered by position. `escaping` gives what a callable throws.
+    pub(crate) fn file_diagnostics(
+        &self,
+        scoped: &SemanticModel,
+        bodies: &[&SemanticModel],
+        delegations: &[Vec<usize>],
+        escaping: &dyn Fn(usize) -> EffectSet,
+    ) -> Vec<crate::Diagnostic> {
+        let mut diagnostics = scoped.diagnostics.clone();
+        for body in bodies {
+            diagnostics.extend(body.diagnostics.iter().cloned());
+        }
+        let effects = std::iter::once(scoped)
+            .chain(bodies.iter().copied())
+            .flat_map(|model| &model.effects);
+        super::effects::check(
+            &self.functions,
+            effects,
+            delegations,
+            escaping,
+            &mut diagnostics,
+        );
+        diagnostics.sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
+        diagnostics
+    }
+
+    /// What callable `index` throws: its declared `throws` type, or else everything its calls
+    /// throw. `models` hold the calls it makes (its file's model before bodies, and its body);
+    /// `callee` gives what another callable throws.
+    pub(crate) fn callable_effects(
+        &self,
+        index: usize,
+        models: &[&SemanticModel],
+        mut callee: impl FnMut(usize) -> EffectSet,
+    ) -> EffectSet {
+        let function = &self.functions[index];
+        let mut effects = super::effects::declared(function);
+        if function.error_type.is_some() {
+            return effects;
+        }
+        for effect in models.iter().flat_map(|model| &model.effects) {
+            if effect.caller == Some(index) {
+                let thrown = callee(effect.target.id);
+                effects.extend(effect.target.each_error(&thrown));
+            }
+        }
+        effects
+    }
+
+    /// Whether callable `index` is implemented by the host: declared without a body in a module
+    /// of a host package.
+    pub(crate) fn is_host_callable(&self, index: usize) -> bool {
+        self.declarations
+            .get(index)
+            .is_some_and(|(file, function, _)| {
+                function.body.is_none() && self.modules.host_module(*file)
+            })
+    }
+
+    /// The callables that code owned by `owner` names, called or used as values, as recorded
+    /// in `models`. `Some(index)` is callable `index`'s body and parameter defaults; `None` is
+    /// file-level code such as constant initializers.
+    pub(crate) fn uses(&self, owner: Option<usize>, models: &[&SemanticModel]) -> Vec<usize> {
+        models
+            .iter()
+            .flat_map(|model| &model.function_uses)
+            .filter(|(user, _)| *user == owner)
+            .map(|&(_, target)| target)
+            .collect()
+    }
+
+    /// The file that holds the calls of callable `index`, or `None` for struct builders.
+    pub(crate) fn callable_file(&self, index: usize) -> Option<usize> {
+        self.declarations.get(index).map(|(file, _, _)| *file)
+    }
+
+    /// The function type of declared callable `index`, throwing `effects`. Unknown parameter
+    /// and return types are holes.
+    pub(super) fn function_type(&self, index: usize, effects: EffectSet) -> Type {
+        let function = &self.functions[index];
+        Type::function(
+            function
+                .parameters
+                .iter()
+                .map(|parameter| parameter.ty.clone().unwrap_or(Type::Hole))
+                .collect(),
+            function.return_type.clone().unwrap_or(Type::Hole),
+            effects,
+        )
+    }
+
+    /// The errors callable `index` declares with `throws`, if any.
+    pub(super) fn declared_effects(&self, index: usize) -> EffectSet {
+        super::effects::declared(&self.functions[index])
+    }
 }
 
 fn build_families(
@@ -683,6 +936,10 @@ fn shape_type(ty: &Type) -> ShapeType {
         Type::Applied(primitive, arguments) => {
             ShapeType::Applied(*primitive, arguments.iter().map(shape_type).collect())
         }
+        Type::Function(function) => ShapeType::Function(
+            function.parameters.iter().map(shape_type).collect(),
+            Box::new(shape_type(&function.return_type)),
+        ),
     }
 }
 
@@ -690,7 +947,7 @@ fn build_function(
     index: usize,
     key: FunctionKey,
     function: &Function,
-    source: &str,
+    source: SourceText<'_>,
     model: &mut SemanticModel,
     types: &TypeScope,
     owner: Option<(usize, Type)>,
@@ -800,7 +1057,7 @@ fn build_function(
                     .to_owned()
             },
             has_default: parameter.default.is_some(),
-            default_type: RefCell::new(None),
+            default_type: Mutex::new(None),
         });
     }
 
@@ -857,6 +1114,12 @@ fn build_function(
 }
 
 impl SemanticModel {
+    /// Record that code in `body` names callable `index`.
+    fn use_function(&mut self, body: Body<'_>, index: usize) {
+        let owner = (body.function.id != usize::MAX).then_some(body.function.id);
+        self.function_uses.push((owner, index));
+    }
+
     fn check_default(
         &mut self,
         expression: &Expr,
@@ -875,11 +1138,9 @@ impl SemanticModel {
         let target = &function.parameters[target_index];
         let actual = self.resolve_expected(expression, target.ty.as_ref(), body, scope);
         if matches!(target.ty, Some(Type::Parameter { .. })) {
-            target.default_type.replace(
-                actual
-                    .clone()
-                    .filter(|ty| *ty != Type::Builtin(Primitive::Never)),
-            );
+            *target.default_type.lock().expect("default type lock") = actual
+                .clone()
+                .filter(|ty| *ty != Type::Builtin(Primitive::Never));
         }
         if let (Some(expected), Some(actual)) = (target.ty.as_ref(), actual)
             && !matches!(expected, Type::Parameter { .. })
@@ -1658,7 +1919,11 @@ impl SemanticModel {
                     });
                     return ty.clone();
                 }
-                // Bare function names only bind a single-declaration family.
+                // A function used as a value may be any member of its family, so each counts as
+                // used. Bare function names only bind a single-declaration family.
+                for &index in scope.names.get(&name.text).into_iter().flatten() {
+                    self.use_function(body, index);
+                }
                 if let Some(indices) = scope.names.get(&name.text)
                     && let [index] = indices.as_slice()
                 {
@@ -2254,6 +2519,7 @@ impl SemanticModel {
             id: index,
             substitutions,
         };
+        self.use_function(body, index);
         if !body.unreachable {
             self.effects.push(super::effects::Effect {
                 caller: (!body.pure).then_some(body.function.id),
@@ -2600,7 +2866,7 @@ where
     Ok(slots)
 }
 
-fn header<'s>(function: &Function, source: &'s str) -> &'s str {
+fn header<'s>(function: &Function, source: SourceText<'s>) -> &'s str {
     let end = function
         .body
         .as_ref()
@@ -2611,7 +2877,10 @@ fn header<'s>(function: &Function, source: &'s str) -> &'s str {
         .trim_end()
 }
 
-fn parameter_signature<'s>(parameter: &crate::syntax::ast::Parameter, source: &'s str) -> &'s str {
+fn parameter_signature<'s>(
+    parameter: &crate::syntax::ast::Parameter,
+    source: SourceText<'s>,
+) -> &'s str {
     source
         .get(parameter.span.clone())
         .unwrap_or_default()
@@ -2675,12 +2944,8 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
 
 #[cfg(test)]
 mod tests {
-    use crate::SourceAnalysis as _;
-    use crate::{Diagnostic, parse};
-
-    fn analyze(source: &str) -> Vec<Diagnostic> {
-        parse(source).unwrap().diagnostics(source)
-    }
+    use crate::test_support::{Analyzed, diagnostics as check};
+    use indoc::{formatdoc, indoc};
 
     #[test]
     fn infers_and_forwards_scoped_type_parameters() {
@@ -2690,14 +2955,14 @@ function carry<T>(_ input: T) -> T {
     confirmed
 }
 function departure(_ seal: Bool) -> Bool { carry(seal) }";
-        let diagnostics = analyze(source);
+        let diagnostics = check(source);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        let parsed = parse(source).unwrap();
+        let analyzed = Analyzed::source(source);
         let callee = source.rfind("carry(seal)").unwrap();
-        let symbol = parsed.symbol_at(source, callee).unwrap();
+        let symbol = analyzed.symbol_at(callee).unwrap();
         assert_eq!(symbol.signature, "function carry(_ input: Bool) -> Bool");
         let type_use = source.find("select<T, Int>").unwrap() + "select<".len();
-        let type_parameter = parsed.symbol_at(source, type_use).unwrap();
+        let type_parameter = analyzed.symbol_at(type_use).unwrap();
         assert_eq!(
             type_parameter.definition.start,
             source.find("carry<T>").unwrap() + "carry<".len()
@@ -2728,20 +2993,23 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
             ),
         ];
         for (body, code, message, span) in cases {
-            let source = format!("{header}\nfunction release(_ seal: Bool) -> Int {{ {body} }}");
-            let diagnostics = analyze(&source);
+            let source = formatdoc! {r#"
+                {header}
+                function release(_ seal: Bool) -> Int {{ {body} }}"#};
+            let diagnostics = check(&source);
             assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
             assert_eq!(diagnostics[0].code, code);
             assert_eq!(diagnostics[0].message, message);
             assert_eq!(&source[diagnostics[0].span.clone()], span);
         }
-        let unresolved =
-            "function read<T>() -> T { read<T>() }\nfunction report() -> Int { read() }";
+        let unresolved = indoc! {r#"
+                function read<T>() -> T { read<T>() }
+                function report() -> Int { read() }"#};
         assert_eq!(
-            analyze(unresolved)[0].code,
+            check(unresolved)[0].code,
             "nv::semantic::cannot_infer_type_argument"
         );
-        assert!(analyze(&unresolved.replace("{ read() }", "{ read<Int>() }")).is_empty());
+        assert!(check(&unresolved.replace("{ read() }", "{ read<Int>() }")).is_empty());
     }
 
     #[test]
@@ -2749,8 +3017,8 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
         let source = "function read<T>(_ value: T) -> T { value }
 function read(_ value: Int) -> Int { value }
 function report() -> Int { read(1) }";
-        assert_eq!(analyze(source)[0].code, "nv::semantic::ambiguous_call");
-        assert!(analyze(&source.replace("read(1)", "read<Int>(1)")).is_empty());
+        assert_eq!(check(source)[0].code, "nv::semantic::ambiguous_call");
+        assert!(check(&source.replace("read(1)", "read<Int>(1)")).is_empty());
     }
 
     #[test]
@@ -2793,7 +3061,7 @@ function report() -> Int { read(1) }";
         ];
         for (ty, body, expected) in cases {
             let source = format!("function example() -> {ty} {{ {body} }}");
-            let diagnostics = analyze(&source);
+            let diagnostics = check(&source);
             let codes: Vec<_> = diagnostics
                 .iter()
                 .map(|diagnostic| diagnostic.code)
@@ -2805,10 +3073,10 @@ function report() -> Int { read(1) }";
     #[test]
     fn comments_end_at_the_line_boundary() {
         let valid = "// first\r\nfunction f() -> Int { let n = // initializer\r\n1; n } // at EOF";
-        assert!(analyze(valid).is_empty());
+        assert!(check(valid).is_empty());
         let invalid = "function f() -> Int { /* comment */ 1 }";
         assert!(
-            analyze(invalid)
+            check(invalid)
                 .iter()
                 .any(|diagnostic| diagnostic.code == "nv::syntax::unexpected_input")
         );
@@ -2817,13 +3085,10 @@ function report() -> Int { read(1) }";
     #[test]
     fn rejects_local_rename_that_would_capture_another_binding() {
         let source = "function f(_ input: Int) -> Int { let local = input; input; local }";
-        let semantic = parse(source).unwrap().semantic(source);
+        let analyzed = Analyzed::source(source);
         let offset = source.rfind("local").unwrap();
-        assert!(semantic.rename_spans(source, offset, "input").is_none());
-        assert_eq!(
-            semantic.rename_spans(source, offset, "copy").unwrap().len(),
-            2
-        );
+        assert!(analyzed.rename(offset, "input").is_none());
+        assert_eq!(analyzed.rename(offset, "copy").unwrap().len(), 2);
     }
 
     #[test]
@@ -2834,8 +3099,8 @@ function report() -> Int { read(1) }";
         ] {
             for body in ["let named = 1; na", "let named = 1;\n    "] {
                 let source = format!("{header} {{ {body}");
-                let parsed = parse(&source).unwrap();
-                let completions = parsed.completions(&source, source.len());
+                let analyzed = Analyzed::source(&source);
+                let completions = analyzed.completions(source.len());
                 assert!(
                     completions.iter().any(|item| item.name == "named"),
                     "{source}"
@@ -2848,13 +3113,13 @@ function report() -> Int { read(1) }";
     fn resolves_functions_parameters_and_external_labels() {
         let source = "function target(label value: Int) -> Int { value }
 function main() -> Int { target(label: 1) }";
-        let parsed = parse(source).unwrap();
-        assert!(parsed.diagnostics(source).is_empty());
+        let analyzed = Analyzed::source(source);
+        assert!(crate::test_support::diagnostics(source).is_empty());
 
         let target_declaration = source.find("target").unwrap();
         let target_call = source.rfind("target").unwrap();
         assert_eq!(
-            parsed.references_at(source, target_call, true),
+            analyzed.references_at(target_call, true),
             vec![
                 target_declaration..target_declaration + 6,
                 target_call..target_call + 6
@@ -2864,14 +3129,14 @@ function main() -> Int { target(label: 1) }";
         let binding = source.find("value").unwrap();
         let body = source.rfind("value").unwrap();
         assert_eq!(
-            parsed.references_at(source, body, true),
+            analyzed.references_at(body, true),
             vec![binding..binding + 5, body..body + 5]
         );
 
         let label = source.find("label").unwrap();
         let call_label = source.rfind("label").unwrap();
         assert_eq!(
-            parsed.references_at(source, call_label, true),
+            analyzed.references_at(call_label, true),
             vec![label..label + 5, call_label..call_label + 5]
         );
     }
@@ -2885,21 +3150,21 @@ function wrap(_ value: Int) -> Int { value }
 function wrap(_ value: Bool) -> Bool { value }
 function main() -> Int { choose(left: 1) }
 function typed() -> Int { wrap(1) }";
-        let parsed = parse(source).unwrap();
+        let analyzed = Analyzed::source(source);
         assert!(
-            parsed.diagnostics(source).is_empty(),
+            crate::test_support::diagnostics(source).is_empty(),
             "{:?}",
-            parsed.diagnostics(source)
+            crate::test_support::diagnostics(source)
         );
 
         let left_decl = source.find("choose").unwrap();
         let left_call = source.find("choose(left: 1)").unwrap();
         assert_eq!(
-            parsed.references_at(source, left_call, true),
+            analyzed.references_at(left_call, true),
             vec![left_decl..left_decl + 6, left_call..left_call + 6]
         );
 
-        let symbol = parsed.symbol_at(source, left_call).unwrap();
+        let symbol = analyzed.symbol_at(left_call).unwrap();
         assert_eq!(symbol.definition, left_decl..left_decl + 6);
         assert!(symbol.signature.contains("left:"));
         assert!(!symbol.signature.contains("right:"));
@@ -2907,26 +3172,26 @@ function typed() -> Int { wrap(1) }";
         let wrap_int = source.find("function wrap").unwrap() + "function ".len();
         let wrap_call = source.find("wrap(1)").unwrap();
         assert_eq!(
-            parsed.references_at(source, wrap_call, true),
+            analyzed.references_at(wrap_call, true),
             vec![wrap_int..wrap_int + 4, wrap_call..wrap_call + 4]
         );
     }
 
     #[test]
     fn reports_name_and_call_errors() {
-        let diagnostics = analyze("function main() -> Int { missing() }");
+        let diagnostics = check("function main() -> Int { missing() }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::unknown_function");
         assert_eq!(diagnostics[0].message, "unknown function `missing`");
 
-        let diagnostics = analyze("function main() -> Int { missing }");
+        let diagnostics = check("function main() -> Int { missing }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::unknown_name");
     }
 
     #[test]
     fn reports_argument_shape_errors() {
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function one(_ value: Int) -> Int { value }
              function main() -> Int { one() }",
         );
@@ -2934,14 +3199,14 @@ function typed() -> Int { wrap(1) }";
         assert_eq!(diagnostics[0].code, "nv::semantic::argument_count");
         assert_eq!(diagnostics[0].message, "expected 1 argument, found 0");
 
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function one(value amount: Int) -> Int { amount }
              function main() -> Int { one(other: 1) }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::argument_label");
 
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function one(_ amount: Int) -> Int { amount }
              function main() -> Int { one(value: 1) }",
         );
@@ -2951,7 +3216,7 @@ function typed() -> Int { wrap(1) }";
 
     #[test]
     fn reports_overload_selection_errors() {
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function take(value: Int) -> Int { value }
              function take(value: Bool) -> Bool { value }
              function main() -> Int { take(other: 1) }",
@@ -2959,7 +3224,7 @@ function typed() -> Int { wrap(1) }";
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::no_match");
 
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function take(_ value: Int) -> Int { value }
              function take(_ value: Bool) -> Bool { value }
              function main() -> Int { take(missing) }",
@@ -2980,18 +3245,18 @@ function typed() -> Int { wrap(1) }";
 
     #[test]
     fn reports_declaration_and_type_errors() {
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function duplicate() -> Int { 1 }
              function duplicate() -> Int { 2 }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::duplicate_declaration");
 
-        let diagnostics = analyze("function main(_ value: Missing) -> Int { value }");
+        let diagnostics = check("function main(_ value: Missing) -> Int { value }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::unknown_type");
 
-        let diagnostics = analyze("function main() -> String { 42 }");
+        let diagnostics = check("function main() -> String { 42 }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::return_type");
     }

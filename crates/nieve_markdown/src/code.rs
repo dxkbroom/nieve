@@ -1,4 +1,4 @@
-use nieve_frontend::{Highlight, HighlightKind};
+use nieve_syntax::{Highlight, HighlightKind};
 
 use crate::{Line, Role};
 
@@ -79,14 +79,14 @@ fn parse(info: &str) -> Result<(&str, Options<'_>), String> {
 }
 
 fn highlights(code: &str) -> Result<Vec<Highlight>, String> {
-    let parsed = nieve_frontend::parse(code)?;
+    let parsed = nieve_syntax::parse(code)?;
     if !parsed.ast(code).functions.is_empty() {
         return Ok(parsed.highlights(code));
     }
     // A reference fence can contain an expression rather than a whole source file.
     let prefix = "function example() -> Int {\n";
     let wrapped = format!("{prefix}{code}\n}}");
-    Ok(nieve_frontend::parse(&wrapped)?
+    Ok(nieve_syntax::parse(&wrapped)?
         .highlights(&wrapped)
         .into_iter()
         .filter_map(|item| {
@@ -115,6 +115,7 @@ fn role(kind: HighlightKind) -> Role {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use indoc::indoc;
 
     fn text(lines: &[Line]) -> Vec<&str> {
         lines.iter().map(|line| line.text.as_str()).collect()
@@ -124,7 +125,11 @@ mod tests {
     fn numbers_code_lines_in_a_right_aligned_gutter() {
         let lines = format(
             "nieve line-numbers title=\"sum.nv\"",
-            "function sum() -> Int {\n    1\n}\n",
+            indoc! {r#"
+                function sum() -> Int {
+                    1
+                }
+            "#},
         )
         .unwrap();
         assert_eq!(

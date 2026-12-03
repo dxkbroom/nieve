@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::{Diagnostic, FileId, ModuleAnalysis, ParsedSource};
+use crate::{Diagnostic, FileId, ModuleAnalysis, ParsedSource, Speculation};
 
 pub(super) const CODE: &str = "nv::semantic::constant_name";
 
@@ -45,6 +45,7 @@ impl ModuleAnalysis {
     pub fn constant_name_fixes(
         &self,
         files: &[(&ParsedSource, &str)],
+        speculation: &mut dyn Speculation,
         file: FileId,
         selection: Range<usize>,
     ) -> Vec<ConstantNameFix> {
@@ -58,7 +59,8 @@ impl ModuleAnalysis {
             })
             .filter_map(|diagnostic| {
                 let new_name = suggestion(source.get(diagnostic.span.clone())?)?;
-                let edits = self.rename_spans(files, file, diagnostic.span.start, &new_name)?;
+                let edits =
+                    self.rename_spans(files, speculation, file, diagnostic.span.start, &new_name)?;
                 (!edits.is_empty()).then(|| ConstantNameFix {
                     diagnostic: diagnostic.clone(),
                     new_name,
@@ -71,9 +73,6 @@ impl ModuleAnalysis {
 
 #[cfg(test)]
 mod tests {
-    use crate::SourceAnalysis as _;
-    use crate::parse;
-
     #[test]
     fn requires_uppercase_module_and_local_constant_names() {
         let source = "const MAX_HTTP2_SIZE = 4;
@@ -82,8 +81,7 @@ function read() -> Int {
     const chunkSize = max_upload_size;
     chunkSize
 }";
-        let parsed = parse(source).unwrap();
-        let diagnostics = parsed.diagnostics(source);
+        let diagnostics = crate::test_support::diagnostics(source);
         assert_eq!(diagnostics.len(), 2);
         for (diagnostic, spelling) in diagnostics.iter().zip(["max_upload_size", "chunkSize"]) {
             assert_eq!(diagnostic.code, super::CODE);

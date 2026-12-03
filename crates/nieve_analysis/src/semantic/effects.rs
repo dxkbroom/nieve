@@ -4,11 +4,10 @@ use std::{
 };
 
 use crate::Diagnostic;
-use crate::ast::Function;
 
 use super::{
     model::{DefKey, FunctionInfo, InferredThrows, SemanticModel},
-    types::{Primitive, Type},
+    types::{EffectSet, Primitive, Type},
 };
 
 #[derive(Clone)]
@@ -18,8 +17,18 @@ pub(super) struct CallTarget {
 }
 
 impl CallTarget {
-    fn errors(&self, escaping: &[HashSet<Type>]) -> impl Iterator<Item = Type> {
-        escaping[self.id].iter().cloned().filter_map(|ty| match ty {
+    /// The errors a call may throw, given what each callable throws.
+    pub(super) fn errors_with(&self, escaping: &dyn Fn(usize) -> EffectSet) -> EffectSet {
+        self.each_error(&escaping(self.id)).collect()
+    }
+
+    /// The callee's errors with this call's type arguments substituted, one per callee error,
+    /// so two errors that substitute to the same type appear twice.
+    pub(super) fn each_error<'a>(
+        &'a self,
+        callee: &'a EffectSet,
+    ) -> impl Iterator<Item = Type> + 'a {
+        callee.iter().cloned().filter_map(|ty| match ty {
             Type::Parameter { function, .. } if function == self.id => {
                 ty.substitute(&self.substitutions)
             }
@@ -28,6 +37,7 @@ impl CallTarget {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Effect {
     pub caller: Option<usize>,
     pub target: CallTarget,
@@ -35,66 +45,43 @@ pub(super) struct Effect {
     pub delegation: bool,
 }
 
-pub(super) fn check(
+/// The errors each callable declares with `throws`, ignoring `Never`.
+pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
+    function
+        .error_type
+        .iter()
+        .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
+        .cloned()
+        .collect()
+}
+
+/// Label one file's signatures and calls with what callables throw, and add the inferred
+/// `throws` hints of its declarations without one. `escaping` gives what a callable throws.
+pub(super) fn label(
     functions: &[FunctionInfo],
-    declarations: &[(usize, &Function, Option<usize>)],
-    models: &mut [SemanticModel],
+    declarations: &[super::resolve::Declared],
+    file: usize,
+    model: &mut SemanticModel,
+    escaping: &dyn Fn(usize) -> EffectSet,
 ) {
-    let mut escaping: Vec<HashSet<_>> = functions
-        .iter()
-        .map(|function| {
-            function
-                .error_type
-                .iter()
-                .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
-                .cloned()
-                .collect()
-        })
-        .collect();
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for effect in models.iter().flat_map(|model| &model.effects) {
-            let Some(caller) = effect.caller else {
-                continue;
-            };
-            if functions[caller].error_type.is_some() {
-                continue;
-            }
-            let errors: Vec<_> = effect.target.errors(&escaping).collect();
-            for error in errors {
-                changed |= escaping[caller].insert(error);
-            }
+    // The label of declared callable `index`, unless it declares its own `throws` type.
+    let label = |index: usize| {
+        let (_, declaration, _) = declarations.get(index)?;
+        if declaration.error_type.is_some() {
+            None
+        } else {
+            escaping(index).label()
         }
-    }
+    };
 
-    let labels: Vec<_> = declarations
-        .iter()
-        .enumerate()
-        .map(|(index, &(_, declaration, _))| {
-            if declaration.error_type.is_some() {
-                None
-            } else {
-                throws_label(escaping[index].iter().cloned())
-            }
-        })
-        .collect();
-
-    for ((file, declaration, _), label) in declarations.iter().zip(&labels) {
-        if let (Some(label), Some(body)) = (label, &declaration.body) {
-            models[*file].inferred_throws.push(InferredThrows {
-                offset: body.span.start,
-                label: label.clone(),
-            });
-        }
-    }
-
-    let mut delegations = vec![Vec::new(); functions.len()];
-    for effect in models.iter().flat_map(|model| &model.effects) {
-        if effect.delegation
-            && let Some(caller) = effect.caller
+    for (index, (owner, declaration, _)) in declarations.iter().enumerate() {
+        if *owner == file
+            && let (Some(label), Some(body)) = (label(index), &declaration.body)
         {
-            delegations[caller].push(effect.target.id);
+            model.inferred_throws.push(InferredThrows {
+                offset: body.span.start,
+                label,
+            });
         }
     }
 
@@ -103,59 +90,88 @@ pub(super) fn check(
         .enumerate()
         .filter_map(|(index, function)| Some((function.key()?, index)))
         .collect();
-    for model in models {
-        for declaration in &mut model.declarations {
-            if let DefKey::Function(key) = declaration.id
-                && let Some(Some(label)) = function_indices.get(&key).map(|&index| &labels[index])
-            {
-                declaration.signature.to_mut().push(' ');
-                declaration.signature.to_mut().push_str(label);
-            }
+    for declaration in &mut model.declarations {
+        if let DefKey::Function(key) = declaration.id
+            && let Some(label) = function_indices.get(&key).and_then(|&index| label(index))
+        {
+            declaration.signature.to_mut().push(' ');
+            declaration.signature.to_mut().push_str(&label);
         }
-        for call in &mut model.calls {
-            if labels.get(call.target.id).is_some_and(Option::is_some)
-                && let Some(label) = throws_label(call.target.errors(&escaping))
-            {
-                call.signature.push(' ');
-                call.signature.push_str(&label);
-            }
-        }
-        for effect in &model.effects {
-            if effect.delegation
-                && let Some(caller) = effect.caller
-                && reaches(effect.target.id, caller, &delegations)
-            {
-                model.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::initializer_cycle",
-                    message: "initializer delegation forms a cycle".into(),
-                    span: effect.span.clone(),
-                });
-            }
-            let errors = effect.target.errors(&escaping);
-            let mut messages: Vec<_> = errors.into_iter().filter_map(|ty| {
-                match effect.caller {
-                    None => Some(format!("default or constant expressions cannot throw `{ty}`")),
-                    Some(caller) => functions[caller].error_type.as_ref().filter(|allowed| **allowed != ty).cloned()
-                        .map(|allowed| format!("this expression throws `{ty}`, but the declaration allows `{allowed}`")),
-                }
-            }).collect();
-            messages.sort();
-            for message in messages {
-                model.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::escaping_error",
-                    message,
-                    span: effect.span.clone(),
-                });
-            }
+    }
+    for call in &mut model.calls {
+        if label(call.target.id).is_some()
+            && let Some(label) = call.target.errors_with(escaping).label()
+        {
+            call.signature.push(' ');
+            call.signature.push_str(&label);
         }
     }
 }
 
-fn throws_label(errors: impl Iterator<Item = Type>) -> Option<String> {
-    let mut names: Vec<_> = errors.map(|ty| ty.to_string()).collect();
-    names.sort_unstable();
-    names.dedup();
-    (!names.is_empty()).then(|| format!("throws {}", names.join(" | ")))
+/// The callables each initializer delegates to, from every effect in `models`.
+pub(super) fn delegations<'a>(
+    function_count: usize,
+    models: impl IntoIterator<Item = &'a SemanticModel>,
+) -> Vec<Vec<usize>> {
+    let mut delegations = vec![Vec::new(); function_count];
+    for effect in models.into_iter().flat_map(|model| &model.effects) {
+        if effect.delegation
+            && let Some(caller) = effect.caller
+        {
+            delegations[caller].push(effect.target.id);
+        }
+    }
+    delegations
+}
+
+/// Report initializer delegation cycles and errors that escape their declaration, for `effects`
+/// in order. `escaping` gives what a callable throws.
+pub(super) fn check<'a>(
+    functions: &[FunctionInfo],
+    effects: impl IntoIterator<Item = &'a Effect>,
+    delegations: &[Vec<usize>],
+    escaping: &dyn Fn(usize) -> EffectSet,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    for effect in effects {
+        if effect.delegation
+            && let Some(caller) = effect.caller
+            && reaches(effect.target.id, caller, delegations)
+        {
+            diagnostics.push(Diagnostic {
+                code: "nv::semantic::initializer_cycle",
+                message: "initializer delegation forms a cycle".into(),
+                span: effect.span.clone(),
+            });
+        }
+        let thrown = escaping(effect.target.id);
+        let errors = effect.target.each_error(&thrown);
+        let mut messages: Vec<_> = errors
+            .filter_map(|ty| match effect.caller {
+                None => Some(format!(
+                    "default or constant expressions cannot throw `{ty}`"
+                )),
+                Some(caller) => functions[caller]
+                    .error_type
+                    .as_ref()
+                    .filter(|allowed| **allowed != ty)
+                    .cloned()
+                    .map(|allowed| {
+                        format!(
+                            "this expression throws `{ty}`, but the declaration allows `{allowed}`"
+                        )
+                    }),
+            })
+            .collect();
+        messages.sort();
+        for message in messages {
+            diagnostics.push(Diagnostic {
+                code: "nv::semantic::escaping_error",
+                message,
+                span: effect.span.clone(),
+            });
+        }
+    }
 }
 
 fn reaches(from: usize, to: usize, edges: &[Vec<usize>]) -> bool {

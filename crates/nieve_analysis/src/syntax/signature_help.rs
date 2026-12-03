@@ -121,8 +121,6 @@ pub(super) fn at<'a>(
 
 #[cfg(test)]
 mod tests {
-    use crate::SourceAnalysis as _;
-    use crate::parse;
 
     #[test]
     fn filters_overloads_by_typed_argument_labels() {
@@ -140,10 +138,8 @@ mod tests {
             );
             let offset = marked.find('¦').unwrap();
             let source = marked.replace('¦', "");
-            let help = parse(&source)
-                .unwrap()
-                .call_signature(&source, offset)
-                .unwrap();
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let help = analyzed.call_signature(offset).unwrap();
             assert_eq!(help.signatures.len(), 1, "{body}");
             assert!(help.signatures[0].label.contains("right:"), "{body}");
             assert!(!help.signatures[0].label.contains("left:"), "{body}");

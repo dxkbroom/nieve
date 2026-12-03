@@ -125,8 +125,7 @@ pub(super) fn separator_follows(mut rest: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::SourceAnalysis as _;
-    use crate::{SymbolKind, parse};
+    use crate::SymbolKind;
 
     #[test]
     fn completes_labels_in_recovered_calls_without_changing_other_arguments() {
@@ -161,8 +160,8 @@ mod tests {
             );
             let offset = marked.find('¦').unwrap();
             let source = marked.replace('¦', "");
-            let parsed = parse(&source).unwrap();
-            let items = parsed.completions(&source, offset);
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let items = analyzed.completions(offset);
             let label = items
                 .iter()
                 .find(|item| matches!(item.kind, SymbolKind::ArgumentLabel));
@@ -188,9 +187,9 @@ function main() -> Int {
 ";
         let offset = source.find('¦').unwrap();
         let source = source.replace('¦', "");
-        let parsed = parse(&source).unwrap();
-        let mut labels: Vec<_> = parsed
-            .completions(&source, offset)
+        let analyzed = crate::test_support::Analyzed::source(&source);
+        let mut labels: Vec<_> = analyzed
+            .completions(offset)
             .into_iter()
             .filter(|item| matches!(item.kind, SymbolKind::ArgumentLabel))
             .map(|item| item.name)
