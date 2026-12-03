@@ -1,6 +1,6 @@
 //! Per-callable bodies and their resolution.
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use crate::{
     ast,
@@ -204,4 +204,21 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
             &resolver,
         )
     }))
+}
+
+/// One callable body in segmented file coordinates, for appending into [`super::file_model`].
+#[salsa::tracked(returns(ref), no_eq)]
+pub(crate) fn body_projected_model<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<Arc<SemanticModel>> {
+    let BodyInference(Some(body)) = infer_body(db, function) else {
+        return None;
+    };
+    let (_, file_index) = body_owner(db, function)?;
+    #[cfg(feature = "assembly_probe")]
+    crate::assembly_probe::record_body_model_clone();
+    let mut projected = body.clone();
+    project_body_spans(db, function, file_index, &mut projected);
+    Some(Arc::new(projected))
 }

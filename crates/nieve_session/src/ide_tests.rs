@@ -150,5 +150,12 @@ fn a_body_edit_in_a_large_package_re_runs_few_queries() {
         3,
         "{ran:?}"
     );
-    assert!(ran.len() < 25, "{} queries re-ran: {ran:?}", ran.len());
+    assert_eq!(
+        ran.iter()
+            .filter(|query| *query == "body_projected_model")
+            .count(),
+        3,
+        "{ran:?}"
+    );
+    assert!(ran.len() < 28, "{} queries re-ran: {ran:?}", ran.len());
 }
