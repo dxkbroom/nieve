@@ -3,7 +3,7 @@ use lsp_types::{
     ParameterInformation, ParameterLabel, SignatureHelp, SignatureHelpParams, SignatureInformation,
 };
 
-use super::documents::View;
+use super::documents::{View, unwind};
 use crate::position;
 
 pub(super) fn respond(request: Request, documents: &View) -> Response {
@@ -22,11 +22,8 @@ pub(super) fn respond(request: Request, documents: &View) -> Response {
         .get(&params.text_document.uri)
         .and_then(|document| {
             let offset = position::byte_offset(document.text, params.position)?;
-            let module = documents.module(&params.text_document.uri);
-            let file = module.index(&params.text_document.uri)?;
-            let help = module
-                .analyze()
-                .call_signature(&module.sources(), file, offset)?;
+            let at = documents.at(&params.text_document.uri, offset)?;
+            let help = unwind(documents.snapshot().call_signature(at))?;
             Some(SignatureHelp {
                 signatures: help
                     .signatures

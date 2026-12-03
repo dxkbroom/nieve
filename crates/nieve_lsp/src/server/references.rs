@@ -1,7 +1,7 @@
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::ReferenceParams;
 
-use super::documents::View;
+use super::documents::{View, unwind};
 use crate::position;
 
 pub(super) fn respond(request: Request, documents: &View) -> Response {
@@ -20,17 +20,17 @@ pub(super) fn respond(request: Request, documents: &View) -> Response {
     let mut locations = Vec::new();
     if let Some(document) = documents.get(&uri)
         && let Some(offset) = position::byte_offset(document.text, params_at.position)
+        && let Some(at) = documents.at(&uri, offset)
     {
-        let module = documents.module(&uri);
-        if let Some(index) = module.index(&uri) {
-            let analysis = module.analyze();
-            locations.extend(
-                analysis
-                    .references_at(index, offset, params.context.include_declaration)
-                    .into_iter()
-                    .filter_map(|(file, span)| module.location(analysis, file, span)),
-            );
-        }
+        locations.extend(
+            unwind(
+                documents
+                    .snapshot()
+                    .references(at, params.context.include_declaration),
+            )
+            .iter()
+            .filter_map(|location| documents.location(location)),
+        );
     }
     Response::new_ok(request.id, locations)
 }

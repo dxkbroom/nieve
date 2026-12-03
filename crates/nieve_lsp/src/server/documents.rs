@@ -8,7 +8,6 @@
 
 use std::{
     collections::HashMap,
-    ops::Range,
     path::{Path, PathBuf},
 };
 
@@ -18,9 +17,11 @@ use lsp_types::{
     DidChangeWatchedFilesParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     FileChangeType, Location, NumberOrString, PublishDiagnosticsParams, Uri,
 };
-use nieve_analysis::{FileId, ModuleAnalysis, Package, ParsedSource, is_source_file};
+use nieve_analysis::{Package, ParsedSource, is_source_file};
 use nieve_base::VfsPath;
-use nieve_session::{Cancelled, PackageData, PackageKind, Session, Snapshot, SourceFile};
+use nieve_session::{
+    Cancelled, FilePosition, PackageData, PackageKind, Session, Snapshot, SourceFile,
+};
 use url::Url;
 
 use crate::{Result, position};
@@ -69,65 +70,9 @@ pub(super) struct Document<'a> {
     pub(super) parsed: &'a ParsedSource,
 }
 
-/// The package analysis that covers one open document.
-pub(super) struct ModuleDocuments<'a> {
-    view: &'a View,
-    /// `None` when the document is not open; then no file has an index.
-    package: Option<PackageData>,
-    inputs: &'a [SourceFile],
-}
-
 /// Unwind a cancelled query so that [`super::handle`] reports it.
 pub(super) fn unwind<T>(result: std::result::Result<T, Cancelled>) -> T {
     result.unwrap_or_else(|cancelled| std::panic::resume_unwind(Box::new(cancelled)))
-}
-
-impl<'a> ModuleDocuments<'a> {
-    pub(super) fn file(&self, file: FileId) -> (Uri, Document<'a>) {
-        let source = self.inputs[file.index()];
-        (self.view.uri(source), self.view.document(source))
-    }
-
-    pub(super) fn location(
-        &self,
-        analysis: &ModuleAnalysis,
-        file: FileId,
-        span: Range<usize>,
-    ) -> Option<Location> {
-        if let Some(source) = analysis.bundled_source(file) {
-            let path = crate::core_cache::bundled_path(&source)?;
-            let uri = Url::from_file_path(path).ok()?.as_str().parse().ok()?;
-            Some(Location::new(uri, position::lsp_range(source.text, span)))
-        } else {
-            let (uri, document) = self.file(file);
-            Some(Location::new(uri, position::lsp_range(document.text, span)))
-        }
-    }
-
-    pub(super) fn index(&self, uri: &Uri) -> Option<FileId> {
-        let &(_, file) = self.view.open.get(uri)?;
-        self.inputs
-            .iter()
-            .position(|&input| input == file)
-            .map(FileId::new)
-    }
-
-    pub(super) fn analyze(&self) -> &'a ModuleAnalysis {
-        let package = self
-            .package
-            .expect("only documents with an index are analyzed");
-        unwind(self.view.snapshot.analysis(package))
-    }
-
-    pub(super) fn sources(&self) -> Vec<(&'a ParsedSource, &'a str)> {
-        self.inputs
-            .iter()
-            .map(|&file| {
-                let document = self.view.document(file);
-                (document.parsed, document.text)
-            })
-            .collect()
-    }
 }
 
 impl View {
@@ -136,13 +81,50 @@ impl View {
         Some(self.document(file))
     }
 
-    pub(super) fn module(&self, uri: &Uri) -> ModuleDocuments<'_> {
-        let package = self.open.get(uri).map(|&(package, _)| package);
-        ModuleDocuments {
-            view: self,
+    /// The snapshot every request reads.
+    pub(super) fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
+    /// The package and file that analyze the open document `uri`.
+    pub(super) fn open_file(&self, uri: &Uri) -> Option<(PackageData, SourceFile)> {
+        self.open.get(uri).copied()
+    }
+
+    /// A byte offset in the open document `uri`, as analyzed within its package.
+    pub(super) fn at(&self, uri: &Uri, offset: usize) -> Option<FilePosition> {
+        let (package, file) = self.open_file(uri)?;
+        Some(FilePosition {
             package,
-            inputs: package.map_or(&[], |package| unwind(self.snapshot.package_inputs(package))),
+            file,
+            offset,
+        })
+    }
+
+    /// The text of any file the session has, open or not.
+    pub(super) fn text(&self, file: SourceFile) -> &str {
+        self.snapshot.source_text(file)
+    }
+
+    /// Whether `file` is a module of the bundled `nv` package.
+    pub(super) fn is_bundled(&self, file: SourceFile) -> bool {
+        self.snapshot.bundled_source(file).is_some()
+    }
+
+    /// The protocol location of a span. Bundled modules resolve to their read-only cache copy.
+    pub(super) fn location(&self, location: &nieve_session::Location) -> Option<Location> {
+        if let Some(source) = self.snapshot.bundled_source(location.file) {
+            let path = crate::core_cache::bundled_path(&source)?;
+            let uri = Url::from_file_path(path).ok()?.as_str().parse().ok()?;
+            return Some(Location::new(
+                uri,
+                position::lsp_range(source.text, location.span.clone()),
+            ));
         }
+        Some(Location::new(
+            self.uri(location.file),
+            position::lsp_range(self.text(location.file), location.span.clone()),
+        ))
     }
 
     fn document(&self, file: SourceFile) -> Document<'_> {
@@ -152,7 +134,7 @@ impl View {
         }
     }
 
-    fn uri(&self, file: SourceFile) -> Uri {
+    pub(super) fn uri(&self, file: SourceFile) -> Uri {
         if let Some(uri) = self.uris.get(&file) {
             return uri.clone();
         }

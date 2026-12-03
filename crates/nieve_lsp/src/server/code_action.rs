@@ -1,7 +1,7 @@
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{CodeAction, CodeActionKind, CodeActionParams, TextEdit, WorkspaceEdit};
 
-use super::documents::{View, lsp_diagnostic};
+use super::documents::{View, lsp_diagnostic, unwind};
 use super::rename::workspace_edit;
 use crate::position::{byte_offset, lsp_range};
 
@@ -34,11 +34,9 @@ fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>
     if start > end {
         return None;
     }
-    let package = documents.module(&uri);
-    let file = package.index(&uri)?;
-    let analysis = package.analyze();
-    let sources = package.sources();
-    let fixes = analysis.import_fixes(&sources, file, start..end);
+    let (package, file) = documents.open_file(&uri)?;
+    let snapshot = documents.snapshot();
+    let fixes = unwind(snapshot.import_fixes(package, file, start..end));
     let preferred = fixes.len() == 1;
     let mut actions: Vec<_> = fixes
         .into_iter()
@@ -61,21 +59,19 @@ fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>
         })
         .collect();
     actions.extend(
-        analysis
-            .constant_name_fixes(&sources, file, start..end)
+        unwind(snapshot.constant_name_fixes(package, file, start..end))
             .into_iter()
             .map(|fix| CodeAction {
                 title: format!("Rename constant to {}", fix.new_name),
                 kind: Some(CodeActionKind::QUICKFIX),
                 diagnostics: Some(vec![lsp_diagnostic(document.text, &fix.diagnostic)]),
-                edit: workspace_edit(&package, fix.edits, &fix.new_name),
+                edit: workspace_edit(documents, fix.edits, &fix.new_name),
                 is_preferred: Some(true),
                 ..CodeAction::default()
             }),
     );
     actions.extend(
-        analysis
-            .call_fixes(file, start..end)
+        unwind(snapshot.call_fixes(package, file, start..end))
             .into_iter()
             .map(|fix| {
                 let edits = fix

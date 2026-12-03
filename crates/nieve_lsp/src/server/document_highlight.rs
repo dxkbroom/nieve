@@ -1,7 +1,7 @@
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{DocumentHighlight, DocumentHighlightKind, DocumentHighlightParams};
 
-use super::documents::View;
+use super::documents::{View, unwind};
 use crate::position::{byte_offset, lsp_range};
 
 pub(super) fn respond(request: Request, documents: &View) -> Response {
@@ -20,16 +20,15 @@ pub(super) fn respond(request: Request, documents: &View) -> Response {
         .get(&params.text_document.uri)
         .and_then(|document| {
             let offset = byte_offset(document.text, params.position)?;
-            let module = documents.module(&params.text_document.uri);
-            let index = module.index(&params.text_document.uri)?;
-            let analysis = module.analyze();
-            let (definition_file, symbol) = analysis.symbol_at(index, offset)?;
-            let highlights: Vec<_> = analysis
-                .references_at(index, offset, true)
+            let at = documents.at(&params.text_document.uri, offset)?;
+            let snapshot = documents.snapshot();
+            let (definition_file, symbol) = unwind(snapshot.symbol_at(at))?;
+            let highlights: Vec<_> = unwind(snapshot.references(at, true))
                 .into_iter()
-                .filter(|(file, _)| *file == index)
-                .map(|(_, span)| DocumentHighlight {
-                    kind: Some(if definition_file == index && span == symbol.definition {
+                .filter(|location| location.file == at.file)
+                .map(|location| location.span)
+                .map(|span| DocumentHighlight {
+                    kind: Some(if definition_file == at.file && span == symbol.definition {
                         DocumentHighlightKind::WRITE
                     } else {
                         DocumentHighlightKind::READ

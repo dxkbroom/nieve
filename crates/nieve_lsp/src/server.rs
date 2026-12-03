@@ -18,12 +18,11 @@ use lsp_types::{
     SignatureHelpOptions, TextDocumentPositionParams, TextDocumentSyncCapability,
     TextDocumentSyncKind, WorkDoneProgressOptions,
 };
-use nieve_analysis::SourceAnalysis as _;
 use nieve_session::Cancelled;
 use serde_json::Value;
 
 use crate::{DECLARATION_METHOD, Result, position};
-use documents::{Documents, View};
+use documents::{Documents, View, unwind};
 
 pub fn serve_stdio() -> Result<()> {
     let (connection, threads) = Connection::stdio();
@@ -244,11 +243,8 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
                         documents.completion_snippets,
                     )));
                 }
-                let module = documents.module(&params.text_document.uri);
-                let file = module.index(&params.text_document.uri)?;
-                let items = module
-                    .analyze()
-                    .completions(&module.sources(), file, offset);
+                let at = documents.at(&params.text_document.uri, offset)?;
+                let items = unwind(documents.snapshot().completions(at));
                 return Some(serde_json::to_value(completion_items(
                     document.text,
                     items,
@@ -274,17 +270,17 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
                     range: Some(position::lsp_range(document.text, reference.span)),
                 }));
             }
-            let module = documents.module(&params.text_document.uri);
-            let current = module.index(&params.text_document.uri)?;
-            let analysis = module.analyze();
-            let symbol = analysis.symbol_at(current, offset);
+            let at = documents.at(&params.text_document.uri, offset)?;
+            let symbol = unwind(documents.snapshot().symbol_at(at));
             if method == "textDocument/hover"
                 && symbol.as_ref().is_none_or(|(_, symbol)| {
                     symbol.kind == nieve_analysis::SymbolKind::BuiltinType
                 })
-                && let Some(builtin) = document
-                    .parsed
-                    .builtin_type_documentation(document.text, offset)
+                && let Some(builtin) = nieve_analysis::builtin_type_documentation(
+                    document.parsed,
+                    document.text,
+                    offset,
+                )
             {
                 // Name the declaration the reference resolved to, such as `nv::outcome::Option`.
                 let origin = symbol
@@ -340,7 +336,10 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
                     range: None,
                 })
             } else {
-                serde_json::to_value(module.location(analysis, file, symbol.definition)?)
+                serde_json::to_value(documents.location(&nieve_session::Location {
+                    file,
+                    span: symbol.definition,
+                })?)
             };
             Some(result)
         });
