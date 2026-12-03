@@ -3042,6 +3042,14 @@ impl SemanticModel {
             })
             .cloned();
         let Some(variant) = variant else {
+            if inherent_owner(scope.resolver.type_named(owner_name)).is_some_and(|key| {
+                !scope
+                    .resolver
+                    .inherent_methods(key, Name::new(variant_name))
+                    .is_empty()
+            }) {
+                return None;
+            }
             self.report(
                 "nv::semantic::unknown_variant",
                 format!("unknown variant `{variant_name}`"),
