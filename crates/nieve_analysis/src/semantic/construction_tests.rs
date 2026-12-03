@@ -821,10 +821,7 @@ fn option_and_result_methods_type_check() {
         .iter()
         .map(|throws| throws.label.as_str())
         .collect();
-    assert!(
-        labels.iter().any(|label| *label == "throws InvalidPort"),
-        "{labels:?}"
-    );
+    assert!(labels.contains(&"throws InvalidPort"), "{labels:?}");
 }
 
 const USER: &str = "
