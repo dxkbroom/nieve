@@ -1803,7 +1803,7 @@ impl SemanticModel {
         kind: DollarKind,
         span: Range<usize>,
         _body: Body<'_>,
-        _scope: Scope<'_>,
+        scope: Scope<'_>,
     ) -> Option<Type> {
         match kind {
             DollarKind::Implicit(index) => {
@@ -1821,7 +1821,18 @@ impl SemanticModel {
                 );
                 None
             }
-            DollarKind::Hole | DollarKind::Topic => None,
+            DollarKind::Topic => {
+                if let Some(pipe) = scope.pipe {
+                    return pipe.clone();
+                }
+                self.report(
+                    "nv::semantic::pipeline_topic",
+                    "`$$` is only valid in a pipeline stage".into(),
+                    span,
+                );
+                None
+            }
+            DollarKind::Hole => None,
         }
     }
 
@@ -1891,7 +1902,11 @@ impl SemanticModel {
                 self.declare_lambda_binding(name, ty, block, body);
             }
         }
-        let result = self.resolve_block(block, body, scope, Some(&function_ty.return_type));
+        let lambda_scope = Scope {
+            pipe: None,
+            ..scope
+        };
+        let result = self.resolve_block(block, body, lambda_scope, Some(&function_ty.return_type));
         if let (Some(actual), expected_return) = (result.as_ref(), &function_ty.return_type)
             && differs(expected_return, actual)
         {
@@ -2501,6 +2516,52 @@ impl SemanticModel {
         Some(Type::Builtin(Primitive::String))
     }
 
+    fn apply_pipeline_stage(
+        &mut self,
+        stage: &Expr,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+        span: &Range<usize>,
+    ) -> Option<Type> {
+        match stage {
+            Expr::Call {
+                span: call_span,
+                callee,
+                type_arguments,
+                arguments,
+            } if matches!(callee.as_deref(), Some(Expr::Name(_))) => {
+                let mut inserted = Vec::with_capacity(arguments.len() + 1);
+                inserted.push(inserted_topic_argument(call_span));
+                inserted.extend_from_slice(arguments);
+                let call = Expr::Call {
+                    span: call_span.clone(),
+                    callee: callee.clone(),
+                    type_arguments: type_arguments.clone(),
+                    arguments: inserted,
+                };
+                self.resolve_expected(&call, expected, body, scope)
+            }
+            Expr::Name(name) => {
+                let call = Expr::Call {
+                    span: name.span.clone(),
+                    callee: Some(Box::new(stage.clone())),
+                    type_arguments: None,
+                    arguments: vec![inserted_topic_argument(&name.span)],
+                };
+                self.resolve_expected(&call, expected, body, scope)
+            }
+            _ => {
+                self.report(
+                    "nv::semantic::pipeline_stage",
+                    "this pipeline stage cannot accept the inserted value".into(),
+                    span.clone(),
+                );
+                None
+            }
+        }
+    }
+
     fn resolve_expression_type(
         &mut self,
         expression: &Expr,
@@ -2511,21 +2572,22 @@ impl SemanticModel {
         let function = body.function;
         match expression {
             Expr::DefaultArgument(_) => None,
-            Expr::Pipeline { left, stage, .. } => {
+            Expr::Pipeline { left, stage, span } => {
                 let input = self.resolve_expression(left, body, scope);
                 let stage_scope = Scope {
                     pipe: Some(&input),
                     ..scope
                 };
-                let result = self.resolve_expected(stage, expected, body, stage_scope);
+                let result = if stage_uses_topic(stage) {
+                    self.resolve_expected(stage, expected, body, stage_scope)
+                } else {
+                    self.apply_pipeline_stage(stage, expected, body, stage_scope, span)
+                };
                 if input == Some(Type::Builtin(Primitive::Never)) {
                     input
                 } else {
                     result
                 }
-            }
-            Expr::Name(name) if name.text == "_" && scope.pipe.is_some() => {
-                scope.pipe.and_then(Clone::clone)
             }
             Expr::Integer(value) => self.number(self.core.literal_defaults.0, value, false),
             Expr::Float(value) => self.number(self.core.literal_defaults.1, value, true),
@@ -2873,6 +2935,18 @@ impl SemanticModel {
             });
             return None;
         };
+        if let Some((code, message)) = pipeline_insertion_error(
+            call.arguments,
+            std::iter::once(
+                function
+                    .parameters
+                    .first()
+                    .and_then(|parameter| parameter.label),
+            ),
+        ) {
+            self.report(code, message, callee.span.clone());
+            return None;
+        }
         if call.arguments.len() != function.parameters.len() {
             self.diagnostics.push(Diagnostic {
                 code: "nv::semantic::argument_count",
@@ -3486,6 +3560,18 @@ impl SemanticModel {
             })
             .collect();
         if by_labels.is_empty() {
+            if let Some((code, message)) = pipeline_insertion_error(
+                arguments,
+                by_arity.iter().map(|&index| {
+                    functions[index]
+                        .parameters
+                        .first()
+                        .and_then(|parameter| parameter.label)
+                }),
+            ) {
+                self.report(code, message, callee.span.clone());
+                return None;
+            }
             if let [index] = by_arity.as_slice() {
                 let target = &functions[*index];
                 if target
@@ -4075,6 +4161,137 @@ fn specificity(left: &ShapeType, right: &ShapeType) -> Option<bool> {
             }),
         _ => (left == right).then_some(false),
     }
+}
+
+fn inserted_topic_argument(span: &Range<usize>) -> Argument {
+    let hole = span.start..span.start;
+    Argument {
+        span: hole.clone(),
+        label: None,
+        value: Some(Expr::Dollar {
+            span: hole,
+            kind: DollarKind::Topic,
+        }),
+    }
+}
+
+fn is_inserted_pipe_topic(argument: &Argument) -> bool {
+    argument.label.is_none()
+        && matches!(
+            &argument.value,
+            Some(Expr::Dollar {
+                kind: DollarKind::Topic,
+                span,
+            }) if span.is_empty()
+        )
+}
+
+fn pipeline_insertion_error(
+    arguments: &[Argument],
+    first_labels: impl IntoIterator<Item = Option<Name>>,
+) -> Option<(&'static str, String)> {
+    if !arguments.first().is_some_and(is_inserted_pipe_topic) {
+        return None;
+    }
+    let mut seen = false;
+    let mut labeled = None;
+    for label in first_labels {
+        seen = true;
+        let name = label?;
+        if labeled.is_none() {
+            labeled = Some(name);
+        }
+    }
+    if !seen {
+        return None;
+    }
+    let message = match labeled {
+        Some(name) => {
+            format!("pipeline input is inserted as the first argument, which is labeled `{name}`")
+        }
+        None => "pipeline input is inserted as the first unlabeled argument".into(),
+    };
+    Some(("nv::semantic::pipeline_insertion", message))
+}
+
+fn stage_uses_topic(expression: &Expr) -> bool {
+    topic_in(expression, true)
+}
+
+fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
+    match expression {
+        Expr::Dollar {
+            kind: DollarKind::Topic,
+            ..
+        } => true,
+        Expr::Pipeline { .. } => false,
+        Expr::Lambda { body, .. } if at_stage_root => block_uses_topic(body),
+        Expr::Block(block) if at_stage_root => block_uses_topic(block),
+        Expr::Lambda { .. } | Expr::Block(_) => false,
+        Expr::Call {
+            callee, arguments, ..
+        } => {
+            callee
+                .as_deref()
+                .is_some_and(|callee| topic_in(callee, false))
+                || arguments.iter().any(|argument| {
+                    argument
+                        .value
+                        .as_ref()
+                        .is_some_and(|value| topic_in(value, false))
+                })
+        }
+        Expr::Field { base, .. } => topic_in(base, false),
+        Expr::If {
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            topic_in(condition, false)
+                || (at_stage_root
+                    && (block_uses_topic(then_branch)
+                        || else_branch
+                            .as_ref()
+                            .is_some_and(|branch| block_uses_topic(branch))))
+        }
+        Expr::Collection { items, .. } => items.iter().any(|item| {
+            item.key.as_ref().is_some_and(|key| topic_in(key, false))
+                || topic_in(&item.value, false)
+        }),
+        Expr::Construct { arguments, .. }
+        | Expr::VariantShorthand {
+            arguments: Some(arguments),
+            ..
+        } => arguments.iter().any(|argument| {
+            argument
+                .value
+                .as_ref()
+                .is_some_and(|value| topic_in(value, false))
+        }),
+        _ => false,
+    }
+}
+
+fn block_uses_topic(block: &Block) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        Statement::Binding(binding) => binding
+            .value
+            .as_ref()
+            .is_some_and(|value| topic_in(value, false)),
+        Statement::Assignment { target, value, .. } => {
+            target
+                .as_ref()
+                .is_some_and(|target| topic_in(target, false))
+                || value.as_ref().is_some_and(|value| topic_in(value, false))
+        }
+        Statement::Expression { value, .. } => {
+            value.as_ref().is_some_and(|value| topic_in(value, false))
+        }
+    }) || block
+        .tail
+        .as_ref()
+        .is_some_and(|tail| topic_in(tail, false))
 }
 
 fn argument_slots(arguments: &[Argument], target: &FunctionInfo) -> Option<Vec<usize>> {

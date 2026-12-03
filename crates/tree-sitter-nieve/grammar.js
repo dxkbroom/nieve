@@ -235,8 +235,10 @@ module.exports = grammar({
       optional(field('arguments', $.argument_list)),
     ),
 
-    pipeline_expression: $ => seq(field('left', $._primary_expression),
-      repeat1(seq('|>', field('stage', choice($.call_expression, $.field_expression))))),
+    pipeline_expression: $ => seq(
+      field('left', $._primary_expression),
+      repeat1(seq('|>', field('stage', $._value_expression))),
+    ),
 
     field_expression: $ => prec.left(1, seq(
       field('base', $._primary_expression), '.', field('name', $.identifier),

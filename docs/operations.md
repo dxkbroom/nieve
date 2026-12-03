@@ -21,8 +21,9 @@ The implemented lookup model and full workspace example are in the
 Nieve is callable-first. Computational operations use names, not symbolic operators. This includes
 ordinary arithmetic, comparison, concatenation and compound assignment. No user-defined symbolic
 operators, precedence groups or mathematical precedence table. Nested calls and the single pipeline
-`|>` express composition. Structural punctuation (assignment, qualification, member access, unions,
-declaration arrows, etc.) is not eliminated. The exact minimal grammar remains open.
+`|>` express composition. See [value flow](value_flow.md). Structural punctuation (assignment,
+qualification, member access, unions, declaration arrows, etc.) is not eliminated. The exact minimal
+grammar remains open.
 
 ```nieve
 #![scope::import(nv::op)]

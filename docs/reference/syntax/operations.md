@@ -13,7 +13,8 @@ See [inherent methods](methods.md).
 ## Example
 
 The bundled `nv::op` module provides the core operations. Import a verb and call it like a function.
-A pipeline supplies its left-hand value as the first positional argument.
+A pipeline supplies its left-hand value as the first unlabeled argument. See
+[pipelines](pipeline.md).
 
 ```nieve
 #![scope::import(nv::op, members: [concat, get])]

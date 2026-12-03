@@ -153,6 +153,7 @@ deferred.
 - [Attributes and effects](attributes.md)
 - [Callable declarations and overloads](callables.md)
 - [Lambdas](lambdas.md)
+- [Value flow](value_flow.md)
 - [Compile-time evaluation and macros](comptime.md)
 - [Numeric types](numeric_types.md)
 - [Typed literals](typed_literals.md)

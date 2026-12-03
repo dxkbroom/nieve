@@ -397,6 +397,8 @@ pub struct CollectionItem {
 mod enum_tests;
 #[cfg(test)]
 mod lambda_tests;
+#[cfg(test)]
+mod pipeline_tests;
 
 #[cfg(test)]
 mod tests {

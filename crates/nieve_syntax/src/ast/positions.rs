@@ -287,7 +287,7 @@ mod tests {
             pub struct Point { x: Int = 1\n init(_ v: Int) { Point(x: v) } }\n\
             pub enum Slot<T> { Empty, Filled(T), Moved { x: Int, y: Int }, }\n\
             impl Point { function origin() -> Point { Point(x: 0) } function offset(self) -> Int { self.x } }\n\
-            function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; p.offset(); if true { value } else { value } |> g(_) }\n\
+            function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; p.offset(); if true { value } else { value } |> g($$) }\n\
             type Errors = A | B;\n\
             function apply(_ action: function(to name: String) -> String throws Errors) -> Int { users.filter { $0 }; { a, b -> a }; $; $$; $1 }\n";
         let parsed = crate::parse(source).unwrap();

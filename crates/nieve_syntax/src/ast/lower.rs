@@ -439,28 +439,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             let mut left = expression_field(node, "left", source)?;
             let mut cursor = node.walk();
             for stage_node in node.children_by_field_name("stage", &mut cursor) {
-                let mut stage = expression(stage_node, source)?;
-                if !has_placeholder(stage_node, source)
-                    && let Expr::Call {
-                        arguments,
-                        callee: Some(callee),
-                        ..
-                    } = &mut stage
-                    && let Expr::Name(name) = callee.as_ref()
-                {
-                    let span = name.span.end..name.span.end;
-                    arguments.insert(
-                        0,
-                        Argument {
-                            span: span.clone(),
-                            label: None,
-                            value: Some(Expr::Name(Text {
-                                text: Name::new("_"),
-                                span,
-                            })),
-                        },
-                    );
-                }
+                let stage = expression(stage_node, source)?;
                 left = Expr::Pipeline {
                     span: node.start_byte()..stage_node.end_byte(),
                     left: Box::new(left),
@@ -574,23 +553,6 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),
     }
-}
-
-fn has_placeholder(node: Node<'_>, source: &str) -> bool {
-    if node.kind() == "pipeline_expression" {
-        return node
-            .child_by_field_name("left")
-            .is_some_and(|left| has_placeholder(left, source));
-    }
-    if node.kind() == "identifier" {
-        return source.get(node.byte_range()) == Some("_")
-            && node
-                .parent()
-                .is_none_or(|parent| !["qualified_name", "type_name"].contains(&parent.kind()));
-    }
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor)
-        .any(|child| has_placeholder(child, source))
 }
 
 fn arguments(node: Node<'_>, source: &str) -> Vec<Argument> {
