@@ -95,6 +95,39 @@ impl SourceFile {
     }
 }
 
+impl SourceFile {
+    /// Replace `range` of the text with `replacement`, reparsing incrementally from the current
+    /// tree. Returns `false`, changing nothing, if `range` is not a byte range of the text on
+    /// character boundaries.
+    pub fn edit_text(
+        self,
+        db: &mut dyn Db,
+        range: std::ops::Range<usize>,
+        replacement: &str,
+    ) -> bool {
+        let old = self.text(db).clone();
+        if range.start > range.end
+            || !old.is_char_boundary(range.start)
+            || !old.is_char_boundary(range.end)
+        {
+            return false;
+        }
+        let mut text = String::with_capacity(old.len() - range.len() + replacement.len());
+        text.push_str(&old[..range.start]);
+        text.push_str(replacement);
+        text.push_str(&old[range.end..]);
+        let parse = Parse::new(
+            self.parse(db)
+                .source()
+                .reparse(&old, range, replacement, &text)
+                .expect("the Nieve grammar loads"),
+        );
+        self.set_text(db).to(text.into());
+        self.set_parse(db).to(parse);
+        true
+    }
+}
+
 fn parse_text(text: &str) -> Parse {
     Parse::new(parse(text).expect("the Nieve grammar loads"))
 }
@@ -250,15 +283,12 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
         .iter()
         .map(|file| file.parse(db).source())
         .collect();
-    let paths = (package.kind(db) == PackageKind::User).then(|| {
-        let paths = inputs
-            .files
-            .iter()
-            .map(|file| file.path(db).as_path().to_owned())
-            .collect();
-        (paths, package.root(db).as_path().join("src"))
-    });
-    ModuleAnalysis::from_models(&parsed, models, inputs.origins.clone(), paths)
+    ModuleAnalysis::from_models(
+        &parsed,
+        models,
+        inputs.origins.clone(),
+        analysis_paths(db, package),
+    )
 }
 
 /// The one-pass analyzer over the same inputs as [`package_analysis`], kept to check the
@@ -271,7 +301,22 @@ pub fn legacy_package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnaly
         .iter()
         .map(|file| (file.parse(db).source(), &**file.text(db)))
         .collect();
-    crate::semantic::analyze_modules(&files, &inputs.origins)
+    crate::semantic::analyze_modules(&files, &inputs.origins, analysis_paths(db, package))
+}
+
+/// Input paths and the source root of a user package, which import completion and fixes read.
+fn analysis_paths(
+    db: &dyn Db,
+    package: PackageData,
+) -> Option<(Vec<std::path::PathBuf>, std::path::PathBuf)> {
+    (package.kind(db) == PackageKind::User).then(|| {
+        let paths = package_inputs(db, package)
+            .files
+            .iter()
+            .map(|file| file.path(db).as_path().to_owned())
+            .collect();
+        (paths, package.root(db).as_path().join("src"))
+    })
 }
 
 /// Add the bundled `nv` package as high-durability inputs and record it in the session config.

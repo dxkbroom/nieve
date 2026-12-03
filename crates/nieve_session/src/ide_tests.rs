@@ -101,8 +101,8 @@ fn snapshot_queries_match_the_one_pass_analyzer() {
     assert!(checked > 2000, "{checked}");
 }
 
-/// Completion, rename and import fixes read the package layout; compare them with the analyzer
-/// the language server used, over each example package's files on disk.
+/// Completion, rename and import fixes read the package paths; compare them with the one-pass
+/// analyzer over the same inputs and paths, for each example package on disk.
 #[test]
 fn layout_features_match_the_package_analyzer() {
     let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -115,18 +115,21 @@ fn layout_features_match_the_package_analyzer() {
         let mut session = Session::new();
         let package = session.load_package(&root).unwrap();
         let snapshot = session.snapshot();
-        let files = snapshot.package_files(package);
+        let files = snapshot.package_inputs(package).unwrap();
         let paths: Vec<_> = files
             .iter()
             .map(|&file| snapshot.path(file).as_path().to_owned())
             .collect();
         let sources: Vec<_> = files
             .iter()
-            .map(|&file| (snapshot.parse(file), &**file.text(&snapshot.db)))
+            .map(|&file| (snapshot.parse(file), snapshot.source_text(file)))
             .collect();
-        let legacy = nieve_analysis::analyze_package(&sources, paths.clone(), &root.join("src"));
+        let legacy = nieve_analysis::db::legacy_package_analysis(&snapshot.db, package);
         let path_of = |file: super::SourceFile| snapshot.path(file).as_path().to_owned();
         for (index, &file) in files.iter().enumerate() {
+            if !snapshot.package_files(package).contains(&file) {
+                continue;
+            }
             let index = FileId::new(index);
             let text = snapshot.text(file);
             for offset in token_starts(&text).into_iter().chain([text.len()]) {

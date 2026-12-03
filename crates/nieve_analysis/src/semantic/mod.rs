@@ -23,10 +23,9 @@ pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
-pub use module::{
-    ModuleAnalysis, ModuleOrigin, PackageManifests, PackageOrigin, analyze_files, analyze_package,
-    analyze_package_with_manifests,
-};
+pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, analyze_files};
+#[cfg(test)]
+pub(crate) use module::{PackageManifests, analyze_package, analyze_package_with_manifests};
 pub(crate) use module::{analyze_modules, module_path};
 pub(crate) use resolve::{PackageScope, analyze, analyze_scope};
 pub(crate) use signature::ScopeKeys;

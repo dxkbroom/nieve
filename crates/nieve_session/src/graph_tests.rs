@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use nieve_analysis::{FileId, Package, analyze_package, db::codes, parse};
+use nieve_analysis::{FileId, Package, db::codes};
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
@@ -125,29 +125,20 @@ fn example_packages_match_the_one_pass_analysis() {
         let snapshot = session.snapshot();
         assert!(snapshot.project_diagnostics(package).unwrap().is_empty());
 
-        let paths = Package::at(&root)
-            .unwrap()
-            .unwrap()
-            .analysis_source_files()
-            .unwrap();
-        let texts: Vec<_> = paths
-            .iter()
-            .map(|path| std::fs::read_to_string(path).unwrap())
-            .collect();
-        let parsed: Vec<_> = texts.iter().map(|text| parse(text).unwrap()).collect();
-        let inputs: Vec<_> = parsed
-            .iter()
-            .zip(&texts)
-            .map(|(p, t)| (p, t.as_str()))
-            .collect();
-        let expected = analyze_package(&inputs, paths.clone(), &root.join("src"));
-        for (index, path) in paths.iter().enumerate() {
-            let file = session.file(&VfsPath::new(path).unwrap()).unwrap();
+        // Every source file under the package is an input, and the query-based diagnostics
+        // equal the one-pass analyzer's over the same inputs.
+        let inputs = snapshot.package_inputs(package).unwrap();
+        for path in Package::at(&root).unwrap().unwrap().source_files().unwrap() {
+            let file = session.file(&VfsPath::new(&path).unwrap()).unwrap();
+            assert!(inputs.contains(&file), "{}", path.display());
+        }
+        let expected = nieve_analysis::db::legacy_package_analysis(&snapshot.db, package);
+        for (index, &file) in inputs.iter().enumerate() {
             assert_eq!(
                 snapshot.diagnostics(package, file).unwrap().unwrap(),
                 expected.diagnostics(FileId::new(index)),
                 "{}",
-                path.display()
+                snapshot.path(file)
             );
         }
     }

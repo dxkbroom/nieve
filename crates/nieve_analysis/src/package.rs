@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -30,6 +29,7 @@ impl Package {
         Ok(None)
     }
 
+    #[cfg(test)]
     pub(crate) fn name_at(root: &Path) -> String {
         let manifest = fs::read_to_string(root.join("package.nv")).unwrap_or_default();
         name_from_manifest(root, &manifest)
@@ -66,12 +66,14 @@ impl Package {
         Ok(paths)
     }
 
-    /// Source files from this package and its declared workspace dependencies.
-    pub fn analysis_source_files(&self) -> io::Result<Vec<PathBuf>> {
+    /// Source files from this package and its declared workspace dependencies, for tests that
+    /// analyze packages by path.
+    #[cfg(test)]
+    pub(crate) fn analysis_source_files(&self) -> io::Result<Vec<PathBuf>> {
         let root = self.root.canonicalize()?;
         let mut pending = vec![root.clone()];
-        let mut seen = BTreeSet::new();
-        let mut files = BTreeSet::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut files = std::collections::BTreeSet::new();
         while let Some(root) = pending.pop() {
             if !seen.insert(root.clone()) {
                 continue;
@@ -165,6 +167,7 @@ pub(crate) fn name_from_manifest(root: &Path, manifest: &str) -> String {
 /// Read the `package.nv` manifest of every package that owns one of `paths`.
 ///
 /// The package that owns `source_root` is always included when it has a manifest.
+#[cfg(test)]
 pub(crate) fn read_manifests(
     paths: &[PathBuf],
     source_root: &Path,
@@ -185,6 +188,7 @@ pub(crate) fn read_manifests(
     manifests
 }
 
+#[cfg(test)]
 pub(crate) fn workspace_dependencies(manifest: &str) -> Vec<String> {
     crate::parse(manifest).map_or_else(
         |_| Vec::new(),
