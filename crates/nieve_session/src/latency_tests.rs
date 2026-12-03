@@ -219,3 +219,107 @@ fn latency_report() {
     }
     report("add a shared function", &samples);
 }
+
+/// One file of `functions` functions, each 4 lines, plus the byte offset of the first body's
+/// literal.
+fn large_text(functions: usize) -> (String, usize) {
+    let mut text = String::new();
+    for function in 0..functions {
+        let _ = writeln!(
+            text,
+            "pub function f{function}(input: Int) -> Int {{\n    let local = add(input, 1);\n    add(local, 0)\n}}\n"
+        );
+    }
+    let offset = text.find("add(local, 0)").unwrap() + "add(local, ".len();
+    (text, offset)
+}
+
+fn time<T>(runs: usize, mut run: impl FnMut(usize) -> T) -> (f64, f64) {
+    let mut times: Vec<f64> = (0..runs)
+        .map(|index| {
+            let start = Instant::now();
+            let _ = run(index);
+            start.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    (
+        times[times.len() / 2],
+        times.iter().sum::<f64>() / runs as f64,
+    )
+}
+
+/// What one keystroke costs in a very large file: the reparse alone, then the reparse followed by
+/// a diagnostics request, for an incremental edit and for replacing the whole text (what a
+/// client that sends full-document changes causes, and the fallback when an edit cannot be
+/// applied incrementally).
+#[test]
+#[ignore = "timing probe; run in release with --ignored --nocapture"]
+fn large_file_report() {
+    for functions in [500, 2000, 8000] {
+        let (text, offset) = large_text(functions);
+        let path = VfsPath::in_memory("/large/main.nv");
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+        let file = session.set_file_text(path.clone(), text.clone().into());
+        let package = session.set_package(
+            VfsPath::in_memory("/large"),
+            PackageKind::Detached,
+            None,
+            vec![file],
+        );
+        let check = |session: &Session| {
+            let diagnostics = session
+                .snapshot()
+                .diagnostics(package, file)
+                .unwrap()
+                .unwrap();
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        };
+        let (cold, _) = time(1, |_| check(&session));
+        let digit = |run: usize| char::from(b'0' + (run % 8 + 1) as u8).to_string();
+
+        log.lock().unwrap().clear();
+        session.edit_file(&path, offset..offset + 1, "7");
+        check(&session);
+        let mut counts = BTreeMap::<String, usize>::new();
+        for event in std::mem::take(&mut *log.lock().unwrap()) {
+            if let EventKind::WillExecute { database_key } = event.kind {
+                let name = salsa::Database::ingredient_debug_name(
+                    &session.db,
+                    database_key.ingredient_index(),
+                );
+                *counts.entry(name.into_owned()).or_default() += 1;
+            }
+        }
+        println!("{functions:>5} functions: one edit re-runs {counts:?}");
+        let (incremental_parse, _) = time(RUNS, |run| {
+            session.edit_file(&path, offset..offset + 1, &digit(run + 1));
+        });
+        let (incremental, _) = time(RUNS, |run| {
+            session.edit_file(&path, offset..offset + 1, &digit(run));
+            check(&session);
+        });
+        // An edit that leaves a syntax error makes `reparse` parse again from scratch, to match
+        // what a fresh parse would report.
+        let (broken_parse, _) = time(RUNS, |run| {
+            session.edit_file(&path, offset..offset + 1, "(");
+            session.edit_file(&path, offset..offset + 1, &digit(run));
+        });
+        let (full_parse, _) = time(RUNS, |run| {
+            let mut edited = text.clone();
+            edited.replace_range(offset..=offset, &digit(run + 1));
+            session.set_file_text(path.clone(), edited.into());
+        });
+        let (full, _) = time(RUNS, |run| {
+            let mut edited = text.clone();
+            edited.replace_range(offset..=offset, &digit(run));
+            session.set_file_text(path.clone(), edited.into());
+            check(&session);
+        });
+        println!(
+            "{functions:>5} functions {:>6} KiB  cold check {cold:7.1} ms | reparse only: incremental {incremental_parse:6.2} ms, full {full_parse:6.2} ms, broken edit and its repair {broken_parse:6.2} ms | edit + diagnostics: incremental {incremental:6.2} ms, full {full:6.2} ms",
+            text.len() / 1024
+        );
+    }
+}
