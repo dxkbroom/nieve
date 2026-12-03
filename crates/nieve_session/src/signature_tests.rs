@@ -384,7 +384,7 @@ fn module_scopes_cut_off_changes_to_other_modules() {
     assert!(ran.contains(&"package_scope".to_owned()), "{ran:?}");
     assert_eq!(
         ran.iter().filter(|query| *query == "module_scope").count(),
-        2,
+        1,
         "{ran:?}"
     );
     assert_eq!(
@@ -394,4 +394,90 @@ fn module_scopes_cut_off_changes_to_other_modules() {
         1,
         "only the edited module's dependents re-run: {ran:?}"
     );
+}
+
+#[test]
+fn module_scope_reexecutes_for_an_imported_overload() {
+    use nieve_analysis::db::{ModuleId, constant_type, module_scope};
+    use nieve_base::Name;
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/app/package.nv"),
+        "#![project::package(app)]\n".into(),
+    );
+    let source_path = VfsPath::in_memory("/app/src/defs.nv");
+    let source = session.set_file_text(
+        source_path.clone(),
+        indoc! {"
+            pub function read(value: Int) -> Int { value }
+            const VALUE: Int = 1;
+        "}
+        .into(),
+    );
+    let importer = session.set_file_text(
+        VfsPath::in_memory("/app/src/main.nv"),
+        indoc! {"
+            #![scope::import(defs, members: [read])]
+            function main() -> Int { read(value: 1) }
+        "}
+        .into(),
+    );
+    let other = session.set_file_text(
+        VfsPath::in_memory("/app/src/other.nv"),
+        "function other() -> Int { 0 }\n".into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/app"),
+        PackageKind::User,
+        Some(manifest),
+        vec![source, importer, other],
+    );
+    let read = |session: &Session| {
+        let snapshot = session.snapshot();
+        let db = &snapshot.db;
+        let defs = ModuleId::new(db, package, "app::defs".to_owned());
+        assert_eq!(
+            constant_type(db, defs, Name::new("VALUE")).as_deref(),
+            Some("Int")
+        );
+        ["defs", "main", "other"].map(|module| {
+            module_scope(db, ModuleId::new(db, package, format!("app::{module}")))
+                .callables
+                .get("read")
+                .map_or(0, Vec::len)
+        })
+    };
+    let runs = |session: &Session| {
+        super::scope_tests::executed(session, &log)
+            .into_iter()
+            .filter(|name| name == "module_scope")
+            .count()
+    };
+    assert_eq!(read(&session), [1, 1, 0]);
+    assert_eq!(runs(&session), 3);
+
+    session.set_file_text(
+        source_path.clone(),
+        indoc! {"
+            pub function read(value: Int) -> Int { add(value, 1) }
+            const VALUE: Int = 1;
+        "}
+        .into(),
+    );
+    assert_eq!(read(&session), [1, 1, 0]);
+    assert_eq!(runs(&session), 0);
+
+    session.set_file_text(
+        source_path,
+        indoc! {"
+            pub function read(value: Int) -> Int { add(value, 1) }
+            pub function read(_ value: Int) -> Int { value }
+            const VALUE: Int = 1;
+        "}
+        .into(),
+    );
+    assert_eq!(read(&session), [2, 2, 0]);
+    assert_eq!(runs(&session), 2);
 }

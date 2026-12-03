@@ -10,7 +10,7 @@ pub use crate::semantic::{
 
 use std::collections::HashMap;
 
-use super::{Db, PackageData, package_scope};
+use super::{Db, PackageData, module_paths, package_scope};
 
 /// A callable seen by a package's analysis: a function, initializer, collection constructor,
 /// operation function or struct builder, by its [`CallableKey`] (module, name, kind and
@@ -150,35 +150,61 @@ pub struct ModuleId<'db> {
     pub path: String,
 }
 
-impl<'db> ModuleId<'db> {
-    /// The module's input file position in the current package scope.
-    pub(crate) fn position(self, db: &'db dyn Db) -> Option<usize> {
-        package_scope(db, self.package(db))
-            .keys
-            .modules
-            .iter()
-            .position(|module| module == self.path(db))
-    }
-}
-
 /// Every module of `package`'s analysis, in input order.
 #[salsa::tracked(returns(ref))]
 pub fn package_modules(db: &dyn Db, package: PackageData) -> Vec<ModuleId<'_>> {
-    package_scope(db, package)
-        .keys
-        .modules
+    module_paths(db, package)
         .iter()
         .map(|module| ModuleId::new(db, package, module.clone()))
         .collect()
 }
 
-/// What names mean inside a module. Queries that only need one module's names read this, so
-/// they are not re-run when the package scope is recomputed without changing it.
+#[salsa::tracked]
+struct ModuleNames<'db> {
+    module: ModuleId<'db>,
+    #[tracked]
+    #[returns(ref)]
+    value: ModuleScope,
+}
+
+/// Publish visible names separately for each module. While the scope builder still resolves
+/// imports and types in aggregate, the handles remain valid until the module set changes.
+#[salsa::tracked(returns(ref))]
+fn module_names<'db>(
+    db: &'db dyn Db,
+    package: PackageData,
+) -> HashMap<ModuleId<'db>, ModuleNames<'db>> {
+    let scoped = package_scope(db, package);
+    let mut modules = HashMap::new();
+    for (index, &id) in package_modules(db, package).iter().enumerate() {
+        modules.entry(id).or_insert_with(|| {
+            let value = scoped.scope.module_scope(index, &scoped.keys);
+            ModuleNames::new(db, id, value)
+        });
+    }
+    modules
+}
+
+/// What names mean inside one module. The query executes only when that module's visible names
+/// change, for example when a selective import gains an overload.
 #[salsa::tracked(returns(ref))]
 pub fn module_scope<'db>(db: &'db dyn Db, module: ModuleId<'db>) -> ModuleScope {
-    let scoped = package_scope(db, module.package(db));
-    module
-        .position(db)
-        .map(|file| scoped.scope.module_scope(file, &scoped.keys))
+    module_names(db, module.package(db))
+        .get(&module)
+        .map(|names| names.value(db).clone())
         .unwrap_or_default()
+}
+
+/// The rendered type of a constant visible to `module`, when analysis knows its type.
+#[salsa::tracked(returns(ref))]
+pub fn constant_type<'db>(
+    db: &'db dyn Db,
+    module: ModuleId<'db>,
+    constant: nieve_base::Name,
+) -> Option<String> {
+    module_scope(db, module)
+        .constants
+        .get(constant.as_str())
+        .cloned()
+        .flatten()
 }

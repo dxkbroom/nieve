@@ -22,8 +22,8 @@ pub use host::{function_host_calls, module_host_calls};
 pub use items::{ItemId, ItemTree, VirtualFile, item_ast, item_tree, virtual_file};
 pub use signatures::{
     CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ModuleId, ModuleScope,
-    ParameterSignature, StructData, StructId, StructKey, function_signature, module_scope,
-    package_functions, package_modules, package_structs, struct_data,
+    ParameterSignature, StructData, StructId, StructKey, constant_type, function_signature,
+    module_scope, package_functions, package_modules, package_structs, struct_data,
 };
 
 use std::collections::HashMap;
@@ -267,7 +267,20 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
         .collect();
     let core = core_types(db).clone();
     let (scope, models) = crate::semantic::analyze_scope(&files, &inputs.origins, &core);
-    let modules = inputs
+    let modules = module_paths(db, package).clone();
+    let keys = scope.keys(modules);
+    ScopedPackage {
+        scope,
+        models,
+        keys,
+    }
+}
+
+/// Module identity follows the package inputs even when declaration analysis has changed.
+#[salsa::tracked(returns(ref))]
+fn module_paths(db: &dyn Db, package: PackageData) -> Vec<String> {
+    let inputs = package_inputs(db, package);
+    inputs
         .files
         .iter()
         .zip(&inputs.origins)
@@ -281,13 +294,7 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
             crate::ModuleOrigin::Host { package, module } => format!("{package}::{module}"),
             crate::ModuleOrigin::Detached => file.path(db).as_path().display().to_string(),
         })
-        .collect();
-    let keys = scope.keys(modules);
-    ScopedPackage {
-        scope,
-        models,
-        keys,
-    }
+        .collect()
 }
 
 /// The result of [`package_scope`]: the scope bodies resolve against, and each file's model
