@@ -3,7 +3,7 @@ use lsp_types::{
     DocumentSymbol, DocumentSymbolParams, DocumentSymbolResponse, Location, SymbolInformation,
     SymbolKind, Uri,
 };
-use nieve_analysis::ast::{Function, Parameter};
+use nieve_analysis::ast::{Enum, Function, Parameter};
 
 use super::documents::View;
 use crate::position::lsp_range;
@@ -21,13 +21,21 @@ pub(super) fn respond(request: Request, documents: &View, hierarchical: bool) ->
     };
     let uri = params.text_document.uri;
     let symbols = documents.get(&uri).map_or_else(Vec::new, |document| {
-        document
-            .parsed
-            .ast(document.text)
+        let ast = document.parsed.ast(document.text);
+        let mut symbols: Vec<_> = ast
             .functions
             .into_iter()
-            .filter_map(|function| function_symbol(document.text, function))
-            .collect()
+            .filter_map(|function| {
+                let start = function.span.start;
+                function_symbol(document.text, function).map(|symbol| (start, symbol))
+            })
+            .collect();
+        symbols.extend(ast.enums.into_iter().filter_map(|enumeration| {
+            let start = enumeration.span.start;
+            enum_symbol(document.text, enumeration).map(|symbol| (start, symbol))
+        }));
+        symbols.sort_by_key(|(start, _)| *start);
+        symbols.into_iter().map(|(_, symbol)| symbol).collect()
     });
     let result = if hierarchical {
         DocumentSymbolResponse::Nested(symbols)
@@ -58,6 +66,45 @@ fn function_symbol(source: &str, function: Function) -> Option<DocumentSymbol> {
         tags: None,
         deprecated: None,
         range: lsp_range(source, function.span),
+        selection_range: lsp_range(source, name.span),
+        children: (!children.is_empty()).then_some(children),
+    })
+}
+
+#[allow(deprecated)]
+fn enum_symbol(source: &str, enumeration: Enum) -> Option<DocumentSymbol> {
+    let name = enumeration.name?;
+    let children: Vec<_> = enumeration
+        .variants
+        .into_iter()
+        .filter_map(|variant| {
+            let variant_name = variant.name?;
+            Some(DocumentSymbol {
+                name: variant_name.text.to_string(),
+                detail: None,
+                kind: SymbolKind::ENUM_MEMBER,
+                tags: None,
+                deprecated: None,
+                range: lsp_range(source, variant.span),
+                selection_range: lsp_range(source, variant_name.span),
+                children: None,
+            })
+        })
+        .collect();
+    Some(DocumentSymbol {
+        name: name.text.to_string(),
+        detail: source.get(enumeration.span.clone()).map(|text| {
+            text.lines()
+                .next()
+                .unwrap_or(text)
+                .trim_end_matches('{')
+                .trim()
+                .to_owned()
+        }),
+        kind: SymbolKind::ENUM,
+        tags: None,
+        deprecated: None,
+        range: lsp_range(source, enumeration.span),
         selection_range: lsp_range(source, name.span),
         children: (!children.is_empty()).then_some(children),
     })
@@ -216,6 +263,40 @@ function answer() -> Int { 42 }";
                     "location": { "uri": uri, "range": range(1, 0, 31) },
                 },
             ])
+        );
+    }
+
+    #[test]
+    fn document_symbols_include_enums_and_variants() {
+        let uri = "file:///enums.nv";
+        let text = "enum Color { Red, Blue }\n";
+        let documents = open(uri, text);
+        let nested = respond(request(uri), &documents, true)
+            .response_result
+            .unwrap();
+        assert_eq!(
+            nested,
+            json!([{
+                "name": "Color",
+                "detail": "enum Color { Red, Blue }",
+                "kind": 10,
+                "range": range(0, 0, 24),
+                "selectionRange": range(0, 5, 10),
+                "children": [
+                    {
+                        "name": "Red",
+                        "kind": 22,
+                        "range": range(0, 13, 16),
+                        "selectionRange": range(0, 13, 16),
+                    },
+                    {
+                        "name": "Blue",
+                        "kind": 22,
+                        "range": range(0, 18, 22),
+                        "selectionRange": range(0, 18, 22),
+                    },
+                ],
+            }])
         );
     }
 

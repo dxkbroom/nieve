@@ -22,6 +22,9 @@ function resume_delay() -> Int {
 }
 ```
 
+Named construction uses labeled arguments, the same form [enums](enum.md) use for named-field
+variants: `RetryPolicy(max_attempts: 5)` and `Event::Moved(x: 0, y: 0)`.
+
 When a struct has no custom initializers, call its name with one labeled argument for each required
 field. A field with a default can be omitted or overridden. Field defaults use the declaration scope
 and are evaluated in field order after the supplied arguments.

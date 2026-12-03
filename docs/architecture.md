@@ -64,6 +64,7 @@ durability. The main query paths are:
 package graph -> package inputs -> module identities
 file parse -> item_ast -> item headers -> item_tree -> package_scope
                    |                                       |
+                   |                    function_signature, struct_data, enum_data
                    |                                       v
                    +-> function_body (item-relative) -> infer_body <- typed lookup queries
                                             |
