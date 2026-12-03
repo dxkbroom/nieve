@@ -130,6 +130,10 @@
           {
             "type": "typed_collection",
             "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
           }
         ]
       }
@@ -235,6 +239,10 @@
           {
             "type": "typed_collection",
             "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
           }
         ]
       }
@@ -336,6 +344,10 @@
           },
           {
             "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
             "named": true
           }
         ]
@@ -499,6 +511,10 @@
         {
           "type": "typed_collection",
           "named": true
+        },
+        {
+          "type": "variant_shorthand",
+          "named": true
         }
       ]
     }
@@ -640,6 +656,10 @@
           {
             "type": "typed_collection",
             "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
           }
         ]
       }
@@ -776,6 +796,10 @@
           {
             "type": "typed_collection",
             "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
           }
         ]
       },
@@ -845,6 +869,10 @@
           },
           {
             "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
             "named": true
           }
         ]
@@ -1030,6 +1058,10 @@
           {
             "type": "typed_collection",
             "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
           }
         ]
       }
@@ -1116,6 +1148,10 @@
           },
           {
             "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
             "named": true
           }
         ]
@@ -1288,6 +1324,10 @@
           },
           {
             "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
             "named": true
           }
         ]
@@ -1564,6 +1604,10 @@
           },
           {
             "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
             "named": true
           }
         ]
@@ -1950,6 +1994,10 @@
           {
             "type": "typed_collection",
             "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
           }
         ]
       },
@@ -2070,6 +2118,10 @@
           },
           {
             "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
             "named": true
           }
         ]
@@ -2340,6 +2392,10 @@
           {
             "type": "typed_collection",
             "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
           }
         ]
       },
@@ -2565,6 +2621,42 @@
         "types": [
           {
             "type": "collection",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "variant_shorthand",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "argument_list",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type_arguments": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_arguments",
             "named": true
           }
         ]

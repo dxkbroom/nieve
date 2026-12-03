@@ -300,6 +300,24 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             writeln!(f, "{:indent$}FieldAccess {}", "", text(Some(name)))?;
             expression(f, Some(base), depth + 1)
         }
+        Some(Expr::VariantShorthand {
+            name,
+            arguments,
+            span: range,
+            ..
+        }) => {
+            writeln!(
+                f,
+                "{:indent$}VariantShorthand {} {}",
+                "",
+                text(Some(name)),
+                span(range)
+            )?;
+            if let Some(arguments) = arguments {
+                self::arguments(f, arguments, depth + 1)?;
+            }
+            Ok(())
+        }
         Some(Expr::Construct {
             arguments: fields,
             span: range,

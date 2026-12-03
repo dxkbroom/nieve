@@ -398,6 +398,19 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                 Some(base)
             }
         }
+        "variant_shorthand" => Some(Expr::VariantShorthand {
+            span: node.byte_range(),
+            name: field(node, "name", source)?,
+            type_arguments: node.child_by_field_name("type_arguments").map(|list| {
+                children(list, "type_name", |node| type_name(node, source))
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            }),
+            arguments: node
+                .child_by_field_name("arguments")
+                .map(|list| arguments(list, source)),
+        }),
         "field_construction" => Some(Expr::Construct {
             span: node.byte_range(),
             arguments: arguments(node, source),

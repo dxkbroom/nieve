@@ -214,6 +214,8 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         operations: Vec::new(),
         visible_structs: Vec::new(),
         record_expressions: Vec::new(),
+        enum_shorthands: Vec::new(),
+        enum_variants: HashMap::new(),
         fields: Default::default(),
         callable_signatures: HashMap::new(),
         effects: Vec::new(),
@@ -2175,6 +2177,9 @@ impl SemanticModel {
                     _ => None,
                 }
             }
+            Expr::VariantShorthand { .. } => {
+                self.resolve_variant_shorthand(expression, expected, body, scope)
+            }
             Expr::Construct { span, arguments } => {
                 let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
                 let Some(owner) = function.owner.filter(|_| body.initializer_body) else {
@@ -2502,6 +2507,92 @@ impl SemanticModel {
             });
         }
         Some(function.return_type.clone())
+    }
+
+    fn resolve_variant_shorthand(
+        &mut self,
+        expression: &Expr,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let Expr::VariantShorthand {
+            span,
+            name,
+            type_arguments,
+            arguments,
+        } = expression
+        else {
+            return None;
+        };
+        let Some(Type::Enum(enumeration)) = expected else {
+            self.report(
+                "nv::semantic::cannot_infer_variant",
+                format!(
+                    "cannot infer the variant `.{}` without an expected type",
+                    name.text
+                ),
+                span.clone(),
+            );
+            return None;
+        };
+        if let Some(shape) = scope.resolver.enum_shape(enumeration.key) {
+            self.enum_shorthands.push((span.start, enumeration.key));
+            self.enum_variants
+                .entry(enumeration.key)
+                .or_insert_with(|| {
+                    shape
+                        .variants
+                        .iter()
+                        .filter_map(|variant| {
+                            let name = variant.name?;
+                            Some((name, format!(".{}", name)))
+                        })
+                        .collect()
+                });
+        }
+        let qualified = format!("{}::{}", enumeration.key.name, name.text);
+        let callee = Text {
+            text: Name::new(&qualified),
+            span: name.span.clone(),
+        };
+        let explicit = if let Some(types) = type_arguments {
+            let resolved: Vec<_> = types
+                .iter()
+                .map(|ty| {
+                    self.resolve_type(
+                        ty,
+                        &body.function.type_parameters,
+                        body.function.key(),
+                        scope.resolver,
+                    )
+                })
+                .collect();
+            Some(resolved.into_iter().collect::<Option<Vec<_>>>()?)
+        } else {
+            None
+        };
+        match arguments {
+            None => self
+                .resolve_variant_name(&callee, expected, scope)
+                .flatten(),
+            Some(arguments) => {
+                let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
+                self.resolve_variant_call(
+                    CallSite {
+                        callee: &callee,
+                        span,
+                        arguments,
+                        argument_types: &argument_types,
+                        contextual,
+                        explicit_types: explicit.as_deref(),
+                    },
+                    expected,
+                    scope,
+                )
+                .flatten()
+            }
+        }
     }
 
     fn resolve_variant_name(
@@ -3756,7 +3847,7 @@ fn argument_count_message(expected: usize, found: usize) -> String {
 
 fn needs_collection_context(expression: &Expr) -> bool {
     match expression {
-        Expr::Collection { .. } => true,
+        Expr::Collection { .. } | Expr::VariantShorthand { .. } => true,
         Expr::Block(block) => block.tail.as_ref().is_some_and(needs_collection_context),
         Expr::If {
             then_branch,
@@ -3789,7 +3880,8 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::Call { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
-        | Expr::If { span, .. } => span.clone(),
+        | Expr::If { span, .. }
+        | Expr::VariantShorthand { span, .. } => span.clone(),
     }
 }
 

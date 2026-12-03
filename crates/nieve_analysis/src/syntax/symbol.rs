@@ -31,8 +31,10 @@ pub(super) fn completions<'a>(
         .trim_end()
         .strip_suffix('.')
     {
-        let end = base.trim_end().len();
-        return semantic
+        let end = before[..before.len() - prefix.len()]
+            .rfind('.')
+            .unwrap_or_else(|| base.trim_end().len());
+        let fields = semantic
             .record_expressions
             .iter()
             .rev()
@@ -48,6 +50,29 @@ pub(super) fn completions<'a>(
                         name: field.name.to_string().into(),
                         signature: field.signature.clone().into(),
                         kind: SymbolKind::Field,
+                        edit: None,
+                    })
+                    .collect()
+            });
+        if !fields.is_empty() {
+            return fields;
+        }
+        return semantic
+            .enum_shorthands
+            .iter()
+            .rev()
+            .find(|(offset, _)| *offset == end)
+            .map_or_else(Vec::new, |(_, key)| {
+                semantic
+                    .enum_variants
+                    .get(key)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(name, _)| name.as_str().starts_with(prefix))
+                    .map(|(name, signature)| Completion {
+                        name: name.to_string().into(),
+                        signature: signature.clone().into(),
+                        kind: SymbolKind::Enum,
                         edit: None,
                     })
                     .collect()
