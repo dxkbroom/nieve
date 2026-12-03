@@ -21,6 +21,7 @@ pub(crate) struct BuiltinTypeInfo {
 /// Bundled type declarations and literal defaults, derived from one analysis's core library.
 pub(crate) struct CoreTypes {
     types: HashMap<String, BuiltinTypeInfo>,
+    prelude_types: HashMap<String, String>,
     pub(super) literal_defaults: (Name, Name),
 }
 
@@ -48,6 +49,16 @@ impl CoreTypes {
                     .map(move |member| (module.clone(), member.text))
             })
             .collect();
+        let mut prelude_types = HashMap::new();
+        for export in asts[prelude].exports.iter().filter(|export| export.types) {
+            let module = path_name(&export.path);
+            for member in &export.members {
+                prelude_types.insert(
+                    member.text.to_string(),
+                    format!("{module}::{}", member.text),
+                );
+            }
+        }
         let mut types = HashMap::new();
         for (module, ast) in asts.iter().enumerate() {
             let path = format!("nv::{}", core::SOURCES[module].0);
@@ -63,8 +74,10 @@ impl CoreTypes {
                         .find(|item| item.name.text == target_name && item.target.is_none())
                         .expect("nv type alias resolves to a primitive in its module")
                 });
-                let hook = core::annotation(&primitive.annotations, "compiler::primitive")
-                    .expect("bundled primitive names a compiler type");
+                let Some(hook) = core::annotation(&primitive.annotations, "compiler::primitive")
+                else {
+                    continue;
+                };
                 let primitive = Primitive::from_hook(hook)
                     .unwrap_or_else(|| panic!("unknown compiler primitive `{hook}`"));
                 let info = BuiltinTypeInfo {
@@ -88,6 +101,7 @@ impl CoreTypes {
         }
         Self {
             types,
+            prelude_types,
             literal_defaults: core::literal_defaults(asts),
         }
     }
@@ -106,8 +120,10 @@ impl CoreTypes {
         if name.contains("::") {
             return None;
         }
-        self.info(name)
-            .map(|info| format!("nv::{}::{name}", core::SOURCES[info.module].0))
+        self.prelude_types.get(name).cloned().or_else(|| {
+            self.info(name)
+                .map(|info| format!("nv::{}::{name}", core::SOURCES[info.module].0))
+        })
     }
 
     pub(super) fn is_builtin_type(&self, name: &str) -> bool {
@@ -144,7 +160,9 @@ mod tests {
         let mut seen = Vec::new();
         for ast in &asts {
             for ty in ast.types.iter().filter(|ty| ty.target.is_none()) {
-                let hook = core::annotation(&ty.annotations, "compiler::primitive").unwrap();
+                let Some(hook) = core::annotation(&ty.annotations, "compiler::primitive") else {
+                    continue;
+                };
                 let primitive = Primitive::from_hook(hook).unwrap();
                 let display = core::annotation(&ty.annotations, "compiler::display")
                     .unwrap_or(ty.name.text.as_str());

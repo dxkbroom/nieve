@@ -173,20 +173,36 @@ fn type_parameters(node: Node<'_>, source: &str) -> Vec<Text> {
 
 fn inherent_impl(node: Node<'_>, source: &str) -> Option<InherentImpl> {
     let target = type_field(node, "target", source)?;
+    let type_parameters = type_parameters(node, source);
     Some(InherentImpl {
         span: node.byte_range(),
         public: node.child_by_field_name("visibility").is_some(),
-        type_parameters: type_parameters(node, source),
+        type_parameters: type_parameters.clone(),
         functions: children(node, "function_declaration", |item| {
-            method_function(item, source, &target)
+            method_function(item, source, &target, &type_parameters)
         }),
         target,
         annotations: annotations(node, source),
     })
 }
 
-fn method_function(node: Node<'_>, source: &str, target: &TypeName) -> Function {
+fn method_function(
+    node: Node<'_>,
+    source: &str,
+    target: &TypeName,
+    impl_parameters: &[Text],
+) -> Function {
     let mut function = function(node, source);
+    let mut parameters = impl_parameters.to_vec();
+    for parameter in function.type_parameters {
+        if parameters
+            .iter()
+            .all(|existing| existing.text != parameter.text)
+        {
+            parameters.push(parameter);
+        }
+    }
+    function.type_parameters = parameters;
     if let Some(receiver) = function.parameters.first_mut()
         && receiver
             .binding

@@ -30,8 +30,6 @@ pub(crate) enum Primitive {
     Map,
     IndexMap,
     Entry,
-    Option,
-    Result,
     Any,
     Bool,
     Never,
@@ -60,8 +58,6 @@ impl Primitive {
         Self::Map,
         Self::IndexMap,
         Self::Entry,
-        Self::Option,
-        Self::Result,
         Self::Any,
         Self::Bool,
         Self::Never,
@@ -98,8 +94,6 @@ impl Primitive {
             Self::Map => "map",
             Self::IndexMap => "index_map",
             Self::Entry => "entry",
-            Self::Option => "option",
-            Self::Result => "result",
             Self::Any => "any",
             Self::Bool => "bool",
             Self::Never => "never",
@@ -130,8 +124,6 @@ impl Primitive {
             Self::Map => "Map",
             Self::IndexMap => "IndexMap",
             Self::Entry => "Entry",
-            Self::Option => "Option",
-            Self::Result => "Result",
             Self::Any => "Any",
             Self::Bool => "Bool",
             Self::Never => "Never",
@@ -338,6 +330,10 @@ impl EffectSet {
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &Type> {
         self.errors.iter()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.errors.is_empty()
     }
 
     /// Replace type parameters in every member; a member that cannot be substituted is dropped.

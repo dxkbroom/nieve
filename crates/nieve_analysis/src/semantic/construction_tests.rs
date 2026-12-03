@@ -302,12 +302,12 @@ impl FromElements for Readings {
         Readings(values: checked)
     }
 }
-struct Report { values: List<Entry<String, Int>> }
-impl FromEntries for Report {
+struct Chart { values: List<Entry<String, Int>> }
+impl FromEntries for Chart {
     type Key = String;
     type Value = Int;
     function from_entries(_ values: List<Entry<Key, Value>>) -> Self {
-        Report(values: values)
+        Chart(values: values)
     }
 }
 
@@ -317,7 +317,7 @@ function pair<T>(_ left: List<T>, _ right: Set<T>) -> Set<T> { right }
 function entry_key(_ entry: Entry<String, Int>) -> String { entry.key }
 function accept(_ readings: Readings) -> Readings { readings }
 function from_context() -> Readings { accept([0]) }
-function report() -> Report { ["cold": 1, "cold": 2] }
+function chart() -> Chart { ["cold": 1, "cold": 2] }
 function nested() -> Map<String, List<Int>> {
     let unique: Set<Int> = choose([1, 2]);
     let inferred = pair([1], []);
@@ -586,8 +586,7 @@ function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> 
     let (_, bundled) = analysis
         .symbol_at(file, source.find("nv::outcome::Option").unwrap() + 14)
         .unwrap();
-    assert_eq!(bundled.kind, crate::SymbolKind::BuiltinType);
-    assert_eq!(bundled.origin.as_deref(), Some("`nv::outcome::Option`"));
+    assert_eq!(bundled.kind, crate::SymbolKind::Enum);
 }
 
 #[test]
@@ -760,6 +759,206 @@ fn constructs_contextual_variant_shorthand() {
     let names: Vec<_> = items.iter().map(|item| item.name.as_ref()).collect();
     assert!(names.contains(&"Filled"), "{names:?}");
     assert!(names.contains(&"Empty"), "{names:?}");
+}
+
+#[test]
+fn option_and_result_construct_as_prelude_enums() {
+    let ok = [
+        r#"function some_name() -> Option<String> { .Some("snow") }"#,
+        r#"function anonymous() -> Option<String> { .None }"#,
+        r#"function inferred() -> Option<String> { let name = Option::Some("snow"); name }"#,
+        r#"function qualified_none() -> Option<String> { let nickname: Option<String> = Option::None; nickname }"#,
+        r#"struct InvalidConfig { message: String }
+function saved(_ document: String) -> Result<String, InvalidConfig> { .Ok(document) }"#,
+        r#"struct InvalidConfig { message: String }
+function rejected() -> Result<String, InvalidConfig> { .Err(InvalidConfig(message: "empty")) }"#,
+    ];
+    for body in ok {
+        assert_eq!(codes(body), [] as [&str; 0], "{body}");
+    }
+    assert_eq!(
+        codes("function needs_annotation() -> Option<String> { let nickname = .None; nickname }"),
+        ["nv::semantic::cannot_infer_variant"]
+    );
+}
+
+const OUTCOME: &str = r#"
+#![scope::import(nv::op, members: [concat])]
+struct MissingName {}
+struct InvalidPort { value: Int }
+struct InvalidConfig { message: String }
+function prefix_hello(_ name: String) -> String { "hello " |> concat(name) }
+function parse_port(_ value: Int) -> Int throws InvalidPort { value }
+"#;
+
+#[test]
+fn option_and_result_methods_type_check() {
+    let ok = [
+        "function display_name(_ nickname: Option<String>) -> String { nickname.unwrap_or(\"Anonymous\") }",
+        "function has_nickname(_ nickname: Option<String>) -> Bool { nickname.is_some() }",
+        "function missing(_ nickname: Option<String>) -> Bool { nickname.is_none() }",
+        "function greeting(_ nickname: Option<String>) -> Option<String> { nickname.map(prefix_hello) }",
+        "function require_name(_ nickname: Option<String>) -> String throws MissingName { nickname.or_throw(MissingName()) }",
+        "function port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort { outcome.or_throw() }",
+        "function qualified(_ nickname: Option<String>) -> String { Option::unwrap_or(nickname, \"Anonymous\") }",
+        "function parse_optional(_ value: Option<Int>) -> Option<Int> throws InvalidPort { value.map(parse_port) }",
+        "function mapped(_ outcome: Result<Int, InvalidPort>) -> Result<String, InvalidPort> { outcome.map(prefix_from_int) }\nfunction prefix_from_int(_ value: Int) -> String { \"n\" }",
+        "function rewritten(_ outcome: Result<Int, InvalidPort>) -> Result<Int, InvalidConfig> { outcome.map_err(as_config) }\nfunction as_config(_ error: InvalidPort) -> InvalidConfig { InvalidConfig(message: \"port\") }",
+    ];
+    for body in ok {
+        let source = format!("{OUTCOME}\n{body}\n");
+        assert_eq!(codes(&source), [] as [&str; 0], "{body}");
+    }
+    let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
+        {OUTCOME}
+        function parse_optional(_ value: Option<Int>) -> Option<Int> {{
+            value.map(parse_port)
+        }}
+    "#});
+    let labels: Vec<_> = analyzed
+        .analysis()
+        .inferred_throws(crate::FileId::new(0))
+        .iter()
+        .map(|throws| throws.label.as_str())
+        .collect();
+    assert!(labels.contains(&"throws InvalidPort"), "{labels:?}");
+}
+
+const PARSE: &str = r#"
+struct ParseFailed { input: String }
+function parse_int(_ input: String) -> Int throws ParseFailed {
+    throw(ParseFailed(input: input))
+}
+"#;
+
+#[test]
+fn try_materializes_a_result_and_removes_throws() {
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {PARSE}
+            function collected(_ input: String) -> Result<Int, ParseFailed> {{
+                try(parse_int(input))
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {PARSE}
+            function block(_ input: String) -> Result<Int, ParseFailed> {{
+                try {{ parse_int(input) }}
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {PARSE}
+            function parsed_again(_ input: String) -> Int throws ParseFailed {{
+                try(parse_int(input)).or_throw()
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {PARSE}
+            function port_or_zero(_ input: String) -> Int {{
+                try(parse_int(input)).unwrap_or(0)
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
+        {PARSE}
+        function collected(_ input: String) -> Result<Int, ParseFailed> {{
+            try(parse_int(input))
+        }}
+        function parsed(_ input: String) -> Int throws ParseFailed {{
+            parse_int(input)
+        }}
+        function port_or_zero(_ input: String) -> Int {{
+            try(parse_int(input)).unwrap_or(0)
+        }}
+    "#});
+    let labels: Vec<_> = analyzed
+        .analysis()
+        .inferred_throws(crate::FileId::new(0))
+        .iter()
+        .map(|throws| throws.label.as_str())
+        .collect();
+    assert!(
+        !labels.iter().any(|label| label.contains("ParseFailed")),
+        "try should remove ParseFailed from collected and port_or_zero: {labels:?}"
+    );
+}
+
+#[test]
+fn report_methods_and_try_report_preserve_provenance() {
+    let header = indoc! {r#"
+        struct NotFound { path: String }
+        struct StartupFailed { message: String }
+        function read_text(_ path: String) -> String throws NotFound {
+            throw(NotFound(path: path))
+        }
+        function as_startup(_ report: Report<NotFound>) -> Report<StartupFailed> {
+            report
+                .change_context(StartupFailed(message: "unable to start"))
+                .attach("During application startup")
+        }
+    "#};
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {header}
+            function chained(_ report: Report<NotFound>) -> Report<StartupFailed> {{
+                as_startup(report)
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {header}
+            function start(_ path: String) -> String throws StartupFailed {{
+                try_report(read_text(path)).map_err(as_startup).or_throw()
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {header}
+            function reject(_ id: String) -> Never throws StartupFailed {{
+                throw(Report::new(StartupFailed(message: "unknown id")).attach(id))
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
+        {header}
+        function start(_ path: String) -> String throws StartupFailed {{
+            try_report(read_text(path)).map_err(as_startup).or_throw()
+        }}
+        function collected(_ path: String) -> Result<String, Report<NotFound>> {{
+            try_report(read_text(path))
+        }}
+    "#});
+    assert!(
+        analyzed
+            .analysis()
+            .diagnostics(crate::FileId::new(0))
+            .is_empty()
+    );
+    let labels: Vec<_> = analyzed
+        .analysis()
+        .inferred_throws(crate::FileId::new(0))
+        .iter()
+        .map(|throws| throws.label.as_str())
+        .collect();
+    assert!(
+        !labels.iter().any(|label| label.contains("NotFound")),
+        "{labels:?}"
+    );
 }
 
 const USER: &str = "

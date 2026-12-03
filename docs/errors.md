@@ -44,13 +44,18 @@ let display = match nickname {
 };
 ```
 
-User-defined enums use the same commas, payloads, and construction as this sketch: `Color::Blue`,
-`Slot::Filled(7)`, and `.None` when the expected type is known. Pattern matching is still out of
-scope. Prefer explicit `Option<T>` over implicit nullable references. Use PascalCase variants and
-snake_case ordinary members. `T?` shorthand remains open; initially evaluate the explicit form
-without adding optional operators. No universal `null` or `undefined` is preferred, although
-existing sources still illustrate them. A missing structural property may need separate presence
-metadata when exchanging data with a host.
+`Option` and `Result` in `nv::outcome` (and the prelude) are these enums, not opaque primitives.
+Construction uses `.Some(x)` / `.None` and `.Ok(value)` / `.Err(error)` when the expected type is
+known, and `Option::Some(x)` / `Option::None` otherwise. Inherent methods live in `impl` blocks:
+`is_some`, `is_none`, `unwrap_or`, `or_throw`, and `map` on `Option`; `unwrap_or`, `or_throw`,
+`map`, and `map_err` on `Result`. Call them as `nickname.unwrap_or("Anonymous")` or
+`Option::unwrap_or(nickname, "Anonymous")`. User-defined enums use the same commas,
+payloads, and construction: `Color::Blue`, `Slot::Filled(7)`, and `.None` when the expected type is
+known. Pattern matching is still out of scope. Prefer explicit `Option<T>` over implicit nullable
+references. Use PascalCase variants and snake_case ordinary members. `T?` shorthand remains open;
+initially evaluate the explicit form without adding optional operators. No universal `null` or
+`undefined` is preferred, although existing sources still illustrate them. A missing structural
+property may need separate presence metadata when exchanging data with a host.
 
 ```nieve
 struct UserUpdate {
@@ -277,7 +282,7 @@ Result value.
 ```nieve
 function parse_int(_ input: String) -> Int throws ParseError { /* ... */ }
 let value = parse_int("42"); // Int; failure propagates
-let outcome = try(parse_int("42")); // materialized result
+let outcome = try(parse_int("42")); // Result<Int, ParseError>
 ```
 
 Why retain both? A computation can propagate by default, while explicit values allow collecting,
@@ -303,9 +308,10 @@ struct ImportRecord {
 }
 ```
 
-An explicit Result should not automatically unwrap in an ordinary pipeline. A helper such as
-`or_throw()` can turn its error branch back into a throwing computation. The actual
-report-preserving conversion contract needs specification.
+An explicit Result should not automatically unwrap in an ordinary pipeline. `or_throw()` on
+`Result` puts the `Err` payload back on the throw channel; `or_throw(error)` on `Option` raises
+the given error when the value is `None`. If `map`'s transform throws, those errors propagate as
+ordinary thrown types. The report-preserving conversion contract needs specification.
 
 ## 6. Intrinsic failure introduction and handling (preferred)
 
@@ -327,10 +333,13 @@ function try_report<T, effect E>(
 effects without_errors(E);
 ```
 
-Generic E in throw represents an expected-error type; in try it is an effect set. Valid error
-constraints, Report overload disambiguation, and exact effect-kind grammar remain open. Throwing an
-existing report preserves its provenance instead of wrapping it in another occurrence. No ordinary
-throw(Cause) overload: users must not manufacture cancellation/defects by throwing domain errors.
+Until `effect E` exists, `try` is shipped as an intrinsic next to `throw`: `try(parse_int(input))`
+and `try { parse_int(input) }` both return `Result<T, E>` and remove those errors from the caller's
+`throws` set. `deferred T` stays an internal convention, not source syntax. Generic E in throw
+represents an expected-error type; in try it is an effect set. Valid error constraints, Report
+overload disambiguation, and exact effect-kind grammar remain open. Throwing an existing report
+preserves its provenance instead of wrapping it in another occurrence. No ordinary throw(Cause)
+overload: users must not manufacture cancellation/defects by throwing domain errors.
 
 ```text
 function load_settings(_ path: Path) {
@@ -398,8 +407,13 @@ underlying concepts instead of forcing every ecosystem to construct incompatible
 
 An error value can exist without ever being thrown. Throwing it can create or propagate a report
 envelope. A function's public `throws InvalidPort` contract need not spell `Report<InvalidPort>`;
-the runtime can carry occurrence context separately. Decide whether all throws allocate envelopes or
-whether the representation is lazy/compact.
+the runtime can carry occurrence context separately. `Report<E>` lives in `nv::outcome` and is in
+the prelude. Construct it with `Report::new(error)`. `try_report(action)` is to `Report` what `try`
+is to the raw error: it returns `Result<T, Report<E>>`. `throw` of a `Report<E>` preserves
+provenance and escapes `E`, not `Report<E>`. Decide whether all throws allocate envelopes or
+whether the representation is lazy/compact. An end-to-end host script that loads config this way
+lives in `examples/host/scripts/load_config.nv` (`nieve check` it with
+`--host examples/host/files`).
 
 ### Rust inspirations in their native language
 
@@ -455,11 +469,10 @@ information. It is not Cause, which describes composition of multiple failures. 
 allocation strategy remain implementation choices. Reports are immutable from the programmer's
 perspective; enrichment returns a report, potentially using structural sharing.
 
-```text
-let report = Report(ConfigError::Invalid)
+```nieve
+let report = Report::new(ConfigError::Invalid)
     .attach("Unable to initialize configuration")
-    .attach(ConfigPath("config.json"))
-    .attach_opaque(InternalDiagnosticId(id));
+    .attach_opaque("internal-id");
 throw(report);
 ```
 

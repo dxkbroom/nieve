@@ -1217,6 +1217,20 @@ fn check_resolves_imports_against_host_packages() {
 }
 
 #[test]
+fn check_type_checks_host_config_load_with_try_report() {
+    let checked = nieve(&[
+        "check",
+        "examples/host/scripts/load_config.nv",
+        "--host",
+        "examples/host/files",
+        "--format",
+        "json",
+    ]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(checked.stdout, b"[]\n");
+}
+
+#[test]
 fn check_reports_manifest_and_workspace_errors() {
     use std::{
         fs,

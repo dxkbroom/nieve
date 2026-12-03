@@ -1,0 +1,14 @@
+// Host file and config operations. The host implements the bodyless functions.
+
+pub enum ConfigError {
+    NotFound,
+    Invalid,
+}
+
+pub struct Config {
+    path: String,
+}
+
+pub function read_file(_ path: String) -> String throws ConfigError;
+
+pub function parse_config(_ text: String) -> Config throws ConfigError;

@@ -294,6 +294,7 @@ fn empty_function(file: usize) -> FunctionInfo {
         }),
         body: BodyKey::File(file),
         error_type: None,
+        intrinsic: None,
     }
 }
 
@@ -338,6 +339,77 @@ fn check_defaults<'s>(
 
 fn differs(expected: &Type, actual: &Type) -> bool {
     !actual.inhabits(expected)
+}
+
+fn callback_throws(
+    target: &FunctionInfo,
+    substitutions: &[Option<Type>],
+    arguments: &[Option<Type>],
+    slots: &[usize],
+) -> Option<EffectSet> {
+    if !target.propagates_callback_throws() {
+        return None;
+    }
+    let mut extra = EffectSet::default();
+    for (actual, &slot) in arguments.iter().zip(slots) {
+        let Some(actual) = actual else {
+            continue;
+        };
+        let Some(expected) = target
+            .parameters
+            .get(slot)
+            .and_then(|parameter| parameter.ty.as_ref())
+            .and_then(|ty| ty.substitute(substitutions))
+        else {
+            continue;
+        };
+        extra.extend(actual.throws_beyond(&expected).into_iter().flatten());
+    }
+    (!extra.is_empty()).then_some(extra)
+}
+
+fn deferred_handler(scope: Scope<'_>, name: Name) -> Option<BodyKey> {
+    let family = if let Some((module, member)) = normalize(name.as_str()).rsplit_once("::") {
+        Cow::Owned(scope.resolver.qualified(module, member)?)
+    } else {
+        scope.resolver.family(name)?
+    };
+    let mut found = None;
+    for &key in family.as_ref() {
+        if matches!(
+            scope.resolver.function(key).intrinsic.as_deref(),
+            Some("control.try" | "control.try_report")
+        ) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(key);
+        }
+    }
+    found
+}
+
+fn report_payload(scope: Scope<'_>, ty: Option<&Type>) -> Option<Type> {
+    let Type::Enum(actual) = ty? else {
+        return None;
+    };
+    let Type::Enum(report) = scope.resolver.type_named("Report")? else {
+        return None;
+    };
+    (actual.key == report.key)
+        .then(|| actual.arguments.first().cloned())
+        .flatten()
+}
+
+fn applied_enum(scope: Scope<'_>, name: &str, arguments: Vec<Type>) -> Option<Type> {
+    let Type::Enum(shape) = scope.resolver.type_named(name)? else {
+        return None;
+    };
+    Some(Type::Enum(Arc::new(EnumType {
+        key: shape.key,
+        arity: shape.arity,
+        arguments: arguments.into(),
+    })))
 }
 
 fn declared_function_type(function: &FunctionInfo) -> Type {
@@ -1434,6 +1506,8 @@ fn build_function(
         definition: DefKey::Function(key),
         body: BodyKey::Function(key),
         error_type,
+        intrinsic: core::annotation(&function.annotations, "compiler::intrinsic")
+            .map(str::to_owned),
     }
 }
 
@@ -1441,6 +1515,81 @@ impl SemanticModel {
     /// Record that code in `body` names callable `index`.
     fn use_function(&mut self, body: Body<'_>, target: BodyKey) {
         self.function_uses.push((body.function.body, target));
+    }
+
+    fn call_deferred(
+        &mut self,
+        handler: BodyKey,
+        callee: &Text,
+        span: Range<usize>,
+        arguments: &[Argument],
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let target = scope.resolver.function(handler);
+        let definition = target.definition;
+        let report = target.intrinsic.as_deref() == Some("control.try_report");
+        if arguments.len() != 1 {
+            self.report(
+                "nv::semantic::argument_count",
+                argument_count_message(1, arguments.len()),
+                span.clone(),
+            );
+            return None;
+        }
+        let argument = &arguments[0];
+        if argument.label.is_some() {
+            self.report(
+                "nv::semantic::argument_label",
+                "argument 1 is positional".into(),
+                argument
+                    .label
+                    .as_ref()
+                    .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
+            );
+            return None;
+        }
+        let start = self.effects.len();
+        let success = argument
+            .value
+            .as_ref()
+            .and_then(|value| self.resolve_expression(value, body, scope));
+        let captured: Vec<_> = self.effects.drain(start..).collect();
+        let mut errors = EffectSet::default();
+        for effect in &captured {
+            let thrown = effect.target.value_errors.clone().unwrap_or_else(|| {
+                super::effects::declared(scope.resolver.function(effect.target.id))
+            });
+            errors.extend(effect.target.each_error(&thrown));
+        }
+        let success = success?;
+        let error = Type::union(errors.iter().cloned());
+        let payload = if report {
+            applied_enum(scope, "Report", vec![error.clone()])?
+        } else {
+            error.clone()
+        };
+        let result = applied_enum(scope, "Result", vec![success.clone(), payload])?;
+        let substitutions = vec![Some(success), Some(error)];
+        self.use_function(body, handler);
+        if !body.unreachable {
+            self.effects.push(super::effects::Effect {
+                caller: (!body.pure).then_some(body.function.body),
+                target: super::effects::CallTarget {
+                    id: handler,
+                    substitutions,
+                    value_errors: Some(EffectSet::default()),
+                },
+                span: span.clone(),
+                delegation: false,
+            });
+        }
+        self.references.push(Reference {
+            span: callee.span.clone(),
+            target: definition,
+            kind: SymbolKind::Function,
+        });
+        Some(result)
     }
 
     fn check_default(
@@ -2831,6 +2980,11 @@ impl SemanticModel {
                 type_arguments,
                 arguments,
             } => {
+                if let Some(Expr::Name(name)) = callee.as_deref()
+                    && let Some(handler) = deferred_handler(scope, name.text)
+                {
+                    return self.call_deferred(handler, name, span.clone(), arguments, body, scope);
+                }
                 let (contextual, mut argument_types) =
                     self.prepare_arguments(arguments, body, scope);
                 if !contextual
@@ -3912,10 +4066,23 @@ impl SemanticModel {
         if contextual || needs_function_expected {
             self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
         }
+        let mut value_errors = callback_throws(target, &substitutions, argument_types, slots);
+        if target.intrinsic.as_deref() == Some("control.throw")
+            && let Some(payload) =
+                report_payload(scope, argument_types.first().and_then(Option::as_ref))
+        {
+            value_errors = Some(std::iter::once(payload).collect());
+        }
+        if target.intrinsic.as_deref() == Some("result.or_throw")
+            && let Some(payload) =
+                report_payload(scope, substitutions.get(1).and_then(Option::as_ref))
+        {
+            value_errors = Some(std::iter::once(payload).collect());
+        }
         let call_target = super::effects::CallTarget {
             id: target.body,
             substitutions,
-            value_errors: None,
+            value_errors,
         };
         self.use_function(body, index);
         if !body.unreachable {

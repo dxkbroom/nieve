@@ -225,6 +225,53 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
         Some("string.concat") => (&[(None, "String"), (None, "String")], "String"),
         Some("list.concat") => (&[(None, "List<T>"), (None, "List<T>")], "List<T>"),
         Some("list.get") => (&[(None, "List<T>"), (Some("at"), "Int")], "Option<T>"),
+        Some("option.is_some" | "option.is_none") => (&[(None, "Option<T>")], "Bool"),
+        Some("option.unwrap_or") => (&[(None, "Option<T>"), (None, "T")], "T"),
+        Some("result.unwrap_or") => (&[(None, "Result<T, E>"), (None, "T")], "T"),
+        Some("option.map") => (
+            &[(None, "Option<T>"), (None, "function(_ value: T) -> U")],
+            "Option<U>",
+        ),
+        Some("result.map") => (
+            &[(None, "Result<T, E>"), (None, "function(_ value: T) -> U")],
+            "Result<U, E>",
+        ),
+        Some("result.map_err") => (
+            &[(None, "Result<T, E>"), (None, "function(_ error: E) -> F")],
+            "Result<T, F>",
+        ),
+        Some("option.or_throw") => {
+            return types.as_slice()
+                == [(None, Some("Option<T>".into())), (None, Some("E".into()))]
+                && result.as_deref() == Some("T")
+                && function
+                    .error_type
+                    .as_ref()
+                    .is_some_and(|ty| ty.to_string() == "E");
+        }
+        Some("result.or_throw") => {
+            return types.as_slice() == [(None, Some("Result<T, E>".into()))]
+                && result.as_deref() == Some("T")
+                && function
+                    .error_type
+                    .as_ref()
+                    .is_some_and(|ty| ty.to_string() == "E");
+        }
+        Some("control.try") => {
+            return types.as_slice() == [(None, Some("T".into()))]
+                && result.as_deref() == Some("Result<T, E>")
+                && function.error_type.is_none();
+        }
+        Some("control.try_report") => {
+            return types.as_slice() == [(None, Some("T".into()))]
+                && result.as_deref() == Some("Result<T, Report<E>>")
+                && function.error_type.is_none();
+        }
+        Some("report.new") => (&[(None, "E")], "Report<E>"),
+        Some("report.error") => (&[(None, "Report<E>")], "E"),
+        Some("report.attach") => (&[(None, "Report<E>"), (None, "String")], "Report<E>"),
+        Some("report.attach_opaque") => (&[(None, "Report<E>"), (None, "T")], "Report<E>"),
+        Some("report.change_context") => (&[(None, "Report<E>"), (None, "F")], "Report<F>"),
         Some("control.throw") => {
             return types.as_slice() == [(None, Some("E".into()))]
                 && result.as_deref() == Some("Never")

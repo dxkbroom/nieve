@@ -111,12 +111,12 @@ function try_report<T, effect E>(
 effects without_errors(E);
 ```
 
-These are semantic contracts, not ordinary implementations. Error types must be constrained to valid
-expected-error types; disambiguation of Report overloads remains necessary. `throw`, `try`,
-`try_report`, `provide` use ordinary callable invocation syntax; compiler-recognized by resolved
-identity. Trailing blocks are supported conceptually; avoid reserving library names unnecessarily.
-`exit(action)` is a candidate broader boundary observer, not a normal cancellation recovery
-mechanism. See [errors](errors.md).
+These are semantic contracts, not ordinary implementations. Until `effect E` exists, `try` takes a
+deferred `T throws E` internally and returns `Result<T, E>`, leaving later effects alone.
+`try { ... }` is the same function with a trailing lambda. `deferred T` is not user-facing syntax.
+Error types must be constrained to valid expected-error types; disambiguation of Report overloads
+remains necessary. `throw`, `try`, `try_report`, `provide` use ordinary callable invocation syntax,
+recognized by resolved identity. See [errors](errors.md).
 
 ## Immediate versus lifetime effects
 

@@ -382,6 +382,9 @@ function try<T, effect E>(
 effects without_errors(E);
 ```
 
+`deferred T` in these signatures is an internal analyzer convention, not source syntax. Callers
+write `try(parse_int(input))` or `try { parse_int(input) }`; they do not write `deferred`.
+
 These are intrinsic signatures. Userland higher-order functions may propagate or transform effects
 with verified implementation evidence. The first signature subtracts contextual dependencies but
 preserves other effects, including context construction and pending lifecycle obligations; the

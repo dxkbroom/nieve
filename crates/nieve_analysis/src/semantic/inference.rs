@@ -154,6 +154,23 @@ fn match_argument(
         }
         return Ok(());
     }
+    if let (Type::Enum(left), Type::Enum(right)) = (expected, actual)
+        && left.key == right.key
+    {
+        for (expected, actual) in left.arguments.iter().zip(right.arguments.iter()) {
+            match_argument(
+                target,
+                explicit,
+                arguments,
+                slots,
+                substitutions,
+                index,
+                expected,
+                actual,
+            )?;
+        }
+        return Ok(());
+    }
     if let (Type::Applied(left, expected), Type::Applied(right, actual)) = (expected, actual)
         && left == right
     {
@@ -171,7 +188,62 @@ fn match_argument(
         }
         return Ok(());
     }
+    if let (Type::Function(wanted), Type::Function(got)) = (expected, actual) {
+        if wanted.parameters.len() != got.parameters.len()
+            || wanted
+                .parameters
+                .iter()
+                .zip(&got.parameters)
+                .any(|(wanted, got)| wanted.label != got.label)
+        {
+            return Err(Mismatch::Argument {
+                index,
+                expected: expected.clone(),
+                actual: actual.clone(),
+            });
+        }
+        for (wanted, got) in wanted.parameters.iter().zip(&got.parameters) {
+            match_argument(
+                target,
+                explicit,
+                arguments,
+                slots,
+                substitutions,
+                index,
+                &wanted.ty,
+                &got.ty,
+            )?;
+        }
+        match_argument(
+            target,
+            explicit,
+            arguments,
+            slots,
+            substitutions,
+            index,
+            &wanted.return_type,
+            &got.return_type,
+        )?;
+        if let Some(errors) = actual.throws_beyond(expected) {
+            if target.propagates_callback_throws() {
+                return Ok(());
+            }
+            return Err(Mismatch::Escaping {
+                index,
+                error: errors[0].clone(),
+                expected: expected.clone(),
+            });
+        }
+        return Ok(());
+    }
     if let Some(errors) = actual.throws_beyond(expected) {
+        if target.propagates_callback_throws()
+            && let (Type::Function(actual_fn), Type::Function(expected_fn)) = (actual, expected)
+            && actual_fn.parameters == expected_fn.parameters
+            && actual_fn.return_type == expected_fn.return_type
+        {
+            return Ok(());
+        }
         return Err(Mismatch::Escaping {
             index,
             error: errors[0].clone(),
