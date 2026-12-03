@@ -194,7 +194,14 @@ fn editing_a_body_leaves_signatures_cached() {
     session.set_file_text(path, source("value: Int, scale: Int", "value").into());
     let (helper, unchanged) = read(&session);
     let ran = executed(&session);
-    assert!(ran.contains(&"function_signature".to_owned()), "{ran:?}");
+    assert_eq!(
+        ran.iter()
+            .filter(|query| *query == "function_signature")
+            .count(),
+        1,
+        "{ran:?}"
+    );
+    assert!(!ran.iter().any(|query| query == "struct_data"), "{ran:?}");
     assert_eq!(helper.parameters.len(), 2);
     assert_eq!(unchanged, main);
 }

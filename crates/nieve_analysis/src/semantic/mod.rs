@@ -25,7 +25,7 @@ pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, with_syntax_errors};
-pub(crate) use resolve::{PackageScope, analyze_scope};
+pub(crate) use resolve::{NodePath, PackageScope, analyze_scope};
 pub(crate) use signature::ScopeKeys;
 pub use signature::{
     CallableKey, CallableKind, FieldData, FunctionSignature, ModuleScope, ParameterSignature,

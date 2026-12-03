@@ -219,6 +219,7 @@ fn editing_one_body_reresolves_only_that_body() {
     assert_executions(
         &executed(&session, &log),
         &[
+            ("function_body", 1),
             ("infer_body", 1),
             ("file_diagnostics", 1),
             ("package_scope", 0),

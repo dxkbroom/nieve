@@ -11,7 +11,7 @@ use tree_sitter::Node;
 
 use crate::{
     ast::{self, MapPositions as _},
-    semantic::SourcePiece,
+    semantic::{NodePath, SourcePiece},
 };
 
 use super::{Db, Parse, SourceFile, ast_file};
@@ -183,7 +183,7 @@ impl ItemSpanMap {
         Self { starts }
     }
 
-    fn relative(&self, position: usize) -> usize {
+    pub(crate) fn relative(&self, position: usize) -> usize {
         let segment = self.starts.partition_point(|&start| start <= position) - 1;
         segment.checked_shl(SHIFT).unwrap_or(0) + (position - self.starts[segment])
     }
@@ -204,7 +204,29 @@ pub struct VirtualFile {
 #[salsa::tracked(returns(ref))]
 pub(crate) fn item_span_map(db: &dyn Db, file: SourceFile) -> ItemSpanMap {
     let starts = file.items(db).iter().map(|item| item.start).collect();
-    ItemSpanMap::new(starts, &body_ranges(ast_file(db, file)))
+    ItemSpanMap::new(starts, &item_body_ranges(db, file))
+}
+
+fn item_body_ranges(db: &dyn Db, file: SourceFile) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    for location in file.items(db) {
+        let Some(item) = item_ast(db, location.id) else {
+            continue;
+        };
+        let mut add = |function: &ast::Function| {
+            if let Some(body) = &function.body {
+                ranges.push(location.start + body.span.start..location.start + body.span.end);
+            }
+        };
+        match item.as_ref() {
+            ast::Item::Function(function) => add(function),
+            ast::Item::Struct(item) => item.initializers.iter().for_each(add),
+            ast::Item::CollectionImpl(item) => add(&item.constructor),
+            ast::Item::OperationImpl(item) => item.functions.iter().for_each(add),
+            _ => {}
+        }
+    }
+    ranges
 }
 
 /// A file's declarations and source text outside callable bodies, in item-relative coordinates.
@@ -212,6 +234,24 @@ pub(crate) fn item_span_map(db: &dyn Db, file: SourceFile) -> ItemSpanMap {
 pub struct ItemTree {
     pub(crate) ast: ast::SourceFile,
     pub(crate) text: Vec<SourcePiece>,
+    functions: Vec<(usize, ItemId)>,
+    structs: Vec<(usize, ItemId)>,
+    collections: Vec<(usize, ItemId)>,
+    operations: Vec<(usize, ItemId)>,
+}
+
+impl ItemTree {
+    pub(crate) fn callable_item(&self, path: NodePath) -> Option<(usize, ItemId)> {
+        match path {
+            NodePath::Function(index) => self.functions.get(index),
+            NodePath::Initializer { owner, .. } => self.structs.get(owner),
+            NodePath::CollectionConstructor(index) => self.collections.get(index),
+            NodePath::OperationFunction { implementation, .. } => {
+                self.operations.get(implementation)
+            }
+        }
+        .copied()
+    }
 }
 
 #[salsa::tracked(returns(ref))]
@@ -227,10 +267,9 @@ pub fn virtual_file(db: &dyn Db, file: SourceFile) -> VirtualFile {
 #[salsa::tracked(returns(ref))]
 pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
     let text = file.text(db);
-    let absolute = ast_file(db, file);
     let spans = item_span_map(db, file);
     let bodies = if spans.starts.len() > 1 {
-        body_ranges(absolute)
+        item_body_ranges(db, file)
     } else {
         Vec::new()
     };
@@ -250,8 +289,51 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
             text: text[start..end].to_owned(),
         });
     }
-    let mut ast = virtual_file(db, file).ast.clone();
-    for_each_body(&mut ast, &mut |body| {
+    let mut tree = ItemTree {
+        ast: ast::SourceFile::default(),
+        text: pieces,
+        functions: Vec::new(),
+        structs: Vec::new(),
+        collections: Vec::new(),
+        operations: Vec::new(),
+    };
+    for (index, location) in file.items(db).iter().enumerate() {
+        let Some(mut header) = item_header(db, location.id).clone() else {
+            continue;
+        };
+        let item = (index, location.id);
+        match &header {
+            ast::Item::Function(_) => tree.functions.push(item),
+            ast::Item::Struct(_) => tree.structs.push(item),
+            ast::Item::CollectionImpl(_) => tree.collections.push(item),
+            ast::Item::OperationImpl(_) => tree.operations.push(item),
+            _ => {}
+        }
+        header.map_positions(&mut |position| spans.relative(location.start + position));
+        tree.ast.push_item(header);
+    }
+    tree
+}
+
+#[salsa::tracked(returns(ref))]
+fn item_header(db: &dyn Db, id: ItemId) -> Option<ast::Item> {
+    let mut header = (**item_ast(db, id).as_ref()?).clone();
+    strip_bodies(&mut header);
+    Some(header)
+}
+
+fn strip_bodies(item: &mut ast::Item) {
+    match item {
+        ast::Item::Function(function) => strip_body(function),
+        ast::Item::Struct(item) => item.initializers.iter_mut().for_each(strip_body),
+        ast::Item::CollectionImpl(item) => strip_body(&mut item.constructor),
+        ast::Item::OperationImpl(item) => item.functions.iter_mut().for_each(strip_body),
+        _ => {}
+    }
+}
+
+fn strip_body(function: &mut ast::Function) {
+    if let Some(body) = &mut function.body {
         let start = body.span.start;
         *body = ast::Block {
             span: start..start,
@@ -259,11 +341,11 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
             tail: None,
             scope_end: start,
         };
-    });
-    ItemTree { ast, text: pieces }
+    }
 }
 
 /// The span of every callable body in source order.
+#[cfg(test)]
 fn body_ranges(ast: &ast::SourceFile) -> Vec<Range<usize>> {
     let mut ast = ast.clone();
     let mut ranges = Vec::new();
@@ -272,6 +354,7 @@ fn body_ranges(ast: &ast::SourceFile) -> Vec<Range<usize>> {
     ranges
 }
 
+#[cfg(test)]
 fn for_each_body(ast: &mut ast::SourceFile, visit: &mut dyn FnMut(&mut ast::Block)) {
     let functions = ast
         .functions

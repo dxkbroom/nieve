@@ -56,7 +56,6 @@ pub(crate) struct ScopeKeys {
     pub(crate) callables: Vec<CallableKey>,
     pub(crate) structs: Vec<StructKey>,
     pub(crate) callable_index: HashMap<CallableKey, usize>,
-    pub(crate) struct_index: HashMap<StructKey, usize>,
 }
 
 /// A declared callable's signature. Types are rendered as source text.
@@ -186,11 +185,6 @@ impl PackageScope {
             .collect();
         ScopeKeys {
             callable_index: callables
-                .iter()
-                .enumerate()
-                .map(|(index, key)| (key.clone(), index))
-                .collect(),
-            struct_index: structs
                 .iter()
                 .enumerate()
                 .map(|(index, key)| (key.clone(), index))

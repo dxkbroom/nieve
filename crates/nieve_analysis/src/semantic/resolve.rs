@@ -12,7 +12,7 @@ use crate::syntax::ast::{
     Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
     Statement, Text, TypeName,
 };
-use crate::{Diagnostic, FileId};
+use crate::{Diagnostic, FileId, ast};
 
 use super::CoreTypes;
 use super::model::{
@@ -625,23 +625,19 @@ impl NodePath {
         None
     }
 
-    /// The callable at this path in `ast`.
-    pub(crate) fn get(self, ast: &SourceFile) -> Option<&Function> {
-        match self {
-            Self::Function(index) => ast.functions.get(index),
-            Self::Initializer { owner, index } => ast.structs.get(owner)?.initializers.get(index),
-            Self::CollectionConstructor(index) => ast
-                .collection_impls
-                .get(index)
-                .map(|item| &item.constructor),
-            Self::OperationFunction {
-                implementation,
-                index,
-            } => ast
-                .operation_impls
-                .get(implementation)?
-                .functions
-                .get(index),
+    pub(crate) fn item_function(self, item: &ast::Item) -> Option<&Function> {
+        match (self, item) {
+            (Self::Function(_), ast::Item::Function(function)) => Some(function),
+            (Self::Initializer { index, .. }, ast::Item::Struct(item)) => {
+                item.initializers.get(index)
+            }
+            (Self::CollectionConstructor(_), ast::Item::CollectionImpl(item)) => {
+                Some(&item.constructor)
+            }
+            (Self::OperationFunction { index, .. }, ast::Item::OperationImpl(item)) => {
+                item.functions.get(index)
+            }
+            _ => None,
         }
     }
 }
