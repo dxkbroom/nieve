@@ -411,7 +411,9 @@ the runtime can carry occurrence context separately. `Report<E>` lives in `nv::o
 the prelude. Construct it with `Report::new(error)`. `try_report(action)` is to `Report` what `try`
 is to the raw error: it returns `Result<T, Report<E>>`. `throw` of a `Report<E>` preserves
 provenance and escapes `E`, not `Report<E>`. Decide whether all throws allocate envelopes or
-whether the representation is lazy/compact.
+whether the representation is lazy/compact. An end-to-end host script that loads config this way
+lives in `examples/host/scripts/load_config.nv` (`nieve check` it with
+`--host examples/host/files`).
 
 ### Rust inspirations in their native language
 

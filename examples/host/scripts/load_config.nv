@@ -1,0 +1,20 @@
+#![scope::import(files::io, members: [read_file, parse_config])]
+#![scope::import(files::io, types: [Config, ConfigError])]
+
+enum StartupFailed {
+    Boot,
+}
+
+function as_startup(_ report: Report<ConfigError>) -> Report<StartupFailed> {
+    report.change_context(StartupFailed::Boot)
+}
+
+function load(_ path: String) -> Result<Config, Report<StartupFailed>> {
+    try_report({
+        parse_config(read_file(path))
+    }).map_err(as_startup)
+}
+
+function greeting(_ name: Option<String>) -> String {
+    name.unwrap_or("world")
+}
