@@ -216,7 +216,7 @@ impl EffectSet {
     }
 
     /// `throws A | B`, with names sorted and repeated names shown once; `None` when empty.
-    pub(super) fn label(&self) -> Option<String> {
+    pub(crate) fn label(&self) -> Option<String> {
         let mut names: Vec<_> = self.iter().map(ToString::to_string).collect();
         names.dedup();
         (!names.is_empty()).then(|| format!("throws {}", names.join(" | ")))

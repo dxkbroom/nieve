@@ -759,13 +759,58 @@ impl PackageScope {
     /// Check effects across all bodies, then order each file's diagnostics by position.
     /// Returns what each callable throws.
     pub(crate) fn finish(&self, models: &mut [SemanticModel]) -> Vec<EffectSet> {
-        let effects = super::effects::check(&self.functions, &self.declarations, models);
+        let effects = super::effects::infer(&self.functions, models);
+        self.finish_with(models, &effects);
+        effects
+    }
+
+    /// Like [`Self::finish`], with what each callable throws already known.
+    pub(crate) fn finish_with(&self, models: &mut [SemanticModel], effects: &[EffectSet]) {
+        super::effects::report(&self.functions, &self.declarations, models, effects);
         for model in models {
             model
                 .diagnostics
                 .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
         }
+    }
+
+    /// What every callable throws, by the whole-package fixpoint over `models`. Kept to check
+    /// the per-callable query against.
+    pub(crate) fn infer_effects(&self, models: &[SemanticModel]) -> Vec<EffectSet> {
+        super::effects::infer(&self.functions, models)
+    }
+
+    /// The number of callables, including struct builders, which is the range of callee ids.
+    pub(crate) fn function_count(&self) -> usize {
+        self.functions.len()
+    }
+
+    /// What callable `index` throws: its declared `throws` type, or else everything its calls
+    /// throw. `models` hold the calls it makes (its file's model before bodies, and its body);
+    /// `callee` gives what another callable throws.
+    pub(crate) fn callable_effects(
+        &self,
+        index: usize,
+        models: &[&SemanticModel],
+        mut callee: impl FnMut(usize) -> EffectSet,
+    ) -> EffectSet {
+        let function = &self.functions[index];
+        let mut effects = super::effects::declared(function);
+        if function.error_type.is_some() {
+            return effects;
+        }
+        for effect in models.iter().flat_map(|model| &model.effects) {
+            if effect.caller == Some(index) {
+                let thrown = callee(effect.target.id);
+                effects.extend(effect.target.each_error(&thrown));
+            }
+        }
         effects
+    }
+
+    /// The file that holds the calls of callable `index`, or `None` for struct builders.
+    pub(crate) fn callable_file(&self, index: usize) -> Option<usize> {
+        self.declarations.get(index).map(|(file, _, _)| *file)
     }
 
     /// The function type of declared callable `index`, throwing `effects`. Unknown parameter
@@ -785,12 +830,7 @@ impl PackageScope {
 
     /// The errors callable `index` declares with `throws`, if any.
     pub(super) fn declared_effects(&self, index: usize) -> EffectSet {
-        self.functions[index]
-            .error_type
-            .iter()
-            .filter(|ty| **ty != Type::Builtin(Primitive::Never))
-            .cloned()
-            .collect()
+        super::effects::declared(&self.functions[index])
     }
 }
 

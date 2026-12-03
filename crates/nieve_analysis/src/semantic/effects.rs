@@ -19,13 +19,16 @@ pub(super) struct CallTarget {
 impl CallTarget {
     /// The errors a call may throw, given what each callable throws.
     pub(super) fn errors(&self, escaping: &[EffectSet]) -> EffectSet {
-        self.each_error(escaping).collect()
+        self.each_error(&escaping[self.id]).collect()
     }
 
     /// The callee's errors with this call's type arguments substituted, one per callee error,
     /// so two errors that substitute to the same type appear twice.
-    fn each_error<'a>(&'a self, escaping: &'a [EffectSet]) -> impl Iterator<Item = Type> + 'a {
-        escaping[self.id].iter().cloned().filter_map(|ty| match ty {
+    pub(super) fn each_error<'a>(
+        &'a self,
+        callee: &'a EffectSet,
+    ) -> impl Iterator<Item = Type> + 'a {
+        callee.iter().cloned().filter_map(|ty| match ty {
             Type::Parameter { function, .. } if function == self.id => {
                 ty.substitute(&self.substitutions)
             }
@@ -42,24 +45,20 @@ pub(super) struct Effect {
     pub delegation: bool,
 }
 
-/// Infer what every callable throws, label signatures and calls with it, and report errors that
-/// escape. Returns each callable's errors: the declared `throws` type, or the inferred set.
-pub(super) fn check(
-    functions: &[FunctionInfo],
-    declarations: &[super::resolve::Declared],
-    models: &mut [SemanticModel],
-) -> Vec<EffectSet> {
-    let mut escaping: Vec<EffectSet> = functions
+/// The errors each callable declares with `throws`, ignoring `Never`.
+pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
+    function
+        .error_type
         .iter()
-        .map(|function| {
-            function
-                .error_type
-                .iter()
-                .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
-                .cloned()
-                .collect()
-        })
-        .collect();
+        .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
+        .cloned()
+        .collect()
+}
+
+/// What every callable throws, by iterating over all calls until nothing changes. A declared
+/// `throws` type is final; otherwise a callable throws what its calls throw.
+pub(super) fn infer(functions: &[FunctionInfo], models: &[SemanticModel]) -> Vec<EffectSet> {
+    let mut escaping: Vec<EffectSet> = functions.iter().map(declared).collect();
     let mut changed = true;
     while changed {
         changed = false;
@@ -75,7 +74,17 @@ pub(super) fn check(
             }
         }
     }
+    escaping
+}
 
+/// Label signatures and calls with what callables throw, report initializer delegation cycles,
+/// and report errors that escape their declaration.
+pub(super) fn report(
+    functions: &[FunctionInfo],
+    declarations: &[super::resolve::Declared],
+    models: &mut [SemanticModel],
+    escaping: &[EffectSet],
+) {
     let labels: Vec<_> = declarations
         .iter()
         .enumerate()
@@ -122,7 +131,7 @@ pub(super) fn check(
         }
         for call in &mut model.calls {
             if labels.get(call.target.id).is_some_and(Option::is_some)
-                && let Some(label) = call.target.errors(&escaping).label()
+                && let Some(label) = call.target.errors(escaping).label()
             {
                 call.signature.push(' ');
                 call.signature.push_str(&label);
@@ -139,7 +148,7 @@ pub(super) fn check(
                     span: effect.span.clone(),
                 });
             }
-            let errors = effect.target.each_error(&escaping);
+            let errors = effect.target.each_error(&escaping[effect.target.id]);
             let mut messages: Vec<_> = errors.filter_map(|ty| {
                 match effect.caller {
                     None => Some(format!("default or constant expressions cannot throw `{ty}`")),
@@ -157,7 +166,6 @@ pub(super) fn check(
             }
         }
     }
-    escaping
 }
 
 fn reaches(from: usize, to: usize, edges: &[Vec<usize>]) -> bool {

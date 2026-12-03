@@ -31,6 +31,7 @@ pub(crate) use module::{analyze_modules, module_path};
 pub(crate) use resolve::{PackageScope, analyze, analyze_scope};
 pub use signature::{FieldData, FunctionSignature, ParameterSignature, StructData};
 pub(crate) use source_text::SourceText;
+pub(crate) use types::EffectSet;
 
 #[cfg(test)]
 mod construction_tests;
