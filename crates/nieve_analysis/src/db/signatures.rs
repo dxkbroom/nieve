@@ -3,44 +3,80 @@
 //! Each query compares its result, so a change to the package scope re-runs only the queries
 //! that read a changed signature.
 
-pub use crate::semantic::{FieldData, FunctionSignature, ParameterSignature, StructData};
+pub use crate::semantic::{
+    CallableKey, CallableKind, FieldData, FunctionSignature, ParameterSignature, StructData,
+    StructKey,
+};
 
 use super::{Db, PackageData, package_scope};
 
-/// A declared callable of a package: a function, initializer, collection constructor or
-/// operation function, by its position among the package's callables.
+/// A callable seen by a package's analysis: a function, initializer, collection constructor,
+/// operation function or struct builder, by its [`CallableKey`] (module, name, kind and
+/// overload). It does not change when other callables are added or removed.
 #[salsa::interned(debug)]
 pub struct FunctionId<'db> {
     #[returns(copy)]
     pub package: PackageData,
-    #[returns(copy)]
-    pub index: usize,
+    #[returns(ref)]
+    pub key: crate::semantic::CallableKey,
 }
 
-/// A struct of a package, by its position among the package's structs.
+/// A struct seen by a package's analysis, by its [`StructKey`].
 #[salsa::interned(debug)]
 pub struct StructId<'db> {
     #[returns(copy)]
     pub package: PackageData,
-    #[returns(copy)]
-    pub index: usize,
+    #[returns(ref)]
+    pub key: crate::semantic::StructKey,
+}
+
+impl<'db> FunctionId<'db> {
+    /// The callable at `position` in the current package scope.
+    pub(crate) fn at(db: &'db dyn Db, package: PackageData, position: usize) -> Self {
+        let key = package_scope(db, package).keys.callables[position].clone();
+        Self::new(db, package, key)
+    }
+
+    /// The callable's position in the current package scope, or `None` if it no longer exists.
+    pub(crate) fn position(self, db: &'db dyn Db) -> Option<usize> {
+        package_scope(db, self.package(db))
+            .keys
+            .callable_index
+            .get(self.key(db))
+            .copied()
+    }
+}
+
+impl<'db> StructId<'db> {
+    /// The struct's position in the current package scope, or `None` if it no longer exists.
+    pub(crate) fn position(self, db: &'db dyn Db) -> Option<usize> {
+        package_scope(db, self.package(db))
+            .keys
+            .struct_index
+            .get(self.key(db))
+            .copied()
+    }
 }
 
 /// Every declared callable of `package` and of the packages it sees, in declaration order.
+/// Struct builders have ids too but are not listed.
 #[salsa::tracked(returns(ref))]
 pub fn package_functions(db: &dyn Db, package: PackageData) -> Vec<FunctionId<'_>> {
-    let count = package_scope(db, package).scope.declaration_count();
-    (0..count)
-        .map(|index| FunctionId::new(db, package, index))
+    let scoped = package_scope(db, package);
+    scoped.keys.callables[..scoped.scope.declaration_count()]
+        .iter()
+        .map(|key| FunctionId::new(db, package, key.clone()))
         .collect()
 }
 
 /// Every struct of `package` and of the packages it sees, in declaration order.
 #[salsa::tracked(returns(ref))]
 pub fn package_structs(db: &dyn Db, package: PackageData) -> Vec<StructId<'_>> {
-    let count = package_scope(db, package).scope.struct_count();
-    (0..count)
-        .map(|index| StructId::new(db, package, index))
+    package_scope(db, package)
+        .keys
+        .structs
+        .iter()
+        .map(|key| StructId::new(db, package, key.clone()))
         .collect()
 }
 
@@ -50,15 +86,15 @@ pub fn function_signature<'db>(
     db: &'db dyn Db,
     function: FunctionId<'db>,
 ) -> Option<FunctionSignature> {
-    package_scope(db, function.package(db))
+    let scoped = package_scope(db, function.package(db));
+    scoped
         .scope
-        .function_signature(function.index(db))
+        .function_signature(function.position(db)?, &scoped.keys)
 }
 
 /// The name and fields of a struct. It does not depend on any body.
 #[salsa::tracked(returns(ref))]
 pub fn struct_data<'db>(db: &'db dyn Db, id: StructId<'db>) -> Option<StructData> {
-    package_scope(db, id.package(db))
-        .scope
-        .struct_data(id.index(db))
+    let scoped = package_scope(db, id.package(db));
+    scoped.scope.struct_data(id.position(db)?, &scoped.keys)
 }

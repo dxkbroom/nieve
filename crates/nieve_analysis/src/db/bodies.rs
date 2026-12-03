@@ -10,7 +10,7 @@ use super::{Db, FunctionId, package_inputs, package_scope, virtual_file};
 pub fn function_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<ast::Block> {
     let package = function.package(db);
     let scope = &package_scope(db, package).scope;
-    let index = function.index(db);
+    let index = function.position(db)?;
     if index >= scope.declaration_count() {
         return None;
     }
@@ -31,7 +31,9 @@ pub(crate) struct BodyInference(pub(crate) Option<crate::semantic::SemanticModel
 pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> BodyInference {
     let package = function.package(db);
     let scoped = package_scope(db, package);
-    let index = function.index(db);
+    let Some(index) = function.position(db) else {
+        return BodyInference(None);
+    };
     BodyInference(function_body(db, function).as_ref().map(|block| {
         let file = scoped.scope.declaration_file(index);
         scoped.scope.infer_body(index, block, &scoped.models[file])

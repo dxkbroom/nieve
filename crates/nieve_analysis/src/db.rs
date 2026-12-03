@@ -20,8 +20,9 @@ pub use graph::{
 };
 pub use items::{ItemTree, VirtualFile, item_tree, virtual_file};
 pub use signatures::{
-    FieldData, FunctionId, FunctionSignature, ParameterSignature, StructData, StructId,
-    function_signature, package_functions, package_structs, struct_data,
+    CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ParameterSignature,
+    StructData, StructId, StructKey, function_signature, package_functions, package_structs,
+    struct_data,
 };
 
 use std::sync::{Arc, Mutex};
@@ -183,7 +184,26 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
     let core = crate::semantic::CoreLibrary::parse();
     let core = Arc::new(crate::semantic::CoreTypes::new(&core.asts()));
     let (scope, models) = crate::semantic::analyze_scope(&files, &inputs.origins, &core);
-    ScopedPackage { scope, models }
+    let modules = inputs
+        .files
+        .iter()
+        .zip(&inputs.origins)
+        .map(|(file, origin)| match origin {
+            crate::ModuleOrigin::Package { package, module } => {
+                format!("{}::{module}", package.name)
+            }
+            &crate::ModuleOrigin::Bundled(module) => {
+                format!("nv::{}", nieve_core_lib::SOURCES[module].0)
+            }
+            crate::ModuleOrigin::Detached => file.path(db).as_path().display().to_string(),
+        })
+        .collect();
+    let keys = scope.keys(modules);
+    ScopedPackage {
+        scope,
+        models,
+        keys,
+    }
 }
 
 /// The result of [`package_scope`]: the scope bodies resolve against, and each file's model
@@ -191,6 +211,8 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
 pub(crate) struct ScopedPackage {
     pub(crate) scope: crate::semantic::PackageScope,
     pub(crate) models: Vec<crate::semantic::SemanticModel>,
+    /// Stable keys of the scope's callables and structs.
+    pub(crate) keys: crate::semantic::ScopeKeys,
 }
 
 /// Whole-package analysis: the package scope, then each body's [`infer_body`](bodies::infer_body)
@@ -202,7 +224,7 @@ pub(crate) struct ScopedPackage {
 #[salsa::tracked(returns(ref), no_eq)]
 pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
     let inputs = package_inputs(db, package);
-    let ScopedPackage { scope, models } = package_scope(db, package);
+    let ScopedPackage { scope, models, .. } = package_scope(db, package);
     let files: Vec<_> = inputs
         .files
         .iter()
@@ -210,12 +232,14 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
         .collect();
     let mut models = models.clone();
     for &function in package_functions(db, package) {
-        if let BodyInference(Some(body)) = bodies::infer_body(db, function) {
-            models[scope.declaration_file(function.index(db))].append_body(body);
+        if let BodyInference(Some(body)) = bodies::infer_body(db, function)
+            && let Some(index) = function.position(db)
+        {
+            models[scope.declaration_file(index)].append_body(body);
         }
     }
     let effects: Vec<_> = (0..scope.function_count())
-        .map(|index| effects::function_effects(db, FunctionId::new(db, package, index)).clone())
+        .map(|index| effects::function_effects(db, FunctionId::at(db, package, index)).clone())
         .collect();
     scope.finish_with(&mut models, &effects);
     for (file, model) in models.iter_mut().enumerate() {

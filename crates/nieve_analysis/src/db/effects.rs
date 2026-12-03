@@ -15,7 +15,9 @@ use super::{Db, FunctionId, bodies::infer_body, package_scope};
 pub(crate) fn function_effects<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> EffectSet {
     let package = function.package(db);
     let scoped = package_scope(db, package);
-    let index = function.index(db);
+    let Some(index) = function.position(db) else {
+        return EffectSet::default();
+    };
     let scope = &scoped.scope;
     let mut models = Vec::new();
     if let Some(file) = scope.callable_file(index) {
@@ -25,7 +27,7 @@ pub(crate) fn function_effects<'db>(db: &'db dyn Db, function: FunctionId<'db>) 
         }
     }
     scope.callable_effects(index, &models, |callee| {
-        function_effects(db, FunctionId::new(db, package, callee)).clone()
+        function_effects(db, FunctionId::at(db, package, callee)).clone()
     })
 }
 
@@ -57,13 +59,16 @@ pub fn check_function_effects(db: &dyn Db, package: super::PackageData) -> Resul
     let mut models = scoped.models.clone();
     for &function in super::package_functions(db, package) {
         if let Some(body) = &infer_body(db, function).0 {
-            let file = scope.declaration_file(function.index(db));
+            let Some(index) = function.position(db) else {
+                continue;
+            };
+            let file = scope.declaration_file(index);
             models[file].append_body(body);
         }
     }
     let expected = scope.infer_effects(&models);
     for (index, expected) in expected.iter().enumerate() {
-        let actual = function_effects(db, FunctionId::new(db, package, index));
+        let actual = function_effects(db, FunctionId::at(db, package, index));
         if actual != expected {
             return Err(format!(
                 "callable {index}: query {:?}, fixpoint {:?}",

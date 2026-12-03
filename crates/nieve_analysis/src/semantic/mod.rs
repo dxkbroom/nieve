@@ -29,7 +29,11 @@ pub use module::{
 };
 pub(crate) use module::{analyze_modules, module_path};
 pub(crate) use resolve::{PackageScope, analyze, analyze_scope};
-pub use signature::{FieldData, FunctionSignature, ParameterSignature, StructData};
+pub(crate) use signature::ScopeKeys;
+pub use signature::{
+    CallableKey, CallableKind, FieldData, FunctionSignature, ParameterSignature, StructData,
+    StructKey,
+};
 pub(crate) use source_text::SourceText;
 pub(crate) use types::EffectSet;
 

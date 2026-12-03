@@ -6,8 +6,8 @@ use std::{
 };
 
 use nieve_analysis::db::{
-    FieldData, FunctionSignature, ParameterSignature, function_signature, package_functions,
-    package_structs, struct_data,
+    CallableKey, CallableKind, Db, FieldData, FunctionId, FunctionSignature, ParameterSignature,
+    function_signature, package_functions, package_structs, struct_data,
 };
 use nieve_base::VfsPath;
 use salsa::EventKind;
@@ -60,10 +60,9 @@ fn signatures_and_struct_shapes_come_from_the_package_scope() {
     );
     assert!(!checked.public);
 
-    let (index, chunk) = package_structs(db, package)
+    let (chunk_id, chunk) = package_structs(db, package)
         .iter()
-        .enumerate()
-        .filter_map(|(index, &id)| Some((index, struct_data(db, id).clone()?)))
+        .filter_map(|&id| Some((id, struct_data(db, id).clone()?)))
         .find(|(_, data)| data.name == "UploadChunk")
         .unwrap();
     assert!(chunk.public);
@@ -82,11 +81,30 @@ fn signatures_and_struct_shapes_come_from_the_package_scope() {
         ]
     );
     assert_eq!(chunk.initializers.len(), 2);
-    let functions = package_functions(db, package);
+    assert!(
+        chunk
+            .initializers
+            .iter()
+            .all(|key| key.name == "UploadChunk"
+                && key.kind == CallableKind::Initializer
+                && key.module == chunk.module)
+    );
+    assert_eq!(
+        chunk
+            .initializers
+            .iter()
+            .map(|key| key.overload)
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
     let initializers: Vec<_> = chunk
         .initializers
         .iter()
-        .map(|&position| function_signature(db, functions[position]).clone().unwrap())
+        .map(|key| {
+            function_signature(db, FunctionId::new(db, package, key.clone()))
+                .clone()
+                .unwrap()
+        })
         .collect();
     assert_eq!(
         initializers[1].parameters,
@@ -98,8 +116,10 @@ fn signatures_and_struct_shapes_come_from_the_package_scope() {
     assert!(
         initializers
             .iter()
-            .all(|initializer| initializer.initializer_of == Some(index)
-                && initializer.error_type.as_deref() == Some("InvalidRange"))
+            .all(
+                |initializer| initializer.initializer_of.as_ref() == Some(chunk_id.key(db))
+                    && initializer.error_type.as_deref() == Some("InvalidRange")
+            )
     );
 }
 
@@ -166,4 +186,99 @@ fn editing_a_body_leaves_signatures_cached() {
     assert!(ran.contains(&"function_signature".to_owned()), "{ran:?}");
     assert_eq!(helper.parameters.len(), 2);
     assert_eq!(unchanged, main);
+}
+
+/// Reads only a signature, so it re-runs only when that signature's value changes.
+#[salsa::tracked(returns(copy))]
+fn arity<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> usize {
+    function_signature(db, function)
+        .as_ref()
+        .map_or(0, |signature| signature.parameters.len())
+}
+
+fn find_function<'db>(db: &'db dyn Db, package: super::PackageData, name: &str) -> FunctionId<'db> {
+    package_functions(db, package)
+        .iter()
+        .copied()
+        .find(|&function| function.key(db).name == name)
+        .unwrap()
+}
+
+#[test]
+fn function_ids_survive_inserting_a_function_above() {
+    use salsa::plumbing::AsId;
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = |extra: &str| {
+        format!(
+            "{extra}function helper(value: Int) -> Int {{ value }}\n\nfunction main() -> Int {{ helper(value: 1) }}\n"
+        )
+    };
+    let file = session.set_file_text(path.clone(), source("").into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let ids = |snapshot: &Snapshot| {
+        let db = &snapshot.db;
+        let helper = find_function(db, package, "helper");
+        let main = find_function(db, package, "main");
+        let position = package_functions(db, package)
+            .iter()
+            .position(|&function| function == helper)
+            .unwrap();
+        assert_eq!(arity(db, helper), 1);
+        assert_eq!(arity(db, main), 0);
+        (helper.as_id(), main.as_id(), position)
+    };
+    let (helper, main, before) = {
+        let snapshot = session.snapshot();
+        assert_eq!(
+            *find_function(&snapshot.db, package, "helper").key(&snapshot.db),
+            CallableKey {
+                module: "/memory/main.nv".to_owned(),
+                name: "helper".to_owned(),
+                kind: CallableKind::Function,
+                overload: 0,
+            }
+        );
+        ids(&snapshot)
+    };
+    log.lock().unwrap().clear();
+
+    session.set_file_text(
+        path,
+        source("function inserted(a: Int, b: Int) -> Int { a }\n\n").into(),
+    );
+    let snapshot = session.snapshot();
+    let after = ids(&snapshot);
+    assert_ne!(after.2, before, "the helper moved");
+    assert_eq!((after.0, after.1), (helper, main), "same interned ids");
+    assert_eq!(
+        arity(
+            &snapshot.db,
+            find_function(&snapshot.db, package, "inserted")
+        ),
+        2
+    );
+    let ran: Vec<_> = std::mem::take(&mut *log.lock().unwrap())
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::WillExecute { database_key } => Some(database_key),
+            _ => None,
+        })
+        .map(|key| {
+            salsa::Database::ingredient_debug_name(&snapshot.db, key.ingredient_index())
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(
+        ran.iter().filter(|query| *query == "arity").count(),
+        1,
+        "only the new function's arity runs: {ran:?}"
+    );
 }
