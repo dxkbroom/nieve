@@ -1,0 +1,181 @@
+//! Latency probes over a generated package: how long common edits take to re-check, and which
+//! queries they re-run. Ignored by default because timings need a release build:
+//!
+//! ```text
+//! cargo test --release -p nieve_session latency -- --ignored --nocapture
+//! ```
+
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use nieve_base::VfsPath;
+use salsa::EventKind;
+
+use super::{PackageData, PackageKind, Session, SourceFile, StdVfs};
+
+const MODULES: usize = 40;
+const FUNCTIONS: usize = 50;
+const RUNS: usize = 20;
+
+/// Module `module`: `FUNCTIONS` functions that call the shared function twice. Only the first
+/// function uses `parameter` and `literal`, so changing them edits one signature or one body.
+fn module_text(module: usize, parameter: &str, literal: usize) -> String {
+    let mut text = String::from("#![scope::import(shared, members: [shared_rule])]\n\n");
+    for function in 0..FUNCTIONS {
+        let (parameter, literal) = if function == 0 {
+            (parameter, literal)
+        } else {
+            ("input", 0)
+        };
+        let _ = writeln!(
+            text,
+            "pub function m{module}_f{function}({parameter}: Int) -> Int {{\n    \
+             let local = shared_rule(value: {parameter});\n    \
+             add(shared_rule(value: local), {literal})\n}}\n"
+        );
+    }
+    text
+}
+
+fn shared_text(extra: bool) -> String {
+    let mut text = String::from("pub function shared_rule(value: Int) -> Int {\n    value\n}\n");
+    if extra {
+        text.push_str("\npub function shared_extra(value: Int) -> Int {\n    value\n}\n");
+    }
+    text
+}
+
+struct Bench {
+    session: Session,
+    log: Arc<Mutex<Vec<salsa::Event>>>,
+    package: PackageData,
+    first: SourceFile,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+        let manifest = session.set_file_text(
+            VfsPath::in_memory("/bench/package.nv"),
+            "#![project::package(bench)]\n".into(),
+        );
+        let mut files = vec![session.set_file_text(
+            VfsPath::in_memory("/bench/src/shared.nv"),
+            shared_text(false).into(),
+        )];
+        for module in 0..MODULES {
+            files.push(session.set_file_text(
+                VfsPath::in_memory(format!("/bench/src/mods/m{module}.nv")),
+                module_text(module, "input", 0).into(),
+            ));
+        }
+        let first = files[1];
+        let package = session.set_package(
+            VfsPath::in_memory("/bench"),
+            PackageKind::User,
+            Some(manifest),
+            files,
+        );
+        Self {
+            session,
+            log,
+            package,
+            first,
+        }
+    }
+
+    /// Check the first module and return how long it took and which queries ran.
+    fn check(&mut self) -> (Duration, BTreeMap<String, usize>) {
+        self.log.lock().unwrap().clear();
+        let start = Instant::now();
+        let diagnostics = self
+            .session
+            .snapshot()
+            .diagnostics(self.package, self.first)
+            .unwrap()
+            .unwrap();
+        let elapsed = start.elapsed();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let mut executed = BTreeMap::<String, usize>::new();
+        for event in std::mem::take(&mut *self.log.lock().unwrap()) {
+            if let EventKind::WillExecute { database_key } = event.kind {
+                let name = salsa::Database::ingredient_debug_name(
+                    &self.session.db,
+                    database_key.ingredient_index(),
+                );
+                *executed.entry(name.into_owned()).or_default() += 1;
+            }
+        }
+        (elapsed, executed)
+    }
+
+    fn set(&mut self, path: &str, text: String) {
+        self.session
+            .set_file_text(VfsPath::in_memory(path), text.into());
+    }
+}
+
+fn report(name: &str, samples: &[(Duration, BTreeMap<String, usize>)]) {
+    let mut times: Vec<_> = samples
+        .iter()
+        .map(|(time, _)| time.as_secs_f64() * 1e3)
+        .collect();
+    times.sort_by(f64::total_cmp);
+    let mean = times.iter().sum::<f64>() / times.len() as f64;
+    let executed = &samples.last().unwrap().1;
+    let interesting: Vec<_> = executed
+        .iter()
+        .filter(|(name, _)| {
+            matches!(
+                name.as_str(),
+                "package_scope"
+                    | "infer_body"
+                    | "function_effects"
+                    | "package_analysis"
+                    | "item_tree"
+            )
+        })
+        .map(|(name, count)| format!("{name}={count}"))
+        .collect();
+    println!(
+        "{name:<28} mean {mean:8.2} ms  median {:8.2} ms  runs {}  executed: {}",
+        times[times.len() / 2],
+        times.len(),
+        interesting.join(" ")
+    );
+}
+
+#[test]
+#[ignore = "timing probe; run in release with --ignored --nocapture"]
+fn latency_report() {
+    let mut bench = Bench::new();
+    let cold = bench.check();
+    report("cold check", &[cold]);
+
+    let mut samples = Vec::new();
+    for run in 1..=RUNS {
+        bench.set("/bench/src/mods/m0.nv", module_text(0, "input", run));
+        samples.push(bench.check());
+    }
+    report("edit a body", &samples);
+
+    let mut samples = Vec::new();
+    for run in 1..=RUNS {
+        let parameter = if run % 2 == 0 { "input" } else { "value" };
+        bench.set("/bench/src/mods/m0.nv", module_text(0, parameter, 0));
+        samples.push(bench.check());
+    }
+    report("edit a signature", &samples);
+
+    let mut samples = Vec::new();
+    for run in 1..=RUNS {
+        bench.set("/bench/src/shared.nv", shared_text(run % 2 == 1));
+        samples.push(bench.check());
+    }
+    report("add a shared function", &samples);
+}

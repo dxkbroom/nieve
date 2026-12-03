@@ -394,6 +394,8 @@ mod graph_tests;
 #[cfg(test)]
 mod host_tests;
 #[cfg(test)]
+mod latency_tests;
+#[cfg(test)]
 mod ide_tests;
 #[cfg(test)]
 mod scope_tests;
