@@ -324,12 +324,18 @@ impl Snapshot {
     }
 }
 
+mod ide;
+
+pub use ide::{Declaration, FilePosition, Location};
+
 #[cfg(test)]
 mod diagnostics_tests;
 #[cfg(test)]
 mod effect_tests;
 #[cfg(test)]
 mod graph_tests;
+#[cfg(test)]
+mod ide_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
