@@ -338,7 +338,9 @@ pub(crate) fn file_model(
     let mut model = models[index].clone();
     for &function in diagnostics::file_functions(db, package, file) {
         if let BodyInference(Some(body)) = bodies::infer_body(db, function) {
-            model.append_body(body);
+            let mut projected = body.clone();
+            bodies::project_body_spans(db, function, index, &mut projected);
+            model.append_body(&projected);
         }
     }
     let escaping = |callee| {

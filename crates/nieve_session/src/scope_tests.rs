@@ -472,6 +472,163 @@ fn appending_an_unrelated_function_only_checks_its_body() {
 }
 
 #[test]
+fn prepending_an_unrelated_function_only_checks_its_body() {
+    use salsa::{Database as _, plumbing::AsId};
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {"
+        function first() -> Int { add(1, 2) }
+        function second() -> Int { add(first(), 3) }
+    "};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let check = |session: &Session| {
+        assert!(
+            session
+                .snapshot()
+                .diagnostics(package, file)
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+    };
+    check(&session);
+    executed(&session, &log);
+
+    assert_eq!(
+        session.edit_file(&path, 0..0, "function added() -> Int { 1 }\n\n"),
+        Some(file),
+    );
+    check(&session);
+    let snapshot = session.snapshot();
+    let db = &snapshot.db;
+    let added = nieve_analysis::db::package_functions(db, package)
+        .iter()
+        .copied()
+        .find(|id| id.key(db).name == "added")
+        .unwrap();
+    let ran: Vec<_> = std::mem::take(&mut *log.lock().unwrap())
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::WillExecute { database_key }
+                if db.ingredient_debug_name(database_key.ingredient_index()) == "infer_body" =>
+            {
+                Some(database_key.key_index())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ran, [added.as_id()]);
+}
+
+#[test]
+fn prepending_in_a_large_file_only_checks_the_new_body() {
+    use salsa::{Database as _, plumbing::AsId};
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let mut text = String::new();
+    for function in 1..=50 {
+        text.push_str(&format!(
+            "pub function f{function}(input: Int) -> Int {{\n    let local = add(input, 1);\n    add(local, 0)\n}}\n\n"
+        ));
+    }
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let check = |session: &Session| {
+        assert!(
+            session
+                .snapshot()
+                .diagnostics(package, file)
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+    };
+    check(&session);
+    executed(&session, &log);
+
+    assert_eq!(
+        session.edit_file(&path, 0..0, "function added() -> Int { 1 }\n\n"),
+        Some(file),
+    );
+    check(&session);
+    let snapshot = session.snapshot();
+    let db = &snapshot.db;
+    let added = nieve_analysis::db::package_functions(db, package)
+        .iter()
+        .copied()
+        .find(|id| id.key(db).name == "added")
+        .unwrap();
+    let ran: Vec<_> = std::mem::take(&mut *log.lock().unwrap())
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::WillExecute { database_key }
+                if db.ingredient_debug_name(database_key.ingredient_index()) == "infer_body" =>
+            {
+                Some(database_key.key_index())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ran, [added.as_id()], "ran {ran:?}");
+}
+
+#[test]
+fn prepending_shifts_unchanged_body_diagnostic_offsets() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {"
+        function bad() -> Int { true }
+        function good() -> Int { 1 }
+    "};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let bad_offset = text.find("true").unwrap();
+    let diagnostics = |session: &Session| {
+        session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap()
+    };
+    let before = diagnostics(&session)
+        .into_iter()
+        .find(|item| item.code == "nv::semantic::return_type")
+        .expect("return type diagnostic");
+    assert_eq!(before.span.start, bad_offset);
+    executed(&session, &log);
+
+    let insert = "function added() -> Int { 2 }\n\n";
+    assert_eq!(session.edit_file(&path, 0..0, insert), Some(file));
+    let after = diagnostics(&session)
+        .into_iter()
+        .find(|item| item.code == "nv::semantic::return_type")
+        .expect("return type diagnostic");
+    assert_eq!(after.span.start, bad_offset + insert.len());
+    assert_executions(&executed(&session, &log), &[("infer_body", 1)]);
+}
+
+#[test]
 fn an_unrelated_record_keeps_field_access_cached() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());

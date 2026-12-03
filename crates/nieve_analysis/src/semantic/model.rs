@@ -113,6 +113,23 @@ impl FunctionInfo {
             _ => None,
         }
     }
+
+    /// Prepare a declaration for body inference: item-relative parameter binding spans and
+    /// signature fragments that do not depend on the file-wide coordinate map.
+    pub(crate) fn itemize_parameters(&mut self, map: &dyn Fn(Range<usize>) -> Range<usize>) {
+        for parameter in &mut self.parameters {
+            if let Some(binding) = &mut parameter.binding {
+                let span = binding.span.clone();
+                binding.span = map(span);
+            }
+            parameter.signature_prefix = parameter
+                .binding
+                .as_ref()
+                .map(|binding| format!("{}: ", binding.text))
+                .unwrap_or_default();
+            parameter.signature_suffix.clear();
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -124,6 +141,13 @@ pub(crate) struct Local {
     pub(super) ty: Option<Type>,
     pub(super) kind: BindingKind,
     pub(super) show_type_hint: bool,
+}
+
+impl Local {
+    pub(crate) fn map_visible(&mut self, map: &dyn Fn(Range<usize>) -> Range<usize>) {
+        let span = self.visible.clone();
+        self.visible = map(span);
+    }
 }
 
 #[derive(Clone)]

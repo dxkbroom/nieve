@@ -10,12 +10,14 @@ use crate::semantic::{
     TypeLookup, model::FunctionInfo,
 };
 
-use super::{Db, PackageData, package_scope};
+use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
 
 pub(super) struct BodyResolver<'db> {
     pub(super) db: &'db dyn Db,
     pub(super) package: PackageData,
     pub(super) file: usize,
+    pub(super) function: FunctionId<'db>,
+    pub(super) owner: BodyKey,
     pub(super) implementation: Option<BodyKey>,
 }
 
@@ -45,9 +47,15 @@ impl TypeLookup for BodyResolver<'_> {
 
 impl Resolver for BodyResolver<'_> {
     fn function(&self, key: BodyKey) -> &FunctionInfo {
-        callable(self.db, self.package, key)
-            .as_ref()
-            .expect("resolved callable index")
+        if key == self.owner {
+            body_callable(self.db, self.function)
+                .as_ref()
+                .expect("resolved callable index")
+        } else {
+            callable(self.db, self.package, key)
+                .as_ref()
+                .expect("resolved callable index")
+        }
     }
 
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]> {

@@ -8,7 +8,7 @@ use nieve_base::Diagnostic;
 
 use super::{
     CallableKind, Db, FunctionId, PackageData, SourceFile,
-    bodies::infer_body,
+    bodies::{infer_body, project_body_spans},
     effects::{self, function_effects},
     items::item_span_map,
     package_functions, package_inputs, package_scope,
@@ -57,10 +57,17 @@ pub fn file_diagnostics(
         .position(|&input| input == file)?;
     let scoped = package_scope(db, package);
     let scope = &scoped.scope;
-    let bodies: Vec<_> = file_functions(db, package, file)
+    let body_models: Vec<_> = file_functions(db, package, file)
         .iter()
-        .filter_map(|&function| infer_body(db, function).0.as_ref())
+        .filter_map(|&function| {
+            infer_body(db, function).0.as_ref().map(|body| {
+                let mut projected = body.clone();
+                project_body_spans(db, function, index, &mut projected);
+                projected
+            })
+        })
         .collect();
+    let bodies: Vec<_> = body_models.iter().collect();
     let escaping = |callee| {
         effects::function_for_body(db, package, callee)
             .map(|function| function_effects(db, function).clone())
