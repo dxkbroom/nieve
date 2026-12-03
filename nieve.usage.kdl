@@ -38,9 +38,13 @@ cmd check help="Report syntax diagnostics" {
             choices text json
         }
     }
+    flag --host help="Directory of a host package: its `.nv` files declare what a host application provides, and scripts import them as `<directory name>::<module>`" var=#true {
+        arg <DIR>
+    }
     flag "-h --help" help="Print help" action=help builtin=#true
     arg <FILE> help="Nieve source file, source directory, or package directory to check"
     example "nieve check main.nv --format json" help="Inspect diagnostic codes and spans"
+    example "nieve check examples/host/scripts/joined.nv --host examples/host/engine" help="Check a script against the declarations a host application provides"
     output text help="Human-readable diagnostics" default=#true
     output json media_type="application/json" framing=json help="One JSON array of diagnostics"
     select "--format"

@@ -4,7 +4,7 @@ use std::{
 };
 
 use nieve_frontend::{Diagnostic, Package, ParsedSource, is_source_directory, is_source_file};
-use nieve_session::Session;
+use nieve_session::{HostPackageSource, Session};
 
 use crate::report;
 
@@ -13,6 +13,10 @@ use crate::report;
     example(
         "nieve check main.nv --format json",
         help = "Inspect diagnostic codes and spans"
+    ),
+    example(
+        "nieve check examples/host/scripts/joined.nv --host examples/host/engine",
+        help = "Check a script against the declarations a host application provides"
     ),
     output("text", default, help = "Human-readable diagnostics"),
     output(
@@ -31,6 +35,10 @@ pub(super) struct Check {
     /// Diagnostic output format
     #[usage(long, select, default = "text", choices("text", "json"))]
     format: String,
+    /// Directory of a host package: its `.nv` files declare what a host application provides,
+    /// and scripts import them as `<directory name>::<module>`
+    #[usage(long, value_name = "DIR")]
+    host: Vec<PathBuf>,
 }
 
 /// What `nieve check` analyzes and which of its files it reports.
@@ -48,6 +56,15 @@ impl Check {
         let directory = self.file.is_dir();
         let unit = self.unit(directory)?;
         let mut session = Session::new();
+        let hosts = self
+            .host
+            .iter()
+            .map(|directory| HostPackageSource::read_directory(directory))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?;
+        session
+            .set_host_api(hosts)
+            .map_err(|error| error.to_string())?;
         let package = match &unit.package {
             Some(root) => session.load_package(root).and_then(|package| {
                 session.include_files(package, &unit.selected)?;

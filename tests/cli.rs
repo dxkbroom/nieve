@@ -1166,6 +1166,43 @@ fn operation_providers_and_documentation_work_across_workspace_packages() {
 }
 
 #[test]
+fn check_resolves_imports_against_host_packages() {
+    let script = "examples/host/scripts/joined.nv";
+    let without = nieve(&["check", script, "--format", "json"]);
+    assert_eq!(without.status.code(), Some(1), "{without:?}");
+    let without = String::from_utf8(without.stdout).unwrap();
+    assert!(
+        without.contains("nv::semantic::import_outside_package"),
+        "{without}"
+    );
+
+    let with = nieve(&[
+        "check",
+        script,
+        "--host",
+        "examples/host/engine",
+        "--format",
+        "json",
+    ]);
+    assert!(with.status.success(), "{with:?}");
+    assert_eq!(with.stdout, b"[]\n");
+
+    let twice = nieve(&[
+        "check",
+        script,
+        "--host",
+        "examples/host/engine",
+        "--host",
+        "examples/host/engine",
+    ]);
+    assert_eq!(twice.status.code(), Some(2), "{twice:?}");
+    assert_eq!(
+        String::from_utf8(twice.stderr).unwrap().trim(),
+        "error: two host packages are named `engine`"
+    );
+}
+
+#[test]
 fn check_reports_manifest_and_workspace_errors() {
     use std::{
         fs,
