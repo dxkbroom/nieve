@@ -21,7 +21,10 @@ function choose(first: Int, second input: Int, _ fallback: Int) -> Int {
 
 ## Default values
 
-Put `= expression` after the parameter type to make an argument optional. A default is checked where it is declared and can refer to earlier parameters. At a call, supplied arguments are evaluated in source order, then omitted defaults are evaluated in parameter order. Only supplied arguments and explicit type arguments participate in generic inference.
+Put `= expression` after the parameter type to make an argument optional. A default is checked where
+it is declared and can refer to earlier parameters. At a call, supplied arguments are evaluated in
+source order, then omitted defaults are evaluated in parameter order. Only supplied arguments and
+explicit type arguments participate in generic inference.
 
 ```nieve
 function retry_delay(
@@ -37,8 +40,13 @@ function resume_delay(_ deadline_ms: Int) -> Int {
 }
 ```
 
-A later labeled argument can skip earlier defaults. Positional arguments fill the next slot when that slot is positional. Defaults cannot throw. When more than one overload matches the supplied arguments and can fill its remaining parameters with defaults, the call is ambiguous.
+A later labeled argument can skip earlier defaults. Positional arguments fill the next slot when
+that slot is positional. Defaults cannot throw. When more than one overload matches the supplied
+arguments and can fill its remaining parameters with defaults, the call is ambiguous.
 
-See [function declarations](function.md) for the rest of the signature and [function calls](call.md) for how to pass arguments.
+See [function declarations](function.md) for the rest of the signature and [function calls](call.md)
+for how to pass arguments.
 
-Use [`label: default`](call.md#select-a-default-explicitly) to supply a label while retaining the declaration's default. The default is evaluated in parameter order along with other defaults, and it does not supply a type argument for generic inference.
+Use [`label: default`](call.md#select-a-default-explicitly) to supply a label while retaining the
+declaration's default. The default is evaluated in parameter order along with other defaults, and it
+does not supply a type argument for generic inference.

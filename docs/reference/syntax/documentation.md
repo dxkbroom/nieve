@@ -5,7 +5,8 @@ title: Declaration documentation
 description: Attach Markdown documentation to a Nieve declaration.
 ---
 
-Attach `#[meta::doc(#:md("…"))]` immediately before a declaration. The Markdown supplies prose. The signature supplies types, labels, and defaults.
+Attach `#[meta::doc(#:md("…"))]` immediately before a declaration. The Markdown supplies prose. The
+signature supplies types, labels, and defaults.
 
 ## Example
 
@@ -16,6 +17,9 @@ pub function minimum_attempts() -> Int {
 }
 ```
 
-For an operation, attach documentation to the declaration to explain the shared verb. Attach documentation to an overload to describe what that form does. Hover on a resolved operation call shows the selected signature, its provider, and the available documentation.
+For an operation, attach documentation to the declaration to explain the shared verb. Attach
+documentation to an overload to describe what that form does. Hover on a resolved operation call
+shows the selected signature, its provider, and the available documentation.
 
-The compiler recognizes `meta::doc` and `#:md` during analysis. The bundled `nv` sources use the same syntax.
+The compiler recognizes `meta::doc` and `#:md` during analysis. The bundled `nv` sources use the
+same syntax.

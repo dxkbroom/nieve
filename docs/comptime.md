@@ -2,7 +2,8 @@
 
 ## Qualified hash syntax
 
-The preferred direction is a family of qualified `#` prefixes, each establishing a distinct semantic and completion entry point. This replaces the earlier ambiguous bare `#name(...)` direction.
+The preferred direction is a family of qualified `#` prefixes, each establishing a distinct semantic
+and completion entry point. This replaces the earlier ambiguous bare `#name(...)` direction.
 
 | Syntax | Meaning | Completion target |
 | --- | --- | --- |
@@ -14,9 +15,10 @@ The preferred direction is a family of qualified `#` prefixes, each establishing
 | `#={...}` | Explicit compile-time block | Eligible declarations and expressions |
 | `#!macro(...)` | Macro expansion (prefix preferred, macro semantics provisional) | Visible macros |
 
-`#![` and `#!Identifier` are distinguished by the following token. Exact lexer/parser and recovery rules remain to be specified. The bare hash is not a proposed generic invocation syntax.
+`#![` and `#!Identifier` are distinguished by the following token. Exact lexer/parser and recovery
+rules remain to be specified. The bare hash is not a proposed generic invocation syntax.
 
-```
+```text
 let size = #=multiply(1024, 64);
 let pattern = #:Regex("^[a-z]+$");
 let total = #=(add(10, 20));
@@ -26,28 +28,39 @@ let table = #={
 };
 ```
 
-`#:` selects a literal callable with its own signature and generic arguments. It can receive exact source input rather than already evaluated values. See [typed literals](typed_literals.md). Ordinary constructors retain ordinary execution semantics. Type annotations do not trigger domain literal interpretation.
+`#:` selects a literal callable with its own signature and generic arguments. It can receive exact
+source input rather than already evaluated values. See [typed literals](typed_literals.md). Ordinary
+constructors retain ordinary execution semantics. Type annotations do not trigger domain literal
+interpretation.
 
-Attribute arguments and specialized compile-time callable bodies already establish compile-time contexts, so repeated `#=` markers are not preferred for ordinary eligible nested calls. `#:` still explicitly selects literal interpretation inside such contexts.
+Attribute arguments and specialized compile-time callable bodies already establish compile-time
+contexts, so repeated `#=` markers are not preferred for ordinary eligible nested calls. `#:` still
+explicitly selects literal interpretation inside such contexts.
 
-```
+```text
 #[meta::doc(#:md("Returns the **active** user."))]
 #![scope::import(json(path("config.json")), value: config)]
 ```
 
-The attributes above illustrate separate attachment modes, not a valid combined attachment sequence on their own.
+The attributes above illustrate separate attachment modes, not a valid combined attachment sequence
+on their own.
 
 ## Macro direction
 
-A macro is a proposed specialized callable that materializes syntax, rather than a value or attribute effect.
+A macro is a proposed specialized callable that materializes syntax, rather than a value or
+attribute effect.
 
-```
+```text
 macro measure(_ expression: Syntax<Expression>) -> Syntax<Expression>;
 
 let elapsed = #!measure(process_users());
 ```
 
-The macro runs during compilation. Its expansion may execute at runtime. Syntax parameters are not automatically evaluated as runtime values. Attributes primarily produce effects attached to entities; loaders produce reusable CodeObjects; macros expand at invocation sites. Controlled declaration generation effects may eventually bridge attributes and macros without exposing unrestricted compiler mutation.
+The macro runs during compilation. Its expansion may execute at runtime. Syntax parameters are not
+automatically evaluated as runtime values. Attributes primarily produce effects attached to
+entities; loaders produce reusable CodeObjects; macros expand at invocation sites. Controlled
+declaration generation effects may eventually bridge attributes and macros without exposing
+unrestricted compiler mutation.
 
 ## Materialization
 
@@ -60,8 +73,16 @@ The macro runs during compilation. Its expansion may execute at runtime. Syntax 
 | Macro | Syntax |
 | Literal interpreter | Validated typed value |
 
-These operations should track dependencies, provenance, permissions, execution budgets and cache invalidation. Compile-time capability environments are separate from runtime environments. Packages may supply extensions, but installing a package is not unrestricted authority to execute native code or access the host. Editor services have separate activation and authority; see [tooling extensions](tooling.md). A restricted compile-time FuseVM environment remains an implementation direction to investigate, not an established VM API.
+These operations should track dependencies, provenance, permissions, execution budgets and cache
+invalidation. Compile-time capability environments are separate from runtime environments. Packages
+may supply extensions, but installing a package is not unrestricted authority to execute native code
+or access the host. Editor services have separate activation and authority; see
+[tooling extensions](tooling.md). A restricted compile-time FuseVM environment remains an
+implementation direction to investigate, not an established VM API.
 
 ## Open decisions
 
-Compile-time eligibility contracts, syntax quotation and splicing, hygiene, macro expansion ordering, typed versus untyped expansion, precise prefix grammar, compile-time execution restrictions and dependency bootstrap. No macro system is finalized. Runtime representation and execution implementation are deliberately deferred.
+Compile-time eligibility contracts, syntax quotation and splicing, hygiene, macro expansion
+ordering, typed versus untyped expansion, precise prefix grammar, compile-time execution
+restrictions and dependency bootstrap. No macro system is finalized. Runtime representation and
+execution implementation are deliberately deferred.

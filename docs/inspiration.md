@@ -1,8 +1,11 @@
 # Inspirations
 
-Nieve draws inspiration from existing programming languages, runtimes, compilers, analyzers, and developer tools.
+Nieve draws inspiration from existing programming languages, runtimes, compilers, analyzers, and
+developer tools.
 
-These projects are studied for their design decisions, implementation strategies, architectural patterns, and developer experience. They are not necessarily dependencies, nor does their inclusion imply that Nieve intends to reproduce their behavior.
+These projects are studied for their design decisions, implementation strategies, architectural
+patterns, and developer experience. They are not necessarily dependencies, nor does their inclusion
+imply that Nieve intends to reproduce their behavior.
 
 ## Language design
 
@@ -116,7 +119,8 @@ These projects are studied for their design decisions, implementation strategies
 - Array, dictionary, and set initialization.
 - Collection construction from sequences.
 - Type-directed collection literals.
-- Protocol-based literal initialization through `ExpressibleByArrayLiteral` and `ExpressibleByDictionaryLiteral`.
+- Protocol-based literal initialization through `ExpressibleByArrayLiteral` and
+  `ExpressibleByDictionaryLiteral`.
 - Protocols and protocol extensions.
 - Associated types and generic constraints.
 - Value semantics and copy-on-write collections.
@@ -128,7 +132,9 @@ These projects are studied for their design decisions, implementation strategies
 
 #### Menke Technologies
 
-The Menke Technologies ecosystem serves as a reference for studying language implementation in Rust, shared execution infrastructure, and the organization of cooperating language frontends and runtimes.
+The Menke Technologies ecosystem serves as a reference for studying language implementation in Rust,
+shared execution infrastructure, and the organization of cooperating language frontends and
+runtimes.
 
 ##### Strykelang
 
@@ -169,7 +175,8 @@ The Menke Technologies ecosystem serves as a reference for studying language imp
 
 #### Pydantic Monty
 
-Monty serves as a reference for implementing a lightweight, embeddable, and sandboxed interpreter in Rust, with particular emphasis on executing untrusted code within host applications.
+Monty serves as a reference for implementing a lightweight, embeddable, and sandboxed interpreter in
+Rust, with particular emphasis on executing untrusted code within host applications.
 
 Areas of interest:
 
@@ -190,15 +197,19 @@ Areas of interest:
 - Rust-based implementation and host language bindings.
 - Performance and interpreter startup costs.
 
-Monty is particularly relevant to Nieve's embedding architecture, where the host application should retain control over the capabilities, resources, and external functionality available to embedded programs.
+Monty is particularly relevant to Nieve's embedding architecture, where the host application should
+retain control over the capabilities, resources, and external functionality available to embedded
+programs.
 
-Its restricted Python execution model is studied as an architectural reference rather than a restriction on Nieve's intended language semantics.
+Its restricted Python execution model is studied as an architectural reference rather than a
+restriction on Nieve's intended language semantics.
 
 ### Analysis and developer tooling
 
 #### TypeScript Go
 
-The native TypeScript compiler implementation serves as a reference for building a large-scale semantic analysis and language service infrastructure.
+The native TypeScript compiler implementation serves as a reference for building a large-scale
+semantic analysis and language service infrastructure.
 
 Areas of interest:
 
@@ -235,7 +246,8 @@ Areas of interest:
 
 #### EmmyLua
 
-In particular, the Rust implementation of the EmmyLua analyzer serves as a reference for providing rich static tooling for a dynamic programming language.
+In particular, the Rust implementation of the EmmyLua analyzer serves as a reference for providing
+rich static tooling for a dynamic programming language.
 
 Areas of interest:
 
@@ -274,7 +286,8 @@ Areas of interest:
 
 #### Oxc
 
-The Oxc ecosystem serves as a reference for performance-oriented JavaScript and TypeScript language infrastructure implemented in Rust.
+The Oxc ecosystem serves as a reference for performance-oriented JavaScript and TypeScript language
+infrastructure implemented in Rust.
 
 Areas of interest:
 
@@ -324,13 +337,17 @@ Areas of interest:
 - Editor integration.
 - Grammar testing.
 
-Tree-sitter is studied as syntax infrastructure rather than as a replacement for Nieve's semantic analyzer.
+Tree-sitter is studied as syntax infrastructure rather than as a replacement for Nieve's semantic
+analyzer.
 
 ### Technical references
 
-This section maintains a curated index of specifications, documentation, language evolution processes, implementation repositories, and related technical resources.
+This section maintains a curated index of specifications, documentation, language evolution
+processes, implementation repositories, and related technical resources.
 
-Version information is a reference snapshot dated **2026-11-28**. Versions identify the stable state of the referenced ecosystem when reviewed, rather than compatibility targets or dependency requirements.
+Version information is a reference snapshot dated **2026-11-28**. Versions identify the stable state
+of the referenced ecosystem when reviewed, rather than compatibility targets or dependency
+requirements.
 
 #### Language version snapshot
 
@@ -484,7 +501,8 @@ Version information is a reference snapshot dated **2026-11-28**. Versions ident
 - [Luau RFCs](https://rfcs.luau.org/)
 - [Luau documentation](https://luau.org/)
 
-Luau is an additional reference for exploring static typing, analysis, and sandboxing in a Lua-derived language.
+Luau is an additional reference for exploring static typing, analysis, and sandboxing in a
+Lua-derived language.
 
 #### Python references
 
@@ -696,7 +714,8 @@ Luau is an additional reference for exploring static typing, analysis, and sandb
 
 ### Supporting technical references
 
-The following projects and specifications are relevant to implementing Nieve but are not necessarily direct influences on its language semantics.
+The following projects and specifications are relevant to implementing Nieve but are not necessarily
+direct influences on its language semantics.
 
 | Project | Area of interest | References |
 | --- | --- | --- |
@@ -712,7 +731,9 @@ The following projects and specifications are relevant to implementing Nieve but
 
 ### Context, effects, resources and observability
 
-These sources are references for the current Nieve design, not compatibility targets. Existing version references elsewhere in this document are historical; this revision does not claim to have verified latest stable releases.
+These sources are references for the current Nieve design, not compatibility targets. Existing
+version references elsewhere in this document are historical; this revision does not claim to have
+verified latest stable releases.
 
 | Project | Areas to study | References |
 | --- | --- | --- |
@@ -731,13 +752,18 @@ These sources are references for the current Nieve design, not compatibility tar
 | Tokio | Host async scheduling, blocking pools and cancellation limitations | [Documentation](https://tokio.rs/), [API](https://docs.rs/tokio/), [repository](https://github.com/tokio-rs/tokio) |
 | Monty | Host request/resume, external calls, snapshots and pending futures | [Documentation](https://pydantic.dev/docs/monty/), [repository](https://github.com/pydantic/monty) |
 
-Take semantic separation of context, construction and lifetime, not a mandatory Effect wrapper at every call. Prefer typed named requirements, intrinsic effect handling, and standard-library helpers written in Nieve over trusted primitives. Rust owns native resources; a Monty-inspired boundary is not a claim that Monty excludes opaque host object references. Version-specific APIs and FuseVM feasibility still require direct implementation research.
+Take semantic separation of context, construction and lifetime, not a mandatory Effect wrapper at
+every call. Prefer typed named requirements, intrinsic effect handling, and standard-library helpers
+written in Nieve over trusted primitives. Rust owns native resources; a Monty-inspired boundary is
+not a claim that Monty excludes opaque host object references. Version-specific APIs and FuseVM
+feasibility still require direct implementation research.
 
 ### Reference maintenance
 
 References are intended to evolve alongside Nieve.
 
-When studying an implementation or making a language design decision, preference should be given to primary sources:
+When studying an implementation or making a language design decision, preference should be given to
+primary sources:
 
 1. Published language specifications and reference manuals.
 2. Accepted language proposals and RFCs.
@@ -747,6 +773,8 @@ When studying an implementation or making a language design decision, preference
 6. Design discussions and implementation reports.
 7. Secondary educational material.
 
-Where a design decision depends on specific implementation behavior, the relevant release, commit, proposal, or specification revision should be recorded in the corresponding design document.
+Where a design decision depends on specific implementation behavior, the relevant release, commit,
+proposal, or specification revision should be recorded in the corresponding design document.
 
-Inspiration does not constitute adoption. Each language feature and implementation strategy must be evaluated independently against Nieve's design goals.
+Inspiration does not constitute adoption. Each language feature and implementation strategy must be
+evaluated independently against Nieve's design goals.

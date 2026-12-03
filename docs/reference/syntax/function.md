@@ -5,7 +5,9 @@ title: Function declarations
 description: Declare a function with a name, typed parameters, a return type, and a body.
 ---
 
-Write `function`, a name, parameters in parentheses, and `->` followed by the return type. The body's final expression supplies the result if it has no trailing semicolon. A body with no final expression has type `Unit`.
+Write `function`, a name, parameters in parentheses, and `->` followed by the return type. The
+body's final expression supplies the result if it has no trailing semicolon. A body with no final
+expression has type `Unit`.
 
 Use `pub function` to make the function available for import from other modules in the package.
 
@@ -18,8 +20,10 @@ function identity(value input: Int) -> Int {
 ```
 
 > [!NOTE]
-> Use `()` for a function with no parameters. Here the caller writes `value:` and the function body uses `input`.
+> Use `()` for a function with no parameters. Here the caller writes `value:` and the function body
+> uses `input`.
 
 See [function parameters](parameter.md), [function calls](call.md), and [local bindings](let.md).
 
-Put type parameters after the function name, as in `function identity<T>(_ value: T) -> T { value }`. See [generics](generics.md).
+Put type parameters after the function name, as in
+`function identity<T>(_ value: T) -> T { value }`. See [generics](generics.md).

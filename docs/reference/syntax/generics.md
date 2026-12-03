@@ -5,7 +5,8 @@ title: Generics
 description: Declare type parameters and apply generic types and functions with angle brackets.
 ---
 
-Put function type parameters after the name. At a call, put explicit type arguments after the name or let the checker infer them from the arguments.
+Put function type parameters after the name. At a call, put explicit type arguments after the name
+or let the checker infer them from the arguments.
 
 ```nieve
 function keep<T>(_ value: T) -> T {
@@ -18,7 +19,8 @@ function example() -> List<Int> {
 }
 ```
 
-Built-in applied types include `List<T>`, `Set<T>`, `Map<K, V>`, `IndexMap<K, V>`, `Entry<K, V>`, `Option<T>`, and `Result<T, E>`. Type arguments can be nested.
+Built-in applied types include `List<T>`, `Set<T>`, `Map<K, V>`, `IndexMap<K, V>`, `Entry<K, V>`,
+`Option<T>`, and `Result<T, E>`. Type arguments can be nested.
 
 ```nieve
 function empty_by_zone() -> Map<String, List<Int>> {
@@ -26,6 +28,8 @@ function empty_by_zone() -> Map<String, List<Int>> {
 }
 ```
 
-Repeated uses of a type parameter must agree. Supply an explicit type argument when the call provides too little evidence. For example, `keep<List<Int>>([])` gives the empty initializer its element type.
+Repeated uses of a type parameter must agree. Supply an explicit type argument when the call
+provides too little evidence. For example, `keep<List<Int>>([])` gives the empty initializer its
+element type.
 
 See [collection initializers](collection.md) for contextual typing of brackets.

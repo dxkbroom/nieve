@@ -4,7 +4,10 @@
 
 Workspaces coordinate packages. Packages distribute modules. Each source file defines a module.
 
-Nieve uses strict filesystem conventions, first-class workspaces and file-based modules. The canonical workspace and package definitions are `workspace.nv` and `package.nv`; the dependency lockfile is `nieve.lock`. Source and test roots follow the existing README conventions: `src/` and `test/`.
+Nieve uses strict filesystem conventions, first-class workspaces and file-based modules. The
+canonical workspace and package definitions are `workspace.nv` and `package.nv`; the dependency
+lockfile is `nieve.lock`. Source and test roots follow the existing README conventions: `src/` and
+`test/`.
 
 ```text
 my_workspace/
@@ -25,17 +28,25 @@ my_workspace/
             └── lib.nv
 ```
 
-A module owns the declarations in its source file. Directories group module paths. For example, `src/users/service.nv` defines `users::service` within its package. Moving a declaration to another file changes the module that owns it.
+A module owns the declarations in its source file. Directories group module paths. For example,
+`src/users/service.nv` defines `users::service` within its package. Moving a declaration to another
+file changes the module that owns it.
 
-`http.nv` and `https.nv` each declare their own `default_port()`. Run `nieve check examples/modules/basic` to check both independently. [HTTP module](../examples/modules/basic/http.nv) · [HTTPS module](../examples/modules/basic/https.nv)
+`http.nv` and `https.nv` each declare their own `default_port()`. Run
+`nieve check examples/modules/basic` to check both independently.
+[HTTP module](../examples/modules/basic/http.nv) ·
+[HTTPS module](../examples/modules/basic/https.nv)
 
-`nieve check path/to/file.nv` reports diagnostics for the selected file. Pass a source directory to check the files directly inside it. The language server uses unsaved editor buffers when available.
+`nieve check path/to/file.nv` reports diagnostics for the selected file. Pass a source directory to
+check the files directly inside it. The language server uses unsaved editor buffers when available.
 
 ## Scope and imports
 
 Package environment → file module scope → declaration scope → body block → nested block.
 
-Within a package, a file can import selected public functions from another file. Put the import before declarations in the file that uses it. Paths start at the package's `src/` directory. Use `::` between path components and omit the `.nv` extension.
+Within a package, a file can import selected public functions from another file. Put the import
+before declarations in the file that uses it. Paths start at the package's `src/` directory. Use
+`::` between path components and omit the `.nv` extension.
 
 ```nieve
 // src/main.nv
@@ -57,27 +68,45 @@ pub function https_port() -> Int {
 }
 ```
 
-The listener selects `https_port` from the two public functions in `network::ports`. An import brings the public overloads of each selected name into the importing file. Functions without `pub` are private to their file. Importing a name that is already in scope is an error. A sibling file that uses the same function declares its own import.
+The listener selects `https_port` from the two public functions in `network::ports`. An import
+brings the public overloads of each selected name into the importing file. Functions without `pub`
+are private to their file. Importing a name that is already in scope is an error. A sibling file
+that uses the same function declares its own import.
 
 Neovim completion offers the import directive, module paths, and public member names while you type.
-The code actions menu offers a quick fix when a public function in the package can resolve an unknown name.
+The code actions menu offers a quick fix when a public function in the package can resolve an
+unknown name.
 
 ## Decentralized packages
 
-The nearest enclosing directory with a `package.nv` file establishes the package boundary. Passing the package directory to `nieve check` checks every module under `src/` and the optional `test/` tree. Each source file is checked in its own module scope. A nested `package.nv` starts a separate package. Explicitly opened files outside a package's source and test trees are analyzed in isolation.
+The nearest enclosing directory with a `package.nv` file establishes the package boundary. Passing
+the package directory to `nieve check` checks every module under `src/` and the optional `test/`
+tree. Each source file is checked in its own module scope. A nested `package.nv` starts a separate
+package. Explicitly opened files outside a package's source and test trees are analyzed in
+isolation.
 
-Package discovery currently uses the presence of `package.nv`. Try `nieve check examples/packages/basic` to check the [example package](../examples/packages/basic/package.nv). The configuration syntax below describes the planned manifest format.
+Package discovery currently uses the presence of `package.nv`. Try
+`nieve check examples/packages/basic` to check the
+[example package](../examples/packages/basic/package.nv). The configuration syntax below describes
+the planned manifest format.
 
-A directory with a `workspace.nv` file groups the packages directly under it and under its `packages/` directory. A `#![project::dependency(name, source: workspace())]` directive resolves among the packages of the same workspace, and every package depends on the bundled `nv` package implicitly. Try `nieve check examples/workspaces/resize/packages/app`. `nieve check` reports these manifest errors on `package.nv` and `workspace.nv`:
+A directory with a `workspace.nv` file groups the packages directly under it and under its
+`packages/` directory. A `#![project::dependency(name, source: workspace())]` directive resolves
+among the packages of the same workspace, and every package depends on the bundled `nv` package
+implicitly. Try `nieve check examples/workspaces/resize/packages/app`. `nieve check` reports these
+manifest errors on `package.nv` and `workspace.nv`:
 
 - `nv::project::reserved_package_name`: a package named `nv`.
-- `nv::project::unknown_dependency`: no package of that name in the workspace, or the package is not in a workspace.
+- `nv::project::unknown_dependency`: no package of that name in the workspace, or the package is not
+  in a workspace.
 - `nv::project::duplicate_package_name`: two packages with the same name in one workspace.
 - `nv::project::dependency_cycle`: packages that depend on each other.
 - `nv::project::nested_workspace`: a workspace inside another workspace's directory.
 - `nv::project::package_outside_workspace`: a workspace member outside the workspace's directory.
 
-Package identity is independent of distribution. No mandatory central registry. Git, workspace and other independent sources are possible. Exact dependency resolution and version collision rules are deferred.
+Package identity is independent of distribution. No mandatory central registry. Git, workspace and
+other independent sources are possible. Exact dependency resolution and version collision rules are
+deferred.
 
 ```nieve
 // package.nv — proposed configuration API
@@ -90,17 +119,31 @@ Package identity is independent of distribution. No mandatory central registry. 
 
 ## Open decisions
 
-Manifest restrictions, entrypoint discovery, workspace package discovery, lockfile placement for standalone packages, visibility defaults, initialization cycles and dependency resolution algorithms. The exact manifest attribute API and the illustrative declaration syntax are not finalized.
+Manifest restrictions, entrypoint discovery, workspace package discovery, lockfile placement for
+standalone packages, visibility defaults, initialization cycles and dependency resolution
+algorithms. The exact manifest attribute API and the illustrative declaration syntax are not
+finalized.
 
 ## Package-supplied literal and tooling extensions (exploratory)
 
-A package can export named literal families, e.g. `postgres_sql`, and advertise language services. A candidate `literals:` import selector extends the existing categorized import attribute. Tooling registration and activation remain separate; the workspace controls optional tooling and permissions. A conventional `resources/` directory for grammar/query assets is proposed. See [tooling extensions](tooling.md) for the SQL provider and consumer workspace examples. Manifest bootstrap must expose the core Version interpreter before resolving dependencies.
+A package can export named literal families, e.g. `postgres_sql`, and advertise language services. A
+candidate `literals:` import selector extends the existing categorized import attribute. Tooling
+registration and activation remain separate; the workspace controls optional tooling and
+permissions. A conventional `resources/` directory for grammar/query assets is proposed. See
+[tooling extensions](tooling.md) for the SQL provider and consumer workspace examples. Manifest
+bootstrap must expose the core Version interpreter before resolving dependencies.
 
 ## Operation providers and the bundled package
 
-Use `#![scope::import(printing::press, as: Press)]` to bind a module alias. For an operation, `Press::resize(...)` selects that module's contributions. `#![scope::operations(Press, members: [resize])]` makes them eligible for ordinary lookup in that file. Import the operation identity separately to use `resize(...)`.
+Use `#![scope::import(printing::press, as: Press)]` to bind a module alias. For an operation,
+`Press::resize(...)` selects that module's contributions.
+`#![scope::operations(Press, members: [resize])]` makes them eligible for ordinary lookup in that
+file. Import the operation identity separately to use `resize(...)`.
 
-The frontend bundles [the `nv` package](../crates/nieve_core_lib/nv/src/prelude.nv). Its source declares the curated prelude, literal default type names, public aliases, and core operation signatures. A restricted bootstrap lets the bundled package bind primitive type and callable hooks. The public API is analyzed alongside ordinary modules.
+The frontend bundles [the `nv` package](../crates/nieve_core_lib/nv/src/prelude.nv). Its source
+declares the curated prelude, literal default type names, public aliases, and core operation
+signatures. A restricted bootstrap lets the bundled package bind primitive type and callable hooks.
+The public API is analyzed alongside ordinary modules.
 
 Everything Nieve ships lives under `nv`; there is no separate standard library. The modules are:
 
@@ -117,19 +160,27 @@ Everything Nieve ships lives under `nv`; there is no separate standard library. 
 | `nv::lang` | Home of the attribute namespaces (`scope`, `compiler`, `meta`, `contract`, `lint`, `diagnostic`, `project`, `tooling`) |
 | `nv::prelude` | The curated names every module sees without an import |
 
-The prelude re-exports the numeric types, everything in `nv::core`, `String`, the collections, `Option`, `Result`, `throw`, and the `add`, `subtract`, `divide` and `less_than` operations. Reach anything else by its full path or import it, for example `#![scope::import(nv::text, types: [Text])]`.
+The prelude re-exports the numeric types, everything in `nv::core`, `String`, the collections,
+`Option`, `Result`, `throw`, and the `add`, `subtract`, `divide` and `less_than` operations. Reach
+anything else by its full path or import it, for example
+`#![scope::import(nv::text, types: [Text])]`.
 
-The attribute namespaces are still recognized by the frontend rather than declared in `nv::lang`; see [attributes](attributes.md).
+The attribute namespaces are still recognized by the frontend rather than declared in `nv::lang`;
+see [attributes](attributes.md).
 
 ## The prelude and shadowing
 
 A name resolves in this order: local declarations, then explicit imports, then the prelude.
 
-- A struct, function or operation that reuses a prelude name hides the prelude item in that module. The checker reports the warning `nv::semantic::shadows_prelude`.
-- The bundled item stays reachable through its qualified path, for example `nv::outcome::Option<Int>` or `nv::op::add(1, 2)`.
+- A struct, function or operation that reuses a prelude name hides the prelude item in that module.
+  The checker reports the warning `nv::semantic::shadows_prelude`.
+- The bundled item stays reachable through its qualified path, for example
+  `nv::outcome::Option<Int>` or `nv::op::add(1, 2)`.
 - An explicit import can bring in a name the prelude already provides, without a warning.
-- Importing a name that a local declaration or another import already binds is still the error `nv::semantic::import_conflict`.
-- `nv` is reserved. A module alias named `nv` is the error `nv::semantic::reserved_name`, and every `nv::` path refers to the bundled package.
+- Importing a name that a local declaration or another import already binds is still the error
+  `nv::semantic::import_conflict`.
+- `nv` is reserved. A module alias named `nv` is the error `nv::semantic::reserved_name`, and every
+  `nv::` path refers to the bundled package.
 
 ```nieve
 struct Option {
@@ -140,4 +191,5 @@ function local(_ value: Option) -> Int { value.value }
 function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> { value }
 ```
 
-Hover shows which declaration a name resolved to. A bundled type shows its `nv::` path, and a shadowing struct names the prelude type it hides.
+Hover shows which declaration a name resolved to. A bundled type shows its `nv::` path, and a
+shadowing struct names the prelude type it hides.

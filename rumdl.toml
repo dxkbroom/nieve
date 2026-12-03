@@ -1,8 +1,11 @@
 # rumdl configuration file
 
 [global]
-disable = ["MD013"]
-
 exclude = [".agents", "CHANGELOG.md"]
 
 respect-gitignore = true
+
+[MD013]
+line-length = 100
+reflow = true
+code-blocks = false
