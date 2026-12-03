@@ -137,3 +137,101 @@ fn editing_a_leaf_reruns_only_its_dependents() {
     // `leaf` changed and `middle` reads it; `unrelated` and every bundled callable are reused.
     assert_eq!(executed(&session), 2);
 }
+
+#[test]
+fn self_recursion_throws_what_its_body_throws() {
+    let mut session = Session::new();
+    let (package, _) = package(
+        &mut session,
+        indoc! {r#"
+            function countdown(n: Int) -> Int {
+                if less_than(n, 0) { throw(Failure(code: n)); };
+                countdown(n: subtract(n, 1))
+            }
+
+            function loop_forever(n: Int) -> Int { loop_forever(n: n) }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::new());
+    assert_eq!(inferred(&session, package), ["throws Failure"]);
+}
+
+#[test]
+fn an_error_entering_a_long_cycle_reaches_every_member() {
+    let mut session = Session::new();
+    let (package, _) = package(
+        &mut session,
+        indoc! {r#"
+            function first(n: Int) -> Int { second(n: n) }
+
+            function second(n: Int) -> Int { third(n: n) }
+
+            function third(n: Int) -> Int {
+                if less_than(n, 0) { throw(Other(code: n)); };
+                first(n: subtract(n, 1))
+            }
+
+            function outside() -> Int { second(n: 3) }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::new());
+    assert_eq!(
+        inferred(&session, package),
+        [
+            "throws Other",
+            "throws Other",
+            "throws Other",
+            "throws Other"
+        ]
+    );
+}
+
+#[test]
+fn a_cycle_collects_the_errors_of_every_member() {
+    let mut session = Session::new();
+    let (package, _) = package(
+        &mut session,
+        indoc! {r#"
+            function left(n: Int) -> Int {
+                if less_than(n, 0) { throw(Failure(code: n)); };
+                right(n: subtract(n, 1))
+            }
+
+            function right(n: Int) -> Int {
+                if less_than(n, 5) { throw(Other(code: n)); };
+                left(n: subtract(n, 1))
+            }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::new());
+    let labels = inferred(&session, package);
+    assert_eq!(labels.len(), 2);
+    assert_eq!(labels[0], labels[1]);
+    assert!(
+        labels[0].contains("Failure") && labels[0].contains("Other"),
+        "{labels:?}"
+    );
+}
+
+#[test]
+fn generic_errors_are_substituted_through_a_cycle() {
+    let mut session = Session::new();
+    let (package, _) = package(
+        &mut session,
+        indoc! {r#"
+            function fail<E>(error: E) -> Int { throw(error) }
+
+            function retry(n: Int) -> Int {
+                if less_than(n, 0) { fail(error: Failure(code: n)); };
+                again(n: subtract(n, 1))
+            }
+
+            function again(n: Int) -> Int { retry(n: n) }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::new());
+    assert_eq!(
+        inferred(&session, package),
+        ["throws E", "throws Failure", "throws Failure"]
+    );
+}
