@@ -70,8 +70,13 @@ type. `users |> $$.filter { $0.active }` is the explicit method form.
 
 `$0` remains a lambda parameter; `$$` remains the pipeline topic.
 
+## Composition is not a pipeline
+
+`>>` composes callable values. It does not insert a left-hand argument. See
+[callables](callables.md). `|>` and `>>` use the same chaining layer but do not mix in one chain.
+
 ## Out of scope
 
-`$` holes and `>>` wait for composition work. `pipe()` and `flow()` wait for variadic generics.
-Backward piping is not adopted. Pipelines do not unwrap `Option` or `Result`. UFCS was considered
-and rejected: a free function cannot be called with a dot.
+`pipe()` and `flow()` wait for variadic generics. Backward piping is not adopted. Pipelines do not
+unwrap `Option` or `Result`. UFCS was considered and rejected: a free function cannot be called
+with a dot.

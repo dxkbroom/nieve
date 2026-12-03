@@ -13,6 +13,10 @@ selection. The expanded callable source adds expression blocks, pipelines and se
 document retains those commitments and develops the previously open questions rather than replacing
 them.
 
+Partial application and composition derive a `function(...)` type without a new declaration. Hover
+shows that type; see [callables](callables.md#derived-signatures). Defaults remain omitted from the
+type even when a remaining defaulted parameter may still be left off at a later call.
+
 ## 2. Parameter declarations and calls
 
 Preferred Swift-inspired grammar:

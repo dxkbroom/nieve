@@ -30,8 +30,11 @@ function load_user(_ id: Int) -> User {
 
 Effects are upper bounds on behavior, combined conservatively across possible paths. Mandatory
 requirements dominate optional uses of the same identity. Effects of argument evaluation are
-distinct from invoking the callee. Deferred/lazy expressions carry latent effects; merely
-constructing a callable is not invoking it. The analyzer must distinguish when effects occur.
+distinct from invoking the callee. Bound arguments of `$` partial application run at construction;
+the original callable's `throws` stay on the derived function type. `>>` unions the `throws` sets of
+its stages as ordinary error unions. See [callables](callables.md). Deferred/lazy expressions carry
+latent effects; merely constructing a callable is not invoking it. The analyzer must distinguish
+when effects occur.
 Default parameters, recursion, overload selection, and public effect compatibility require
 specification.
 
