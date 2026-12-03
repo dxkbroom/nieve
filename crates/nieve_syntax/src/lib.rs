@@ -145,6 +145,11 @@ impl ParsedSource {
     /// Parse `new_text`, which is `old_text` with `range` replaced by `replacement`, reusing the
     /// unchanged parts of this tree. The result equals a fresh parse of `new_text`.
     ///
+    /// Tree-sitter's error recovery depends on which subtrees it reuses, so an incremental parse
+    /// of text with syntax errors can recover differently from a fresh one. When the incremental
+    /// tree has an error, the text is parsed again from scratch, which keeps diagnostics the
+    /// same however the text was reached.
+    ///
     /// `range` must be a valid byte range of `old_text` on character boundaries.
     pub fn reparse(
         &self,
@@ -169,7 +174,11 @@ impl ParsedSource {
             old_end_position: point(old_text, range.end),
             new_end_position: point(new_text, new_end),
         });
-        parse_with(new_text, Some(&tree))
+        let parsed = parse_with(new_text, Some(&tree))?;
+        if parsed.tree.root_node().has_error() {
+            return parse_with(new_text, None);
+        }
+        Ok(parsed)
     }
 }
 
@@ -235,39 +244,43 @@ mod reparse_tests {
             "throws ",
             "match ",
         ];
-        let mut random = Lcg(7);
         let mut edits = 0;
-        for path in &paths {
-            let mut text = std::fs::read_to_string(path).unwrap();
-            let mut parsed = parse(&text).unwrap();
-            for _ in 0..40 {
-                let start = boundary(&text, random.next(text.len() + 1));
-                let end = boundary(&text, (start + random.next(12)).min(text.len())).max(start);
-                let replacement = snippets[random.next(snippets.len())];
-                let mut updated = text.clone();
-                updated.replace_range(start..end, replacement);
-                parsed = parsed
-                    .reparse(&text, start..end, replacement, &updated)
-                    .unwrap();
-                text = updated;
-                let fresh = parse(&text).unwrap();
-                assert_eq!(
-                    (
-                        parsed.syntax_tree(),
-                        parsed.pretty_tree(&text),
-                        parsed.syntax_diagnostics()
-                    ),
-                    (
-                        fresh.syntax_tree(),
-                        fresh.pretty_tree(&text),
-                        fresh.syntax_diagnostics()
-                    ),
-                    "{}: after replacing {start}..{end} with {replacement:?}",
-                    path.display()
-                );
-                edits += 1;
+        // Several seeds, each walking every example, so a change to the examples cannot hide a
+        // divergence by shifting the one random sequence.
+        for seed in [7, 11, 13, 17, 19, 23, 29, 31] {
+            let mut random = Lcg(seed);
+            for path in &paths {
+                let mut text = std::fs::read_to_string(path).unwrap();
+                let mut parsed = parse(&text).unwrap();
+                for _ in 0..40 {
+                    let start = boundary(&text, random.next(text.len() + 1));
+                    let end = boundary(&text, (start + random.next(12)).min(text.len())).max(start);
+                    let replacement = snippets[random.next(snippets.len())];
+                    let mut updated = text.clone();
+                    updated.replace_range(start..end, replacement);
+                    parsed = parsed
+                        .reparse(&text, start..end, replacement, &updated)
+                        .unwrap();
+                    text = updated;
+                    let fresh = parse(&text).unwrap();
+                    assert_eq!(
+                        (
+                            parsed.syntax_tree(),
+                            parsed.pretty_tree(&text),
+                            parsed.syntax_diagnostics()
+                        ),
+                        (
+                            fresh.syntax_tree(),
+                            fresh.pretty_tree(&text),
+                            fresh.syntax_diagnostics()
+                        ),
+                        "seed {seed}, {}: after replacing {start}..{end} with {replacement:?}",
+                        path.display()
+                    );
+                    edits += 1;
+                }
             }
         }
-        assert!(edits > 1000, "{edits}");
+        assert!(edits > 10_000, "{edits}");
     }
 }
