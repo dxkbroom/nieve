@@ -43,6 +43,13 @@ impl VfsPath {
         Ok(Self(normalized))
     }
 
+    /// A path for a file that lives in memory only, such as a bundled module, taken as given.
+    ///
+    /// The path is used for identity and display; nothing resolves it on disk.
+    pub fn in_memory(path: impl Into<PathBuf>) -> Self {
+        Self(path.into())
+    }
+
     pub fn as_path(&self) -> &Path {
         &self.0
     }
