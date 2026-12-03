@@ -313,6 +313,10 @@ impl SemanticModel {
         &self.diagnostics
     }
 
+    pub(crate) fn body_effects(&self) -> &[super::effects::Effect] {
+        &self.effects
+    }
+
     /// Resolve the identifier or label at a byte offset.
     pub fn symbol_at(&self, offset: usize) -> Option<Symbol> {
         let (id, kind) = self.occurrence_at(offset)?;

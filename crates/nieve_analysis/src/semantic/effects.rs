@@ -10,6 +10,22 @@ use super::{
     types::{EffectSet, Primitive, Type},
 };
 
+/// Projected body fields used when merging one file's semantic diagnostics.
+#[derive(Clone)]
+pub(crate) struct ProjectedBodyForDiagnostics {
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) effects: Vec<Effect>,
+}
+
+impl ProjectedBodyForDiagnostics {
+    pub(crate) fn from_body(body: &SemanticModel) -> Self {
+        Self {
+            diagnostics: body.diagnostics().to_vec(),
+            effects: body.body_effects().to_vec(),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct CallTarget {
     pub(crate) id: BodyKey,
@@ -38,7 +54,7 @@ impl CallTarget {
 }
 
 #[derive(Clone)]
-pub(super) struct Effect {
+pub(crate) struct Effect {
     pub caller: Option<BodyKey>,
     pub target: CallTarget,
     pub span: Range<usize>,

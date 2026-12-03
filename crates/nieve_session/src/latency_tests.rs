@@ -8,7 +8,8 @@
 //! Stack `#59` landed stable item-relative `infer_body` caches (merge `492115b`). At 8,000
 //! functions (release, with diagnostics) the post-stack baseline is roughly: cold check ≈ 286 ms
 //! (`infer_body` still 8,000 on first check), body edit ≈ 114 ms (`infer_body` = 1), append ≈
-//! 320 ms (`infer_body` = 1). Assembly probes (`assembly_probe` feature, on for `bench:incremental`)
+//! 320 ms → ~255 ms after per-function diagnostics projection, `infer_body` = 1). Assembly probes
+//! (`assembly_probe` feature, on for `bench:incremental`)
 //! record `file_diagnostics` / `file_model` clone and `project_body_spans` counts. Re-run
 //! `large_file_report` after changes and update the summary at the end of its output.
 
@@ -187,8 +188,16 @@ fn infer_body_count(samples: &[Sample]) -> usize {
 }
 
 #[cfg(feature = "assembly_probe")]
-fn report_assembly_counts(name: &str, clones: usize, projections: usize) {
-    println!("{name:<28} body_model_clone={clones:<6}  project_body_spans={projections}");
+fn report_assembly_counts(
+    name: &str,
+    clones: usize,
+    projections: usize,
+    diagnostic_projections: usize,
+) {
+    println!(
+        "{name:<28} body_model_clone={clones:<6}  project_body_spans={projections}  \
+         project_body_diagnostic_spans={diagnostic_projections}"
+    );
 }
 
 #[cfg(feature = "assembly_probe")]
@@ -217,13 +226,14 @@ impl Bench {
         (start.elapsed(), self.executed())
     }
 
-    fn check_with_assembly_counts(&mut self) -> (Sample, usize, usize) {
+    fn check_with_assembly_counts(&mut self) -> (Sample, usize, usize, usize) {
         nieve_analysis::assembly_probe::reset();
         let sample = self.check();
         (
             sample,
             nieve_analysis::assembly_probe::body_model_clones(),
             nieve_analysis::assembly_probe::project_body_spans_calls(),
+            nieve_analysis::assembly_probe::project_body_diagnostic_spans_calls(),
         )
     }
 }
@@ -250,6 +260,7 @@ fn report(name: &str, samples: &[Sample]) {
                     | "infer_body"
                     | "function_effects"
                     | "package_analysis"
+                    | "body_file_diagnostics"
                     | "file_diagnostics"
                     | "file_model"
                     | "initializer_delegations"
@@ -546,6 +557,7 @@ fn large_file_report() {
         usize,
         usize,
         usize,
+        usize,
     )>;
     #[cfg(not(feature = "assembly_probe"))]
     let mut targets_8k = None::<(f64, f64, usize, f64, usize, f64, usize, usize, usize)>;
@@ -559,7 +571,20 @@ fn large_file_report() {
         let last_name = format!("f{}", functions - 1);
         println!("\n{functions} functions ({} KiB)", source.len() / 1024);
         #[cfg(feature = "assembly_probe")]
+        let ((cold, counts), cold_clones, cold_projections, cold_diagnostic_projections) =
+            bench.check_with_assembly_counts();
+        #[cfg(not(feature = "assembly_probe"))]
+        let (cold, counts) = bench.check();
+        report("cold setup + check", &[(setup + cold, counts.clone())]);
+        report("cold check", &[(cold, counts.clone())]);
+        #[cfg(feature = "assembly_probe")]
         {
+            report_assembly_counts(
+                "cold check assembly",
+                cold_clones,
+                cold_projections,
+                cold_diagnostic_projections,
+            );
             report("assembly: package_scope", &[bench.package_scope_pass()]);
             report(
                 "assembly: file_diagnostics",
@@ -567,14 +592,6 @@ fn large_file_report() {
             );
             report("assembly: file_model", &[bench.file_model_pass()]);
         }
-        #[cfg(feature = "assembly_probe")]
-        let ((cold, counts), cold_clones, cold_projections) = bench.check_with_assembly_counts();
-        #[cfg(not(feature = "assembly_probe"))]
-        let (cold, counts) = bench.check();
-        report("cold setup + check", &[(setup + cold, counts.clone())]);
-        report("cold check", &[(cold, counts.clone())]);
-        #[cfg(feature = "assembly_probe")]
-        report_assembly_counts("cold check assembly", cold_clones, cold_projections);
         report("warm declaration pass", &[bench.declaration_pass()]);
         let mut body_edit_samples = None;
         for (name, edit) in [
@@ -656,6 +673,7 @@ fn large_file_report() {
                     infer_body_count(remove_samples.as_ref().unwrap()),
                     cold_clones,
                     cold_projections,
+                    cold_diagnostic_projections,
                 ));
             }
             #[cfg(not(feature = "assembly_probe"))]
@@ -701,6 +719,7 @@ fn large_file_report() {
         remove_infer,
         cold_clones,
         cold_projections,
+        cold_diagnostic_projections,
     )) = targets_8k
     {
         println!(
@@ -711,7 +730,8 @@ fn large_file_report() {
              prepend {prepend_ms:.0} ms, infer_body={prepend_infer} (target 1)\n  \
              middle infer_body={middle_infer} (target 1)\n  \
              remove infer_body={remove_infer} (target 0)\n  \
-             cold assembly body_model_clone={cold_clones} project_body_spans={cold_projections}"
+             cold assembly body_model_clone={cold_clones} project_body_spans={cold_projections} \
+             project_body_diagnostic_spans={cold_diagnostic_projections}"
         );
     }
     #[cfg(not(feature = "assembly_probe"))]
