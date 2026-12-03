@@ -81,9 +81,31 @@ fn syntax_examples_report_errors_and_keep_the_parse_tree() {
         let output = nieve(&["check", &file, "--format", "json"]);
         assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
         let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(diagnostics.len(), 1, "{file}");
-        assert_eq!(diagnostics[0]["code"], code);
-        assert_eq!(diagnostics[0]["message"], message);
+        let syntax: Vec<_> = diagnostics
+            .iter()
+            .filter(|diagnostic| {
+                diagnostic["code"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("nv::syntax::")
+            })
+            .collect();
+        assert_eq!(syntax.len(), 1, "{file}");
+        assert_eq!(syntax[0]["code"], code);
+        assert_eq!(syntax[0]["message"], message);
+        // Semantic diagnostics of the recovered tree are reported too: the call to the
+        // undeclared `identity` survives the missing `)`.
+        let semantic: Vec<_> = diagnostics
+            .iter()
+            .filter(|diagnostic| !syntax.contains(diagnostic))
+            .map(|diagnostic| diagnostic["code"].as_str().unwrap())
+            .collect();
+        let expected: &[&str] = if name == "missing_closing_paren.nv" {
+            &["nv::semantic::unknown_function"]
+        } else {
+            &[]
+        };
+        assert_eq!(semantic, expected, "{file}");
     }
 
     let missing_paren = "examples/syntax/invalid/missing_closing_paren.nv";
@@ -409,7 +431,10 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
     assert_eq!(broken.status.code(), Some(1), "{broken:?}");
     let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&broken.stdout).unwrap();
     let insertion = broken_import.find(')').unwrap();
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    // The syntax error comes first, then what the recovered file means: the import selects
+    // nothing, so `helper` is unknown.
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    assert_eq!(diagnostics[1]["code"], "nv::semantic::unknown_function");
     assert_eq!(diagnostics[0]["code"], "nv::syntax::missing_token");
     assert_eq!(
         diagnostics[0]["message"],

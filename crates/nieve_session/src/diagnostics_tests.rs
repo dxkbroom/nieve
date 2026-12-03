@@ -48,7 +48,7 @@ fn detached(session: &mut Session, path: &VfsPath, text: &str) -> PackageData {
 }
 
 #[test]
-fn syntax_errors_replace_semantic_diagnostics() {
+fn syntax_errors_are_reported_with_semantic_diagnostics() {
     let mut session = Session::new();
     let path = VfsPath::in_memory("/memory/main.nv");
     let package = detached(&mut session, &path, "function main() -> Int { missing }\n");
@@ -67,9 +67,12 @@ fn syntax_errors_replace_semantic_diagnostics() {
         "function main() -> Int { missing }\nfunction (\n".into(),
     );
     let codes = codes(&session);
-    assert!(!codes.is_empty());
+    assert_eq!(codes[0], "nv::semantic::unknown_name", "{codes:?}");
+    assert!(codes.len() > 1, "{codes:?}");
     assert!(
-        codes.iter().all(|code| code.starts_with("nv::syntax::")),
+        codes[1..]
+            .iter()
+            .all(|code| code.starts_with("nv::syntax::")),
         "{codes:?}"
     );
 }
