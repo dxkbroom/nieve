@@ -2151,7 +2151,7 @@ impl SemanticModel {
         };
         if let Type::Applied(Primitive::Entry, arguments) = base {
             return match name.text.as_str() {
-                "key" => arguments.first().is_some(),
+                "key" => !arguments.is_empty(),
                 "value" => arguments.get(1).is_some(),
                 _ => false,
             };
@@ -2229,16 +2229,12 @@ impl SemanticModel {
 
     fn call_inherent_method(
         &mut self,
-        name: &Text,
+        call: CallSite<'_>,
         base: &Expr,
-        span: &Range<usize>,
-        arguments: &[Argument],
-        argument_types: &[Option<Type>],
-        contextual: bool,
-        explicit_types: Option<&[Type]>,
         body: Body<'_>,
         scope: Scope<'_>,
     ) -> Option<Type> {
+        let name = call.callee;
         let receiver = self.resolve_expression(base, body, scope);
         if receiver == Some(Type::Builtin(Primitive::Never)) {
             return receiver;
@@ -2266,24 +2262,24 @@ impl SemanticModel {
             }
             return None;
         }
-        let mut call_arguments = Vec::with_capacity(arguments.len() + 1);
+        let mut call_arguments = Vec::with_capacity(call.arguments.len() + 1);
         call_arguments.push(Argument {
             span: 0..0,
             label: None,
             value: Some(base.clone()),
         });
-        call_arguments.extend_from_slice(arguments);
-        let mut types = Vec::with_capacity(argument_types.len() + 1);
+        call_arguments.extend_from_slice(call.arguments);
+        let mut types = Vec::with_capacity(call.argument_types.len() + 1);
         types.push(receiver);
-        types.extend_from_slice(argument_types);
+        types.extend_from_slice(call.argument_types);
         self.resolve_candidates(
             CallSite {
                 callee: name,
-                span,
+                span: call.span,
                 arguments: &call_arguments,
                 argument_types: &types,
-                contextual,
-                explicit_types,
+                contextual: call.contextual,
+                explicit_types: call.explicit_types,
             },
             body,
             scope,
@@ -2656,13 +2652,15 @@ impl SemanticModel {
                 let callee = callee.as_deref()?;
                 if let Expr::Field { base, name, .. } = callee {
                     return self.call_inherent_method(
-                        name,
+                        CallSite {
+                            callee: name,
+                            span,
+                            arguments,
+                            argument_types: &argument_types,
+                            contextual,
+                            explicit_types: explicit.as_deref(),
+                        },
                         base,
-                        span,
-                        arguments,
-                        &argument_types,
-                        contextual,
-                        explicit.as_deref(),
                         body,
                         scope,
                     );
