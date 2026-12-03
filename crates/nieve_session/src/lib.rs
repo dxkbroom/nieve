@@ -17,7 +17,7 @@ use std::{
 };
 
 use nieve_analysis::{
-    Diagnostic, FileId, ModuleAnalysis, ParsedSource,
+    Diagnostic, ModuleAnalysis, ParsedSource,
     db::{self, Database, PackageGraph, SessionConfig},
 };
 use nieve_base::VfsPath;
@@ -264,20 +264,9 @@ impl Snapshot {
         package: PackageData,
         file: SourceFile,
     ) -> Result<Option<Vec<Diagnostic>>, Cancelled> {
-        let index = Cancelled::catch(AssertUnwindSafe(|| {
-            db::package_inputs(&self.db, package)
-                .files
-                .iter()
-                .position(|&other| other == file)
-        }))?;
-        let Some(index) = index else {
-            return Ok(None);
-        };
-        Ok(Some(
-            self.analysis(package)?
-                .diagnostics(FileId::new(index))
-                .to_vec(),
-        ))
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::file_diagnostics(&self.db, package, file).map(<[Diagnostic]>::to_vec)
+        }))
     }
 
     /// The resolved package graph of everything the session has loaded.
@@ -335,6 +324,8 @@ impl Snapshot {
     }
 }
 
+#[cfg(test)]
+mod diagnostics_tests;
 #[cfg(test)]
 mod effect_tests;
 #[cfg(test)]
