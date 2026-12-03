@@ -76,6 +76,73 @@ pub(crate) enum ResolvedPayload {
     Named(Vec<Option<Type>>),
 }
 
+/// The variants of one enum, cloned so a body can depend on that enum without the rest of the
+/// package scope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EnumShape {
+    pub key: ItemKey,
+    pub arity: usize,
+    pub type_parameters: Vec<nieve_base::Name>,
+    pub variants: Vec<VariantShape>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VariantShape {
+    pub name: Option<nieve_base::Name>,
+    pub payload: VariantShapePayload,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum VariantShapePayload {
+    Unit,
+    Positional(Option<Type>),
+    Named(Vec<(Option<nieve_base::Name>, Option<Type>)>),
+}
+
+impl Enumeration {
+    pub(crate) fn shape(&self) -> EnumShape {
+        EnumShape {
+            key: self.key,
+            arity: self.declaration.type_parameters.len(),
+            type_parameters: self
+                .declaration
+                .type_parameters
+                .iter()
+                .map(|parameter| parameter.text)
+                .collect(),
+            variants: self
+                .declaration
+                .variants
+                .iter()
+                .zip(&self.payloads)
+                .map(|(variant, payload)| VariantShape {
+                    name: variant.name.as_ref().map(|name| name.text),
+                    payload: match (payload, &variant.payload) {
+                        (ResolvedPayload::Unit, _) => VariantShapePayload::Unit,
+                        (ResolvedPayload::Positional(ty), _) => {
+                            VariantShapePayload::Positional(ty.clone())
+                        }
+                        (ResolvedPayload::Named(types), crate::ast::EnumPayload::Named(fields)) => {
+                            VariantShapePayload::Named(
+                                fields
+                                    .iter()
+                                    .zip(types)
+                                    .map(|(field, ty)| {
+                                        (field.name.as_ref().map(|name| name.text), ty.clone())
+                                    })
+                                    .collect(),
+                            )
+                        }
+                        (ResolvedPayload::Named(types), _) => VariantShapePayload::Named(
+                            types.iter().cloned().map(|ty| (None, ty)).collect(),
+                        ),
+                    },
+                })
+                .collect(),
+        }
+    }
+}
+
 pub(super) fn collect(
     files: &[Input<'_>],
     modules: &Modules,

@@ -29,7 +29,7 @@ use super::{
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeLookup, TypeScope};
 use super::source_text::{Input, SourceText};
-use super::types::{EffectSet, FunctionParam, Primitive, Type};
+use super::types::{EffectSet, EnumType, FunctionParam, Primitive, Type};
 
 pub(crate) use collections::CollectionImpl;
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
@@ -68,6 +68,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>>;
     fn operation(&self, name: &str) -> Option<Candidates>;
+    fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape>;
 }
 
 pub(crate) struct PackageResolver<'s> {
@@ -158,6 +159,12 @@ impl Resolver for PackageResolver<'_> {
             &self.package.modules,
             &self.package.functions,
         )
+    }
+
+    fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape> {
+        self.package
+            .enumeration_by_key(key)
+            .map(records::Enumeration::shape)
     }
 }
 
@@ -868,7 +875,6 @@ pub(crate) struct PackageScope {
     pub(super) records: Vec<Record>,
     record_positions: HashMap<ItemKey, usize>,
     pub(super) enumerations: Vec<records::Enumeration>,
-    #[allow(dead_code)]
     enum_positions: HashMap<ItemKey, usize>,
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
@@ -926,6 +932,15 @@ impl PackageScope {
 
     fn record_by_key(&self, key: ItemKey) -> Option<&Record> {
         self.records.get(*self.record_positions.get(&key)?)
+    }
+
+    pub(crate) fn enumeration_by_key(&self, key: ItemKey) -> Option<&records::Enumeration> {
+        self.enumerations.get(*self.enum_positions.get(&key)?)
+    }
+
+    pub(crate) fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape> {
+        self.enumeration_by_key(key)
+            .map(records::Enumeration::shape)
     }
 
     /// Preserve the default expressions' local identities within this callable.
@@ -2286,6 +2301,8 @@ impl SemanticModel {
                             self.use_function(body, key);
                         }
                     }
+                } else if let Some(result) = self.resolve_variant_name(name, expected, scope) {
+                    return result;
                 } else {
                     self.diagnostics.push(Diagnostic {
                         code: "nv::semantic::unknown_name",
@@ -2370,6 +2387,7 @@ impl SemanticModel {
                         contextual,
                         explicit_types: explicit.as_deref(),
                     },
+                    expected,
                     body,
                     scope,
                 )
@@ -2486,12 +2504,233 @@ impl SemanticModel {
         Some(function.return_type.clone())
     }
 
+    fn resolve_variant_name(
+        &mut self,
+        name: &Text,
+        expected: Option<&Type>,
+        scope: Scope<'_>,
+    ) -> Option<Option<Type>> {
+        let found = self.lookup_variant(name.text.as_str(), name.span.clone(), scope)?;
+        let Some((shape, variant)) = found else {
+            return Some(None);
+        };
+        if !matches!(variant.payload, records::VariantShapePayload::Unit) {
+            self.report(
+                "nv::semantic::no_match",
+                format!(
+                    "variant `{}` requires a payload",
+                    variant
+                        .name
+                        .map_or_else(|| "?".to_owned(), |name| name.to_string())
+                ),
+                name.span.clone(),
+            );
+            return Some(None);
+        }
+        let substitutions = match variant_substitutions(&shape, expected, None) {
+            Ok(substitutions) => substitutions,
+            Err(actual) => {
+                self.report_type_argument_count(shape.arity, actual, name.span.clone());
+                return Some(None);
+            }
+        };
+        Some(self.finish_variant(name.span.clone(), shape, substitutions))
+    }
+
+    fn resolve_variant_call(
+        &mut self,
+        call: CallSite<'_>,
+        expected: Option<&Type>,
+        scope: Scope<'_>,
+    ) -> Option<Option<Type>> {
+        let found =
+            self.lookup_variant(call.callee.text.as_str(), call.callee.span.clone(), scope)?;
+        let Some((shape, variant)) = found else {
+            return Some(None);
+        };
+        let name = variant
+            .name
+            .map_or_else(|| "?".to_owned(), |name| name.to_string());
+        let mut substitutions = match variant_substitutions(&shape, expected, call.explicit_types) {
+            Ok(substitutions) => substitutions,
+            Err(actual) => {
+                self.report_type_argument_count(shape.arity, actual, call.span.clone());
+                return Some(None);
+            }
+        };
+        match &variant.payload {
+            records::VariantShapePayload::Unit => {
+                self.report(
+                    "nv::semantic::no_match",
+                    format!("unit variant `{name}` takes no arguments"),
+                    call.callee.span.clone(),
+                );
+                Some(None)
+            }
+            records::VariantShapePayload::Positional(payload) => {
+                if call
+                    .arguments
+                    .iter()
+                    .any(|argument| argument.label.is_some())
+                {
+                    self.report(
+                        "nv::semantic::unlabeled_field",
+                        format!("variant `{name}` takes a positional payload"),
+                        call.span.clone(),
+                    );
+                    return Some(None);
+                }
+                if call.arguments.len() != 1 {
+                    self.report(
+                        "nv::semantic::no_match",
+                        argument_count_message(1, call.arguments.len()),
+                        call.span.clone(),
+                    );
+                    return Some(None);
+                }
+                if let (Some(payload), Some(actual)) = (
+                    payload.as_ref(),
+                    call.argument_types.first().and_then(Option::as_ref),
+                ) && let Err((expected_ty, actual)) =
+                    bind_type(payload, actual, &mut substitutions)
+                {
+                    self.report(
+                        "nv::semantic::argument_type",
+                        format!("expected `{expected_ty}`, found `{actual}`"),
+                        call.arguments[0]
+                            .value
+                            .as_ref()
+                            .map_or_else(|| call.arguments[0].span.clone(), expression_span),
+                    );
+                    return Some(None);
+                }
+                Some(self.finish_variant(call.callee.span.clone(), shape, substitutions))
+            }
+            records::VariantShapePayload::Named(fields) => {
+                match named_variant_slots(call.arguments, fields) {
+                    Err(error) => {
+                        let (code, message, span) = error.diagnostic(call.span);
+                        self.report(code, message, span);
+                        Some(None)
+                    }
+                    Ok(slots) => {
+                        for (index, &slot) in slots.iter().enumerate() {
+                            let Some(expected_ty) = fields[slot].1.as_ref() else {
+                                continue;
+                            };
+                            let Some(actual) =
+                                call.argument_types.get(index).and_then(Option::as_ref)
+                            else {
+                                continue;
+                            };
+                            if let Err((expected_ty, actual)) =
+                                bind_type(expected_ty, actual, &mut substitutions)
+                            {
+                                self.report(
+                                    "nv::semantic::argument_type",
+                                    format!("expected `{expected_ty}`, found `{actual}`"),
+                                    call.arguments[index].value.as_ref().map_or_else(
+                                        || call.arguments[index].span.clone(),
+                                        expression_span,
+                                    ),
+                                );
+                                return Some(None);
+                            }
+                        }
+                        Some(self.finish_variant(call.callee.span.clone(), shape, substitutions))
+                    }
+                }
+            }
+        }
+    }
+
+    fn lookup_variant(
+        &mut self,
+        name: &str,
+        span: Range<usize>,
+        scope: Scope<'_>,
+    ) -> Option<Option<(records::EnumShape, records::VariantShape)>> {
+        let (owner_name, variant_name) = name.rsplit_once("::")?;
+        let Type::Enum(enumeration) = scope.resolver.type_named(owner_name)? else {
+            return None;
+        };
+        let shape = scope.resolver.enum_shape(enumeration.key)?;
+        let variant = shape
+            .variants
+            .iter()
+            .find(|variant| {
+                variant
+                    .name
+                    .is_some_and(|name| name.as_str() == variant_name)
+            })
+            .cloned();
+        let Some(variant) = variant else {
+            self.report(
+                "nv::semantic::unknown_variant",
+                format!("unknown variant `{variant_name}`"),
+                span,
+            );
+            return Some(None);
+        };
+        Some(Some((shape, variant)))
+    }
+
+    fn report_type_argument_count(&mut self, expected: usize, actual: usize, span: Range<usize>) {
+        let noun = if expected == 1 {
+            "argument"
+        } else {
+            "arguments"
+        };
+        self.report(
+            "nv::semantic::type_argument_count",
+            format!("expected {expected} type {noun}, found {actual}"),
+            span,
+        );
+    }
+
+    fn finish_variant(
+        &mut self,
+        span: Range<usize>,
+        shape: records::EnumShape,
+        substitutions: Vec<Option<Type>>,
+    ) -> Option<Type> {
+        self.references.push(Reference {
+            span: span.clone(),
+            target: DefKey::Item(shape.key),
+            kind: SymbolKind::Enum,
+        });
+        if let Some(name) = substitutions
+            .iter()
+            .zip(&shape.type_parameters)
+            .find_map(|(ty, name)| ty.is_none().then_some(*name))
+        {
+            self.report(
+                "nv::semantic::cannot_infer_type_argument",
+                format!(
+                    "cannot infer `{name}` from the arguments. Supply an explicit type argument"
+                ),
+                span,
+            );
+            return None;
+        }
+        let arguments = substitutions.into_iter().flatten().collect::<Arc<[_]>>();
+        Some(Type::Enum(Arc::new(EnumType {
+            key: shape.key,
+            arity: shape.arity,
+            arguments,
+        })))
+    }
+
     fn select_overload(
         &mut self,
         call: CallSite<'_>,
+        expected: Option<&Type>,
         body: Body<'_>,
         scope: Scope<'_>,
     ) -> Option<Type> {
+        if let Some(result) = self.resolve_variant_call(call, expected, scope) {
+            return result;
+        }
         let callee = call.callee;
         let function = body.function;
         if let Some(ty) = self.resolve_local(callee) {
@@ -3406,6 +3645,104 @@ fn name(text: &Text) -> SpannedName {
         text: text.text,
         span: text.span.clone(),
     }
+}
+
+fn variant_substitutions(
+    shape: &records::EnumShape,
+    expected: Option<&Type>,
+    explicit: Option<&[Type]>,
+) -> Result<Vec<Option<Type>>, usize> {
+    let mut substitutions = vec![None; shape.arity];
+    if let Some(explicit) = explicit {
+        if explicit.len() != shape.arity {
+            return Err(explicit.len());
+        }
+        for (slot, ty) in substitutions.iter_mut().zip(explicit) {
+            *slot = Some(ty.clone());
+        }
+        return Ok(substitutions);
+    }
+    if let Some(Type::Enum(expected)) = expected
+        && expected.key == shape.key
+        && expected.arguments.len() == shape.arity
+    {
+        for (slot, ty) in substitutions.iter_mut().zip(expected.arguments.iter()) {
+            *slot = Some(ty.clone());
+        }
+    }
+    Ok(substitutions)
+}
+
+fn bind_type(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut [Option<Type>],
+) -> Result<(), (Type, Type)> {
+    if actual.is_never() {
+        return Ok(());
+    }
+    if let Type::Parameter { index, .. } = expected {
+        if let Some(previous) = &substitutions[*index] {
+            if actual != previous && !actual.inhabits(previous) {
+                return Err((previous.clone(), actual.clone()));
+            }
+        } else {
+            substitutions[*index] = Some(actual.clone());
+        }
+        return Ok(());
+    }
+    if let (Type::Enum(left), Type::Enum(right)) = (expected, actual)
+        && left.key == right.key
+    {
+        for (expected, actual) in left.arguments.iter().zip(right.arguments.iter()) {
+            bind_type(expected, actual, substitutions)?;
+        }
+        return Ok(());
+    }
+    if let (Type::Applied(left, expected_args), Type::Applied(right, actual_args)) =
+        (expected, actual)
+        && left == right
+    {
+        for (expected, actual) in expected_args.iter().zip(actual_args.iter()) {
+            bind_type(expected, actual, substitutions)?;
+        }
+        return Ok(());
+    }
+    if actual.inhabits(expected) {
+        Ok(())
+    } else {
+        Err((expected.clone(), actual.clone()))
+    }
+}
+
+fn named_variant_slots<'s>(
+    arguments: &'s [Argument],
+    fields: &[(Option<Name>, Option<Type>)],
+) -> Result<Vec<usize>, FieldError<'s>> {
+    let mut slots = Vec::new();
+    for argument in arguments {
+        let Some(label) = argument.label.as_ref() else {
+            return Err(FieldError::Unlabeled(argument.span.clone()));
+        };
+        let Some(slot) = fields
+            .iter()
+            .position(|(name, _)| *name == Some(label.text))
+        else {
+            return Err(FieldError::Unknown(label));
+        };
+        if slots.contains(&slot) {
+            return Err(FieldError::Duplicate(label));
+        }
+        slots.push(slot);
+    }
+    if let Some((_, (Some(name), _))) = fields
+        .iter()
+        .enumerate()
+        .find(|(index, _)| !slots.contains(index))
+    {
+        return Err(FieldError::Missing(*name));
+    }
+    Ok(slots)
 }
 
 fn argument_count_message(expected: usize, found: usize) -> String {

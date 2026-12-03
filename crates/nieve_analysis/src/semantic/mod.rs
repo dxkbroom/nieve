@@ -28,7 +28,7 @@ pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, with_syntax_errors};
 pub(crate) use operations::Candidates;
-pub(crate) use records::TypeLookup;
+pub(crate) use records::{EnumShape, TypeLookup};
 pub(crate) use resolve::{
     CollectionImpl, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
 };

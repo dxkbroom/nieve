@@ -341,7 +341,7 @@ fn expression_field(node: Node<'_>, name: &str, source: &str) -> Option<Expr> {
 
 fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
     match node.kind() {
-        "identifier" | "self" => text(node, source).map(Expr::Name),
+        "identifier" | "self" | "qualified_name" => text(node, source).map(Expr::Name),
         "integer" => literal(node, source).map(Expr::Integer),
         "float" => literal(node, source).map(Expr::Float),
         "string" => literal(node, source).map(Expr::String),

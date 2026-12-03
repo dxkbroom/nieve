@@ -6,8 +6,8 @@ use std::borrow::Cow;
 use nieve_base::Name;
 
 use crate::semantic::{
-    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, DefKey, ItemKey, Resolver, Type,
-    TypeLookup, model::FunctionInfo,
+    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, DefKey, EnumShape, ItemKey, Resolver,
+    Type, TypeLookup, model::FunctionInfo,
 };
 
 use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
@@ -95,6 +95,10 @@ impl Resolver for BodyResolver<'_> {
 
     fn operation(&self, name: &str) -> Option<Candidates> {
         operation(self.db, self.package, self.file, Name::new(name)).clone()
+    }
+
+    fn enum_shape(&self, key: ItemKey) -> Option<EnumShape> {
+        enumeration(self.db, self.package, key).clone()
     }
 }
 
@@ -226,4 +230,9 @@ fn operation(db: &dyn Db, package: PackageData, file: usize, name: Name) -> Opti
     let scoped = package_scope(db, package);
     scoped.models.get(file)?;
     scoped.scope.scope(file, None).operation(name.as_str())
+}
+
+#[salsa::tracked(returns(ref))]
+fn enumeration(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<EnumShape> {
+    package_scope(db, package).scope.enum_shape(key)
 }

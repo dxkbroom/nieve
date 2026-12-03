@@ -639,3 +639,73 @@ function size() -> nv::num::Int { 1 }
 ";
     assert_eq!(codes(source), ["nv::semantic::reserved_name"]);
 }
+
+#[test]
+fn constructs_qualified_enum_variants() {
+    let types = indoc! {r#"
+        pub enum Color {
+            Red,
+            Green,
+            Blue,
+        }
+
+        pub enum Slot<T> {
+            Empty,
+            Filled(T),
+        }
+
+        pub enum Event {
+            Moved { x: Int, y: Int },
+        }
+    "#};
+    let ok = [
+        "function paint() -> Color { Color::Blue }",
+        "function occupied() -> Slot<Int> { Slot::Filled(7) }",
+        "function vacant() -> Slot<Int> { Slot::Empty }",
+        "function step() -> Event { Event::Moved(x: 0, y: 1) }",
+        "function inferred() -> Slot<Int> { let value = Slot::Filled(7); value }",
+        "function explicit() -> Slot<String> { Slot::Filled<String>(\"snow\") }",
+    ];
+    for body in ok {
+        let source = format!("{types}\n{body}\n");
+        assert_eq!(codes(&source), [] as [&str; 0], "{body}");
+    }
+    let errors = [
+        (
+            "function missing() -> Event { Event::Moved(x: 0) }",
+            "nv::semantic::missing_field",
+        ),
+        (
+            "function unknown() -> Event { Event::Moved(x: 0, y: 1, z: 2) }",
+            "nv::semantic::unknown_field",
+        ),
+        (
+            "function unlabeled() -> Event { Event::Moved(0, 1) }",
+            "nv::semantic::unlabeled_field",
+        ),
+        (
+            "function payload() -> Event { Event::Moved(x: 0, y: true) }",
+            "nv::semantic::argument_type",
+        ),
+        (
+            "function variant() -> Color { Color::Orange }",
+            "nv::semantic::unknown_variant",
+        ),
+        (
+            "function parens() -> Color { Color::Blue() }",
+            "nv::semantic::no_match",
+        ),
+        (
+            "function empty() -> Slot<Int> { let nickname = Slot::Empty; nickname }",
+            "nv::semantic::cannot_infer_type_argument",
+        ),
+        (
+            "function filled() -> Slot<Int> { Slot::Filled(true) }",
+            "nv::semantic::argument_type",
+        ),
+    ];
+    for (body, expected) in errors {
+        let source = format!("{types}\n{body}\n");
+        assert_eq!(codes(&source), [expected], "{body}");
+    }
+}

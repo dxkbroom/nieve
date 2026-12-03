@@ -194,8 +194,8 @@ module.exports = grammar({
 
     _value_expression: $ => choice(
       $.call_expression, $.field_expression, $.field_construction, $.if_expression,
-      $.identifier, 'self', $.integer, $.float, $.string, $.numeric_literal, $.boolean, $.block,
-      $.collection, $.typed_collection,
+      $.identifier, 'self', $.qualified_name, $.integer, $.float, $.string, $.numeric_literal,
+      $.boolean, $.block, $.collection, $.typed_collection,
     ),
 
     pipeline_expression: $ => seq(field('left', $._value_expression),
