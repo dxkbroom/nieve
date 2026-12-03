@@ -513,6 +513,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nieve_embed"
+version = "0.0.0"
+dependencies = [
+ "nieve_session",
+]
+
+[[package]]
 name = "nieve_frontend"
 version = "0.0.0"
 dependencies = [

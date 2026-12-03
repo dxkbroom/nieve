@@ -1,0 +1,319 @@
+//! Check Nieve scripts against the API a host application provides.
+//!
+//! An [`Engine`] is what one embedding VM holds for analysis. The host registers
+//! [`HostPackage`]s: `.nv` modules under a name it chooses, whose bodyless functions the host
+//! implements. Then it loads scripts, checks them and asks which host functions each one can
+//! reach. Analysis is incremental: reloading one script or replacing one host package re-checks
+//! only what depends on it. Nothing here runs a script yet.
+//!
+//! ```
+//! use nieve_embed::{Engine, HostPackage};
+//!
+//! let mut engine = Engine::new();
+//! engine.register_host(HostPackage::new("engine").module(
+//!     "world",
+//!     "pub function spawn(_ name: String) -> Int;\npub function despawn(_ id: Int) -> Int;\n",
+//! ))?;
+//! engine.load(
+//!     "joined.nv",
+//!     "#![scope::import(engine::world, members: [spawn])]\n\nfunction joined() -> Int { spawn(\"ada\") }\n",
+//! );
+//! assert!(engine.check("joined.nv")?.is_empty());
+//! let calls = engine.host_calls("joined.nv")?;
+//! assert_eq!(calls[0].to_string(), "engine::world::spawn");
+//!
+//! engine.load("broken.nv", "function main() -> Int { missing() }\n");
+//! let errors = engine.check("broken.nv")?;
+//! assert_eq!(errors[0].to_string(), "broken.nv:1:26: error[nv::semantic::unknown_function]: unknown function `missing`");
+//! # Ok::<(), nieve_embed::Error>(())
+//! ```
+
+use std::{collections::BTreeMap, fmt, ops::Range, sync::Arc};
+
+use nieve_session::{
+    CallableKind, HostModuleSource, HostPackageSource, PackageData, PackageKind, Session, Snapshot,
+    SourceFile, VfsPath,
+};
+
+/// A package the host provides: the name scripts import it by and its modules.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostPackage {
+    source: HostPackageSource,
+}
+
+impl HostPackage {
+    /// An empty package that scripts import as `name::module`.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            source: HostPackageSource {
+                name: name.into(),
+                modules: Vec::new(),
+            },
+        }
+    }
+
+    /// Add module `path` (such as `world` or `world::entities`) with source `text`.
+    pub fn module(mut self, path: impl Into<String>, text: impl Into<Arc<str>>) -> Self {
+        self.source.modules.push(HostModuleSource {
+            path: path.into(),
+            text: text.into(),
+        });
+        self
+    }
+
+    /// The name scripts import the package by.
+    pub fn name(&self) -> &str {
+        &self.source.name
+    }
+}
+
+/// Analysis state for one VM: the host API and the loaded scripts.
+///
+/// Each script is analyzed on its own. It sees the host packages and the bundled `nv` package,
+/// but not the declarations of other scripts.
+pub struct Engine {
+    session: Session,
+    hosts: BTreeMap<String, HostPackage>,
+    scripts: BTreeMap<String, Script>,
+}
+
+#[derive(Clone, Copy)]
+struct Script {
+    file: SourceFile,
+    unit: PackageData,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Engine {
+    /// An engine with no host packages and no scripts.
+    pub fn new() -> Self {
+        Self {
+            session: Session::new(),
+            hosts: BTreeMap::new(),
+            scripts: BTreeMap::new(),
+        }
+    }
+
+    /// Add `package`, replacing a registered package of the same name. On error the host API
+    /// stays as it was.
+    pub fn register_host(&mut self, package: HostPackage) -> Result<(), Error> {
+        let mut hosts = self.hosts.clone();
+        hosts.insert(package.name().to_owned(), package);
+        self.set_hosts(hosts)
+    }
+
+    /// Remove the host package named `name`. Returns whether it was registered.
+    pub fn unregister_host(&mut self, name: &str) -> bool {
+        let mut hosts = self.hosts.clone();
+        if hosts.remove(name).is_none() {
+            return false;
+        }
+        self.set_hosts(hosts)
+            .expect("removing a package keeps a valid host API");
+        true
+    }
+
+    fn set_hosts(&mut self, hosts: BTreeMap<String, HostPackage>) -> Result<(), Error> {
+        self.session
+            .set_host_api(
+                hosts
+                    .values()
+                    .map(|package| package.source.clone())
+                    .collect(),
+            )
+            .map_err(|error| Error::InvalidHost(error.to_string()))?;
+        self.hosts = hosts;
+        Ok(())
+    }
+
+    /// Load script `name` with `source`, replacing a script of the same name. The name is how
+    /// diagnostics refer to the script.
+    pub fn load(&mut self, name: &str, source: impl Into<Arc<str>>) {
+        let path = VfsPath::in_memory(format!("<script>/{name}"));
+        let file = self.session.set_file_text(path, source.into());
+        let unit = self.session.set_package(
+            VfsPath::in_memory(format!("<script {name}>")),
+            PackageKind::Detached,
+            None,
+            vec![file],
+        );
+        self.scripts.insert(name.to_owned(), Script { file, unit });
+    }
+
+    /// Remove script `name`. Returns whether it was loaded.
+    pub fn unload(&mut self, name: &str) -> bool {
+        if self.scripts.remove(name).is_none() {
+            return false;
+        }
+        self.session
+            .remove_package(&VfsPath::in_memory(format!("<script {name}>")));
+        true
+    }
+
+    /// The names of the loaded scripts, sorted.
+    pub fn scripts(&self) -> impl Iterator<Item = &str> {
+        self.scripts.keys().map(String::as_str)
+    }
+
+    /// The errors and warnings of script `name`, in source order. Empty when it is clean.
+    pub fn check(&self, name: &str) -> Result<Vec<Diagnostic>, Error> {
+        let script = self.script(name)?;
+        let snapshot = self.session.snapshot();
+        let text = snapshot.text(script.file);
+        let diagnostics = snapshot
+            .diagnostics(script.unit, script.file)
+            .unwrap_or_else(|_| unreachable!("the engine is the only writer"))
+            .unwrap_or_default();
+        Ok(diagnostics
+            .into_iter()
+            .map(|diagnostic| Diagnostic {
+                script: name.to_owned(),
+                code: diagnostic.code,
+                severity: if diagnostic.is_warning() {
+                    Severity::Warning
+                } else {
+                    Severity::Error
+                },
+                start: Position::at(&text, diagnostic.span.start),
+                end: Position::at(&text, diagnostic.span.end),
+                span: diagnostic.span,
+                message: diagnostic.message,
+            })
+            .collect())
+    }
+
+    /// The host functions that script `name` can reach, directly or through its own functions,
+    /// sorted. A host can refuse a script that reaches a function it does not grant.
+    pub fn host_calls(&self, name: &str) -> Result<Vec<HostCall>, Error> {
+        let script = self.script(name)?;
+        let snapshot: Snapshot = self.session.snapshot();
+        let calls = snapshot
+            .host_calls(script.unit, script.file)
+            .unwrap_or_else(|_| unreachable!("the engine is the only writer"));
+        Ok(calls
+            .into_iter()
+            .filter(|call| call.kind == CallableKind::Function)
+            .filter_map(|call| {
+                let (package, module) = call.module.split_once("::")?;
+                Some(HostCall {
+                    package: package.to_owned(),
+                    module: module.to_owned(),
+                    function: call.name,
+                })
+            })
+            .collect())
+    }
+
+    fn script(&self, name: &str) -> Result<Script, Error> {
+        self.scripts
+            .get(name)
+            .copied()
+            .ok_or_else(|| Error::UnknownScript(name.to_owned()))
+    }
+}
+
+/// A host function a script can reach.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HostCall {
+    /// The host package, such as `engine`.
+    pub package: String,
+    /// The module path within the package, such as `world`.
+    pub module: String,
+    pub function: String,
+}
+
+impl fmt::Display for HostCall {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}::{}::{}",
+            self.package, self.module, self.function
+        )
+    }
+}
+
+/// Whether a diagnostic makes a script invalid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// A line and column, both starting at 1. Columns count characters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Position {
+    pub line: usize,
+    pub column: usize,
+}
+
+impl Position {
+    fn at(text: &str, offset: usize) -> Self {
+        let before = &text[..offset.min(text.len())];
+        let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+        Self {
+            line: before.matches('\n').count() + 1,
+            column: before[line_start..].chars().count() + 1,
+        }
+    }
+}
+
+/// A problem in a script, with where it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// The script's name, as given to [`Engine::load`].
+    pub script: String,
+    /// A stable code, such as `nv::semantic::unknown_function`.
+    pub code: &'static str,
+    pub severity: Severity,
+    pub message: String,
+    /// The byte range in the script's source.
+    pub span: Range<usize>,
+    pub start: Position,
+    pub end: Position,
+}
+
+impl Diagnostic {
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let severity = match self.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        write!(
+            formatter,
+            "{}:{}:{}: {severity}[{}]: {}",
+            self.script, self.start.line, self.start.column, self.code, self.message
+        )
+    }
+}
+
+/// Why an engine call failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// No script with this name is loaded.
+    UnknownScript(String),
+    /// The host API was refused, for example a package named `nv` or a module path that is not
+    /// identifiers separated by `::`.
+    InvalidHost(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownScript(name) => write!(formatter, "no script named `{name}` is loaded"),
+            Self::InvalidHost(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for Error {}

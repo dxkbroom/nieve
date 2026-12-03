@@ -1,0 +1,13 @@
+[package]
+name = "nieve_embed"
+version = "0.0.0"
+edition = "2024"
+description = "Check Nieve scripts against the API a host application provides"
+license = "MIT"
+publish = false
+
+[dependencies]
+nieve_session = { path = "../nieve_session" }
+
+[lints.rust]
+unsafe_code = "forbid"
