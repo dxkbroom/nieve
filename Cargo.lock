@@ -544,6 +544,11 @@ dependencies = [
 [[package]]
 name = "nieve_session"
 version = "0.0.0"
+dependencies = [
+ "nieve_analysis",
+ "nieve_base",
+ "salsa",
+]
 
 [[package]]
 name = "nieve_syntax"
