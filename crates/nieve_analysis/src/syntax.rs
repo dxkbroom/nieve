@@ -126,42 +126,51 @@ impl SourceAnalysis for ParsedSource {
         source: &str,
         offset: usize,
     ) -> Option<BuiltinTypeDocumentation> {
-        let root = self.root();
-        if offset >= root.end_byte() {
-            return None;
-        }
-        let token = root.descendant_for_byte_range(offset, offset + 1)?;
-        let parent = token.parent()?;
-        let field = match parent.kind() {
-            "type_name" => "name",
-            "numeric_literal" => "type",
-            _ => return None,
-        };
-        if token.is_missing() || parent.child_by_field_name(field)? != token {
-            return None;
-        }
-        let span = token.byte_range();
-        let name = source.get(span.clone())?;
-        let core = semantic::CoreTypes::bundled();
-        let info = core.info(name)?;
-        let signature = if info.parameters.is_empty() {
-            name.to_owned()
-        } else {
-            format!(
-                "{name}<{}>",
-                info.parameters
-                    .iter()
-                    .map(Name::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        };
-        Some(BuiltinTypeDocumentation {
-            signature,
-            description: info.description.clone(),
-            span,
-        })
+        builtin_type_documentation(self, source, offset)
     }
+}
+
+/// Documentation for the built-in type named at `offset`, from syntax alone.
+pub fn builtin_type_documentation(
+    parsed: &ParsedSource,
+    source: &str,
+    offset: usize,
+) -> Option<BuiltinTypeDocumentation> {
+    let root = parsed.root();
+    if offset >= root.end_byte() {
+        return None;
+    }
+    let token = root.descendant_for_byte_range(offset, offset + 1)?;
+    let parent = token.parent()?;
+    let field = match parent.kind() {
+        "type_name" => "name",
+        "numeric_literal" => "type",
+        _ => return None,
+    };
+    if token.is_missing() || parent.child_by_field_name(field)? != token {
+        return None;
+    }
+    let span = token.byte_range();
+    let name = source.get(span.clone())?;
+    let core = semantic::CoreTypes::bundled();
+    let info = core.info(name)?;
+    let signature = if info.parameters.is_empty() {
+        name.to_owned()
+    } else {
+        format!(
+            "{name}<{}>",
+            info.parameters
+                .iter()
+                .map(Name::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    Some(BuiltinTypeDocumentation {
+        signature,
+        description: info.description.clone(),
+        span,
+    })
 }
 
 impl<'a> ModuleAnalysis {

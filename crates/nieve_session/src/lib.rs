@@ -380,7 +380,7 @@ impl Snapshot {
 mod ide;
 
 pub use host::{HostApiError, HostModuleSource, HostPackageSource, host_module_path};
-pub use ide::{Declaration, FilePosition, Location};
+pub use ide::{ConstantRename, Declaration, FilePosition, Location};
 pub use nieve_analysis::db::{CallableKey, CallableKind};
 
 #[cfg(test)]

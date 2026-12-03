@@ -30,6 +30,13 @@ pub struct Location {
     pub span: Range<usize>,
 }
 
+/// A rename that makes a constant follow the naming convention.
+pub struct ConstantRename {
+    pub diagnostic: nieve_analysis::Diagnostic,
+    pub new_name: String,
+    pub edits: Vec<Location>,
+}
+
 /// A callable declaration and the file that declares it.
 pub struct Declaration<'a> {
     pub file: SourceFile,
@@ -264,13 +271,24 @@ impl Snapshot {
         package: PackageData,
         file: SourceFile,
         range: Range<usize>,
-    ) -> Result<Vec<ConstantNameFix>, Cancelled> {
+    ) -> Result<Vec<ConstantRename>, Cancelled> {
         self.catch(|| {
             self.context(package, file)
                 .map_or_else(Vec::new, |context| {
                     context
                         .analysis
                         .constant_name_fixes(&context.sources, context.file, range)
+                        .into_iter()
+                        .map(|fix: ConstantNameFix| ConstantRename {
+                            diagnostic: fix.diagnostic,
+                            new_name: fix.new_name,
+                            edits: fix
+                                .edits
+                                .into_iter()
+                                .map(|(file, span)| context.location(file, span))
+                                .collect(),
+                        })
+                        .collect()
                 })
         })
     }

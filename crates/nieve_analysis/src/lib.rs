@@ -24,5 +24,5 @@ pub use source_files::{is_source_file, source_files_in_directory};
 pub use syntax::{
     BuiltinTypeDocumentation, CallSignature, CallSignatureHelp, CallableDeclaration, Completion,
     CompletionEdit, Fold, FoldKind, Highlight, HighlightKind, KeywordDocumentation,
-    ParameterTypeHint, ParsedSource, SourceAnalysis, ast, parse,
+    ParameterTypeHint, ParsedSource, SourceAnalysis, ast, builtin_type_documentation, parse,
 };
