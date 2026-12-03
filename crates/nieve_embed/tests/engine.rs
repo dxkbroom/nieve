@@ -215,3 +215,124 @@ fn several_host_packages_and_nested_modules() {
         ]
     );
 }
+
+/// The host functions each script reaches, as `package::module::function` strings.
+fn reached(engine: &Engine, script: &str) -> Vec<String> {
+    engine
+        .host_calls(script)
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn host_functions_used_as_values_count_as_reached() {
+    let mut engine = engine();
+    let header = "#![scope::import(engine::world, members: [spawn, despawn])]\n\n";
+    let cases = [
+        (
+            "bound_to_a_local",
+            indoc! {r#"
+                function main() -> Int {
+                    let action = despawn;
+                    1
+                }
+            "#},
+        ),
+        (
+            "passed_as_an_argument",
+            indoc! {r#"
+                function apply(_ action: Int) -> Int { 1 }
+
+                function main() -> Int { apply(despawn) }
+            "#},
+        ),
+        (
+            "returned",
+            indoc! {r#"
+                function main() -> Int { despawn }
+            "#},
+        ),
+        (
+            "stored_in_a_field",
+            indoc! {r#"
+                struct Holder { action: Int }
+
+                function main() -> Holder { Holder(action: despawn) }
+            "#},
+        ),
+        (
+            "through_the_script's_own_function",
+            indoc! {r#"
+                function pick() -> Int { despawn }
+
+                function main() -> Int { pick() }
+            "#},
+        ),
+        (
+            "in_a_parameter_default",
+            indoc! {r#"
+                function main(action: Int = despawn) -> Int { 1 }
+            "#},
+        ),
+    ];
+    for (name, body) in cases {
+        let script = format!("{name}.nv");
+        engine.load(&script, format!("{header}{body}"));
+        assert_eq!(
+            reached(&engine, &script),
+            ["engine::world::despawn"],
+            "{name}: {:?}",
+            engine.check(&script).unwrap()
+        );
+    }
+}
+
+#[test]
+fn unreachable_calls_still_count_as_reached() {
+    let mut engine = engine();
+    engine.load(
+        "early.nv",
+        indoc! {r#"
+            #![scope::import(engine::world, members: [despawn])]
+
+            struct Stop {}
+
+            function main() -> Int throws Stop {
+                throw(Stop());
+                despawn(1)
+            }
+        "#},
+    );
+    assert_eq!(reached(&engine, "early.nv"), ["engine::world::despawn"]);
+}
+
+#[test]
+fn an_overloaded_host_function_used_as_a_value_reaches_every_overload() {
+    let mut engine = Engine::new();
+    engine
+        .register_host(HostPackage::new("audio").module(
+            "mixer",
+            indoc! {r#"
+                pub function play(_ sound: String) -> Int;
+
+                pub function play(_ volume: Int) -> Int;
+
+                pub function stop() -> Int;
+            "#},
+        ))
+        .unwrap();
+    engine.load(
+        "show.nv",
+        indoc! {r#"
+            #![scope::import(audio::mixer, members: [play, stop])]
+
+            function apply(_ action: Int) -> Int { 1 }
+
+            function main() -> Int { apply(play) }
+        "#},
+    );
+    // Both overloads are reached; the engine lists the name once.
+    assert_eq!(reached(&engine, "show.nv"), ["audio::mixer::play"]);
+}

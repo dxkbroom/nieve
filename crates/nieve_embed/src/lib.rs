@@ -217,15 +217,18 @@ impl Engine {
             .collect())
     }
 
-    /// The host functions that script `name` can reach, directly or through its own functions,
-    /// sorted. A host can refuse a script that reaches a function it does not grant.
+    /// The host functions that script `name` can reach, sorted. Reaching means naming: a host
+    /// function counts whether the script calls it or uses it as a value (binds it to a local,
+    /// passes it, returns it or stores it), directly or through the script's own functions, and
+    /// even in code that cannot run. An overloaded function appears once, since a host grants
+    /// functions by name. A host can refuse a script that reaches a function it does not grant.
     pub fn host_calls(&self, name: &str) -> Result<Vec<HostCall>, Error> {
         let script = self.script(name)?;
         let snapshot: Snapshot = self.session.snapshot();
         let calls = snapshot
             .host_calls(script.unit, script.file)
             .unwrap_or_else(|_| unreachable!("the engine is the only writer"));
-        Ok(calls
+        let mut calls: Vec<_> = calls
             .into_iter()
             .filter(|call| call.kind == CallableKind::Function)
             .filter_map(|call| {
@@ -236,7 +239,9 @@ impl Engine {
                     function: call.name,
                 })
             })
-            .collect())
+            .collect();
+        calls.dedup();
+        Ok(calls)
     }
 
     fn script(&self, name: &str) -> Result<Script, Error> {

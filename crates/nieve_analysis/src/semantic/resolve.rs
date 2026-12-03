@@ -98,6 +98,7 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         fields: Default::default(),
         callable_signatures: HashMap::new(),
         effects: Vec::new(),
+        function_uses: Vec::new(),
         inferred_throws: Vec::new(),
         call_fixes: Vec::new(),
         core: Arc::clone(core),
@@ -819,14 +820,15 @@ impl PackageScope {
             })
     }
 
-    /// The callables that callable `index` calls in reachable code of its body, as recorded in
-    /// `models`. Calls in constant initializers and parameter defaults belong to no callable.
-    pub(crate) fn callees(&self, index: usize, models: &[&SemanticModel]) -> Vec<usize> {
+    /// The callables that code owned by `owner` names, called or used as values, as recorded
+    /// in `models`. `Some(index)` is callable `index`'s body and parameter defaults; `None` is
+    /// file-level code such as constant initializers.
+    pub(crate) fn uses(&self, owner: Option<usize>, models: &[&SemanticModel]) -> Vec<usize> {
         models
             .iter()
-            .flat_map(|model| &model.effects)
-            .filter(|effect| effect.caller == Some(index))
-            .map(|effect| effect.target.id)
+            .flat_map(|model| &model.function_uses)
+            .filter(|(user, _)| *user == owner)
+            .map(|&(_, target)| target)
             .collect()
     }
 
@@ -1125,6 +1127,12 @@ fn build_function(
 }
 
 impl SemanticModel {
+    /// Record that code in `body` names callable `index`.
+    fn use_function(&mut self, body: Body<'_>, index: usize) {
+        let owner = (body.function.id != usize::MAX).then_some(body.function.id);
+        self.function_uses.push((owner, index));
+    }
+
     fn check_default(
         &mut self,
         expression: &Expr,
@@ -1924,7 +1932,11 @@ impl SemanticModel {
                     });
                     return ty.clone();
                 }
-                // Bare function names only bind a single-declaration family.
+                // A function used as a value may be any member of its family, so each counts as
+                // used. Bare function names only bind a single-declaration family.
+                for &index in scope.names.get(&name.text).into_iter().flatten() {
+                    self.use_function(body, index);
+                }
                 if let Some(indices) = scope.names.get(&name.text)
                     && let [index] = indices.as_slice()
                 {
@@ -2520,6 +2532,7 @@ impl SemanticModel {
             id: index,
             substitutions,
         };
+        self.use_function(body, index);
         if !body.unreachable {
             self.effects.push(super::effects::Effect {
                 caller: (!body.pure).then_some(body.function.id),

@@ -253,8 +253,9 @@ impl Session {
 
 impl Snapshot {
     /// The host functions that the callables declared in `file` can reach when `file` is
-    /// analyzed within `package`, directly or through other callables, sorted by key. Empty if
-    /// that analysis does not read `file`.
+    /// analyzed within `package`, sorted by key. A callable reaches every function it names,
+    /// called or used as a value, directly or through other callables. Empty if that analysis
+    /// does not read `file`.
     pub fn host_calls(
         &self,
         package: PackageData,

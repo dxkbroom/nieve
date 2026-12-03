@@ -130,6 +130,11 @@ pub struct SemanticModel {
     pub(crate) fields: Arc<[Vec<FieldSymbol>]>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
     pub(super) effects: Vec<super::effects::Effect>,
+    /// Every callable that code names, whether it calls it or uses it as a value, with the
+    /// declared callable whose body or parameter default names it (`None` for file-level code
+    /// such as constants). Unlike `effects`, this includes unreachable code: host capability
+    /// checks read it, and naming a function is enough to call it later.
+    pub(super) function_uses: Vec<(Option<usize>, usize)>,
     pub(super) inferred_throws: Vec<InferredThrows>,
     pub(super) call_fixes: Vec<CallFix>,
     /// Bundled type declarations and literal defaults for this analysis.
@@ -210,6 +215,8 @@ impl SemanticModel {
         }));
         self.calls.extend(body.calls.iter().cloned());
         self.effects.extend(body.effects.iter().cloned());
+        self.function_uses
+            .extend(body.function_uses.iter().copied());
         self.record_expressions
             .extend(body.record_expressions.iter().copied());
         self.call_fixes.extend(body.call_fixes.iter().cloned());
@@ -278,6 +285,9 @@ impl SemanticModel {
                     .map(|ty| ty.as_ref().map(ToString::to_string))
                     .collect::<Vec<_>>()
             );
+        }
+        for (owner, target) in &self.function_uses {
+            let _ = writeln!(out, "use {owner:?} {target}");
         }
         for item in &self.effects {
             let _ = writeln!(
