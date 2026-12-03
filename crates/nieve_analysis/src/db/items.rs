@@ -119,46 +119,7 @@ fn item_key<'text>(node: Node<'_>, text: &'text str) -> (u16, &'text str) {
 
 fn same_syntax(old: Node<'_>, old_text: &str, new: Node<'_>, new_text: &str) -> bool {
     old_text[old.byte_range()] == new_text[new.byte_range()]
-        && (old.id() == new.id() || same_shape(old, new))
-}
-
-fn same_shape(old: Node<'_>, new: Node<'_>) -> bool {
-    let old_start = old.start_byte();
-    let new_start = new.start_byte();
-    let mut old = old.walk();
-    let mut new = new.walk();
-    loop {
-        let a = old.node();
-        let b = new.node();
-        if a.kind_id() != b.kind_id()
-            || old.field_id() != new.field_id()
-            || a.is_missing() != b.is_missing()
-            || a.start_byte() - old_start != b.start_byte() - new_start
-            || a.end_byte() - old_start != b.end_byte() - new_start
-        {
-            return false;
-        }
-        let descended = old.goto_first_child();
-        if descended != new.goto_first_child() {
-            return false;
-        }
-        if descended {
-            continue;
-        }
-        loop {
-            let sibling = old.goto_next_sibling();
-            if sibling != new.goto_next_sibling() {
-                return false;
-            }
-            if sibling {
-                break;
-            }
-            if !old.goto_parent() {
-                return true;
-            }
-            new.goto_parent();
-        }
-    }
+        && (old.id() == new.id() || nieve_syntax::same_syntax_shape(old, new))
 }
 
 /// Each segment gets its own address range in the transitional file-wide AST. Bytes within a

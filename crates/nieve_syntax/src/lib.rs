@@ -10,12 +10,14 @@ mod folding;
 mod highlight;
 pub mod project;
 mod recovery;
+mod reparse;
 mod selection;
 mod tree;
 
 pub use completion::{Completion, CompletionEdit, SymbolKind};
 pub use folding::{Fold, FoldKind};
 pub use highlight::{Highlight, HighlightKind};
+pub use reparse::same_syntax_shape;
 
 use std::ops::Range;
 
@@ -146,9 +148,9 @@ impl ParsedSource {
     /// unchanged parts of this tree. The result equals a fresh parse of `new_text`.
     ///
     /// Tree-sitter's error recovery depends on which subtrees it reuses, so an incremental parse
-    /// of text with syntax errors can recover differently from a fresh one. When the incremental
-    /// tree has an error, the text is parsed again from scratch, which keeps diagnostics the
-    /// same however the text was reached.
+    /// of text with syntax errors can recover differently from a fresh one. Check recovered
+    /// syntax against a scratch parse of the affected function when its boundaries are intact.
+    /// Edits that may affect recovery across items are checked by reparsing the full file.
     ///
     /// `range` must be a valid byte range of `old_text` on character boundaries.
     pub fn reparse(
@@ -175,7 +177,15 @@ impl ParsedSource {
             new_end_position: point(new_text, new_end),
         });
         let parsed = parse_with(new_text, Some(&tree))?;
-        if parsed.tree.root_node().has_error() {
+        if parsed.root().has_error()
+            && !reparse::verified_function_recovery(
+                self,
+                &parsed,
+                range.start..range.end,
+                new_end,
+                new_text,
+            )
+        {
             return parse_with(new_text, None);
         }
         Ok(parsed)
