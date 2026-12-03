@@ -364,25 +364,56 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             callee,
             arguments,
             type_arguments,
-        }) => {
-            match callee.as_deref() {
-                Some(Expr::Name(name)) => {
-                    writeln!(f, "{:indent$}Call {} {}", "", text(Some(name)), span(range))?;
-                }
-                Some(callee) => {
-                    writeln!(f, "{:indent$}Call {}", "", span(range))?;
-                    expression(f, Some(callee), depth + 1)?;
-                }
-                None => writeln!(f, "{:indent$}Call <missing> {}", "", span(range))?,
-            }
-            let indent = indent + 2;
-            for ty in type_arguments.iter().flatten() {
-                writeln!(f, "{:indent$}TypeArgument {}", "", type_name(Some(ty)))?;
-            }
-            self::arguments(f, arguments, depth + 1)
-        }
+        }) => call_like(f, "Call", range, callee, type_arguments, arguments, depth),
+        Some(Expr::PartialApply {
+            span: range,
+            callee,
+            arguments,
+            type_arguments,
+        }) => call_like(
+            f,
+            "PartialApply",
+            range,
+            callee,
+            type_arguments,
+            arguments,
+            depth,
+        ),
         None => writeln!(f, "{:indent$}<missing expression>", ""),
     }
+}
+
+fn call_like(
+    f: &mut fmt::Formatter<'_>,
+    kind: &str,
+    range: &Range<usize>,
+    callee: &Option<Box<Expr>>,
+    type_arguments: &Option<Vec<TypeName>>,
+    arguments: &[Argument],
+    depth: usize,
+) -> fmt::Result {
+    let indent = depth * 2;
+    match callee.as_deref() {
+        Some(Expr::Name(name)) => {
+            writeln!(
+                f,
+                "{:indent$}{kind} {} {}",
+                "",
+                text(Some(name)),
+                span(range)
+            )?;
+        }
+        Some(callee) => {
+            writeln!(f, "{:indent$}{kind} {}", "", span(range))?;
+            expression(f, Some(callee), depth + 1)?;
+        }
+        None => writeln!(f, "{:indent$}{kind} <missing> {}", "", span(range))?,
+    }
+    let indent = indent + 2;
+    for ty in type_arguments.iter().flatten() {
+        writeln!(f, "{:indent$}TypeArgument {}", "", type_name(Some(ty)))?;
+    }
+    self::arguments(f, arguments, depth + 1)
 }
 
 fn arguments(f: &mut fmt::Formatter<'_>, arguments: &[Argument], depth: usize) -> fmt::Result {

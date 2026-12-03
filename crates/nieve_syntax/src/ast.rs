@@ -349,6 +349,14 @@ pub enum Expr {
         type_arguments: Option<Vec<TypeName>>,
         arguments: Vec<Argument>,
     },
+    /// A call whose arguments include one or more `$` holes. It specializes the
+    /// callee instead of invoking it.
+    PartialApply {
+        span: Range<usize>,
+        callee: Option<Box<Expr>>,
+        type_arguments: Option<Vec<TypeName>>,
+        arguments: Vec<Argument>,
+    },
     Field {
         span: Range<usize>,
         base: Box<Expr>,
@@ -387,16 +395,36 @@ pub struct Argument {
     pub value: Option<Expr>,
 }
 
+impl Argument {
+    pub fn is_partial_hole(&self) -> bool {
+        self.value.as_ref().is_some_and(Expr::is_partial_hole)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CollectionItem {
     pub key: Option<Expr>,
     pub value: Expr,
 }
 
+impl Expr {
+    pub fn is_partial_hole(&self) -> bool {
+        matches!(
+            self,
+            Self::Dollar {
+                kind: DollarKind::Hole,
+                ..
+            }
+        )
+    }
+}
+
 #[cfg(test)]
 mod enum_tests;
 #[cfg(test)]
 mod lambda_tests;
+#[cfg(test)]
+mod partial_tests;
 #[cfg(test)]
 mod pipeline_tests;
 

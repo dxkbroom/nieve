@@ -235,6 +235,12 @@ impl MapPositions for Expr {
                 callee,
                 type_arguments,
                 arguments,
+            }
+            | Self::PartialApply {
+                span,
+                callee,
+                type_arguments,
+                arguments,
             } => {
                 span.map_positions(map);
                 callee.map_positions(map);

@@ -498,30 +498,59 @@ fn call_expression(node: Node<'_>, source: &str) -> Option<Expr> {
             callee,
             type_arguments: inner_types,
             arguments: mut inner_args,
+        }
+        | Expr::PartialApply {
+            mut span,
+            callee,
+            type_arguments: inner_types,
+            arguments: mut inner_args,
         } = inner
         {
             span.end = node.end_byte();
             inner_args.extend(args);
-            return Some(Expr::Call {
+            return Some(call_or_partial(
                 span,
                 callee,
-                type_arguments: type_arguments.or(inner_types),
-                arguments: inner_args,
-            });
+                type_arguments.or(inner_types),
+                inner_args,
+            ));
         }
-        return Some(Expr::Call {
-            span: node.byte_range(),
-            callee: Some(Box::new(inner)),
+        return Some(call_or_partial(
+            node.byte_range(),
+            Some(Box::new(inner)),
             type_arguments,
-            arguments: args,
-        });
+            args,
+        ));
     }
-    Some(Expr::Call {
-        span: node.byte_range(),
-        callee: call_callee(callee_node, source),
+    Some(call_or_partial(
+        node.byte_range(),
+        call_callee(callee_node, source),
         type_arguments,
-        arguments: args,
-    })
+        args,
+    ))
+}
+
+fn call_or_partial(
+    span: std::ops::Range<usize>,
+    callee: Option<Box<Expr>>,
+    type_arguments: Option<Vec<TypeName>>,
+    arguments: Vec<Argument>,
+) -> Expr {
+    if arguments.iter().any(Argument::is_partial_hole) {
+        Expr::PartialApply {
+            span,
+            callee,
+            type_arguments,
+            arguments,
+        }
+    } else {
+        Expr::Call {
+            span,
+            callee,
+            type_arguments,
+            arguments,
+        }
+    }
 }
 
 fn call_callee(node: Node<'_>, source: &str) -> Option<Box<Expr>> {
@@ -564,6 +593,7 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::Collection { span, .. }
         | Expr::NumericLiteral { span, .. }
         | Expr::Call { span, .. }
+        | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
         | Expr::If { span, .. }

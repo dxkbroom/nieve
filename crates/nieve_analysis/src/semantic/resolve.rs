@@ -421,6 +421,7 @@ fn declared_function_type(function: &FunctionInfo) -> Type {
                 label: parameter.label,
                 binding: parameter.binding.as_ref().map(|binding| binding.text),
                 ty: parameter.ty.clone().unwrap_or(Type::Hole),
+                has_default: false,
             })
             .collect(),
         function.return_type.clone().unwrap_or(Type::Hole),
@@ -1254,6 +1255,7 @@ impl PackageScope {
                     label: parameter.label,
                     binding: parameter.binding.as_ref().map(|binding| binding.text),
                     ty: parameter.ty.clone().unwrap_or(Type::Hole),
+                    has_default: false,
                 })
                 .collect(),
             function.return_type.clone().unwrap_or(Type::Hole),
@@ -1663,6 +1665,9 @@ impl SemanticModel {
         arguments
             .iter()
             .map(|argument| {
+                if argument.is_partial_hole() {
+                    return None;
+                }
                 let ty = argument
                     .value
                     .as_ref()
@@ -1690,6 +1695,9 @@ impl SemanticModel {
                     .ty
                     .as_ref()
                     .map(|ty| ty.partially_substitute(substitutions));
+                if argument.is_partial_hole() {
+                    return None;
+                }
                 let resolved = argument
                     .value
                     .as_ref()
@@ -1780,7 +1788,12 @@ impl SemanticModel {
                             ParameterLabel::Named(label) => Some(label.text),
                             ParameterLabel::Implicit => binding,
                         };
-                        Some(FunctionParam { label, binding, ty })
+                        Some(FunctionParam {
+                            label,
+                            binding,
+                            ty,
+                            has_default: false,
+                        })
                     })
                     .collect::<Option<_>>()?;
                 let return_type = return_type
@@ -1981,7 +1994,14 @@ impl SemanticModel {
                 );
                 None
             }
-            DollarKind::Hole => None,
+            DollarKind::Hole => {
+                self.report(
+                    "nv::semantic::partial_hole",
+                    "`$` is only valid as a call argument".into(),
+                    span,
+                );
+                None
+            }
         }
     }
 
@@ -2979,6 +2999,12 @@ impl SemanticModel {
                 callee,
                 type_arguments,
                 arguments,
+            }
+            | Expr::PartialApply {
+                span,
+                callee,
+                type_arguments,
+                arguments,
             } => {
                 if let Some(Expr::Name(name)) = callee.as_deref()
                     && let Some(handler) = deferred_handler(scope, name.text)
@@ -3100,6 +3126,13 @@ impl SemanticModel {
         ) {
             self.report(code, message, callee.span.clone());
             return None;
+        }
+        if call.arguments.iter().any(Argument::is_partial_hole) {
+            return Some(partial_function_value(
+                function,
+                call.arguments,
+                call.argument_types,
+            ));
         }
         if call.arguments.len() != function.parameters.len() {
             self.diagnostics.push(Diagnostic {
@@ -4085,7 +4118,8 @@ impl SemanticModel {
             value_errors,
         };
         self.use_function(body, index);
-        if !body.unreachable {
+        let specialized = arguments.iter().any(Argument::is_partial_hole);
+        if !body.unreachable && !specialized {
             self.effects.push(super::effects::Effect {
                 caller: (!body.pure).then_some(body.function.body),
                 target: call_target.clone(),
@@ -4103,10 +4137,26 @@ impl SemanticModel {
             },
         });
         self.bind_argument_labels(arguments, target, slots);
-        let result = target
-            .return_type
-            .as_ref()
-            .and_then(|ty| ty.substitute(&call_target.substitutions));
+        let result = if specialized {
+            if argument_types
+                .iter()
+                .any(|ty| matches!(ty, Some(Type::Builtin(Primitive::Never))))
+            {
+                Some(Type::Builtin(Primitive::Never))
+            } else {
+                Some(partial_application_type(
+                    target,
+                    arguments,
+                    slots,
+                    &call_target.substitutions,
+                ))
+            }
+        } else {
+            target
+                .return_type
+                .as_ref()
+                .and_then(|ty| ty.substitute(&call_target.substitutions))
+        };
         if operation.is_some()
             || !target.type_parameters.is_empty()
             || is_constructor(target)
@@ -4397,6 +4447,9 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
         Expr::Lambda { .. } | Expr::Block(_) => false,
         Expr::Call {
             callee, arguments, ..
+        }
+        | Expr::PartialApply {
+            callee, arguments, ..
         } => {
             callee
                 .as_deref()
@@ -4459,6 +4512,99 @@ fn block_uses_topic(block: &Block) -> bool {
         .tail
         .as_ref()
         .is_some_and(|tail| topic_in(tail, false))
+}
+
+fn partial_application_type(
+    target: &FunctionInfo,
+    arguments: &[Argument],
+    slots: &[usize],
+    substitutions: &[Option<Type>],
+) -> Type {
+    remaining_parameters(
+        target
+            .parameters
+            .iter()
+            .enumerate()
+            .map(|(index, parameter)| {
+                (
+                    index,
+                    parameter.label,
+                    parameter.binding.as_ref().map(|binding| binding.text),
+                    parameter.ty.clone().unwrap_or(Type::Hole),
+                    parameter.has_default,
+                )
+            }),
+        arguments,
+        slots,
+        substitutions,
+        super::effects::declared(target).iter().cloned(),
+        target
+            .return_type
+            .as_ref()
+            .and_then(|ty| ty.substitute(substitutions))
+            .unwrap_or(Type::Hole),
+    )
+}
+
+fn remaining_parameters(
+    parameters: impl IntoIterator<Item = (usize, Option<Name>, Option<Name>, Type, bool)>,
+    arguments: &[Argument],
+    slots: &[usize],
+    substitutions: &[Option<Type>],
+    effects: impl IntoIterator<Item = Type>,
+    return_type: Type,
+) -> Type {
+    let remaining = parameters
+        .into_iter()
+        .filter_map(|(index, label, binding, ty, has_default)| {
+            let supplied = slots.iter().position(|&slot| slot == index);
+            let keep = match supplied {
+                Some(argument) => arguments[argument].is_partial_hole(),
+                None => true,
+            };
+            keep.then(|| FunctionParam {
+                label,
+                binding,
+                ty: ty.substitute(substitutions).unwrap_or(ty),
+                has_default,
+            })
+        })
+        .collect();
+    Type::function(remaining, return_type, effects.into_iter().collect())
+}
+
+fn partial_function_value(
+    function: &super::types::FunctionType,
+    arguments: &[Argument],
+    argument_types: &[Option<Type>],
+) -> Type {
+    if argument_types
+        .iter()
+        .any(|ty| matches!(ty, Some(Type::Builtin(Primitive::Never))))
+    {
+        return Type::Builtin(Primitive::Never);
+    }
+    let slots: Vec<usize> = (0..arguments.len()).collect();
+    remaining_parameters(
+        function
+            .parameters
+            .iter()
+            .enumerate()
+            .map(|(index, parameter)| {
+                (
+                    index,
+                    parameter.label,
+                    parameter.binding,
+                    parameter.ty.clone(),
+                    parameter.has_default,
+                )
+            }),
+        arguments,
+        &slots,
+        &[],
+        function.effects.iter().cloned(),
+        function.return_type.clone(),
+    )
 }
 
 fn argument_slots(arguments: &[Argument], target: &FunctionInfo) -> Option<Vec<usize>> {
@@ -4785,6 +4931,9 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
         }
         Expr::Call {
             callee, arguments, ..
+        }
+        | Expr::PartialApply {
+            callee, arguments, ..
         } => {
             if let Some(callee) = callee {
                 collect_implicit_indices(callee, into);
@@ -4866,6 +5015,7 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::Collection { span, .. }
         | Expr::NumericLiteral { span, .. }
         | Expr::Call { span, .. }
+        | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
         | Expr::If { span, .. }
