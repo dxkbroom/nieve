@@ -31,6 +31,21 @@ engine.register_searcher("engine::assets::find", searcher)?;
 engine.register_loader("engine::assets::texture", loader)?;
 ```
 
+### Host packages
+
+The analyzer side of host integration exists today as host packages. A host package is a set of ordinary `.nv` modules under a name the host chooses. Functions in it may leave out their bodies; the host implements them. Every user package and detached script can import its modules as `name::module` without declaring a dependency, and the bundled `nv` package cannot see them. A user package cannot take a host package's name.
+
+```nieve
+// engine/world.nv, provided by the host
+pub struct Player {
+    name: String,
+}
+
+pub function spawn(_ player: Player) -> Int;
+```
+
+`nieve check script.nv --host path/to/engine` checks a script against the `.nv` files under a directory, named after it. In Rust, `Session::set_host_api` replaces the whole host API with high durability, and `Snapshot::host_calls` lists the host functions that a module's callables reach, directly or through other callables, so a host can refuse a script before it runs.
+
 ## Custom tooling
 
 Custom analyzers and lint rules should query materialized effect schemas, target identities, type information and provenance instead of parsing attribute text. A security lint could look for sensitivity effects; a routing lint could verify authorization metadata for every endpoint. Multiple attributes producing the same schema should be recognized by the same consumer.
