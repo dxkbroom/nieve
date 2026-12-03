@@ -6,19 +6,19 @@ use std::{
 use crate::Diagnostic;
 
 use super::{
-    model::{DefKey, FunctionInfo, InferredThrows, SemanticModel},
+    model::{BodyKey, DefKey, FunctionInfo, InferredThrows, SemanticModel},
     types::{EffectSet, Primitive, Type},
 };
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct CallTarget {
-    pub(crate) id: usize,
+    pub(crate) id: BodyKey,
     pub substitutions: Vec<Option<Type>>,
 }
 
 impl CallTarget {
     /// The errors a call may throw, given what each callable throws.
-    pub(super) fn errors_with(&self, escaping: &dyn Fn(usize) -> EffectSet) -> EffectSet {
+    pub(super) fn errors_with(&self, escaping: &dyn Fn(BodyKey) -> EffectSet) -> EffectSet {
         self.each_error(&escaping(self.id)).collect()
     }
 
@@ -29,7 +29,7 @@ impl CallTarget {
         callee: &'a EffectSet,
     ) -> impl Iterator<Item = Type> + 'a {
         callee.iter().cloned().filter_map(|ty| match ty {
-            Type::Parameter { function, .. } if function == self.id => {
+            Type::Parameter { ref function, .. } if BodyKey::Function(**function) == self.id => {
                 ty.substitute(&self.substitutions)
             }
             _ => Some(ty),
@@ -39,7 +39,7 @@ impl CallTarget {
 
 #[derive(Clone)]
 pub(super) struct Effect {
-    pub caller: Option<usize>,
+    pub caller: Option<BodyKey>,
     pub target: CallTarget,
     pub span: Range<usize>,
     pub delegation: bool,
@@ -60,23 +60,24 @@ pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
 pub(super) fn label(
     functions: &[FunctionInfo],
     declarations: &[super::resolve::Declared],
+    positions: &HashMap<BodyKey, usize>,
     file: usize,
     model: &mut SemanticModel,
-    escaping: &dyn Fn(usize) -> EffectSet,
+    escaping: &dyn Fn(BodyKey) -> EffectSet,
 ) {
     // The label of declared callable `index`, unless it declares its own `throws` type.
-    let label = |index: usize| {
-        let (_, declaration, _) = declarations.get(index)?;
+    let label = |key: BodyKey| {
+        let (_, declaration, _) = declarations.get(*positions.get(&key)?)?;
         if declaration.error_type.is_some() {
             None
         } else {
-            escaping(index).label()
+            escaping(key).label()
         }
     };
 
     for (index, (owner, declaration, _)) in declarations.iter().enumerate() {
         if *owner == file
-            && let (Some(label), Some(body)) = (label(index), &declaration.body)
+            && let (Some(label), Some(body)) = (label(functions[index].body), &declaration.body)
         {
             model.inferred_throws.push(InferredThrows {
                 offset: body.span.start,
@@ -85,14 +86,9 @@ pub(super) fn label(
         }
     }
 
-    let function_indices: HashMap<_, _> = functions
-        .iter()
-        .enumerate()
-        .filter_map(|(index, function)| Some((function.key()?, index)))
-        .collect();
     for declaration in &mut model.declarations {
         if let DefKey::Function(key) = declaration.id
-            && let Some(label) = function_indices.get(&key).and_then(|&index| label(index))
+            && let Some(label) = label(BodyKey::Function(key))
         {
             declaration.signature.to_mut().push(' ');
             declaration.signature.to_mut().push_str(&label);
@@ -109,16 +105,18 @@ pub(super) fn label(
 }
 
 /// The callables each initializer delegates to, from every effect in `models`.
-pub(super) fn delegations<'a>(
-    function_count: usize,
-    models: impl IntoIterator<Item = &'a SemanticModel>,
-) -> Vec<Vec<usize>> {
-    let mut delegations = vec![Vec::new(); function_count];
+pub(crate) type Delegations = HashMap<BodyKey, Vec<BodyKey>>;
+
+pub(super) fn delegations<'a>(models: impl IntoIterator<Item = &'a SemanticModel>) -> Delegations {
+    let mut delegations = Delegations::new();
     for effect in models.into_iter().flat_map(|model| &model.effects) {
         if effect.delegation
             && let Some(caller) = effect.caller
         {
-            delegations[caller].push(effect.target.id);
+            delegations
+                .entry(caller)
+                .or_default()
+                .push(effect.target.id);
         }
     }
     delegations
@@ -128,9 +126,10 @@ pub(super) fn delegations<'a>(
 /// in order. `escaping` gives what a callable throws.
 pub(super) fn check<'a>(
     functions: &[FunctionInfo],
+    positions: &HashMap<BodyKey, usize>,
     effects: impl IntoIterator<Item = &'a Effect>,
-    delegations: &[Vec<usize>],
-    escaping: &dyn Fn(usize) -> EffectSet,
+    delegations: &Delegations,
+    escaping: &dyn Fn(BodyKey) -> EffectSet,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for effect in effects {
@@ -146,7 +145,7 @@ pub(super) fn check<'a>(
         }
         let allowed = match effect.caller {
             Some(caller) => {
-                let Some(allowed) = functions[caller].error_type.as_ref() else {
+                let Some(allowed) = functions[positions[&caller]].error_type.as_ref() else {
                     continue;
                 };
                 Some(allowed)
@@ -177,7 +176,7 @@ pub(super) fn check<'a>(
     }
 }
 
-fn reaches(from: usize, to: usize, edges: &[Vec<usize>]) -> bool {
+fn reaches(from: BodyKey, to: BodyKey, edges: &Delegations) -> bool {
     let mut pending = vec![from];
     let mut seen = HashSet::new();
     while let Some(node) = pending.pop() {
@@ -185,7 +184,7 @@ fn reaches(from: usize, to: usize, edges: &[Vec<usize>]) -> bool {
             return true;
         }
         if seen.insert(node) {
-            pending.extend(edges[node].iter().copied());
+            pending.extend(edges.get(&node).into_iter().flatten().copied());
         }
     }
     false

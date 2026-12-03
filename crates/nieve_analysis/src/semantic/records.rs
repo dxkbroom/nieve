@@ -235,7 +235,7 @@ pub(super) fn builder(
             let ty = item
                 .ty
                 .as_ref()
-                .and_then(|ty| model.resolve_type(ty, id, &[], None, scope));
+                .and_then(|ty| model.resolve_type(ty, &[], None, scope));
             let field_id = DefKey::Field {
                 owner: record.key,
                 index: field,

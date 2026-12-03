@@ -172,7 +172,7 @@ pub struct SemanticModel {
     /// declared callable whose body or parameter default names it (`None` for file-level code
     /// such as constants). Unlike `effects`, this includes unreachable code: host capability
     /// checks read it, and naming a function is enough to call it later.
-    pub(super) function_uses: Vec<(Option<usize>, usize)>,
+    pub(super) function_uses: Vec<(BodyKey, BodyKey)>,
     pub(super) inferred_throws: Vec<InferredThrows>,
     pub(super) call_fixes: Vec<CallFix>,
     /// Bundled type declarations and literal defaults for this analysis.
@@ -200,7 +200,7 @@ pub(crate) struct FieldSymbol {
 impl SemanticModel {
     pub(crate) fn effect_targets(
         &self,
-        caller: usize,
+        caller: BodyKey,
     ) -> impl Iterator<Item = &super::effects::CallTarget> {
         self.effects
             .iter()

@@ -33,12 +33,6 @@ pub struct StructId<'db> {
 }
 
 impl<'db> FunctionId<'db> {
-    /// The callable at `position` in the current package scope.
-    pub(crate) fn at(db: &'db dyn Db, package: PackageData, position: usize) -> Self {
-        let key = package_scope(db, package).keys.callables[position].clone();
-        Self::new(db, package, key)
-    }
-
     /// The callable's position in the current package scope, or `None` if it no longer exists.
     pub(crate) fn position(self, db: &'db dyn Db) -> Option<usize> {
         package_scope(db, self.package(db))

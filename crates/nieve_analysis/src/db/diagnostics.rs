@@ -7,9 +7,11 @@
 use nieve_base::Diagnostic;
 
 use super::{
-    CallableKind, Db, FunctionId, PackageData, SourceFile, bodies::infer_body,
-    effects::function_effects, items::item_span_map, package_functions, package_inputs,
-    package_scope,
+    CallableKind, Db, FunctionId, PackageData, SourceFile,
+    bodies::infer_body,
+    effects::{self, function_effects},
+    items::item_span_map,
+    package_functions, package_inputs, package_scope,
 };
 use crate::semantic::with_syntax_errors;
 
@@ -59,7 +61,11 @@ pub fn file_diagnostics(
         .iter()
         .filter_map(|&function| infer_body(db, function).0.as_ref())
         .collect();
-    let escaping = |callee| function_effects(db, FunctionId::at(db, package, callee)).clone();
+    let escaping = |callee| {
+        effects::function_for_body(db, package, callee)
+            .map(|function| function_effects(db, function).clone())
+            .unwrap_or_default()
+    };
     let mut diagnostics = scope.file_diagnostics(
         &scoped.models[index],
         &bodies,
@@ -102,7 +108,10 @@ pub(crate) fn file_functions(
 /// The callables each initializer of `package` delegates to. Compared, so editing a body that
 /// does not change a delegation leaves the cycle checks of other files alone.
 #[salsa::tracked(returns(ref))]
-pub(crate) fn initializer_delegations(db: &dyn Db, package: PackageData) -> Vec<Vec<usize>> {
+pub(crate) fn initializer_delegations(
+    db: &dyn Db,
+    package: PackageData,
+) -> crate::semantic::Delegations {
     let scoped = package_scope(db, package);
     let bodies = package_functions(db, package)
         .iter()

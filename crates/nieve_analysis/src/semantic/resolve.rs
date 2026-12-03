@@ -373,7 +373,7 @@ pub(crate) fn analyze_scope(
             declarations.push((file, &implementation.constructor, None));
             let mut scope = types[file].clone();
             scope.insert("Self".to_owned(), records[*owner].ty.clone());
-            let contract = collection_contract(model, implementation, &scope, function);
+            let contract = collection_contract(model, implementation, &scope);
             if let Some(contract) = &contract {
                 scope.extend(
                     contract
@@ -667,7 +667,13 @@ pub(crate) fn analyze_scope(
             NodePath::find(files[file].0, function).expect("declared callables come from the AST")
         })
         .collect();
+    let callable_positions = functions
+        .iter()
+        .enumerate()
+        .map(|(index, function)| (function.body, index))
+        .collect();
     let mut scope = PackageScope {
+        callable_positions,
         declarations: declarations
             .iter()
             .map(|&(file, function, owner)| (file, Arc::new(function.clone()), owner))
@@ -785,6 +791,7 @@ pub(super) type Declared = (usize, Arc<Function>, Option<usize>);
 /// imports, operations and constants. It is computed before any body and does not depend on
 /// bodies, so it can be cached while bodies change.
 pub(crate) struct PackageScope {
+    callable_positions: HashMap<BodyKey, usize>,
     pub(super) declarations: Vec<Declared>,
     /// The AST location of each declared callable, parallel to `declarations`.
     pub(crate) paths: Vec<NodePath>,
@@ -841,6 +848,14 @@ impl PackageScope {
         self.functions.get(index)
     }
 
+    pub(crate) fn callable_position(&self, key: BodyKey) -> Option<usize> {
+        self.callable_positions.get(&key).copied()
+    }
+
+    pub(crate) fn body_key(&self, index: usize) -> BodyKey {
+        self.functions[index].body
+    }
+
     pub(crate) fn record_at(&self, index: usize) -> Option<&Record> {
         self.records.get(index)
     }
@@ -864,9 +879,16 @@ impl PackageScope {
         &self,
         file: usize,
         model: &mut SemanticModel,
-        escaping: &dyn Fn(usize) -> EffectSet,
+        escaping: &dyn Fn(BodyKey) -> EffectSet,
     ) {
-        super::effects::label(&self.functions, &self.declarations, file, model, escaping);
+        super::effects::label(
+            &self.functions,
+            &self.declarations,
+            &self.callable_positions,
+            file,
+            model,
+            escaping,
+        );
     }
 
     /// The callables each initializer delegates to, from the effects of `models`: every file's
@@ -874,8 +896,8 @@ impl PackageScope {
     pub(crate) fn delegations<'a>(
         &self,
         models: impl IntoIterator<Item = &'a SemanticModel>,
-    ) -> Vec<Vec<usize>> {
-        super::effects::delegations(self.functions.len(), models)
+    ) -> super::Delegations {
+        super::effects::delegations(models)
     }
 
     /// One file's semantic diagnostics: those of its model before bodies, then those of its
@@ -885,8 +907,8 @@ impl PackageScope {
         &self,
         scoped: &SemanticModel,
         bodies: &[&SemanticModel],
-        delegations: &[Vec<usize>],
-        escaping: &dyn Fn(usize) -> EffectSet,
+        delegations: &super::Delegations,
+        escaping: &dyn Fn(BodyKey) -> EffectSet,
     ) -> Vec<crate::Diagnostic> {
         let mut diagnostics = scoped.diagnostics.clone();
         for body in bodies {
@@ -897,6 +919,7 @@ impl PackageScope {
             .flat_map(|model| &model.effects);
         super::effects::check(
             &self.functions,
+            &self.callable_positions,
             effects,
             delegations,
             escaping,
@@ -924,9 +947,8 @@ impl PackageScope {
     }
 
     /// The callables that code owned by `owner` names, called or used as values, as recorded
-    /// in `models`. `Some(index)` is callable `index`'s body and parameter defaults; `None` is
-    /// file-level code such as constant initializers.
-    pub(crate) fn uses(&self, owner: Option<usize>, models: &[&SemanticModel]) -> Vec<usize> {
+    /// in `models`. The owner identifies a body and its parameter defaults.
+    pub(crate) fn uses(&self, owner: BodyKey, models: &[&SemanticModel]) -> Vec<BodyKey> {
         models
             .iter()
             .flat_map(|model| &model.function_uses)
@@ -1118,7 +1140,7 @@ fn build_function(
             ty: parameter
                 .ty
                 .as_ref()
-                .and_then(|ty| model.resolve_type(ty, index, &type_parameters, Some(key), types)),
+                .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types)),
             signature_prefix: if receiver {
                 "_ self: ".to_owned()
             } else {
@@ -1176,12 +1198,12 @@ fn build_function(
     let return_type = function
         .return_type
         .as_ref()
-        .and_then(|ty| model.resolve_type(ty, index, &type_parameters, Some(key), types));
+        .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types));
 
     let error_type = function
         .error_type
         .as_ref()
-        .and_then(|ty| model.resolve_type(ty, index, &type_parameters, Some(key), types));
+        .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types));
     FunctionInfo {
         id: index,
         public: function.public,
@@ -1198,9 +1220,8 @@ fn build_function(
 
 impl SemanticModel {
     /// Record that code in `body` names callable `index`.
-    fn use_function(&mut self, body: Body<'_>, index: usize) {
-        let owner = (body.function.id != usize::MAX).then_some(body.function.id);
-        self.function_uses.push((owner, index));
+    fn use_function(&mut self, body: Body<'_>, target: BodyKey) {
+        self.function_uses.push((body.function.body, target));
     }
 
     fn check_default(
@@ -1363,7 +1384,6 @@ impl SemanticModel {
     pub(super) fn resolve_type(
         &mut self,
         ty: &TypeName,
-        function: usize,
         parameters: &[Name],
         owner: Option<FunctionKey>,
         types: &TypeScope,
@@ -1406,7 +1426,7 @@ impl SemanticModel {
                 let arguments = ty
                     .arguments
                     .iter()
-                    .map(|argument| self.resolve_type(argument, function, parameters, owner, types))
+                    .map(|argument| self.resolve_type(argument, parameters, owner, types))
                     .collect::<Option<_>>()?;
                 return Some(Type::Applied(info.primitive, arguments));
             }
@@ -1422,16 +1442,17 @@ impl SemanticModel {
         let ty = &ty.name;
         let source_type_span = &ty.span;
         if let Some(parameter) = parameters.iter().position(|name| *name == ty.text) {
+            let owner = owner.expect("type parameters belong to a declared function");
             self.references.push(Reference {
                 span: ty.span.clone(),
                 target: DefKey::TypeParameter {
-                    owner: owner.expect("type parameters belong to a declared function"),
+                    owner,
                     index: parameter,
                 },
                 kind: SymbolKind::TypeParameter,
             });
             Some(Type::Parameter {
-                function,
+                function: Arc::new(owner),
                 index: parameter,
                 name: ty.text,
             })
@@ -1607,7 +1628,6 @@ impl SemanticModel {
         let expected = binding.ty.as_ref().and_then(|ty| {
             self.resolve_type(
                 ty,
-                body.function.id,
                 &body.function.type_parameters,
                 body.function.key(),
                 scope.resolver.types(),
@@ -2005,7 +2025,7 @@ impl SemanticModel {
                 // A function used as a value may be any member of its family, so each counts as
                 // used. Bare function names only bind a single-declaration family.
                 for &index in scope.resolver.name(name.text).into_iter().flatten() {
-                    self.use_function(body, index);
+                    self.use_function(body, scope.resolver.function(index).body);
                 }
                 if let Some(indices) = scope.resolver.name(name.text)
                     && let [index] = indices
@@ -2042,7 +2062,6 @@ impl SemanticModel {
                         .map(|ty| {
                             self.resolve_type(
                                 ty,
-                                function.id,
                                 &function.type_parameters,
                                 function.key(),
                                 scope.resolver.types(),
@@ -2579,13 +2598,13 @@ impl SemanticModel {
             return Some(Type::Builtin(Primitive::Never));
         }
         let call_target = super::effects::CallTarget {
-            id: index,
+            id: target.body,
             substitutions,
         };
-        self.use_function(body, index);
+        self.use_function(body, scope.resolver.function(index).body);
         if !body.unreachable {
             self.effects.push(super::effects::Effect {
-                caller: (!body.pure).then_some(body.function.id),
+                caller: (!body.pure).then_some(body.function.body),
                 target: call_target.clone(),
                 span: call_span.clone(),
                 delegation,

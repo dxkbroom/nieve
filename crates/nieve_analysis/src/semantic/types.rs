@@ -1,6 +1,6 @@
 use nieve_base::Name;
 
-use super::def_key::ItemKey;
+use super::def_key::{FunctionKey, ItemKey};
 use std::{
     fmt::{self, Display},
     sync::Arc,
@@ -154,7 +154,7 @@ pub(crate) enum Type {
         name: Name,
     },
     Parameter {
-        function: usize,
+        function: Arc<FunctionKey>,
         index: usize,
         name: Name,
     },
@@ -346,7 +346,7 @@ mod tests {
     use nieve_base::Name;
 
     use super::{EffectSet, Primitive, Type};
-    use crate::semantic::def_key::{ItemKey, ItemKind};
+    use crate::semantic::def_key::{FunctionKey, ItemKey, ItemKind};
 
     fn error(name: &str, index: usize) -> Type {
         Type::Struct {
@@ -379,7 +379,11 @@ mod tests {
     #[test]
     fn function_types_render_and_substitute() {
         let parameter = Type::Parameter {
-            function: 0,
+            function: std::sync::Arc::new(FunctionKey {
+                file: crate::FileId::new(0),
+                name: Name::new("f"),
+                overload: 0,
+            }),
             index: 0,
             name: Name::new("E"),
         };

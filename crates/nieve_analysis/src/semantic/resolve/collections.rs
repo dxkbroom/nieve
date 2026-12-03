@@ -27,7 +27,6 @@ pub(super) fn collection_contract(
     model: &mut SemanticModel,
     implementation: &crate::ast::CollectionImpl,
     types: &TypeScope,
-    function: usize,
 ) -> Option<CollectionContract> {
     let (entries, name, associated): (bool, _, &[_]) = match implementation.trait_name.text.as_str()
     {
@@ -57,10 +56,7 @@ pub(super) fn collection_contract(
             );
             return None;
         };
-        aliases.push((
-            *required,
-            model.resolve_type(ty, function, &[], None, types)?,
-        ));
+        aliases.push((*required, model.resolve_type(ty, &[], None, types)?));
     }
     if implementation.associated_types.len() != associated.len() {
         model.report(
@@ -148,7 +144,6 @@ impl SemanticModel {
         {
             Some(self.resolve_type(
                 target,
-                body.function.id,
                 &body.function.type_parameters,
                 body.function.key(),
                 scope.resolver.types(),
@@ -262,9 +257,9 @@ impl SemanticModel {
         if let Some((implementation, ty)) = custom {
             if !body.unreachable {
                 self.effects.push(Effect {
-                    caller: (!body.pure).then_some(body.function.id),
+                    caller: (!body.pure).then_some(body.function.body),
                     target: CallTarget {
-                        id: implementation.function,
+                        id: scope.resolver.function(implementation.function).body,
                         substitutions: Vec::new(),
                     },
                     span: span.clone(),

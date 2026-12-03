@@ -40,12 +40,11 @@ pub fn function_host_calls<'db>(
         models.push(body);
     }
     let mut calls = BTreeSet::new();
-    for used in scope.uses(Some(index), &models) {
-        calls.extend(
-            function_host_calls(db, FunctionId::at(db, package, used))
-                .iter()
-                .cloned(),
-        );
+    for used in scope.uses(scope.body_key(index), &models) {
+        let Some(callee) = super::effects::function_for_body(db, package, used) else {
+            continue;
+        };
+        calls.extend(function_host_calls(db, callee).iter().cloned());
     }
     calls
 }
