@@ -50,6 +50,14 @@ fn signatures_and_struct_shapes_come_from_the_package_scope() {
     assert_eq!(checked.return_type.as_deref(), Some("Int"));
     assert_eq!(checked.error_type.as_deref(), Some("InvalidRange"));
     assert_eq!(checked.initializer_of, None);
+    assert_eq!(
+        checked.declared_type,
+        "function(Int, Int) -> Int throws InvalidRange"
+    );
+    assert_eq!(
+        signature(&snapshot, package, "validate_chunk").declared_type,
+        "function(Int, Int) -> Unit"
+    );
     assert!(!checked.public);
 
     let (index, chunk) = package_structs(db, package)

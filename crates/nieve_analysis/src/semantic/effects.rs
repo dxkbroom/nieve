@@ -7,7 +7,7 @@ use crate::Diagnostic;
 
 use super::{
     model::{DefKey, FunctionInfo, InferredThrows, SemanticModel},
-    types::{Primitive, Type},
+    types::{EffectSet, Primitive, Type},
 };
 
 #[derive(Clone)]
@@ -17,7 +17,14 @@ pub(super) struct CallTarget {
 }
 
 impl CallTarget {
-    fn errors(&self, escaping: &[HashSet<Type>]) -> impl Iterator<Item = Type> {
+    /// The errors a call may throw, given what each callable throws.
+    pub(super) fn errors(&self, escaping: &[EffectSet]) -> EffectSet {
+        self.each_error(escaping).collect()
+    }
+
+    /// The callee's errors with this call's type arguments substituted, one per callee error,
+    /// so two errors that substitute to the same type appear twice.
+    fn each_error<'a>(&'a self, escaping: &'a [EffectSet]) -> impl Iterator<Item = Type> + 'a {
         escaping[self.id].iter().cloned().filter_map(|ty| match ty {
             Type::Parameter { function, .. } if function == self.id => {
                 ty.substitute(&self.substitutions)
@@ -35,12 +42,14 @@ pub(super) struct Effect {
     pub delegation: bool,
 }
 
+/// Infer what every callable throws, label signatures and calls with it, and report errors that
+/// escape. Returns each callable's errors: the declared `throws` type, or the inferred set.
 pub(super) fn check(
     functions: &[FunctionInfo],
     declarations: &[super::resolve::Declared],
     models: &mut [SemanticModel],
-) {
-    let mut escaping: Vec<HashSet<_>> = functions
+) -> Vec<EffectSet> {
+    let mut escaping: Vec<EffectSet> = functions
         .iter()
         .map(|function| {
             function
@@ -61,9 +70,8 @@ pub(super) fn check(
             if functions[caller].error_type.is_some() {
                 continue;
             }
-            let errors: Vec<_> = effect.target.errors(&escaping).collect();
-            for error in errors {
-                changed |= escaping[caller].insert(error);
+            for error in effect.target.errors(&escaping).iter() {
+                changed |= escaping[caller].insert(error.clone());
             }
         }
     }
@@ -75,7 +83,7 @@ pub(super) fn check(
             if declaration.error_type.is_some() {
                 None
             } else {
-                throws_label(escaping[index].iter().cloned())
+                escaping[index].label()
             }
         })
         .collect();
@@ -114,7 +122,7 @@ pub(super) fn check(
         }
         for call in &mut model.calls {
             if labels.get(call.target.id).is_some_and(Option::is_some)
-                && let Some(label) = throws_label(call.target.errors(&escaping))
+                && let Some(label) = call.target.errors(&escaping).label()
             {
                 call.signature.push(' ');
                 call.signature.push_str(&label);
@@ -131,8 +139,8 @@ pub(super) fn check(
                     span: effect.span.clone(),
                 });
             }
-            let errors = effect.target.errors(&escaping);
-            let mut messages: Vec<_> = errors.into_iter().filter_map(|ty| {
+            let errors = effect.target.each_error(&escaping);
+            let mut messages: Vec<_> = errors.filter_map(|ty| {
                 match effect.caller {
                     None => Some(format!("default or constant expressions cannot throw `{ty}`")),
                     Some(caller) => functions[caller].error_type.as_ref().filter(|allowed| **allowed != ty).cloned()
@@ -149,13 +157,7 @@ pub(super) fn check(
             }
         }
     }
-}
-
-fn throws_label(errors: impl Iterator<Item = Type>) -> Option<String> {
-    let mut names: Vec<_> = errors.map(|ty| ty.to_string()).collect();
-    names.sort_unstable();
-    names.dedup();
-    (!names.is_empty()).then(|| format!("throws {}", names.join(" | ")))
+    escaping
 }
 
 fn reaches(from: usize, to: usize, edges: &[Vec<usize>]) -> bool {

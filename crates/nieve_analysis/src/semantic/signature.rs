@@ -20,6 +20,9 @@ pub struct FunctionSignature {
     pub error_type: Option<String>,
     /// For an initializer, the index of the struct it initializes.
     pub initializer_of: Option<usize>,
+    /// The declared function type, such as `function(Int, Int) -> Int throws InvalidRange`.
+    /// Unknown types render as `?`; errors are only those named by `throws`.
+    pub declared_type: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -84,6 +87,9 @@ impl PackageScope {
             return_type: function.return_type.as_ref().map(ToString::to_string),
             error_type: function.error_type.as_ref().map(ToString::to_string),
             initializer_of: *owner,
+            declared_type: self
+                .function_type(index, self.declared_effects(index))
+                .to_string(),
         })
     }
 

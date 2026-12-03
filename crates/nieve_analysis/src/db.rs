@@ -208,7 +208,7 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
             models[scope.declaration_file(function.index(db))].append_body(body);
         }
     }
-    scope.finish(&mut models);
+    let _ = scope.finish(&mut models);
     for (file, model) in models.iter_mut().enumerate() {
         model.map_positions(file, &|file, position| files[file].absolute(position));
     }

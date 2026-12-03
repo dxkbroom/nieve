@@ -29,7 +29,7 @@ use super::{
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeScope};
 use super::source_text::{Input, SourceText};
-use super::types::{Primitive, Type};
+use super::types::{EffectSet, Primitive, Type};
 
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
 
@@ -39,6 +39,9 @@ enum ShapeType {
     Parameter(usize),
     Struct(usize),
     Applied(Primitive, Vec<ShapeType>),
+    /// Two function types have the same shape when their parameters and results do; the
+    /// errors they throw do not distinguish overloads.
+    Function(Vec<ShapeType>, Box<ShapeType>),
 }
 
 type CallShape = (usize, Vec<(Option<Name>, Option<ShapeType>)>);
@@ -754,13 +757,40 @@ impl PackageScope {
     }
 
     /// Check effects across all bodies, then order each file's diagnostics by position.
-    pub(crate) fn finish(&self, models: &mut [SemanticModel]) {
-        super::effects::check(&self.functions, &self.declarations, models);
+    /// Returns what each callable throws.
+    pub(crate) fn finish(&self, models: &mut [SemanticModel]) -> Vec<EffectSet> {
+        let effects = super::effects::check(&self.functions, &self.declarations, models);
         for model in models {
             model
                 .diagnostics
                 .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
         }
+        effects
+    }
+
+    /// The function type of declared callable `index`, throwing `effects`. Unknown parameter
+    /// and return types are holes.
+    pub(super) fn function_type(&self, index: usize, effects: EffectSet) -> Type {
+        let function = &self.functions[index];
+        Type::function(
+            function
+                .parameters
+                .iter()
+                .map(|parameter| parameter.ty.clone().unwrap_or(Type::Hole))
+                .collect(),
+            function.return_type.clone().unwrap_or(Type::Hole),
+            effects,
+        )
+    }
+
+    /// The errors callable `index` declares with `throws`, if any.
+    pub(super) fn declared_effects(&self, index: usize) -> EffectSet {
+        self.functions[index]
+            .error_type
+            .iter()
+            .filter(|ty| **ty != Type::Builtin(Primitive::Never))
+            .cloned()
+            .collect()
     }
 }
 
@@ -784,12 +814,12 @@ pub(crate) fn analyze(
             }
         }
     }
-    scope.finish(&mut models);
+    let _ = scope.finish(&mut models);
     // Every analysis test also checks that resolving bodies one at a time, as the
     // `infer_body` query does, gives the same models.
     #[cfg(test)]
     {
-        scope.finish(&mut split);
+        let _ = scope.finish(&mut split);
         for (one_pass, per_body) in models.iter().zip(&split) {
             assert_eq!(one_pass.fingerprint(), per_body.fingerprint());
         }
@@ -855,6 +885,10 @@ fn shape_type(ty: &Type) -> ShapeType {
         Type::Applied(primitive, arguments) => {
             ShapeType::Applied(*primitive, arguments.iter().map(shape_type).collect())
         }
+        Type::Function(function) => ShapeType::Function(
+            function.parameters.iter().map(shape_type).collect(),
+            Box::new(shape_type(&function.return_type)),
+        ),
     }
 }
 
