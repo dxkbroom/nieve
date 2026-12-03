@@ -1,5 +1,6 @@
 mod argument_label;
 pub mod ast;
+mod attribute;
 mod call;
 mod contextual_call;
 mod field_construction;
@@ -7,6 +8,7 @@ mod folding;
 mod highlight;
 mod import_completion;
 mod inlay;
+mod project;
 mod recovery;
 mod selection;
 mod signature_help;
@@ -95,10 +97,13 @@ impl ParsedSource {
     }
 
     pub fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {
+        let root = self.tree.root_node();
+        if let Some(items) = attribute::complete(root, source, offset, false) {
+            return items;
+        }
         if let Some(items) = import_completion::at(&[(self, source)], 0, offset, None) {
             return items;
         }
-        let root = self.tree.root_node();
         if let Some(items) = field_construction::complete(root, source, offset) {
             return items;
         }
@@ -109,6 +114,17 @@ impl ParsedSource {
             &self.semantic(source),
             &file_callables(self, source),
         )
+    }
+
+    pub fn package_completions(&self, source: &str, offset: usize) -> Vec<Completion<'static>> {
+        project::complete(self.tree.root_node(), source, offset)
+    }
+
+    pub(crate) fn project_directives(
+        &self,
+        source: &str,
+    ) -> impl Iterator<Item = (&'static str, String)> {
+        project::directives(self.tree.root_node(), source)
     }
 
     /// Resolve declarations and references for this source file.
@@ -179,6 +195,14 @@ impl ParsedSource {
         })
     }
 
+    pub fn attribute_documentation(
+        &self,
+        source: &str,
+        offset: usize,
+    ) -> Option<KeywordDocumentation> {
+        attribute::documentation(self.tree.root_node(), source, offset)
+    }
+
     pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {
         if offset >= self.tree.root_node().end_byte() {
             return None;
@@ -191,7 +215,7 @@ impl ParsedSource {
             "function" => "nv::syntax::function",
             "let" | "var" | "const" => "nv::syntax::let",
             "struct" | "init" => "nv::syntax::struct",
-            _ => return None,
+            _ => return project::documentation(token, offset),
         };
         if token.is_missing() {
             return None;
@@ -277,11 +301,17 @@ impl<'a> ModuleAnalysis<'a> {
         file: usize,
         offset: usize,
     ) -> Vec<Completion<'a>> {
+        let (parsed, source) = files[file];
+        let root = parsed.tree.root_node();
+        let bundled = self
+            .package_layout()
+            .is_some_and(|(paths, _)| semantic::core::module_at_path(&paths[file]).is_some());
+        if let Some(items) = attribute::complete(root, source, offset, bundled) {
+            return items;
+        }
         if let Some(items) = import_completion::at(files, file, offset, self.package_layout()) {
             return items;
         }
-        let (parsed, source) = files[file];
-        let root = parsed.tree.root_node();
         if let Some(items) = field_construction::complete(root, source, offset) {
             return items;
         }

@@ -15,6 +15,7 @@ pub struct Completion<'a> {
 pub struct CompletionEdit {
     pub range: Range<usize>,
     pub replacement: String,
+    pub snippet: Option<String>,
 }
 
 pub(super) fn completions<'a>(

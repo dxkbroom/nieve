@@ -313,7 +313,7 @@ impl Modules {
                 dependencies.entry(root.to_owned()).or_insert_with(|| {
                     let text = std::fs::read_to_string(root.join("package.nv")).unwrap_or_default();
                     crate::package::workspace_dependencies(&text)
-                        .map(str::to_owned)
+                        .into_iter()
                         .collect()
                 });
                 names[index] = Some(format!("{package}::{name}"));

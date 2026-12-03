@@ -71,8 +71,12 @@ fn serve(connection: &Connection) -> Result<()> {
         .pointer("/capabilities/textDocument/documentSymbol/hierarchicalDocumentSymbolSupport")
         .and_then(Value::as_bool)
         .unwrap_or_default();
+    let completion_snippets = initialize
+        .pointer("/capabilities/textDocument/completion/completionItem/snippetSupport")
+        .and_then(Value::as_bool)
+        .unwrap_or_default();
 
-    let mut documents = Documents::default();
+    let mut documents = Documents::new(completion_snippets);
     for message in &connection.receiver {
         match message {
             Message::Request(request) => {
@@ -159,6 +163,14 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
         .and_then(|document| {
             let offset = position::byte_offset(&document.text, params.position)?;
             if method == "textDocument/completion" {
+                if documents::is_package_manifest(&params.text_document.uri) {
+                    let items = document.parsed.package_completions(&document.text, offset);
+                    return Some(serde_json::to_value(completion_items(
+                        &document.text,
+                        items,
+                        documents.completion_snippets,
+                    )));
+                }
                 let module = documents.module(&params.text_document.uri);
                 let file = module.index(&params.text_document.uri)?;
                 let items = module
@@ -167,10 +179,16 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                 return Some(serde_json::to_value(completion_items(
                     &document.text,
                     items,
+                    documents.completion_snippets,
                 )));
             }
             if method == "textDocument/hover"
-                && let Some(reference) = document.parsed.keyword_documentation(offset)
+                && let Some(reference) =
+                    document.parsed.keyword_documentation(offset).or_else(|| {
+                        document
+                            .parsed
+                            .attribute_documentation(&document.text, offset)
+                    })
             {
                 return Some(serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {
@@ -254,8 +272,11 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
 fn completion_items(
     text: &str,
     items: Vec<nieve_frontend::Completion<'_>>,
+    snippets: bool,
 ) -> Vec<lsp_types::CompletionItem> {
-    use lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit, TextEdit};
+    use lsp_types::{
+        CompletionItem, CompletionItemKind, CompletionTextEdit, InsertTextFormat, TextEdit,
+    };
     use nieve_frontend::SymbolKind;
 
     items
@@ -274,10 +295,18 @@ fn completion_items(
                 SymbolKind::Field => (CompletionItemKind::FIELD, 1),
                 SymbolKind::Constant => (CompletionItemKind::CONSTANT, 1),
             };
+            let mut insert_text_format = None;
             let text_edit = item.edit.map(|edit| {
+                let replacement = match edit.snippet {
+                    Some(snippet) if snippets => {
+                        insert_text_format = Some(InsertTextFormat::SNIPPET);
+                        snippet
+                    }
+                    _ => edit.replacement,
+                };
                 CompletionTextEdit::Edit(TextEdit::new(
                     position::lsp_range(text, edit.range),
-                    edit.replacement,
+                    replacement,
                 ))
             });
             CompletionItem {
@@ -290,6 +319,7 @@ fn completion_items(
                 detail: Some(item.signature.into_owned()),
                 sort_text: Some(format!("{priority}:{}", item.name)),
                 filter_text: text_edit.as_ref().map(|_| item.name.into_owned()),
+                insert_text_format,
                 text_edit,
                 ..CompletionItem::default()
             }

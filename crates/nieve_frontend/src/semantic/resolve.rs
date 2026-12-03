@@ -154,11 +154,7 @@ pub(crate) fn analyze<'a>(
                 models[file].report("nv::semantic::type_declaration", "primitive and alias declarations are currently supplied by the bundled nv package".into(), ty.name.span.clone());
                 continue;
             };
-            core::check_annotations(
-                &ty.annotations,
-                &["compiler::primitive", "compiler::display"],
-                &mut models[file],
-            );
+            core::check_annotations(&ty.annotations, core::TYPE_ATTRIBUTES, &mut models[file]);
             let id = DeclarationId::BuiltinType {
                 module,
                 declaration,
@@ -336,7 +332,7 @@ pub(crate) fn analyze<'a>(
         let model = &mut models[file];
         let trusted = modules.core_module(file).is_some();
         let allowed: &[_] = if trusted && function.body.is_none() {
-            &["compiler::intrinsic"]
+            core::INTRINSIC_ATTRIBUTES
         } else {
             &[]
         };

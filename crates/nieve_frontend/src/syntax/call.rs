@@ -259,9 +259,20 @@ fn field_text<'a>(node: Node<'_>, field: &str, source: &'a str) -> Option<&'a st
 
 /// Callee, active argument index, and labels seen so far (including the current slot).
 pub(super) fn argument_context<'tree, 'a>(
+    tokens: impl Iterator<Item = Node<'tree>>,
+    source: &'a str,
+    offset: usize,
+) -> Option<(Node<'tree>, usize, Vec<Option<&'a str>>)> {
+    argument_context_for(tokens, source, offset, |callee| {
+        matches!(callee.kind(), "identifier" | "Self")
+    })
+}
+
+pub(super) fn argument_context_for<'tree, 'a>(
     mut tokens: impl Iterator<Item = Node<'tree>>,
     source: &'a str,
     offset: usize,
+    accepts_callee: impl Fn(Node<'tree>) -> bool,
 ) -> Option<(Node<'tree>, usize, Vec<Option<&'a str>>)> {
     // An unfinished call may be inside an ERROR node. Its concrete tokens
     // still identify the callee, delimiters and labels without a second parse.
@@ -298,7 +309,7 @@ pub(super) fn argument_context<'tree, 'a>(
                     skip_type_arguments(&mut tokens)?;
                     callee = tokens.next()?;
                 }
-                if !matches!(callee.kind(), "identifier" | "Self") {
+                if !accepts_callee(callee) {
                     return None;
                 }
                 let mut previous = tokens.next();

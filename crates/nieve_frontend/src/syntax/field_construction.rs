@@ -73,6 +73,7 @@ pub(super) fn complete<'a>(
                     kind: SymbolKind::ArgumentLabel,
                     edit: Some(CompletionEdit {
                         range: start..end,
+                        snippet: None,
                         replacement: if colon_ready {
                             name.to_owned()
                         } else {

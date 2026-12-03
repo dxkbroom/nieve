@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use tree_sitter::Node;
 
@@ -29,12 +29,7 @@ pub(super) fn complete<'a>(
     if let Some(label) = labels.get_mut(index) {
         *label = None;
     }
-    let end = offset
-        + source[offset..]
-            .bytes()
-            .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
-            .count();
-    let colon_ready = separator_follows(&source[end..]);
+    let range = start..label_end(source, offset);
 
     let mut seen = HashSet::new();
     let mut items = Vec::new();
@@ -46,26 +41,14 @@ pub(super) fn complete<'a>(
                     && name.starts_with(prefix)
                     && seen.insert(name)
                 {
-                    items.push(Completion {
-                        name: name.into(),
-                        signature: parameter.signature.clone().into(),
-                        kind: SymbolKind::ArgumentLabel,
-                        edit: Some(CompletionEdit {
-                            range: start..end,
-                            replacement: if colon_ready {
-                                name.to_owned()
-                            } else {
-                                format!("{name}: ")
-                            },
-                        }),
-                    });
+                    items.push(item(name, parameter.signature.clone(), source, range.clone()));
                 }
             }
         }
         return items;
     }
     for declaration in call::applicable_callees(functions, source, callee, index, &labels) {
-        let source = declaration.source;
+        let definition = declaration.source;
         let Some(parameters) = declaration.node.child_by_field_name("parameters") else {
             continue;
         };
@@ -75,31 +58,45 @@ pub(super) fn complete<'a>(
         let Some(label) = call::external_label(parameter, source) else {
             continue;
         };
-        let Some(name) = source.get(label.byte_range()) else {
+        let Some(name) = definition.get(label.byte_range()) else {
             continue;
         };
         if !name.starts_with(prefix) || !seen.insert(name) {
             continue;
         }
-        let replacement = if colon_ready {
-            name.to_owned()
-        } else {
-            format!("{name}: ")
-        };
-        let Some(signature) = source.get(parameter.byte_range()) else {
+        let Some(signature) = definition.get(parameter.byte_range()) else {
             continue;
         };
-        items.push(Completion {
-            name: name.into(),
-            signature: signature.into(),
-            kind: SymbolKind::ArgumentLabel,
-            edit: Some(CompletionEdit {
-                range: start..end,
-                replacement,
-            }),
-        });
+        items.push(item(name, signature, source, range.clone()));
     }
     items
+}
+
+pub(super) fn label_end(source: &str, offset: usize) -> usize {
+    offset
+        + source[offset..]
+            .bytes()
+            .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+            .count()
+}
+
+pub(super) fn item<'a>(
+    name: &'a str,
+    signature: impl Into<Cow<'a, str>>,
+    source: &str,
+    range: Range<usize>,
+) -> Completion<'a> {
+    let replacement = if separator_follows(&source[range.end..]) {
+        name.to_owned()
+    } else {
+        format!("{name}: ")
+    };
+    Completion {
+        name: name.into(),
+        signature: signature.into(),
+        kind: SymbolKind::ArgumentLabel,
+        edit: Some(CompletionEdit { range, replacement, snippet: None }),
+    }
 }
 
 pub(super) fn separator_follows(mut rest: &str) -> bool {

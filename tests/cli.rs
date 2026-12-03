@@ -1120,11 +1120,14 @@ fn generated_usage_matches_the_binary() {
 fn operation_providers_and_documentation_work_across_workspace_packages() {
     let root = "examples/workspaces/resize/packages/app";
     let source = format!("{root}/src/main.nv");
-    let checked = Command::new(env!("CARGO_BIN_EXE_nieve"))
-        .args(["check", root])
-        .output()
-        .expect("check operation workspace");
-    assert!(checked.status.success(), "{checked:?}");
+    for path in [root, &format!("{root}/package.nv")] {
+        let checked = Command::new(env!("CARGO_BIN_EXE_nieve"))
+            .args(["check", path, "--format", "json"])
+            .output()
+            .expect("check operation workspace");
+        assert!(checked.status.success(), "{checked:?}");
+        assert_eq!(String::from_utf8_lossy(&checked.stdout).trim(), "[]");
+    }
 
     let hover = Command::new(env!("CARGO_BIN_EXE_nieve"))
         .args(["lsp", "hover", &source, "11:22"])

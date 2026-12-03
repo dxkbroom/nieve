@@ -60,8 +60,13 @@ pub(super) fn annotation<'a>(annotations: &[Annotation<'a>], name: &str) -> Opti
         })
 }
 
-fn is_doc(item: &Annotation<'_>) -> bool {
-    matches!(item.name.text, "meta::doc" | "nv::meta::doc")
+pub(crate) const DOC_ATTRIBUTE: &str = "meta::doc";
+pub(crate) const QUALIFIED_DOC_ATTRIBUTE: &str = "nv::meta::doc";
+pub(crate) const TYPE_ATTRIBUTES: &[&str] = &["compiler::primitive", "compiler::display"];
+pub(crate) const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
+
+pub(crate) fn is_doc_attribute(name: &str) -> bool {
+    matches!(name, DOC_ATTRIBUTE | QUALIFIED_DOC_ATTRIBUTE)
 }
 
 pub(super) fn check_annotations(
@@ -71,11 +76,11 @@ pub(super) fn check_annotations(
 ) {
     let mut doc_seen = false;
     for annotation in annotations {
-        let invalid = if is_doc(annotation) {
+        let invalid = if is_doc_attribute(annotation.name.text) {
             if std::mem::replace(&mut doc_seen, true) {
                 Some("a declaration has at most one documentation attribute")
             } else if !annotation.markdown {
-                Some("documentation expects a #:md string literal")
+                Some("expected a Markdown literal such as `#:md(\"Description\")` for `meta::doc`")
             } else {
                 None
             }
@@ -106,7 +111,7 @@ pub(super) fn check_annotations(
 pub(super) fn documentation(annotations: &[Annotation<'_>]) -> Option<String> {
     let annotation = annotations
         .iter()
-        .find(|item| is_doc(item) && item.markdown)?;
+        .find(|item| is_doc_attribute(item.name.text) && item.markdown)?;
     let text = annotation.content.text;
     super::literals::string_escape_error(text)
         .is_none()
@@ -155,7 +160,7 @@ const PATHS: &[&str] = &[
 ];
 static MATERIALIZED: OnceLock<Option<Vec<PathBuf>>> = OnceLock::new();
 
-pub(super) fn module_at_path(path: &Path) -> Option<usize> {
+pub(crate) fn module_at_path(path: &Path) -> Option<usize> {
     PATHS
         .iter()
         .position(|file| path == Path::new(file))

@@ -1,6 +1,6 @@
 mod builtins;
 mod constant_name;
-mod core;
+pub(crate) mod core;
 mod effects;
 mod import_fix;
 mod imports;

@@ -32,6 +32,14 @@ impl Package {
 
     pub(crate) fn name_at(root: &Path) -> String {
         let manifest = fs::read_to_string(root.join("package.nv")).unwrap_or_default();
+        if let Ok(parsed) = crate::parse(&manifest)
+            && let Some((_, name)) = parsed
+                .project_directives(&manifest)
+                .find(|(directive, _)| *directive == "package")
+        {
+            return name;
+        }
+        // Preserve name discovery for manifests using the proposed extra fields.
         if let Some(name) = manifest
             .lines()
             .filter_map(|line| line.trim().strip_prefix("#![project::package("))
@@ -149,15 +157,16 @@ impl Package {
     }
 }
 
-pub(crate) fn workspace_dependencies(manifest: &str) -> impl Iterator<Item = &str> {
-    manifest.lines().filter_map(|line| {
-        let (name, source) = line
-            .trim()
-            .strip_prefix("#![project::dependency(")?
-            .split_once(',')?;
-        let source: String = source.chars().filter(|ch| !ch.is_whitespace()).collect();
-        (source == "source:workspace())]").then_some(name.trim())
-    })
+pub(crate) fn workspace_dependencies(manifest: &str) -> Vec<String> {
+    crate::parse(manifest).map_or_else(
+        |_| Vec::new(),
+        |parsed| {
+            parsed
+                .project_directives(manifest)
+                .filter_map(|(directive, name)| (directive == "dependency").then_some(name))
+                .collect()
+        },
+    )
 }
 
 fn check_root(path: &Path, optional: bool) -> io::Result<bool> {

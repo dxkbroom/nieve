@@ -1,5 +1,6 @@
 use tree_sitter::Node;
 
+use super::{attribute, project};
 use crate::Diagnostic;
 
 pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
@@ -40,7 +41,15 @@ pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnost
 }
 
 fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
-    if node.is_missing() {
+    if let Some((offset, message)) =
+        attribute::missing_part(node).or_else(|| project::missing_part(node))
+    {
+        diagnostics.push(Diagnostic {
+            code: "nv::syntax::missing_token",
+            message: message.to_owned(),
+            span: offset..offset,
+        });
+    } else if node.is_missing() {
         diagnostics.push(Diagnostic {
             code: "nv::syntax::missing_token",
             message: format!("expected `{}`", node.kind()),
@@ -52,7 +61,8 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
             message: "unexpected input".to_owned(),
             span: node.byte_range(),
         });
-    } else if node.has_error() {
+    } else if node.child_count() != 0 {
+        // The grammar also produces nodes for some incomplete constructs.
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
             collect_errors(child, diagnostics);

@@ -287,6 +287,7 @@ fn item<'a>(
         edit: Some(CompletionEdit {
             range,
             replacement: replacement.to_owned(),
+            snippet: None,
         }),
     }
 }

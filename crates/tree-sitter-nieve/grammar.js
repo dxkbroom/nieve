@@ -6,7 +6,7 @@ module.exports = grammar({
   conflicts: $ => [[$.collection_impl, $.type_name]],
 
   rules: {
-    source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive)), repeat(choice(
+    source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive, $.project_directive)), repeat(choice(
       $.function_declaration, $.struct_declaration, $.const_declaration, $.collection_impl,
       $.operation_declaration, $.operation_impl, $.type_declaration,
     ))),
@@ -40,8 +40,27 @@ module.exports = grammar({
       ), ')', ']',
     ),
 
-    annotation: $ => seq('#[', field('name', $.module_path), '(',
-      field('content', choice($.string, $.markdown_literal)), ')', ']'),
+    project_directive: $ => seq(
+      '#![', 'project', '::', optional(choice(
+        seq(field('directive', 'package'), optional(seq(
+          '(', optional(field('name', $.module_path)), field('arguments_close', ')'),
+        ))),
+        seq(field('directive', 'dependency'), optional(seq(
+          '(', optional(seq(field('name', $.module_path), optional(seq(
+            ',', optional(field('source', $.workspace_source)),
+          )))), field('arguments_close', ')'),
+        ))),
+      )), field('close', ']'),
+    ),
+
+    workspace_source: $ => seq('source', ':', 'workspace', '(', ')'),
+
+    // Keep incomplete attributes attached to the next declaration for diagnostics and completion.
+    annotation: $ => seq('#[', optional(seq(
+      field('name', $.module_path),
+      optional(seq('(',
+        optional(field('content', choice($.string, $.markdown_literal))), field('arguments_close', ')'))),
+    )), field('close', ']')),
     markdown_literal: $ => seq('#:', 'md', '(', field('text', $.string), ')'),
 
     operation_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),

@@ -3,7 +3,7 @@ local api = vim.api
 local namespace = api.nvim_create_namespace("nieve.hover")
 local padding = "  "
 
-local function highlight_code(buf, snippet, lines, source_row, preview_row, prefix, shift)
+local function highlight_code(buf, snippet, lines, source_row, preview_row, prefix, shift, inset)
     if not vim.treesitter.language.add("nieve") then
         return
     end
@@ -12,6 +12,7 @@ local function highlight_code(buf, snippet, lines, source_row, preview_row, pref
         return
     end
 
+    inset = inset or #padding
     local tree = vim.treesitter.get_string_parser(snippet, "nieve"):parse()[1]
     for id, node in query:iter_captures(tree:root(), snippet) do
         local row, col, end_row, end_col = node:range()
@@ -21,28 +22,36 @@ local function highlight_code(buf, snippet, lines, source_row, preview_row, pref
             col, end_col = col + shift, end_col + shift
         end
         if line and row == end_row and col >= start and end_col <= #line then
-            api.nvim_buf_set_extmark(buf, namespace, preview_row + row - source_row, col + #padding, {
-                end_col = end_col + #padding,
+            api.nvim_buf_set_extmark(buf, namespace, preview_row + row - source_row, col + inset, {
+                end_col = end_col + inset,
                 hl_group = "@" .. query.captures[id] .. ".nieve",
             })
         end
     end
 end
 
-local function open_preview(lines, title)
-    local padded = vim.tbl_map(function(line)
-        return padding .. line .. padding
-    end, lines)
-    local buf, win = vim.lsp.util.open_floating_preview(padded, nil, {
+local function open_preview(lines, title, markdown)
+    if not markdown then
+        lines = vim.tbl_map(function(line)
+            return padding .. line .. padding
+        end, lines)
+    end
+    local buf, win = vim.lsp.util.open_floating_preview(lines, markdown and "markdown" or nil, {
         border = "rounded",
         title = title,
         title_pos = "left",
         max_width = 76,
         max_height = 12,
-        focusable = false,
+        focusable = markdown == true,
+        focus_id = markdown and "nieve.hover" or nil,
     })
     vim.wo[win].winhighlight = "Normal:Pmenu,NormalFloat:Pmenu,FloatBorder:Comment,FloatTitle:Title"
     vim.wo[win].winblend = 0
+    if markdown then
+        vim.treesitter.start(buf, "markdown")
+        vim.wo[win].conceallevel = 2
+        vim.wo[win].concealcursor = "nvic"
+    end
     return buf
 end
 
@@ -85,33 +94,33 @@ local function preview_signature(signature)
 end
 
 local function preview_reference(markdown)
-    local summary, example = markdown:match("^(.-)\n\n```nieve\n(.-)\n```$")
-    if not summary then
-        open_preview(vim.split(markdown, "\n", { plain = true }), " Syntax reference ")
+    local marker, body = markdown:match("^%*%*([^*\n]+)%*%*\n\n(.*)$")
+    local title = " Syntax reference "
+    if vim.tbl_contains({ "Built-in type", "Declaration", "Intrinsic", "Operation" }, marker) then
+        title = " " .. marker .. " "
+        markdown = body
+    end
+    local lines = vim.split(markdown, "\n", { plain = true })
+    local buf = open_preview(lines, title, true)
+    local rendered = api.nvim_buf_get_lines(buf, 0, -1, false)
+    if rendered[#rendered] ~= "```" then
         return
     end
-    local intrinsic = summary:match("^%*%*Intrinsic%*%*\n\n") ~= nil
-    local operation = summary:match("^%*%*Operation%*%*") ~= nil
-    local declaration = summary:match("^%*%*Declaration%*%*") ~= nil
-    local builtin = summary:match("^%*%*Built%-in type%*%*\n\n") ~= nil
-    summary = summary:gsub("^%*%*Intrinsic%*%*\n\n", "")
-    summary = summary:gsub("^%*%*Built%-in type%*%*\n\n", "")
-    summary = summary:gsub("^%*%*Operation%*%*\n\n", "")
-    summary = summary:gsub("^%*%*Declaration%*%*\n\n", "")
-    local lines = vim.split(summary:gsub("`([^`]+)`", "%1"), "\n", { plain = true })
-    lines[#lines + 1] = ""
-    local preview_row = #lines
-    local code = vim.split(example, "\n", { plain = true })
-    vim.list_extend(lines, code)
-    if builtin then
-        local buf = open_preview(lines, " Built-in type ")
-        highlight_code(buf, "function preview() ->\n" .. example .. "\n{}", code, 1, preview_row)
-    else
-        local title = operation and " Operation " or declaration and " Declaration "
-            or intrinsic and " Intrinsic " or " Syntax reference "
-        local buf = open_preview(lines, title)
-        local callable = intrinsic or ((operation or declaration) and not example:match("[;}]%s*$"))
-        highlight_code(buf, callable and (example .. " {}") or example, code, 0, preview_row)
+    -- The appended Nieve fence may contain a signature fragment. Parse it in
+    -- context so types and callables retain their usual highlighting.
+    for row = #rendered - 1, 1, -1 do
+        if rendered[row] == "```nieve" then
+            local code = vim.list_slice(rendered, row + 1, #rendered - 1)
+            local example = table.concat(code, "\n")
+            local builtin = marker == "Built-in type"
+            local callable = marker == "Intrinsic" or ((marker == "Operation" or marker == "Declaration")
+                and not example:match("[;}]%s*$"))
+            local snippet = builtin and ("function preview() ->\n" .. example .. "\n{}")
+                or (callable and (example .. " {}") or example)
+            api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+            highlight_code(buf, snippet, code, builtin and 1 or 0, row, nil, nil, 0)
+            break
+        end
     end
 end
 

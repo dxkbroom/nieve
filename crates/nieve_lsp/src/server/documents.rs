@@ -18,7 +18,10 @@ use url::Url;
 use crate::{Result, position};
 
 #[derive(Default)]
-pub(super) struct Documents(HashMap<Uri, Document>);
+pub(super) struct Documents {
+    open: HashMap<Uri, Document>,
+    pub(super) completion_snippets: bool,
+}
 
 #[derive(Clone)]
 pub(super) struct Document {
@@ -77,8 +80,15 @@ impl ModuleDocuments<'_> {
 }
 
 impl Documents {
+    pub(super) fn new(completion_snippets: bool) -> Self {
+        Self {
+            completion_snippets,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn get(&self, uri: &Uri) -> Option<&Document> {
-        self.0.get(uri)
+        self.open.get(uri)
     }
 
     pub(super) fn module(&self, uri: &Uri) -> ModuleDocuments<'_> {
@@ -98,7 +108,7 @@ impl Documents {
         };
         let disk = package.analysis_source_files().unwrap_or_default();
         let mut files = BTreeMap::new();
-        for (open_uri, document) in &self.0 {
+        for (open_uri, document) in &self.open {
             let Some(open_path) = source_path(open_uri) else {
                 continue;
             };
@@ -158,7 +168,7 @@ impl Documents {
                 let params: DidCloseTextDocumentParams =
                     serde_json::from_value(notification.params)?;
                 let uri = params.text_document.uri;
-                self.0.remove(&uri);
+                self.open.remove(&uri);
                 notifications.push(publish(PublishDiagnosticsParams::new(
                     uri.clone(),
                     Vec::new(),
@@ -189,7 +199,7 @@ impl Documents {
 
     fn set(&mut self, uri: Uri, text: String, version: i32) -> Result<Uri> {
         let parsed = nieve_frontend::parse(&text)?;
-        self.0.insert(
+        self.open.insert(
             uri.clone(),
             Document {
                 text,
@@ -220,8 +230,16 @@ pub(super) fn lsp_diagnostic(text: &str, diagnostic: &nieve_frontend::Diagnostic
 }
 
 fn source_path(uri: &Uri) -> Option<PathBuf> {
-    let path = Url::parse(uri.as_str()).ok()?.to_file_path().ok()?;
+    let path = file_path(uri)?;
     is_source_file(&path).then(|| path.canonicalize().unwrap_or(path))
+}
+
+pub(super) fn is_package_manifest(uri: &Uri) -> bool {
+    file_path(uri).is_some_and(|path| path.ends_with("package.nv"))
+}
+
+fn file_path(uri: &Uri) -> Option<PathBuf> {
+    Url::parse(uri.as_str()).ok()?.to_file_path().ok()
 }
 
 fn load_file(path: &Path) -> Option<(Uri, Document)> {

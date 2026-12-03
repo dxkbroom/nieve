@@ -32,4 +32,6 @@
 (operation_function name: (identifier) @function)
 (type_declaration name: (identifier) @type)
 (annotation name: (module_path) @attribute)
+(project_directive ["project" "package" "dependency"] @attribute)
+(workspace_source "source" @property "workspace" @function.call)
 (call_expression callee: (qualified_name) @function.call)
