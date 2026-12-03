@@ -17,6 +17,8 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 - [Local bindings](let.md) covers `let`, `var`, and `const`.
 - [Structs](struct.md) covers fields, initializers, `Self` construction, and field access.
 - [Enums](enum.md) covers variants, qualified construction, and the leading-dot shorthand.
+- [Inherent methods](methods.md) covers `impl Type { ... }`, `self`, `value.method()`, and
+  `Type::method(value)`. UFCS was considered and rejected.
 - [Numbers](numeric.md), [strings](string.md), and [collections](collection.md) cover the
   corresponding literal and initializer forms. Boolean literals are `true` and `false`.
 - [Comments](comment.md) begin with `//`.
