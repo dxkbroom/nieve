@@ -3,6 +3,7 @@
 "var" @keyword
 "const" @keyword
 "struct" @keyword
+"enum" @keyword
 "init" @keyword
 "throws" @keyword
 "if" @keyword
@@ -19,6 +20,9 @@
 (type_name name: (identifier) @type)
 (struct_declaration name: (identifier) @type)
 (struct_field name: (identifier) @property)
+(enum_declaration name: (identifier) @type)
+(enum_variant name: (identifier) @type)
+(enum_field name: (identifier) @property)
 (boolean) @keyword
 (type_parameters (identifier) @type)
 (function_declaration name: (identifier) @function)

@@ -1,9 +1,10 @@
 use tree_sitter::Node;
 
 use super::{
-    Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Expr, Field,
-    Function, Item, Literal, ModuleImport, Name, Operation, OperationImpl, Parameter,
-    ParameterLabel, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeName,
+    Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Enum,
+    EnumField, EnumPayload, EnumVariant, Expr, Field, Function, Item, Literal, ModuleImport, Name,
+    Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text,
+    TypeDeclaration, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -50,6 +51,15 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             }),
             initializers: children(node, "initializer_declaration", |node| {
                 function(node, source)
+            }),
+        }),
+        "enum_declaration" => Item::Enum(Enum {
+            span: node.byte_range(),
+            public: node.child_by_field_name("visibility").is_some(),
+            name: field(node, "name", source),
+            type_parameters: type_parameters(node, source),
+            variants: children(node, "enum_variant", |variant| {
+                enum_variant(variant, source)
             }),
         }),
         "collection_impl" => Item::CollectionImpl(CollectionImpl {
@@ -127,6 +137,25 @@ fn annotations(node: Node<'_>, source: &str) -> Vec<Annotation> {
     .into_iter()
     .flatten()
     .collect()
+}
+
+fn enum_variant(node: Node<'_>, source: &str) -> EnumVariant {
+    let payload = if let Some(payload) = type_field(node, "payload", source) {
+        EnumPayload::Positional(Some(payload))
+    } else if has_child_kind(node, "{") {
+        EnumPayload::Named(children(node, "enum_field", |field_node| EnumField {
+            span: field_node.byte_range(),
+            name: field(field_node, "name", source),
+            ty: type_field(field_node, "type", source),
+        }))
+    } else {
+        EnumPayload::Unit
+    };
+    EnumVariant {
+        span: node.byte_range(),
+        name: field(node, "name", source),
+        payload,
+    }
 }
 
 fn type_parameters(node: Node<'_>, source: &str) -> Vec<Text> {
@@ -426,6 +455,11 @@ fn arguments(node: Node<'_>, source: &str) -> Vec<Argument> {
             value,
         }
     })
+}
+
+fn has_child_kind(node: Node<'_>, kind: &str) -> bool {
+    let mut cursor = node.walk();
+    node.children(&mut cursor).any(|child| child.kind() == kind)
 }
 
 fn children<T>(node: Node<'_>, kind: &str, lower: impl FnMut(Node<'_>) -> T) -> Vec<T> {

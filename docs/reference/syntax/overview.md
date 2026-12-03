@@ -15,6 +15,8 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 - [Generics](generics.md) covers angle-bracket type parameters and arguments.
 - [Local bindings](let.md) covers `let`, `var`, and `const`.
 - [Structs](struct.md) covers fields, initializers, `Self` construction, and field access.
+- Enums parse as `enum Name { Variant, Other(T), Named { x: Int }, }` declarations. Construction
+  and checking are documented with the rest of the feature.
 - [Numbers](numeric.md), [strings](string.md), and [collections](collection.md) cover the
   corresponding literal and initializer forms. Boolean literals are `true` and `false`.
 - [Comments](comment.md) begin with `//`.

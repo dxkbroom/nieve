@@ -73,7 +73,7 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
 #[cfg(test)]
 mod tests {
     use crate::parse;
-    use indoc::formatdoc;
+    use indoc::{formatdoc, indoc};
 
     #[test]
     fn reports_incomplete_imports_without_swallowing_the_next_function() {
@@ -100,5 +100,45 @@ mod tests {
             let offset = header.find(closing).unwrap();
             assert_eq!(diagnostic.span, offset..offset);
         }
+    }
+
+    #[test]
+    fn recovered_enum_payload_keeps_the_next_function() {
+        let source = indoc! {"
+            enum Slot {
+                Filled(),
+            }
+
+            function favorite() -> Int { 1 }
+        "};
+        let parsed = parse(source).unwrap();
+        let ast = parsed.ast(source);
+        assert_eq!(ast.enums.len(), 1);
+        assert_eq!(ast.functions.len(), 1);
+        let diagnostics = parsed.syntax_diagnostics();
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code, "nv::syntax::missing_token");
+        assert_eq!(diagnostics[0].message, "expected `identifier`");
+    }
+
+    #[test]
+    fn unexpected_token_in_an_enum_does_not_swallow_the_next_function() {
+        let source = indoc! {"
+            enum Color { 1, Red }
+
+            function favorite() -> Int { 1 }
+        "};
+        let parsed = parse(source).unwrap();
+        let ast = parsed.ast(source);
+        assert_eq!(ast.enums.len(), 1);
+        assert_eq!(ast.enums[0].variants.len(), 1);
+        assert_eq!(ast.functions.len(), 1);
+        let diagnostics = parsed.syntax_diagnostics();
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "nv::syntax::unexpected_input"),
+            "{diagnostics:?}"
+        );
     }
 }

@@ -2,8 +2,8 @@ use std::fmt::{self, Display};
 use std::ops::Range;
 
 use nieve_analysis::ast::{
-    Argument, Binding, BindingKind, Block, Expr, Function, Literal, ParameterLabel, SourceFile,
-    Statement, Text, TypeName,
+    Argument, Binding, BindingKind, Block, EnumPayload, Expr, Function, Literal, ParameterLabel,
+    SourceFile, Statement, Text, TypeName,
 };
 
 pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
@@ -66,6 +66,38 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
             }
             for initializer in &record.initializers {
                 callable(f, initializer, "Initializer", 2)?;
+            }
+        }
+        for enumeration in &ast.enums {
+            writeln!(
+                f,
+                "  Enum {} {}",
+                text(enumeration.name.as_ref()),
+                span(&enumeration.span)
+            )?;
+            for parameter in &enumeration.type_parameters {
+                writeln!(f, "    TypeParameter {}", text(Some(parameter)))?;
+            }
+            for variant in &enumeration.variants {
+                write!(f, "    Variant {}", text(variant.name.as_ref()))?;
+                match &variant.payload {
+                    EnumPayload::Unit => writeln!(f)?,
+                    EnumPayload::Positional(ty) => {
+                        writeln!(f, " ({})", type_name(ty.as_ref()))?;
+                    }
+                    EnumPayload::Named(fields) => {
+                        writeln!(f, " {{")?;
+                        for field in fields {
+                            writeln!(
+                                f,
+                                "      Field {} type={}",
+                                text(field.name.as_ref()),
+                                type_name(field.ty.as_ref())
+                            )?;
+                        }
+                        writeln!(f, "    }}")?;
+                    }
+                }
             }
         }
         for implementation in &ast.collection_impls {
