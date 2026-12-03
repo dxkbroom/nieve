@@ -6,12 +6,17 @@
 
 mod graph;
 mod items;
+mod signatures;
 
 pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
     package_inputs, package_manifest, workspace_packages,
 };
 pub use items::{ItemTree, VirtualFile, item_tree, virtual_file};
+pub use signatures::{
+    FieldData, FunctionId, FunctionSignature, ParameterSignature, StructData, StructId,
+    function_signature, package_functions, package_structs, struct_data,
+};
 
 use std::sync::{Arc, Mutex};
 

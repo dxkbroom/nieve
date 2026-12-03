@@ -657,7 +657,7 @@ pub(crate) struct PackageScope {
     families: Vec<Families>,
     names: Vec<Families>,
     types: Vec<TypeScope>,
-    records: Vec<Record>,
+    pub(super) records: Vec<Record>,
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
