@@ -262,6 +262,16 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
                 && result.as_deref() == Some("Result<T, E>")
                 && function.error_type.is_none();
         }
+        Some("control.try_report") => {
+            return types.as_slice() == [(None, Some("T".into()))]
+                && result.as_deref() == Some("Result<T, Report<E>>")
+                && function.error_type.is_none();
+        }
+        Some("report.new") => (&[(None, "E")], "Report<E>"),
+        Some("report.error") => (&[(None, "Report<E>")], "E"),
+        Some("report.attach") => (&[(None, "Report<E>"), (None, "String")], "Report<E>"),
+        Some("report.attach_opaque") => (&[(None, "Report<E>"), (None, "T")], "Report<E>"),
+        Some("report.change_context") => (&[(None, "Report<E>"), (None, "F")], "Report<F>"),
         Some("control.throw") => {
             return types.as_slice() == [(None, Some("E".into()))]
                 && result.as_deref() == Some("Never")

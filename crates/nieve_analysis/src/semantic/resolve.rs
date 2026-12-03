@@ -389,6 +389,18 @@ fn deferred_handler(scope: Scope<'_>, name: Name) -> Option<BodyKey> {
     found
 }
 
+fn report_payload(scope: Scope<'_>, ty: Option<&Type>) -> Option<Type> {
+    let Type::Enum(actual) = ty? else {
+        return None;
+    };
+    let Type::Enum(report) = scope.resolver.type_named("Report")? else {
+        return None;
+    };
+    (actual.key == report.key)
+        .then(|| actual.arguments.first().cloned())
+        .flatten()
+}
+
 fn applied_enum(scope: Scope<'_>, name: &str, arguments: Vec<Type>) -> Option<Type> {
     let Type::Enum(shape) = scope.resolver.type_named(name)? else {
         return None;
@@ -4054,7 +4066,19 @@ impl SemanticModel {
         if contextual || needs_function_expected {
             self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
         }
-        let value_errors = callback_throws(target, &substitutions, argument_types, slots);
+        let mut value_errors = callback_throws(target, &substitutions, argument_types, slots);
+        if target.intrinsic.as_deref() == Some("control.throw")
+            && let Some(payload) =
+                report_payload(scope, argument_types.first().and_then(Option::as_ref))
+        {
+            value_errors = Some(std::iter::once(payload).collect());
+        }
+        if target.intrinsic.as_deref() == Some("result.or_throw")
+            && let Some(payload) =
+                report_payload(scope, substitutions.get(1).and_then(Option::as_ref))
+        {
+            value_errors = Some(std::iter::once(payload).collect());
+        }
         let call_target = super::effects::CallTarget {
             id: target.body,
             substitutions,

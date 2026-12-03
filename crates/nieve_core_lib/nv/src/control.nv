@@ -5,3 +5,7 @@ pub function throw<E>(_ error: E) -> Never throws E;
 #[meta::doc(#:md("Runs a deferred action and materializes a `Result` instead of throwing."))]
 #[compiler::intrinsic("control.try")]
 pub function try<T, E>(_ action: T) -> Result<T, E>;
+
+#[meta::doc(#:md("Runs a deferred action and materializes a `Result` whose error is a `Report`."))]
+#[compiler::intrinsic("control.try_report")]
+pub function try_report<T, E>(_ action: T) -> Result<T, Report<E>>;

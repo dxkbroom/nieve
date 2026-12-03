@@ -893,6 +893,74 @@ fn try_materializes_a_result_and_removes_throws() {
     );
 }
 
+#[test]
+fn report_methods_and_try_report_preserve_provenance() {
+    let header = indoc! {r#"
+        struct NotFound { path: String }
+        struct StartupFailed { message: String }
+        function read_text(_ path: String) -> String throws NotFound {
+            throw(NotFound(path: path))
+        }
+        function as_startup(_ report: Report<NotFound>) -> Report<StartupFailed> {
+            report
+                .change_context(StartupFailed(message: "unable to start"))
+                .attach("During application startup")
+        }
+    "#};
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {header}
+            function chained(_ report: Report<NotFound>) -> Report<StartupFailed> {{
+                as_startup(report)
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {header}
+            function start(_ path: String) -> String throws StartupFailed {{
+                try_report(read_text(path)).map_err(as_startup).or_throw()
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {header}
+            function reject(_ id: String) -> Never throws StartupFailed {{
+                throw(Report::new(StartupFailed(message: "unknown id")).attach(id))
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
+        {header}
+        function start(_ path: String) -> String throws StartupFailed {{
+            try_report(read_text(path)).map_err(as_startup).or_throw()
+        }}
+        function collected(_ path: String) -> Result<String, Report<NotFound>> {{
+            try_report(read_text(path))
+        }}
+    "#});
+    assert!(
+        analyzed
+            .analysis()
+            .diagnostics(crate::FileId::new(0))
+            .is_empty()
+    );
+    let labels: Vec<_> = analyzed
+        .analysis()
+        .inferred_throws(crate::FileId::new(0))
+        .iter()
+        .map(|throws| throws.label.as_str())
+        .collect();
+    assert!(
+        !labels.iter().any(|label| label.contains("NotFound")),
+        "{labels:?}"
+    );
+}
+
 const USER: &str = "
 struct User {
     name: String,

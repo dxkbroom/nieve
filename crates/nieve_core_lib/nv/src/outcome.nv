@@ -51,3 +51,25 @@ impl<T, E> Result<T, E> {
         _ transform: function(_ error: E) -> F
     ) -> Result<T, F>;
 }
+
+// A typed error occurrence with attachments and provenance.
+pub enum Report<E> {
+    Issued(E),
+}
+
+impl<E> Report<E> {
+    #[compiler::intrinsic("report.new")]
+    pub function new(_ error: E) -> Report<E>;
+
+    #[compiler::intrinsic("report.error")]
+    pub function error(self) -> E;
+
+    #[compiler::intrinsic("report.attach")]
+    pub function attach(self, _ value: String) -> Report<E>;
+
+    #[compiler::intrinsic("report.attach_opaque")]
+    pub function attach_opaque<T>(self, _ value: T) -> Report<E>;
+
+    #[compiler::intrinsic("report.change_context")]
+    pub function change_context<F>(self, _ error: F) -> Report<F>;
+}

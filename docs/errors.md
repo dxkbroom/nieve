@@ -407,7 +407,10 @@ underlying concepts instead of forcing every ecosystem to construct incompatible
 
 An error value can exist without ever being thrown. Throwing it can create or propagate a report
 envelope. A function's public `throws InvalidPort` contract need not spell `Report<InvalidPort>`;
-the runtime can carry occurrence context separately. Decide whether all throws allocate envelopes or
+the runtime can carry occurrence context separately. `Report<E>` lives in `nv::outcome` and is in
+the prelude. Construct it with `Report::new(error)`. `try_report(action)` is to `Report` what `try`
+is to the raw error: it returns `Result<T, Report<E>>`. `throw` of a `Report<E>` preserves
+provenance and escapes `E`, not `Report<E>`. Decide whether all throws allocate envelopes or
 whether the representation is lazy/compact.
 
 ### Rust inspirations in their native language
@@ -464,11 +467,10 @@ information. It is not Cause, which describes composition of multiple failures. 
 allocation strategy remain implementation choices. Reports are immutable from the programmer's
 perspective; enrichment returns a report, potentially using structural sharing.
 
-```text
-let report = Report(ConfigError::Invalid)
+```nieve
+let report = Report::new(ConfigError::Invalid)
     .attach("Unable to initialize configuration")
-    .attach(ConfigPath("config.json"))
-    .attach_opaque(InternalDiagnosticId(id));
+    .attach_opaque("internal-id");
 throw(report);
 ```
 
