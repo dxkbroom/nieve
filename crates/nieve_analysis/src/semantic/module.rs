@@ -45,6 +45,12 @@ pub enum ModuleOrigin {
     },
     /// A module of the bundled `nv` package, by its position in the bundled sources.
     Bundled(usize),
+    /// A module of a package the host application provides, such as `world` of `engine`. Every
+    /// other input can import it, and its functions may leave out their bodies.
+    Host {
+        package: std::sync::Arc<str>,
+        module: String,
+    },
     /// A file outside any package. It sees the bundled package and nothing else by path.
     Detached,
 }
@@ -483,6 +489,7 @@ pub(super) struct Modules {
     dependencies: std::collections::HashMap<PathBuf, std::collections::HashSet<String>>,
     pub(super) aliases: Vec<std::collections::HashMap<String, usize>>,
     core_files: Vec<usize>,
+    host_files: Vec<bool>,
 }
 
 impl Modules {
@@ -493,6 +500,7 @@ impl Modules {
         let mut package_names = vec![None; files.len()];
         let mut dependencies = std::collections::HashMap::new();
         let mut core_files = vec![None; super::core::SOURCES.len()];
+        let mut host_files = vec![false; files.len()];
         for (index, origin) in origins.iter().enumerate() {
             match origin {
                 ModuleOrigin::Package { package, module } => {
@@ -512,6 +520,13 @@ impl Modules {
                     packages[index] = Some(PathBuf::from("<bundled nv>"));
                     core_files[module] = Some(index);
                 }
+                ModuleOrigin::Host { package, module } => {
+                    names[index] = Some(format!("{package}::{module}"));
+                    local_names[index] = Some(module.clone());
+                    package_names[index] = Some(package.to_string());
+                    packages[index] = Some(PathBuf::from(format!("<host {package}>")));
+                    host_files[index] = true;
+                }
                 ModuleOrigin::Detached => {}
             }
         }
@@ -527,6 +542,7 @@ impl Modules {
             dependencies,
             aliases: (0..files.len()).map(|_| Default::default()).collect(),
             core_files,
+            host_files,
         };
         for (file, (ast, _)) in files.iter().enumerate() {
             for import in &ast.imports {
@@ -577,6 +593,7 @@ impl Modules {
 
     pub(super) fn can_access(&self, from: usize, target: usize) -> bool {
         self.core_module(target).is_some()
+            || self.host_module(target)
             || self.same_package(from, target)
             || self.packages[from]
                 .as_ref()
@@ -587,6 +604,11 @@ impl Modules {
 
     pub(super) fn core_module(&self, file: usize) -> Option<usize> {
         self.core_files.iter().position(|&index| index == file)
+    }
+
+    /// Whether input `file` is a module of a host package.
+    pub(super) fn host_module(&self, file: usize) -> bool {
+        self.host_files.get(file).copied().unwrap_or(false)
     }
 
     pub(super) fn core_file(&self) -> usize {

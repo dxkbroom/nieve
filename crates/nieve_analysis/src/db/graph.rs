@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use super::{Db, PackageData, PackageKind, SessionConfig, SourceFile, WorkspaceData};
+use super::{Db, HostApi, PackageData, PackageKind, SessionConfig, SourceFile, WorkspaceData};
 use crate::{Diagnostic, ModuleOrigin, PackageOrigin};
 
 /// Diagnostic codes for manifest and workspace errors.
@@ -170,6 +170,21 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                 package.manifest(db),
                 codes::RESERVED_PACKAGE_NAME,
                 "the package name `nv` is reserved for the bundled package".to_owned(),
+                manifest.name_span.clone().unwrap_or(0..0),
+            );
+        }
+        if HostApi::get(db)
+            .packages(db)
+            .iter()
+            .any(|host| *host.name(db) == manifest.name)
+        {
+            report(
+                package.manifest(db),
+                codes::RESERVED_PACKAGE_NAME,
+                format!(
+                    "the package name `{}` is taken by a package the host provides",
+                    manifest.name
+                ),
                 manifest.name_span.clone().unwrap_or(0..0),
             );
         }
@@ -370,7 +385,7 @@ pub struct PackageInputs {
 }
 
 /// The files of `package` and of everything it depends on, sorted by path, followed by the
-/// bundled `nv` modules.
+/// modules of the host packages (except for the bundled package) and the bundled `nv` modules.
 #[salsa::tracked(returns(ref))]
 pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
     let config = SessionConfig::get(db);
@@ -411,6 +426,20 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
         }
         files.sort_by(|(left, _), (right, _)| left.path(db).cmp(right.path(db)));
         files.dedup_by(|(left, _), (right, _)| left == right);
+    }
+    if package != core {
+        for &host in HostApi::get(db).packages(db) {
+            let name: Arc<str> = host.name(db).as_str().into();
+            files.extend(host.modules(db).iter().map(|(module, file)| {
+                (
+                    *file,
+                    ModuleOrigin::Host {
+                        package: name.clone(),
+                        module: module.clone(),
+                    },
+                )
+            }));
+        }
     }
     files.extend(
         core.files(db)

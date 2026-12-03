@@ -391,6 +391,7 @@ pub(crate) fn analyze_scope(
             );
         }
         if function.body.is_none()
+            && !modules.host_module(file)
             && (!trusted
                 || !core::valid_hook(
                     core::annotation(&function.annotations, "compiler::intrinsic"),
@@ -806,6 +807,27 @@ impl PackageScope {
             }
         }
         effects
+    }
+
+    /// Whether callable `index` is implemented by the host: declared without a body in a module
+    /// of a host package.
+    pub(crate) fn is_host_callable(&self, index: usize) -> bool {
+        self.declarations
+            .get(index)
+            .is_some_and(|(file, function, _)| {
+                function.body.is_none() && self.modules.host_module(*file)
+            })
+    }
+
+    /// The callables that callable `index` calls in reachable code of its body, as recorded in
+    /// `models`. Calls in constant initializers and parameter defaults belong to no callable.
+    pub(crate) fn callees(&self, index: usize, models: &[&SemanticModel]) -> Vec<usize> {
+        models
+            .iter()
+            .flat_map(|model| &model.effects)
+            .filter(|effect| effect.caller == Some(index))
+            .map(|effect| effect.target.id)
+            .collect()
     }
 
     /// The file that holds the calls of callable `index`, or `None` for struct builders.

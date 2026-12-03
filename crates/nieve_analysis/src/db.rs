@@ -8,6 +8,7 @@ mod bodies;
 mod diagnostics;
 mod effects;
 mod graph;
+mod host;
 mod items;
 mod signatures;
 
@@ -18,6 +19,7 @@ pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
     package_inputs, package_manifest, workspace_packages,
 };
+pub use host::{function_host_calls, module_host_calls};
 pub use items::{ItemTree, VirtualFile, item_tree, virtual_file};
 pub use signatures::{
     CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ModuleId, ModuleScope,
@@ -185,11 +187,24 @@ pub struct SessionConfig {
     pub workspaces: Vec<WorkspaceData>,
 }
 
-/// Declarations a host application provides. Empty until host packages land.
+/// A package a host application provides under a name it chooses. Its modules are ordinary
+/// `.nv` files whose functions may leave out their bodies: the host implements them.
 #[salsa::input(debug)]
+pub struct HostPackage {
+    /// The name scripts import it by, such as `engine` in `engine::world`.
+    #[returns(ref)]
+    pub name: String,
+    /// Each module's path below the package, such as `world` or `world::entities`, and its file.
+    #[returns(ref)]
+    pub modules: Vec<(String, SourceFile)>,
+}
+
+/// The host packages every user package and detached file can import without declaring a
+/// dependency. The bundled `nv` package does not see them.
+#[salsa::input(singleton, debug)]
 pub struct HostApi {
     #[returns(ref)]
-    pub files: Vec<SourceFile>,
+    pub packages: Vec<HostPackage>,
 }
 
 /// The owned AST of a file.
@@ -228,6 +243,7 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
             &crate::ModuleOrigin::Bundled(module) => {
                 format!("nv::{}", nieve_core_lib::SOURCES[module].0)
             }
+            crate::ModuleOrigin::Host { package, module } => format!("{package}::{module}"),
             crate::ModuleOrigin::Detached => file.path(db).as_path().display().to_string(),
         })
         .collect();
@@ -347,6 +363,9 @@ pub fn load_core(db: &mut dyn Db) -> SessionConfig {
     )
     .durability(Durability::HIGH)
     .new(db);
+    let _host = HostApi::builder(Vec::new())
+        .durability(Durability::HIGH)
+        .new(db);
     SessionConfig::builder(core, Vec::new(), Vec::new())
         .durability(Durability::HIGH)
         .new(db)
