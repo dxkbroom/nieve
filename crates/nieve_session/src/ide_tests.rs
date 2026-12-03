@@ -133,6 +133,15 @@ fn a_body_edit_in_a_large_package_re_runs_few_queries() {
         1,
         "{ran:?}"
     );
+    assert_eq!(
+        ran.iter().filter(|query| *query == "file_model").count(),
+        1,
+        "{ran:?}"
+    );
+    assert!(
+        !ran.iter().any(|query| query == "package_analysis"),
+        "{ran:?}"
+    );
     assert!(!ran.contains(&"package_scope".to_owned()), "{ran:?}");
     assert!(ran.len() < 20, "{} queries re-ran: {ran:?}", ran.len());
 }

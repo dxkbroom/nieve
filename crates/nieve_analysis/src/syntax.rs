@@ -144,61 +144,14 @@ impl<'a> ModuleAnalysis {
         file: FileId,
         offset: usize,
     ) -> Vec<Completion<'a>> {
-        let file = file.index();
-        let (parsed, source) = files[file];
-        let root = parsed.root();
-        let bundled = self.is_bundled(file);
-        if let Some(items) = attribute::complete(root, source, offset, bundled) {
-            return items;
-        }
-        if let Some(items) = import_completion::at(files, file, offset, self.package_layout()) {
-            return items;
-        }
-        if let Some(items) = field_construction::complete(root, source, offset) {
-            return items;
-        }
-        let model = self.model(file);
-        let functions = module_callables(files, file, self);
-        let mut items = symbol::completions(root, source, offset, model, &functions);
-        let Some(before) = source.get(..offset) else {
-            return items;
-        };
-        if offset
-            .checked_sub(1)
-            .and_then(|start| root.descendant_for_byte_range(start, offset))
-            .is_some_and(|node| node.kind() == "comment")
-        {
-            return items;
-        }
-        let prefix = before
-            .rsplit(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-            .next()
-            .unwrap_or_default();
-        if before[..before.len() - prefix.len()]
-            .trim_end()
-            .ends_with('.')
-        {
-            return items;
-        }
-        for &(owner, start) in &model.visible_structs {
-            if owner == file {
-                continue;
-            }
-            let Some((parsed, source)) = files.get(owner).copied() else {
-                continue;
-            };
-            if let Some(record) = parsed
-                .root()
-                .named_descendant_for_byte_range(start, start + 1)
-                .and_then(|name| name.parent())
-                .filter(|node| node.kind() == "struct_declaration")
-                && let Some(item) = symbol::struct_candidate(record, prefix, source)
-                && !items.iter().any(|other| other.name == item.name)
-            {
-                items.push(item);
-            }
-        }
-        items
+        file_completions(
+            files,
+            file.index(),
+            offset,
+            self.is_bundled(file.index()),
+            self.package_layout(),
+            || self.model(file.index()),
+        )
     }
 
     pub fn call_signature(
@@ -207,12 +160,82 @@ impl<'a> ModuleAnalysis {
         file: FileId,
         offset: usize,
     ) -> Option<CallSignatureHelp<'a>> {
-        let file = file.index();
-        let (parsed, source) = files[file];
-        let model = self.model(file);
-        let functions = module_callables(files, file, self);
-        signature_help::at(parsed.root(), source, offset, model, &functions)
+        file_call_signature(files, file.index(), offset, self.model(file.index()))
     }
+}
+
+pub(crate) fn file_completions<'a, 'm>(
+    files: &[(&ParsedSource, &'a str)],
+    file: usize,
+    offset: usize,
+    bundled: bool,
+    layout: Option<(&[std::path::PathBuf], &std::path::Path)>,
+    model: impl FnOnce() -> &'m semantic::SemanticModel,
+) -> Vec<Completion<'a>> {
+    let (parsed, source) = files[file];
+    let root = parsed.root();
+    if let Some(items) = attribute::complete(root, source, offset, bundled) {
+        return items;
+    }
+    if let Some(items) = import_completion::at(files, file, offset, layout) {
+        return items;
+    }
+    if let Some(items) = field_construction::complete(root, source, offset) {
+        return items;
+    }
+    let model = model();
+    let functions = module_callables(files, file, model);
+    let mut items = symbol::completions(root, source, offset, model, &functions);
+    let Some(before) = source.get(..offset) else {
+        return items;
+    };
+    if offset
+        .checked_sub(1)
+        .and_then(|start| root.descendant_for_byte_range(start, offset))
+        .is_some_and(|node| node.kind() == "comment")
+    {
+        return items;
+    }
+    let prefix = before
+        .rsplit(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .next()
+        .unwrap_or_default();
+    if before[..before.len() - prefix.len()]
+        .trim_end()
+        .ends_with('.')
+    {
+        return items;
+    }
+    for &(owner, start) in &model.visible_structs {
+        if owner == file {
+            continue;
+        }
+        let Some((parsed, source)) = files.get(owner).copied() else {
+            continue;
+        };
+        if let Some(record) = parsed
+            .root()
+            .named_descendant_for_byte_range(start, start + 1)
+            .and_then(|name| name.parent())
+            .filter(|node| node.kind() == "struct_declaration")
+            && let Some(item) = symbol::struct_candidate(record, prefix, source)
+            && !items.iter().any(|other| other.name == item.name)
+        {
+            items.push(item);
+        }
+    }
+    items
+}
+
+pub(crate) fn file_call_signature<'a>(
+    files: &[(&ParsedSource, &'a str)],
+    file: usize,
+    offset: usize,
+    model: &semantic::SemanticModel,
+) -> Option<CallSignatureHelp<'a>> {
+    let (parsed, source) = files[file];
+    let functions = module_callables(files, file, model);
+    signature_help::at(parsed.root(), source, offset, model, &functions)
 }
 
 fn file_callables<'tree, 'a>(
@@ -228,9 +251,8 @@ fn file_callables<'tree, 'a>(
 fn module_callables<'tree, 'a>(
     files: &[(&'tree ParsedSource, &'a str)],
     current: usize,
-    analysis: &'tree ModuleAnalysis,
+    model: &semantic::SemanticModel,
 ) -> Vec<call::Callable<'tree, 'a>> {
-    let model = analysis.model(current);
     let (parsed, source) = files[current];
     let mut functions = file_callables(parsed, source);
     for &(file, start) in &model.visible_callables {

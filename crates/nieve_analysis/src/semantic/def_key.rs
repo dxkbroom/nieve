@@ -71,6 +71,24 @@ pub(crate) enum DefKey {
 }
 
 impl DefKey {
+    pub(crate) fn defining_file(self, origins: &[super::ModuleOrigin]) -> Option<FileId> {
+        match self {
+            Self::Item(item) | Self::Field { owner: item, .. } => Some(item.file),
+            Self::Function(owner)
+            | Self::Parameter { owner, .. }
+            | Self::Label { owner, .. }
+            | Self::TypeParameter { owner, .. } => Some(owner.file),
+            Self::Local { owner, .. } => Some(match owner {
+                BodyKey::Function(function) => function.file,
+                BodyKey::Item(item) => item.file,
+                BodyKey::File(file) => file,
+            }),
+            Self::BuiltinType { module, .. } => origins.iter().position(
+                |origin| matches!(origin, super::ModuleOrigin::Bundled(index) if *index == module),
+            ).map(FileId::new),
+        }
+    }
+
     pub(crate) fn is_struct(self) -> bool {
         matches!(
             self,

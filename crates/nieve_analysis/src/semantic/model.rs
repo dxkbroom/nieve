@@ -301,14 +301,14 @@ impl SemanticModel {
         self.calls.iter().find(|call| contains(&call.span, offset))
     }
 
-    pub(super) fn with_call_signature(&self, offset: usize, mut symbol: Symbol) -> Symbol {
+    pub(crate) fn with_call_signature(&self, offset: usize, mut symbol: Symbol) -> Symbol {
         if let Some(call) = self.call_at(offset) {
             symbol.signature = Cow::Owned(call.signature.clone());
         }
         symbol
     }
 
-    pub(super) fn occurrence_at(&self, offset: usize) -> Option<(DefKey, SymbolKind)> {
+    pub(crate) fn occurrence_at(&self, offset: usize) -> Option<(DefKey, SymbolKind)> {
         if let Some(declaration) = self
             .declarations
             .iter()
@@ -323,7 +323,7 @@ impl SemanticModel {
             .map(|reference| (reference.target, reference.kind))
     }
 
-    pub(super) fn symbol_for(&self, id: DefKey, kind: SymbolKind) -> Option<Symbol> {
+    pub(crate) fn symbol_for(&self, id: DefKey, kind: SymbolKind) -> Option<Symbol> {
         let declaration = self
             .declarations
             .iter()
@@ -382,7 +382,16 @@ impl SemanticModel {
         self.references_to(id, include_declaration)
     }
 
-    pub(super) fn references_to(&self, id: DefKey, include_declaration: bool) -> Vec<Range<usize>> {
+    pub(crate) fn reference_names(&self) -> std::collections::HashSet<DefKey> {
+        self.declarations
+            .iter()
+            .map(|declaration| declaration.id)
+            .chain(self.references.iter().map(|reference| reference.target))
+            .filter(|key| !matches!(key, DefKey::Local { .. }))
+            .collect()
+    }
+
+    pub(crate) fn references_to(&self, id: DefKey, include_declaration: bool) -> Vec<Range<usize>> {
         let mut spans = Vec::new();
         if include_declaration
             && let Some(declaration) = self

@@ -1,0 +1,142 @@
+//! Editor requests that only need the requesting file and named declarations.
+
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
+
+use crate::{
+    CallSignatureHelp, Completion, ModuleOrigin, ParsedSource, Symbol,
+    semantic::DefKey,
+    syntax::{file_call_signature, file_completions},
+};
+
+use super::{Db, PackageData, SourceFile, analysis_paths, file_model, package_inputs};
+
+pub fn symbol_at(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    offset: usize,
+) -> Option<(SourceFile, Symbol)> {
+    let model = file_model(db, package, file).as_ref()?;
+    let (key, kind) = model.occurrence_at(offset)?;
+    if matches!(key, DefKey::Local { .. }) {
+        return Some((file, model.symbol_for(key, kind)?));
+    }
+    let inputs = package_inputs(db, package);
+    let target = inputs.files[key.defining_file(&inputs.origins)?.index()];
+    let declaration = file_model(db, package, target)
+        .as_ref()?
+        .symbol_for(key, kind)?;
+    Some((target, model.with_call_signature(offset, declaration)))
+}
+
+pub fn references_at(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    offset: usize,
+    include_declaration: bool,
+) -> Vec<(SourceFile, Range<usize>)> {
+    let Some(model) = file_model(db, package, file) else {
+        return Vec::new();
+    };
+    let Some((key, _)) = model.occurrence_at(offset) else {
+        return Vec::new();
+    };
+    if matches!(key, DefKey::Local { .. }) {
+        return model
+            .references_to(key, include_declaration)
+            .into_iter()
+            .map(|span| (file, span))
+            .collect();
+    }
+    let Some(files) = reference_index(db, package).get(&key) else {
+        return Vec::new();
+    };
+    files
+        .iter()
+        .flat_map(|&owner| {
+            file_model(db, package, owner)
+                .as_ref()
+                .unwrap()
+                .references_to(key, include_declaration)
+                .into_iter()
+                .map(move |span| (owner, span))
+        })
+        .collect()
+}
+
+#[salsa::tracked(returns(ref))]
+fn reference_index(db: &dyn Db, package: PackageData) -> HashMap<DefKey, Vec<SourceFile>> {
+    let mut index = HashMap::<_, Vec<_>>::new();
+    for &file in &package_inputs(db, package).files {
+        for &key in reference_names(db, package, file) {
+            index.entry(key).or_default().push(file);
+        }
+    }
+    index
+}
+
+#[salsa::tracked(returns(ref))]
+fn reference_names(db: &dyn Db, package: PackageData, file: SourceFile) -> HashSet<DefKey> {
+    file_model(db, package, file)
+        .as_ref()
+        .map_or_else(HashSet::new, |model| model.reference_names())
+}
+
+pub fn completions(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    offset: usize,
+) -> Vec<Completion<'_>> {
+    let inputs = package_inputs(db, package);
+    let Some(index) = inputs.files.iter().position(|&input| input == file) else {
+        return Vec::new();
+    };
+    let sources = sources(db, &inputs.files);
+    let paths = analysis_paths(db, package);
+    let bundled = matches!(inputs.origins[index], ModuleOrigin::Bundled(_))
+        || paths.is_some()
+            && crate::semantic::core::module_at_path(file.path(db).as_path()).is_some();
+    file_completions(
+        &sources,
+        index,
+        offset,
+        bundled,
+        paths
+            .as_ref()
+            .map(|(paths, root)| (paths.as_slice(), root.as_path())),
+        || {
+            file_model(db, package, file)
+                .as_ref()
+                .expect("file is a package input")
+        },
+    )
+}
+
+pub fn call_signature(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    offset: usize,
+) -> Option<CallSignatureHelp<'_>> {
+    let inputs = package_inputs(db, package);
+    let index = inputs.files.iter().position(|&input| input == file)?;
+    let sources = sources(db, &inputs.files);
+    file_call_signature(
+        &sources,
+        index,
+        offset,
+        file_model(db, package, file).as_ref()?,
+    )
+}
+
+fn sources<'db>(db: &'db dyn Db, inputs: &[SourceFile]) -> Vec<(&'db ParsedSource, &'db str)> {
+    inputs
+        .iter()
+        .map(|&file| (file.parse(db).source(), &**file.text(db)))
+        .collect()
+}

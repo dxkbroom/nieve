@@ -9,6 +9,7 @@ mod diagnostics;
 mod effects;
 mod graph;
 mod host;
+mod ide;
 mod items;
 mod lookup;
 mod resolver;
@@ -21,6 +22,7 @@ pub use graph::{
     package_inputs, package_manifest, workspace_packages,
 };
 pub use host::{function_host_calls, module_host_calls};
+pub use ide::{call_signature, completions, references_at, symbol_at};
 pub use items::{ItemId, ItemTree, VirtualFile, item_ast, item_tree, virtual_file};
 pub use lookup::{items_named, operation_overloads};
 pub use signatures::{

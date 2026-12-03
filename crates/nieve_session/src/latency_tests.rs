@@ -16,7 +16,9 @@ use std::{
 use indoc::{formatdoc, indoc};
 use nieve_base::VfsPath;
 
-use super::{PackageData, PackageKind, Session, SourceFile, StdVfs, scope_tests::executed};
+use super::{
+    FilePosition, PackageData, PackageKind, Session, SourceFile, StdVfs, scope_tests::executed,
+};
 
 type Sample = (Duration, BTreeMap<String, usize>);
 
@@ -105,6 +107,35 @@ impl Bench {
                 .diagnostics(nieve_analysis::FileId::new(1))
                 .is_empty()
         );
+        (elapsed, self.executed())
+    }
+
+    fn hover(&self, whole_package: bool) -> Sample {
+        let snapshot = self.session.snapshot();
+        let offset = snapshot
+            .text(self.first)
+            .find("shared_rule(value:")
+            .unwrap();
+        self.log.lock().unwrap().clear();
+        let start = Instant::now();
+        let symbol = if whole_package {
+            snapshot
+                .analysis(self.package)
+                .unwrap()
+                .symbol_at(nieve_analysis::FileId::new(1), offset)
+                .map(|(_, symbol)| symbol)
+        } else {
+            snapshot
+                .symbol_at(FilePosition {
+                    package: self.package,
+                    file: self.first,
+                    offset,
+                })
+                .unwrap()
+                .map(|(_, symbol)| symbol)
+        };
+        let elapsed = start.elapsed();
+        assert!(symbol.is_some());
         (elapsed, self.executed())
     }
 
@@ -205,6 +236,25 @@ fn latency_report() {
         samples.push(bench.check());
     }
     report("add a shared function", &samples);
+}
+
+#[test]
+#[ignore = "timing probe; run with mise run bench:incremental"]
+fn first_hover_report() {
+    for (name, whole_package) in [
+        ("first hover, package model", true),
+        ("first hover, file models", false),
+    ] {
+        let mut bench = Bench::new();
+        bench.hover(whole_package);
+        let samples: Vec<_> = (1..=RUNS)
+            .map(|run| {
+                bench.set("/bench/src/mods/m0.nv", module_text(0, "input", run));
+                bench.hover(whole_package)
+            })
+            .collect();
+        report(name, &samples);
+    }
 }
 
 /// The first function has three callers and the last one can be renamed without breaking a
