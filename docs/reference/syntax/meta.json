@@ -5,6 +5,8 @@
     "function",
     "parameter",
     "call",
+    "operations",
+    "documentation",
     "generics",
     "let",
     "struct",

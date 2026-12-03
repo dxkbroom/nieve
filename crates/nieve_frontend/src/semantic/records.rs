@@ -1,11 +1,12 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
+    ops::{Deref, DerefMut},
 };
 
 use super::{
     model::{Declaration, DeclarationId, FunctionInfo, Parameter, SemanticModel, SymbolKind},
-    module::PackageLayout,
+    module::{Modules, path_name},
     types::Type,
 };
 use crate::{
@@ -13,7 +14,23 @@ use crate::{
     ast::{SourceFile, Struct},
 };
 
-pub(super) type TypeScope<'a> = HashMap<&'a str, Type<'a>>;
+#[derive(Clone, Default)]
+pub(super) struct TypeScope<'a> {
+    names: HashMap<String, Type<'a>>,
+    pub(super) builtin_aliases: HashMap<String, &'static super::builtins::BuiltinTypeInfo>,
+}
+
+impl<'a> Deref for TypeScope<'a> {
+    type Target = HashMap<String, Type<'a>>;
+    fn deref(&self) -> &Self::Target {
+        &self.names
+    }
+}
+impl DerefMut for TypeScope<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.names
+    }
+}
 
 pub(super) struct Record<'ast, 'a> {
     pub file: usize,
@@ -24,11 +41,11 @@ pub(super) struct Record<'ast, 'a> {
 
 pub(super) fn collect<'ast, 'a>(
     files: &[(&'ast SourceFile<'a>, &'a str)],
-    layout: Option<&PackageLayout>,
+    modules: &Modules,
     models: &mut [SemanticModel<'a>],
 ) -> (Vec<Record<'ast, 'a>>, Vec<TypeScope<'a>>) {
     let mut records = Vec::new();
-    let mut scopes = vec![TypeScope::new(); files.len()];
+    let mut scopes = vec![TypeScope::default(); files.len()];
     for (file, (ast, source)) in files.iter().enumerate() {
         for declaration in &ast.structs {
             let Some(name) = &declaration.name else {
@@ -47,7 +64,7 @@ pub(super) fn collect<'ast, 'a>(
                 index,
                 name: name.text,
             };
-            scopes[file].insert(name.text, ty.clone());
+            scopes[file].insert(name.text.to_owned(), ty.clone());
             let visibility = if declaration.public { "pub " } else { "" };
             let mut signature = format!("{visibility}struct {} {{", name.text);
             for field in &declaration.fields {
@@ -78,20 +95,17 @@ pub(super) fn collect<'ast, 'a>(
     let exports = scopes.clone();
     for (file, (ast, _)) in files.iter().enumerate() {
         for import in ast.imports.iter().filter(|import| import.types) {
-            let Some(layout) = layout else {
+            if modules.names[file].is_none()
+                && modules.resolve(file, &path_name(&import.path)).is_none()
+            {
                 models[file].diagnostics.push(Diagnostic {
                     code: "nv::semantic::import_outside_package",
                     message: "module imports require a package".into(),
                     span: import.span.clone(),
                 });
                 continue;
-            };
-            let mut path = layout.source_root.clone();
-            for part in &import.path {
-                path.push(part.text);
             }
-            path.set_extension("nv");
-            let Some(target) = layout.paths.iter().position(|candidate| *candidate == path) else {
+            let Some(target) = modules.resolve(file, &path_name(&import.path)) else {
                 models[file].diagnostics.push(Diagnostic {
                     code: "nv::semantic::unknown_module",
                     message: format!(
@@ -129,12 +143,58 @@ pub(super) fn collect<'ast, 'a>(
                         span: member.span.clone(),
                     });
                 } else if let Some(ty @ Type::Struct { index, .. }) = ty {
-                    scopes[file].insert(member.text, ty);
+                    scopes[file].insert(member.text.to_owned(), ty);
                     models[file].references.push(super::model::Reference {
                         span: member.span.clone(),
                         target: DeclarationId::Struct(index),
                         kind: SymbolKind::Struct,
                     });
+                }
+            }
+        }
+    }
+    for (file, scope) in scopes.iter_mut().enumerate() {
+        for (alias, &target) in &modules.aliases[file] {
+            if let Some(name) = modules.names[target]
+                .as_deref()
+                .filter(|_| modules.core_module(target).is_some())
+            {
+                for declaration in &files[target].0.types {
+                    let local = declaration.name.text;
+                    if let Some(info) =
+                        super::builtins::builtin_type_info(&format!("{name}::{local}"))
+                    {
+                        scope
+                            .builtin_aliases
+                            .insert(format!("{alias}::{local}"), info);
+                    }
+                }
+            }
+        }
+        for (target, types) in exports.iter().enumerate() {
+            if !modules.can_access(file, target) {
+                continue;
+            }
+            for (name, ty) in types.iter() {
+                let Type::Struct { index, .. } = ty else {
+                    continue;
+                };
+                if target != file && !records[*index].declaration.public {
+                    continue;
+                }
+                for (alias, &index) in &modules.aliases[file] {
+                    if index == target {
+                        scope.insert(format!("{alias}::{name}"), ty.clone());
+                    }
+                }
+                if let Some(path) = &modules.names[target] {
+                    scope.insert(format!("{path}::{name}"), ty.clone());
+                    for (offset, _) in path.match_indices("::") {
+                        let local = &path[offset + 2..];
+                        if modules.resolve(file, local) == Some(target) {
+                            scope.insert(format!("{local}::{name}"), ty.clone());
+                        }
+                    }
                 }
             }
         }

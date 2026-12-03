@@ -27,7 +27,7 @@ function temporary_file() -> File {
 The file is still available after temporary_file returns, until the owning scope closes. This example illustrates registration, not safe acquisition: use `using` for acquisition that could be interrupted before registration. A lexical lifetime can be expressed with a local `scoped { ... }` rather than a second defer mechanism. Register finalizers once, normally LIFO within their dependency order; do not silently suppress body or cleanup failures. An outcome-aware defer overload accepting ScopeExit is a useful candidate.
 
 ```
-function <effect E> defer(
+function defer<effect E>(
     _ action: function() -> Unit effects E,
 ) -> Unit
 requires resource_scope {
@@ -44,21 +44,21 @@ Acquisition is deferred (implicitly wrapped, explicitly invoked by callee) so th
 Three preferred overload shapes, with schematic effect notation:
 
 ```
-function <T, effect A> using(
+function using<T, effect A>(
     _ acquire: deferred T effects A,
 ) -> T
 effects A
 requires resource_scope
 when T: Finalizable;
 
-function <T, effect A, effect R> using(
+function using<T, effect A, effect R>(
     _ acquire: deferred T effects A,
     _ release: function(_ resource: T) -> Unit effects R,
 ) -> T
 effects A
 requires resource_scope;
 
-function <T, effect A, effect R> using(
+function using<T, effect A, effect R>(
     _ acquire: deferred T effects A,
     _ release: function(_ resource: T, _ exit: ScopeExit)
         -> Unit effects R,
@@ -108,7 +108,7 @@ The trait example is a shape, not a complete effect-polymorphic contract. `using
 The standard library can be written largely in Nieve over trusted lifetime primitives. `provide` accepts a materialized Context only. Managed helpers construct that context inside the lifetime.
 
 ```
-pub function <T, effect E> scoped(
+pub function scoped<T, effect E>(
     _ action: function() -> T effects E,
 ) -> T
 effects satisfy(complete_scope(E, resource_scope), resource_scope) {
@@ -148,7 +148,7 @@ On normal completion of a structured scope, join finite children before releasin
 ### Standard-library coroutine wrappers (illustrative)
 
 ```
-pub suspend function <T, effect E> coroutine_scoped(
+pub suspend function coroutine_scoped<T, effect E>(
     _ action: function() -> T effects E,
 ) -> T
 effects satisfy(
@@ -161,7 +161,7 @@ effects satisfy(
     }
 }
 
-pub suspend function <T, effect E> supervisor_scoped(
+pub suspend function supervisor_scoped<T, effect E>(
     _ action: function() -> T effects E,
 ) -> T
 effects satisfy(
@@ -174,7 +174,7 @@ effects satisfy(
     }
 }
 
-pub suspend function <T, effect E> managed(
+pub suspend function managed<T, effect E>(
     _ action: function() -> T effects E,
 ) -> T
 effects satisfy(

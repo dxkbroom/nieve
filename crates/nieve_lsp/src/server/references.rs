@@ -1,5 +1,5 @@
 use lsp_server::{ErrorCode, Request, Response};
-use lsp_types::{Location, ReferenceParams};
+use lsp_types::ReferenceParams;
 
 use super::documents::Documents;
 use crate::position;
@@ -23,15 +23,12 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     {
         let module = documents.module(&uri);
         if let Some(index) = module.index(&uri) {
+            let analysis = module.analyze();
             locations.extend(
-                module
-                    .analyze()
+                analysis
                     .references_at(index, offset, params.context.include_declaration)
                     .into_iter()
-                    .map(|(file, span)| {
-                        let (uri, target) = module.file(file);
-                        Location::new(uri.clone(), position::lsp_range(&target.text, span))
-                    }),
+                    .filter_map(|(file, span)| module.location(&analysis, file, span)),
             );
         }
     }

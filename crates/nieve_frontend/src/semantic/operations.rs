@@ -1,0 +1,408 @@
+use std::collections::{HashMap, HashSet};
+
+use crate::{
+    Diagnostic,
+    ast::{Function, OperationImpl, SourceFile, Text},
+};
+
+use super::{
+    core,
+    model::{Declaration, DeclarationId, FunctionInfo, Reference, SemanticModel, SymbolKind},
+    module::{Modules, normalize, path_name},
+    records::Record,
+    types::Type,
+};
+
+type OperationId = (usize, usize);
+
+struct Operation<'a> {
+    name: &'a str,
+    public: bool,
+    documentation: Option<String>,
+    functions: Vec<Contribution>,
+}
+
+struct Contribution {
+    function: usize,
+    provider: usize,
+    owner: usize,
+    public: bool,
+}
+
+pub(super) struct Operations<'a> {
+    declarations: HashMap<OperationId, Operation<'a>>,
+    by_module: Vec<HashMap<&'a str, OperationId>>,
+    bindings: Vec<HashMap<&'a str, OperationId>>,
+    enabled: Vec<HashSet<(OperationId, usize)>>,
+}
+
+pub(super) struct Candidates {
+    pub(super) functions: Vec<usize>,
+    pub(super) providers: HashMap<usize, String>,
+    pub(super) operation: DeclarationId,
+}
+
+impl<'a> Operations<'a> {
+    pub(super) fn collect(
+        files: &[(&SourceFile<'a>, &'a str)],
+        models: &mut [SemanticModel<'a>],
+    ) -> Self {
+        let mut operations = Self {
+            declarations: HashMap::new(),
+            by_module: vec![HashMap::new(); files.len()],
+            bindings: vec![HashMap::new(); files.len()],
+            enabled: vec![HashSet::new(); files.len()],
+        };
+        for (file, (ast, _)) in files.iter().enumerate() {
+            let model = &mut models[file];
+            for (index, operation) in ast.operations.iter().enumerate() {
+                core::check_annotations(&operation.annotations, &[], model);
+                let id = (file, index);
+                if operations.by_module[file].contains_key(operation.name.text) {
+                    model.diagnostics.push(Diagnostic {
+                        code: "nv::semantic::duplicate_declaration",
+                        message: format!("operation `{}` is already declared", operation.name.text),
+                        span: operation.name.span.clone(),
+                    });
+                    continue;
+                }
+                operations.by_module[file].insert(operation.name.text, id);
+                operations.declarations.insert(
+                    id,
+                    Operation {
+                        name: operation.name.text,
+                        public: operation.public,
+                        documentation: core::documentation(&operation.annotations),
+                        functions: Vec::new(),
+                    },
+                );
+                model.declarations.push(Declaration {
+                    id: declaration(id),
+                    span: operation.name.span.clone(),
+                    signature: format!(
+                        "{}operation {};",
+                        if operation.public { "pub " } else { "" },
+                        operation.name.text
+                    )
+                    .into(),
+                    kind: SymbolKind::Operation,
+                });
+                if let Some(docs) = core::documentation(&operation.annotations) {
+                    model.documentation.insert(declaration(id), docs);
+                }
+            }
+        }
+        operations.bindings.clone_from(&operations.by_module);
+        operations
+    }
+
+    pub(super) fn operation_import(
+        &mut self,
+        file: usize,
+        target: usize,
+        member: &Text<'a>,
+        model: &mut SemanticModel<'a>,
+        clashes: bool,
+    ) -> bool {
+        let Some(&id) = self.by_module[target].get(member.text) else {
+            return false;
+        };
+        let operation = &self.declarations[&id];
+        if !operation.public && file != target {
+            model.diagnostics.push(Diagnostic {
+                code: "nv::semantic::private_member",
+                message: format!("operation `{}` is private", member.text),
+                span: member.span.clone(),
+            });
+        } else if clashes || self.bindings[file].contains_key(member.text) {
+            model.diagnostics.push(Diagnostic {
+                code: "nv::semantic::import_conflict",
+                message: format!("name `{}` is already in scope", member.text),
+                span: member.span.clone(),
+            });
+        } else {
+            self.bindings[file].insert(operation.name, id);
+            model.references.push(Reference {
+                span: member.span.clone(),
+                target: declaration(id),
+                kind: SymbolKind::Operation,
+            });
+        }
+        true
+    }
+
+    pub(super) fn prelude(
+        &mut self,
+        modules: &Modules,
+        files: &[(&SourceFile<'a>, &'a str)],
+        names: &[super::resolve::Families<'a>],
+    ) {
+        let prelude = modules
+            .resolve(modules.core_file(), "nv::prelude")
+            .expect("bundled prelude");
+        for export in &files[prelude].0.exports {
+            if export.types {
+                continue;
+            }
+            let target = modules
+                .resolve(prelude, &path_name(&export.path))
+                .expect("nv export resolves");
+            for member in &export.members {
+                let Some(&id) = self.by_module[target].get(member.text) else {
+                    continue;
+                };
+                for (bindings, local) in self.bindings.iter_mut().zip(names) {
+                    if !local.contains_key(member.text) {
+                        bindings.entry(member.text).or_insert(id);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn register(
+        &mut self,
+        file: usize,
+        overload: (&OperationImpl<'a>, &Function<'a>),
+        info: &FunctionInfo<'a>,
+        records: &[Record<'_, 'a>],
+        modules: &Modules,
+        model: &mut SemanticModel<'a>,
+    ) -> Option<OperationId> {
+        let (implementation, function) = overload;
+        let index = info.id;
+        let Some(id) = self.identity(file, implementation.name.text, modules) else {
+            model.diagnostics.push(Diagnostic {
+                code: "nv::semantic::unknown_operation",
+                message: format!("unknown operation `{}`", implementation.name.text),
+                span: implementation.name.span.clone(),
+            });
+            return None;
+        };
+        let operation = self.declarations.get_mut(&id)?;
+        if function
+            .name
+            .as_ref()
+            .is_some_and(|name| name.text != operation.name)
+        {
+            model.diagnostics.push(Diagnostic {
+                code: "nv::semantic::operation_name",
+                message: format!("the overload must be named `{}`", operation.name),
+                span: function.name.as_ref()?.span.clone(),
+            });
+            return None;
+        }
+        let receiver = info.parameters.first()?.ty.as_ref()?;
+        let owner = match receiver {
+            Type::Struct { index, .. } => records[*index].file,
+            Type::Builtin(_) | Type::Applied(..) => modules.core_file(),
+            Type::Parameter { .. } => {
+                model.diagnostics.push(Diagnostic {
+                    code: "nv::semantic::operation_receiver",
+                    message: "an operation implementation must name a receiver type".into(),
+                    span: implementation.target.span.clone(),
+                });
+                return None;
+            }
+            Type::Hole => return None,
+        };
+        operation.functions.push(Contribution {
+            function: index,
+            provider: file,
+            owner,
+            public: function.public,
+        });
+        if let Some(docs) = &operation.documentation {
+            model
+                .documentation
+                .entry(DeclarationId::Function(index))
+                .or_insert_with(|| docs.clone());
+        }
+        if let Some(provider) = &modules.names[file] {
+            model.provenance.insert(
+                DeclarationId::Function(index),
+                format!("{} from {provider}", normalize(implementation.name.text)),
+            );
+        }
+        if !model
+            .references
+            .iter()
+            .any(|reference| reference.span == implementation.name.span)
+        {
+            model.references.push(Reference {
+                span: implementation.name.span.clone(),
+                target: declaration(id),
+                kind: SymbolKind::Operation,
+            });
+        }
+        Some(id)
+    }
+
+    fn identity(&self, file: usize, name: &str, modules: &Modules) -> Option<OperationId> {
+        if let Some((module, verb)) = normalize(name).rsplit_once("::") {
+            let module = modules.resolve(file, module)?;
+            let id = *self.by_module[module].get(verb)?;
+            (module == file || self.declarations[&id].public).then_some(id)
+        } else {
+            self.bindings[file].get(name).copied()
+        }
+    }
+
+    pub(super) fn remove(&mut self, id: OperationId, index: usize) {
+        self.declarations
+            .get_mut(&id)
+            .unwrap()
+            .functions
+            .retain(|item| item.function != index);
+    }
+
+    pub(super) fn activate(
+        &mut self,
+        files: &[(&SourceFile<'a>, &'a str)],
+        modules: &Modules,
+        models: &mut [SemanticModel<'a>],
+    ) {
+        for (file, (ast, _)) in files.iter().enumerate() {
+            for activation in &ast.activations {
+                let provider_name = path_name(&activation.path);
+                let provider = modules.resolve(file, &provider_name);
+                for member in &activation.members {
+                    let matches: Vec<_> = self
+                        .declarations
+                        .iter()
+                        .filter(|(_, operation)| {
+                            operation.name == member.text
+                                && operation.functions.iter().any(|c| {
+                                    Some(c.provider) == provider && (c.public || c.provider == file)
+                                })
+                        })
+                        .map(|(&id, _)| id)
+                        .collect();
+                    let id = self.bindings[file]
+                        .get(member.text)
+                        .filter(|id| matches.contains(id))
+                        .copied();
+                    if let (Some(id), Some(provider)) = (id, provider) {
+                        self.enabled[file].insert((id, provider));
+                    } else {
+                        models[file].diagnostics.push(Diagnostic {
+                            code: "nv::semantic::operation_activation",
+                            message: format!("provider `{provider_name}` does not supply the in-scope operation `{}`", member.text),
+                            span: member.span.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn visible_names(&self, file: usize) -> impl Iterator<Item = &'a str> + '_ {
+        self.bindings[file].keys().copied()
+    }
+
+    pub(super) fn candidates(
+        &self,
+        file: usize,
+        name: &str,
+        receiver: Option<&Type<'_>>,
+        functions: &[FunctionInfo<'_>],
+        modules: &Modules,
+    ) -> Option<Candidates> {
+        let normalized = normalize(name);
+        let qualified = normalized.rsplit_once("::");
+        let provider = qualified.and_then(|(module, _)| modules.resolve(file, module));
+        let identity = self.identity(file, name, modules);
+        let alias_provider = qualified.and_then(|(module, verb)| {
+            let provider = *modules.aliases[file].get(module)?;
+            self.declarations
+                .iter()
+                .any(|(id, operation)| {
+                    (operation.public || id.0 == file)
+                        && operation.name == verb
+                        && operation.functions.iter().any(|contribution| {
+                            contribution.provider == provider
+                                && (contribution.public || file == provider)
+                        })
+                })
+                .then_some(provider)
+        });
+        let mut provider_only = false;
+        let operation = if let Some(id) = identity.filter(|_| alias_provider.is_none()) {
+            id
+        } else {
+            let (_, verb) = qualified?;
+            let provider = provider?;
+            let mut provided = self.declarations.iter().filter(|(id, op)| {
+                (op.public || id.0 == file)
+                    && op.name == verb
+                    && op
+                        .functions
+                        .iter()
+                        .any(|c| c.provider == provider && (c.public || file == provider))
+            });
+            let (&id, _) = provided.next()?;
+            if provided.next().is_some() {
+                return None;
+            }
+            provider_only = true;
+            id
+        };
+        let mut candidates = Candidates {
+            functions: Vec::new(),
+            providers: HashMap::new(),
+            operation: declaration(operation),
+        };
+        for contribution in &self.declarations[&operation].functions {
+            let visible = if provider_only {
+                Some(contribution.provider) == provider
+            } else {
+                modules.same_package(contribution.provider, contribution.owner)
+                    || contribution.provider == file
+                    || self.enabled[file].contains(&(operation, contribution.provider))
+            };
+            if !visible || !contribution.public && file != contribution.provider {
+                continue;
+            }
+            if receiver.is_some_and(|receiver| {
+                functions[contribution.function].parameters[0]
+                    .ty
+                    .as_ref()
+                    .is_some_and(|pattern| !receiver_matches(pattern, receiver))
+            }) {
+                continue;
+            }
+            candidates.functions.push(contribution.function);
+            if let Some(provider) = modules.aliases[file]
+                .iter()
+                .filter(|(_, target)| **target == contribution.provider)
+                .map(|(alias, _)| alias)
+                .min()
+                .or(modules.names[contribution.provider].as_ref())
+            {
+                candidates
+                    .providers
+                    .insert(contribution.function, provider.clone());
+            }
+        }
+        Some(candidates)
+    }
+}
+
+fn receiver_matches(pattern: &Type<'_>, actual: &Type<'_>) -> bool {
+    match (pattern, actual) {
+        (Type::Parameter { .. } | Type::Hole, _) | (_, Type::Hole | Type::Builtin("Never")) => true,
+        (Type::Applied(left, lhs), Type::Applied(right, rhs)) => {
+            left == right
+                && lhs.len() == rhs.len()
+                && lhs
+                    .iter()
+                    .zip(rhs.iter())
+                    .all(|(left, right)| receiver_matches(left, right))
+        }
+        _ => pattern == actual,
+    }
+}
+
+fn declaration((file, index): OperationId) -> DeclarationId {
+    DeclarationId::Operation { file, index }
+}

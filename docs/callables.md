@@ -31,7 +31,7 @@ attribute doc(_ content: Markdown) -> DocumentationEffect {
     DocumentationEffect(content)
 }
 
-function <T> repeat(_ value: T, times count: Int) -> List<T>
+function repeat<T>(_ value: T, times count: Int) -> List<T>
 when T: Clone, greater_than_or_equal(count, 0) {
     // ...
 }
@@ -323,7 +323,7 @@ function export_document(_ document: Document) {
 
 ## 9. Operations: stable verbs, flexible callable contracts (preferred concept)
 
-`nv::op` is a proposed canonical vocabulary. **Standardize the semantic identity and meaning of the operation, not every callable signature.** This supersedes the narrower earlier idea that each operation is merely a generic forwarding function to a fixed-signature trait.
+`nv::op` is the bundled vocabulary for core operations. The [operations reference](reference/syntax/operations.md) describes the implemented declaration, provider, and activation syntax. **Standardize the semantic identity and meaning of the operation, not every callable signature.** This supersedes the narrower earlier idea that each operation is merely a generic forwarding function to a fixed-signature trait.
 
 ```nieve
 #![scope::import(nv::op, members: [get, reverse, map])]
@@ -393,7 +393,7 @@ Knowing that a type participates in `reverse` does not establish that `reverse(v
 trait Reversible {
     function reverse(self) -> Self;
 }
-function <T> reversed(_ value: T) -> T
+function reversed<T>(_ value: T) -> T
 when T: Reversible {
     Reversible::reverse(value)
 }
@@ -480,8 +480,8 @@ The signature system now prefers `variadic T`, multiple labelled variadic groups
 
 Preferred: intrinsic callables `throw`, `try`, `try_report` and `provide` use ordinary invocation syntax, with semantic privilege attached to a resolved core identity. They are not new control-flow keywords. A user-defined same-spelled function does not obtain intrinsic behavior. `capture` expression is superseded. `synchronize` is simply a function name. `defer`, `using`, `launch`, `async`, `scoped`, `coroutine_scoped` and `supervisor_scoped` are standard-library callables, implemented in Nieve where practical over trusted primitives. `finalize` is a core operation. Contextual defer replaces lexical defer. `provide` accepts materialized Context; no special with statement.
 
-```
-function <T, effect E> benchmark(
+```nieve
+function benchmark<T, effect E>(
     _ action: function() -> T effects E,
 ) -> T
 effects E

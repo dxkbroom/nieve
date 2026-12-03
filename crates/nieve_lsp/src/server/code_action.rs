@@ -75,15 +75,13 @@ fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAc
     );
     actions.extend(
         analysis
-            .collection_fixes(file, start..end)
+            .call_fixes(file, start..end)
             .into_iter()
             .map(|fix| {
                 let edits = fix
                     .edits
                     .into_iter()
-                    .map(|(offset, text)| {
-                        TextEdit::new(lsp_range(&document.text, offset..offset), text)
-                    })
+                    .map(|(range, text)| TextEdit::new(lsp_range(&document.text, range), text))
                     .collect();
                 CodeAction {
                     title: format!("Use {}", fix.label),

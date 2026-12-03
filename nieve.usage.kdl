@@ -60,7 +60,7 @@ cmd docs help="Read the embedded Nieve language reference" {
     }
     flag "-h --help" help="Print help" action=help builtin=#true
     arg "[TOPIC]" help="Topic ID or short alias. Omit it to list topics." {
-        choices nv::lsp::hover hover nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::function function nv::syntax::generics generics type_arguments nv::syntax::let let nv::syntax::numeric numbers numeric integer float nv::syntax::overview syntax overview nv::syntax::parameter parameter nv::syntax::string string strings nv::syntax::struct struct
+        choices nv::lsp::hover hover nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::documentation documentation doc meta::doc nv::syntax::function function nv::syntax::generics generics type_arguments nv::syntax::let let nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::parameter parameter nv::syntax::string string strings nv::syntax::struct struct
     }
     cmd list help="List reference topics" {
         flag "-h --help" help="Print help" action=help builtin=#true

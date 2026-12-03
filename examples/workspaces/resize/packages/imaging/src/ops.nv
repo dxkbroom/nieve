@@ -1,0 +1,2 @@
+#[meta::doc(#:md("Changes an image's dimensions."))]
+pub operation resize;

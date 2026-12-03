@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ops::Range, path::Path};
+use std::ops::Range;
 
 use crate::{
     Diagnostic,
@@ -7,28 +7,20 @@ use crate::{
 
 use super::{
     model::{DeclarationId, Reference, SemanticModel, SymbolKind},
-    module::PackageLayout,
+    module::{Modules, path_name},
+    operations::Operations,
     resolve::Families,
 };
 
 pub(super) fn resolve_imports<'a>(
-    layout: Option<&PackageLayout>,
+    modules: &Modules,
     files: &[(&SourceFile<'a>, &'a str)],
     declarations: &[(usize, &Function<'a>, Option<usize>)],
     families: &mut [Families<'a>],
     names: &mut [Families<'a>],
     models: &mut [SemanticModel<'a>],
+    operations: &mut Operations<'a>,
 ) {
-    let paths: HashMap<&Path, usize> = layout
-        .iter()
-        .flat_map(|layout| {
-            layout
-                .paths
-                .iter()
-                .enumerate()
-                .map(|(index, path)| (path.as_path(), index))
-        })
-        .collect();
     let exports: Vec<Families<'a>> = families
         .iter()
         .map(|families| {
@@ -51,40 +43,51 @@ pub(super) fn resolve_imports<'a>(
         .collect();
     for (file, (ast, _)) in files.iter().enumerate() {
         let model = &mut models[file];
+        let mut aliases = std::collections::HashSet::new();
         for import in &ast.imports {
             if import.types {
                 continue;
             }
-            let Some(layout) = layout else {
-                report(
-                    model,
-                    "nv::semantic::import_outside_package",
-                    "module imports require a package".to_owned(),
-                    import.span.clone(),
-                );
+            let path = path_name(&import.path);
+            let Some(target) = modules.resolve(file, &path) else {
+                if modules.names[file].is_none() {
+                    report(
+                        model,
+                        "nv::semantic::import_outside_package",
+                        "module imports require a package".into(),
+                        import.span.clone(),
+                    );
+                } else {
+                    report(
+                        model,
+                        "nv::semantic::unknown_module",
+                        format!("unknown module `{path}`"),
+                        import.module.clone(),
+                    );
+                }
                 continue;
             };
-            let mut target_path = layout.source_root.clone();
-            for component in &import.path {
-                target_path.push(component.text);
+            if let Some(alias) = &import.alias {
+                if !aliases.insert(alias.text) {
+                    report(
+                        model,
+                        "nv::semantic::import_conflict",
+                        format!("module alias `{}` is already in scope", alias.text),
+                        alias.span.clone(),
+                    );
+                }
+                continue;
             }
-            target_path.set_extension("nv");
-            let path = import
-                .path
-                .iter()
-                .map(|part| part.text)
-                .collect::<Vec<_>>()
-                .join("::");
-            let Some(&target) = paths.get(target_path.as_path()) else {
-                report(
-                    model,
-                    "nv::semantic::unknown_module",
-                    format!("unknown module `{path}`"),
-                    import.module.clone(),
-                );
-                continue;
-            };
             for member in &import.members {
+                if operations.operation_import(
+                    file,
+                    target,
+                    member,
+                    model,
+                    names[file].contains_key(member.text),
+                ) {
+                    continue;
+                }
                 let Some(exported) = exports[target].get(member.text) else {
                     report(
                         model,

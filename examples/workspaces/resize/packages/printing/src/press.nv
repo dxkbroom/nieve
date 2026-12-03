@@ -1,0 +1,10 @@
+#![scope::import(imaging::pixels, as: Pixels)]
+
+pub impl imaging::ops::resize for Pixels::Image {
+    #[meta::doc(#:md("Resizes an image and sets its print density."))]
+    function resize(self, width: Int, dpi: Int = 300) -> Pixels::Image {
+        self
+            |> Pixels::resize(width: width)
+            |> Pixels::with_print_density(dpi: dpi)
+    }
+}

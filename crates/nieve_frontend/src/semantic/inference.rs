@@ -1,6 +1,9 @@
 use std::ops::Range;
 
-use crate::{Diagnostic, ast::Argument};
+use crate::{
+    Diagnostic,
+    ast::{Argument, Expr},
+};
 
 use super::{model::FunctionInfo, resolve::expression_span, types::Type};
 
@@ -33,6 +36,7 @@ pub(super) fn match_call<'a>(
     explicit: Option<&[Type<'a>]>,
     arguments: &[Option<Type<'a>>],
     slots: &[usize],
+    syntax: &[Argument<'a>],
 ) -> Result<Vec<Option<Type<'a>>>, Mismatch<'a>> {
     let substitutions = infer_arguments(target, explicit, arguments, slots)?;
     if let Some(slot) = substitutions.iter().position(Option::is_none) {
@@ -44,11 +48,12 @@ pub(super) fn match_call<'a>(
         return Err(Mismatch::CannotInfer(slot));
     }
     for (index, parameter) in target.parameters.iter().enumerate() {
-        if !slots.contains(&index)
-            && let Some(expected) = parameter
-                .ty
-                .as_ref()
-                .and_then(|ty| ty.substitute(&substitutions))
+        if !slots.iter().zip(syntax).any(|(&slot, argument)| {
+            slot == index && !matches!(argument.value, Some(Expr::DefaultArgument(_)))
+        }) && let Some(expected) = parameter
+            .ty
+            .as_ref()
+            .and_then(|ty| ty.substitute(&substitutions))
             && let Some(actual) = parameter
                 .default_type
                 .borrow()

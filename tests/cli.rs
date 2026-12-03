@@ -574,7 +574,7 @@ fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
     let hover = hover["contents"]["value"].as_str().unwrap();
     assert!(
         hover.contains("nv::op::add")
-            && hover.contains("function add(_ left: Int, _ right: Int) -> Int")
+            && hover.contains("function add(_ self: Int, _ rhs: Int) -> Int")
     );
     let hover = probe("hover", "function resumed_chunk", "function ".len());
     assert!(
@@ -1114,4 +1114,25 @@ fn generated_usage_matches_the_binary() {
         emitted == committed,
         "run `mise run render` to refresh the Usage spec"
     );
+}
+
+#[test]
+fn operation_providers_and_documentation_work_across_workspace_packages() {
+    let root = "examples/workspaces/resize/packages/app";
+    let source = format!("{root}/src/main.nv");
+    let checked = Command::new(env!("CARGO_BIN_EXE_nieve"))
+        .args(["check", root])
+        .output()
+        .expect("check operation workspace");
+    assert!(checked.status.success(), "{checked:?}");
+
+    let hover = Command::new(env!("CARGO_BIN_EXE_nieve"))
+        .args(["lsp", "hover", &source, "11:22"])
+        .output()
+        .expect("hover operation");
+    assert!(hover.status.success(), "{hover:?}");
+    let hover = String::from_utf8(hover.stdout).unwrap();
+    assert!(hover.contains("printing::press"), "{hover}");
+    assert!(hover.contains("dpi: Int = 300"), "{hover}");
+    assert!(hover.contains("sets its print density"), "{hover}");
 }

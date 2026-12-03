@@ -47,7 +47,7 @@ function run_silently() {
 The overlay lasts through the invocation, including suspension, with correct restoration on normal return, error and cancellation. Nested calls automatically see the active context. Context creation alone does not install anything. A Context does not own task/resource lifetimes or grant authority; provide alone is not a managed-scope constructor.
 
 ```
-function <T, requirements R, effect E> provide(
+function provide<T, requirements R, effect E>(
     _ context: Context<R>,
     _ action: function() -> T effects E,
 ) -> T

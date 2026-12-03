@@ -14,6 +14,8 @@ use super::{
 pub struct ModuleAnalysis<'a> {
     models: Vec<SemanticModel<'a>>,
     layout: Option<PackageLayout>,
+    source_count: usize,
+    appended_core: Vec<usize>,
 }
 
 #[derive(Clone)]
@@ -49,22 +51,84 @@ fn analyze_sources<'a>(
         .iter()
         .map(|(parsed, text)| parsed.ast(text))
         .collect();
-    let inputs: Vec<_> = asts
+    let mut inputs: Vec<_> = asts
         .iter()
         .zip(files)
         .map(|(ast, (_, text))| (ast, *text))
         .collect();
-    let mut models = analyze(&inputs, layout.as_ref());
+    let mut core_files = vec![None; super::core::SOURCES.len()];
+    if let Some(layout) = &layout {
+        for (file, path) in layout.paths.iter().enumerate() {
+            if let Some(module) = super::core::module_at_path(path) {
+                core_files[module] = Some(file);
+            }
+        }
+    }
+    let mut appended_core = Vec::new();
+    let core_files: Vec<_> = core_files
+        .into_iter()
+        .enumerate()
+        .map(|(module, file)| {
+            file.unwrap_or_else(|| {
+                let index = inputs.len();
+                let (_, source) = super::core::SOURCES[module];
+                inputs.push((&super::core::asts()[module], source));
+                appended_core.push(module);
+                index
+            })
+        })
+        .collect();
+    let mut models = analyze(&inputs, layout.as_ref(), &core_files);
+    debug_assert!(
+        core_files.iter().any(|&file| file < files.len())
+            || models
+                .iter()
+                .skip(files.len())
+                .all(|model| model.diagnostics.is_empty()),
+        "invalid bundled nv: {:?}",
+        models
+            .iter()
+            .skip(files.len())
+            .map(|model| &model.diagnostics)
+            .collect::<Vec<_>>()
+    );
     for ((parsed, _), model) in files.iter().zip(&mut models) {
         let syntax = parsed.syntax_diagnostics();
         if !syntax.is_empty() {
             model.diagnostics = syntax;
         }
     }
-    ModuleAnalysis { models, layout }
+    ModuleAnalysis {
+        models,
+        layout,
+        source_count: files.len(),
+        appended_core,
+    }
 }
 
 impl<'a> ModuleAnalysis<'a> {
+    pub(crate) fn into_model(mut self) -> SemanticModel<'a> {
+        self.models.remove(0)
+    }
+
+    pub fn bundled_source(&self, index: usize) -> Option<(&'static Path, &'static str)> {
+        super::core::source_at(
+            *self
+                .appended_core
+                .get(index.checked_sub(self.source_count)?)?,
+        )
+    }
+
+    pub(crate) fn bundled_input(
+        &self,
+        index: usize,
+    ) -> Option<(&'static ParsedSource, &'static str)> {
+        let module = *self
+            .appended_core
+            .get(index.checked_sub(self.source_count)?)?;
+        super::core_input(module)
+    }
+
     pub(crate) fn package_layout(&self) -> Option<(&[PathBuf], &Path)> {
         self.layout
             .as_ref()
@@ -77,14 +141,10 @@ impl<'a> ModuleAnalysis<'a> {
         self.models[file].diagnostics()
     }
 
-    pub fn collection_fixes(
-        &self,
-        file: usize,
-        range: Range<usize>,
-    ) -> Vec<super::model::CollectionFix> {
+    pub fn call_fixes(&self, file: usize, range: Range<usize>) -> Vec<super::model::CallFix> {
         let model = &self.models[file];
         model
-            .collection_fixes
+            .call_fixes
             .iter()
             .filter(|fix| {
                 range.start <= fix.diagnostic.span.end && fix.diagnostic.span.start <= range.end
@@ -106,18 +166,6 @@ impl<'a> ModuleAnalysis<'a> {
 
     pub fn inferred_throws(&self, file: usize) -> &[InferredThrows] {
         &self.models[file].inferred_throws
-    }
-
-    pub fn intrinsic_hover_at(
-        &self,
-        file: usize,
-        offset: usize,
-    ) -> Option<&super::builtins::IntrinsicHover> {
-        self.models[file]
-            .intrinsic_hovers
-            .iter()
-            .find(|(span, _)| span.contains(&offset))
-            .map(|(_, hover)| hover)
     }
 
     pub fn symbol_at(&self, file: usize, offset: usize) -> Option<(usize, Symbol<'a>)> {
@@ -170,12 +218,20 @@ impl<'a> ModuleAnalysis<'a> {
         offset: usize,
         new_name: &str,
     ) -> Option<Vec<(usize, Range<usize>)>> {
-        if files.len() == 1 && self.layout.is_none() {
+        if files.len() == 1
+            && self.layout.is_none()
+            && self
+                .symbol_at(file, offset)
+                .is_none_or(|(definition, _)| definition == file)
+        {
             return self.models[file]
                 .rename_spans(files[file].1, offset, new_name)
                 .map(|spans| spans.into_iter().map(|span| (file, span)).collect());
         }
         let edits = self.references_at(file, offset, true);
+        if edits.iter().any(|(index, _)| *index >= self.source_count) {
+            return None;
+        }
         if edits.is_empty() {
             return Some(edits);
         }
@@ -211,4 +267,154 @@ impl<'a> ModuleAnalysis<'a> {
             .all(|((old, new), spans)| old.same_resolution(new, spans, new_name.len()));
         preserved.then_some(edits)
     }
+}
+
+pub(super) struct Modules {
+    pub(super) names: Vec<Option<String>>,
+    pub(super) packages: Vec<Option<PathBuf>>,
+    local_names: Vec<Option<String>>,
+    package_names: Vec<Option<String>>,
+    dependencies: std::collections::HashMap<PathBuf, std::collections::HashSet<String>>,
+    pub(super) aliases: Vec<std::collections::HashMap<String, usize>>,
+    core_files: Vec<usize>,
+}
+
+impl Modules {
+    pub(super) fn new(
+        files: &[(&crate::ast::SourceFile<'_>, &str)],
+        layout: Option<&PackageLayout>,
+        core_files: &[usize],
+    ) -> Self {
+        let mut names = vec![None; files.len()];
+        let mut packages = vec![None; files.len()];
+        let mut local_names = vec![None; files.len()];
+        let mut package_names = vec![None; files.len()];
+        let mut dependencies = std::collections::HashMap::new();
+        if let Some(layout) = layout {
+            let current_root = layout.source_root.parent().unwrap_or(&layout.source_root);
+            for (index, path) in layout.paths.iter().enumerate() {
+                let root = path
+                    .ancestors()
+                    .skip(1)
+                    .find(|path| path.join("package.nv").is_file())
+                    .unwrap_or(current_root);
+                let relative = path
+                    .strip_prefix(root.join("src"))
+                    .or_else(|_| path.strip_prefix(root.join("test")))
+                    .or_else(|_| path.strip_prefix(&layout.source_root))
+                    .unwrap_or(path);
+                let name = relative
+                    .with_extension("")
+                    .iter()
+                    .map(|part| part.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("::");
+                let package = crate::Package::name_at(root);
+                dependencies.entry(root.to_owned()).or_insert_with(|| {
+                    let text = std::fs::read_to_string(root.join("package.nv")).unwrap_or_default();
+                    crate::package::workspace_dependencies(&text)
+                        .map(str::to_owned)
+                        .collect()
+                });
+                names[index] = Some(format!("{package}::{name}"));
+                packages[index] = Some(root.to_path_buf());
+                local_names[index] = Some(name);
+                package_names[index] = Some(package);
+            }
+        }
+        for (module, &file) in core_files.iter().enumerate() {
+            let name = super::core::SOURCES[module].0;
+            names[file] = Some(format!("nv::{name}"));
+            local_names[file] = Some(name.to_owned());
+            package_names[file] = Some("nv".to_owned());
+            packages[file] = Some(PathBuf::from("<bundled nv>"));
+        }
+        let mut modules = Self {
+            names,
+            packages,
+            local_names,
+            package_names,
+            dependencies,
+            aliases: (0..files.len()).map(|_| Default::default()).collect(),
+            core_files: core_files.to_vec(),
+        };
+        for (file, (ast, _)) in files.iter().enumerate() {
+            for import in &ast.imports {
+                let Some(alias) = &import.alias else {
+                    continue;
+                };
+                if let Some(target) = modules.resolve(file, &path_name(&import.path)) {
+                    modules.aliases[file]
+                        .entry(alias.text.to_owned())
+                        .or_insert(target);
+                }
+            }
+        }
+        modules
+    }
+
+    pub(super) fn resolve(&self, file: usize, name: &str) -> Option<usize> {
+        if name == "self" {
+            return Some(file);
+        }
+        if let Some(&target) = self.aliases[file].get(name) {
+            return Some(target);
+        }
+        let requested = normalize(name);
+        if requested.starts_with("nv::") {
+            return self
+                .core_files
+                .iter()
+                .copied()
+                .find(|&index| self.names[index].as_deref() == Some(requested.as_str()));
+        }
+        if let Some(index) = self.names.iter().enumerate().position(|(index, path)| {
+            path.as_deref() == Some(requested.as_str()) && self.can_access(file, index)
+        }) {
+            return Some(index);
+        }
+        self.local_names
+            .iter()
+            .enumerate()
+            .position(|(index, path)| {
+                self.same_package(file, index) && path.as_deref() == Some(requested.as_str())
+            })
+    }
+
+    pub(super) fn can_access(&self, from: usize, target: usize) -> bool {
+        self.core_module(target).is_some()
+            || self.same_package(from, target)
+            || self.packages[from]
+                .as_ref()
+                .and_then(|root| self.dependencies.get(root))
+                .zip(self.package_names[target].as_ref())
+                .is_some_and(|(dependencies, package)| dependencies.contains(package))
+    }
+
+    pub(super) fn core_module(&self, file: usize) -> Option<usize> {
+        self.core_files.iter().position(|&index| index == file)
+    }
+
+    pub(super) fn core_file(&self) -> usize {
+        self.core_files[0]
+    }
+
+    pub(super) fn same_package(&self, left: usize, right: usize) -> bool {
+        left == right
+            || self.packages[left].is_some() && self.packages[left] == self.packages[right]
+    }
+}
+
+pub(super) fn normalize(path: &str) -> String {
+    path.split("::")
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+pub(super) fn path_name(path: &[crate::ast::Text<'_>]) -> String {
+    path.iter()
+        .map(|part| part.text)
+        .collect::<Vec<_>>()
+        .join("::")
 }

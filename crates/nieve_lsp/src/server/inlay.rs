@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn shows_inferred_binding_types_after_unannotated_let_names() {
         let uri = "file:///binding_hints.nv";
-        let source = "function <T> first_batch(_ batch: List<T>) -> List<T> { batch }
+        let source = "function first_batch<T>(_ batch: List<T>) -> List<T> { batch }
 function readings() -> List<Int> {
     let first = first_batch<Int>([10, 12]);
     let next = first_batch([14]);

@@ -136,7 +136,7 @@ function get_user(
 }
 ```
 
-The signature supplies types and parameter identities; typed Markdown supplies prose. Do not require JSDoc/PHPDoc-style tags duplicating semantic information.
+The frontend recognizes `#[meta::doc(#:md("…"))]` on operation declarations, overloads, functions, and bundled type declarations for symbol documentation. The signature supplies types and parameter identities; typed Markdown supplies prose. Do not require JSDoc/PHPDoc-style tags duplicating semantic information.
 
 Reflection may expose retained attribute arguments and effects on packages, modules, files and declarations. Compile-time reflection may see richer semantic information than runtime reflection. Candidate retention levels are source, analysis, artifact and runtime. Retaining an effect does not require re-executing its attribute.
 

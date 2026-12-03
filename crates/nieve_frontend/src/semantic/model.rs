@@ -11,6 +11,7 @@ use crate::{Diagnostic, parse};
 pub enum SymbolKind {
     ArgumentLabel,
     Function,
+    Operation,
     Parameter,
     Local,
     Module,
@@ -18,6 +19,7 @@ pub enum SymbolKind {
     Reference,
     TypeParameter,
     Struct,
+    BuiltinType,
     Field,
     Constant,
 }
@@ -28,6 +30,8 @@ pub struct Symbol<'a> {
     pub signature: Cow<'a, str>,
     pub definition: Range<usize>,
     pub kind: SymbolKind,
+    pub documentation: Option<String>,
+    pub origin: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,10 +43,12 @@ pub(super) struct Name<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum DeclarationId {
     Function(usize),
+    Operation { file: usize, index: usize },
     Parameter { function: usize, parameter: usize },
     Label { function: usize, parameter: usize },
     TypeParameter { function: usize, parameter: usize },
     Struct(usize),
+    BuiltinType { module: usize, declaration: usize },
     Field { owner: usize, field: usize },
     Constant { file: usize, index: usize },
     Local(usize),
@@ -101,6 +107,7 @@ pub(crate) struct ResolvedCall<'a> {
     pub(crate) signature: String,
     pub(crate) parameters: Vec<String>,
     pub(crate) slots: Vec<usize>,
+    pub(crate) implicit_receiver: bool,
 }
 
 pub(crate) struct CallableSignature<'a> {
@@ -118,10 +125,13 @@ pub(crate) struct CallableParameter<'a> {
 /// Resolved declarations, references and semantic diagnostics for one source file.
 pub struct SemanticModel<'a> {
     pub(super) declarations: Vec<Declaration<'a>>,
+    pub(super) documentation: HashMap<DeclarationId, String>,
+    pub(super) provenance: HashMap<DeclarationId, String>,
     pub(super) references: Vec<Reference>,
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) locals: Vec<Local<'a>>,
     pub(super) calls: Vec<ResolvedCall<'a>>,
+    pub(crate) operations: Vec<&'a str>,
     pub(crate) visible_callables: Vec<(usize, usize)>,
     pub(crate) visible_structs: Vec<(usize, usize)>,
     pub(crate) record_expressions: Vec<(usize, usize)>,
@@ -129,14 +139,13 @@ pub struct SemanticModel<'a> {
     pub(crate) callable_signatures: HashMap<&'a str, Vec<CallableSignature<'a>>>,
     pub(super) effects: Vec<super::effects::Effect<'a>>,
     pub(super) inferred_throws: Vec<InferredThrows>,
-    pub(super) collection_fixes: Vec<CollectionFix>,
-    pub(super) intrinsic_hovers: Vec<(Range<usize>, super::builtins::IntrinsicHover)>,
+    pub(super) call_fixes: Vec<CallFix>,
 }
 
 #[derive(Clone)]
-pub struct CollectionFix {
+pub struct CallFix {
     pub diagnostic: Diagnostic,
-    pub edits: Vec<(usize, String)>,
+    pub edits: Vec<(Range<usize>, String)>,
     pub label: String,
 }
 
@@ -195,6 +204,8 @@ impl<'a> SemanticModel<'a> {
             .find(|declaration| declaration.id == id)?;
         Some(Symbol {
             signature: declaration.signature.clone(),
+            documentation: self.documentation.get(&id).cloned(),
+            origin: self.provenance.get(&id).cloned(),
             definition: declaration.span.clone(),
             kind,
         })
@@ -205,6 +216,8 @@ impl<'a> SemanticModel<'a> {
             let declaration = &self.declarations[local.declaration];
             Symbol {
                 signature: declaration.signature.clone(),
+                documentation: None,
+                origin: None,
                 definition: declaration.span.clone(),
                 kind: SymbolKind::Local,
             }
@@ -221,6 +234,8 @@ impl<'a> SemanticModel<'a> {
             .filter(|declaration| declaration.kind == SymbolKind::Constant)
             .map(|declaration| Symbol {
                 signature: declaration.signature.clone(),
+                documentation: None,
+                origin: None,
                 definition: declaration.span.clone(),
                 kind: SymbolKind::Constant,
             })

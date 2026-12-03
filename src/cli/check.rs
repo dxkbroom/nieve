@@ -44,10 +44,17 @@ impl Check {
             None
         };
         let mut reports = if let Some(package) = package {
-            let sources = package
+            let selected = package
                 .source_files()
                 .map_err(|error| path_error(&self.file, error))?;
-            check_sources(sources, None, Some(&package))?
+            let paths = package
+                .analysis_source_files()
+                .map_err(|error| path_error(&self.file, error))?;
+            let selected: Vec<_> = selected
+                .iter()
+                .map(|path| path.canonicalize().map_err(|error| path_error(path, error)))
+                .collect::<Result<_, _>>()?;
+            check_sources(paths, Some(&selected), Some(&package))?
         } else {
             let parent = if directory {
                 self.file.as_path()
@@ -72,7 +79,7 @@ impl Check {
             };
             if let Some(package) = package {
                 let mut paths = package
-                    .source_files()
+                    .analysis_source_files()
                     .map_err(|error| path_error(package.root(), error))?;
                 let selected: Vec<_> = selected
                     .iter()
@@ -140,7 +147,13 @@ fn check_sources(
         .map(|(text, parsed)| (parsed, text.as_str()))
         .collect();
     let analysis = match package {
-        Some(package) => analyze_package(&inputs, paths.clone(), &package.source_root()),
+        Some(package) => {
+            let root = package
+                .source_root()
+                .canonicalize()
+                .map_err(|error| path_error(package.root(), error))?;
+            analyze_package(&inputs, paths.clone(), &root)
+        }
         None => analyze_files(&inputs),
     };
     let diagnostics: Vec<_> = (0..sources.len())

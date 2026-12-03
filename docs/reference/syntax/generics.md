@@ -5,10 +5,10 @@ title: Generics
 description: Declare type parameters and apply generic types and functions with angle brackets.
 ---
 
-Put function type parameters before the name. At a call, put explicit type arguments after the name or let the checker infer them from the arguments.
+Put function type parameters after the name. At a call, put explicit type arguments after the name or let the checker infer them from the arguments.
 
 ```nieve
-function <T> keep(_ value: T) -> T {
+function keep<T>(_ value: T) -> T {
     value
 }
 

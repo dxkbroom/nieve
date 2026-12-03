@@ -24,3 +24,12 @@
 (function_declaration name: (identifier) @function)
 (call_expression callee: (identifier) @function.call)
 (parameter binding: (identifier) @variable.parameter)
+["operation" "operations" "export" "as" "literal_defaults"] @keyword
+"|>" @operator
+((argument label: (identifier) value: (identifier) @keyword)
+  (#eq? @keyword "default"))
+(operation_declaration name: (identifier) @function)
+(operation_function name: (identifier) @function)
+(type_declaration name: (identifier) @type)
+(annotation name: (module_path) @attribute)
+(call_expression callee: (qualified_name) @function.call)

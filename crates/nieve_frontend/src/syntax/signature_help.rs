@@ -39,6 +39,7 @@ pub(super) fn at<'a>(
         return None;
     }
     if let Some(call) = semantic.call_at(callee.start_byte()) {
+        let index = index + usize::from(call.implicit_receiver);
         let active_parameter = call.parameters.len().checked_sub(1).map(|last| {
             call.slots
                 .get(index)

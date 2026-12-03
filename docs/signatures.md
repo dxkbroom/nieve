@@ -12,7 +12,7 @@ Preferred Swift-inspired grammar:
 
 ```nieve
 function connect(host: String, port: Int = 443) -> Connection { /* ... */ }
-function <T> repeat(_ value: T, times count: Int) -> List<T>
+function repeat<T>(_ value: T, times count: Int) -> List<T>
 when T: Clone { /* ... */ }
 
 connect(host: "example.org");
@@ -27,7 +27,7 @@ repeat("snow", times: 3);
 | `_ value: T` | none | `value` |
 | `self` | receiver; positional when unbound | `self` |
 
-Proposed: arguments follow declaration order, labels must match, a positional argument cannot silently fill a labelled slot, and defaults may be omitted without reordering remaining arguments. Repeated external labels and destructuring parameters remain open. Variadics and spreading have preferred directions described in section 10. Defaults execute only for a selected callable; their effects must be included in the call contract. Evaluation order is source order for supplied arguments, then missing defaults in declaration order (proposal; dependencies between defaults need specification).
+Proposed: arguments follow declaration order, labels must match, a positional argument cannot silently fill a labelled slot, and defaults may be omitted without reordering remaining arguments. Repeated external labels and destructuring parameters remain open. Variadics and spreading have preferred directions described in section 10. A whole labeled argument may be written as `label: default` to request the declared default. The label constrains applicability, and the argument still counts as a default used for ranking. Defaults execute only for a selected callable; their effects must be included in the call contract. Evaluation order is source order for supplied arguments, then missing defaults in declaration order (proposal; dependencies between defaults need specification).
 
 Swift inspiration:
 
@@ -66,7 +66,7 @@ The caller-visible shape includes external labels, parameter types, generic cons
 3. Check argument labels, positions, arity and defaults without running defaults or argument code.
 4. Infer generic substitutions, use expected types for lambdas where justified; typed literals determine their own type, and check static `when` constraints.
 5. Discard incompatible candidates. Prefer a strictly more specific applicable signature; prefer exact matches over explicitly allowed conversions. A concrete signature can outrank an otherwise equivalent generic signature. The precise subtype/conversion and constraint implication rules remain open.
-6. Prefer fewer omitted defaults only as a proposed tie-breaker among otherwise equivalent candidates. Do not use declaration order, import order or package ownership as a hidden tie-breaker.
+6. For operations, prefer fewer defaults among otherwise equivalent candidates. Include explicitly requested defaults in that count. Do not use declaration order, import order or package ownership as a hidden tie-breaker.
 7. If no unique best candidate exists, diagnose ambiguity with candidate signatures, origin and suggested disambiguation. Never execute candidates to find the right one.
 8. After selection, infer effects, check capability requirements and lower to the selected callable (or a guarded family).
 
@@ -125,7 +125,7 @@ type Connector = function(host: String, port: Int = default)
     -> Connection throws NetworkError requires network;
 
 type Transform<T, U> = function(_ value: T) -> U;
-type Decoder = function <T>(_ source: Buffer) -> T
+type Decoder = function<T>(_ source: Buffer) -> T
     throws DecodeError when T: Decodable;
 ```
 
@@ -242,7 +242,7 @@ func twice(_ value: @autoclosure () -> Int) -> Int { value() + value() }
 
 Take implicit thunk construction and explicit invocation in the callee, not Scala's implicit forcing on read. Lazy memoization is a separate convention, not an inherent property of autoclosures.
 
-Generic invocation uses `decode<User>(source)`, and declarations put type parameters before the name, as in `function <T> decode`. Nieve uses named comparisons. Calls and type positions accept nested generic applications. Specialized callable references without a call and compile-time generic arguments remain proposals.
+Generic invocation uses `decode<User>(source)`, and declarations put type parameters after the name, as in `function decode<T>`. Nieve uses named comparisons. Calls and type positions accept nested generic applications. Specialized callable references without a call and compile-time generic arguments remain proposals.
 
 Contracts are additional semantic guarantees that may be retained by rich callable types; see `contracts.md`. Apply only verified/trusted guarantees after overload selection. IDE hints should show evaluation conventions, inferred effects, and refinement information.
 
@@ -252,14 +252,14 @@ Additional references: [Swift multiple variadics](https://github.com/swiftlang/s
 
 Preferred candidate: `effect E` binds a compile-time effect set; `requirements R` binds a set of declaration identities. These are distinct from type generics. The complete kind grammar, inference and constraints are unresolved. `when` may constrain kinds (e.g. E: NonSuspending), rather than declaring effect variables implicitly.
 
-```
-function <T, requirements R, effect E> provide(
+```text
+function provide<T, requirements R, effect E>(
     _ context: Context<R>,
     _ action: function() -> T effects E,
 ) -> T
 effects satisfy(E, R);
 
-function <T, effect E> try(
+function try<T, effect E>(
     _ action: deferred T effects E,
 ) -> Result<T, errors_of(E)>
 effects without_errors(E);
@@ -267,7 +267,7 @@ effects without_errors(E);
 
 These are intrinsic signatures. Userland higher-order functions may propagate or transform effects with verified implementation evidence. The first signature subtracts contextual dependencies but preserves other effects, including context construction and pending lifecycle obligations; the second handles immediate expected failure only, with compound error policy unresolved. Effects of default arguments and deferred/lazy bodies must not be erased. Explicit callbacks retain labels, return type and effects. Overload matching must distinguish callable arity (e.g. the one- and two-argument finalizers of using). Constraint grammar for Finalizable and effects of its selected implementation remain open. See effects.md and resources.md.
 
-```
+```text
 function load_report() {
     benchmark { repository().generate_report() }
 }

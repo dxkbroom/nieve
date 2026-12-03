@@ -28,6 +28,9 @@ pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
             let index = module.index(uri)?;
             let semantic = module.analyze();
             let (file, symbol) = semantic.symbol_at(index, offset)?;
+            if semantic.bundled_source(file).is_some() {
+                return None;
+            }
             let (_, target) = module.file(file);
             let placeholder = target.text.get(symbol.definition.clone())?.to_owned();
             let span = if file != index

@@ -1,0 +1,20 @@
+#![scope::import(imaging::ops, members: [resize])]
+#![scope::import(imaging::pixels, as: Pixels)]
+#![scope::import(printing::press, as: Press)]
+#![scope::operations(Press, members: [resize])]
+
+function for_screen(_ image: Pixels::Image) -> Pixels::Image {
+    image |> Pixels::resize(width: 800)
+}
+
+function for_print(_ image: Pixels::Image) -> Pixels::Image {
+    image |> Press::resize(width: 800)
+}
+
+function by_label(_ image: Pixels::Image) -> Pixels::Image {
+    image |> resize(width: 800, dpi: default)
+}
+
+function thumbnail(_ image: Pixels::Image) -> Pixels::Image {
+    image |> resize(square: 512)
+}

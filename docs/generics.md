@@ -1,15 +1,14 @@
 # Generics, kinds and variance
 
-Nieve uses angle brackets for generic parameter declarations and generic arguments,
-Kotlin-inspired placement of generic parameters before callable names, and
-Scala-inspired declaration-site variance.
+Nieve uses angle brackets after the name in generic declarations and applications.
+The design also explores Scala-inspired declaration-site variance.
 
 The checker supports generic functions and nested applications of built-in types.
 User-defined generic types and broader trait designs below are proposals.
 
 ## Generic functions in the checker
 
-Declare a type parameter before the function name. A call can supply types in
+Declare a type parameter after the function name. A call can supply types in
 brackets or let the checker infer them from the value arguments. Each occurrence
 of the same type parameter must agree. Use an explicit type argument when the
 call arguments provide no type for that parameter.
@@ -20,11 +19,11 @@ uses one review rule for temperature readings and seal inspections. Run
 
 ## Generic syntax
 
-Generic parameters follow the name of a type declaration and precede the name of a
-function declaration. Generic arguments follow the name being instantiated.
+Generic parameters follow the name of a type or function declaration. Generic
+arguments follow the name being instantiated.
 
 ```nieve
-function <T> prefer_verified(reported _reported: T, verified: T) -> T {
+function prefer_verified<T>(reported _reported: T, verified: T) -> T {
     verified
 }
 
@@ -54,7 +53,7 @@ The preferred placement extends to other generic callable declaration kinds,
 subject to their respective semantic contracts and final grammar.
 
 ```nieve
-function <T, U, effect E, requirements R> map(...) {
+function map<T, U, effect E, requirements R>(...) {
     // ...
 }
 ```
@@ -84,12 +83,12 @@ Nieve retains `when` as the preferred constraint clause. Trait conformance and
 subtyping are distinct concepts; the proposed syntax preserves that distinction.
 
 ```nieve
-function <T> clone(_ value: T) -> T
+function clone<T>(_ value: T) -> T
 when T: Clone {
     return value.clone()
 }
 
-function <T> report(_ error: T)
+function report<T>(_ error: T)
 when T <: IoError {
     // ...
 }
@@ -281,7 +280,7 @@ the element type of the returned collection.
 trait List<+T> {
     function get(_ index: Int) -> T
 
-    function <U> append(_ value: U) -> List<U>
+    function append<U>(_ value: U) -> List<U>
     when U >: T
 }
 ```
@@ -303,7 +302,7 @@ constructor accepting one type argument. This notation is a proposal.
 
 ```nieve
 trait Functor<F<_>> {
-    function <A, B> map(
+    function map<A, B>(
         _ value: F<A>,
         _ transform: (A) -> B
     ) -> F<B>
@@ -384,7 +383,7 @@ existing effect and context specifications.
 | Area | Status |
 | --- | --- |
 | Angle-bracket generics | Implemented for generic functions and built-in applied types |
-| Generic parameters before function names | Implemented |
+| Generic parameters after function names | Implemented |
 | Declaration-site `+T` / `-T` variance | Preferred direction |
 | Unmarked invariant parameters | Preferred direction in explicit model |
 | Compiler validation of variance | Preferred direction |
@@ -398,5 +397,3 @@ existing effect and context specifications.
 | Full subtyping, trait and effect compatibility rules | Open |
 | Generic function inference from value arguments | Implemented |
 | Broader inference, specialization and runtime representation | Open |
-
-Nieve examples use angle brackets, with function type parameters before the callable name.

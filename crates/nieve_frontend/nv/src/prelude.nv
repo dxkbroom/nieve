@@ -1,0 +1,5 @@
+#![scope::export(nv::numeric, types: [Int, UInt, Float, Byte, Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, Float32, Float64])]
+#![scope::export(nv::types, types: [List, Set, Map, IndexMap, Entry, Option, Result, Any, Bool, Never, Path, String, Text, Unit])]
+#![scope::export(nv::op, members: [add, subtract, divide, less_than])]
+#![scope::export(nv::control, members: [throw])]
+#![scope::literal_defaults(integer: Int, fractional: Float)]

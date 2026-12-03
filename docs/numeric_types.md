@@ -84,7 +84,7 @@ let union = widen<UInt8 | UInt64>(small); // Valid under proposed union rules
 Conceptual signature (constraint spelling illustrative):
 
 ```
-function <Target, Source> widen(_ value: Source) -> Target
+function widen<Target, Source>(_ value: Source) -> Target
 when Source: SubtypeOf<Target>;
 ```
 

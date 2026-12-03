@@ -12,10 +12,15 @@ use crate::syntax::ast::{
     Text, TypeName,
 };
 
-use super::builtins::{Intrinsic, check_type, is_builtin_type};
+use super::builtins::{check_type, is_builtin_type};
 use super::model::{
     CallableParameter, CallableSignature, Declaration, DeclarationId, FieldSymbol, FunctionInfo,
     Local, Name, Parameter, Reference, ResolvedCall, SemanticModel, SymbolKind,
+};
+use super::{
+    core,
+    module::{Modules, normalize, path_name},
+    operations::{Candidates, Operations},
 };
 
 pub(super) type Families<'a> = HashMap<&'a str, Vec<usize>>;
@@ -47,11 +52,17 @@ struct CallSite<'call, 'a> {
 #[derive(Clone, Copy)]
 struct Scope<'s, 'a> {
     functions: &'s [FunctionInfo<'a>],
+    operation_lookup: &'s Operations<'a>,
+    modules: &'s Modules,
+    all_families: &'s [Families<'a>],
+    function_files: &'s [usize],
+    file: usize,
     families: &'s Families<'a>,
     names: &'s Families<'a>,
     types: &'s TypeScope<'a>,
     records: &'s [Record<'s, 'a>],
     collection_impls: &'s CollectionImpls<'a>,
+    pipe: Option<&'s Option<Type<'a>>>,
     constants: &'s HashMap<&'a str, (DeclarationId, Option<Type<'a>>)>,
 }
 
@@ -67,19 +78,21 @@ struct Body<'s, 'a> {
 fn empty_model() -> SemanticModel<'static> {
     SemanticModel {
         declarations: Vec::new(),
+        documentation: HashMap::new(),
+        provenance: HashMap::new(),
         references: Vec::new(),
         diagnostics: Vec::new(),
         locals: Vec::new(),
         calls: Vec::new(),
         visible_callables: Vec::new(),
+        operations: Vec::new(),
         visible_structs: Vec::new(),
         record_expressions: Vec::new(),
         fields: Default::default(),
         callable_signatures: HashMap::new(),
         effects: Vec::new(),
         inferred_throws: Vec::new(),
-        collection_fixes: Vec::new(),
-        intrinsic_hovers: Vec::new(),
+        call_fixes: Vec::new(),
     }
 }
 
@@ -131,9 +144,40 @@ fn differs(expected: &Type<'_>, actual: &Type<'_>) -> bool {
 pub(crate) fn analyze<'a>(
     files: &[(&SourceFile<'a>, &'a str)],
     layout: Option<&super::module::PackageLayout>,
+    core_files: &[usize],
 ) -> Vec<SemanticModel<'a>> {
     let mut models: Vec<_> = files.iter().map(|_| empty_model()).collect();
-    let (mut records, types) = records::collect(files, layout, &mut models);
+    let modules = Modules::new(files, layout, core_files);
+    for (file, (ast, source)) in files.iter().enumerate() {
+        for (declaration, ty) in ast.types.iter().enumerate() {
+            let Some(module) = modules.core_module(file) else {
+                models[file].report("nv::semantic::type_declaration", "primitive and alias declarations are currently supplied by the bundled nv package".into(), ty.name.span.clone());
+                continue;
+            };
+            core::check_annotations(
+                &ty.annotations,
+                &["compiler::primitive", "compiler::display"],
+                &mut models[file],
+            );
+            let id = DeclarationId::BuiltinType {
+                module,
+                declaration,
+            };
+            let tail = source.get(ty.name.span.start..).unwrap_or_default();
+            let header = tail.split_once(';').map_or(tail, |(header, _)| header);
+            models[file].declarations.push(Declaration {
+                id,
+                span: ty.name.span.clone(),
+                signature: format!("pub type {header};").into(),
+                kind: SymbolKind::BuiltinType,
+            });
+            if let Some(docs) = core::documentation(&ty.annotations) {
+                models[file].documentation.insert(id, docs);
+            }
+        }
+    }
+    let mut operations = Operations::collect(files, &mut models);
+    let (mut records, types) = records::collect(files, &modules, &mut models);
     let mut declarations: Vec<_> = files
         .iter()
         .enumerate()
@@ -178,13 +222,42 @@ pub(crate) fn analyze<'a>(
             let function = declarations.len();
             declarations.push((file, &implementation.constructor, None));
             let mut scope = types[file].clone();
-            scope.insert("Self", records[*owner].ty.clone());
+            scope.insert("Self".to_owned(), records[*owner].ty.clone());
             let contract = collection_contract(model, implementation, &scope, function);
             if let Some(contract) = &contract {
-                scope.extend(contract.aliases.iter().cloned());
+                scope.extend(
+                    contract
+                        .aliases
+                        .iter()
+                        .map(|(name, ty)| (name.to_string(), ty.clone())),
+                );
             }
             implementation_scopes.insert(function, scope);
             implementations.insert(function, (*owner, implementation, contract));
+        }
+    }
+    let mut operation_functions = HashMap::new();
+    for (file, (ast, _)) in files.iter().enumerate() {
+        for implementation in &ast.operation_impls {
+            for function in &implementation.functions {
+                let index = declarations.len();
+                operation_functions.insert(index, implementation);
+                let mut scope = types[file].clone();
+                if implementation.target.arguments.is_empty()
+                    && let Some(ty) = types[file]
+                        .get(&normalize(implementation.target.name.text))
+                        .cloned()
+                        .or_else(|| {
+                            is_builtin_type(implementation.target.name.text).then(|| {
+                                super::builtins::builtin_type(implementation.target.name.text)
+                            })
+                        })
+                {
+                    scope.insert("Self".into(), ty);
+                }
+                implementation_scopes.insert(index, scope);
+                declarations.push((file, function, None));
+            }
         }
     }
     let mut names = vec![Families::new(); files.len()];
@@ -195,7 +268,9 @@ pub(crate) fn analyze<'a>(
             let name = owner
                 .and_then(|owner| records[owner].declaration.name.as_ref())
                 .or(function.name.as_ref());
-            if let Some(name) = name.filter(|_| !implementations.contains_key(&index)) {
+            if let Some(name) = name.filter(|_| {
+                !implementations.contains_key(&index) && !operation_functions.contains_key(&index)
+            }) {
                 names[file].entry(name.text).or_default().push(index);
             }
             let owner = owner.map(|owner| (owner, records[owner].ty.clone()));
@@ -228,13 +303,80 @@ pub(crate) fn analyze<'a>(
         .map(|names| build_families(names, &functions, &declarations, &mut models))
         .collect();
     super::imports::resolve_imports(
-        layout,
+        &modules,
         files,
         &declarations,
         &mut families,
         &mut names,
         &mut models,
+        &mut operations,
     );
+    let prelude = modules
+        .resolve(modules.core_file(), "nv::prelude")
+        .expect("bundled prelude");
+    for export in &files[prelude].0.exports {
+        if export.types {
+            continue;
+        }
+        let target = modules
+            .resolve(prelude, &path_name(&export.path))
+            .expect("nv export resolves");
+        for member in &export.members {
+            let Some(entries) = families[target].get(member.text).cloned() else {
+                continue;
+            };
+            for family in &mut families {
+                family.entry(member.text).or_insert_with(|| entries.clone());
+            }
+        }
+    }
+    operations.prelude(&modules, files, &names);
+    let mut shapes = HashSet::new();
+    for (index, &(file, function, _)) in declarations.iter().enumerate() {
+        let model = &mut models[file];
+        let trusted = modules.core_module(file).is_some();
+        let allowed: &[_] = if trusted && function.body.is_none() {
+            &["compiler::intrinsic"]
+        } else {
+            &[]
+        };
+        core::check_annotations(&function.annotations, allowed, model);
+        if let Some(implementation) = operation_functions.get(&index)
+            && let Some(operation) = operations.register(
+                file,
+                (implementation, function),
+                &functions[index],
+                &records,
+                &modules,
+                model,
+            )
+            && !shapes.insert((file, operation, call_shape(&functions[index])))
+        {
+            operations.remove(operation, index);
+            model.report(
+                "nv::semantic::duplicate_declaration",
+                "this provider already declares the same operation signature".into(),
+                function
+                    .name
+                    .as_ref()
+                    .map_or_else(|| function.span.clone(), |name| name.span.clone()),
+            );
+        }
+        if function.body.is_none()
+            && (!trusted
+                || !core::valid_hook(
+                    core::annotation(&function.annotations, "compiler::intrinsic"),
+                    &functions[index],
+                ))
+        {
+            model.report(
+                "nv::semantic::invalid_intrinsic",
+                "a bodyless callable needs a matching bundled compiler hook".into(),
+                function.span.clone(),
+            );
+        }
+    }
+    operations.activate(files, &modules, &mut models);
     for (owner, record) in records.iter_mut().enumerate() {
         record.builder = functions.len();
         functions.push(records::builder(
@@ -247,7 +389,10 @@ pub(crate) fn analyze<'a>(
         ));
     }
     for (file, types) in types.iter().enumerate() {
-        for (&name, ty) in types {
+        for (name, ty) in types.iter() {
+            if name.contains("::") {
+                continue;
+            }
             let Type::Struct { index: owner, .. } = *ty else {
                 continue;
             };
@@ -256,7 +401,7 @@ pub(crate) fn analyze<'a>(
                 vec![record.builder]
             } else {
                 families[record.file]
-                    .get(name)
+                    .get(name.as_str())
                     .into_iter()
                     .flatten()
                     .copied()
@@ -265,6 +410,9 @@ pub(crate) fn analyze<'a>(
                             && (record.file == file || functions[index].public)
                     })
                     .collect()
+            };
+            let Some(name) = record.declaration.name.as_ref().map(|item| item.text) else {
+                continue;
             };
             let family = families[file].entry(name).or_default();
             family.extend(
@@ -303,6 +451,20 @@ pub(crate) fn analyze<'a>(
                 Some((file, function.name.as_ref()?.span.start))
             })
             .collect();
+        for name in operations.visible_names(file) {
+            let Some(candidates) = operations.candidates(file, name, None, &functions, &modules)
+            else {
+                continue;
+            };
+            model.operations.push(name);
+            model
+                .visible_callables
+                .extend(candidates.functions.into_iter().filter_map(|index| {
+                    let (provider, function, _) = declarations.get(index)?;
+                    Some((*provider, function.name.as_ref()?.span.start))
+                }));
+        }
+        model.operations.sort_unstable();
         model.visible_callables.sort_unstable();
         model.visible_structs = types[file]
             .values()
@@ -315,6 +477,7 @@ pub(crate) fn analyze<'a>(
             })
             .collect();
         model.visible_structs.sort_unstable();
+        model.visible_structs.dedup();
         model.fields = fields.clone();
         for (&name, indices) in &families[file] {
             if indices.iter().any(|&index| {
@@ -333,17 +496,25 @@ pub(crate) fn analyze<'a>(
             }
         }
     }
+    let mut function_files: Vec<_> = declarations.iter().map(|(file, _, _)| *file).collect();
+    function_files.extend(records.iter().map(|record| record.file));
     let mut constants = vec![HashMap::new(); files.len()];
     let dummy = empty_function();
     for (file, (ast, _)) in files.iter().enumerate() {
         for (index, binding) in ast.constants.iter().enumerate() {
             let scope = Scope {
                 functions: &functions,
+                operation_lookup: &operations,
+                modules: &modules,
+                all_families: &families,
+                function_files: &function_files,
+                file,
                 families: &families[file],
                 names: &names[file],
                 types: &types[file],
                 records: &records,
                 collection_impls: &collection_impls,
+                pipe: None,
                 constants: &constants[file],
             };
             let body = Body {
@@ -369,11 +540,17 @@ pub(crate) fn analyze<'a>(
     }
     let scope_for = |file: usize, function| Scope {
         functions: &functions,
+        operation_lookup: &operations,
+        modules: &modules,
+        all_families: &families,
+        function_files: &function_files,
+        file,
         families: &families[file],
         names: &names[file],
         types: implementation_scopes.get(&function).unwrap_or(&types[file]),
         records: &records,
         collection_impls: &collection_impls,
+        pipe: None,
         constants: &constants[file],
     };
 
@@ -493,6 +670,11 @@ fn build_function<'a>(
     owner: Option<(usize, Type<'a>)>,
 ) -> FunctionInfo<'a> {
     let signature = header(function, source);
+    if let Some(docs) = core::documentation(&function.annotations) {
+        model
+            .documentation
+            .insert(DeclarationId::Function(index), docs);
+    }
     if let Some(name) = &function.name {
         model.declarations.push(Declaration {
             id: DeclarationId::Function(index),
@@ -563,6 +745,7 @@ fn build_function<'a>(
             ParameterLabel::Positional(_) => (None, None),
         };
 
+        let receiver = matches!(&parameter.external_label, ParameterLabel::Positional(label) if label.text == "self");
         parameters.push(Parameter {
             binding,
             binding_id,
@@ -572,16 +755,24 @@ fn build_function<'a>(
                 .ty
                 .as_ref()
                 .and_then(|ty| model.resolve_type(ty, index, &type_parameters, types)),
-            signature_prefix: parameter
-                .ty
-                .as_ref()
-                .and_then(|ty| source.get(parameter.span.start..ty.span.start))
-                .unwrap_or_default(),
-            signature_suffix: parameter
-                .ty
-                .as_ref()
-                .and_then(|ty| source.get(ty.span.end..parameter.span.end))
-                .unwrap_or_default(),
+            signature_prefix: if receiver {
+                "_ self: "
+            } else {
+                parameter
+                    .ty
+                    .as_ref()
+                    .and_then(|ty| source.get(parameter.span.start..ty.span.start))
+                    .unwrap_or_default()
+            },
+            signature_suffix: if receiver {
+                ""
+            } else {
+                parameter
+                    .ty
+                    .as_ref()
+                    .and_then(|ty| source.get(ty.span.end..parameter.span.end))
+                    .unwrap_or_default()
+            },
             has_default: parameter.default.is_some(),
             default_type: RefCell::new(None),
         });
@@ -621,6 +812,10 @@ fn build_function<'a>(
         .as_ref()
         .and_then(|ty| model.resolve_type(ty, index, &type_parameters, types));
 
+    let error_type = function
+        .error_type
+        .as_ref()
+        .and_then(|ty| model.resolve_type(ty, index, &type_parameters, types));
     FunctionInfo {
         id: index,
         public: function.public,
@@ -630,10 +825,7 @@ fn build_function<'a>(
         return_type: owner.as_ref().map(|(_, ty)| ty.clone()).or(return_type),
         owner: owner.map(|(id, _)| id),
         definition: DeclarationId::Function(index),
-        error_type: function
-            .error_type
-            .as_ref()
-            .and_then(|ty| model.resolve_type(ty, index, &[], types)),
+        error_type,
     }
 }
 
@@ -795,66 +987,6 @@ impl<'a> SemanticModel<'a> {
         }
     }
 
-    fn intrinsic(
-        &mut self,
-        call: &CallSite<'_, 'a>,
-        body: Body<'_, 'a>,
-    ) -> Option<Option<Type<'a>>> {
-        let name = call.callee.text;
-        let intrinsic = Intrinsic::named(name)?;
-        let result = Type::Builtin(intrinsic.result_type());
-        let arity = intrinsic.arity();
-        let error = matches!(intrinsic, Intrinsic::Throw)
-            .then(|| call.argument_types.first().cloned().flatten())
-            .flatten();
-        self.intrinsic_hovers
-            .push((call.callee.span.clone(), intrinsic.hover(name, error)));
-        if call.arguments.len() != arity
-            || call.explicit_types.is_some()
-            || call
-                .arguments
-                .iter()
-                .any(|argument| argument.label.is_some())
-        {
-            self.report(
-                "nv::semantic::intrinsic_arguments",
-                format!(
-                    "`{name}` expects {arity} positional argument{}",
-                    if arity == 1 { "" } else { "s" }
-                ),
-                call.span.clone(),
-            );
-            return Some(None);
-        }
-        if matches!(intrinsic, Intrinsic::Throw) {
-            if let Some(ty) = call.argument_types[0]
-                .clone()
-                .filter(|ty| *ty != Type::Builtin("Never"))
-                && !body.unreachable
-            {
-                self.effects.push(super::effects::Effect {
-                    caller: (!body.pure).then_some(body.function.id),
-                    cause: super::effects::Cause::Throw(ty),
-                    span: call.span.clone(),
-                    delegation: false,
-                });
-            }
-        } else {
-            for (argument, ty) in call.arguments.iter().zip(call.argument_types) {
-                if let Some(actual) = ty
-                    && differs(&Type::Builtin("Int"), actual)
-                {
-                    self.report(
-                        "nv::semantic::argument_type",
-                        format!("expected `Int`, found `{actual}`"),
-                        argument.span.clone(),
-                    );
-                }
-            }
-        }
-        Some(Some(result))
-    }
-
     pub(super) fn resolve_type(
         &mut self,
         ty: &TypeName<'a>,
@@ -863,7 +995,14 @@ impl<'a> SemanticModel<'a> {
         types: &TypeScope<'a>,
     ) -> Option<Type<'a>> {
         let name = ty.name.text;
-        if let Some(arity) = super::builtins::type_arity(name) {
+        let normalized = normalize(name);
+        if let Some(info) = types
+            .builtin_aliases
+            .get(&normalized)
+            .copied()
+            .or_else(|| super::builtins::builtin_type_info(&normalized))
+        {
+            let arity = info.parameters.len();
             if ty.arguments.len() != arity {
                 self.report(
                     "nv::semantic::type_argument_count",
@@ -872,12 +1011,27 @@ impl<'a> SemanticModel<'a> {
                 );
                 return None;
             }
-            let arguments = ty
-                .arguments
-                .iter()
-                .map(|argument| self.resolve_type(argument, function, parameters, types))
-                .collect::<Option<_>>()?;
-            return Some(Type::Applied(name, arguments));
+            // Type parameters stay source-level bindings even if a bundled type has that name.
+            if !parameters.contains(&name) || arity > 0 {
+                self.references.push(Reference {
+                    span: ty.name.span.clone(),
+                    target: DeclarationId::BuiltinType {
+                        module: info.module,
+                        declaration: info.declaration,
+                    },
+                    kind: SymbolKind::BuiltinType,
+                });
+                let canonical = info.canonical;
+                if arity == 0 {
+                    return Some(Type::Builtin(canonical));
+                }
+                let arguments = ty
+                    .arguments
+                    .iter()
+                    .map(|argument| self.resolve_type(argument, function, parameters, types))
+                    .collect::<Option<_>>()?;
+                return Some(Type::Applied(canonical, arguments));
+            }
         }
         if !ty.arguments.is_empty() {
             self.report(
@@ -903,7 +1057,7 @@ impl<'a> SemanticModel<'a> {
                 index: parameter,
                 name: ty.text,
             })
-        } else if let Some(ty) = types.get(ty.text) {
+        } else if let Some(ty) = types.get(super::module::normalize(ty.text).as_str()) {
             if let Type::Struct { index, .. } = ty {
                 self.references.push(Reference {
                     span: source_type_span.clone(),
@@ -1314,8 +1468,25 @@ impl<'a> SemanticModel<'a> {
     ) -> Option<Type<'a>> {
         let function = body.function;
         match expression {
-            Expr::Integer(value) => self.number("Int", value, false),
-            Expr::Float(value) => self.number("Float", value, true),
+            Expr::DefaultArgument(_) => None,
+            Expr::Pipeline { left, stage, .. } => {
+                let input = self.resolve_expression(left, body, scope);
+                let stage_scope = Scope {
+                    pipe: Some(&input),
+                    ..scope
+                };
+                let result = self.resolve_expected(stage, expected, body, stage_scope);
+                if input == Some(Type::Builtin("Never")) {
+                    input
+                } else {
+                    result
+                }
+            }
+            Expr::Name(name) if name.text == "_" && scope.pipe.is_some() => {
+                scope.pipe.and_then(Clone::clone)
+            }
+            Expr::Integer(value) => self.number(super::core::literal_type(false), value, false),
+            Expr::Float(value) => self.number(super::core::literal_type(true), value, true),
             Expr::NumericLiteral {
                 target,
                 value,
@@ -1401,6 +1572,7 @@ impl<'a> SemanticModel<'a> {
                     scope,
                     &[scope.records[owner].builder],
                     false,
+                    None,
                 )
             }
             Expr::Block(block) => self.resolve_block(block, body, scope, expected),
@@ -1527,6 +1699,44 @@ impl<'a> SemanticModel<'a> {
             });
             return None;
         }
+        let operation = if scope.families.contains_key(callee.text) {
+            None
+        } else {
+            scope.operation_lookup.candidates(
+                scope.file,
+                callee.text,
+                call.argument_types.first().and_then(Option::as_ref),
+                scope.functions,
+                scope.modules,
+            )
+        };
+        if let Some(operation) = &operation {
+            if operation.functions.is_empty() {
+                self.references.push(Reference {
+                    span: callee.span.clone(),
+                    target: operation.operation,
+                    kind: SymbolKind::Operation,
+                });
+                self.report(
+                    "nv::semantic::no_match",
+                    format!(
+                        "no visible overload of operation `{}` accepts this receiver",
+                        callee.text
+                    ),
+                    callee.span.clone(),
+                );
+                return None;
+            }
+            return self.resolve_candidates(
+                call,
+                body,
+                scope,
+                &operation.functions,
+                false,
+                Some(operation),
+            );
+        }
+        let qualified;
         let delegated;
         let family = if callee.text == "Self" {
             let Some(owner) = function.owner.filter(|_| body.initializer_body) else {
@@ -1546,6 +1756,23 @@ impl<'a> SemanticModel<'a> {
                 .filter(|&target| scope.functions[target].owner == Some(owner))
                 .collect::<Vec<_>>();
             Some(delegated.as_slice())
+        } else if let Some((module, member)) = normalize(callee.text).rsplit_once("::") {
+            qualified = scope
+                .modules
+                .resolve(scope.file, module)
+                .and_then(|target| {
+                    scope.all_families[target].get(member).map(|functions| {
+                        functions
+                            .iter()
+                            .copied()
+                            .filter(|&index| {
+                                scope.function_files[index] == target
+                                    && (scope.file == target || scope.functions[index].public)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                });
+            qualified.as_deref()
         } else {
             scope.families.get(callee.text).map(Vec::as_slice)
         };
@@ -1558,20 +1785,6 @@ impl<'a> SemanticModel<'a> {
                 );
                 return None;
             }
-            if call.contextual {
-                let types = self.argument_types(call.arguments, body, scope);
-                if let Some(result) = self.intrinsic(
-                    &CallSite {
-                        argument_types: &types,
-                        ..call
-                    },
-                    body,
-                ) {
-                    return result;
-                }
-            } else if let Some(result) = self.intrinsic(&call, body) {
-                return result;
-            }
             self.diagnostics.push(Diagnostic {
                 code: "nv::semantic::unknown_function",
                 message: format!("unknown function `{}`", callee.text),
@@ -1580,7 +1793,7 @@ impl<'a> SemanticModel<'a> {
             return None;
         };
 
-        self.resolve_candidates(call, body, scope, family, callee.text == "Self")
+        self.resolve_candidates(call, body, scope, family, callee.text == "Self", None)
     }
 
     fn resolve_candidates(
@@ -1590,6 +1803,7 @@ impl<'a> SemanticModel<'a> {
         scope: Scope<'_, 'a>,
         family: &[usize],
         delegation: bool,
+        operation: Option<&Candidates>,
     ) -> Option<Type<'a>> {
         let CallSite {
             callee,
@@ -1607,6 +1821,26 @@ impl<'a> SemanticModel<'a> {
             let (code, message, span) = error.diagnostic(call_span);
             self.report(code, message, span);
             return None;
+        }
+        for argument in arguments {
+            let (Some(Expr::DefaultArgument(span)), Some(label)) =
+                (&argument.value, &argument.label)
+            else {
+                continue;
+            };
+            if !family.iter().any(|&index| {
+                functions[index]
+                    .parameters
+                    .iter()
+                    .any(|parameter| parameter.label == Some(label.text) && parameter.has_default)
+            }) {
+                self.report(
+                    "nv::semantic::missing_default",
+                    format!("no overload has a default for `{}`", label.text),
+                    span.clone(),
+                );
+                return None;
+            }
         }
         let by_arity: Vec<_> = family
             .iter()
@@ -1694,7 +1928,13 @@ impl<'a> SemanticModel<'a> {
             } else {
                 argument_types
             };
-            match super::inference::match_call(target, explicit_types, argument_types, slots) {
+            match super::inference::match_call(
+                target,
+                explicit_types,
+                argument_types,
+                slots,
+                arguments,
+            ) {
                 Ok(substitutions) => by_types.push((*index, substitutions, slots)),
                 Err(error) => failure = Some(error),
             }
@@ -1723,6 +1963,28 @@ impl<'a> SemanticModel<'a> {
             }
             return None;
         }
+        let applicable: Vec<_> = by_types.iter().map(|(index, _, _)| *index).collect();
+        if operation.is_some() && by_types.len() > 1 {
+            let dominated: HashSet<_> = by_types
+                .iter()
+                .filter_map(|(index, _, slots)| {
+                    by_types
+                        .iter()
+                        .any(|(other, _, other_slots)| {
+                            index != other
+                                && stronger_match(
+                                    &functions[*other],
+                                    other_slots,
+                                    &functions[*index],
+                                    slots,
+                                    arguments,
+                                )
+                        })
+                        .then_some(*index)
+                })
+                .collect();
+            by_types.retain(|(index, _, _)| !dominated.contains(index));
+        }
         if by_types.len() > 1 {
             let mut options: HashMap<Vec<(usize, String)>, usize> = HashMap::new();
             let mut diagnostic_span = callee.span.clone();
@@ -1744,8 +2006,8 @@ impl<'a> SemanticModel<'a> {
                                 .substitute(substitutions)?;
                             match &ty {
                                 Type::Applied("List" | "Set" | "Map" | "IndexMap", _) => {}
-                                Type::Struct { name, .. } if scope.types.get(name) == Some(&ty) => {
-                                }
+                                Type::Struct { name, .. }
+                                    if scope.types.get(*name) == Some(&ty) => {}
                                 _ => return None,
                             }
                             Some((span.start, ty.to_string()))
@@ -1762,15 +2024,140 @@ impl<'a> SemanticModel<'a> {
                     diagnostic_span = expression_span(value);
                 }
             }
+            let providers = operation
+                .map(|operation| {
+                    let mut candidates: Vec<_> = by_types
+                        .iter()
+                        .map(|(index, substitutions, _)| {
+                            let signature = callable_signature(
+                                callee.text.rsplit("::").next().unwrap_or(callee.text),
+                                &functions[*index],
+                                Some(substitutions),
+                            );
+                            let provider = operation
+                                .providers
+                                .get(index)
+                                .map(String::as_str)
+                                .unwrap_or("this file");
+                            format!("{provider}: {}", signature.label)
+                        })
+                        .collect();
+                    candidates.sort();
+                    format!("; candidates: {}", candidates.join("; "))
+                })
+                .unwrap_or_default();
             let diagnostic = Diagnostic {
                 code: "nv::semantic::ambiguous_call",
                 message: format!(
-                    "call to `{}` is ambiguous between {} overloads",
+                    "call to `{}` is ambiguous between {} overloads{providers}",
                     callee.text,
                     by_types.len()
                 ),
                 span: diagnostic_span,
             };
+            if let Some(operation) = operation {
+                let mut choices: Vec<_> = by_types
+                    .iter()
+                    .filter_map(|(index, _, _)| {
+                        let provider = operation.providers.get(index)?;
+                        let verb = callee.text.rsplit("::").next()?.trim();
+                        let qualifier = format!("{provider}::{verb}");
+                        if qualifier == callee.text {
+                            return None;
+                        }
+                        let selection = scope.operation_lookup.candidates(
+                            scope.file,
+                            &qualifier,
+                            argument_types.first().and_then(Option::as_ref),
+                            functions,
+                            scope.modules,
+                        )?;
+                        if applicable
+                            .iter()
+                            .filter(|index| selection.functions.contains(index))
+                            .count()
+                            != 1
+                        {
+                            return None;
+                        }
+                        Some(qualifier)
+                    })
+                    .collect();
+                choices.sort_unstable();
+                choices.dedup();
+                for qualifier in choices {
+                    self.call_fixes.push(super::model::CallFix {
+                        diagnostic: diagnostic.clone(),
+                        label: qualifier.clone(),
+                        edits: vec![(callee.span.clone(), qualifier)],
+                    });
+                }
+            }
+            let mut default_edits = HashSet::new();
+            for (index, _, slots) in &by_types {
+                let target = &functions[*index];
+                for (slot, parameter) in target.parameters.iter().enumerate() {
+                    let Some(label) = parameter
+                        .label
+                        .filter(|_| parameter.has_default && !slots.contains(&slot))
+                    else {
+                        continue;
+                    };
+                    let insert = slots
+                        .iter()
+                        .position(|&existing| existing > slot)
+                        .unwrap_or(slots.len());
+                    let anchor = arguments.get(insert).or_else(|| arguments.last());
+                    let offset = if insert < arguments.len() {
+                        anchor.unwrap().span.start
+                    } else {
+                        anchor.map_or(call_span.end.saturating_sub(1), |arg| {
+                            if arg.span.is_empty() {
+                                call_span.end.saturating_sub(1)
+                            } else {
+                                arg.span.end
+                            }
+                        })
+                    };
+                    let mut edited = arguments.to_vec();
+                    edited.insert(
+                        insert,
+                        Argument {
+                            span: offset..offset,
+                            label: Some(Text {
+                                text: label,
+                                span: offset..offset,
+                            }),
+                            value: Some(Expr::DefaultArgument(offset..offset)),
+                        },
+                    );
+                    if applicable
+                        .iter()
+                        .filter(|&&index| argument_slots(&edited, &functions[index]).is_some())
+                        .count()
+                        != 1
+                    {
+                        continue;
+                    }
+                    let text = if insert < arguments.len() {
+                        format!("{label}: default, ")
+                    } else if arguments.last().is_some_and(|arg| !arg.span.is_empty()) {
+                        format!(", {label}: default")
+                    } else {
+                        format!("{label}: default")
+                    };
+                    default_edits.insert((label, offset, text));
+                }
+            }
+            let mut default_edits: Vec<_> = default_edits.into_iter().collect();
+            default_edits.sort();
+            for (label, offset, text) in default_edits {
+                self.call_fixes.push(super::model::CallFix {
+                    diagnostic: diagnostic.clone(),
+                    label: format!("the default {label}"),
+                    edits: vec![(offset..offset, text)],
+                });
+            }
             if options.len() > 1 {
                 let mut options: Vec<_> = options
                     .into_iter()
@@ -1783,12 +2170,12 @@ impl<'a> SemanticModel<'a> {
                         .map(|(_, ty)| ty.as_str())
                         .collect::<Vec<_>>()
                         .join(", ");
-                    self.collection_fixes.push(super::model::CollectionFix {
+                    self.call_fixes.push(super::model::CallFix {
                         diagnostic: diagnostic.clone(),
                         label,
                         edits: edits
                             .into_iter()
-                            .map(|(offset, ty)| (offset, format!("{ty} ")))
+                            .map(|(offset, ty)| (offset..offset, format!("{ty} ")))
                             .collect(),
                     });
                 }
@@ -1813,7 +2200,7 @@ impl<'a> SemanticModel<'a> {
         if !body.unreachable {
             self.effects.push(super::effects::Effect {
                 caller: (!body.pure).then_some(body.function.id),
-                cause: super::effects::Cause::Call(call_target.clone()),
+                target: call_target.clone(),
                 span: call_span.clone(),
                 delegation,
             });
@@ -1832,7 +2219,8 @@ impl<'a> SemanticModel<'a> {
             .return_type
             .as_ref()
             .and_then(|ty| ty.substitute(&call_target.substitutions));
-        if !target.type_parameters.is_empty()
+        if operation.is_some()
+            || !target.type_parameters.is_empty()
             || is_constructor(target)
             || target.parameters.iter().any(|p| p.has_default)
         {
@@ -1858,6 +2246,9 @@ impl<'a> SemanticModel<'a> {
                     .map(|parameter| parameter.signature)
                     .collect(),
                 slots: slots.to_vec(),
+                implicit_receiver: arguments
+                    .first()
+                    .is_some_and(|argument| argument.span.is_empty()),
             });
         }
         result
@@ -1974,22 +2365,69 @@ fn callable_signature<'a>(
     } else {
         let visibility = if target.public { "pub " } else { "" };
         let generics = if !target.type_parameters.is_empty() && substitutions.is_none() {
-            format!("<{}> ", target.type_parameters.join(", "))
+            format!("<{}>", target.type_parameters.join(", "))
         } else {
             String::new()
         };
         format!(
-            "{visibility}function {generics}{name}({params}) -> {}",
+            "{visibility}function {name}{generics}({params}) -> {}",
             render_type(target.return_type.as_ref())
         )
     };
     if let Some(error) = &target.error_type {
-        label.push_str(&format!(" throws {error}"));
+        let displayed = substitutions.and_then(|substitutions| error.substitute(substitutions));
+        let name = displayed.as_ref().unwrap_or(error);
+        label.push_str(&format!(" throws {name}"));
     }
     CallableSignature {
         label,
         parameters,
         field_order: matches!(target.definition, DeclarationId::Struct(_)),
+    }
+}
+
+fn stronger_match(
+    left: &FunctionInfo<'_>,
+    left_slots: &[usize],
+    right: &FunctionInfo<'_>,
+    right_slots: &[usize],
+    arguments: &[Argument<'_>],
+) -> bool {
+    let mut stricter = false;
+    for ((&left_slot, &right_slot), argument) in left_slots.iter().zip(right_slots).zip(arguments) {
+        if matches!(argument.value, Some(Expr::DefaultArgument(_))) {
+            continue;
+        }
+        let left = left.parameters[left_slot].ty.as_ref().map(shape_type);
+        let right = right.parameters[right_slot].ty.as_ref().map(shape_type);
+        let (Some(left), Some(right)) = (left, right) else {
+            continue;
+        };
+        let Some(strict) = specificity(&left, &right) else {
+            return false;
+        };
+        stricter |= strict;
+    }
+    let defaults = arguments
+        .iter()
+        .filter(|argument| matches!(argument.value, Some(Expr::DefaultArgument(_))))
+        .count();
+    stricter
+        || left.parameters.len() - left_slots.len() + defaults
+            < right.parameters.len() - right_slots.len() + defaults
+}
+
+fn specificity(left: &ShapeType<'_>, right: &ShapeType<'_>) -> Option<bool> {
+    match (left, right) {
+        (ShapeType::Parameter(_), ShapeType::Parameter(_)) => Some(false),
+        (_, ShapeType::Parameter(_)) => Some(true),
+        (ShapeType::Applied(a, left), ShapeType::Applied(b, right)) if a == b => left
+            .iter()
+            .zip(right)
+            .try_fold(false, |strict, (left, right)| {
+                Some(strict | specificity(left, right)?)
+            }),
+        _ => (left == right).then_some(false),
     }
 }
 
@@ -2007,6 +2445,11 @@ fn argument_slots<'a>(arguments: &[Argument<'a>], target: &FunctionInfo<'a>) -> 
             }
             next += 1;
         }
+        if matches!(argument.value, Some(Expr::DefaultArgument(_)))
+            && !target.parameters[next].has_default
+        {
+            return None;
+        }
         slots.push(next);
         next += 1;
     }
@@ -2020,6 +2463,7 @@ enum FieldError<'a> {
     Unlabeled(Range<usize>),
     Unknown(&'a Text<'a>),
     Duplicate(&'a Text<'a>),
+    NoDefault(&'a Text<'a>),
     Missing(&'a str),
 }
 
@@ -2042,6 +2486,11 @@ impl FieldError<'_> {
                     "constructor field `{}` is supplied more than once",
                     label.text
                 ),
+                label.span.clone(),
+            ),
+            Self::NoDefault(label) => (
+                "nv::semantic::missing_default",
+                format!("parameter `{}` has no default", label.text),
                 label.span.clone(),
             ),
             Self::Missing(label) => (
@@ -2072,6 +2521,11 @@ where
         else {
             return Err(FieldError::Unknown(label));
         };
+        if matches!(argument.value, Some(Expr::DefaultArgument(_)))
+            && !target.parameters[slot].has_default
+        {
+            return Err(FieldError::NoDefault(label));
+        }
         if slots.contains(&slot) {
             return Err(FieldError::Duplicate(label));
         }
@@ -2095,7 +2549,7 @@ fn header<'a>(function: &Function<'a>, source: &'a str) -> &'a str {
         .as_ref()
         .map_or(function.span.end, |body| body.span.start);
     source
-        .get(function.span.start..end)
+        .get(function.header_start..end)
         .unwrap_or_default()
         .trim_end()
 }
@@ -2151,6 +2605,7 @@ fn needs_collection_context(expression: &Expr<'_>) -> bool {
 pub(super) fn expression_span(expression: &Expr<'_>) -> Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
+        Expr::DefaultArgument(span) | Expr::Pipeline { span, .. } => span.clone(),
         Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
             value.span.clone()
         }
@@ -2174,8 +2629,8 @@ mod tests {
 
     #[test]
     fn infers_and_forwards_scoped_type_parameters() {
-        let source = "function <T, U> select(_ primary: T, _ context: U) -> T { primary }
-function <T> carry(_ input: T) -> T {
+        let source = "function select<T, U>(_ primary: T, _ context: U) -> T { primary }
+function carry<T>(_ input: T) -> T {
     let confirmed: T = select<T, Int>(input, 1);
     confirmed
 }
@@ -2186,17 +2641,17 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
         let callee = source.rfind("carry(seal)").unwrap();
         let symbol = parsed.symbol_at(source, callee).unwrap();
         assert_eq!(symbol.signature, "function carry(_ input: Bool) -> Bool");
-        let type_use = source.find("select<T").unwrap() + "select<".len();
+        let type_use = source.find("select<T, Int>").unwrap() + "select<".len();
         let type_parameter = parsed.symbol_at(source, type_use).unwrap();
         assert_eq!(
             type_parameter.definition.start,
-            source.find("<T> carry").unwrap() + 1
+            source.find("carry<T>").unwrap() + "carry<".len()
         );
     }
 
     #[test]
     fn explains_generic_call_failures_at_the_conflict() {
-        let header = "function <T> verify(reported _reported: T, verified: T) -> T { verified }";
+        let header = "function verify<T>(reported _reported: T, verified: T) -> T { verified }";
         let cases = [
             (
                 "verify(reported: 4, verified: seal)",
@@ -2226,7 +2681,7 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
             assert_eq!(&source[diagnostics[0].span.clone()], span);
         }
         let unresolved =
-            "function <T> read() -> T { read<T>() }\nfunction report() -> Int { read() }";
+            "function read<T>() -> T { read<T>() }\nfunction report() -> Int { read() }";
         assert_eq!(
             analyze(unresolved)[0].code,
             "nv::semantic::cannot_infer_type_argument"
@@ -2236,7 +2691,7 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
 
     #[test]
     fn generic_candidates_preserve_overload_ambiguity() {
-        let source = "function <T> read(_ value: T) -> T { value }
+        let source = "function read<T>(_ value: T) -> T { value }
 function read(_ value: Int) -> Int { value }
 function report() -> Int { read(1) }";
         assert_eq!(analyze(source)[0].code, "nv::semantic::ambiguous_call");
@@ -2318,14 +2773,19 @@ function report() -> Int { read(1) }";
 
     #[test]
     fn completes_locals_when_the_closing_brace_is_missing() {
-        for body in ["let named = 1; na", "let named = 1;\n    "] {
-            let source = format!("function f() -> Int {{ {body}");
-            let parsed = parse(&source).unwrap();
-            let completions = parsed.completions(&source, source.len());
-            assert!(
-                completions.iter().any(|item| item.name == "named"),
-                "{source}"
-            );
+        for header in [
+            "function f() -> Int",
+            "function f<T>(_ parameter: T) -> Int",
+        ] {
+            for body in ["let named = 1; na", "let named = 1;\n    "] {
+                let source = format!("{header} {{ {body}");
+                let parsed = parse(&source).unwrap();
+                let completions = parsed.completions(&source, source.len());
+                assert!(
+                    completions.iter().any(|item| item.name == "named"),
+                    "{source}"
+                );
+            }
         }
     }
 

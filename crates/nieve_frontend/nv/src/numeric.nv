@@ -1,0 +1,98 @@
+#[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
+#[compiler::primitive("int8")]
+pub type Int8;
+
+#[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
+#[compiler::primitive("int16")]
+pub type Int16;
+
+#[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
+#[compiler::primitive("int32")]
+pub type Int32;
+
+#[meta::doc(#:md("A signed 64-bit integer. Also known as `Int`."))]
+#[compiler::primitive("int64")]
+#[compiler::display("Int")]
+pub type Int64;
+
+#[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
+#[compiler::primitive("int128")]
+pub type Int128;
+
+#[meta::doc(#:md("An unsigned 8-bit integer. Also known as `Byte`."))]
+#[compiler::primitive("uint8")]
+pub type UInt8;
+
+#[meta::doc(#:md("An unsigned integer with the width given in bits by its type name."))]
+#[compiler::primitive("uint16")]
+pub type UInt16;
+
+#[meta::doc(#:md("An unsigned integer with the width given in bits by its type name."))]
+#[compiler::primitive("uint32")]
+pub type UInt32;
+
+#[meta::doc(#:md("A unsigned 64-bit integer. Also known as `UInt`."))]
+#[compiler::primitive("uint64")]
+#[compiler::display("UInt")]
+pub type UInt64;
+
+#[meta::doc(#:md("An unsigned integer with the width given in bits by its type name."))]
+#[compiler::primitive("uint128")]
+pub type UInt128;
+
+#[meta::doc(#:md("A 32-bit binary floating-point number."))]
+#[compiler::primitive("float32")]
+pub type Float32;
+
+#[meta::doc(#:md("A 64-bit binary floating-point number. Also known as `Float`."))]
+#[compiler::primitive("float64")]
+#[compiler::display("Float")]
+pub type Float64;
+
+#[meta::doc(#:md("An alias of `Int64` and the default type for integer literals."))]
+pub type Int = Int64;
+
+#[meta::doc(#:md("An alias of `UInt64`."))]
+pub type UInt = UInt64;
+
+#[meta::doc(#:md("An alias of `Float64` and the default type for fractional and exponent-form literals."))]
+pub type Float = Float64;
+
+#[meta::doc(#:md("An alias of `UInt8`."))]
+pub type Byte = UInt8;
+
+pub impl nv::op::add for Int64 {
+    #[meta::doc(#:md("Adds two signed 64-bit integers."))]
+    #[compiler::intrinsic("int64.add")]
+    function add(self, _ rhs: Int64) -> Int64;
+}
+
+pub impl nv::op::subtract for Int64 {
+    #[meta::doc(#:md("Subtracts the second signed 64-bit integer from the first."))]
+    #[compiler::intrinsic("int64.subtract")]
+    function subtract(self, _ rhs: Int64) -> Int64;
+}
+
+pub impl nv::op::divide for Int64 {
+    #[meta::doc(#:md("Divides the first signed 64-bit integer by the second."))]
+    #[compiler::intrinsic("int64.divide")]
+    function divide(self, _ rhs: Int64) -> Int64;
+}
+
+pub impl nv::op::less_than for Int64 {
+    #[meta::doc(#:md("Returns true when the first signed 64-bit integer is smaller than the second."))]
+    #[compiler::intrinsic("int64.less_than")]
+    function less_than(self, _ rhs: Int64) -> Bool;
+}
+
+pub impl nv::op::multiply for Int64 {
+    #[meta::doc(#:md("Multiplies two signed 64-bit integers."))]
+    #[compiler::intrinsic("int64.multiply")]
+    function multiply(self, _ rhs: Int64) -> Int64;
+}
+
+pub impl nv::op::equals for Int64 {
+    #[meta::doc(#:md("Tests whether two signed 64-bit integers have the same value."))]
+    #[compiler::intrinsic("int64.equals")]
+    function equals(self, _ rhs: Int64) -> Bool;
+}

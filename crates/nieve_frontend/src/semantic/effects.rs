@@ -8,11 +8,6 @@ use super::{
     types::Type,
 };
 
-pub(super) enum Cause<'a> {
-    Call(CallTarget<'a>),
-    Throw(Type<'a>),
-}
-
 #[derive(Clone)]
 pub(super) struct CallTarget<'a> {
     pub id: usize,
@@ -30,18 +25,9 @@ impl<'a> CallTarget<'a> {
     }
 }
 
-impl<'a> Cause<'a> {
-    fn errors(&self, escaping: &[HashSet<Type<'a>>]) -> Vec<Type<'a>> {
-        match self {
-            Self::Call(target) => target.errors(escaping).collect(),
-            Self::Throw(ty) => vec![ty.clone()],
-        }
-    }
-}
-
 pub(super) struct Effect<'a> {
     pub caller: Option<usize>,
-    pub cause: Cause<'a>,
+    pub target: CallTarget<'a>,
     pub span: Range<usize>,
     pub delegation: bool,
 }
@@ -72,7 +58,8 @@ pub(super) fn check<'a>(
             if functions[caller].error_type.is_some() {
                 continue;
             }
-            for error in effect.cause.errors(&escaping) {
+            let errors: Vec<_> = effect.target.errors(&escaping).collect();
+            for error in errors {
                 changed |= escaping[caller].insert(error);
             }
         }
@@ -102,9 +89,9 @@ pub(super) fn check<'a>(
     let mut delegations = vec![Vec::new(); functions.len()];
     for effect in models.iter().flat_map(|model| &model.effects) {
         if effect.delegation
-            && let (Some(caller), Cause::Call(target)) = (effect.caller, &effect.cause)
+            && let Some(caller) = effect.caller
         {
-            delegations[caller].push(target.id);
+            delegations[caller].push(effect.target.id);
         }
     }
 
@@ -127,8 +114,8 @@ pub(super) fn check<'a>(
         }
         for effect in &model.effects {
             if effect.delegation
-                && let (Some(caller), Cause::Call(target)) = (effect.caller, &effect.cause)
-                && reaches(target.id, caller, &delegations)
+                && let Some(caller) = effect.caller
+                && reaches(effect.target.id, caller, &delegations)
             {
                 model.diagnostics.push(Diagnostic {
                     code: "nv::semantic::initializer_cycle",
@@ -136,7 +123,7 @@ pub(super) fn check<'a>(
                     span: effect.span.clone(),
                 });
             }
-            let errors = effect.cause.errors(&escaping);
+            let errors = effect.target.errors(&escaping);
             let mut messages: Vec<_> = errors.into_iter().filter_map(|ty| {
                 match effect.caller {
                     None => Some(format!("default or constant expressions cannot throw `{ty}`")),

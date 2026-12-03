@@ -9,7 +9,7 @@ pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnost
         .named_children(&mut cursor)
         .filter(|node| node.kind() == "module_import")
     {
-        if import.has_error() {
+        if import.has_error() || import.child_by_field_name("alias").is_some() {
             continue;
         }
         let (container, message) = match import.child_by_field_name("selector") {

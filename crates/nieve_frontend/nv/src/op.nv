@@ -1,0 +1,23 @@
+#[meta::doc(#:md("Adds two values according to their domain's addition rules."))]
+pub operation add;
+
+#[meta::doc(#:md("Subtracts the second value from the first."))]
+pub operation subtract;
+
+#[meta::doc(#:md("Divides the first value by the second."))]
+pub operation divide;
+
+#[meta::doc(#:md("Returns true when the first value is smaller than the second."))]
+pub operation less_than;
+
+#[meta::doc(#:md("Multiplies two values."))]
+pub operation multiply;
+
+#[meta::doc(#:md("Tests whether two values are equal."))]
+pub operation equals;
+
+#[meta::doc(#:md("Joins values in order."))]
+pub operation concat;
+
+#[meta::doc(#:md("Retrieves a value by index or key."))]
+pub operation get;

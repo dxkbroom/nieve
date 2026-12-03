@@ -7,13 +7,16 @@ pub(super) fn number_type(target: &str, value: &str, fractional: bool) -> Result
         Some(b"0o" | b"0O") => (8, &unsigned_digits[2..]),
         _ => (10, unsigned_digits),
     };
+    let primitive = super::builtins::builtin_type_info(target)
+        .map(|ty| ty.primitive)
+        .unwrap_or_default();
     let out_of_range = || format!("numeric literal is out of range for `{target}`");
-    match target {
-        "Float" | "Float64" | "Float32" => {
+    match primitive {
+        "float64" | "float32" => {
             if radix != 10 {
                 return Err(format!("`{target}` requires decimal input"));
             }
-            let finite = if target == "Float32" {
+            let finite = if primitive == "float32" {
                 digits.parse::<f32>().is_ok_and(f32::is_finite)
             } else {
                 digits.parse::<f64>().is_ok_and(f64::is_finite)
@@ -22,17 +25,17 @@ pub(super) fn number_type(target: &str, value: &str, fractional: bool) -> Result
         }
         _ => {}
     }
-    let (signed, width) = match target {
-        "Int8" => (true, 8),
-        "Int16" => (true, 16),
-        "Int32" => (true, 32),
-        "Int" | "Int64" => (true, 64),
-        "Int128" => (true, 128),
-        "Byte" | "UInt8" => (false, 8),
-        "UInt16" => (false, 16),
-        "UInt32" => (false, 32),
-        "UInt" | "UInt64" => (false, 64),
-        "UInt128" => (false, 128),
+    let (signed, width) = match primitive {
+        "int8" => (true, 8),
+        "int16" => (true, 16),
+        "int32" => (true, 32),
+        "int64" => (true, 64),
+        "int128" => (true, 128),
+        "uint8" => (false, 8),
+        "uint16" => (false, 16),
+        "uint32" => (false, 32),
+        "uint64" => (false, 64),
+        "uint128" => (false, 128),
         _ => return Err(format!("unknown numeric literal target `{target}`")),
     };
     if fractional {

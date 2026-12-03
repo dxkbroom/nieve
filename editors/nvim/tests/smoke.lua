@@ -397,7 +397,7 @@ assert_hover(upload_position("-> RetryPolicy", 3),
     "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}",
     " Struct ", "@property.nieve", true)
 assert_hover(upload_position("add(policy.delay_ms"),
-    "Adds two integers. Corresponds to nv::op::add.\n\nfunction add(_ left: Int, _ right: Int) -> Int",
-    " Intrinsic ", "@function.nieve", true)
+    "Adds two signed 64-bit integers.\n\nnv::op::add from nv::numeric\n\npub function add(_ self: Int, _ rhs: Int) -> Int",
+    " Operation ", "@function.nieve", true)
 
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, code actions, and unsaved diagnostics passed")

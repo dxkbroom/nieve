@@ -24,6 +24,41 @@ pub struct SourceFile<'a> {
     pub structs: Vec<Struct<'a>>,
     pub constants: Vec<Binding<'a>>,
     pub collection_impls: Vec<CollectionImpl<'a>>,
+    pub operations: Vec<Operation<'a>>,
+    pub operation_impls: Vec<OperationImpl<'a>>,
+    pub activations: Vec<ModuleImport<'a>>,
+    pub exports: Vec<ModuleImport<'a>>,
+    pub literal_defaults: Option<(Text<'a>, Text<'a>)>,
+    pub types: Vec<TypeDeclaration<'a>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Annotation<'a> {
+    pub markdown: bool,
+    pub name: Text<'a>,
+    pub content: Text<'a>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Operation<'a> {
+    pub name: Text<'a>,
+    pub public: bool,
+    pub annotations: Vec<Annotation<'a>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct OperationImpl<'a> {
+    pub name: Text<'a>,
+    pub target: TypeName<'a>,
+    pub functions: Vec<Function<'a>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct TypeDeclaration<'a> {
+    pub name: Text<'a>,
+    pub parameters: Vec<Text<'a>>,
+    pub target: Option<TypeName<'a>>,
+    pub annotations: Vec<Annotation<'a>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +76,7 @@ pub struct ModuleImport<'a> {
     pub path: Vec<Text<'a>>,
     pub members: Vec<Text<'a>>,
     pub types: bool,
+    pub alias: Option<Text<'a>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -63,6 +99,8 @@ pub struct Field<'a> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function<'a> {
+    pub header_start: usize,
+    pub annotations: Vec<Annotation<'a>>,
     pub span: Range<usize>,
     pub public: bool,
     pub name: Option<Text<'a>>,
@@ -130,6 +168,12 @@ pub enum Statement<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expr<'a> {
     Name(Text<'a>),
+    DefaultArgument(Range<usize>),
+    Pipeline {
+        span: Range<usize>,
+        left: Box<Expr<'a>>,
+        stage: Box<Expr<'a>>,
+    },
     Integer(Text<'a>),
     Float(Text<'a>),
     String(Text<'a>),

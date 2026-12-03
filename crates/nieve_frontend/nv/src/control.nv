@@ -1,0 +1,3 @@
+#[meta::doc(#:md("Raises a typed error and ends the current path."))]
+#[compiler::intrinsic("control.throw")]
+pub function throw<E>(_ error: E) -> Never throws E;

@@ -1,0 +1,19 @@
+pub struct Image {
+    width: Int,
+    height: Int,
+    dpi: Int
+}
+
+pub impl imaging::ops::resize for Image {
+    function resize(self, width: Int, height: Int = 600) -> Image {
+        Image(width: width, height: height, dpi: self.dpi)
+    }
+
+    function resize(self, square size: Int) -> Image {
+        Image(width: size, height: size, dpi: self.dpi)
+    }
+}
+
+pub function with_print_density(_ image: Image, dpi: Int) -> Image {
+    Image(width: image.width, height: image.height, dpi: dpi)
+}

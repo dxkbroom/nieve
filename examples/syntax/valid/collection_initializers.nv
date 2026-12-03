@@ -1,4 +1,4 @@
-function <T> first_batch(_ batch: List<T>) -> List<T> {
+function first_batch<T>(_ batch: List<T>) -> List<T> {
     batch
 }
 

@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 
 use lsp_server::{ErrorCode, Request, Response};
-use lsp_types::{DocumentSymbolParams, Location};
+use lsp_types::DocumentSymbolParams;
 use serde_json::{Value, json};
 
 use super::documents::Documents;
-use crate::position;
 
 pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     let mut params = request.params;
@@ -40,11 +39,9 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     if let Some(file) = module.index(uri) {
         let analysis = module.analyze();
         for callable in analysis.callable_declarations(&module.sources(), file, name.as_deref()) {
-            let (uri, document) = module.file(callable.file);
-            let location = Location::new(
-                uri.clone(),
-                position::lsp_range(&document.text, callable.span),
-            );
+            let Some(location) = module.location(&analysis, callable.file, callable.span) else {
+                continue;
+            };
             families.entry(callable.name).or_default().push(json!({
                 "signature": callable.signature,
                 "declaration": callable.declaration,

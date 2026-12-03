@@ -7,6 +7,8 @@ description: See what the Nieve parser and checker accept today.
 
 Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or packages.
 
+- [Operations](operations.md) covers shared verbs, contributions from other packages, and provider selection.
+- [Declaration documentation](documentation.md) covers attaching Markdown for hover.
 - [Function declarations](function.md), [parameters](parameter.md), and [calls](call.md) cover labels, defaults, result types, and typed `throws`.
 - [Generics](generics.md) covers angle-bracket type parameters and arguments.
 - [Local bindings](let.md) covers `let`, `var`, and `const`.

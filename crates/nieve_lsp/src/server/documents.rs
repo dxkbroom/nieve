@@ -7,7 +7,7 @@ use std::{
 use lsp_server::Notification;
 use lsp_types::{
     Diagnostic, DiagnosticSeverity, DiagnosticTag, DidChangeTextDocumentParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, NumberOrString,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, Location, NumberOrString,
     PublishDiagnosticsParams, Uri,
 };
 use nieve_frontend::{
@@ -36,6 +36,24 @@ impl ModuleDocuments<'_> {
     pub(super) fn file(&self, index: usize) -> (&Uri, &Document) {
         let (uri, document) = &self.files[index];
         (uri, document)
+    }
+
+    pub(super) fn location(
+        &self,
+        analysis: &ModuleAnalysis<'_>,
+        file: usize,
+        span: std::ops::Range<usize>,
+    ) -> Option<Location> {
+        if let Some((path, source)) = analysis.bundled_source(file) {
+            let uri = Url::from_file_path(path).ok()?.as_str().parse().ok()?;
+            Some(Location::new(uri, position::lsp_range(source, span)))
+        } else {
+            let (uri, document) = self.files.get(file)?;
+            Some(Location::new(
+                uri.clone(),
+                position::lsp_range(&document.text, span),
+            ))
+        }
     }
 
     pub(super) fn index(&self, uri: &Uri) -> Option<usize> {
@@ -78,6 +96,7 @@ impl Documents {
                 package: None,
             };
         };
+        let disk = package.analysis_source_files().unwrap_or_default();
         let mut files = BTreeMap::new();
         for (open_uri, document) in &self.0 {
             let Some(open_path) = source_path(open_uri) else {
@@ -90,14 +109,13 @@ impl Documents {
                 .ok()
                 .flatten()
                 .is_some_and(|owner| owner.root() == package.root());
-            if in_scope {
+            if in_scope || disk.binary_search(&open_path).is_ok() {
                 files.insert(open_path, (open_uri.clone(), Cow::Borrowed(document)));
             }
         }
         if let Some(document) = self.get(uri) {
             files.insert(path.clone(), (uri.clone(), Cow::Borrowed(document)));
         }
-        let disk = package.source_files().unwrap_or_default();
         for path in disk {
             if let std::collections::btree_map::Entry::Vacant(entry) = files.entry(path)
                 && let Some((uri, document)) = load_file(entry.key())

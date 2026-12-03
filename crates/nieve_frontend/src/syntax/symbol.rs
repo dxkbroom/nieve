@@ -65,6 +65,18 @@ pub(super) fn completions<'a>(
     let mut items = argument_label::complete(root, source, offset, prefix, callables, semantic);
     items.extend(
         semantic
+            .operations
+            .iter()
+            .filter(|name| name.starts_with(prefix))
+            .map(|name| Completion {
+                name: (*name).into(),
+                signature: format!("operation {name}").into(),
+                kind: SymbolKind::Operation,
+                edit: None,
+            }),
+    );
+    items.extend(
+        semantic
             .local_symbols_at(offset)
             .filter_map(|symbol| candidate(symbol, prefix, source)),
     );
@@ -141,6 +153,8 @@ fn candidate<'a>(symbol: Symbol<'a>, prefix: &str, source: &'a str) -> Option<Co
 fn function_symbol<'a>(function: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
     let name = function.child_by_field_name("name")?;
     Some(Symbol {
+        documentation: None,
+        origin: None,
         signature: call::signature(function, source)?.into(),
         definition: name.byte_range(),
         kind: SymbolKind::Function,
@@ -149,6 +163,8 @@ fn function_symbol<'a>(function: Node<'_>, source: &'a str) -> Option<Symbol<'a>
 
 fn parameter_symbol<'a>(parameter: Node<'_>, source: &'a str) -> Option<Symbol<'a>> {
     Some(Symbol {
+        documentation: None,
+        origin: None,
         signature: source.get(parameter.byte_range())?.into(),
         definition: parameter.child_by_field_name("binding")?.byte_range(),
         kind: SymbolKind::Parameter,

@@ -13,10 +13,10 @@ mod signature_help;
 use lsp_server::{Connection, ErrorCode, Message, Request, Response};
 use lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionProviderCapability, CompletionOptions,
-    FoldingRangeProviderCapability, Hover, HoverContents, Location, MarkupContent, MarkupKind,
-    OneOf, PositionEncodingKind, RenameOptions, SelectionRangeProviderCapability,
-    ServerCapabilities, SignatureHelpOptions, TextDocumentPositionParams,
-    TextDocumentSyncCapability, TextDocumentSyncKind, WorkDoneProgressOptions,
+    FoldingRangeProviderCapability, Hover, HoverContents, MarkupContent, MarkupKind, OneOf,
+    PositionEncodingKind, RenameOptions, SelectionRangeProviderCapability, ServerCapabilities,
+    SignatureHelpOptions, TextDocumentPositionParams, TextDocumentSyncCapability,
+    TextDocumentSyncKind, WorkDoneProgressOptions,
 };
 use serde_json::Value;
 
@@ -186,23 +186,11 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
             let module = documents.module(&params.text_document.uri);
             let current = module.index(&params.text_document.uri)?;
             let analysis = module.analyze();
-            if method == "textDocument/hover"
-                && let Some(intrinsic) = analysis.intrinsic_hover_at(current, offset)
-            {
-                return Some(serde_json::to_value(Hover {
-                    contents: HoverContents::Markup(MarkupContent {
-                        kind: MarkupKind::Markdown,
-                        value: format!(
-                            "**Intrinsic**\n\n{}\n\n```nieve\n{}\n```",
-                            intrinsic.description, intrinsic.signature
-                        ),
-                    }),
-                    range: None,
-                }));
-            }
             let symbol = analysis.symbol_at(current, offset);
             if method == "textDocument/hover"
-                && symbol.is_none()
+                && symbol.as_ref().is_none_or(|(_, symbol)| {
+                    symbol.kind == nieve_frontend::SymbolKind::BuiltinType
+                })
                 && let Some(builtin) = document
                     .parsed
                     .builtin_type_documentation(&document.text, offset)
@@ -222,17 +210,34 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
             let result = if method == "textDocument/hover" {
                 serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {
-                        kind: MarkupKind::PlainText,
-                        value: symbol.signature.into_owned(),
+                        kind: if symbol.documentation.is_some() || symbol.origin.is_some() {
+                            MarkupKind::Markdown
+                        } else {
+                            MarkupKind::PlainText
+                        },
+                        value: if symbol.documentation.is_some() || symbol.origin.is_some() {
+                            let operation = symbol.origin.is_some()
+                                || symbol.kind == nieve_frontend::SymbolKind::Operation;
+                            let mut summary = String::from(if operation {
+                                "**Operation**"
+                            } else {
+                                "**Declaration**"
+                            });
+                            if let Some(docs) = &symbol.documentation {
+                                summary.push_str(&format!("\n\n{docs}"));
+                            }
+                            if let Some(origin) = &symbol.origin {
+                                summary.push_str(&format!("\n\n{origin}"));
+                            }
+                            format!("{summary}\n\n```nieve\n{}\n```", symbol.signature)
+                        } else {
+                            symbol.signature.into_owned()
+                        },
                     }),
                     range: None,
                 })
             } else {
-                let (uri, target) = module.file(file);
-                serde_json::to_value(Location::new(
-                    uri.clone(),
-                    position::lsp_range(&target.text, symbol.definition),
-                ))
+                serde_json::to_value(module.location(&analysis, file, symbol.definition)?)
             };
             Some(result)
         });
@@ -259,10 +264,11 @@ fn completion_items(
             let (kind, priority) = match item.kind {
                 SymbolKind::ArgumentLabel => (CompletionItemKind::FIELD, 0),
                 SymbolKind::Parameter | SymbolKind::Local => (CompletionItemKind::VARIABLE, 1),
-                SymbolKind::Function => (CompletionItemKind::FUNCTION, 2),
+                SymbolKind::Function | SymbolKind::Operation => (CompletionItemKind::FUNCTION, 2),
                 SymbolKind::Module => (CompletionItemKind::MODULE, 2),
                 SymbolKind::Keyword => (CompletionItemKind::KEYWORD, 2),
                 SymbolKind::Reference => (CompletionItemKind::REFERENCE, 2),
+                SymbolKind::BuiltinType => (CompletionItemKind::CLASS, 2),
                 SymbolKind::TypeParameter => (CompletionItemKind::TYPE_PARAMETER, 1),
                 SymbolKind::Struct => (CompletionItemKind::STRUCT, 2),
                 SymbolKind::Field => (CompletionItemKind::FIELD, 1),

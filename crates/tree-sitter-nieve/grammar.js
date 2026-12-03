@@ -3,17 +3,19 @@ module.exports = grammar({
 
   extras: $ => [/\s/, $.comment],
   word: $ => $.identifier,
+  conflicts: $ => [[$.collection_impl, $.type_name]],
 
   rules: {
-    source_file: $ => seq(repeat($.module_import), repeat(choice(
+    source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive)), repeat(choice(
       $.function_declaration, $.struct_declaration, $.const_declaration, $.collection_impl,
+      $.operation_declaration, $.operation_impl, $.type_declaration,
     ))),
 
     // Keep incomplete selectors in the import so recovery can continue at the next declaration.
     module_import: $ => seq(
       '#![', 'scope', '::', 'import', '(',
       field('module', $.module_path), ',',
-      optional(field('selector', $.import_members)),
+      optional(choice(field('selector', $.import_members), seq('as', ':', field('alias', $.identifier)))),
       field('close', ')'), ']',
     ),
 
@@ -25,13 +27,46 @@ module.exports = grammar({
 
     module_path: $ => seq($.identifier, repeat(seq('::', $.identifier))),
 
+    operation_activation: $ => seq(
+      '#![', 'scope', '::', 'operations', '(', field('module', $.module_path), ',',
+      field('selector', $.import_members), ')', ']',
+    ),
+
+    core_directive: $ => seq(
+      '#![', 'scope', '::', field('directive', choice('export', 'literal_defaults')), '(',
+      choice(
+        seq(field('module', $.module_path), ',', field('selector', $.import_members)),
+        seq('integer', ':', field('integer', $.identifier), ',', 'fractional', ':', field('fractional', $.identifier)),
+      ), ')', ']',
+    ),
+
+    annotation: $ => seq('#[', field('name', $.module_path), '(',
+      field('content', choice($.string, $.markdown_literal)), ')', ']'),
+    markdown_literal: $ => seq('#:', 'md', '(', field('text', $.string), ')'),
+
+    operation_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
+      'operation', field('name', $.identifier), ';'),
+    type_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
+      'type', field('name', $.identifier), optional(field('type_parameters', $.type_parameters)),
+      optional(seq('=', field('target', $.type_name))), ';'),
+    operation_impl: $ => seq(optional(field('visibility', 'pub')), 'impl',
+      optional(field('type_parameters', $.type_parameters)), field('operation', choice($.identifier, $.qualified_name)),
+      'for', field('target', $.type_name), '{', repeat1($.operation_function), '}'),
+    operation_function: $ => seq(repeat($.annotation), 'function',
+      field('name', $.identifier),
+      '(', field('receiver', 'self'), optional(seq(',', commaList1($.parameter))), ')',
+      '->', field('return_type', $.type_name),
+      optional(seq('throws', field('error_type', $.type_name))),
+      choice(field('body', $.block), ';')),
+    qualified_name: $ => seq($.identifier, repeat1(seq('::', $.identifier))),
+
     function_declaration: $ => seq(
-      optional(field('visibility', 'pub')), 'function',
-      optional(field('type_parameters', $.type_parameters)), field('name', $.identifier),
+      repeat($.annotation), optional(field('visibility', 'pub')), 'function',
+      field('name', $.identifier), optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
       optional(seq('throws', field('error_type', $.type_name))),
-      field('body', $.block),
+      choice(field('body', $.block), ';'),
     ),
 
     collection_impl: $ => seq('impl', field('trait', $.identifier), 'for',
@@ -70,7 +105,7 @@ module.exports = grammar({
       optional(seq('=', field('default', $._expression))),
     ),
 
-    type_name: $ => seq(field('name', $.identifier), optional(field('arguments', $.type_arguments))),
+    type_name: $ => seq(field('name', choice($.identifier, $.qualified_name)), optional(field('arguments', $.type_arguments))),
     block: $ => seq(
       '{', repeat(choice($.let_statement, $.const_declaration, $.assignment, $.expression_statement)),
       optional(field('tail', $._expression)), '}',
@@ -91,13 +126,18 @@ module.exports = grammar({
 
     expression_statement: $ => seq(field('value', $._expression), ';'),
 
-    _expression: $ => choice(
+    _expression: $ => choice($._value_expression, $.pipeline_expression),
+
+    _value_expression: $ => choice(
       $.call_expression, $.field_expression, $.field_construction, $.if_expression,
       $.identifier, $.integer, $.float, $.string, $.numeric_literal, $.boolean, $.block,
       $.collection, $.typed_collection,
     ),
 
-    field_expression: $ => prec.left(seq(field('base', $._expression), '.', field('name', $.identifier))),
+    pipeline_expression: $ => seq(field('left', $._value_expression),
+      repeat1(seq('|>', field('stage', choice($.call_expression, $.field_expression))))),
+
+    field_expression: $ => prec.left(seq(field('base', $._value_expression), '.', field('name', $.identifier))),
 
     field_construction: $ => seq('Self', '{', commaList($.argument), '}'),
 
@@ -107,7 +147,7 @@ module.exports = grammar({
     )),
 
     call_expression: $ => seq(
-      field('callee', choice($.identifier, 'Self')),
+      field('callee', choice($.identifier, $.qualified_name, 'Self')),
       optional(field('type_arguments', $.type_arguments)),
       field('arguments', $.argument_list),
     ),
@@ -144,4 +184,8 @@ function commaList(rule) {
 
 function nonemptyCommaList(rule) {
   return seq(rule, repeat(seq(',', rule)));
+}
+
+function commaList1(rule) {
+  return seq(rule, repeat(seq(',', rule)), optional(','));
 }

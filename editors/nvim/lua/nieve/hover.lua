@@ -91,9 +91,13 @@ local function preview_reference(markdown)
         return
     end
     local intrinsic = summary:match("^%*%*Intrinsic%*%*\n\n") ~= nil
+    local operation = summary:match("^%*%*Operation%*%*") ~= nil
+    local declaration = summary:match("^%*%*Declaration%*%*") ~= nil
     local builtin = summary:match("^%*%*Built%-in type%*%*\n\n") ~= nil
     summary = summary:gsub("^%*%*Intrinsic%*%*\n\n", "")
     summary = summary:gsub("^%*%*Built%-in type%*%*\n\n", "")
+    summary = summary:gsub("^%*%*Operation%*%*\n\n", "")
+    summary = summary:gsub("^%*%*Declaration%*%*\n\n", "")
     local lines = vim.split(summary:gsub("`([^`]+)`", "%1"), "\n", { plain = true })
     lines[#lines + 1] = ""
     local preview_row = #lines
@@ -103,8 +107,11 @@ local function preview_reference(markdown)
         local buf = open_preview(lines, " Built-in type ")
         highlight_code(buf, "function preview() ->\n" .. example .. "\n{}", code, 1, preview_row)
     else
-        local buf = open_preview(lines, intrinsic and " Intrinsic " or " Syntax reference ")
-        highlight_code(buf, intrinsic and (example .. " {}") or example, code, 0, preview_row)
+        local title = operation and " Operation " or declaration and " Declaration "
+            or intrinsic and " Intrinsic " or " Syntax reference "
+        local buf = open_preview(lines, title)
+        local callable = intrinsic or ((operation or declaration) and not example:match("[;}]%s*$"))
+        highlight_code(buf, callable and (example .. " {}") or example, code, 0, preview_row)
     end
 end
 

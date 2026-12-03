@@ -1,7 +1,7 @@
 use super::{Body, Scope, differs, expression_span};
 use crate::ast::Expr;
 use crate::semantic::{
-    effects::{CallTarget, Cause, Effect},
+    effects::{CallTarget, Effect},
     model::{DeclarationId, FunctionInfo, Reference, SemanticModel, SymbolKind},
     records::TypeScope,
     types::Type,
@@ -246,10 +246,10 @@ impl<'a> SemanticModel<'a> {
             if !body.unreachable {
                 self.effects.push(Effect {
                     caller: (!body.pure).then_some(body.function.id),
-                    cause: Cause::Call(CallTarget {
+                    target: CallTarget {
                         id: implementation.function,
                         substitutions: Vec::new(),
-                    }),
+                    },
                     span: span.clone(),
                     delegation: false,
                 });

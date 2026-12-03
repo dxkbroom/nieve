@@ -1,12 +1,57 @@
 use tree_sitter::Node;
 
 use super::{
-    Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Expr, Field, Function,
-    ModuleImport, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text, TypeName,
+    Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Expr, Field,
+    Function, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile,
+    Statement, Struct, Text, TypeDeclaration, TypeName,
 };
 
 pub(in crate::syntax) fn lower<'a>(root: Node<'_>, source: &'a str) -> SourceFile<'a> {
     SourceFile {
+        operations: children(root, "operation_declaration", |node| {
+            Some(Operation {
+                name: field(node, "name", source)?,
+                public: node.child_by_field_name("visibility").is_some(),
+                annotations: annotations(node, source),
+            })
+        })
+        .into_iter()
+        .flatten()
+        .collect(),
+        operation_impls: children(root, "operation_impl", |node| operation_impl(node, source))
+            .into_iter()
+            .flatten()
+            .collect(),
+        types: children(root, "type_declaration", |node| {
+            Some(TypeDeclaration {
+                name: field(node, "name", source)?,
+                parameters: type_parameters(node, source),
+                target: type_field(node, "target", source),
+                annotations: annotations(node, source),
+            })
+        })
+        .into_iter()
+        .flatten()
+        .collect(),
+        activations: children(root, "operation_activation", |node| {
+            module_import(node, source)
+        })
+        .into_iter()
+        .flatten()
+        .collect(),
+        exports: children(root, "core_directive", |node| module_import(node, source))
+            .into_iter()
+            .flatten()
+            .collect(),
+        literal_defaults: children(root, "core_directive", |node| {
+            Some((
+                field(node, "integer", source)?,
+                field(node, "fractional", source)?,
+            ))
+        })
+        .into_iter()
+        .flatten()
+        .next(),
         imports: children(root, "module_import", |node| module_import(node, source))
             .into_iter()
             .flatten()
@@ -55,16 +100,21 @@ fn module_import<'a>(node: Node<'_>, source: &'a str) -> Option<ModuleImport<'a>
         return None;
     }
     let module = node.child_by_field_name("module")?;
-    let selector = node.child_by_field_name("selector")?;
+    let selector = node.child_by_field_name("selector");
+    let alias = field(node, "alias", source);
     let path = children(module, "identifier", |child| text(child, source))
         .into_iter()
         .collect::<Option<_>>()?;
-    let mut cursor = selector.walk();
-    let members: Vec<_> = selector
-        .children_by_field_name("member", &mut cursor)
-        .map(|child| text(child, source))
-        .collect::<Option<_>>()?;
-    if members.is_empty() {
+    let members: Vec<_> = if let Some(selector) = selector {
+        let mut cursor = selector.walk();
+        selector
+            .children_by_field_name("member", &mut cursor)
+            .map(|child| text(child, source))
+            .collect::<Option<_>>()?
+    } else {
+        Vec::new()
+    };
+    if members.is_empty() && alias.is_none() {
         return None;
     }
     Some(ModuleImport {
@@ -72,26 +122,81 @@ fn module_import<'a>(node: Node<'_>, source: &'a str) -> Option<ModuleImport<'a>
         module: module.byte_range(),
         path,
         members,
+        alias,
         types: selector
-            .child_by_field_name("category")
+            .and_then(|node| node.child_by_field_name("category"))
             .is_some_and(|node| node.kind() == "types"),
     })
 }
 
+fn annotations<'a>(node: Node<'_>, source: &'a str) -> Vec<Annotation<'a>> {
+    children(node, "annotation", |node| {
+        let content = node.child_by_field_name("content")?;
+        Some(Annotation {
+            markdown: content.kind() == "markdown_literal",
+            name: field(node, "name", source)?,
+            content: text(
+                content.child_by_field_name("text").unwrap_or(content),
+                source,
+            )?,
+        })
+    })
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn type_parameters<'a>(node: Node<'_>, source: &'a str) -> Vec<Text<'a>> {
+    node.child_by_field_name("type_parameters")
+        .map(|list| {
+            children(list, "identifier", |node| text(node, source))
+                .into_iter()
+                .flatten()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn operation_impl<'a>(node: Node<'_>, source: &'a str) -> Option<OperationImpl<'a>> {
+    let target = type_field(node, "target", source)?;
+    Some(OperationImpl {
+        name: field(node, "operation", source)?,
+        functions: children(node, "operation_function", |item| {
+            let mut function = function(item, source);
+            function.public = node.child_by_field_name("visibility").is_some();
+            function.type_parameters = type_parameters(node, source);
+            function.parameters = children(item, "parameter", |arg| parameter(arg, source));
+            if let Some(receiver) = field(item, "receiver", source) {
+                function.parameters.insert(
+                    0,
+                    Parameter {
+                        span: receiver.span.clone(),
+                        external_label: ParameterLabel::Positional(receiver.clone()),
+                        binding: Some(receiver),
+                        ty: Some(target.clone()),
+                        default: None,
+                    },
+                );
+            }
+            function
+        }),
+        target,
+    })
+}
+
 fn function<'a>(node: Node<'_>, source: &'a str) -> Function<'a> {
+    let mut cursor = node.walk();
+    let header_start = node
+        .children(&mut cursor)
+        .find(|child| matches!(child.kind(), "pub" | "function" | "init"))
+        .map_or(node.start_byte(), |child| child.start_byte());
     Function {
+        header_start,
+        annotations: annotations(node, source),
         span: node.byte_range(),
         public: node.child_by_field_name("visibility").is_some(),
         name: field(node, "name", source),
-        type_parameters: node
-            .child_by_field_name("type_parameters")
-            .map(|list| {
-                children(list, "identifier", |node| text(node, source))
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            })
-            .unwrap_or_default(),
+        type_parameters: type_parameters(node, source),
         parameters: node
             .child_by_field_name("parameters")
             .map(|list| children(list, "parameter", |node| parameter(node, source)))
@@ -255,6 +360,36 @@ fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
                 .map(|node| Box::new(block(node, source))),
         }),
         "block" => Some(Expr::Block(Box::new(block(node, source)))),
+        "pipeline_expression" => {
+            let mut left = expression_field(node, "left", source)?;
+            let mut cursor = node.walk();
+            for stage_node in node.children_by_field_name("stage", &mut cursor) {
+                let mut stage = expression(stage_node, source)?;
+                if !has_placeholder(stage_node, source)
+                    && let Expr::Call {
+                        arguments,
+                        callee: Some(callee),
+                        ..
+                    } = &mut stage
+                {
+                    let span = callee.span.end..callee.span.end;
+                    arguments.insert(
+                        0,
+                        Argument {
+                            span: span.clone(),
+                            label: None,
+                            value: Some(Expr::Name(Text { text: "_", span })),
+                        },
+                    );
+                }
+                left = Expr::Pipeline {
+                    span: node.start_byte()..stage_node.end_byte(),
+                    left: Box::new(left),
+                    stage: Box::new(stage),
+                };
+            }
+            Some(left)
+        }
         "call_expression" => Some(Expr::Call {
             span: node.byte_range(),
             callee: field(node, "callee", source),
@@ -273,11 +408,37 @@ fn expression<'a>(node: Node<'_>, source: &'a str) -> Option<Expr<'a>> {
     }
 }
 
+fn has_placeholder(node: Node<'_>, source: &str) -> bool {
+    if node.kind() == "pipeline_expression" {
+        return node
+            .child_by_field_name("left")
+            .is_some_and(|left| has_placeholder(left, source));
+    }
+    if node.kind() == "identifier" {
+        return source.get(node.byte_range()) == Some("_")
+            && node
+                .parent()
+                .is_none_or(|parent| !["qualified_name", "type_name"].contains(&parent.kind()));
+    }
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .any(|child| has_placeholder(child, source))
+}
+
 fn arguments<'a>(node: Node<'_>, source: &'a str) -> Vec<Argument<'a>> {
-    children(node, "argument", |node| Argument {
-        span: node.byte_range(),
-        label: field(node, "label", source),
-        value: expression_field(node, "value", source),
+    children(node, "argument", |node| {
+        let label = field(node, "label", source);
+        let value = expression_field(node, "value", source).map(|value| match value {
+            Expr::Name(name) if label.is_some() && name.text == "default" => {
+                Expr::DefaultArgument(name.span)
+            }
+            value => value,
+        });
+        Argument {
+            span: node.byte_range(),
+            label,
+            value,
+        }
     })
 }
 

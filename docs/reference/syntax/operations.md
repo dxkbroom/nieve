@@ -1,0 +1,115 @@
+---
+id: nv::syntax::operations
+aliases: [operations, operation]
+title: Operations
+description: Declare shared verbs and add overloads for a receiver type.
+---
+
+An operation gives a verb a declaration that several modules can contribute to. Each overload defines its own arguments, defaults, result type, and effects.
+
+## Example
+
+The bundled `nv::op` module provides the core operations. Import a verb and call it like a function. A pipeline supplies its left-hand value as the first positional argument.
+
+```nieve
+#![scope::import(nv::op, members: [concat, get])]
+
+function join(_ left: String, _ right: String) -> String {
+    left |> concat(right)
+}
+
+function first(_ values: List<Int>) -> Option<Int> {
+    values |> get(at: 0)
+}
+```
+
+## Declare an operation
+
+Use `pub operation resize;` in `imaging/src/ops.nv` to make the verb public across modules. A declaration may have documentation. It needs no parameters or return type.
+
+```nieve
+#[meta::doc(#:md("Changes an image's dimensions."))]
+pub operation resize;
+```
+
+Add one or more overloads in `imaging/src/pixels.nv`. The first parameter is `self`, whose type comes from the `impl` header. Publish the block with `pub` to make its overloads available outside the file.
+
+```nieve
+pub struct Image {
+    width: Int,
+    height: Int,
+    dpi: Int
+}
+
+pub impl imaging::ops::resize for Image {
+    function resize(self, width: Int, height: Int = 600) -> Image {
+        Image(width: width, height: height, dpi: self.dpi)
+    }
+
+    function resize(self, square size: Int) -> Image {
+        Image(width: size, height: size, dpi: self.dpi)
+    }
+}
+
+pub function with_print_density(_ image: Image, dpi: Int) -> Image {
+    Image(width: image.width, height: image.height, dpi: dpi)
+}
+```
+
+## Select another provider
+
+The receiver type's package supplies its public overloads automatically. Another package can contribute via the same `impl` syntax. Here is `printing/src/press.nv`.
+
+```nieve
+#![scope::import(imaging::pixels, as: Pixels)]
+
+pub impl imaging::ops::resize for Pixels::Image {
+    function resize(self, width: Int, dpi: Int = 300) -> Pixels::Image {
+        self
+            |> Pixels::resize(width: width)
+            |> Pixels::with_print_density(dpi: dpi)
+    }
+}
+```
+
+In `app/src/main.nv`, import the operation and give each provider a short module alias. Use `scope::operations` to add a provider to lookup for the imported verb in this file. You can also select a provider for a single call with `Provider::verb(...)` without activating it.
+
+```nieve
+#![scope::import(imaging::ops, members: [resize])]
+#![scope::import(imaging::pixels, as: Pixels)]
+#![scope::import(printing::press, as: Press)]
+#![scope::operations(Press, members: [resize])]
+
+function for_screen(_ image: Pixels::Image) -> Pixels::Image {
+    image |> Pixels::resize(width: 800)
+}
+
+function for_print(_ image: Pixels::Image) -> Pixels::Image {
+    image |> Press::resize(width: 800)
+}
+
+function by_label(_ image: Pixels::Image) -> Pixels::Image {
+    image |> resize(width: 800, dpi: default)
+}
+
+function thumbnail(_ image: Pixels::Image) -> Pixels::Image {
+    image |> resize(square: 512)
+}
+```
+
+Run `nieve check examples/workspaces/resize/packages/app` from the repository to check this workspace example.
+
+## Resolve an ambiguous call
+
+With both providers available, `resize(image, width: 800)` can use a default height or a default DPI. Use a provider qualifier to restrict lookup, or add a distinguishing argument. `dpi: default` selects the overload that accepts that label while keeping its declared default. Within one provider, duplicate signatures are an error. Distinct overloads inside a provider can still tie on a call that omits a distinguishing label.
+
+A more specific matching parameter type wins. When the matches have equivalent specificity, the checker prefers the overload that needs fewer defaults. A tie reports the candidates and their providers. [Function calls](call.md) explains explicit defaults.
+
+## Bundled operations
+
+- The prelude includes `add`, `subtract`, `divide`, and `less_than` for `Int64`, also known as `Int`.
+- Import `multiply` for `Int64` and `equals` for `Int64`, `Bool`, and `String` from `nv::op`.
+- `concat` joins two strings or two lists of the same element type.
+- `get(list, at: index)` returns `Option<T>` for a `List<T>`. List indices start at zero. Negative and out-of-range indices produce an empty option.
+
+The frontend checks these signatures. See [numeric literals](numeric.md) for the built-in numeric types and aliases.

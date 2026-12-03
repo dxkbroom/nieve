@@ -24,6 +24,23 @@ pub(crate) fn display<'a>(ast: &'a SourceFile<'_>) -> impl Display + 'a {
                 .join(", ");
             writeln!(f, "  Import {path} [{members}] {}", span(&import.span))?;
         }
+        for operation in &ast.operations {
+            writeln!(f, "  Operation {}", operation.name.text)?;
+        }
+        for implementation in &ast.operation_impls {
+            writeln!(
+                f,
+                "  OperationImpl {} for {}",
+                implementation.name.text,
+                type_name(Some(&implementation.target))
+            )?;
+            for function in &implementation.functions {
+                callable(f, function, "Function", 2)?;
+            }
+        }
+        for ty in &ast.types {
+            writeln!(f, "  Type {}", ty.name.text)?;
+        }
         for constant in &ast.constants {
             binding(f, constant, 1)?;
         }
@@ -177,6 +194,18 @@ fn block(f: &mut fmt::Formatter<'_>, block: &Block<'_>, depth: usize) -> fmt::Re
 fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr<'_>>, depth: usize) -> fmt::Result {
     let indent = depth * 2;
     match expr {
+        Some(Expr::DefaultArgument(range)) => {
+            writeln!(f, "{:indent$}DefaultArgument {}", "", span(range))
+        }
+        Some(Expr::Pipeline {
+            span: range,
+            left,
+            stage,
+        }) => {
+            writeln!(f, "{:indent$}Pipeline {}", "", span(range))?;
+            expression(f, Some(left), depth + 1)?;
+            expression(f, Some(stage), depth + 1)
+        }
         Some(Expr::Name(name)) => writeln!(f, "{:indent$}Name {}", "", text(Some(name))),
         Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", text(Some(value))),
         Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", text(Some(value))),

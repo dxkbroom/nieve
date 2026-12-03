@@ -86,3 +86,9 @@ Manifest restrictions, entrypoint discovery, workspace package discovery, lockfi
 ## Package-supplied literal and tooling extensions (exploratory)
 
 A package can export named literal families, e.g. `postgres_sql`, and advertise language services. A candidate `literals:` import selector extends the existing categorized import attribute. Tooling registration and activation remain separate; the workspace controls optional tooling and permissions. A conventional `resources/` directory for grammar/query assets is proposed. See [tooling extensions](tooling.md) for the SQL provider and consumer workspace examples. Manifest bootstrap must expose the core Version interpreter before resolving dependencies.
+
+## Operation providers and the bundled package
+
+Use `#![scope::import(printing::press, as: Press)]` to bind a module alias. For an operation, `Press::resize(...)` selects that module's contributions. `#![scope::operations(Press, members: [resize])]` makes them eligible for ordinary lookup in that file. Import the operation identity separately to use `resize(...)`.
+
+The frontend bundles [the `nv` package](../crates/nieve_frontend/nv/src/prelude.nv). Its source declares the curated prelude, literal default type names, public aliases, and core operation signatures. A restricted bootstrap lets the bundled package bind primitive type and callable hooks. The public API is analyzed alongside ordinary modules.

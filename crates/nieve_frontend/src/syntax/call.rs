@@ -47,14 +47,14 @@ fn recovered_parameters(node: Node<'_>, offset: usize) -> Option<Node<'_>> {
     } else {
         first
     };
-    let mut name = header.next()?;
-    if name.kind() == "type_parameters" {
-        name = header.next()?;
-    }
+    let name = header.next()?;
     if keyword.kind() != "function" || name.kind() != "identifier" {
         return None;
     }
-    let parameters = header.next()?;
+    let mut parameters = header.next()?;
+    if parameters.kind() == "type_parameters" {
+        parameters = header.next()?;
+    }
     if parameters.kind() != "parameter_list"
         || header.next()?.kind() != "->"
         || header.next()?.kind() != "type_name"

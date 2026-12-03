@@ -113,7 +113,7 @@ impl ParsedSource {
 
     /// Resolve declarations and references for this source file.
     pub fn semantic<'a>(&self, source: &'a str) -> SemanticModel<'a> {
-        semantic::analyze(&[(&self.ast(source), source)], None).remove(0)
+        semantic::analyze_files(&[(self, source)]).into_model()
     }
 
     /// Report syntax errors, or semantic errors when the syntax is sound.
@@ -215,7 +215,10 @@ impl<'a> ModuleAnalysis<'a> {
             .iter()
             .filter(|&&(owner, _)| owner == file || name.is_some())
             .filter_map(|&(owner, start)| {
-                let (parsed, source) = files[owner];
+                let (parsed, source) = files
+                    .get(owner)
+                    .copied()
+                    .or_else(|| self.bundled_input(owner))?;
                 let node = callable_at(parsed, start)?;
                 let initializer = node.kind() == "initializer_declaration";
                 let named_declaration = if initializer { node.parent()? } else { node };
@@ -283,7 +286,7 @@ impl<'a> ModuleAnalysis<'a> {
             return items;
         }
         let model = self.model(file);
-        let functions = module_callables(files, file, model);
+        let functions = module_callables(files, file, self);
         let mut items = symbol::completions(root, source, offset, model, &functions);
         let Some(before) = source.get(..offset) else {
             return items;
@@ -309,7 +312,13 @@ impl<'a> ModuleAnalysis<'a> {
             if owner == file {
                 continue;
             }
-            let (parsed, source) = files[owner];
+            let Some((parsed, source)) = files
+                .get(owner)
+                .copied()
+                .or_else(|| self.bundled_input(owner))
+            else {
+                continue;
+            };
             if let Some(record) = parsed
                 .tree
                 .root_node()
@@ -333,7 +342,7 @@ impl<'a> ModuleAnalysis<'a> {
     ) -> Option<CallSignatureHelp<'a>> {
         let (parsed, source) = files[file];
         let model = self.model(file);
-        let functions = module_callables(files, file, model);
+        let functions = module_callables(files, file, self);
         signature_help::at(parsed.tree.root_node(), source, offset, model, &functions)
     }
 }
@@ -351,15 +360,22 @@ fn file_callables<'tree, 'a>(
 fn module_callables<'tree, 'a>(
     files: &[(&'tree ParsedSource, &'a str)],
     current: usize,
-    model: &SemanticModel<'a>,
+    analysis: &ModuleAnalysis<'a>,
 ) -> Vec<call::Callable<'tree, 'a>> {
+    let model = analysis.model(current);
     let (parsed, source) = files[current];
     let mut functions = file_callables(parsed, source);
     for &(file, start) in &model.visible_callables {
         if file != current {
-            let (parsed, source) = files[file];
+            let Some((parsed, source)) = files
+                .get(file)
+                .copied()
+                .or_else(|| analysis.bundled_input(file))
+            else {
+                continue;
+            };
             if let Some(node) = callable_at(parsed, start)
-                && node.kind() == "function_declaration"
+                && matches!(node.kind(), "function_declaration" | "operation_function")
             {
                 functions.push(call::Callable { node, source });
             }
@@ -377,7 +393,7 @@ fn callable_at(parsed: &ParsedSource, start: usize) -> Option<Node<'_>> {
         .filter(|node| {
             matches!(
                 node.kind(),
-                "function_declaration" | "initializer_declaration"
+                "function_declaration" | "initializer_declaration" | "operation_function"
             )
         })
 }

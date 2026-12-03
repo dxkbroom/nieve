@@ -1,0 +1,3 @@
+#![project::package(app)]
+#![project::dependency(imaging, source: workspace())]
+#![project::dependency(printing, source: workspace())]

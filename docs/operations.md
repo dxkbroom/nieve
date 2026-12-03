@@ -2,6 +2,14 @@
 
 Companion to `callables.md`, `signatures.md`, `errors.md`, `attributes.md`, `code_objects.md` and `embedding.md`. This document records the latest explicit design preferences and distinguishes proposed semantics from unresolved implementation details.
 
+**Mission.** Give common actions a shared name across types and libraries. Let each domain define the arguments, results, and guarantees that fit its work.
+
+**Vision.** Learn a verb once, then discover what it can do with the value in front of you. Pick a provider with a short qualifier when the choice matters.
+
+**Why.** A shared vocabulary makes unfamiliar APIs easier to explore and compose. Independent libraries can extend that vocabulary while keeping callers in control.
+
+The implemented lookup model and full workspace example are in the [operations reference](reference/syntax/operations.md).
+
 ## 1. Design decisions
 
 Nieve is callable-first. Computational operations use names, not symbolic operators. This includes ordinary arithmetic, comparison, concatenation and compound assignment. No user-defined symbolic operators, precedence groups or mathematical precedence table. Nested calls and the single pipeline `|>` express composition. Structural punctuation (assignment, qualification, member access, unions, declaration arrows, etc.) is not eliminated. The exact minimal grammar remains open.
@@ -25,10 +33,10 @@ An operation is an open family of callables sharing a semantic identity and docu
 pub operation get;
 ```
 
-Preferred implementation form (dedicated blocks, exact syntax provisional):
+Use an operation declaration and one or more receiver-specific implementation blocks. A block can provide several call shapes:
 
 ```nieve
-impl nv::op::get for List<T> {
+impl<T> nv::op::get for List<T> {
     function get(self, at index: Int) -> Option<T> { /* ... */ }
     function get(self, from start: Int, to end: Int) -> List<T> { /* ... */ }
 }
@@ -37,7 +45,7 @@ impl nv::op::get for Image {
 }
 ```
 
-Generic binders on `impl` remain to be specified; examples use schematic `List<T>` notation. An operation implementation is not automatically an inherent member. `image.get(...)` requires an official member or an explicitly established member mapping; `get(image, x: 1, y: 2)` uses operation resolution. Preserve the distinction between `.` and qualified extension calls.
+Use `impl<T> nv::op::get for List<T>` to bind a generic receiver parameter. An operation implementation is not automatically an inherent member. `image.get(...)` requires an official member or an explicitly established member mapping; `get(image, x: 1, y: 2)` uses operation resolution. Preserve the distinction between `.` and qualified extension calls.
 
 Each implementation owns its argument labels, arity, types, output, defaults, effects and documentation. The operation owns the semantic meaning and dispatch convention. Implementations may overload within the block. The first operand determines candidate discovery; ordinary static overload selection chooses among candidates. No unrestricted symmetric multiple dispatch initially.
 
@@ -56,17 +64,16 @@ impl imaging::resize for Image {
 }
 ```
 
-Both can coexist. Exact duplicate signatures conflict unless they are deliberately a single guarded group. Internal parameter names do not distinguish overloads. Different signatures may still overlap through defaults, generics, subtyping, literals or conversions:
+Both can coexist. Exact duplicate signatures within one provider are rejected. Distinct providers may publish the same signature, and the call diagnoses a tie when both are visible. Internal parameter names and default expressions do not distinguish overloads. Different signatures may also overlap:
 
 ```nieve
-// These differ, yet resize(image, width: 800) fits both.
 function resize(self, width: Int, height: Int = 600) -> Image;
-function resize(self, width: Int, keep_ratio: Bool = true) -> Image;
+function resize(self, width: Int, dpi: Int = 300) -> Image;
 ```
 
-Proposed: ordinary overload ranking applies; unresolved ties are errors, never import order or implicit replacement. Distinguish declaration-time duplicate diagnostics from call-site ambiguity where only some shapes overlap. A package update can introduce a more specific overload and change an existing call even without ambiguity. Visibility policy therefore matters more than a blanket orphan rule.
+A more specific match takes priority. Among equally specific candidates, prefer fewer defaults. A tie reports the candidate signatures and providers. A package update may still introduce a more specific match.
 
-Suggested initial model: direct dependencies expose contributions through explicit named extensions or a scoped operation activation; imports of operation identities do not scan every transitive dependency and inject new candidates. The exact activation attribute and whether canonical type-owned contributions are automatically visible remain open. Named extensions can qualify an implementation explicitly. Trait witnesses still require coherence where generic code relies on stable guarantees, especially hashing/equality. No need to wrap a foreign type merely to contribute a disjoint operation overload.
+The receiver type's package provides its public overloads automatically. Independent providers enter shared lookup through `#![scope::operations(Press, members: [resize])]`. This activation contributes candidates to an operation identity and leaves name binding to `scope::import`. `Press::resize` selects the module's own contributions and works without activation. It resolves overloads within that provider as usual. Within one provider, a distinguishing label may be enough to resolve a tie. For example, `resize(image, width: 800, dpi: default)` selects the overload with a default for `dpi` without copying that default.
 
 Julia inspiration: open generic methods and the risks of type piracy. Nieve takes distributed families, not arbitrary runtime method injection or unrestricted multiple dispatch.
 
@@ -112,7 +119,7 @@ A flexible operation does not guarantee a particular usable signature. Traits ca
 trait Reversible {
     operation nv::op::reverse(self) -> Self;
 }
-function <T> reversed(_ value: T) -> T
+function reversed<T>(_ value: T) -> T
 when T: Reversible {
     reverse(value)
 }
@@ -232,7 +239,7 @@ Nieve deliberately rejects that grammar extensibility. Operations are discoverab
 
 ## 10. Open decisions
 
-Exact declaration grammar for constrained operations and associated types; visibility of canonical and external contributions; explicit activation syntax; overlap ranking and blanket fallback policy; structural versus explicit trait satisfaction; dynamic operation references; callable objects and constructor resolution; iterator representation and async iteration; mutation and lifetime rules; syntax-backed operation contracts; standard vocabulary and semantic laws. No grammar privileges for arbitrary user operations.
+Declaration grammar for constrained operations and associated types; blanket fallback policy; structural versus explicit trait satisfaction; dynamic operation references; callable objects and constructor resolution; iterator representation and async iteration; mutation and lifetime rules; syntax-backed operation contracts; standard vocabulary and semantic laws. No grammar privileges for arbitrary user operations.
 
 ## References
 
@@ -282,9 +289,9 @@ Scala by-name parameters and Swift autoclosures motivate this general facility; 
 
 An operation's implementation can be generic over callback effects, preserving the existing first-argument dispatch and ordinary overload selection. Example (generic impl grammar illustrative):
 
-```
+```text
 impl nv::op::map for List<T> {
-    function <U, effect E> map(
+    function map<U, effect E>(
         self,
         _ transform: function(_ value: T) -> U effects E,
     ) -> List<U>
@@ -300,7 +307,7 @@ impl nv::op::map for List<T> {
 
 This assumes append is permitted by the future mutation model and infallible. Option<T> can contribute a separate implementation returning Option<U>; no automatic unwrapping. `try(map(ids, load_user))` captures traversal failure; `map(ids) { try(load_user(it)) }` returns per-element results. Requirements and suspension remain in both cases.
 
-```
+```text
 pub operation finalize;
 
 trait Finalizable {

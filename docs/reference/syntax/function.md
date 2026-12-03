@@ -22,4 +22,4 @@ function identity(value input: Int) -> Int {
 
 See [function parameters](parameter.md), [function calls](call.md), and [local bindings](let.md).
 
-Put type parameters before the function name, as in `function <T> identity(_ value: T) -> T { value }`. See [generics](generics.md).
+Put type parameters after the function name, as in `function identity<T>(_ value: T) -> T { value }`. See [generics](generics.md).
