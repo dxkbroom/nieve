@@ -12,7 +12,7 @@ mod syntax;
 
 pub use nieve_base::{Diagnostic, FileId, VfsPath};
 pub use nieve_docs as documentation;
-pub use package::{Package, is_source_directory};
+pub use package::{Package, is_source_directory, read_manifests};
 pub use semantic::{
     BundledPackage, BundledSource, ConstantNameFix, ImportFix, ModuleAnalysis, PackageManifests,
     SemanticModel, Symbol, SymbolKind, analyze_files, analyze_package,

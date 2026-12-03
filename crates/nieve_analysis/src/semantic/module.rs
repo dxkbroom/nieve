@@ -463,3 +463,12 @@ pub(super) fn path_name(path: &[crate::ast::Text]) -> String {
         .collect::<Vec<_>>()
         .join("::")
 }
+
+#[cfg(test)]
+mod thread_tests {
+    #[test]
+    fn analysis_crosses_threads() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<super::ModuleAnalysis>();
+    }
+}

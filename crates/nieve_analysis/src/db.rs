@@ -4,12 +4,18 @@
 //! tree) and stores the parse next to the text as one input. Queries start from that parse.
 //! Nothing here reads the disk.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
-use crate::{ParsedSource, ast, parse};
+use crate::{
+    ModuleAnalysis, PackageManifests, ParsedSource, analyze_files, analyze_package_with_manifests,
+    ast, parse,
+};
 
 /// The query surface of Nieve analysis.
 #[salsa::db]
@@ -76,13 +82,27 @@ fn parse_text(text: &str) -> Parse {
     Parse::new(parse(text).expect("the Nieve grammar loads"))
 }
 
-/// One package: its root and the source files that belong to it.
+/// A unit of analysis: a package with the files it sees, or a set of standalone files.
 #[salsa::input(debug)]
 pub struct PackageData {
+    /// The package root, or the directory of standalone files.
     #[returns(ref)]
     pub root: VfsPath,
+    /// Every file the analysis reads, including workspace dependencies' files.
     #[returns(ref)]
     pub files: Vec<SourceFile>,
+    /// The package layout, or `None` for standalone files.
+    #[returns(ref)]
+    pub layout: Option<PackageLayout>,
+}
+
+/// Where a package's sources live and the manifests that own them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageLayout {
+    /// The `src/` directory of the package being analyzed.
+    pub source_root: PathBuf,
+    /// Manifest text keyed by package root, for every package that owns one of the files.
+    pub manifests: PackageManifests,
 }
 
 /// Settings shared by the whole session, including the bundled `nv` package.
@@ -103,6 +123,30 @@ pub struct HostApi {
 #[salsa::tracked(returns(ref))]
 pub fn ast_file(db: &dyn Db, file: SourceFile) -> ast::SourceFile {
     file.parse(db).source().ast(file.text(db))
+}
+
+/// Whole-package analysis, computed by the one-pass analyzer from the package's inputs.
+///
+/// The result is not compared across revisions; any change to an input recomputes it.
+#[salsa::tracked(returns(ref), no_eq)]
+pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
+    let files = package.files(db);
+    let inputs: Vec<_> = files
+        .iter()
+        .map(|file| (file.parse(db).source(), &**file.text(db)))
+        .collect();
+    match package.layout(db) {
+        Some(layout) => analyze_package_with_manifests(
+            &inputs,
+            files
+                .iter()
+                .map(|file| file.path(db).as_path().to_owned())
+                .collect(),
+            &layout.source_root,
+            layout.manifests.clone(),
+        ),
+        None => analyze_files(&inputs),
+    }
 }
 
 /// Add the bundled `nv` sources as high-durability inputs and record them in the session
