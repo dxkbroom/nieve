@@ -727,6 +727,32 @@ impl PackageScope {
         }
     }
 
+    /// Resolve the body of declared callable `index` on its own, into a model holding only what
+    /// the body adds. `base` is the declaring file's model before bodies.
+    pub(crate) fn infer_body(
+        &self,
+        index: usize,
+        block: &Block,
+        base: &SemanticModel,
+    ) -> SemanticModel {
+        let owner = self.functions[index].body;
+        let mut model = empty_model(&base.core);
+        // Local keys count the locals of the same body already in the model, such as those of
+        // parameter defaults. Seed them so keys match, then drop them from the result.
+        model.locals = base
+            .locals
+            .iter()
+            .filter(
+                |local| matches!(local.key, DefKey::Local { owner: other, .. } if other == owner),
+            )
+            .cloned()
+            .collect();
+        let seeded = model.locals.len();
+        self.resolve_body(index, block, &mut model);
+        model.locals.drain(..seeded);
+        model
+    }
+
     /// Check effects across all bodies, then order each file's diagnostics by position.
     pub(crate) fn finish(&self, models: &mut [SemanticModel]) {
         super::effects::check(&self.functions, &self.declarations, models);
@@ -745,13 +771,29 @@ pub(crate) fn analyze(
     core: &Arc<CoreTypes>,
 ) -> Vec<SemanticModel> {
     let (scope, mut models) = analyze_scope(files, origins, core);
+    #[cfg(test)]
+    let mut split = models.clone();
     for index in 0..scope.declaration_count() {
         let (file, declaration, _) = &scope.declarations[index];
         if let Some(block) = &declaration.body {
             scope.resolve_body(index, block, &mut models[*file]);
+            #[cfg(test)]
+            {
+                let body = scope.infer_body(index, block, &split[*file]);
+                split[*file].append_body(&body);
+            }
         }
     }
     scope.finish(&mut models);
+    // Every analysis test also checks that resolving bodies one at a time, as the
+    // `infer_body` query does, gives the same models.
+    #[cfg(test)]
+    {
+        scope.finish(&mut split);
+        for (one_pass, per_body) in models.iter().zip(&split) {
+            assert_eq!(one_pass.fingerprint(), per_body.fingerprint());
+        }
+    }
     models
 }
 

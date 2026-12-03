@@ -198,6 +198,35 @@ impl SemanticModel {
         }
     }
 
+    /// Append what one body added, as returned by `PackageScope::infer_body`.
+    pub(crate) fn append_body(&mut self, body: &SemanticModel) {
+        let offset = self.declarations.len();
+        self.declarations.extend(body.declarations.iter().cloned());
+        self.references.extend(body.references.iter().cloned());
+        self.diagnostics.extend(body.diagnostics.iter().cloned());
+        self.locals.extend(body.locals.iter().map(|local| Local {
+            declaration: local.declaration + offset,
+            ..local.clone()
+        }));
+        self.calls.extend(body.calls.iter().cloned());
+        self.effects.extend(body.effects.iter().cloned());
+        self.record_expressions
+            .extend(body.record_expressions.iter().copied());
+        self.call_fixes.extend(body.call_fixes.iter().cloned());
+        self.inferred_throws
+            .extend(body.inferred_throws.iter().cloned());
+        self.documentation.extend(
+            body.documentation
+                .iter()
+                .map(|(key, value)| (*key, value.clone())),
+        );
+        self.provenance.extend(
+            body.provenance
+                .iter()
+                .map(|(key, value)| (*key, value.clone())),
+        );
+    }
+
     /// A stable text rendering of everything analysis produced, for comparing two analyzers.
     #[doc(hidden)]
     pub fn fingerprint(&self) -> String {
