@@ -67,6 +67,85 @@ fn a_hole_outside_a_call_argument_is_an_error() {
 }
 
 #[test]
+fn bound_argument_effects_belong_to_construction() {
+    let source = indoc! {r#"
+        struct TokenError {}
+        function load_token() -> String throws TokenError { "t" }
+        function send_message(_ body: String, token: String) -> Int { 1 }
+        function build() -> function(_ body: String) -> Int {
+            send_message($, token: load_token())
+        }
+    "#};
+    let analyzed = crate::test_support::Analyzed::source(source);
+    assert!(
+        analyzed.diagnostics().is_empty(),
+        "{:?}",
+        analyzed.diagnostics()
+    );
+    let labels: Vec<_> = analyzed
+        .analysis()
+        .inferred_throws(crate::FileId::new(0))
+        .iter()
+        .map(|hint| hint.label.as_str())
+        .collect();
+    assert!(
+        labels.iter().any(|label| label.contains("TokenError")),
+        "{labels:?}"
+    );
+
+    assert_eq!(
+        codes(indoc! {r#"
+            struct TokenError {}
+            struct Other {}
+            type Sender = function(_ body: String) -> Int;
+            function load_token() -> String throws TokenError { "t" }
+            function send_message(_ body: String, token: String) -> Int { 1 }
+            function build() -> Sender throws Other {
+                send_message($, token: load_token())
+            }
+        "#}),
+        ["nv::semantic::escaping_error"]
+    );
+    assert!(
+        codes(indoc! {r#"
+            struct TokenError {}
+            type Sender = function(_ body: String) -> Int;
+            function load_token() -> String throws TokenError { "t" }
+            function send_message(_ body: String, token: String) -> Int { 1 }
+            function build() -> Sender throws TokenError {
+                send_message($, token: load_token())
+            }
+        "#})
+        .is_empty()
+    );
+    let invoke = indoc! {r#"
+        struct TokenError {}
+        type Sender = function(_ body: String) -> Int;
+        function load_token() -> String throws TokenError { "t" }
+        function send_message(_ body: String, token: String) -> Int { 1 }
+        function later(_ send: Sender) -> Int {
+            send("hi")
+        }
+        function build() -> Sender throws TokenError {
+            send_message($, token: load_token())
+        }
+    "#};
+    assert!(codes(invoke).is_empty(), "{:?}", codes(invoke));
+}
+
+#[test]
+fn a_defaulted_remaining_parameter_can_be_omitted() {
+    let source = indoc! {r#"
+        function connect(host: String, port: Int = 443) -> Int { 1 }
+        function run() -> Int {
+            let local = connect(host: "localhost", port: $);
+            local()
+        }
+    "#};
+    assert!(codes(source).is_empty(), "{:?}", codes(source));
+}
+
+#[test]
 fn a_labeled_hole_does_not_become_positional() {
     let source = indoc! {r#"
         function connect(host: String, port: Int) -> Int { 1 }

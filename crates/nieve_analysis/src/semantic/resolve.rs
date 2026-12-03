@@ -3134,17 +3134,32 @@ impl SemanticModel {
                 call.argument_types,
             ));
         }
-        if call.arguments.len() != function.parameters.len() {
+        let Some(slots) = function_value_slots(call.arguments, function) else {
+            let required = function
+                .parameters
+                .iter()
+                .filter(|parameter| !parameter.has_default)
+                .count();
+            let code = if call.arguments.len() > function.parameters.len()
+                || call.arguments.len() < required
+            {
+                "nv::semantic::argument_count"
+            } else {
+                "nv::semantic::argument_label"
+            };
             self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::argument_count",
-                message: argument_count_message(function.parameters.len(), call.arguments.len()),
+                code,
+                message: if code == "nv::semantic::argument_count" {
+                    argument_count_message(function.parameters.len(), call.arguments.len())
+                } else {
+                    "arguments do not match the parameter labels and required slots".into()
+                },
                 span: call.span.clone(),
             });
             return None;
-        }
-        for (index, (argument, parameter)) in
-            call.arguments.iter().zip(&function.parameters).enumerate()
-        {
+        };
+        for (index, argument) in call.arguments.iter().enumerate() {
+            let parameter = &function.parameters[slots[index]];
             match (
                 parameter.label,
                 argument.label.as_ref().map(|label| label.text),
@@ -4605,6 +4620,29 @@ fn partial_function_value(
         function.effects.iter().cloned(),
         function.return_type.clone(),
     )
+}
+
+fn function_value_slots(
+    arguments: &[Argument],
+    function: &super::types::FunctionType,
+) -> Option<Vec<usize>> {
+    let mut next = 0;
+    let mut slots = Vec::new();
+    for argument in arguments {
+        let label = argument.label.as_ref().map(|label| label.text);
+        while function.parameters.get(next)?.label != label {
+            if label.is_none() || !function.parameters[next].has_default {
+                return None;
+            }
+            next += 1;
+        }
+        slots.push(next);
+        next += 1;
+    }
+    function.parameters[next..]
+        .iter()
+        .all(|parameter| parameter.has_default)
+        .then_some(slots)
 }
 
 fn argument_slots(arguments: &[Argument], target: &FunctionInfo) -> Option<Vec<usize>> {
