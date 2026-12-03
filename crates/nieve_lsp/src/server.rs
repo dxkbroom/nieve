@@ -213,11 +213,17 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                     .parsed
                     .builtin_type_documentation(&document.text, offset)
             {
+                // Name the declaration the reference resolved to, such as `nv::outcome::Option`.
+                let origin = symbol
+                    .as_ref()
+                    .and_then(|(_, symbol)| symbol.origin.as_deref())
+                    .map(|origin| format!("\n\n{origin}"))
+                    .unwrap_or_default();
                 return Some(serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {
                         kind: MarkupKind::Markdown,
                         value: format!(
-                            "**Built-in type**\n\n{}\n\n```nieve\n{}\n```",
+                            "**Built-in type**\n\n{}{origin}\n\n```nieve\n{}\n```",
                             builtin.description, builtin.signature
                         ),
                     }),
@@ -234,10 +240,16 @@ fn respond(request: Request, documents: &Documents, hierarchical_symbols: bool) 
                             MarkupKind::PlainText
                         },
                         value: if symbol.documentation.is_some() || symbol.origin.is_some() {
-                            let operation = symbol.origin.is_some()
+                            let operation = matches!(
+                                symbol.kind,
+                                nieve_frontend::SymbolKind::Function
+                                    | nieve_frontend::SymbolKind::Operation
+                            ) && symbol.origin.is_some()
                                 || symbol.kind == nieve_frontend::SymbolKind::Operation;
                             let mut summary = String::from(if operation {
                                 "**Operation**"
+                            } else if symbol.kind == nieve_frontend::SymbolKind::BuiltinType {
+                                "**Built-in type**"
                             } else {
                                 "**Declaration**"
                             });
