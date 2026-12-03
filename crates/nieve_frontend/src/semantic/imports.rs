@@ -185,7 +185,7 @@ pub function unselected() -> Int { 0 }",
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            codes(0),
+            codes(crate::FileId::new(0)),
             [
                 "nv::semantic::private_member",
                 "nv::semantic::unknown_member",
@@ -194,7 +194,10 @@ pub function unselected() -> Int { 0 }",
                 "nv::semantic::unknown_function",
             ]
         );
-        assert_eq!(codes(1), ["nv::semantic::unknown_function"]);
-        assert!(codes(2).is_empty());
+        assert_eq!(
+            codes(crate::FileId::new(1)),
+            ["nv::semantic::unknown_function"]
+        );
+        assert!(codes(crate::FileId::new(2)).is_empty());
     }
 }

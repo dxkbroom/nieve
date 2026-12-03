@@ -326,7 +326,7 @@ mod tests {
                 vec!["src/main.nv".into(), "src/network/ports.nv".into()],
                 Path::new("src"),
             );
-            let items = analysis.completions(&files, 0, input.len());
+            let items = analysis.completions(&files, crate::FileId::new(0), input.len());
             assert_eq!(items.len(), 1, "{input}");
             assert_eq!(items[0].name, label, "{input}");
             assert_eq!(items[0].edit.as_ref().unwrap().replacement, replacement);

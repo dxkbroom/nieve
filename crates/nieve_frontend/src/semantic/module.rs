@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{Diagnostic, ParsedSource, parse};
+use crate::{Diagnostic, FileId, ParsedSource, parse};
 
 use super::{
     SemanticModel, Symbol, analyze,
@@ -111,11 +111,12 @@ impl<'a> ModuleAnalysis<'a> {
         self.models.remove(0)
     }
 
-    pub fn bundled_source(&self, index: usize) -> Option<(&'static Path, &'static str)> {
+    /// The path and text of a bundled `nv` module that analysis appended after the inputs.
+    pub fn bundled_source(&self, file: FileId) -> Option<(&'static Path, &'static str)> {
         super::core::source_at(
             *self
                 .appended_core
-                .get(index.checked_sub(self.source_count)?)?,
+                .get(file.index().checked_sub(self.source_count)?)?,
         )
     }
 
@@ -137,12 +138,12 @@ impl<'a> ModuleAnalysis<'a> {
     pub(crate) fn model(&self, file: usize) -> &SemanticModel<'a> {
         &self.models[file]
     }
-    pub fn diagnostics(&self, file: usize) -> &[Diagnostic] {
-        self.models[file].diagnostics()
+    pub fn diagnostics(&self, file: FileId) -> &[Diagnostic] {
+        self.models[file.index()].diagnostics()
     }
 
-    pub fn call_fixes(&self, file: usize, range: Range<usize>) -> Vec<super::model::CallFix> {
-        let model = &self.models[file];
+    pub fn call_fixes(&self, file: FileId, range: Range<usize>) -> Vec<super::model::CallFix> {
+        let model = &self.models[file.index()];
         model
             .call_fixes
             .iter()
@@ -155,8 +156,8 @@ impl<'a> ModuleAnalysis<'a> {
     }
 
     /// Inferred types and their insertion offsets after unannotated `let` names.
-    pub fn binding_type_hints(&self, file: usize) -> impl Iterator<Item = (usize, String)> + '_ {
-        let model = &self.models[file];
+    pub fn binding_type_hints(&self, file: FileId) -> impl Iterator<Item = (usize, String)> + '_ {
+        let model = &self.models[file.index()];
         model.locals.iter().filter_map(|local| {
             let ty = local.ty.as_ref().filter(|_| local.show_type_hint)?;
             let offset = model.declarations[local.declaration].span.end;
@@ -164,35 +165,37 @@ impl<'a> ModuleAnalysis<'a> {
         })
     }
 
-    pub fn inferred_throws(&self, file: usize) -> &[InferredThrows] {
-        &self.models[file].inferred_throws
+    pub fn inferred_throws(&self, file: FileId) -> &[InferredThrows] {
+        &self.models[file.index()].inferred_throws
     }
 
-    pub fn symbol_at(&self, file: usize, offset: usize) -> Option<(usize, Symbol<'a>)> {
-        let (id, kind) = self.models[file].occurrence_at(offset)?;
+    pub fn symbol_at(&self, file: FileId, offset: usize) -> Option<(FileId, Symbol<'a>)> {
+        let current = &self.models[file.index()];
+        let (id, kind) = current.occurrence_at(offset)?;
         if matches!(id, DeclarationId::Local(_)) {
-            return self.models[file]
-                .symbol_for(id, kind)
-                .map(|symbol| (file, symbol));
+            return current.symbol_for(id, kind).map(|symbol| (file, symbol));
         }
         self.models.iter().enumerate().find_map(|(index, model)| {
-            model
-                .symbol_for(id, kind)
-                .map(|symbol| (index, self.models[file].with_call_signature(offset, symbol)))
+            model.symbol_for(id, kind).map(|symbol| {
+                (
+                    FileId::new(index),
+                    current.with_call_signature(offset, symbol),
+                )
+            })
         })
     }
 
     pub fn references_at(
         &self,
-        file: usize,
+        file: FileId,
         offset: usize,
         include_declaration: bool,
-    ) -> Vec<(usize, Range<usize>)> {
-        let Some((id, _)) = self.models[file].occurrence_at(offset) else {
+    ) -> Vec<(FileId, Range<usize>)> {
+        let Some((id, _)) = self.models[file.index()].occurrence_at(offset) else {
             return Vec::new();
         };
         if matches!(id, DeclarationId::Local(_)) {
-            return self.models[file]
+            return self.models[file.index()]
                 .references_to(id, include_declaration)
                 .into_iter()
                 .map(|span| (file, span))
@@ -205,7 +208,7 @@ impl<'a> ModuleAnalysis<'a> {
                 model
                     .references_to(id, include_declaration)
                     .into_iter()
-                    .map(move |span| (index, span))
+                    .map(move |span| (FileId::new(index), span))
             })
             .collect()
     }
@@ -214,30 +217,33 @@ impl<'a> ModuleAnalysis<'a> {
     pub fn rename_spans(
         &self,
         files: &[(&ParsedSource, &str)],
-        file: usize,
+        file: FileId,
         offset: usize,
         new_name: &str,
-    ) -> Option<Vec<(usize, Range<usize>)>> {
+    ) -> Option<Vec<(FileId, Range<usize>)>> {
         if files.len() == 1
             && self.layout.is_none()
             && self
                 .symbol_at(file, offset)
                 .is_none_or(|(definition, _)| definition == file)
         {
-            return self.models[file]
-                .rename_spans(files[file].1, offset, new_name)
+            return self.models[file.index()]
+                .rename_spans(files[file.index()].1, offset, new_name)
                 .map(|spans| spans.into_iter().map(|span| (file, span)).collect());
         }
         let edits = self.references_at(file, offset, true);
-        if edits.iter().any(|(index, _)| *index >= self.source_count) {
+        if edits
+            .iter()
+            .any(|(edit, _)| edit.index() >= self.source_count)
+        {
             return None;
         }
         if edits.is_empty() {
             return Some(edits);
         }
         let mut spans = vec![Vec::new(); files.len()];
-        for (index, span) in &edits {
-            spans[*index].push(span.clone());
+        for (edit, span) in &edits {
+            spans[edit.index()].push(span.clone());
         }
         let mut renamed = Vec::new();
         for ((_, text), spans) in files.iter().zip(&spans) {

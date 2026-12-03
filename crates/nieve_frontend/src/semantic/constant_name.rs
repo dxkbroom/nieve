@@ -1,13 +1,13 @@
 use std::ops::Range;
 
-use crate::{Diagnostic, ModuleAnalysis, ParsedSource};
+use crate::{Diagnostic, FileId, ModuleAnalysis, ParsedSource};
 
 pub(super) const CODE: &str = "nv::semantic::constant_name";
 
 pub struct ConstantNameFix {
     pub diagnostic: Diagnostic,
     pub new_name: String,
-    pub edits: Vec<(usize, Range<usize>)>,
+    pub edits: Vec<(FileId, Range<usize>)>,
 }
 
 pub(super) fn is_valid(name: &str) -> bool {
@@ -45,10 +45,10 @@ impl ModuleAnalysis<'_> {
     pub fn constant_name_fixes(
         &self,
         files: &[(&ParsedSource, &str)],
-        file: usize,
+        file: FileId,
         selection: Range<usize>,
     ) -> Vec<ConstantNameFix> {
-        let source = files[file].1;
+        let source = files[file.index()].1;
         self.diagnostics(file)
             .iter()
             .filter(|diagnostic| {

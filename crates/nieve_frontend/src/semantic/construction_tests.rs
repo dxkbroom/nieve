@@ -174,13 +174,13 @@ function fail() -> Int {
 function resume() -> Int { fail() }";
     let parsed = parse(source).unwrap();
     let analysis = crate::analyze_files(&[(&parsed, source)]);
-    let warnings = analysis.diagnostics(0);
+    let warnings = analysis.diagnostics(crate::FileId::new(0));
     assert_eq!(warnings.len(), 2);
     assert!(warnings.iter().all(crate::Diagnostic::is_warning));
     assert_eq!(&source[warnings[0].span.clone()], "let john = 10;");
     assert_eq!(&source[warnings[1].span.clone()], "throw(BadRange())");
     let labels: Vec<_> = analysis
-        .inferred_throws(0)
+        .inferred_throws(crate::FileId::new(0))
         .iter()
         .map(|hint| hint.label.as_str())
         .collect();
@@ -204,15 +204,15 @@ function fail<E>(error: E) -> Int { throw(error) }
 function resume() -> Int { fail(error: Invalid()) }";
     let parsed = parse(source).unwrap();
     let analysis = crate::analyze_files(&[(&parsed, source)]);
-    assert!(analysis.diagnostics(0).is_empty());
+    assert!(analysis.diagnostics(crate::FileId::new(0)).is_empty());
     let labels: Vec<_> = analysis
-        .inferred_throws(0)
+        .inferred_throws(crate::FileId::new(0))
         .iter()
         .map(|hint| hint.label.as_str())
         .collect();
     assert_eq!(labels, ["throws E", "throws Invalid"]);
     let (_, symbol) = analysis
-        .symbol_at(0, source.rfind("fail").unwrap())
+        .symbol_at(crate::FileId::new(0), source.rfind("fail").unwrap())
         .unwrap();
     assert!(symbol.signature.ends_with("throws Invalid"));
 }
@@ -225,10 +225,10 @@ function resume() -> Int { read() }
 function fail() -> Int throws Never { throw(Invalid()) }";
     let parsed = parse(source).unwrap();
     let analysis = crate::analyze_files(&[(&parsed, source)]);
-    assert!(analysis.inferred_throws(0).is_empty());
-    assert_eq!(analysis.diagnostics(0).len(), 1);
+    assert!(analysis.inferred_throws(crate::FileId::new(0)).is_empty());
+    assert_eq!(analysis.diagnostics(crate::FileId::new(0)).len(), 1);
     assert_eq!(
-        analysis.diagnostics(0)[0].code,
+        analysis.diagnostics(crate::FileId::new(0))[0].code,
         "nv::semantic::escaping_error"
     );
 }
@@ -243,8 +243,8 @@ struct Chunk {
     let parsed = parse(source).unwrap();
     let files = [(&parsed, source)];
     let analysis = crate::analyze_files(&files);
-    assert!(analysis.diagnostics(0).is_empty());
-    let initializers = analysis.callable_declarations(&files, 0, Some("Chunk"));
+    assert!(analysis.diagnostics(crate::FileId::new(0)).is_empty());
+    let initializers = analysis.callable_declarations(&files, crate::FileId::new(0), Some("Chunk"));
     assert_eq!(initializers.len(), 1);
     assert_eq!(
         initializers[0].declaration,
@@ -370,7 +370,7 @@ function invalid() -> Int { required(value: default) }
 ";
     let parsed = crate::parse(source).unwrap();
     let analysis = crate::analyze_files(&[(&parsed, source)]);
-    let diagnostics = analysis.diagnostics(0);
+    let diagnostics = analysis.diagnostics(crate::FileId::new(0));
     assert_eq!(
         diagnostics
             .iter()
@@ -383,7 +383,7 @@ function invalid() -> Int { required(value: default) }
         "{diagnostics:?}"
     );
     let start = source.find("choose(width: 800);").unwrap();
-    let fixes = analysis.call_fixes(0, start..start + "choose".len());
+    let fixes = analysis.call_fixes(crate::FileId::new(0), start..start + "choose".len());
     assert_eq!(fixes.len(), 2);
     for fix in fixes {
         let mut edited = source.to_owned();
@@ -421,12 +421,12 @@ function combined(_ values: List<Int>) -> List<Int> {
     let parsed = crate::parse(source).unwrap();
     let analysis = crate::analyze_files(&[(&parsed, source)]);
     assert!(
-        analysis.diagnostics(0).is_empty(),
+        analysis.diagnostics(crate::FileId::new(0)).is_empty(),
         "{:?}",
-        analysis.diagnostics(0)
+        analysis.diagnostics(crate::FileId::new(0))
     );
     let position = source.find("add(2)").unwrap();
-    let (file, symbol) = analysis.symbol_at(0, position).unwrap();
+    let (file, symbol) = analysis.symbol_at(crate::FileId::new(0), position).unwrap();
     assert!(
         symbol
             .documentation
@@ -488,12 +488,12 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
         .zip(sources.iter().map(String::as_str))
         .collect();
     let analysis = crate::analyze_package(&inputs, paths.clone(), &package.source_root());
-    assert_eq!(analysis.diagnostics(app).len(), 1);
+    assert_eq!(analysis.diagnostics(crate::FileId::new(app)).len(), 1);
     assert_eq!(
-        analysis.diagnostics(app)[0].code,
+        analysis.diagnostics(crate::FileId::new(app))[0].code,
         "nv::semantic::ambiguous_call"
     );
-    let fixes = analysis.call_fixes(app, start..start + "resize".len());
+    let fixes = analysis.call_fixes(crate::FileId::new(app), start..start + "resize".len());
     assert_eq!(
         fixes
             .iter()
@@ -516,9 +516,9 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
         edited[app] = (&parsed, &source);
         let updated = crate::analyze_package(&edited, paths.clone(), &package.source_root());
         assert!(
-            updated.diagnostics(app).is_empty(),
+            updated.diagnostics(crate::FileId::new(app)).is_empty(),
             "{:?}",
-            updated.diagnostics(app)
+            updated.diagnostics(crate::FileId::new(app))
         );
     }
 }

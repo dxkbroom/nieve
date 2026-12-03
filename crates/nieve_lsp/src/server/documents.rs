@@ -11,7 +11,7 @@ use lsp_types::{
     PublishDiagnosticsParams, Uri,
 };
 use nieve_frontend::{
-    ModuleAnalysis, Package, ParsedSource, analyze_files, analyze_package, is_source_file,
+    FileId, ModuleAnalysis, Package, ParsedSource, analyze_files, analyze_package, is_source_file,
 };
 use url::Url;
 
@@ -36,22 +36,22 @@ pub(super) struct ModuleDocuments<'a> {
 }
 
 impl ModuleDocuments<'_> {
-    pub(super) fn file(&self, index: usize) -> (&Uri, &Document) {
-        let (uri, document) = &self.files[index];
+    pub(super) fn file(&self, file: FileId) -> (&Uri, &Document) {
+        let (uri, document) = &self.files[file.index()];
         (uri, document)
     }
 
     pub(super) fn location(
         &self,
         analysis: &ModuleAnalysis<'_>,
-        file: usize,
+        file: FileId,
         span: std::ops::Range<usize>,
     ) -> Option<Location> {
         if let Some((path, source)) = analysis.bundled_source(file) {
             let uri = Url::from_file_path(path).ok()?.as_str().parse().ok()?;
             Some(Location::new(uri, position::lsp_range(source, span)))
         } else {
-            let (uri, document) = self.files.get(file)?;
+            let (uri, document) = self.files.get(file.index())?;
             Some(Location::new(
                 uri.clone(),
                 position::lsp_range(&document.text, span),
@@ -59,8 +59,11 @@ impl ModuleDocuments<'_> {
         }
     }
 
-    pub(super) fn index(&self, uri: &Uri) -> Option<usize> {
-        self.files.iter().position(|(entry, _)| entry == uri)
+    pub(super) fn index(&self, uri: &Uri) -> Option<FileId> {
+        self.files
+            .iter()
+            .position(|(entry, _)| entry == uri)
+            .map(FileId::new)
     }
 
     pub(super) fn analyze(&self) -> ModuleAnalysis<'_> {
@@ -183,7 +186,7 @@ impl Documents {
         for (index, (uri, document)) in module.files.iter().enumerate() {
             if let Some(version) = document.version {
                 let diagnostics = analysis
-                    .diagnostics(index)
+                    .diagnostics(FileId::new(index))
                     .iter()
                     .map(|diagnostic| lsp_diagnostic(&document.text, diagnostic))
                     .collect();

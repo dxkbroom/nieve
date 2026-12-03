@@ -1,6 +1,8 @@
 use std::{ops::Range, path::Path};
 
-use crate::{Diagnostic, ModuleAnalysis, ParsedSource, analyze_package, ast::SourceFile, parse};
+use crate::{
+    Diagnostic, FileId, ModuleAnalysis, ParsedSource, analyze_package, ast::SourceFile, parse,
+};
 
 pub struct ImportFix {
     pub diagnostic: Diagnostic,
@@ -14,7 +16,7 @@ impl ModuleAnalysis<'_> {
     pub fn import_fixes(
         &self,
         files: &[(&ParsedSource, &str)],
-        file: usize,
+        file: FileId,
         selection: Range<usize>,
     ) -> Vec<ImportFix> {
         let Some((paths, root)) = self.package_layout() else {
@@ -34,11 +36,11 @@ impl ModuleAnalysis<'_> {
         if unresolved.is_empty() {
             return Vec::new();
         }
-        let (parsed, source) = files[file];
+        let (parsed, source) = files[file.index()];
         let ast = parsed.ast(source);
         let mut fixes = Vec::new();
         for (target, (path, (parsed, text))) in paths.iter().zip(files).enumerate() {
-            if target == file {
+            if target == file.index() {
                 continue;
             }
             let Some(module) = module_name(root, path) else {
@@ -63,12 +65,12 @@ impl ModuleAnalysis<'_> {
                     continue;
                 };
                 let mut inputs = files.to_vec();
-                inputs[file] = (&parsed, &updated);
+                inputs[file.index()] = (&parsed, &updated);
                 let analysis = analyze_package(&inputs, paths.to_vec(), root);
                 let use_offset = diagnostic.span.start + insertion.len();
                 if analysis
                     .symbol_at(file, use_offset)
-                    .is_some_and(|(defined_in, _)| defined_in == target)
+                    .is_some_and(|(defined_in, _)| defined_in.index() == target)
                 {
                     fixes.push(ImportFix {
                         diagnostic: (*diagnostic).clone(),
@@ -176,7 +178,7 @@ mod tests {
         );
         let source = sources[0].1;
         let cursor = source.find("port(").unwrap() + 1;
-        let fixes = analysis.import_fixes(&inputs, 0, cursor..cursor);
+        let fixes = analysis.import_fixes(&inputs, crate::FileId::new(0), cursor..cursor);
         assert_eq!(fixes.len(), 1);
         assert_eq!(fixes[0].module, "network::port");
         assert_eq!(fixes[0].offset, source.find("function").unwrap());
@@ -184,6 +186,10 @@ mod tests {
             fixes[0].insertion,
             "#![scope::import(network::port, members: [port])]\r\n\r\n"
         );
-        assert!(analysis.import_fixes(&inputs, 0, 0..0).is_empty());
+        assert!(
+            analysis
+                .import_fixes(&inputs, crate::FileId::new(0), 0..0)
+                .is_empty()
+        );
     }
 }
