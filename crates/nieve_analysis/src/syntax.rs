@@ -243,9 +243,7 @@ impl<'a> ModuleAnalysis {
         let file = file.index();
         let (parsed, source) = files[file];
         let root = parsed.root();
-        let bundled = self
-            .package_layout()
-            .is_some_and(|(paths, _)| semantic::core::module_at_path(&paths[file]).is_some());
+        let bundled = self.is_bundled(file);
         if let Some(items) = attribute::complete(root, source, offset, bundled) {
             return items;
         }

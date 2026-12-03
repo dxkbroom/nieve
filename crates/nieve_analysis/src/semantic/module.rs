@@ -16,6 +16,10 @@ pub struct ModuleAnalysis {
     core: super::core::CoreLibrary,
     models: Vec<SemanticModel>,
     layout: Option<PackageLayout>,
+    /// The origin of every input when the caller supplied them, as package graphs do.
+    origins: Vec<ModuleOrigin>,
+    /// Input paths and the current package's source root, for an analysis built from origins.
+    paths: Option<(Vec<PathBuf>, PathBuf)>,
     source_count: usize,
     appended_core: Vec<usize>,
 }
@@ -158,6 +162,8 @@ fn analyze_sources(
         core,
         models,
         layout,
+        origins: Vec::new(),
+        paths: None,
         source_count: files.len(),
         appended_core,
     }
@@ -195,6 +201,8 @@ pub(crate) fn analyze_modules(
         core,
         models,
         layout: None,
+        origins: origins.to_vec(),
+        paths: None,
         source_count: files.len(),
         appended_core: Vec::new(),
     }
@@ -258,8 +266,14 @@ pub(crate) fn module_path(relative: &Path) -> String {
 
 impl ModuleAnalysis {
     /// Wrap models computed for a package's inputs, none appended. Syntax errors replace a
-    /// file's semantic diagnostics, as in [`analyze_modules`].
-    pub(crate) fn from_models(files: &[&ParsedSource], mut models: Vec<SemanticModel>) -> Self {
+    /// file's semantic diagnostics, as in [`analyze_modules`]. `paths` are every input's path and
+    /// the current package's source root, which import completion and fixes read.
+    pub(crate) fn from_models(
+        files: &[&ParsedSource],
+        mut models: Vec<SemanticModel>,
+        origins: Vec<ModuleOrigin>,
+        paths: Option<(Vec<PathBuf>, PathBuf)>,
+    ) -> Self {
         for (parsed, model) in files.iter().zip(&mut models) {
             let syntax = parsed.syntax_diagnostics();
             if !syntax.is_empty() {
@@ -270,6 +284,8 @@ impl ModuleAnalysis {
             core: super::core::CoreLibrary::parse(),
             models,
             layout: None,
+            origins,
+            paths,
             source_count: files.len(),
             appended_core: Vec::new(),
         }
@@ -287,11 +303,25 @@ impl ModuleAnalysis {
 
     /// The bundled `nv` module that analysis appended after the inputs, if `file` is one.
     pub fn bundled_source(&self, file: FileId) -> Option<super::core::BundledSource> {
+        if let Some(&ModuleOrigin::Bundled(module)) = self.origins.get(file.index()) {
+            return super::core::bundled_source(module);
+        }
         super::core::bundled_source(
             *self
                 .appended_core
                 .get(file.index().checked_sub(self.source_count)?)?,
         )
+    }
+
+    /// Whether input `file` is a module of the bundled `nv` package.
+    pub(crate) fn is_bundled(&self, file: usize) -> bool {
+        self.bundled_source(FileId::new(file)).is_some()
+            || self.layout.as_ref().is_some_and(|layout| {
+                layout
+                    .paths
+                    .get(file)
+                    .is_some_and(|path| super::core::module_at_path(path).is_some())
+            })
     }
 
     pub(crate) fn bundled_input(&self, index: usize) -> Option<(&ParsedSource, &'static str)> {
@@ -302,13 +332,23 @@ impl ModuleAnalysis {
     }
 
     pub(crate) fn package_layout(&self) -> Option<(&[PathBuf], &Path)> {
+        if let Some((paths, root)) = &self.paths {
+            return Some((paths.as_slice(), root.as_path()));
+        }
         self.layout
             .as_ref()
             .map(|layout| (layout.paths.as_slice(), layout.source_root.as_path()))
     }
-    /// Re-analyze edited inputs under this analysis' package layout and manifests.
+
+    /// Re-analyze edited inputs under this analysis' package layout and manifests, or its
+    /// origins.
     pub(crate) fn reanalyze(&self, files: &[(&ParsedSource, &str)]) -> ModuleAnalysis {
-        analyze_sources(files, self.layout.clone())
+        if self.origins.is_empty() {
+            return analyze_sources(files, self.layout.clone());
+        }
+        let mut analysis = analyze_modules(files, &self.origins);
+        analysis.paths.clone_from(&self.paths);
+        analysis
     }
     pub(crate) fn model(&self, file: usize) -> &SemanticModel {
         &self.models[file]
@@ -397,7 +437,7 @@ impl ModuleAnalysis {
         new_name: &str,
     ) -> Option<Vec<(FileId, Range<usize>)>> {
         if files.len() == 1
-            && self.layout.is_none()
+            && self.package_layout().is_none()
             && self
                 .symbol_at(file, offset)
                 .is_none_or(|(definition, _)| definition == file)
@@ -409,7 +449,7 @@ impl ModuleAnalysis {
         let edits = self.references_at(file, offset, true);
         if edits
             .iter()
-            .any(|(edit, _)| edit.index() >= self.source_count)
+            .any(|(edit, _)| edit.index() >= self.source_count || self.is_bundled(edit.index()))
         {
             return None;
         }
@@ -439,7 +479,7 @@ impl ModuleAnalysis {
                     .map_or(original, |(parsed, text)| (parsed, text.as_str()))
             })
             .collect();
-        let updated = analyze_sources(&inputs, self.layout.clone());
+        let updated = self.reanalyze(&inputs);
         let renamed_keys = renamed_keys(self.models.iter().zip(&updated.models));
         let preserved =
             self.models

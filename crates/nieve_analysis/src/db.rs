@@ -250,7 +250,15 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
         .iter()
         .map(|file| file.parse(db).source())
         .collect();
-    ModuleAnalysis::from_models(&parsed, models)
+    let paths = (package.kind(db) == PackageKind::User).then(|| {
+        let paths = inputs
+            .files
+            .iter()
+            .map(|file| file.path(db).as_path().to_owned())
+            .collect();
+        (paths, package.root(db).as_path().join("src"))
+    });
+    ModuleAnalysis::from_models(&parsed, models, inputs.origins.clone(), paths)
 }
 
 /// The one-pass analyzer over the same inputs as [`package_analysis`], kept to check the
