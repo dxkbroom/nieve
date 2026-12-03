@@ -5,10 +5,10 @@
 //! mise run bench:incremental
 //! ```
 //!
-//! Stack `#59` landed stable item-relative `infer_body` caches (merge `492115b`). At 8,000
-//! functions (release, with diagnostics) the post-stack baseline is roughly: cold check ≈ 286 ms
-//! (`infer_body` still 8,000 on first check), body edit ≈ 114 ms (`infer_body` = 1), append ≈
-//! 320 ms → ~255 ms after per-function diagnostics projection, `infer_body` = 1). Assembly probes
+//! Stack `#59` landed stable item-relative `infer_body` caches (merge `492115b`). Stack `#60`
+//! assembly trims clone work: at 8,000 functions (release, with diagnostics) measured targets are
+//! cold check ≈ 253 ms (still 8,000 `infer_body` reads, no full-model clones on check), body edit
+//! ≈ 66 ms (`infer_body` = 1), append ≈ 236 ms (`infer_body` = 1). Assembly probes
 //! (`assembly_probe` feature, on for `bench:incremental`). `file_model` uses cached
 //! `body_projected_model` so IDE reads project one body per edit, not every declaration.
 //! record `file_diagnostics` / `file_model` clone and `project_body_spans` counts. Re-run
@@ -700,9 +700,23 @@ fn large_file_report() {
             let cold_ms = cold.as_secs_f64() * 1e3;
             let append_samples = append.as_ref().unwrap();
             let append_infer = infer_body_count(append_samples);
+            let body_edit_ms = mean_ms(body_edit);
+            let append_ms = mean_ms(append_samples);
             assert_eq!(
                 append_infer, 1,
                 "append must still run a single infer_body after assembly changes"
+            );
+            assert!(
+                cold_ms <= 285.0,
+                "8k cold check regressed past post-#59 baseline (~286 ms): {cold_ms:.1} ms"
+            );
+            assert!(
+                body_edit_ms <= 95.0,
+                "8k body edit regressed past stack-#60 baseline (~66 ms): {body_edit_ms:.1} ms"
+            );
+            assert!(
+                append_ms <= 280.0,
+                "8k append regressed past stack-#60 baseline (~236 ms): {append_ms:.1} ms"
             );
             #[cfg(feature = "assembly_probe")]
             {
@@ -769,9 +783,9 @@ fn large_file_report() {
     {
         println!(
             "\nstable-bodies targets (8k functions, release):\n  \
-             cold check {cold_ms:.0} ms (post-#59 ~286 ms, stack-#59 infer 202 ms)\n  \
-             body edit {body_edit_ms:.0} ms, infer_body={body_edit_infer} (post-#59 ~114 ms)\n  \
-             append {append_ms:.0} ms, infer_body={append_infer} (post-#59 ~320 ms, infer target 1)\n  \
+             cold check {cold_ms:.0} ms (stack-#60 ~253 ms; infer baseline 202 ms)\n  \
+             body edit {body_edit_ms:.0} ms, infer_body={body_edit_infer} (stack-#60 ~66 ms)\n  \
+             append {append_ms:.0} ms, infer_body={append_infer} (stack-#60 ~236 ms)\n  \
              prepend {prepend_ms:.0} ms, infer_body={prepend_infer} (target 1)\n  \
              middle infer_body={middle_infer} (target 1)\n  \
              remove infer_body={remove_infer} (target 0)\n  \
@@ -794,9 +808,9 @@ fn large_file_report() {
     {
         println!(
             "\nstable-bodies targets (8k functions, release):\n  \
-             cold check {cold_ms:.0} ms (post-#59 ~286 ms, stack-#59 infer 202 ms)\n  \
-             body edit {body_edit_ms:.0} ms, infer_body={body_edit_infer} (post-#59 ~114 ms)\n  \
-             append {append_ms:.0} ms, infer_body={append_infer} (post-#59 ~320 ms, infer target 1)\n  \
+             cold check {cold_ms:.0} ms (stack-#60 ~253 ms; infer baseline 202 ms)\n  \
+             body edit {body_edit_ms:.0} ms, infer_body={body_edit_infer} (stack-#60 ~66 ms)\n  \
+             append {append_ms:.0} ms, infer_body={append_infer} (stack-#60 ~236 ms)\n  \
              prepend {prepend_ms:.0} ms, infer_body={prepend_infer} (target 1)\n  \
              middle infer_body={middle_infer} (target 1)\n  \
              remove infer_body={remove_infer} (target 0)"
