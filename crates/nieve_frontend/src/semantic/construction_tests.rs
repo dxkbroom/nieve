@@ -524,3 +524,34 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
         );
     }
 }
+
+#[test]
+fn bundled_types_compare_by_primitive_not_spelling() {
+    let source = "#![scope::import(nv::numeric, as: numbers)]
+function wide(_ value: Int64) -> numbers::Int64 { value }
+function narrow(_ value: Int) -> Int { wide(value) }
+function qualified(_ value: nv::numeric::Int) -> Int64 { narrow(value) }
+function shown() -> Int { qualified(1) }
+";
+    assert_eq!(codes(source), [] as [&str; 0]);
+    let mismatch = "function wide(_ value: Int64) -> Bool { value }";
+    let diagnostics = parse(mismatch).unwrap().diagnostics(mismatch);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(
+        diagnostics[0].message.contains("`Int`") && diagnostics[0].message.contains("`Bool`"),
+        "types display by their bundled names: {}",
+        diagnostics[0].message
+    );
+}
+
+#[test]
+fn bundled_generic_names_take_precedence_over_same_named_structs() {
+    // Pins current resolution order: a bundled name wins over a struct with the same name.
+    // Whether source declarations should shadow bundled types is an open design question.
+    let source = "struct Option {
+    value: Int,
+}
+function make(_ value: Option) -> Int { value.value }
+";
+    assert_eq!(codes(source), ["nv::semantic::type_argument_count"]);
+}

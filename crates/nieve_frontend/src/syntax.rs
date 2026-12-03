@@ -182,7 +182,8 @@ impl ParsedSource {
         }
         let span = token.byte_range();
         let name = source.get(span.clone())?;
-        let info = semantic::builtin_type_info(name)?;
+        let core = semantic::CoreTypes::bundled();
+        let info = core.info(name)?;
         let signature = if info.parameters.is_empty() {
             name.to_owned()
         } else {

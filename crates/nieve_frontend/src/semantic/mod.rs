@@ -13,7 +13,7 @@ mod records;
 mod resolve;
 mod types;
 
-pub(crate) use builtins::builtin_type_info;
+pub(crate) use builtins::CoreTypes;
 pub use constant_name::ConstantNameFix;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub use import_fix::ImportFix;

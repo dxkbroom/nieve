@@ -5,7 +5,11 @@ use crate::{
     ast::{Argument, Expr},
 };
 
-use super::{model::FunctionInfo, resolve::expression_span, types::Type};
+use super::{
+    model::FunctionInfo,
+    resolve::expression_span,
+    types::{Primitive, Type},
+};
 
 pub(super) enum Mismatch<'a> {
     TypeArgumentCount(usize),
@@ -116,7 +120,7 @@ fn match_argument<'a>(
     expected: &Type<'a>,
     actual: &Type<'a>,
 ) -> Result<(), Mismatch<'a>> {
-    if *actual == Type::Builtin("Never") {
+    if *actual == Type::Builtin(Primitive::Never) {
         return Ok(());
     }
     if let Type::Parameter { index: slot, .. } = *expected {

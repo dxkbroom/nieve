@@ -1,4 +1,11 @@
-pub(super) fn number_type(target: &str, value: &str, fractional: bool) -> Result<(), String> {
+use super::types::Primitive;
+
+pub(super) fn number_type(
+    primitive: Option<Primitive>,
+    target: &str,
+    value: &str,
+    fractional: bool,
+) -> Result<(), String> {
     let digits = value.replace('_', "");
     let unsigned_digits = digits.strip_prefix('-').unwrap_or(&digits);
     let (radix, magnitude) = match unsigned_digits.as_bytes().get(..2) {
@@ -7,9 +14,7 @@ pub(super) fn number_type(target: &str, value: &str, fractional: bool) -> Result
         Some(b"0o" | b"0O") => (8, &unsigned_digits[2..]),
         _ => (10, unsigned_digits),
     };
-    let primitive = super::builtins::builtin_type_info(target)
-        .map(|ty| ty.primitive)
-        .unwrap_or_default();
+    let primitive = primitive.map(Primitive::hook).unwrap_or_default();
     let out_of_range = || format!("numeric literal is out of range for `{target}`");
     match primitive {
         "float64" | "float32" => {
