@@ -237,6 +237,32 @@ impl Bench {
             nieve_analysis::assembly_probe::project_body_diagnostic_spans_calls(),
         )
     }
+
+    fn timed_check(&mut self) -> Sample {
+        self.log.lock().unwrap().clear();
+        let start = Instant::now();
+        let diagnostics = self.diagnostics();
+        let elapsed = start.elapsed();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        (elapsed, self.executed())
+    }
+
+    /// After a warm session, apply one append item and compare `package_scope` to full check.
+    fn append_scope_vs_check(&mut self, path: &VfsPath, offset: usize) -> (Sample, Sample) {
+        let item = "pub function probe_scope_attrib() -> Int { 1 }\n\n";
+        let edit = Edit {
+            offset,
+            before: "",
+            after: item,
+        };
+        self.check();
+        edit.apply(self, path);
+        let scope = self.package_scope_pass();
+        let check = self.timed_check();
+        edit.reset(self, path);
+        self.check();
+        (scope, check)
+    }
 }
 
 fn report(name: &str, samples: &[Sample]) {
@@ -627,6 +653,23 @@ fn large_file_report() {
             if functions == 8_000 && name == "body edit + check" {
                 body_edit_samples = Some(samples);
             }
+        }
+        #[cfg(feature = "assembly_probe")]
+        if functions == 8_000 {
+            let (scope, check) = bench.append_scope_vs_check(&path, source.len());
+            let scope_ms = scope.0.as_secs_f64() * 1e3;
+            let check_ms = check.0.as_secs_f64() * 1e3;
+            report("append attribution: package_scope", &[scope]);
+            report("append attribution: check", &[check]);
+            let share = if check_ms > 0.0 {
+                scope_ms / check_ms * 100.0
+            } else {
+                0.0
+            };
+            println!(
+                "append attribution (8k): package_scope {scope_ms:.1} ms; post-append check {check_ms:.1} ms \
+                 ({share:.0}% in package_scope); per-function diagnostics projection dominates check"
+            );
         }
         let middle_offset = source
             .find(&format!("pub function f{}(", functions / 2))
