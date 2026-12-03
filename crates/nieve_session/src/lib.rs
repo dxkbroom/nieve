@@ -5,15 +5,22 @@
 //! read-only database handle that can move to another thread. Writing to the session cancels
 //! queries still running on older snapshots; their methods then return [`Cancelled`].
 
-use std::{collections::HashMap, io, panic::AssertUnwindSafe, path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    io,
+    panic::AssertUnwindSafe,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use nieve_analysis::{
     Diagnostic, FileId, ModuleAnalysis, Package, ParsedSource,
-    db::{self, Database, PackageData, PackageLayout, SessionConfig, SourceFile},
+    db::{self, Database, PackageLayout, SessionConfig},
 };
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
+pub use nieve_analysis::db::{PackageData, SourceFile};
 pub use salsa::Cancelled;
 
 /// Where the session reads file text from.
@@ -126,20 +133,27 @@ impl Session {
     /// Load the package at `root` with the files of its workspace dependencies and the manifests
     /// that own them. Two spellings of the same directory yield the same package.
     pub fn load_package(&mut self, root: &Path) -> io::Result<PackageData> {
-        let root = VfsPath::canonical(root)?;
-        let package = Package::at(root.as_path())?.ok_or_else(|| {
+        let package = Package::at(root)?.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("{}: no package.nv", root.as_path().display()),
+                format!("{}: no package.nv", root.display()),
             )
         })?;
         let paths = package.analysis_source_files()?;
-        let files = paths
-            .iter()
-            .map(|path| self.load_file(path))
-            .collect::<io::Result<Vec<_>>>()?;
+        self.load_package_files(root, &paths)
+    }
+
+    /// Load the package at `root` as an analysis unit over exactly `paths`, for example the
+    /// package's own files plus a loose file being checked in its context.
+    pub fn load_package_files(
+        &mut self,
+        root: &Path,
+        paths: &[PathBuf],
+    ) -> io::Result<PackageData> {
+        let root = VfsPath::canonical(root)?;
+        let files = self.load_files(paths)?;
         let source_root = root.as_path().join("src");
-        let manifests = nieve_analysis::read_manifests(&paths, &source_root);
+        let manifests = nieve_analysis::read_manifests(paths, &source_root);
         Ok(self.set_package(
             root,
             files,
@@ -148,6 +162,21 @@ impl Session {
                 manifests,
             }),
         ))
+    }
+
+    /// Load `paths` as standalone files that see each other and the bundled package, but no
+    /// package manifest. The unit is identified by `directory`.
+    pub fn load_standalone(
+        &mut self,
+        directory: &Path,
+        paths: &[PathBuf],
+    ) -> io::Result<PackageData> {
+        let files = self.load_files(paths)?;
+        Ok(self.set_package(VfsPath::new(directory)?, files, None))
+    }
+
+    fn load_files(&mut self, paths: &[PathBuf]) -> io::Result<Vec<SourceFile>> {
+        paths.iter().map(|path| self.load_file(path)).collect()
     }
 
     /// A read-only view of the current inputs that can move to another thread.
