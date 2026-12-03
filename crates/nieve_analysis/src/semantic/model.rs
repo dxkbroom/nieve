@@ -198,6 +198,15 @@ pub(crate) struct FieldSymbol {
     pub(crate) signature: String,
 }
 impl SemanticModel {
+    pub(crate) fn effect_targets(
+        &self,
+        caller: usize,
+    ) -> impl Iterator<Item = &super::effects::CallTarget> {
+        self.effects
+            .iter()
+            .filter_map(move |effect| (effect.caller == Some(caller)).then_some(&effect.target))
+    }
+
     /// Rewrite every byte position, for results computed in other coordinates. `map` takes the
     /// file a position belongs to, since visible callables and structs point into other files.
     pub(crate) fn map_positions(&mut self, file: usize, map: &dyn Fn(usize, usize) -> usize) {

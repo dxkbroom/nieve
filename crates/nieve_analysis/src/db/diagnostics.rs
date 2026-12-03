@@ -7,8 +7,9 @@
 use nieve_base::Diagnostic;
 
 use super::{
-    Db, FunctionId, PackageData, SourceFile, bodies::infer_body, effects::function_effects,
-    items::item_span_map, package_functions, package_inputs, package_scope,
+    CallableKind, Db, FunctionId, PackageData, SourceFile, bodies::infer_body,
+    effects::function_effects, items::item_span_map, package_functions, package_inputs,
+    package_scope,
 };
 use crate::semantic::with_syntax_errors;
 
@@ -54,14 +55,9 @@ pub fn file_diagnostics(
         .position(|&input| input == file)?;
     let scoped = package_scope(db, package);
     let scope = &scoped.scope;
-    let bodies: Vec<_> = package_functions(db, package)
+    let bodies: Vec<_> = file_functions(db, package, file)
         .iter()
-        .filter_map(|&function| {
-            let position = function.position(db)?;
-            (scope.declaration_file(position) == index)
-                .then(|| infer_body(db, function).0.as_ref())
-                .flatten()
-        })
+        .filter_map(|&function| infer_body(db, function).0.as_ref())
         .collect();
     let escaping = |callee| function_effects(db, FunctionId::at(db, package, callee)).clone();
     let mut diagnostics = scope.file_diagnostics(
@@ -81,6 +77,28 @@ pub fn file_diagnostics(
     ))
 }
 
+/// Declared callables owned by one analysis input, in declaration order.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn file_functions(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+) -> Vec<FunctionId<'_>> {
+    let inputs = package_inputs(db, package);
+    let Some(index) = inputs.files.iter().position(|&input| input == file) else {
+        return Vec::new();
+    };
+    let scoped = package_scope(db, package);
+    package_functions(db, package)
+        .iter()
+        .copied()
+        .enumerate()
+        .filter_map(|(position, function)| {
+            (scoped.scope.declaration_file(position) == index).then_some(function)
+        })
+        .collect()
+}
+
 /// The callables each initializer of `package` delegates to. Compared, so editing a body that
 /// does not change a delegation leaves the cycle checks of other files alone.
 #[salsa::tracked(returns(ref))]
@@ -88,6 +106,8 @@ pub(crate) fn initializer_delegations(db: &dyn Db, package: PackageData) -> Vec<
     let scoped = package_scope(db, package);
     let bodies = package_functions(db, package)
         .iter()
-        .filter_map(|&function| infer_body(db, function).0.as_ref());
+        .copied()
+        .filter(|&function| function.key(db).kind == CallableKind::Initializer)
+        .filter_map(|function| infer_body(db, function).0.as_ref());
     scoped.scope.delegations(scoped.models.iter().chain(bodies))
 }

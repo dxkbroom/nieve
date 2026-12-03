@@ -22,6 +22,7 @@ pub use constant_name::ConstantNameFix;
 pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub(crate) use def_key::DefKey;
+pub(crate) use effects::CallTarget;
 pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};

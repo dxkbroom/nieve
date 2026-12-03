@@ -906,27 +906,11 @@ impl PackageScope {
         diagnostics
     }
 
-    /// What callable `index` throws: its declared `throws` type, or else everything its calls
-    /// throw. `models` hold the calls it makes (its file's model before bodies, and its body);
-    /// `callee` gives what another callable throws.
-    pub(crate) fn callable_effects(
-        &self,
-        index: usize,
-        models: &[&SemanticModel],
-        mut callee: impl FnMut(usize) -> EffectSet,
-    ) -> EffectSet {
-        let function = &self.functions[index];
-        let mut effects = super::effects::declared(function);
-        if function.error_type.is_some() {
-            return effects;
-        }
-        for effect in models.iter().flat_map(|model| &model.effects) {
-            if effect.caller == Some(index) {
-                let thrown = callee(effect.target.id);
-                effects.extend(effect.target.each_error(&thrown));
-            }
-        }
-        effects
+    /// The explicit `throws` clause, including an empty set when it names `Never`.
+    pub(crate) fn effect_ceiling(&self, index: usize) -> Option<EffectSet> {
+        let function = self.functions.get(index)?;
+        function.error_type.as_ref()?;
+        Some(super::effects::declared(function))
     }
 
     /// Whether callable `index` is implemented by the host: declared without a body in a module

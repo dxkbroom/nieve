@@ -10,9 +10,9 @@ use super::{
     types::{EffectSet, Primitive, Type},
 };
 
-#[derive(Clone)]
-pub(super) struct CallTarget {
-    pub id: usize,
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct CallTarget {
+    pub(crate) id: usize,
     pub substitutions: Vec<Option<Type>>,
 }
 
@@ -24,7 +24,7 @@ impl CallTarget {
 
     /// The callee's errors with this call's type arguments substituted, one per callee error,
     /// so two errors that substitute to the same type appear twice.
-    pub(super) fn each_error<'a>(
+    pub(crate) fn each_error<'a>(
         &'a self,
         callee: &'a EffectSet,
     ) -> impl Iterator<Item = Type> + 'a {

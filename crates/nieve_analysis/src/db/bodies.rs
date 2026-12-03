@@ -73,7 +73,10 @@ pub fn function_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<
 pub(crate) struct BodyInference(pub(crate) Option<crate::semantic::SemanticModel>);
 
 #[salsa::tracked(returns(copy))]
-fn body_owner<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<(usize, usize)> {
+pub(super) fn body_owner<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<(usize, usize)> {
     let scope = &package_scope(db, function.package(db)).scope;
     let index = function.position(db)?;
     (index < scope.declaration_count()).then(|| (index, scope.declaration_file(index)))

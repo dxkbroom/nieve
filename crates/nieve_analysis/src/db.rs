@@ -325,11 +325,8 @@ pub(crate) fn file_model(
     let index = inputs.files.iter().position(|&input| input == file)?;
     let ScopedPackage { scope, models, .. } = package_scope(db, package);
     let mut model = models[index].clone();
-    for &function in package_functions(db, package) {
-        if let Some(position) = function.position(db)
-            && scope.declaration_file(position) == index
-            && let BodyInference(Some(body)) = bodies::infer_body(db, function)
-        {
+    for &function in diagnostics::file_functions(db, package, file) {
+        if let BodyInference(Some(body)) = bodies::infer_body(db, function) {
             model.append_body(body);
         }
     }

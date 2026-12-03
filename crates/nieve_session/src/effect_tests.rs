@@ -235,3 +235,82 @@ fn generic_errors_are_substituted_through_a_cycle() {
         ["throws E", "throws Failure", "throws Failure"]
     );
 }
+
+#[test]
+fn removing_a_throw_only_rechecks_the_affected_files() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/app/package.nv"),
+        "#![project::package(app)]\n".into(),
+    );
+    let leaf_path = VfsPath::in_memory("/app/src/leaf.nv");
+    let leaf_body = "throw(Failure(code: 1))";
+    let leaf = session.set_file_text(
+        leaf_path.clone(),
+        formatdoc! {"
+            struct Failure {{ code: Int }}
+            pub function leaf() -> Int {{ {leaf_body} }}
+        "}
+        .into(),
+    );
+    let caller = session.set_file_text(
+        VfsPath::in_memory("/app/src/main.nv"),
+        indoc! {"
+            #![scope::import(leaf, members: [leaf])]
+            function main() -> Int throws Never { leaf() }
+        "}
+        .into(),
+    );
+    let other = session.set_file_text(
+        VfsPath::in_memory("/app/src/other.nv"),
+        "function unrelated() -> Int { 0 }\n".into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/app"),
+        PackageKind::User,
+        Some(manifest),
+        vec![leaf, caller, other],
+    );
+    let check = |session: &Session| {
+        let snapshot = session.snapshot();
+        [leaf, caller, other].map(|file| {
+            snapshot
+                .diagnostics(package, file)
+                .unwrap()
+                .unwrap()
+                .into_iter()
+                .map(|diagnostic| diagnostic.code)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        check(&session),
+        [vec![], vec!["nv::semantic::escaping_error"], vec![]]
+    );
+    super::scope_tests::executed(&session, &log);
+
+    let offset = session.snapshot().text(leaf).find(leaf_body).unwrap();
+    assert_eq!(
+        session.edit_file(&leaf_path, offset..offset + leaf_body.len(), "1"),
+        Some(leaf)
+    );
+    assert!(check(&session).iter().all(Vec::is_empty));
+    let ran = super::scope_tests::executed(&session, &log);
+    assert_eq!(
+        ran.iter()
+            .filter(|query| *query == "file_diagnostics")
+            .count(),
+        2,
+        "{ran:?}"
+    );
+    assert_eq!(
+        ran.iter().filter(|query| *query == "infer_body").count(),
+        1,
+        "{ran:?}"
+    );
+    assert!(
+        !ran.iter().any(|query| query == "initializer_delegations"),
+        "{ran:?}"
+    );
+}
