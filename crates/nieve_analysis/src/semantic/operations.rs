@@ -207,7 +207,7 @@ impl Operations {
                 });
                 return None;
             }
-            Type::Hole => return None,
+            Type::Hole | Type::Function(_) => return None,
         };
         operation.functions.push(Contribution {
             function: index,

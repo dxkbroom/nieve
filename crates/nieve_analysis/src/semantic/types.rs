@@ -158,6 +158,87 @@ pub(super) enum Type {
         index: usize,
         name: Name,
     },
+    /// The type of a callable. The language has no syntax for it yet; analysis uses it to
+    /// describe declared callables. Boxed so other types stay small.
+    Function(Arc<FunctionType>),
+}
+
+/// A callable's parameter types, return type and the errors it may throw.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct FunctionType {
+    pub(super) parameters: Vec<Type>,
+    pub(super) return_type: Type,
+    pub(super) effects: EffectSet,
+}
+
+impl Type {
+    pub(super) fn function(parameters: Vec<Type>, return_type: Type, effects: EffectSet) -> Self {
+        Self::Function(Arc::new(FunctionType {
+            parameters,
+            return_type,
+            effects,
+        }))
+    }
+}
+
+/// The errors a computation may throw, as a set of types.
+///
+/// The order is canonical (by rendered name, then insertion), so two sets with the same members
+/// compare equal however they were built.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct EffectSet {
+    errors: Vec<Type>,
+}
+
+impl EffectSet {
+    /// Add `error`; returns whether it was new.
+    pub(super) fn insert(&mut self, error: Type) -> bool {
+        if self.errors.contains(&error) {
+            return false;
+        }
+        let name = error.to_string();
+        let position = self
+            .errors
+            .partition_point(|existing| existing.to_string() <= name);
+        self.errors.insert(position, error);
+        true
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Type> {
+        self.errors.iter()
+    }
+
+    /// Replace type parameters in every member; a member that cannot be substituted is dropped.
+    pub(super) fn substitute(&self, types: &[Option<Type>]) -> Self {
+        self.iter()
+            .filter_map(|error| error.substitute(types))
+            .collect()
+    }
+
+    /// `throws A | B`, with names sorted and repeated names shown once; `None` when empty.
+    pub(super) fn label(&self) -> Option<String> {
+        let mut names: Vec<_> = self.iter().map(ToString::to_string).collect();
+        names.dedup();
+        (!names.is_empty()).then(|| format!("throws {}", names.join(" | ")))
+    }
+}
+
+impl FromIterator<Type> for EffectSet {
+    fn from_iter<I: IntoIterator<Item = Type>>(iter: I) -> Self {
+        let mut set = Self::default();
+        for error in iter {
+            set.insert(error);
+        }
+        set
+    }
+}
+
+impl Extend<Type> for EffectSet {
+    fn extend<I: IntoIterator<Item = Type>>(&mut self, iter: I) {
+        for error in iter {
+            self.insert(error);
+        }
+    }
 }
 
 impl Type {
@@ -170,6 +251,15 @@ impl Type {
                 args.iter()
                     .map(|ty| ty.substitute(types))
                     .collect::<Option<_>>()?,
+            )),
+            Self::Function(function) => Some(Self::function(
+                function
+                    .parameters
+                    .iter()
+                    .map(|ty| ty.substitute(types))
+                    .collect::<Option<_>>()?,
+                function.return_type.substitute(types)?,
+                function.effects.substitute(types),
             )),
         }
     }
@@ -186,6 +276,19 @@ impl Type {
                     .map(|ty| ty.partially_substitute(types))
                     .collect(),
             ),
+            Self::Function(function) => Self::function(
+                function
+                    .parameters
+                    .iter()
+                    .map(|ty| ty.partially_substitute(types))
+                    .collect(),
+                function.return_type.partially_substitute(types),
+                function
+                    .effects
+                    .iter()
+                    .map(|ty| ty.partially_substitute(types))
+                    .collect(),
+            ),
             _ => self.clone(),
         }
     }
@@ -194,6 +297,10 @@ impl Type {
         match self {
             Self::Hole => true,
             Self::Applied(_, args) => args.iter().any(Self::contains_hole),
+            Self::Function(function) => {
+                function.parameters.iter().any(Self::contains_hole)
+                    || function.return_type.contains_hole()
+            }
             _ => false,
         }
     }
@@ -211,11 +318,89 @@ impl Display for Type {
             }
             return f.write_str(">");
         }
+        if let Self::Function(function) = self {
+            f.write_str("function(")?;
+            for (index, parameter) in function.parameters.iter().enumerate() {
+                if index > 0 {
+                    f.write_str(", ")?;
+                }
+                write!(f, "{parameter}")?;
+            }
+            write!(f, ") -> {}", function.return_type)?;
+            if let Some(label) = function.effects.label() {
+                write!(f, " {label}")?;
+            }
+            return Ok(());
+        }
         f.write_str(match self {
             Self::Builtin(primitive) => primitive.display(),
             Self::Struct { name, .. } | Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",
-            Self::Applied(..) => unreachable!(),
+            Self::Applied(..) | Self::Function(_) => unreachable!(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nieve_base::Name;
+
+    use super::{EffectSet, Primitive, Type};
+    use crate::semantic::def_key::{ItemKey, ItemKind};
+
+    fn error(name: &str, index: usize) -> Type {
+        Type::Struct {
+            index,
+            key: ItemKey::new(0, ItemKind::Struct, index),
+            name: Name::new(name),
+        }
+    }
+
+    #[test]
+    fn effect_sets_are_canonical() {
+        let forward: EffectSet = [error("Timeout", 0), error("Invalid", 1)]
+            .into_iter()
+            .collect();
+        let mut backward = EffectSet::default();
+        assert!(backward.insert(error("Invalid", 1)));
+        assert!(backward.insert(error("Timeout", 0)));
+        assert!(!backward.insert(error("Timeout", 0)));
+        assert_eq!(forward, backward);
+        assert_eq!(forward.label().as_deref(), Some("throws Invalid | Timeout"));
+        // Two distinct types with one name are both members but are named once.
+        let shadowed: EffectSet = [error("Invalid", 1), error("Invalid", 2)]
+            .into_iter()
+            .collect();
+        assert_eq!(shadowed.iter().count(), 2);
+        assert_eq!(shadowed.label().as_deref(), Some("throws Invalid"));
+        assert_eq!(EffectSet::default().label(), None);
+    }
+
+    #[test]
+    fn function_types_render_and_substitute() {
+        let parameter = Type::Parameter {
+            function: 0,
+            index: 0,
+            name: Name::new("E"),
+        };
+        let ty = Type::function(
+            vec![Type::Builtin(Primitive::Int64), Type::Hole],
+            Type::Builtin(Primitive::Bool),
+            [parameter, error("Invalid", 1)].into_iter().collect(),
+        );
+        assert_eq!(
+            ty.to_string(),
+            "function(Int, ?) -> Bool throws E | Invalid"
+        );
+        assert!(ty.contains_hole());
+        let substituted = ty.partially_substitute(&[Some(error("Timeout", 2))]);
+        assert_eq!(
+            substituted.to_string(),
+            "function(Int, ?) -> Bool throws Invalid | Timeout"
+        );
+        assert_eq!(
+            ty.substitute(&[Some(error("Timeout", 2))]),
+            Some(substituted)
+        );
     }
 }
