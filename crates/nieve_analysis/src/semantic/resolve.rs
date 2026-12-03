@@ -1803,7 +1803,7 @@ impl SemanticModel {
         kind: DollarKind,
         span: Range<usize>,
         _body: Body<'_>,
-        _scope: Scope<'_>,
+        scope: Scope<'_>,
     ) -> Option<Type> {
         match kind {
             DollarKind::Implicit(index) => {
@@ -1821,7 +1821,18 @@ impl SemanticModel {
                 );
                 None
             }
-            DollarKind::Hole | DollarKind::Topic => None,
+            DollarKind::Topic => {
+                if let Some(pipe) = scope.pipe {
+                    return pipe.clone();
+                }
+                self.report(
+                    "nv::semantic::pipeline_topic",
+                    "`$$` is only valid in a pipeline stage".into(),
+                    span,
+                );
+                None
+            }
+            DollarKind::Hole => None,
         }
     }
 

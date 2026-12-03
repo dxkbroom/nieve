@@ -2791,17 +2791,8 @@
                 "type": "FIELD",
                 "name": "stage",
                 "content": {
-                  "type": "CHOICE",
-                  "members": [
-                    {
-                      "type": "SYMBOL",
-                      "name": "call_expression"
-                    },
-                    {
-                      "type": "SYMBOL",
-                      "name": "field_expression"
-                    }
-                  ]
+                  "type": "SYMBOL",
+                  "name": "_value_expression"
                 }
               }
             ]

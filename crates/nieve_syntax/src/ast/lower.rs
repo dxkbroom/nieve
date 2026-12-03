@@ -440,7 +440,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             let mut cursor = node.walk();
             for stage_node in node.children_by_field_name("stage", &mut cursor) {
                 let mut stage = expression(stage_node, source)?;
-                if !has_placeholder(stage_node, source)
+                if !stage_mentions_topic(stage_node)
                     && let Expr::Call {
                         arguments,
                         callee: Some(callee),
@@ -454,10 +454,10 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                         Argument {
                             span: span.clone(),
                             label: None,
-                            value: Some(Expr::Name(Text {
-                                text: Name::new("_"),
+                            value: Some(Expr::Dollar {
                                 span,
-                            })),
+                                kind: DollarKind::Topic,
+                            }),
                         },
                     );
                 }
@@ -576,21 +576,15 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
     }
 }
 
-fn has_placeholder(node: Node<'_>, source: &str) -> bool {
-    if node.kind() == "pipeline_expression" {
-        return node
-            .child_by_field_name("left")
-            .is_some_and(|left| has_placeholder(left, source));
+fn stage_mentions_topic(node: Node<'_>) -> bool {
+    if node.kind() == "pipeline_topic" {
+        return true;
     }
-    if node.kind() == "identifier" {
-        return source.get(node.byte_range()) == Some("_")
-            && node
-                .parent()
-                .is_none_or(|parent| !["qualified_name", "type_name"].contains(&parent.kind()));
+    if node.kind() == "pipeline_expression" {
+        return false;
     }
     let mut cursor = node.walk();
-    node.named_children(&mut cursor)
-        .any(|child| has_placeholder(child, source))
+    node.named_children(&mut cursor).any(stage_mentions_topic)
 }
 
 fn arguments(node: Node<'_>, source: &str) -> Vec<Argument> {
