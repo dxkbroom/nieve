@@ -782,6 +782,51 @@ function rejected() -> Result<String, InvalidConfig> { .Err(InvalidConfig(messag
     );
 }
 
+const OUTCOME: &str = r#"
+#![scope::import(nv::op, members: [concat])]
+struct MissingName {}
+struct InvalidPort { value: Int }
+struct InvalidConfig { message: String }
+function prefix_hello(_ name: String) -> String { "hello " |> concat(name) }
+function parse_port(_ value: Int) -> Int throws InvalidPort { value }
+"#;
+
+#[test]
+fn option_and_result_methods_type_check() {
+    let ok = [
+        "function display_name(_ nickname: Option<String>) -> String { nickname.unwrap_or(\"Anonymous\") }",
+        "function has_nickname(_ nickname: Option<String>) -> Bool { nickname.is_some() }",
+        "function missing(_ nickname: Option<String>) -> Bool { nickname.is_none() }",
+        "function greeting(_ nickname: Option<String>) -> Option<String> { nickname.map(prefix_hello) }",
+        "function require_name(_ nickname: Option<String>) -> String throws MissingName { nickname.or_throw(MissingName()) }",
+        "function port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort { outcome.or_throw() }",
+        "function qualified(_ nickname: Option<String>) -> String { Option::unwrap_or(nickname, \"Anonymous\") }",
+        "function parse_optional(_ value: Option<Int>) -> Option<Int> throws InvalidPort { value.map(parse_port) }",
+        "function mapped(_ outcome: Result<Int, InvalidPort>) -> Result<String, InvalidPort> { outcome.map(prefix_from_int) }\nfunction prefix_from_int(_ value: Int) -> String { \"n\" }",
+        "function rewritten(_ outcome: Result<Int, InvalidPort>) -> Result<Int, InvalidConfig> { outcome.map_err(as_config) }\nfunction as_config(_ error: InvalidPort) -> InvalidConfig { InvalidConfig(message: \"port\") }",
+    ];
+    for body in ok {
+        let source = format!("{OUTCOME}\n{body}\n");
+        assert_eq!(codes(&source), [] as [&str; 0], "{body}");
+    }
+    let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
+        {OUTCOME}
+        function parse_optional(_ value: Option<Int>) -> Option<Int> {{
+            value.map(parse_port)
+        }}
+    "#});
+    let labels: Vec<_> = analyzed
+        .analysis()
+        .inferred_throws(crate::FileId::new(0))
+        .iter()
+        .map(|throws| throws.label.as_str())
+        .collect();
+    assert!(
+        labels.iter().any(|label| *label == "throws InvalidPort"),
+        "{labels:?}"
+    );
+}
+
 const USER: &str = "
 struct User {
     name: String,

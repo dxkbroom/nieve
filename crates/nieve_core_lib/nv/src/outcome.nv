@@ -6,8 +6,48 @@ pub enum Option<T> {
     None,
 }
 
+impl<T> Option<T> {
+    #[compiler::intrinsic("option.is_some")]
+    pub function is_some(self) -> Bool;
+
+    #[compiler::intrinsic("option.is_none")]
+    pub function is_none(self) -> Bool;
+
+    #[compiler::intrinsic("option.unwrap_or")]
+    pub function unwrap_or(self, _ default: T) -> T;
+
+    #[compiler::intrinsic("option.or_throw")]
+    pub function or_throw<E>(self, _ error: E) -> T throws E;
+
+    #[compiler::intrinsic("option.map")]
+    pub function map<U>(
+        self,
+        _ transform: function(_ value: T) -> U
+    ) -> Option<U>;
+}
+
 // Either a successful value of type `T` or an error of type `E`.
 pub enum Result<T, E> {
     Ok(T),
     Err(E),
+}
+
+impl<T, E> Result<T, E> {
+    #[compiler::intrinsic("result.unwrap_or")]
+    pub function unwrap_or(self, _ default: T) -> T;
+
+    #[compiler::intrinsic("result.or_throw")]
+    pub function or_throw(self) -> T throws E;
+
+    #[compiler::intrinsic("result.map")]
+    pub function map<U>(
+        self,
+        _ transform: function(_ value: T) -> U
+    ) -> Result<U, E>;
+
+    #[compiler::intrinsic("result.map_err")]
+    pub function map_err<F>(
+        self,
+        _ transform: function(_ error: E) -> F
+    ) -> Result<T, F>;
 }

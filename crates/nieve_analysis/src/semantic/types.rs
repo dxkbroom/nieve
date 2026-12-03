@@ -332,6 +332,10 @@ impl EffectSet {
         self.errors.iter()
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.errors.is_empty()
+    }
+
     /// Replace type parameters in every member; a member that cannot be substituted is dropped.
     pub(super) fn substitute(&self, types: &[Option<Type>]) -> Self {
         self.iter()

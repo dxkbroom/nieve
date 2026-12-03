@@ -46,7 +46,10 @@ let display = match nickname {
 
 `Option` and `Result` in `nv::outcome` (and the prelude) are these enums, not opaque primitives.
 Construction uses `.Some(x)` / `.None` and `.Ok(value)` / `.Err(error)` when the expected type is
-known, and `Option::Some(x)` / `Option::None` otherwise. User-defined enums use the same commas,
+known, and `Option::Some(x)` / `Option::None` otherwise. Inherent methods live in `impl` blocks:
+`is_some`, `is_none`, `unwrap_or`, `or_throw`, and `map` on `Option`; `unwrap_or`, `or_throw`,
+`map`, and `map_err` on `Result`. Call them as `nickname.unwrap_or("Anonymous")` or
+`Option::unwrap_or(nickname, "Anonymous")`. User-defined enums use the same commas,
 payloads, and construction: `Color::Blue`, `Slot::Filled(7)`, and `.None` when the expected type is
 known. Pattern matching is still out of scope. Prefer explicit `Option<T>` over implicit nullable
 references. Use PascalCase variants and snake_case ordinary members. `T?` shorthand remains open;
@@ -305,9 +308,10 @@ struct ImportRecord {
 }
 ```
 
-An explicit Result should not automatically unwrap in an ordinary pipeline. A helper such as
-`or_throw()` can turn its error branch back into a throwing computation. The actual
-report-preserving conversion contract needs specification.
+An explicit Result should not automatically unwrap in an ordinary pipeline. `or_throw()` on
+`Result` puts the `Err` payload back on the throw channel; `or_throw(error)` on `Option` raises
+the given error when the value is `None`. If `map`'s transform throws, those errors propagate as
+ordinary thrown types. The report-preserving conversion contract needs specification.
 
 ## 6. Intrinsic failure introduction and handling (preferred)
 

@@ -624,5 +624,6 @@ pub(super) fn builder(
         definition: DefKey::Item(record.key),
         body: BodyKey::Item(record.key),
         error_type: None,
+        intrinsic: None,
     }
 }

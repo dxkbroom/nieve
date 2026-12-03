@@ -103,9 +103,17 @@ pub(crate) struct FunctionInfo {
     /// Owner of the locals declared in this callable's bodies.
     pub(super) body: BodyKey,
     pub(super) error_type: Option<Type>,
+    pub(super) intrinsic: Option<String>,
 }
 
 impl FunctionInfo {
+    pub(super) fn propagates_callback_throws(&self) -> bool {
+        matches!(
+            self.intrinsic.as_deref(),
+            Some("option.map" | "result.map" | "result.map_err")
+        )
+    }
+
     /// The key of a declared callable; `None` for struct builders and file-level bodies.
     pub(super) fn key(&self) -> Option<FunctionKey> {
         match (self.definition, self.body) {
