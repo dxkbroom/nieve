@@ -176,3 +176,26 @@ fn snapshots_move_across_threads() {
     fn assert_send<T: Send>() {}
     assert_send::<Snapshot>();
 }
+
+#[test]
+fn edits_reparse_incrementally_and_reject_bad_ranges() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/edit.nv");
+    let file = session.set_file_text(path.clone(), "function main() -> Int { 1 }\n".into());
+    assert_eq!(session.edit_file(&path, 25..26, "2"), Some(file));
+    assert_eq!(session.edit_file(&path, 0..0, "// é\n"), Some(file));
+    // Inside the two-byte `é`.
+    assert_eq!(session.edit_file(&path, 4..5, "x"), None);
+    assert_eq!(session.edit_file(&path, 0..1000, ""), None);
+    assert_eq!(
+        session.edit_file(&VfsPath::in_memory("/memory/missing.nv"), 0..0, ""),
+        None
+    );
+    let snapshot = session.snapshot();
+    let text = snapshot.text(file);
+    assert_eq!(&*text, "// é\nfunction main() -> Int { 2 }\n");
+    assert_eq!(
+        snapshot.parse(file).pretty_tree(&text),
+        parse(&text).unwrap().pretty_tree(&text)
+    );
+}

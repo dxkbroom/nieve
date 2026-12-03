@@ -101,6 +101,43 @@ impl Session {
         file
     }
 
+    /// Replace byte `range` of `path`'s text with `replacement` and reparse incrementally. Returns
+    /// the file, or `None` if the session has no such file or `range` is not on character
+    /// boundaries of its text.
+    pub fn edit_file(
+        &mut self,
+        path: &VfsPath,
+        range: std::ops::Range<usize>,
+        replacement: &str,
+    ) -> Option<SourceFile> {
+        let file = self.file(path)?;
+        file.edit_text(&mut self.db, range, replacement)
+            .then_some(file)
+    }
+
+    /// Re-read `path` through the VFS if the session has it, for example after it changed on
+    /// disk or an editor closed it. Returns the file, or `None` if it is unknown or unreadable.
+    pub fn reload_file(&mut self, path: &VfsPath) -> Option<SourceFile> {
+        self.file(path)?;
+        let text = self.vfs.read_to_string(path.as_path()).ok()?;
+        Some(self.set_file_text(path.clone(), text.into()))
+    }
+
+    /// Replace the own files of `package`, keeping its root, kind and manifest.
+    pub fn set_package_files(&mut self, package: PackageData, files: Vec<SourceFile>) {
+        let root = package.root(&self.db).clone();
+        let kind = package.kind(&self.db);
+        let manifest = package.manifest(&self.db);
+        self.set_package(root, kind, manifest, files);
+    }
+
+    /// Forget the package rooted at `root`. Its files stay loaded.
+    pub fn remove_package(&mut self, root: &VfsPath) {
+        if self.packages.remove(root).is_some() {
+            self.update_config();
+        }
+    }
+
     /// Read `path` through the VFS unless the session already has it, and return its input.
     /// Errors name `path` as given.
     pub fn load_file(&mut self, path: &Path) -> io::Result<SourceFile> {
@@ -303,6 +340,11 @@ impl Snapshot {
         file.text(&self.db).clone()
     }
 
+    /// The text of `file`, borrowed from the snapshot.
+    pub fn source_text(&self, file: SourceFile) -> &str {
+        file.text(&self.db)
+    }
+
     /// The parse of `file`.
     pub fn parse(&self, file: SourceFile) -> &ParsedSource {
         file.parse(&self.db).source()
@@ -311,6 +353,14 @@ impl Snapshot {
     /// The path of `file`.
     pub fn path(&self, file: SourceFile) -> &VfsPath {
         file.path(&self.db)
+    }
+
+    /// Every file the analysis of `package` reads, in input order: its own files, its
+    /// dependencies' files and the bundled modules.
+    pub fn package_inputs(&self, package: PackageData) -> Result<&[SourceFile], Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::package_inputs(&self.db, package).files.as_slice()
+        }))
     }
 
     /// The package's own files, sorted by path.
