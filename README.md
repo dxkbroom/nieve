@@ -19,7 +19,8 @@ Nieve takes its name from the Spanish word for snow.
 
 Status: language design and architecture exploration.
 
-The [syntax reference](docs/reference/syntax/overview.md) describes the forms the parser and checker support today.
+The [syntax reference](docs/reference/syntax/overview.md) describes the forms the parser and checker
+support today.
 
 ## Why
 
@@ -375,7 +376,9 @@ compilers, analyzers, and tools that influence Nieve's design.
 
 ## Inspirations
 
-Nieve draws inspiration from existing languages, runtimes, compilers, and developer tools. These projects serve as design and implementation references rather than compatibility targets or dependencies.
+Nieve draws inspiration from existing languages, runtimes, compilers, and developer tools. These
+projects serve as design and implementation references rather than compatibility targets or
+dependencies.
 
 ### Emerging language design
 
@@ -390,7 +393,7 @@ Nieve draws inspiration from existing languages, runtimes, compilers, and develo
 - Kotlin-inspired structured concurrency and host-controlled dispatchers (provisional).
 - Effect-inspired layer construction and scoped memoization (provisional).
 
-## Language design
+### Language design
 
 | Language | Areas of interest |
 | --- | --- |
@@ -405,7 +408,11 @@ Nieve draws inspiration from existing languages, runtimes, compilers, and develo
 | [Scala](https://www.scala-lang.org/) | By-name parameters, contextual functions, generic programming. |
 | [Koka](https://koka-lang.github.io/koka/) | Effect polymorphism and effect handlers (research). |
 
-Resource and effect inspirations include [Effect](https://effect.website/), [ZIO](https://zio.dev/), [Cats Effect](https://typelevel.org/cats-effect/), [Kotlin Coroutines](https://kotlinlang.org/docs/coroutines-overview.html), [error-stack](https://docs.rs/error-stack/), [miette](https://docs.rs/miette/) and [OpenTelemetry](https://opentelemetry.io/).
+Resource and effect inspirations include [Effect](https://effect.website/), [ZIO](https://zio.dev/),
+[Cats Effect](https://typelevel.org/cats-effect/),
+[Kotlin Coroutines](https://kotlinlang.org/docs/coroutines-overview.html),
+[error-stack](https://docs.rs/error-stack/), [miette](https://docs.rs/miette/) and
+[OpenTelemetry](https://opentelemetry.io/).
 
 ### Implementation and runtime
 
@@ -429,9 +436,12 @@ Resource and effect inspirations include [Effect](https://effect.website/), [ZIO
 | [Oxfmt](https://oxc.rs/) | AST-aware formatting and formatting performance. |
 | [Tree-sitter](https://github.com/tree-sitter/tree-sitter) | Incremental parsing, error recovery, syntax queries, and editor integration. |
 
-Inspiration does not constitute adoption. Each language feature and implementation strategy is evaluated independently against Nieve's design goals.
+Inspiration does not constitute adoption. Each language feature and implementation strategy is
+evaluated independently against Nieve's design goals.
 
-See [Inspirations and technical references](docs/inspiration.md) for a comprehensive breakdown, including language specifications, standard library documentation, RFCs, implementation repositories, and version references.
+See [Inspirations and technical references](docs/inspiration.md) for a comprehensive breakdown,
+including language specifications, standard library documentation, RFCs, implementation
+repositories, and version references.
 
 ## Non-goals
 

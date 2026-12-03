@@ -19,11 +19,14 @@ choose(first: 1, second: identity(value: 42), 0)
 
 See [function parameters](parameter.md) for the three parameter forms.
 
-Put explicit type arguments in angle brackets, as in `identity<Int>(1)`. See [generics](generics.md).
+Put explicit type arguments in angle brackets, as in `identity<Int>(1)`. See
+[generics](generics.md).
 
 ## Select a default explicitly
 
-Write `label: default` to use the selected callable's declared default. The label must belong to a parameter with a default. This lets you distinguish overloads without copying the current default expression.
+Write `label: default` to use the selected callable's declared default. The label must belong to a
+parameter with a default. This lets you distinguish overloads without copying the current default
+expression.
 
 ```nieve
 function choose(width: Int, height: Int = 600) -> Int {
@@ -39,4 +42,6 @@ function print_density() -> Int {
 }
 ```
 
-`choose(width: 800)` is ambiguous. The editor can offer **Use the default height** and **Use the default dpi**. Each inserts a distinguishing labeled argument. See [function parameters](parameter.md#default-values) for evaluation order.
+`choose(width: 800)` is ambiguous. The editor can offer **Use the default height** and
+**Use the default dpi**. Each inserts a distinguishing labeled argument. See
+[function parameters](parameter.md#default-values) for evaluation order.

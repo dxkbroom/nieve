@@ -61,7 +61,9 @@ function map<T, U, effect E, requirements R>(...) {
 The effect and requirement parameter kinds are existing design directions; their
 complete syntax and semantics belong to the effect and requirement specifications.
 
-Angles distinguish generic application from square-bracket collection initializers. Nieve's named operations leave comparison spellings available without a symbolic comparison grammar. Indexing syntax remains open.
+Angles distinguish generic application from square-bracket collection initializers. Nieve's named
+operations leave comparison spellings available without a symbolic comparison grammar. Indexing
+syntax remains open.
 
 ## Subtyping and constraints
 

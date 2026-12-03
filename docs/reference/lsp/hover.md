@@ -28,4 +28,5 @@ function main() -> Int {
 }
 ```
 
-Run `:NieveDocs function` in Neovim or `nieve docs function` in the terminal for the full [function declaration reference](../syntax/function.md). Use `:NieveDocs` to pick a topic.
+Run `:NieveDocs function` in Neovim or `nieve docs function` in the terminal for the full
+[function declaration reference](../syntax/function.md). Use `:NieveDocs` to pick a topic.

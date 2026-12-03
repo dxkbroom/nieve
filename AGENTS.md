@@ -1,6 +1,11 @@
 # Repository Agent Guide
 
-Nieve is a semantic-first, embeddable programming language implemented in Rust. The CLI checks packages, workspaces and loose scripts (syntax and semantic diagnostics, optionally against host packages) and prints syntax trees and ASTs. The language server works across packages with incremental sync: diagnostics, hover, definition, references, rename, completion, signature help, inlay hints and code actions. `nieve_embed` checks scripts for embedding hosts. Nothing executes Nieve code yet.
+Nieve is a semantic-first, embeddable programming language implemented in Rust. The CLI checks
+packages, workspaces and loose scripts (syntax and semantic diagnostics, optionally against host
+packages) and prints syntax trees and ASTs. The language server works across packages with
+incremental sync: diagnostics, hover, definition, references, rename, completion, signature help,
+inlay hints and code actions. `nieve_embed` checks scripts for embedding hosts. Nothing executes
+Nieve code yet.
 
 ## Commands
 
@@ -10,37 +15,116 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 - `mise run nvim:build` builds the binary and Neovim parser with the Tree-sitter CLI.
 - `mise run nvim:test` verifies the editor integration in headless Neovim.
 - `mise run render` regenerates Usage KDL, shell completions, and the man page.
-- `mise run site:dev` / `mise run site:build` run the Fumadocs reference under `site/` (Node comes from `site/mise.toml`).
+- `mise run site:dev` / `mise run site:build` run the Fumadocs reference under `site/` (Node comes
+  from `site/mise.toml`).
 - `mise run fmt` formats Rust, Markdown, and TOML.
 - `mise run lint` checks Markdown, TOML, Rust, and the generated Usage spec.
 
 ## Layout
 
-- `src/main.rs` owns startup. `src/cli.rs` owns `Cli`, `Commands`, and dispatch. `src/cli/` contains command arguments and handlers. A command with subcommands keeps each subcommand in its own file under the parent command's directory. Shared source loading and output formatting live in `src/source.rs` and `src/report.rs`.
+- `src/main.rs` owns startup. `src/cli.rs` owns `Cli`, `Commands`, and dispatch. `src/cli/` contains
+  command arguments and handlers. A command with subcommands keeps each subcommand in its own file
+  under the parent command's directory. Shared source loading and output formatting live in
+  `src/source.rs` and `src/report.rs`.
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
-- `examples/syntax/` contains valid input and isolated syntax errors to inspect with `nieve tree` and `nieve check`.
-- `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.
-- `crates/nieve_base/` holds leaf types shared by every other crate: `FileId`, `VfsPath`, `Diagnostic`, source-file classification, and byte/UTF-16 position conversion. It depends on no parsing, analysis, or protocol crate.
-- `crates/nieve_syntax/` parses source into the tree-sitter tree and the owned AST and provides syntax-only editor features. `crates/nieve_analysis/` resolves modules, names, types and effects and provides diagnostics, symbol lookup and the editor features that need them. `crates/nieve_core_lib/` holds the bundled `nv` package sources, `crates/nieve_docs/` embeds `docs/reference`, and `crates/nieve_session/` owns the analysis `Session`: it discovers packages and workspaces on disk, reads file text through a `Vfs`, and hands out `Send` snapshots; `nieve check`, `tree` and `ast` run on it. `crates/nieve_embed/` is the embedding API: an `Engine` holds one `Session` per VM, registers host packages, loads scripts as isolated detached units, and returns diagnostics with line and column and the host functions each script reaches; it exposes no salsa or tree-sitter types. The CLI and the language server depend on `nieve_analysis` and `nieve_session` directly, and `nieve_markdown` only on `nieve_syntax`. Only `nieve_analysis` and `nieve_session` depend on salsa, pinned to an exact version; `nieve_analysis::db` holds the inputs and tracked queries, including the package graph (`package_manifest`, `package_graph`, `package_inputs`) and package analysis. `item_tree` stores a file's declarations without callable bodies in coordinates that body edits do not move (`db/items.rs`); `package_scope` runs everything before bodies from item trees, `FunctionId`/`StructId` are interned from position-free keys (`CallableKey`: module path, name, kind and overload), `module_scope(ModuleId)` projects what names mean inside one module, `function_signature(FunctionId)` and `struct_data(StructId)` project comparable signatures and struct shapes from it, `infer_body(FunctionId)` resolves one body (read through `function_body`) against it, `function_effects(FunctionId)` computes what a callable throws as a salsa cycle fixpoint, and `package_analysis` merges the bodies in declaration order, labels and checks effects and maps positions back to absolute offsets. `package_diagnostics`/`file_diagnostics` expose each input's diagnostics as compared plain vectors (not accumulators), which `Snapshot::diagnostics` and `nieve check` read. A file with syntax errors reports them together with the semantic diagnostics of its recovered tree, minus those that overlap a syntax error (`with_syntax_errors`). The session parses text before storing it as an input. Speculative edits (rename and quick-fix verification) run on `db::Fork`, a scratch database that copies the input handles lazily and shares parsed text, so nothing outside salsa analyzes a package. `Snapshot` also answers editor queries (`nieve_session::ide`: symbols, definitions, references, rename, completion, signature help, hints and fixes) and returns `Cancelled` once the session changes. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes on a `Session`: open documents overlay disk files, `didChange` edits are applied incrementally (`Session::edit_file` reparses with `tree.edit`), and each request runs on a snapshot in its own thread and answers `ContentModified` when a change cancels it. Analysis keeps no process-wide state other than the append-only `nieve_base::Symbol` interner behind `Name`, and never writes files. Code under `semantic/` never reads the disk either: packages, manifests and origins come from the package graph, and only `package.rs` and session discovery read the disk; the bundled `nv` package is parsed per analysis, and only the language server copies it to a read-only `$XDG_CACHE_HOME/nieve/core/<version>-<fingerprint>/` directory when a definition points into it.
-- `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic index and completion values from page frontmatter. `docs/` outside that directory holds language design notes.
-- `crates/nieve_markdown/` renders shared Markdown as text lines and styled spans. The CLI applies terminal colors or exports JSON. A bare `nieve docs` lists pages. An interactive terminal reader is deferred, and `nieve docs list` remains the explicit index command.
-- `site/` serves the shared reference through TanStack Start and Fumadocs, and builds Nieve fence highlighting from the Tree-sitter grammar and editor query. See `site/README.md` for local commands.
+- `examples/syntax/` contains valid input and isolated syntax errors to inspect with `nieve tree`
+  and `nieve check`.
+- `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run
+  `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.
+- `crates/nieve_base/` holds leaf types shared by every other crate: `FileId`, `VfsPath`,
+  `Diagnostic`, source-file classification, and byte/UTF-16 position conversion. It depends on no
+  parsing, analysis, or protocol crate.
+- `crates/nieve_syntax/` parses source into the tree-sitter tree and the owned AST and provides
+  syntax-only editor features. `crates/nieve_analysis/` resolves modules, names, types and effects
+  and provides diagnostics, symbol lookup and the editor features that need them.
+  `crates/nieve_core_lib/` holds the bundled `nv` package sources, `crates/nieve_docs/` embeds
+  `docs/reference`, and `crates/nieve_session/` owns the analysis `Session`: it discovers packages
+  and workspaces on disk, reads file text through a `Vfs`, and hands out `Send` snapshots;
+  `nieve check`, `tree` and `ast` run on it. `crates/nieve_embed/` is the embedding API: an `Engine`
+  holds one `Session` per VM, registers host packages, loads scripts as isolated detached units, and
+  returns diagnostics with line and column and the host functions each script reaches; it exposes no
+  salsa or tree-sitter types. The CLI and the language server depend on `nieve_analysis` and
+  `nieve_session` directly, and `nieve_markdown` only on `nieve_syntax`. Only `nieve_analysis` and
+  `nieve_session` depend on salsa, pinned to an exact version; `nieve_analysis::db` holds the inputs
+  and tracked queries, including the package graph (`package_manifest`, `package_graph`,
+  `package_inputs`) and package analysis. `item_tree` stores a file's declarations without callable
+  bodies in coordinates that body edits do not move (`db/items.rs`); `package_scope` runs everything
+  before bodies from item trees, `FunctionId`/`StructId` are interned from position-free keys
+  (`CallableKey`: module path, name, kind and overload), `module_scope(ModuleId)` projects what
+  names mean inside one module, `function_signature(FunctionId)` and `struct_data(StructId)` project
+  comparable signatures and struct shapes from it, `infer_body(FunctionId)` resolves one body (read
+  through `function_body`) against it, `function_effects(FunctionId)` computes what a callable
+  throws as a salsa cycle fixpoint, and `package_analysis` merges the bodies in declaration order,
+  labels and checks effects and maps positions back to absolute offsets.
+  `package_diagnostics`/`file_diagnostics` expose each input's diagnostics as compared plain vectors
+  (not accumulators), which `Snapshot::diagnostics` and `nieve check` read. A file with syntax
+  errors reports them together with the semantic diagnostics of its recovered tree, minus those that
+  overlap a syntax error (`with_syntax_errors`). The session parses text before storing it as an
+  input. Speculative edits (rename and quick-fix verification) run on `db::Fork`, a scratch database
+  that copies the input handles lazily and shares parsed text, so nothing outside salsa analyzes a
+  package. `Snapshot` also answers editor queries (`nieve_session::ide`: symbols, definitions,
+  references, rename, completion, signature help, hints and fixes) and returns `Cancelled` once the
+  session changes. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes on a
+  `Session`: open documents overlay disk files, `didChange` edits are applied incrementally
+  (`Session::edit_file` reparses with `tree.edit`), and each request runs on a snapshot in its own
+  thread and answers `ContentModified` when a change cancels it. Analysis keeps no process-wide
+  state other than the append-only `nieve_base::Symbol` interner behind `Name`, and never writes
+  files. Code under `semantic/` never reads the disk either: packages, manifests and origins come
+  from the package graph, and only `package.rs` and session discovery read the disk; the bundled
+  `nv` package is parsed per analysis, and only the language server copies it to a read-only
+  `$XDG_CACHE_HOME/nieve/core/<version>-<fingerprint>/` directory when a definition points into it.
+- `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic
+  index and completion values from page frontmatter. `docs/` outside that directory holds language
+  design notes.
+- `crates/nieve_markdown/` renders shared Markdown as text lines and styled spans. The CLI applies
+  terminal colors or exports JSON. A bare `nieve docs` lists pages. An interactive terminal reader
+  is deferred, and `nieve docs list` remains the explicit index command.
+- `site/` serves the shared reference through TanStack Start and Fumadocs, and builds Nieve fence
+  highlighting from the Tree-sitter grammar and editor query. See `site/README.md` for local
+  commands.
 - `tasks.toml` owns common mise tasks. Put tasks that need script logic under `xtasks/tasks/`.
-- `nieve.usage.kdl`, `completions/`, and `man/man1/nieve.1` are generated. Edit the Rust CLI declarations and run `mise run render` when the interface changes.
-- `editors/nvim/` provides the `require("nieve").setup()` plugin for Neovim 0.11+. The project-local `.lazy.lua` loads it from this checkout. Keep editor setup and UI in Lua and language logic in Rust.
-- `:NieveDocs [topic]` and `require("nieve").docs(topic)` open the embedded reference without an attached language server. The editor consumes `nieve docs --format json` and applies the renderer's byte spans as highlights.
-- The Neovim plugin defaults to `inlay_hints = false`. The project-local `.lazy.lua` enables hints and maps `<leader>uI` to `:NieveInlayHints` for the current Nieve buffer.
-- Document highlights, LSP folding, and incremental selection ranges are on by default. Set `document_highlight = false`, `folding = false`, or `selection_range = false` to opt out, and use `selection_range_keys` to change the `<C-Space>` and `<C-Backspace>` mappings.
-- `docs/` contains the language design. Start with `docs/architecture.md` and read the relevant topic document before implementing its examples. The documents identify open decisions and provisional syntax.
+- `nieve.usage.kdl`, `completions/`, and `man/man1/nieve.1` are generated. Edit the Rust CLI
+  declarations and run `mise run render` when the interface changes.
+- `editors/nvim/` provides the `require("nieve").setup()` plugin for Neovim 0.11+. The project-local
+  `.lazy.lua` loads it from this checkout. Keep editor setup and UI in Lua and language logic in
+  Rust.
+- `:NieveDocs [topic]` and `require("nieve").docs(topic)` open the embedded reference without an
+  attached language server. The editor consumes `nieve docs --format json` and applies the
+  renderer's byte spans as highlights.
+- The Neovim plugin defaults to `inlay_hints = false`. The project-local `.lazy.lua` enables hints
+  and maps `<leader>uI` to `:NieveInlayHints` for the current Nieve buffer.
+- Document highlights, LSP folding, and incremental selection ranges are on by default. Set
+  `document_highlight = false`, `folding = false`, or `selection_range = false` to opt out, and use
+  `selection_range_keys` to change the `<C-Space>` and `<C-Backspace>` mappings.
+- `docs/` contains the language design. Start with `docs/architecture.md` and read the relevant
+  topic document before implementing its examples. The documents identify open decisions and
+  provisional syntax.
 
 ## Design rules
 
-- Keep the `nieve` binary in the workspace root under `src/`. Put reusable language components under `crates/` as they are implemented.
-- Use the provisional Tree-sitter grammar for editor syntax inspection. Lower its concrete tree to Rust AST nodes with byte spans in `nieve_syntax`. The AST owns its data (identifiers are interned `Name`s, literal and documentation text is `SmolStr`), and name resolution and type analysis build on it without borrowing source text.
-- Share diagnostics and analysis across the CLI, LSP, and future embedding hosts. Keep LSP messages and position encoding conversion at the protocol boundary.
+- Keep the `nieve` binary in the workspace root under `src/`. Put reusable language components under
+  `crates/` as they are implemented.
+- Use the provisional Tree-sitter grammar for editor syntax inspection. Lower its concrete tree to
+  Rust AST nodes with byte spans in `nieve_syntax`. The AST owns its data (identifiers are interned
+  `Name`s, literal and documentation text is `SmolStr`), and name resolution and type analysis build
+  on it without borrowing source text.
+- Share diagnostics and analysis across the CLI, LSP, and future embedding hosts. Keep LSP messages
+  and position encoding conversion at the protocol boundary.
 - Name built-in diagnostic codes `nv::domain::name`, for example `nv::syntax::missing_token`.
-- Each source file defines a module. Directory names group module paths, and declarations cross file boundaries through explicit imports. Follow `docs/modules.md` for package, workspace, and source layout.
-- Keep host API descriptors available to analysis. The embedding design separates those descriptors from executable callbacks. FuseVM is the planned execution foundation. Descriptors are host packages: `.nv` modules under a host-chosen name, set with `Session::set_host_api` as the high-durability `HostApi` input. Every non-bundled package sees them without a dependency, bodyless functions are allowed only there, and `module_host_calls` lists the host functions a module reaches.
-- Write Nieve source that spans lines in Rust (tests, examples, doctests) as `indoc!`/`formatdoc!` raw strings with real newlines and indentation, not one-line strings with `\n` escapes. In doc comments, show Nieve in a fenced `nieve` block. Keep escapes only where the bytes matter, such as `\r\n` line endings.
-- Use `usage-rs` derives for the CLI and the pinned `usage` tool for rendering. The frontend owns diagnostic data and the CLI owns text and JSON output.
-- Shared reference pages can use a Markdown feature once it renders on the Fumadocs site and through `nieve docs` in the terminal and Neovim. Site layout and navigation may use Fumadocs components.
+- Each source file defines a module. Directory names group module paths, and declarations cross file
+  boundaries through explicit imports. Follow `docs/modules.md` for package, workspace, and source
+  layout.
+- Keep host API descriptors available to analysis. The embedding design separates those descriptors
+  from executable callbacks. FuseVM is the planned execution foundation. Descriptors are host
+  packages: `.nv` modules under a host-chosen name, set with `Session::set_host_api` as the
+  high-durability `HostApi` input. Every non-bundled package sees them without a dependency,
+  bodyless functions are allowed only there, and `module_host_calls` lists the host functions a
+  module reaches.
+- Write Nieve source that spans lines in Rust (tests, examples, doctests) as `indoc!`/`formatdoc!`
+  raw strings with real newlines and indentation, not one-line strings with `\n` escapes. In doc
+  comments, show Nieve in a fenced `nieve` block. Keep escapes only where the bytes matter, such as
+  `\r\n` line endings.
+- Use `usage-rs` derives for the CLI and the pinned `usage` tool for rendering. The frontend owns
+  diagnostic data and the CLI owns text and JSON output.
+- Shared reference pages can use a Markdown feature once it renders on the Fumadocs site and through
+  `nieve docs` in the terminal and Neovim. Site layout and navigation may use Fumadocs components.
