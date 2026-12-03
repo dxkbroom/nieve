@@ -272,41 +272,56 @@ pub(crate) struct ScopedPackage {
     pub(crate) keys: crate::semantic::ScopeKeys,
 }
 
-/// Whole-package analysis: the package scope, then each body's [`infer_body`](bodies::infer_body)
-/// result in declaration order, then each callable's
-/// [`function_effects`](effects::function_effects) to label and check them. Positions are
-/// absolute.
+/// One file's finished model: its part of the package scope with the bodies it declares
+/// appended, labelled with what callables throw, in absolute positions and with its final
+/// diagnostics. `None` if `package` does not read `file`.
 ///
-/// The result is not compared across revisions; any change to an input recomputes it.
+/// A body edit re-runs this query only for that file and for files whose models point into it,
+/// not for the rest of the package.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(crate) fn file_model(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+) -> Option<Arc<crate::semantic::SemanticModel>> {
+    let inputs = package_inputs(db, package);
+    let index = inputs.files.iter().position(|&input| input == file)?;
+    let ScopedPackage { scope, models, .. } = package_scope(db, package);
+    let mut model = models[index].clone();
+    for &function in package_functions(db, package) {
+        if let Some(position) = function.position(db)
+            && scope.declaration_file(position) == index
+            && let BodyInference(Some(body)) = bodies::infer_body(db, function)
+        {
+            model.append_body(body);
+        }
+    }
+    let escaping =
+        |callee| effects::function_effects(db, FunctionId::at(db, package, callee)).clone();
+    scope.label_effects(index, &mut model, &escaping);
+    model.map_positions(index, &|owner, position| {
+        virtual_file(db, inputs.files[owner]).absolute(position)
+    });
+    model.set_diagnostics(
+        file_diagnostics(db, package, file)
+            .clone()
+            .unwrap_or_default(),
+    );
+    Some(Arc::new(model))
+}
+
+/// Whole-package analysis: every file's [`file_model`]. Positions are absolute.
+///
+/// The result is not compared across revisions; any change to an input recomputes it, but the
+/// models are shared, so only the files an edit touches are rebuilt.
 #[salsa::tracked(returns(ref), no_eq)]
 pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
     let inputs = package_inputs(db, package);
-    let ScopedPackage { scope, models, .. } = package_scope(db, package);
-    let files: Vec<_> = inputs
+    let models = inputs
         .files
         .iter()
-        .map(|&file| virtual_file(db, file))
+        .map(|&file| file_model(db, package, file).clone().unwrap())
         .collect();
-    let mut models = models.clone();
-    for &function in package_functions(db, package) {
-        if let BodyInference(Some(body)) = bodies::infer_body(db, function)
-            && let Some(index) = function.position(db)
-        {
-            models[scope.declaration_file(index)].append_body(body);
-        }
-    }
-    let effects: Vec<_> = (0..scope.function_count())
-        .map(|index| effects::function_effects(db, FunctionId::at(db, package, index)).clone())
-        .collect();
-    scope.label_effects(&mut models, &effects);
-    for (index, model) in models.iter_mut().enumerate() {
-        model.map_positions(index, &|file, position| files[file].absolute(position));
-        model.set_diagnostics(
-            file_diagnostics(db, package, inputs.files[index])
-                .clone()
-                .unwrap_or_default(),
-        );
-    }
     ModuleAnalysis::from_models(models, inputs.origins.clone(), analysis_paths(db, package))
 }
 

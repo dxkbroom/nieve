@@ -241,3 +241,36 @@ fn the_bundled_type_index_is_built_once() {
     let _ = session.snapshot().analysis(package).unwrap();
     assert_eq!(count(&session), 0);
 }
+
+#[test]
+fn editing_a_body_rebuilds_only_that_files_model() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let edited_path = VfsPath::in_memory("/memory/edited.nv");
+    let text = |body: &str| {
+        formatdoc! {r#"
+            function edited() -> Int {{ {body} }}
+        "#}
+    };
+    let edited = session.set_file_text(edited_path.clone(), text("1").into());
+    let other = session.set_file_text(
+        VfsPath::in_memory("/memory/other.nv"),
+        "function other() -> Int { 2 }\n".into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![edited, other],
+    );
+    let _ = session.snapshot().analysis(package).unwrap();
+    let _ = executed(&session, &log);
+
+    session.set_file_text(edited_path, text("3").into());
+    let _ = session.snapshot().analysis(package).unwrap();
+    let ran = executed(&session, &log);
+    let count = |name: &str| ran.iter().filter(|query| *query == name).count();
+    assert_eq!(count("file_model"), 1, "{ran:?}");
+    assert_eq!(count("infer_body"), 1, "{ran:?}");
+    assert_eq!(count("package_scope"), 0, "{ran:?}");
+}

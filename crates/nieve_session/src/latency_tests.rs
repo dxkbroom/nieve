@@ -89,6 +89,36 @@ impl Bench {
         }
     }
 
+    /// Read the whole-package analysis, as hover, references and completion do, and return how
+    /// long it took and which queries ran.
+    fn analyze(&mut self) -> (Duration, BTreeMap<String, usize>) {
+        self.log.lock().unwrap().clear();
+        let start = Instant::now();
+        let snapshot = self.session.snapshot();
+        let analysis = snapshot.analysis(self.package).unwrap();
+        let elapsed = start.elapsed();
+        assert!(
+            analysis
+                .diagnostics(nieve_analysis::FileId::new(1))
+                .is_empty()
+        );
+        (elapsed, self.executed())
+    }
+
+    fn executed(&self) -> BTreeMap<String, usize> {
+        let mut executed = BTreeMap::<String, usize>::new();
+        for event in std::mem::take(&mut *self.log.lock().unwrap()) {
+            if let EventKind::WillExecute { database_key } = event.kind {
+                let name = salsa::Database::ingredient_debug_name(
+                    &self.session.db,
+                    database_key.ingredient_index(),
+                );
+                *executed.entry(name.into_owned()).or_default() += 1;
+            }
+        }
+        executed
+    }
+
     /// Check the first module and return how long it took and which queries ran.
     fn check(&mut self) -> (Duration, BTreeMap<String, usize>) {
         self.log.lock().unwrap().clear();
@@ -137,6 +167,9 @@ fn report(name: &str, samples: &[(Duration, BTreeMap<String, usize>)]) {
                     | "infer_body"
                     | "function_effects"
                     | "package_analysis"
+                    | "file_diagnostics"
+                    | "file_model"
+                    | "initializer_delegations"
                     | "item_tree"
             )
         })
@@ -163,6 +196,13 @@ fn latency_report() {
         samples.push(bench.check());
     }
     report("edit a body", &samples);
+
+    let mut samples = Vec::new();
+    for run in 1..=RUNS {
+        bench.set("/bench/src/mods/m0.nv", module_text(0, "input", run + 100));
+        samples.push(bench.analyze());
+    }
+    report("edit a body, read analysis", &samples);
 
     let mut samples = Vec::new();
     for run in 1..=RUNS {

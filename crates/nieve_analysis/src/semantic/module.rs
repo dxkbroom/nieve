@@ -13,7 +13,7 @@ use super::{
 /// The analysis of one package's inputs, in input order, as the `package_analysis` query
 /// builds it.
 pub struct ModuleAnalysis {
-    models: Vec<SemanticModel>,
+    models: Vec<std::sync::Arc<SemanticModel>>,
     /// The origin of every input.
     origins: Vec<ModuleOrigin>,
     /// Input paths and the current package's source root, which import completion and fixes
@@ -106,7 +106,7 @@ impl ModuleAnalysis {
     /// errors. `paths` are every input's path and the current package's source root, which
     /// import completion and fixes read.
     pub(crate) fn from_models(
-        models: Vec<SemanticModel>,
+        models: Vec<std::sync::Arc<SemanticModel>>,
         origins: Vec<ModuleOrigin>,
         paths: Option<(Vec<PathBuf>, PathBuf)>,
     ) -> Self {
@@ -251,7 +251,12 @@ impl ModuleAnalysis {
             })
             .collect();
         let updated = speculation.analysis_with(&renamed);
-        let renamed_keys = renamed_keys(self.models.iter().zip(&updated.models));
+        let renamed_keys = renamed_keys(
+            self.models
+                .iter()
+                .zip(&updated.models)
+                .map(|(left, right)| (&**left, &**right)),
+        );
         let preserved =
             self.models
                 .iter()

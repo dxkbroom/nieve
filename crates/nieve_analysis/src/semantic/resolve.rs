@@ -760,9 +760,14 @@ impl PackageScope {
 
     /// Report effects with what each callable throws, then order each file's diagnostics by
     /// position.
-    /// Label signatures, calls and `throws` hints with what each callable throws.
-    pub(crate) fn label_effects(&self, models: &mut [SemanticModel], effects: &[EffectSet]) {
-        super::effects::label(&self.functions, &self.declarations, models, effects);
+    /// Label one file's signatures, calls and `throws` hints with what each callable throws.
+    pub(crate) fn label_effects(
+        &self,
+        file: usize,
+        model: &mut SemanticModel,
+        escaping: &dyn Fn(usize) -> EffectSet,
+    ) {
+        super::effects::label(&self.functions, &self.declarations, file, model, escaping);
     }
 
     /// The callables each initializer delegates to, from the effects of `models`: every file's
@@ -800,11 +805,6 @@ impl PackageScope {
         );
         diagnostics.sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
         diagnostics
-    }
-
-    /// The number of callables, including struct builders, which is the range of callee ids.
-    pub(crate) fn function_count(&self) -> usize {
-        self.functions.len()
     }
 
     /// What callable `index` throws: its declared `throws` type, or else everything its calls

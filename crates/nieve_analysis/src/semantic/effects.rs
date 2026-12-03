@@ -18,8 +18,8 @@ pub(super) struct CallTarget {
 
 impl CallTarget {
     /// The errors a call may throw, given what each callable throws.
-    pub(super) fn errors(&self, escaping: &[EffectSet]) -> EffectSet {
-        self.each_error(&escaping[self.id]).collect()
+    pub(super) fn errors_with(&self, escaping: &dyn Fn(usize) -> EffectSet) -> EffectSet {
+        self.each_error(&escaping(self.id)).collect()
     }
 
     /// The callee's errors with this call's type arguments substituted, one per callee error,
@@ -55,31 +55,32 @@ pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
         .collect()
 }
 
-/// Label signatures and calls with what callables throw, and add the inferred `throws` hints of
-/// declarations without one.
+/// Label one file's signatures and calls with what callables throw, and add the inferred
+/// `throws` hints of its declarations without one. `escaping` gives what a callable throws.
 pub(super) fn label(
     functions: &[FunctionInfo],
     declarations: &[super::resolve::Declared],
-    models: &mut [SemanticModel],
-    escaping: &[EffectSet],
+    file: usize,
+    model: &mut SemanticModel,
+    escaping: &dyn Fn(usize) -> EffectSet,
 ) {
-    let labels: Vec<_> = declarations
-        .iter()
-        .enumerate()
-        .map(|(index, (_, declaration, _))| {
-            if declaration.error_type.is_some() {
-                None
-            } else {
-                escaping[index].label()
-            }
-        })
-        .collect();
+    // The label of declared callable `index`, unless it declares its own `throws` type.
+    let label = |index: usize| {
+        let (_, declaration, _) = declarations.get(index)?;
+        if declaration.error_type.is_some() {
+            None
+        } else {
+            escaping(index).label()
+        }
+    };
 
-    for ((file, declaration, _), label) in declarations.iter().zip(&labels) {
-        if let (Some(label), Some(body)) = (label, &declaration.body) {
-            models[*file].inferred_throws.push(InferredThrows {
+    for (index, (owner, declaration, _)) in declarations.iter().enumerate() {
+        if *owner == file
+            && let (Some(label), Some(body)) = (label(index), &declaration.body)
+        {
+            model.inferred_throws.push(InferredThrows {
                 offset: body.span.start,
-                label: label.clone(),
+                label,
             });
         }
     }
@@ -89,22 +90,20 @@ pub(super) fn label(
         .enumerate()
         .filter_map(|(index, function)| Some((function.key()?, index)))
         .collect();
-    for model in models {
-        for declaration in &mut model.declarations {
-            if let DefKey::Function(key) = declaration.id
-                && let Some(Some(label)) = function_indices.get(&key).map(|&index| &labels[index])
-            {
-                declaration.signature.to_mut().push(' ');
-                declaration.signature.to_mut().push_str(label);
-            }
+    for declaration in &mut model.declarations {
+        if let DefKey::Function(key) = declaration.id
+            && let Some(label) = function_indices.get(&key).and_then(|&index| label(index))
+        {
+            declaration.signature.to_mut().push(' ');
+            declaration.signature.to_mut().push_str(&label);
         }
-        for call in &mut model.calls {
-            if labels.get(call.target.id).is_some_and(Option::is_some)
-                && let Some(label) = call.target.errors(escaping).label()
-            {
-                call.signature.push(' ');
-                call.signature.push_str(&label);
-            }
+    }
+    for call in &mut model.calls {
+        if label(call.target.id).is_some()
+            && let Some(label) = call.target.errors_with(escaping).label()
+        {
+            call.signature.push(' ');
+            call.signature.push_str(&label);
         }
     }
 }
