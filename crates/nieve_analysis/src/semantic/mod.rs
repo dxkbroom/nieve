@@ -26,7 +26,7 @@ pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, analyze_files};
 #[cfg(test)]
 pub(crate) use module::{PackageManifests, analyze_package, analyze_package_with_manifests};
-pub(crate) use module::{analyze_modules, module_path};
+pub(crate) use module::{analyze_modules, module_path, with_syntax_errors};
 pub(crate) use resolve::{PackageScope, analyze, analyze_scope};
 pub(crate) use signature::ScopeKeys;
 pub use signature::{

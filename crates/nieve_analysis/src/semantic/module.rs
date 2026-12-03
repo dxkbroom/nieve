@@ -107,10 +107,7 @@ fn analyze_sources(
             .collect::<Vec<_>>()
     );
     for ((parsed, _), model) in files.iter().zip(&mut models) {
-        let syntax = parsed.syntax_diagnostics();
-        if !syntax.is_empty() {
-            model.diagnostics = syntax;
-        }
+        model.diagnostics = with_syntax_errors(parsed.syntax_diagnostics(), &model.diagnostics);
     }
     ModuleAnalysis {
         core,
@@ -221,6 +218,35 @@ fn layout_origins(layout: &PackageLayout) -> Vec<ModuleOrigin> {
     origins
 }
 
+/// A file's diagnostics: its syntax errors, and the semantic diagnostics of the recovered tree
+/// that do not overlap one, ordered by position. Semantic diagnostics inside a syntax error
+/// describe how recovery read the broken text rather than the code, so they are left out.
+pub(crate) fn with_syntax_errors(
+    syntax: Vec<Diagnostic>,
+    semantic: &[Diagnostic],
+) -> Vec<Diagnostic> {
+    if syntax.is_empty() {
+        return semantic.to_vec();
+    }
+    // An empty span, such as a missing token, still covers the character it points at.
+    let covered = |span: &Range<usize>| span.start..span.end.max(span.start + 1);
+    let overlaps = |diagnostic: &Diagnostic| {
+        let span = covered(&diagnostic.span);
+        syntax.iter().any(|error| {
+            let error = covered(&error.span);
+            span.start < error.end && error.start < span.end
+        })
+    };
+    let mut diagnostics: Vec<_> = semantic
+        .iter()
+        .filter(|diagnostic| !overlaps(diagnostic))
+        .cloned()
+        .collect();
+    diagnostics.extend(syntax);
+    diagnostics.sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
+    diagnostics
+}
+
 /// The module path of a file relative to its source root: `network/client.nv` is
 /// `network::client`.
 pub(crate) fn module_path(relative: &Path) -> String {
@@ -243,10 +269,7 @@ impl ModuleAnalysis {
         paths: Option<(Vec<PathBuf>, PathBuf)>,
     ) -> Self {
         for (parsed, model) in files.iter().zip(&mut models) {
-            let syntax = parsed.syntax_diagnostics();
-            if !syntax.is_empty() {
-                model.diagnostics = syntax;
-            }
+            model.diagnostics = with_syntax_errors(parsed.syntax_diagnostics(), &model.diagnostics);
         }
         Self {
             core: super::core::CoreLibrary::parse(),
@@ -596,5 +619,53 @@ mod thread_tests {
     fn analysis_crosses_threads() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<super::ModuleAnalysis>();
+    }
+}
+
+#[cfg(test)]
+mod syntax_error_tests {
+    use super::with_syntax_errors;
+    use crate::Diagnostic;
+
+    fn diagnostic(code: &'static str, span: std::ops::Range<usize>) -> Diagnostic {
+        Diagnostic {
+            code,
+            message: String::new(),
+            span,
+        }
+    }
+
+    #[test]
+    fn semantic_diagnostics_overlapping_a_syntax_error_are_left_out() {
+        let syntax = vec![
+            diagnostic("nv::syntax::unexpected_input", 10..14),
+            diagnostic("nv::syntax::missing_token", 30..30),
+        ];
+        let semantic = [
+            diagnostic("nv::semantic::kept_before", 0..5),
+            diagnostic("nv::semantic::inside", 11..12),
+            diagnostic("nv::semantic::straddles", 13..20),
+            diagnostic("nv::semantic::kept_between", 20..29),
+            diagnostic("nv::semantic::at_missing_token", 30..31),
+            diagnostic("nv::semantic::kept_after", 31..35),
+        ];
+        let codes: Vec<_> = with_syntax_errors(syntax, &semantic)
+            .into_iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                "nv::semantic::kept_before",
+                "nv::syntax::unexpected_input",
+                "nv::semantic::kept_between",
+                "nv::syntax::missing_token",
+                "nv::semantic::kept_after",
+            ]
+        );
+        assert_eq!(
+            with_syntax_errors(Vec::new(), &semantic).len(),
+            semantic.len()
+        );
     }
 }

@@ -40,7 +40,7 @@ pub trait SourceAnalysis {
     /// Resolve declarations and references for this source file.
     fn semantic(&self, source: &str) -> SemanticModel;
 
-    /// Report syntax errors, or semantic errors when the syntax is sound.
+    /// Report syntax errors and the semantic diagnostics of the recovered tree around them.
     fn diagnostics(&self, source: &str) -> Vec<Diagnostic>;
 
     fn symbol_at(&self, source: &str, offset: usize) -> Option<Symbol>;
@@ -99,13 +99,12 @@ impl SourceAnalysis for ParsedSource {
         semantic::analyze_files(&[(self, source)]).into_model()
     }
 
-    /// Report syntax errors, or semantic errors when the syntax is sound.
+    /// Report syntax errors and the semantic diagnostics of the recovered tree around them.
     fn diagnostics(&self, source: &str) -> Vec<Diagnostic> {
-        let mut diagnostics = self.syntax_diagnostics();
-        if diagnostics.is_empty() {
-            diagnostics.extend(self.semantic(source).diagnostics().iter().cloned());
-        }
-        diagnostics
+        semantic::with_syntax_errors(
+            self.syntax_diagnostics(),
+            self.semantic(source).diagnostics(),
+        )
     }
 
     fn symbol_at(&self, source: &str, offset: usize) -> Option<Symbol> {
