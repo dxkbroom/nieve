@@ -349,6 +349,12 @@ pub enum Expr {
         span: Range<usize>,
         arguments: Vec<Argument>,
     },
+    VariantShorthand {
+        span: Range<usize>,
+        name: Text,
+        type_arguments: Option<Vec<TypeName>>,
+        arguments: Option<Vec<Argument>>,
+    },
     If {
         span: Range<usize>,
         condition: Box<Expr>,

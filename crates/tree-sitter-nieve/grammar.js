@@ -193,9 +193,16 @@ module.exports = grammar({
     _expression: $ => choice($._value_expression, $.pipeline_expression),
 
     _value_expression: $ => choice(
-      $.call_expression, $.field_expression, $.field_construction, $.if_expression,
-      $.identifier, 'self', $.integer, $.float, $.string, $.numeric_literal, $.boolean, $.block,
-      $.collection, $.typed_collection,
+      $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
+      $.if_expression, $.identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
+      $.numeric_literal, $.boolean, $.block, $.collection, $.typed_collection,
+    ),
+
+    variant_shorthand: $ => seq(
+      '.',
+      field('name', $.identifier),
+      optional(field('type_arguments', $.type_arguments)),
+      optional(field('arguments', $.argument_list)),
     ),
 
     pipeline_expression: $ => seq(field('left', $._value_expression),

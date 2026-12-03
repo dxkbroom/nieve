@@ -44,11 +44,13 @@ let display = match nickname {
 };
 ```
 
-Use PascalCase variants, snake_case ordinary members. Prefer explicit `Option<T>` over implicit
-nullable references. `T?` shorthand remains open; initially evaluate the explicit form without
-adding optional operators. No universal `null` or `undefined` is preferred, although existing
-sources still illustrate them. A missing structural property may need separate presence metadata
-when exchanging data with a host.
+User-defined enums use the same commas, payloads, and construction as this sketch: `Color::Blue`,
+`Slot::Filled(7)`, and `.None` when the expected type is known. Pattern matching is still out of
+scope. Prefer explicit `Option<T>` over implicit nullable references. Use PascalCase variants and
+snake_case ordinary members. `T?` shorthand remains open; initially evaluate the explicit form
+without adding optional operators. No universal `null` or `undefined` is preferred, although
+existing sources still illustrate them. A missing structural property may need separate presence
+metadata when exchanging data with a host.
 
 ```nieve
 struct UserUpdate {

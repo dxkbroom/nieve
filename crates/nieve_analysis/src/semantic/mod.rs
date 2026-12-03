@@ -28,14 +28,14 @@ pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, with_syntax_errors};
 pub(crate) use operations::Candidates;
-pub(crate) use records::TypeLookup;
+pub(crate) use records::{EnumShape, TypeLookup};
 pub(crate) use resolve::{
     CollectionImpl, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
 };
 pub(crate) use signature::ScopeKeys;
 pub use signature::{
-    CallableKey, CallableKind, FieldData, FunctionSignature, ModuleScope, ParameterSignature,
-    StructData, StructKey,
+    CallableKey, CallableKind, EnumData, EnumKey, FieldData, FunctionSignature, ModuleScope,
+    ParameterSignature, StructData, StructKey, VariantData, VariantPayload,
 };
 pub(crate) use source_text::{SourcePiece, SourceText};
 pub(crate) use types::{EffectSet, Type};

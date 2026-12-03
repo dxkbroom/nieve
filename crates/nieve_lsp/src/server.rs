@@ -376,6 +376,7 @@ fn completion_items(
                 SymbolKind::BuiltinType => (CompletionItemKind::CLASS, 2),
                 SymbolKind::TypeParameter => (CompletionItemKind::TYPE_PARAMETER, 1),
                 SymbolKind::Struct => (CompletionItemKind::STRUCT, 2),
+                SymbolKind::Enum => (CompletionItemKind::ENUM, 2),
                 SymbolKind::Field => (CompletionItemKind::FIELD, 1),
                 SymbolKind::Constant => (CompletionItemKind::CONSTANT, 1),
             };

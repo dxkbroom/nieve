@@ -240,6 +240,17 @@ impl MapPositions for Expr {
                 span.map_positions(map);
                 arguments.map_positions(map);
             }
+            Self::VariantShorthand {
+                span,
+                name,
+                type_arguments,
+                arguments,
+            } => {
+                span.map_positions(map);
+                name.map_positions(map);
+                type_arguments.map_positions(map);
+                arguments.map_positions(map);
+            }
             Self::If {
                 span,
                 condition,

@@ -8,7 +8,8 @@ use std::{
 use indoc::{formatdoc, indoc};
 use nieve_analysis::db::{
     CallableKey, CallableKind, Db, FieldData, FunctionId, FunctionSignature, ParameterSignature,
-    function_signature, package_functions, package_structs, struct_data,
+    VariantData, VariantPayload, enum_data, function_signature, package_enums, package_functions,
+    package_structs, struct_data,
 };
 use nieve_base::VfsPath;
 use salsa::EventKind;
@@ -598,5 +599,228 @@ fn an_unrelated_overload_keeps_consumers_of_other_names_cached() {
     assert!(
         !ran.iter().any(|query| query == "operation_overload_count"),
         "{ran:?}"
+    );
+}
+
+#[test]
+fn enum_shapes_come_from_the_package_scope() {
+    use nieve_analysis::db::{ModuleId, module_scope};
+
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = indoc! {"
+        pub enum Slot<T> {
+            Empty,
+            Filled(T),
+            Moved { x: Int, y: Int },
+        }
+
+        function helper(value: Int) -> Int { value }
+    "};
+    let file = session.set_file_text(path, source.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    let db = &snapshot.db;
+    let (id, slot) = package_enums(db, package)
+        .iter()
+        .filter_map(|&id| Some((id, enum_data(db, id).clone()?)))
+        .find(|(_, data)| data.name == "Slot")
+        .unwrap();
+    assert!(slot.public);
+    assert_eq!(slot.type_parameters, ["T"]);
+    assert_eq!(id.key(db).module, "/memory/main.nv");
+    assert_eq!(
+        slot.variants,
+        vec![
+            VariantData {
+                name: Some("Empty".to_owned()),
+                payload: VariantPayload::Unit,
+            },
+            VariantData {
+                name: Some("Filled".to_owned()),
+                payload: VariantPayload::Positional {
+                    ty: Some("T".to_owned()),
+                },
+            },
+            VariantData {
+                name: Some("Moved".to_owned()),
+                payload: VariantPayload::Named {
+                    fields: vec![
+                        FieldData {
+                            name: Some("x".to_owned()),
+                            ty: Some("Int".to_owned()),
+                            mutable: false,
+                            has_default: false,
+                        },
+                        FieldData {
+                            name: Some("y".to_owned()),
+                            ty: Some("Int".to_owned()),
+                            mutable: false,
+                            has_default: false,
+                        },
+                    ],
+                },
+            },
+        ]
+    );
+    let scope = module_scope(db, ModuleId::new(db, package, "/memory/main.nv".to_owned()));
+    assert_eq!(scope.types.get("Slot").map(String::as_str), Some("Slot"));
+}
+
+#[test]
+fn importing_an_enum_uses_the_types_selector() {
+    use nieve_analysis::db::{ModuleId, module_scope};
+
+    let mut session = Session::new();
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/app/package.nv"),
+        "#![project::package(app)]\n".into(),
+    );
+    let defs = session.set_file_text(
+        VfsPath::in_memory("/app/src/defs.nv"),
+        indoc! {"
+            pub enum Slot<T> {
+                Empty,
+                Filled(T),
+            }
+
+            enum Hidden {
+                Secret,
+            }
+        "}
+        .into(),
+    );
+    let importer = session.set_file_text(
+        VfsPath::in_memory("/app/src/main.nv"),
+        indoc! {"
+            #![scope::import(defs, types: [Slot])]
+
+            function hold(_ value: Slot<Int>) -> Slot<Int> {
+                value
+            }
+        "}
+        .into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/app"),
+        PackageKind::User,
+        Some(manifest),
+        vec![defs, importer],
+    );
+    let snapshot = session.snapshot();
+    let db = &snapshot.db;
+    let main = module_scope(db, ModuleId::new(db, package, "app::main".to_owned()));
+    assert_eq!(main.types.get("Slot").map(String::as_str), Some("Slot"));
+    assert!(!main.types.contains_key("Hidden"));
+    assert_eq!(
+        snapshot.diagnostics(package, importer).unwrap().unwrap(),
+        Vec::<nieve_analysis::Diagnostic>::new()
+    );
+
+    let mut session = Session::new();
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/app/package.nv"),
+        "#![project::package(app)]\n".into(),
+    );
+    let defs = session.set_file_text(
+        VfsPath::in_memory("/app/src/defs.nv"),
+        indoc! {"
+            enum Hidden {
+                Secret,
+            }
+        "}
+        .into(),
+    );
+    let importer = session.set_file_text(
+        VfsPath::in_memory("/app/src/main.nv"),
+        indoc! {"
+            #![scope::import(defs, types: [Hidden])]
+        "}
+        .into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/app"),
+        PackageKind::User,
+        Some(manifest),
+        vec![defs, importer],
+    );
+    let codes: Vec<_> = session
+        .snapshot()
+        .diagnostics(package, importer)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|diagnostic| diagnostic.code)
+        .collect();
+    assert_eq!(codes, ["nv::semantic::private_member"]);
+}
+
+#[test]
+fn editing_a_body_leaves_enum_data_cached() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = |body: &str| {
+        formatdoc! {r#"
+            pub enum Slot<T> {{
+                Empty,
+                Filled(T),
+            }}
+
+            function helper(value: Int) -> Int {{ {body} }}
+        "#}
+    };
+    let file = session.set_file_text(path.clone(), source("value").into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let read = |session: &Session| {
+        let snapshot = session.snapshot();
+        let db = &snapshot.db;
+        let helper = signature(&snapshot, package, "helper");
+        for &id in package_enums(db, package) {
+            let _ = enum_data(db, id);
+        }
+        helper
+    };
+    let executed = |session: &Session| -> Vec<String> {
+        std::mem::take(&mut *log.lock().unwrap())
+            .into_iter()
+            .filter_map(|event| match event.kind {
+                EventKind::WillExecute { database_key } => Some(database_key),
+                _ => None,
+            })
+            .map(|key| {
+                salsa::Database::ingredient_debug_name(&session.db, key.ingredient_index())
+                    .into_owned()
+            })
+            .collect()
+    };
+    let _ = read(&session);
+    executed(&session);
+
+    session.set_file_text(
+        path,
+        source(indoc! {r#"
+            let copied: Int = value;
+                copied"#})
+        .into(),
+    );
+    let helper = read(&session);
+    let ran = executed(&session);
+    for query in ["package_scope", "function_signature", "enum_data"] {
+        assert!(!ran.contains(&query.to_owned()), "{query}: {ran:?}");
+    }
+    assert_eq!(
+        helper.parameters,
+        vec![parameter(Some("value"), "value", "Int")]
     );
 }

@@ -239,14 +239,19 @@ fn members<'a>(
         return root
             .named_children(&mut cursor)
             .filter(|node| {
-                node.kind() == "struct_declaration"
+                matches!(node.kind(), "struct_declaration" | "enum_declaration")
                     && node.child_by_field_name("visibility").is_some()
             })
-            .filter_map(|record| {
-                let name = source.get(record.child_by_field_name("name")?.byte_range())?;
+            .filter_map(|declaration| {
+                let name = source.get(declaration.child_by_field_name("name")?.byte_range())?;
                 (!name.is_empty() && name.starts_with(prefix)).then(|| {
-                    let mut completion = item(name, "", SymbolKind::Struct, range.clone(), name);
-                    completion.signature = format!("pub struct {name}").into();
+                    let (kind, keyword) = if declaration.kind() == "enum_declaration" {
+                        (SymbolKind::Enum, "enum")
+                    } else {
+                        (SymbolKind::Struct, "struct")
+                    };
+                    let mut completion = item(name, "", kind, range.clone(), name);
+                    completion.signature = format!("pub {keyword} {name}").into();
                     completion
                 })
             })
@@ -313,10 +318,21 @@ mod tests {
                 "https_port",
                 "https_port",
             ),
+            (
+                "#![scope::import(network::ports, types: [C",
+                "Color",
+                "Color",
+            ),
         ];
         let exports = indoc! {r#"
                 pub function https_port() -> Int { 443 }
-                function private_port() -> Int { 80 }"#};
+                function private_port() -> Int { 80 }
+                pub enum Color {
+                    Red,
+                }
+                enum Hidden {
+                    Secret,
+                }"#};
         for (input, label, replacement) in cases {
             let analyzed = Analyzed::package(
                 &[

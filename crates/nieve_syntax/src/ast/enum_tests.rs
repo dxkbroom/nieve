@@ -66,6 +66,43 @@ fn lowers_unit_positional_and_named_variants() {
 }
 
 #[test]
+fn lowers_a_unit_variant_without_parentheses() {
+    let source = indoc! {"
+        enum Color { Red, Green, Blue, }
+
+        function paint() -> Color { Color::Blue }
+    "};
+    let parsed = parse(source).unwrap();
+    assert!(!parsed.root().has_error(), "{}", parsed.pretty_tree(source));
+    let paint = &parsed.ast(source).functions[0];
+    let Some(super::Expr::Name(name)) = paint.body.as_ref().and_then(|body| body.tail.as_ref())
+    else {
+        panic!("{:?}", paint.body);
+    };
+    assert_eq!(name.text, Name::new("Color::Blue"));
+}
+
+#[test]
+fn lowers_a_leading_dot_variant() {
+    let source = indoc! {"
+        enum Slot<T> { Empty, Filled(T), }
+
+        function occupied() -> Slot<Int> { .Filled(7) }
+    "};
+    let parsed = parse(source).unwrap();
+    assert!(!parsed.root().has_error(), "{}", parsed.pretty_tree(source));
+    let occupied = &parsed.ast(source).functions[0];
+    let Some(super::Expr::VariantShorthand {
+        name, arguments, ..
+    }) = occupied.body.as_ref().and_then(|body| body.tail.as_ref())
+    else {
+        panic!("{:?}", occupied.body);
+    };
+    assert_eq!(name.text, Name::new("Filled"));
+    assert_eq!(arguments.as_ref().map(Vec::len), Some(1));
+}
+
+#[test]
 fn trailing_comma_after_the_last_variant_is_valid() {
     let source = "enum Color { Red, Green, Blue, }\n";
     let parsed = parse(source).unwrap();

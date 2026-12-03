@@ -188,6 +188,9 @@ pub struct SemanticModel {
     pub(crate) visible_callables: Vec<(usize, usize)>,
     pub(crate) visible_structs: Vec<(usize, usize)>,
     pub(crate) record_expressions: Vec<(usize, ItemKey)>,
+    /// Byte offset of `.` in a contextual variant shorthand, with the expected enum.
+    pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
+    pub(crate) enum_variants: HashMap<ItemKey, Vec<(Name, String)>>,
     pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
     pub(super) effects: Vec<super::effects::Effect>,
@@ -257,6 +260,9 @@ impl SemanticModel {
         for (offset, _) in &mut self.record_expressions {
             position(offset);
         }
+        for (offset, _) in &mut self.enum_shorthands {
+            position(offset);
+        }
         for throws in &mut self.inferred_throws {
             position(&mut throws.offset);
         }
@@ -294,6 +300,13 @@ impl SemanticModel {
             .extend(body.function_uses.iter().copied());
         self.record_expressions
             .extend(body.record_expressions.iter().copied());
+        self.enum_shorthands
+            .extend(body.enum_shorthands.iter().copied());
+        self.enum_variants.extend(
+            body.enum_variants
+                .iter()
+                .map(|(key, variants)| (*key, variants.clone())),
+        );
         self.call_fixes.extend(body.call_fixes.iter().cloned());
         self.inferred_throws
             .extend(body.inferred_throws.iter().cloned());

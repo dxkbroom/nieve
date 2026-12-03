@@ -639,3 +639,125 @@ function size() -> nv::num::Int { 1 }
 ";
     assert_eq!(codes(source), ["nv::semantic::reserved_name"]);
 }
+
+#[test]
+fn constructs_qualified_enum_variants() {
+    let types = indoc! {r#"
+        pub enum Color {
+            Red,
+            Green,
+            Blue,
+        }
+
+        pub enum Slot<T> {
+            Empty,
+            Filled(T),
+        }
+
+        pub enum Event {
+            Moved { x: Int, y: Int },
+        }
+    "#};
+    let ok = [
+        "function paint() -> Color { Color::Blue }",
+        "function occupied() -> Slot<Int> { Slot::Filled(7) }",
+        "function vacant() -> Slot<Int> { Slot::Empty }",
+        "function step() -> Event { Event::Moved(x: 0, y: 1) }",
+        "function inferred() -> Slot<Int> { let value = Slot::Filled(7); value }",
+        "function explicit() -> Slot<String> { Slot::Filled<String>(\"snow\") }",
+    ];
+    for body in ok {
+        let source = format!("{types}\n{body}\n");
+        assert_eq!(codes(&source), [] as [&str; 0], "{body}");
+    }
+    let errors = [
+        (
+            "function missing() -> Event { Event::Moved(x: 0) }",
+            "nv::semantic::missing_field",
+        ),
+        (
+            "function unknown() -> Event { Event::Moved(x: 0, y: 1, z: 2) }",
+            "nv::semantic::unknown_field",
+        ),
+        (
+            "function unlabeled() -> Event { Event::Moved(0, 1) }",
+            "nv::semantic::unlabeled_field",
+        ),
+        (
+            "function payload() -> Event { Event::Moved(x: 0, y: true) }",
+            "nv::semantic::argument_type",
+        ),
+        (
+            "function variant() -> Color { Color::Orange }",
+            "nv::semantic::unknown_variant",
+        ),
+        (
+            "function parens() -> Color { Color::Blue() }",
+            "nv::semantic::no_match",
+        ),
+        (
+            "function empty() -> Slot<Int> { let nickname = Slot::Empty; nickname }",
+            "nv::semantic::cannot_infer_type_argument",
+        ),
+        (
+            "function filled() -> Slot<Int> { Slot::Filled(true) }",
+            "nv::semantic::argument_type",
+        ),
+    ];
+    for (body, expected) in errors {
+        let source = format!("{types}\n{body}\n");
+        assert_eq!(codes(&source), [expected], "{body}");
+    }
+}
+
+#[test]
+fn constructs_contextual_variant_shorthand() {
+    let types = indoc! {r#"
+        pub enum Slot<T> {
+            Empty,
+            Filled(T),
+        }
+
+        pub enum Event {
+            Moved { x: Int, y: Int },
+        }
+    "#};
+    let ok = [
+        "function vacant() -> Slot<Int> { .Empty }",
+        "function occupied() -> Slot<Int> { .Filled(7) }",
+        "function step() -> Event { .Moved(x: 0, y: 1) }",
+        "function named(_ nickname: Slot<String>) -> Slot<String> { nickname }",
+        "function example() -> Slot<String> { let nickname: Slot<String> = .Empty; nickname }",
+        "function pass(_ nickname: Slot<String>) -> Slot<String> { nickname }\nfunction example() -> Slot<String> { pass(.Filled(\"snow\")) }",
+        "function boom() -> Int throws Slot<Int> { throw<Slot<Int>>(.Empty) }",
+    ];
+    for body in ok {
+        let source = format!("{types}\n{body}\n");
+        assert_eq!(codes(&source), [] as [&str; 0], "{body}");
+    }
+    let errors = [
+        (
+            "function needs_annotation() -> Slot<Int> { let nickname = .Empty; nickname }",
+            "nv::semantic::cannot_infer_variant",
+        ),
+        (
+            "function missing() -> Slot<Int> { .Gone }",
+            "nv::semantic::unknown_variant",
+        ),
+        (
+            "function payload() -> Slot<Int> { .Filled(true) }",
+            "nv::semantic::argument_type",
+        ),
+    ];
+    for (body, expected) in errors {
+        let source = format!("{types}\n{body}\n");
+        assert_eq!(codes(&source), [expected], "{body}");
+    }
+    let source = format!("{types}\nfunction occupied() -> Slot<Int> {{ .Filled(7) }}\n");
+    let offset = source.find(".Filled").unwrap() + 1;
+    let analyzed = crate::test_support::Analyzed::source(&source);
+    let items = analyzed.completions(offset);
+    let names: Vec<_> = items.iter().map(|item| item.name.as_ref()).collect();
+    assert!(names.contains(&"Filled"), "{names:?}");
+    assert!(names.contains(&"Empty"), "{names:?}");
+}

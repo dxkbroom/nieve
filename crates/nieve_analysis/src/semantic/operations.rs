@@ -218,6 +218,7 @@ impl Operations {
         let receiver = info.parameters.first()?.ty.as_ref()?;
         let owner = match receiver {
             Type::Struct(key) => key.file.index(),
+            Type::Enum(enumeration) => enumeration.key.file.index(),
             Type::Builtin(_) | Type::Applied(..) => modules.core_file(),
             Type::Parameter { .. } => {
                 model.diagnostics.push(Diagnostic {
