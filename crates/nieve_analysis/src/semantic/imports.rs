@@ -47,21 +47,11 @@ pub(super) fn resolve_imports(
             }
             let path = path_name(&import.path);
             let Some(target) = modules.resolve(file, &path) else {
-                if modules.names[file].is_none() {
-                    report(
-                        model,
-                        "nv::semantic::import_outside_package",
-                        "module imports require a package".into(),
-                        import.span.clone(),
-                    );
-                } else {
-                    report(
-                        model,
-                        "nv::semantic::unknown_module",
-                        format!("unknown module `{path}`"),
-                        import.module.clone(),
-                    );
-                }
+                model.diagnostics.push(modules.unresolved_import(
+                    file,
+                    &path,
+                    import.module.clone(),
+                ));
                 continue;
             };
             if let Some(alias) = &import.alias {

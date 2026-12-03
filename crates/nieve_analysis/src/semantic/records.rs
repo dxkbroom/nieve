@@ -97,30 +97,13 @@ pub(super) fn collect(
     let exports = scopes.clone();
     for (file, (ast, _)) in files.iter().enumerate() {
         for import in ast.imports.iter().filter(|import| import.types) {
-            if modules.names[file].is_none()
-                && modules.resolve(file, &path_name(&import.path)).is_none()
-            {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::import_outside_package",
-                    message: "module imports require a package".into(),
-                    span: import.span.clone(),
-                });
-                continue;
-            }
-            let Some(target) = modules.resolve(file, &path_name(&import.path)) else {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::unknown_module",
-                    message: format!(
-                        "unknown module `{}`",
-                        import
-                            .path
-                            .iter()
-                            .map(|part| part.text)
-                            .collect::<Vec<_>>()
-                            .join("::")
-                    ),
-                    span: import.module.clone(),
-                });
+            let path = path_name(&import.path);
+            let Some(target) = modules.resolve(file, &path) else {
+                models[file].diagnostics.push(modules.unresolved_import(
+                    file,
+                    &path,
+                    import.module.clone(),
+                ));
                 continue;
             };
             let bundled_module = modules.names[target]

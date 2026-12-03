@@ -85,6 +85,78 @@ fn scripts_type_check_against_the_host_api() {
     assert!(codes(&session, package).contains(&"nv::semantic::import_outside_package"));
 }
 
+fn messages(session: &Session, package: PackageData) -> Vec<(&'static str, String)> {
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    snapshot
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .filter(|diagnostic| {
+            diagnostic.code.ends_with("_module") || diagnostic.code.ends_with("_package")
+        })
+        .map(|diagnostic| (diagnostic.code, diagnostic.message))
+        .collect()
+}
+
+#[test]
+fn unresolved_imports_in_a_script_say_what_is_missing_and_how_to_fix_it() {
+    let mut session = Session::new();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+            #![scope::import(helpers, members: [tidy])]
+            #![scope::import(engine::world, members: [spawn])]
+            #![scope::import(engine::lobby, members: [wait])]
+            #![scope::import(nv::missing, members: [thing])]
+        "#},
+    );
+    let outside = |path: &str| {
+        (
+            "nv::semantic::import_outside_package",
+            format!(
+                "cannot import `{path}`: this file is not in a package and no host package named \
+                 `engine` is loaded; add a `package.nv` to an enclosing directory, or load the host \
+                 package that provides `engine`"
+            ),
+        )
+    };
+    let not_in_a_package = (
+        "nv::semantic::import_outside_package",
+        "cannot import `helpers`: this file is not in a package; add a `package.nv` to an \
+         enclosing directory to import the package's modules"
+            .to_owned(),
+    );
+    let unknown = |path: &str| {
+        (
+            "nv::semantic::unknown_module",
+            format!("unknown module `{path}`"),
+        )
+    };
+    assert_eq!(
+        messages(&session, package),
+        [
+            not_in_a_package.clone(),
+            outside("engine::world"),
+            outside("engine::lobby"),
+            unknown("nv::missing"),
+        ]
+    );
+
+    // With the host package loaded, `engine::world` resolves and a missing module of it is
+    // simply unknown.
+    session.set_host_api(engine(WORLD)).unwrap();
+    assert_eq!(
+        messages(&session, package),
+        [
+            not_in_a_package,
+            unknown("engine::lobby"),
+            unknown("nv::missing")
+        ]
+    );
+}
+
 #[test]
 fn host_modules_are_importable_from_packages_without_a_dependency() {
     let mut session = Session::new();

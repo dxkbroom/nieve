@@ -393,6 +393,56 @@ impl Modules {
         self.core_files.iter().position(|&index| index == file)
     }
 
+    /// The diagnostic for an import of `path` from input `file` that does not resolve.
+    ///
+    /// Inside a package, or when a loaded host package owns the path's first segment, the
+    /// module simply does not exist. A file outside a package can only reach `nv` and host
+    /// packages, so its message says that and names the two ways to make the import work.
+    pub(super) fn unresolved_import(
+        &self,
+        file: usize,
+        path: &str,
+        span: Range<usize>,
+    ) -> Diagnostic {
+        let (package, module) = path.split_once("::").unwrap_or((path, ""));
+        if self.names[file].is_some() || package == "nv" || self.host_package(package) {
+            return Diagnostic {
+                code: "nv::semantic::unknown_module",
+                message: format!("unknown module `{path}`"),
+                span,
+            };
+        }
+        let message = if module.is_empty() {
+            format!(
+                "cannot import `{path}`: this file is not in a package; add a `package.nv` to an \
+                 enclosing directory to import the package's modules"
+            )
+        } else {
+            format!(
+                "cannot import `{path}`: this file is not in a package and no host package named \
+                 `{package}` is loaded; add a `package.nv` to an enclosing directory, or load the \
+                 host package that provides `{package}`"
+            )
+        };
+        Diagnostic {
+            code: "nv::semantic::import_outside_package",
+            message,
+            span,
+        }
+    }
+
+    /// Whether a loaded host package is named `name`.
+    fn host_package(&self, name: &str) -> bool {
+        self.names
+            .iter()
+            .zip(&self.host_files)
+            .any(|(path, &host)| {
+                host && path
+                    .as_deref()
+                    .is_some_and(|path| path.split("::").next() == Some(name))
+            })
+    }
+
     /// Whether input `file` is a module of a host package.
     pub(super) fn host_module(&self, file: usize) -> bool {
         self.host_files.get(file).copied().unwrap_or(false)
