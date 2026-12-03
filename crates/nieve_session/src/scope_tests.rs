@@ -210,3 +210,34 @@ fn editing_one_body_reresolves_only_that_body() {
     assert_eq!(bodies(&ran), 1, "{ran:?}");
     assert!(!ran.contains(&"package_scope".to_owned()), "{ran:?}");
 }
+
+#[test]
+fn the_bundled_type_index_is_built_once() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = |parameter: &str| {
+        formatdoc! {r#"
+            function helper({parameter}: Int) -> Int {{ {parameter} }}
+        "#}
+    };
+    let file = session.set_file_text(path.clone(), text("value").into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let count = |session: &Session| {
+        executed(session, &log)
+            .iter()
+            .filter(|name| *name == "core_types")
+            .count()
+    };
+    let _ = session.snapshot().analysis(package).unwrap();
+    assert_eq!(count(&session), 1);
+    // A new signature recomputes the package scope but not the bundled index.
+    session.set_file_text(path, text("other").into());
+    let _ = session.snapshot().analysis(package).unwrap();
+    assert_eq!(count(&session), 0);
+}

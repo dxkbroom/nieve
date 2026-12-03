@@ -213,6 +213,15 @@ pub fn ast_file(db: &dyn Db, file: SourceFile) -> ast::SourceFile {
     file.parse(db).source().ast(file.text(db))
 }
 
+/// The index of the bundled types, built once from the compiled-in `nv` sources. It reads no
+/// input, so it is computed on first use and never again, instead of re-parsing the bundled
+/// package whenever a package scope is recomputed.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(crate) fn core_types(_db: &dyn Db) -> Arc<crate::semantic::CoreTypes> {
+    let core = crate::semantic::CoreLibrary::parse();
+    Arc::new(crate::semantic::CoreTypes::new(&core.asts()))
+}
+
 /// The package-level part of analysis: modules, declarations, signatures, imports, operations,
 /// constants and parameter defaults, computed from the item trees of the package's inputs.
 ///
@@ -229,8 +238,7 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
         .iter()
         .map(|tree| (&tree.ast, SourceText(&tree.text)))
         .collect();
-    let core = crate::semantic::CoreLibrary::parse();
-    let core = Arc::new(crate::semantic::CoreTypes::new(&core.asts()));
+    let core = core_types(db).clone();
     let (scope, models) = crate::semantic::analyze_scope(&files, &inputs.origins, &core);
     let modules = inputs
         .files
