@@ -34,8 +34,8 @@ pub(crate) use resolve::{
 };
 pub(crate) use signature::ScopeKeys;
 pub use signature::{
-    CallableKey, CallableKind, FieldData, FunctionSignature, ModuleScope, ParameterSignature,
-    StructData, StructKey,
+    CallableKey, CallableKind, EnumData, EnumKey, FieldData, FunctionSignature, ModuleScope,
+    ParameterSignature, StructData, StructKey, VariantData, VariantPayload,
 };
 pub(crate) use source_text::{SourcePiece, SourceText};
 pub(crate) use types::{EffectSet, Type};

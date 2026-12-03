@@ -149,6 +149,7 @@ pub(crate) enum Type {
     Hole,
     Applied(Primitive, Arc<[Type]>),
     Struct(ItemKey),
+    Enum(Arc<EnumType>),
     Parameter {
         function: Arc<FunctionKey>,
         index: usize,
@@ -158,6 +159,13 @@ pub(crate) enum Type {
     Function(Arc<FunctionType>),
     /// A `|` union of types, used in `throws A | B` and in `type` aliases.
     Union(Arc<[Type]>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct EnumType {
+    pub key: ItemKey,
+    pub arity: usize,
+    pub arguments: Arc<[Type]>,
 }
 
 /// A callable's parameter types, return type and the errors it may throw.
@@ -369,6 +377,15 @@ impl Type {
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
             Self::Builtin(_) | Self::Hole | Self::Struct(_) => Some(self.clone()),
+            Self::Enum(enumeration) => Some(Self::Enum(Arc::new(EnumType {
+                key: enumeration.key,
+                arity: enumeration.arity,
+                arguments: enumeration
+                    .arguments
+                    .iter()
+                    .map(|ty| ty.substitute(types))
+                    .collect::<Option<_>>()?,
+            }))),
             Self::Parameter { index, .. } => types[*index].clone(),
             Self::Applied(name, args) => Some(Self::Applied(
                 *name,
@@ -398,6 +415,15 @@ impl Type {
     pub(super) fn partially_substitute(&self, types: &[Option<Self>]) -> Self {
         match self {
             Self::Parameter { index, .. } => types[*index].clone().unwrap_or(Self::Hole),
+            Self::Enum(enumeration) => Self::Enum(Arc::new(EnumType {
+                key: enumeration.key,
+                arity: enumeration.arity,
+                arguments: enumeration
+                    .arguments
+                    .iter()
+                    .map(|ty| ty.partially_substitute(types))
+                    .collect(),
+            })),
             Self::Applied(name, arguments) => Self::Applied(
                 *name,
                 arguments
@@ -428,6 +454,7 @@ impl Type {
     pub(super) fn contains_hole(&self) -> bool {
         match self {
             Self::Hole => true,
+            Self::Enum(enumeration) => enumeration.arguments.iter().any(Self::contains_hole),
             Self::Applied(_, args) => args.iter().any(Self::contains_hole),
             Self::Function(function) => {
                 function
@@ -448,6 +475,18 @@ impl Display for Type {
         if let Self::Applied(name, arguments) = self {
             write!(f, "{}<", name.display())?;
             for (index, argument) in arguments.iter().enumerate() {
+                if index > 0 {
+                    f.write_str(", ")?;
+                }
+                write!(f, "{argument}")?;
+            }
+            return f.write_str(">");
+        }
+        if let Self::Enum(enumeration) = self
+            && !enumeration.arguments.is_empty()
+        {
+            write!(f, "{}<", enumeration.key.name)?;
+            for (index, argument) in enumeration.arguments.iter().enumerate() {
                 if index > 0 {
                     f.write_str(", ")?;
                 }
@@ -481,6 +520,7 @@ impl Display for Type {
         f.write_str(match self {
             Self::Builtin(primitive) => primitive.display(),
             Self::Struct(key) => key.name.as_str(),
+            Self::Enum(enumeration) => enumeration.key.name.as_str(),
             Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",
             Self::Applied(..) | Self::Function(_) | Self::Union(_) => unreachable!(),

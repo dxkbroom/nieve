@@ -39,6 +39,7 @@ enum ShapeType {
     Builtin(Primitive),
     Parameter(usize),
     Struct(ItemKey),
+    Enum(ItemKey, Vec<ShapeType>),
     Applied(Primitive, Vec<ShapeType>),
     /// Two function types have the same shape when their parameters and results do; the
     /// errors they throw do not distinguish overloads.
@@ -380,7 +381,13 @@ pub(crate) fn analyze_scope(
     }
     super::prelude::check(files, &modules, &mut models);
     let mut operations = Operations::collect(files, &mut models);
-    let (mut records, types, record_positions) = records::collect(files, &modules, &mut models);
+    let collected = records::collect(files, &modules, &mut models);
+    let mut records = collected.records;
+    let mut enumerations = collected.enumerations;
+    let types = collected.scopes;
+    let record_positions = collected.positions;
+    let enum_positions = collected.enum_positions;
+    records::resolve_payloads(&mut enumerations, &types, &mut models);
     let mut declarations: Vec<_> = files
         .iter()
         .enumerate()
@@ -738,6 +745,8 @@ pub(crate) fn analyze_scope(
         types,
         records,
         record_positions,
+        enumerations,
+        enum_positions,
         collection_impls,
         implementation_scopes,
         function_files,
@@ -858,6 +867,9 @@ pub(crate) struct PackageScope {
     pub(super) types: Vec<TypeScope>,
     pub(super) records: Vec<Record>,
     record_positions: HashMap<ItemKey, usize>,
+    pub(super) enumerations: Vec<records::Enumeration>,
+    #[allow(dead_code)]
+    enum_positions: HashMap<ItemKey, usize>,
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
@@ -1098,6 +1110,10 @@ fn shape_type(ty: &Type) -> ShapeType {
         Type::Builtin(primitive) => ShapeType::Builtin(*primitive),
         Type::Hole => unreachable!(),
         Type::Struct(key) => ShapeType::Struct(*key),
+        Type::Enum(enumeration) => ShapeType::Enum(
+            enumeration.key,
+            enumeration.arguments.iter().map(shape_type).collect(),
+        ),
         Type::Parameter { index, .. } => ShapeType::Parameter(*index),
         Type::Applied(primitive, arguments) => {
             ShapeType::Applied(*primitive, arguments.iter().map(shape_type).collect())
@@ -1493,21 +1509,20 @@ impl SemanticModel {
                 }
                 Some(Type::function(parameter_types, return_type, effects))
             }
-            TypeKind::Named { name, arguments } => {
-                self.resolve_named_type(name, arguments, &ty.span, parameters, owner, types)
-            }
+            TypeKind::Named { .. } => self.resolve_named_type(ty, parameters, owner, types),
         }
     }
 
     fn resolve_named_type(
         &mut self,
-        name: &Text,
-        arguments: &[TypeName],
-        span: &Range<usize>,
+        ty: &TypeName,
         parameters: &[Name],
         owner: Option<FunctionKey>,
         types: &dyn TypeLookup,
     ) -> Option<Type> {
+        let TypeKind::Named { name, arguments } = &ty.kind else {
+            return None;
+        };
         let normalized = normalize(name.text.as_str());
         // Explicit imports and local declarations rank above the prelude.
         if let Some(info) = types
@@ -1524,7 +1539,7 @@ impl SemanticModel {
                 self.report(
                     "nv::semantic::type_argument_count",
                     format!("`{}` expects {arity} type arguments", name.text),
-                    span.clone(),
+                    ty.span.clone(),
                 );
                 return None;
             }
@@ -1548,16 +1563,9 @@ impl SemanticModel {
                 return Some(Type::Applied(info.primitive, arguments));
             }
         }
-        if !arguments.is_empty() {
-            self.report(
-                "nv::semantic::type_argument_count",
-                format!("`{}` does not accept type arguments", name.text),
-                span.clone(),
-            );
-            return None;
-        }
-        let source_type_span = &name.span;
-        if let Some(parameter) = parameters.iter().position(|item| *item == name.text) {
+        if arguments.is_empty()
+            && let Some(parameter) = parameters.iter().position(|item| *item == name.text)
+        {
             let owner = owner.expect("type parameters belong to a declared function");
             self.references.push(Reference {
                 span: name.span.clone(),
@@ -1567,27 +1575,87 @@ impl SemanticModel {
                 },
                 kind: SymbolKind::TypeParameter,
             });
-            Some(Type::Parameter {
+            return Some(Type::Parameter {
                 function: Arc::new(owner),
                 index: parameter,
                 name: name.text,
-            })
-        } else if let Some(ty) =
-            types.type_named(super::module::normalize(name.text.as_str()).as_str())
-        {
-            if let Type::Struct(key) = ty {
-                self.references.push(Reference {
-                    span: source_type_span.clone(),
-                    target: DefKey::Item(*key),
-                    kind: SymbolKind::Struct,
-                });
-            }
-            Some(ty.clone())
-        } else if self.core.is_builtin_type(name.text.as_str()) {
+            });
+        }
+        if let Some(found) = types.type_named(&normalized) {
+            return self.resolve_declared_type(ty, found, parameters, owner, types);
+        }
+        if !arguments.is_empty() {
+            self.report(
+                "nv::semantic::type_argument_count",
+                format!("`{}` does not accept type arguments", name.text),
+                ty.span.clone(),
+            );
+            return None;
+        }
+        if self.core.is_builtin_type(name.text.as_str()) {
             self.core.builtin_type(name.text.as_str())
         } else {
             self.core.check_type(&mut self.diagnostics, name);
             None
+        }
+    }
+
+    fn resolve_declared_type(
+        &mut self,
+        ty: &TypeName,
+        found: &Type,
+        parameters: &[Name],
+        owner: Option<FunctionKey>,
+        types: &dyn TypeLookup,
+    ) -> Option<Type> {
+        let TypeKind::Named { name, arguments } = &ty.kind else {
+            return Some(found.clone());
+        };
+        match found {
+            Type::Enum(enumeration) => {
+                if arguments.len() != enumeration.arity {
+                    self.report(
+                        "nv::semantic::type_argument_count",
+                        format!(
+                            "`{}` expects {} type arguments",
+                            name.text, enumeration.arity
+                        ),
+                        ty.span.clone(),
+                    );
+                    return None;
+                }
+                self.references.push(Reference {
+                    span: name.span.clone(),
+                    target: DefKey::Item(enumeration.key),
+                    kind: SymbolKind::Enum,
+                });
+                let arguments = arguments
+                    .iter()
+                    .map(|argument| self.resolve_type(argument, parameters, owner, types))
+                    .collect::<Option<_>>()?;
+                Some(Type::Enum(Arc::new(super::types::EnumType {
+                    key: enumeration.key,
+                    arity: enumeration.arity,
+                    arguments,
+                })))
+            }
+            Type::Struct(key) => {
+                if !arguments.is_empty() {
+                    self.report(
+                        "nv::semantic::type_argument_count",
+                        format!("`{}` does not accept type arguments", name.text),
+                        ty.span.clone(),
+                    );
+                    return None;
+                }
+                self.references.push(Reference {
+                    span: name.span.clone(),
+                    target: DefKey::Item(*key),
+                    kind: SymbolKind::Struct,
+                });
+                Some(found.clone())
+            }
+            _ => Some(found.clone()),
         }
     }
 
@@ -3186,6 +3254,12 @@ fn specificity(left: &ShapeType, right: &ShapeType) -> Option<bool> {
         (ShapeType::Parameter(_), ShapeType::Parameter(_)) => Some(false),
         (_, ShapeType::Parameter(_)) => Some(true),
         (ShapeType::Applied(a, left), ShapeType::Applied(b, right)) if a == b => left
+            .iter()
+            .zip(right)
+            .try_fold(false, |strict, (left, right)| {
+                Some(strict | specificity(left, right)?)
+            }),
+        (ShapeType::Enum(a, left), ShapeType::Enum(b, right)) if a == b => left
             .iter()
             .zip(right)
             .try_fold(false, |strict, (left, right)| {

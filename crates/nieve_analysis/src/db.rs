@@ -26,9 +26,10 @@ pub use ide::{call_signature, completions, references_at, symbol_at};
 pub use items::{ItemId, ItemTree, item_ast, item_tree};
 pub use lookup::{items_named, operation_overloads};
 pub use signatures::{
-    CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ModuleId, ModuleScope,
-    ParameterSignature, StructData, StructId, StructKey, constant_type, function_signature,
-    module_scope, package_functions, package_modules, package_structs, struct_data,
+    CallableKey, CallableKind, EnumData, EnumId, EnumKey, FieldData, FunctionId, FunctionSignature,
+    ModuleId, ModuleScope, ParameterSignature, StructData, StructId, StructKey, VariantData,
+    VariantPayload, constant_type, enum_data, function_signature, module_scope, package_enums,
+    package_functions, package_modules, package_structs, struct_data,
 };
 
 use std::collections::HashMap;

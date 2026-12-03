@@ -38,6 +38,14 @@ pub struct StructKey {
     pub overload: usize,
 }
 
+/// An enum's identity that does not depend on positions.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EnumKey {
+    pub module: String,
+    pub name: String,
+    pub overload: usize,
+}
+
 /// What names mean inside one module: callables (declared, imported or from the prelude), types
 /// and constants, sorted by name. It changes only when one of those names changes meaning, not
 /// when a body or an unrelated module changes.
@@ -55,6 +63,7 @@ pub(crate) struct ScopeKeys {
     pub(crate) modules: Vec<String>,
     pub(crate) callables: Vec<CallableKey>,
     pub(crate) structs: Vec<StructKey>,
+    pub(crate) enums: Vec<EnumKey>,
     pub(crate) callable_index: HashMap<CallableKey, usize>,
 }
 
@@ -86,6 +95,29 @@ pub struct ParameterSignature {
     pub binding: Option<String>,
     pub ty: Option<String>,
     pub has_default: bool,
+}
+
+/// An enum's name and variants, in declaration order.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct EnumData {
+    pub name: String,
+    pub module: String,
+    pub public: bool,
+    pub type_parameters: Vec<String>,
+    pub variants: Vec<VariantData>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct VariantData {
+    pub name: Option<String>,
+    pub payload: VariantPayload,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum VariantPayload {
+    Unit,
+    Positional { ty: Option<String> },
+    Named { fields: Vec<FieldData> },
 }
 
 /// A struct's name and fields, in declaration order.
@@ -127,6 +159,27 @@ impl PackageScope {
                 let name = struct_name(index);
                 let overload = seen.entry((module.clone(), name.clone())).or_default();
                 let key = StructKey {
+                    module,
+                    name,
+                    overload: *overload,
+                };
+                *overload += 1;
+                key
+            })
+            .collect();
+        let mut seen = HashMap::<(String, String), usize>::new();
+        let enums: Vec<_> = self
+            .enumerations
+            .iter()
+            .map(|enumeration| {
+                let module = modules[enumeration.file].clone();
+                let name = enumeration
+                    .declaration
+                    .name
+                    .as_ref()
+                    .map_or_else(String::new, |name| name.text.to_string());
+                let overload = seen.entry((module.clone(), name.clone())).or_default();
+                let key = EnumKey {
                     module,
                     name,
                     overload: *overload,
@@ -194,6 +247,7 @@ impl PackageScope {
             modules,
             callables,
             structs,
+            enums,
         }
     }
 
@@ -292,6 +346,57 @@ impl PackageScope {
                 .enumerate()
                 .filter(|(_, (_, _, owner))| *owner == Some(index))
                 .map(|(position, _)| keys.callables[position].clone())
+                .collect(),
+        })
+    }
+
+    /// The name and variants of enum `index`.
+    pub(crate) fn enum_data(&self, index: usize, keys: &ScopeKeys) -> Option<EnumData> {
+        let enumeration = self.enumerations.get(index)?;
+        Some(EnumData {
+            name: enumeration.declaration.name.as_ref()?.text.to_string(),
+            module: keys.modules[enumeration.file].clone(),
+            public: enumeration.declaration.public,
+            type_parameters: enumeration
+                .declaration
+                .type_parameters
+                .iter()
+                .map(|parameter| parameter.text.to_string())
+                .collect(),
+            variants: enumeration
+                .declaration
+                .variants
+                .iter()
+                .zip(&enumeration.payloads)
+                .map(|(variant, payload)| VariantData {
+                    name: variant.name.as_ref().map(|name| name.text.to_string()),
+                    payload: match payload {
+                        super::records::ResolvedPayload::Unit => VariantPayload::Unit,
+                        super::records::ResolvedPayload::Positional(ty) => {
+                            VariantPayload::Positional {
+                                ty: ty.as_ref().map(ToString::to_string),
+                            }
+                        }
+                        super::records::ResolvedPayload::Named(fields) => {
+                            let names = match &variant.payload {
+                                crate::ast::EnumPayload::Named(names) => names.as_slice(),
+                                _ => &[],
+                            };
+                            VariantPayload::Named {
+                                fields: names
+                                    .iter()
+                                    .zip(fields)
+                                    .map(|(field, ty)| FieldData {
+                                        name: field.name.as_ref().map(|name| name.text.to_string()),
+                                        ty: ty.as_ref().map(ToString::to_string),
+                                        mutable: false,
+                                        has_default: false,
+                                    })
+                                    .collect(),
+                            }
+                        }
+                    },
+                })
                 .collect(),
         })
     }

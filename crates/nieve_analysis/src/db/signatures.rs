@@ -4,8 +4,8 @@
 //! that read a changed signature.
 
 pub use crate::semantic::{
-    CallableKey, CallableKind, FieldData, FunctionSignature, ModuleScope, ParameterSignature,
-    StructData, StructKey,
+    CallableKey, CallableKind, EnumData, EnumKey, FieldData, FunctionSignature, ModuleScope,
+    ParameterSignature, StructData, StructKey, VariantData, VariantPayload,
 };
 
 use std::collections::HashMap;
@@ -54,6 +54,15 @@ pub fn package_functions(db: &dyn Db, package: PackageData) -> Vec<FunctionId<'_
         .collect()
 }
 
+/// An enum seen by a package's analysis, by its [`EnumKey`].
+#[salsa::interned(debug)]
+pub struct EnumId<'db> {
+    #[returns(copy)]
+    pub package: PackageData,
+    #[returns(ref)]
+    pub key: crate::semantic::EnumKey,
+}
+
 /// Every struct of `package` and of the packages it sees, in declaration order.
 #[salsa::tracked(returns(ref))]
 pub fn package_structs(db: &dyn Db, package: PackageData) -> Vec<StructId<'_>> {
@@ -62,6 +71,17 @@ pub fn package_structs(db: &dyn Db, package: PackageData) -> Vec<StructId<'_>> {
         .structs
         .iter()
         .map(|key| StructId::new(db, package, key.clone()))
+        .collect()
+}
+
+/// Every enum of `package` and of the packages it sees, in declaration order.
+#[salsa::tracked(returns(ref))]
+pub fn package_enums(db: &dyn Db, package: PackageData) -> Vec<EnumId<'_>> {
+    package_scope(db, package)
+        .keys
+        .enums
+        .iter()
+        .map(|key| EnumId::new(db, package, key.clone()))
         .collect()
 }
 
@@ -132,6 +152,38 @@ fn resolved_structs<'db>(
 pub fn struct_data<'db>(db: &'db dyn Db, id: StructId<'db>) -> Option<StructData> {
     let record = resolved_structs(db, id.package(db)).get(&id)?;
     Some(record.value(db).clone())
+}
+
+#[salsa::tracked]
+struct ResolvedEnum<'db> {
+    id: EnumId<'db>,
+    #[tracked]
+    #[returns(ref)]
+    value: EnumData,
+}
+
+#[salsa::tracked(returns(ref))]
+fn resolved_enums<'db>(
+    db: &'db dyn Db,
+    package: PackageData,
+) -> HashMap<EnumId<'db>, ResolvedEnum<'db>> {
+    let scoped = package_scope(db, package);
+    package_enums(db, package)
+        .iter()
+        .copied()
+        .enumerate()
+        .filter_map(|(index, id)| {
+            let value = scoped.scope.enum_data(index, &scoped.keys)?;
+            Some((id, ResolvedEnum::new(db, id, value)))
+        })
+        .collect()
+}
+
+/// The name and variants of an enum. Its value is derived from body-free items.
+#[salsa::tracked(returns(ref))]
+pub fn enum_data<'db>(db: &'db dyn Db, id: EnumId<'db>) -> Option<EnumData> {
+    let enumeration = resolved_enums(db, id.package(db)).get(&id)?;
+    Some(enumeration.value(db).clone())
 }
 
 /// A module of a package's analysis, by its path (such as `app::main` or `nv::num`; a

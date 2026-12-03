@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     ops::{Deref, DerefMut},
+    sync::Arc,
 };
 
 use super::{
@@ -8,9 +9,12 @@ use super::{
     model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
     module::{Modules, path_name},
     source_text::{Input, SourceText},
-    types::Type,
+    types::{EnumType, Type},
 };
-use crate::{Diagnostic, ast::Struct};
+use crate::{
+    Diagnostic,
+    ast::{Enum, EnumPayload, Struct},
+};
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct TypeScope {
@@ -56,13 +60,31 @@ pub(crate) struct Record {
     pub mutable_fields: Vec<bool>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Enumeration {
+    pub file: usize,
+    pub key: ItemKey,
+    pub declaration: std::sync::Arc<Enum>,
+    pub ty: Type,
+    pub payloads: Vec<ResolvedPayload>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ResolvedPayload {
+    Unit,
+    Positional(Option<Type>),
+    Named(Vec<Option<Type>>),
+}
+
 pub(super) fn collect(
     files: &[Input<'_>],
     modules: &Modules,
     models: &mut [SemanticModel],
-) -> (Vec<Record>, Vec<TypeScope>, HashMap<ItemKey, usize>) {
+) -> CollectedTypes {
     let mut records = Vec::new();
+    let mut enumerations = Vec::new();
     let mut positions = HashMap::new();
+    let mut enum_positions = HashMap::new();
     let mut scopes = vec![TypeScope::default(); files.len()];
     for (file, (ast, source)) in files.iter().enumerate() {
         for (ordinal, declaration) in ast.structs.iter().enumerate() {
@@ -112,6 +134,78 @@ pub(super) fn collect(
                     .iter()
                     .map(|field| field.mutable)
                     .collect(),
+            });
+        }
+        for declaration in &ast.enums {
+            let Some(name) = &declaration.name else {
+                continue;
+            };
+            if scopes[file].contains_key(name.text.as_str()) {
+                models[file].diagnostics.push(Diagnostic {
+                    code: "nv::semantic::duplicate_type",
+                    message: format!("type `{}` is already declared", name.text),
+                    span: name.span.clone(),
+                });
+                continue;
+            }
+            let key = ItemKey::new(file, ItemKind::Enum, name.text, 0);
+            enum_positions.insert(key, enumerations.len());
+            let ty = Type::Enum(Arc::new(EnumType {
+                key,
+                arity: declaration.type_parameters.len(),
+                arguments: Arc::from([]),
+            }));
+            scopes[file].insert(name.text.to_string(), ty.clone());
+            let visibility = if declaration.public { "pub " } else { "" };
+            let parameters = if declaration.type_parameters.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "<{}>",
+                    declaration
+                        .type_parameters
+                        .iter()
+                        .map(|parameter| parameter.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            let mut signature = format!("{visibility}enum {}{parameters} {{", name.text);
+            for variant in &declaration.variants {
+                if let Some(text) = source.get(variant.span.clone()) {
+                    signature.push_str("\n    ");
+                    signature.push_str(text);
+                    signature.push(',');
+                }
+            }
+            if !declaration.variants.is_empty() {
+                signature.push('\n');
+            }
+            signature.push('}');
+            models[file].declarations.push(Declaration {
+                id: DefKey::Item(key),
+                span: name.span.clone(),
+                signature: signature.into(),
+                kind: SymbolKind::Enum,
+            });
+            let mut seen = HashSet::new();
+            for variant in &declaration.variants {
+                if let Some(name) = &variant.name
+                    && !seen.insert(name.text)
+                {
+                    models[file].diagnostics.push(Diagnostic {
+                        code: "nv::semantic::duplicate_variant",
+                        message: format!("variant `{}` is already declared", name.text),
+                        span: name.span.clone(),
+                    });
+                }
+            }
+            enumerations.push(Enumeration {
+                file,
+                key,
+                declaration: std::sync::Arc::new(declaration.clone()),
+                ty,
+                payloads: Vec::new(),
             });
         }
     }
@@ -193,8 +287,17 @@ pub(super) fn collect(
                     scopes[file].builtin_aliases.insert(local.to_owned(), info);
                     continue;
                 }
-                let error = match ty {
-                    Some(Type::Struct(key)) if !records[positions[&key]].declaration.public => {
+                let error = match &ty {
+                    Some(imported)
+                        if nominal_item(imported).is_some()
+                            && !nominal_is_public(
+                                imported,
+                                &records,
+                                &enumerations,
+                                &positions,
+                                &enum_positions,
+                            ) =>
+                    {
                         Some(("nv::semantic::private_member", "is private"))
                     }
                     Some(_) if scopes[file].contains_key(member.text.as_str()) => {
@@ -209,15 +312,17 @@ pub(super) fn collect(
                         message: format!("type `{}` {message}", member.text),
                         span: member.span.clone(),
                     });
-                } else if let Some(ty @ Type::Struct(key)) = ty {
-                    scopes[file].insert(member.text.to_string(), ty);
-                    models[file].references.push(super::model::Reference {
-                        span: member.span.clone(),
-                        target: DefKey::Item(key),
-                        kind: SymbolKind::Struct,
-                    });
-                } else if let Some(ty) = ty {
-                    scopes[file].insert(member.text.to_string(), ty);
+                } else if let Some(imported) = ty {
+                    if let Some((key, kind)) = nominal_item(&imported) {
+                        scopes[file].insert(member.text.to_string(), imported);
+                        models[file].references.push(super::model::Reference {
+                            span: member.span.clone(),
+                            target: DefKey::Item(key),
+                            kind,
+                        });
+                    } else {
+                        scopes[file].insert(member.text.to_string(), imported);
+                    }
                 }
             }
         }
@@ -243,9 +348,9 @@ pub(super) fn collect(
                 continue;
             }
             for (name, ty) in types.iter() {
-                if let Type::Struct(key) = ty
+                if nominal_item(ty).is_some()
                     && target != file
-                    && !records[positions[key]].declaration.public
+                    && !nominal_is_public(ty, &records, &enumerations, &positions, &enum_positions)
                 {
                     continue;
                 }
@@ -266,7 +371,91 @@ pub(super) fn collect(
             }
         }
     }
-    (records, scopes, positions)
+    CollectedTypes {
+        records,
+        enumerations,
+        scopes,
+        positions,
+        enum_positions,
+    }
+}
+
+pub(super) struct CollectedTypes {
+    pub records: Vec<Record>,
+    pub enumerations: Vec<Enumeration>,
+    pub scopes: Vec<TypeScope>,
+    pub positions: HashMap<ItemKey, usize>,
+    pub enum_positions: HashMap<ItemKey, usize>,
+}
+
+fn nominal_item(ty: &Type) -> Option<(ItemKey, SymbolKind)> {
+    match ty {
+        Type::Struct(key) => Some((*key, SymbolKind::Struct)),
+        Type::Enum(enumeration) => Some((enumeration.key, SymbolKind::Enum)),
+        _ => None,
+    }
+}
+
+fn nominal_is_public(
+    ty: &Type,
+    records: &[Record],
+    enumerations: &[Enumeration],
+    positions: &HashMap<ItemKey, usize>,
+    enum_positions: &HashMap<ItemKey, usize>,
+) -> bool {
+    match ty {
+        Type::Struct(key) => records[positions[key]].declaration.public,
+        Type::Enum(enumeration) => {
+            enumerations[enum_positions[&enumeration.key]]
+                .declaration
+                .public
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn resolve_payloads(
+    enumerations: &mut [Enumeration],
+    scopes: &[TypeScope],
+    models: &mut [SemanticModel],
+) {
+    for enumeration in enumerations {
+        let parameters: Vec<_> = enumeration
+            .declaration
+            .type_parameters
+            .iter()
+            .map(|parameter| parameter.text)
+            .collect();
+        let owner = super::def_key::FunctionKey {
+            file: enumeration.key.file,
+            name: enumeration.key.name,
+            overload: 0,
+        };
+        let model = &mut models[enumeration.file];
+        let scope = &scopes[enumeration.file];
+        enumeration.payloads = enumeration
+            .declaration
+            .variants
+            .iter()
+            .map(|variant| match &variant.payload {
+                EnumPayload::Unit => ResolvedPayload::Unit,
+                EnumPayload::Positional(ty) => ResolvedPayload::Positional(
+                    ty.as_ref()
+                        .and_then(|ty| model.resolve_type(ty, &parameters, Some(owner), scope)),
+                ),
+                EnumPayload::Named(fields) => ResolvedPayload::Named(
+                    fields
+                        .iter()
+                        .map(|field| {
+                            field.ty.as_ref().and_then(|ty| {
+                                model.resolve_type(ty, &parameters, Some(owner), scope)
+                            })
+                        })
+                        .collect(),
+                ),
+            })
+            .collect();
+    }
 }
 
 pub(super) fn builder(

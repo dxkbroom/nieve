@@ -14,6 +14,7 @@ use nieve_base::{FileId, Name};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ItemKind {
     Struct,
+    Enum,
     Constant,
     Operation,
 }

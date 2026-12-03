@@ -13,6 +13,7 @@ pub enum SymbolKind {
     Reference,
     TypeParameter,
     Struct,
+    Enum,
     BuiltinType,
     Field,
     Constant,
