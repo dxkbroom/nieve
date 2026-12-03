@@ -5,17 +5,20 @@
 //! Nothing here reads the disk.
 
 mod graph;
+mod items;
 
 pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
     package_inputs, package_manifest, workspace_packages,
 };
+pub use items::{ItemTree, VirtualFile, item_tree, virtual_file};
 
 use std::sync::{Arc, Mutex};
 
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
+use crate::semantic::SourceText;
 use crate::{ModuleAnalysis, ParsedSource, ast, parse};
 
 /// The query surface of Nieve analysis.
@@ -149,11 +152,74 @@ pub fn ast_file(db: &dyn Db, file: SourceFile) -> ast::SourceFile {
     file.parse(db).source().ast(file.text(db))
 }
 
-/// Whole-package analysis, computed by the one-pass analyzer from the package's inputs.
+/// The package-level part of analysis: modules, declarations, signatures, imports, operations,
+/// constants and parameter defaults, computed from the item trees of the package's inputs.
+///
+/// Item trees leave bodies out, so editing inside a body does not re-run this query.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage {
+    let inputs = package_inputs(db, package);
+    let trees: Vec<_> = inputs
+        .files
+        .iter()
+        .map(|&file| item_tree(db, file))
+        .collect();
+    let files: Vec<_> = trees
+        .iter()
+        .map(|tree| (&tree.ast, SourceText::Pieces(&tree.text)))
+        .collect();
+    let core = crate::semantic::CoreLibrary::parse();
+    let core = Arc::new(crate::semantic::CoreTypes::new(&core.asts()));
+    let (scope, models) = crate::semantic::analyze_scope(&files, &inputs.origins, &core);
+    ScopedPackage { scope, models }
+}
+
+/// The result of [`package_scope`]: the scope bodies resolve against, and each file's model
+/// before bodies.
+pub(crate) struct ScopedPackage {
+    pub(crate) scope: crate::semantic::PackageScope,
+    pub(crate) models: Vec<crate::semantic::SemanticModel>,
+}
+
+/// Whole-package analysis: the package scope, then every body, then effects. Positions are
+/// absolute.
 ///
 /// The result is not compared across revisions; any change to an input recomputes it.
 #[salsa::tracked(returns(ref), no_eq)]
 pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
+    let inputs = package_inputs(db, package);
+    let ScopedPackage { scope, models } = package_scope(db, package);
+    let files: Vec<_> = inputs
+        .files
+        .iter()
+        .map(|&file| virtual_file(db, file))
+        .collect();
+    let mut models = models.clone();
+    for index in 0..scope.declaration_count() {
+        let file = scope.declaration_file(index);
+        let body = scope.paths[index]
+            .get(&files[file].ast)
+            .and_then(|function| function.body.as_ref());
+        if let Some(block) = body {
+            scope.resolve_body(index, block, &mut models[file]);
+        }
+    }
+    scope.finish(&mut models);
+    for (file, model) in models.iter_mut().enumerate() {
+        model.map_positions(file, &|file, position| files[file].absolute(position));
+    }
+    let parsed: Vec<_> = inputs
+        .files
+        .iter()
+        .map(|file| file.parse(db).source())
+        .collect();
+    ModuleAnalysis::from_models(&parsed, models)
+}
+
+/// The one-pass analyzer over the same inputs as [`package_analysis`], kept to check the
+/// query-based analysis against it.
+#[doc(hidden)]
+pub fn legacy_package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
     let inputs = package_inputs(db, package);
     let files: Vec<_> = inputs
         .files
