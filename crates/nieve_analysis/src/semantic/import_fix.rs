@@ -1,6 +1,6 @@
 use std::{ops::Range, path::Path};
 
-use crate::{Diagnostic, FileId, ModuleAnalysis, ParsedSource, ast::SourceFile, parse};
+use crate::{Diagnostic, FileId, ModuleAnalysis, ParsedSource, Speculation, ast::SourceFile};
 
 pub struct ImportFix {
     pub diagnostic: Diagnostic,
@@ -14,6 +14,7 @@ impl ModuleAnalysis {
     pub fn import_fixes(
         &self,
         files: &[(&ParsedSource, &str)],
+        speculation: &mut dyn Speculation,
         file: FileId,
         selection: Range<usize>,
     ) -> Vec<ImportFix> {
@@ -59,12 +60,7 @@ impl ModuleAnalysis {
                 let (offset, insertion) = import_edit(&ast, source, &module, name);
                 let mut updated = source.to_owned();
                 updated.insert_str(offset, &insertion);
-                let Ok(parsed) = parse(&updated) else {
-                    continue;
-                };
-                let mut inputs = files.to_vec();
-                inputs[file.index()] = (&parsed, &updated);
-                let analysis = self.reanalyze(&inputs);
+                let analysis = speculation.analysis_with(&[(file, updated)]);
                 let use_offset = diagnostic.span.start + insertion.len();
                 if analysis
                     .symbol_at(file, use_offset)
@@ -136,47 +132,36 @@ fn import_edit(ast: &SourceFile, source: &str, module: &str, name: &str) -> (usi
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use crate::{analyze_package, parse};
+    use crate::test_support::Analyzed;
 
     #[test]
     fn suggests_only_public_imports_that_resolve_the_call() {
-        let sources = [
-            (
-                "src/main.nv",
-                "// Listener configuration\r\nfunction listener() -> Int { port(number: 443) }",
-            ),
-            (
-                "src/network/port.nv",
-                "pub function port(number: Int) -> Int { number }",
-            ),
-            (
-                "src/private.nv",
-                "function port(number: Int) -> Int { number }",
-            ),
-            (
-                "src/other.nv",
-                "pub function port(_ number: Int) -> Int { number }",
-            ),
-        ];
-        let parsed: Vec<_> = sources
-            .iter()
-            .map(|(_, source)| parse(source).unwrap())
-            .collect();
-        let inputs: Vec<_> = parsed
-            .iter()
-            .zip(sources)
-            .map(|(parsed, (_, source))| (parsed, source))
-            .collect();
-        let analysis = analyze_package(
-            &inputs,
-            sources.iter().map(|(path, _)| (*path).into()).collect(),
-            Path::new("src"),
+        let source =
+            "// Listener configuration\r\nfunction listener() -> Int { port(number: 443) }";
+        let analyzed = Analyzed::package(
+            &[
+                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/src/main.nv", source),
+                (
+                    "/app/src/network/port.nv",
+                    "pub function port(number: Int) -> Int { number }",
+                ),
+                (
+                    "/app/src/private.nv",
+                    "function port(number: Int) -> Int { number }",
+                ),
+                (
+                    "/app/src/other.nv",
+                    "pub function port(_ number: Int) -> Int { number }",
+                ),
+            ],
+            "/app",
         );
-        let source = sources[0].1;
+        let (analysis, sources) = (analyzed.analysis(), analyzed.sources());
+        let main = analyzed.file("src/main.nv");
         let cursor = source.find("port(").unwrap() + 1;
-        let fixes = analysis.import_fixes(&inputs, crate::FileId::new(0), cursor..cursor);
+        let fixes =
+            analysis.import_fixes(&sources, &mut analyzed.speculation(), main, cursor..cursor);
         assert_eq!(fixes.len(), 1);
         assert_eq!(fixes[0].module, "network::port");
         assert_eq!(fixes[0].offset, source.find("function").unwrap());
@@ -186,7 +171,7 @@ mod tests {
         );
         assert!(
             analysis
-                .import_fixes(&inputs, crate::FileId::new(0), 0..0)
+                .import_fixes(&sources, &mut analyzed.speculation(), main, 0..0)
                 .is_empty()
         );
     }

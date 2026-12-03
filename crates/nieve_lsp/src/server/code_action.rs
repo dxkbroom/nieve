@@ -97,10 +97,27 @@ fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>
 #[cfg(test)]
 mod tests {
     use lsp_server::{Notification, Request};
-    use nieve_analysis::SourceAnalysis as _;
+    use nieve_session::{PackageKind, Session, VfsPath};
     use serde_json::{Value, json};
 
     use crate::{position::position, server::documents::Documents};
+
+    /// The diagnostics of `source` as a loose file.
+    fn diagnostics(source: &str) -> Vec<nieve_analysis::Diagnostic> {
+        let mut session = Session::new();
+        let file = session.set_file_text(VfsPath::in_memory("/memory/main.nv"), source.into());
+        let package = session.set_package(
+            VfsPath::in_memory("/memory"),
+            PackageKind::Detached,
+            None,
+            vec![file],
+        );
+        session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap()
+    }
 
     fn fixes_at(source: &str, offset: usize) -> Vec<Value> {
         let uri = "file:///constant_name.nv";
@@ -144,12 +161,7 @@ function run() -> Int { publish([1, 2]) }";
             assert_eq!(insertion, format!("{ty} "));
             let mut updated = source.to_owned();
             updated.insert_str(offset, insertion);
-            assert!(
-                nieve_analysis::parse(&updated)
-                    .unwrap()
-                    .diagnostics(&updated)
-                    .is_empty()
-            );
+            assert!(diagnostics(&updated).is_empty());
         }
     }
 

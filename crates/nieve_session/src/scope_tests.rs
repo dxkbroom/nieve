@@ -1,4 +1,4 @@
-//! The query-based analysis against the one-pass analyzer, and what body edits re-run.
+//! The example corpus, and what body edits re-run.
 
 use std::{
     path::{Path, PathBuf},
@@ -6,10 +6,7 @@ use std::{
 };
 
 use indoc::{formatdoc, indoc};
-use nieve_analysis::{
-    FileId,
-    db::{check_function_effects, legacy_package_analysis},
-};
+use nieve_analysis::db::check_function_effects;
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
@@ -85,25 +82,6 @@ pub(super) fn corpus(session: &mut Session) -> Vec<PackageData> {
     units
 }
 
-#[test]
-fn query_analysis_matches_the_one_pass_analyzer() {
-    let mut session = Session::new();
-    let units = corpus(&mut session);
-    let snapshot = session.snapshot();
-    let mut files = 0;
-    for &unit in &units {
-        let queried = snapshot.analysis(unit).unwrap().fingerprint();
-        let legacy = legacy_package_analysis(&snapshot.db, unit).fingerprint();
-        assert_eq!(queried.len(), legacy.len());
-        for (queried, legacy) in queried.iter().zip(&legacy) {
-            assert_eq!(queried, legacy, "{:?}", unit.root(&snapshot.db));
-            files += 1;
-        }
-    }
-    println!("{} units, {files} files compared", units.len());
-    assert!(units.len() >= 27, "{} units", units.len());
-}
-
 fn executed(session: &Session, log: &Mutex<Vec<salsa::Event>>) -> Vec<String> {
     std::mem::take(&mut *log.lock().unwrap())
         .into_iter()
@@ -164,7 +142,7 @@ fn editing_a_body_does_not_recompute_the_package_scope() {
     let (_, symbol) = snapshot
         .analysis(package)
         .unwrap()
-        .symbol_at(FileId::new(0), call + 1)
+        .symbol_at(nieve_analysis::FileId::new(0), call + 1)
         .unwrap();
     assert_eq!(symbol.definition, 9..15);
     drop(snapshot);

@@ -104,8 +104,7 @@ fn owning_struct(mut node: Node<'_>) -> Option<Node<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::SourceAnalysis as _;
-    use crate::{SymbolKind, parse};
+    use crate::SymbolKind;
 
     #[test]
     fn offers_only_unused_fields_in_label_slots() {
@@ -134,7 +133,8 @@ mod tests {
             );
             let offset = marked.find('¦').unwrap();
             let source = marked.replace('¦', "");
-            let items = parse(&source).unwrap().completions(&source, offset);
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let items = analyzed.completions(offset);
             let names: Vec<_> = items.iter().map(|item| item.name.as_ref()).collect();
             assert_eq!(names, expected, "{expression}");
             for item in items {
@@ -157,7 +157,8 @@ mod tests {
                 format!("struct Chunk {{ offset: Int, init(offset: Int) {{ {expression} }} }}");
             let offset = marked.find('¦').unwrap();
             let source = marked.replace('¦', "");
-            let items = parse(&source).unwrap().completions(&source, offset);
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let items = analyzed.completions(offset);
             assert_eq!(items.len(), 1, "{expression}");
             assert_eq!(items[0].kind, SymbolKind::Parameter);
             assert_eq!(items[0].name, "offset");

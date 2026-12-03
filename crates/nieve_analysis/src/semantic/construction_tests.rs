@@ -1,11 +1,7 @@
-use crate::SourceAnalysis as _;
-use crate::parse;
 use indoc::{formatdoc, indoc};
 
 fn codes(source: &str) -> Vec<&'static str> {
-    parse(source)
-        .unwrap()
-        .diagnostics(source)
+    crate::test_support::diagnostics(source)
         .into_iter()
         .map(|diagnostic| diagnostic.code)
         .collect()
@@ -153,7 +149,8 @@ function retry(count: Int = fail()) -> Int { count }"
 fn completes_fields_after_an_incomplete_projection() {
     let source = "struct Retry { delay: Int = 3, } function choose() -> Int { Retry(). }";
     let offset = source.find(". ").unwrap() + 1;
-    let completions = parse(source).unwrap().completions(source, offset);
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let completions = analyzed.completions(offset);
     assert_eq!(completions.len(), 1);
     assert_eq!(completions[0].name, "delay");
 }
@@ -164,10 +161,10 @@ fn completes_parameters_inside_initializers_and_defaults() {
     offset: Int,
     init(start: Int, end: Int = start) { Self { offset: start } }
 }";
-    let parsed = parse(source).unwrap();
+    let analyzed = crate::test_support::Analyzed::source(source);
     for prefix in ["= st", "offset: st"] {
         let offset = source.find(prefix).unwrap() + prefix.len();
-        let items = parsed.completions(source, offset);
+        let items = analyzed.completions(offset);
         assert!(items.iter().any(|item| item.name == "start"), "{prefix}");
     }
 }
@@ -181,8 +178,8 @@ function fail() -> Int {
     throw(BadRange())
 }
 function resume() -> Int { fail() }";
-    let parsed = parse(source).unwrap();
-    let analysis = crate::analyze_files(&[(&parsed, source)]);
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let analysis = analyzed.analysis();
     let warnings = analysis.diagnostics(crate::FileId::new(0));
     assert_eq!(warnings.len(), 2);
     assert!(warnings.iter().all(crate::Diagnostic::is_warning));
@@ -211,8 +208,8 @@ fn generic_thrown_types_follow_call_arguments() {
     let source = "struct Invalid {}
 function fail<E>(error: E) -> Int { throw(error) }
 function resume() -> Int { fail(error: Invalid()) }";
-    let parsed = parse(source).unwrap();
-    let analysis = crate::analyze_files(&[(&parsed, source)]);
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let analysis = analyzed.analysis();
     assert!(analysis.diagnostics(crate::FileId::new(0)).is_empty());
     let labels: Vec<_> = analysis
         .inferred_throws(crate::FileId::new(0))
@@ -232,8 +229,8 @@ fn throws_never_requires_an_infallible_body_and_contributes_no_effect() {
 function read() -> Int throws Never { 1 }
 function resume() -> Int { read() }
 function fail() -> Int throws Never { throw(Invalid()) }";
-    let parsed = parse(source).unwrap();
-    let analysis = crate::analyze_files(&[(&parsed, source)]);
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let analysis = analyzed.analysis();
     assert!(analysis.inferred_throws(crate::FileId::new(0)).is_empty());
     assert_eq!(analysis.diagnostics(crate::FileId::new(0)).len(), 1);
     assert_eq!(
@@ -249,9 +246,9 @@ struct Chunk {
     init() // Validation always fails here.
     { throw(Invalid()) }
 }";
-    let parsed = parse(source).unwrap();
-    let files = [(&parsed, source)];
-    let analysis = crate::analyze_files(&files);
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let analysis = analyzed.analysis();
+    let files = analyzed.sources();
     assert!(analysis.diagnostics(crate::FileId::new(0)).is_empty());
     let initializers = analysis.callable_declarations(&files, crate::FileId::new(0), Some("Chunk"));
     assert_eq!(initializers.len(), 1);
@@ -276,8 +273,7 @@ function byte() -> UInt8 { #:Byte(0xff) }
 function default_integer() -> Int64 { 1 }
 function default_float() -> Float64 { 1e5 }
 "#;
-    let parsed = crate::parse(valid).unwrap();
-    assert_eq!(parsed.diagnostics(valid), []);
+    assert_eq!(crate::test_support::diagnostics(valid), []);
 
     for (expression, expected) in [
         ("9223372036854775808", "nv::semantic::numeric_literal"),
@@ -289,8 +285,7 @@ function default_float() -> Float64 { 1e5 }
         (r#""\u{d800}""#, "nv::syntax::string_escape"),
     ] {
         let source = format!("const VALUE = {expression};");
-        let parsed = crate::parse(&source).unwrap();
-        let diagnostics = parsed.diagnostics(&source);
+        let diagnostics = crate::test_support::diagnostics(&source);
         assert_eq!(diagnostics.len(), 1, "{expression}: {diagnostics:?}");
         assert_eq!(diagnostics[0].code, expected, "{expression}");
     }
@@ -334,14 +329,12 @@ function nested() -> Map<String, List<Int>> {
     ["cold": [], "warm": [2]]
 }
 "#;
-    let parsed = crate::parse(source).unwrap();
-    assert_eq!(parsed.diagnostics(source), []);
+    assert_eq!(crate::test_support::diagnostics(source), []);
 
     let outside = formatdoc! {r#"
         {source}
         function outside(_ value: Element) -> Unit {{}}"#};
-    let parsed = crate::parse(&outside).unwrap();
-    let diagnostics = parsed.diagnostics(&outside);
+    let diagnostics = crate::test_support::diagnostics(&outside);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].code, "nv::semantic::unknown_type");
 
@@ -361,8 +354,7 @@ function nested() -> Map<String, List<Int>> {
         ),
     ] {
         let source = format!("function invalid() -> Unit {{ {body} }}");
-        let parsed = crate::parse(&source).unwrap();
-        let diagnostics = parsed.diagnostics(&source);
+        let diagnostics = crate::test_support::diagnostics(&source);
         assert_eq!(diagnostics.len(), 1, "{body}: {diagnostics:?}");
         assert_eq!(diagnostics[0].code, code, "{body}");
     }
@@ -381,8 +373,8 @@ function required(value: Int) -> Int { value }
 function member(_ default: Data) -> Int { required(value: default.value) }
 function invalid() -> Int { required(value: default) }
 ";
-    let parsed = crate::parse(source).unwrap();
-    let analysis = crate::analyze_files(&[(&parsed, source)]);
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let analysis = analyzed.analysis();
     let diagnostics = analysis.diagnostics(crate::FileId::new(0));
     assert_eq!(
         diagnostics
@@ -403,10 +395,8 @@ function invalid() -> Int { required(value: default) }
         for (range, text) in fix.edits.into_iter().rev() {
             edited.replace_range(range, &text);
         }
-        let parsed = crate::parse(&edited).unwrap();
         assert!(
-            !parsed
-                .diagnostics(&edited)
+            !crate::test_support::diagnostics(&edited)
                 .iter()
                 .any(|diagnostic| diagnostic.code == "nv::semantic::ambiguous_call")
         );
@@ -431,8 +421,8 @@ function combined(_ values: List<Int>) -> List<Int> {
     concat(values, values)
 }
 ";
-    let parsed = crate::parse(source).unwrap();
-    let analysis = crate::analyze_files(&[(&parsed, source)]);
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let analysis = analyzed.analysis();
     assert!(
         analysis.diagnostics(crate::FileId::new(0)).is_empty(),
         "{:?}",
@@ -467,50 +457,38 @@ impl resize for Image {
 }
 function thumbnail(_ image: Image) -> Image { image |> resize(square: 25) }
 ";
-    let parsed = crate::parse(source).unwrap();
-    let diagnostics = parsed.diagnostics(source);
+    let diagnostics = crate::test_support::diagnostics(source);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].code, "nv::semantic::duplicate_declaration");
 }
 
 #[test]
 fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
-    use std::{fs, path::Path};
+    use std::path::Path;
 
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/workspaces/resize/packages/app")
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/workspaces/resize")
         .canonicalize()
         .unwrap();
-    let package = crate::Package::at(&root).unwrap().unwrap();
-    let paths = package.analysis_source_files().unwrap();
-    let app = paths
-        .iter()
-        .position(|file| file.starts_with(&root))
-        .unwrap();
-    let mut sources: Vec<_> = paths
-        .iter()
-        .map(|path| fs::read_to_string(path).unwrap())
-        .collect();
+    let app = workspace.join("packages/app");
+    let main = app.join("src/main.nv");
+    let mut files = crate::test_support::read_tree(&workspace);
     let tail = indoc! {r#"
 
         function undecided(_ image: Pixels::Image) -> Pixels::Image { image |> resize(width: 800) }"#};
-    let start = sources[app].len() + tail.find("resize").unwrap();
-    sources[app].push_str(tail);
-    let asts: Vec<_> = sources
-        .iter()
-        .map(|source| crate::parse(source).unwrap())
-        .collect();
-    let inputs: Vec<_> = asts
-        .iter()
-        .zip(sources.iter().map(String::as_str))
-        .collect();
-    let analysis = crate::analyze_package(&inputs, paths.clone(), &package.source_root());
-    assert_eq!(analysis.diagnostics(crate::FileId::new(app)).len(), 1);
+    let source = files.get_mut(&main).unwrap();
+    let start = source.len() + tail.find("resize").unwrap();
+    source.push_str(tail);
+    let source = source.clone();
+    let analyzed = crate::test_support::Analyzed::tree(&files, &app);
+    let analysis = analyzed.analysis();
+    let file = analyzed.file("app/src/main.nv");
+    assert_eq!(analysis.diagnostics(file).len(), 1);
     assert_eq!(
-        analysis.diagnostics(crate::FileId::new(app))[0].code,
+        analysis.diagnostics(file)[0].code,
         "nv::semantic::ambiguous_call"
     );
-    let fixes = analysis.call_fixes(crate::FileId::new(app), start..start + "resize".len());
+    let fixes = analysis.call_fixes(file, start..start + "resize".len());
     assert_eq!(
         fixes
             .iter()
@@ -524,19 +502,15 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
         ]
     );
     for fix in fixes {
-        let mut source = sources[app].clone();
+        let mut edited = source.clone();
         for (range, edit) in fix.edits.into_iter().rev() {
-            source.replace_range(range, &edit);
+            edited.replace_range(range, &edit);
         }
-        let parsed = crate::parse(&source).unwrap();
-        let mut edited = inputs.clone();
-        edited[app] = (&parsed, &source);
-        let updated = crate::analyze_package(&edited, paths.clone(), &package.source_root());
-        assert!(
-            updated.diagnostics(crate::FileId::new(app)).is_empty(),
-            "{:?}",
-            updated.diagnostics(crate::FileId::new(app))
-        );
+        let mut files = files.clone();
+        files.insert(main.clone(), edited);
+        let updated = crate::test_support::Analyzed::tree(&files, &app);
+        let diagnostics = updated.analysis().diagnostics(file);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 }
 
@@ -573,7 +547,7 @@ function shown() -> Int { qualified(1) }
 ";
     assert_eq!(codes(source), [] as [&str; 0]);
     let mismatch = "function wide(_ value: Int64) -> Bool { value }";
-    let diagnostics = parse(mismatch).unwrap().diagnostics(mismatch);
+    let diagnostics = crate::test_support::diagnostics(mismatch);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert!(
         diagnostics[0].message.contains("`Int`") && diagnostics[0].message.contains("`Bool`"),
@@ -591,15 +565,15 @@ function make(_ value: Option) -> Int { value.value }
 function build() -> Option { Option(value: 1) }
 function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> { value }
 ";
-    let diagnostics = parse(source).unwrap().diagnostics(source);
+    let diagnostics = crate::test_support::diagnostics(source);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].code, "nv::semantic::shadows_prelude");
     assert!(diagnostics[0].is_warning());
     assert_eq!(&source[diagnostics[0].span.clone()], "Option");
     assert!(diagnostics[0].message.contains("`nv::outcome::Option`"));
 
-    let parsed = parse(source).unwrap();
-    let analysis = crate::analyze_files(&[(&parsed, source)]);
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let analysis = analyzed.analysis();
     let file = crate::FileId::new(0);
     let (_, local) = analysis
         .symbol_at(file, source.find("_ value: Option").unwrap() + 9)

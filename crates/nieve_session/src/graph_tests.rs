@@ -7,7 +7,7 @@ use std::{
 };
 
 use indoc::indoc;
-use nieve_analysis::{FileId, Package, db::codes};
+use nieve_analysis::{Package, db::codes};
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
@@ -119,7 +119,7 @@ impl Project {
 }
 
 #[test]
-fn example_packages_match_the_one_pass_analysis() {
+fn example_packages_load_every_source_file() {
     let mut roots: Vec<_> = std::fs::read_dir(examples().join("packages"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -133,21 +133,12 @@ fn example_packages_match_the_one_pass_analysis() {
         let snapshot = session.snapshot();
         assert!(snapshot.project_diagnostics(package).unwrap().is_empty());
 
-        // Every source file under the package is an input, and the query-based diagnostics
-        // equal the one-pass analyzer's over the same inputs.
+        // Every source file under the package is an input. What each file reports is in the
+        // corpus snapshot.
         let inputs = snapshot.package_inputs(package).unwrap();
         for path in Package::at(&root).unwrap().unwrap().source_files().unwrap() {
             let file = session.file(&VfsPath::new(&path).unwrap()).unwrap();
             assert!(inputs.contains(&file), "{}", path.display());
-        }
-        let expected = nieve_analysis::db::legacy_package_analysis(&snapshot.db, package);
-        for (index, &file) in inputs.iter().enumerate() {
-            assert_eq!(
-                snapshot.diagnostics(package, file).unwrap().unwrap(),
-                expected.diagnostics(FileId::new(index)),
-                "{}",
-                snapshot.path(file)
-            );
         }
     }
 }

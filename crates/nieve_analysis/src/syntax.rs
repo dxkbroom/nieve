@@ -18,8 +18,8 @@ use std::{borrow::Cow, ops::Range};
 use nieve_base::Name;
 use tree_sitter::Node;
 
-use crate::semantic::{self, ModuleAnalysis, SemanticModel, Symbol};
-use crate::{Diagnostic, FileId};
+use crate::FileId;
+use crate::semantic::{self, ModuleAnalysis};
 
 pub struct CallableDeclaration<'a> {
     pub name: &'a str,
@@ -27,107 +27,6 @@ pub struct CallableDeclaration<'a> {
     pub span: Range<usize>,
     pub signature: Cow<'a, str>,
     pub declaration: Cow<'a, str>,
-}
-
-/// Semantic features of a single parsed file, analyzed on its own with the bundled package.
-pub trait SourceAnalysis {
-    fn parameter_type_hints<'a>(&self, source: &'a str) -> Vec<ParameterTypeHint<'a>>;
-
-    fn call_signature<'a>(&self, source: &'a str, offset: usize) -> Option<CallSignatureHelp<'a>>;
-
-    fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>>;
-
-    /// Resolve declarations and references for this source file.
-    fn semantic(&self, source: &str) -> SemanticModel;
-
-    /// Report syntax errors and the semantic diagnostics of the recovered tree around them.
-    fn diagnostics(&self, source: &str) -> Vec<Diagnostic>;
-
-    fn symbol_at(&self, source: &str, offset: usize) -> Option<Symbol>;
-
-    fn references_at(
-        &self,
-        source: &str,
-        offset: usize,
-        include_declaration: bool,
-    ) -> Vec<std::ops::Range<usize>>;
-
-    fn builtin_type_documentation(
-        &self,
-        source: &str,
-        offset: usize,
-    ) -> Option<BuiltinTypeDocumentation>;
-}
-
-impl SourceAnalysis for ParsedSource {
-    fn parameter_type_hints<'a>(&self, source: &'a str) -> Vec<ParameterTypeHint<'a>> {
-        inlay::collect(self.root(), source, &self.semantic(source))
-    }
-
-    fn call_signature<'a>(&self, source: &'a str, offset: usize) -> Option<CallSignatureHelp<'a>> {
-        signature_help::at(
-            self.root(),
-            source,
-            offset,
-            &self.semantic(source),
-            &file_callables(self, source),
-        )
-    }
-
-    fn completions<'a>(&self, source: &'a str, offset: usize) -> Vec<Completion<'a>> {
-        let root = self.root();
-        if let Some(items) = attribute::complete(root, source, offset, false) {
-            return items;
-        }
-        if let Some(items) = import_completion::at(&[(self, source)], 0, offset, None) {
-            return items;
-        }
-        if let Some(items) = field_construction::complete(root, source, offset) {
-            return items;
-        }
-        symbol::completions(
-            root,
-            source,
-            offset,
-            &self.semantic(source),
-            &file_callables(self, source),
-        )
-    }
-
-    /// Resolve declarations and references for this source file.
-    fn semantic(&self, source: &str) -> SemanticModel {
-        semantic::analyze_files(&[(self, source)]).into_model()
-    }
-
-    /// Report syntax errors and the semantic diagnostics of the recovered tree around them.
-    fn diagnostics(&self, source: &str) -> Vec<Diagnostic> {
-        semantic::with_syntax_errors(
-            self.syntax_diagnostics(),
-            self.semantic(source).diagnostics(),
-        )
-    }
-
-    fn symbol_at(&self, source: &str, offset: usize) -> Option<Symbol> {
-        self.semantic(source).symbol_at(offset)
-    }
-
-    fn references_at(
-        &self,
-        source: &str,
-        offset: usize,
-        include_declaration: bool,
-    ) -> Vec<std::ops::Range<usize>> {
-        self.semantic(source)
-            .references_at(offset, include_declaration)
-    }
-
-    fn builtin_type_documentation(
-        &self,
-        source: &str,
-        offset: usize,
-    ) -> Option<BuiltinTypeDocumentation> {
-        builtin_type_documentation(self, source, offset)
-    }
 }
 
 /// Documentation for the built-in type named at `offset`, from syntax alone.
@@ -186,10 +85,7 @@ impl<'a> ModuleAnalysis {
             .iter()
             .filter(|&&(owner, _)| owner == file || name.is_some())
             .filter_map(|&(owner, start)| {
-                let (parsed, source) = files
-                    .get(owner)
-                    .copied()
-                    .or_else(|| self.bundled_input(owner))?;
+                let (parsed, source) = files.get(owner).copied()?;
                 let node = callable_at(parsed, start)?;
                 let initializer = node.kind() == "initializer_declaration";
                 let named_declaration = if initializer { node.parent()? } else { node };
@@ -288,11 +184,7 @@ impl<'a> ModuleAnalysis {
             if owner == file {
                 continue;
             }
-            let Some((parsed, source)) = files
-                .get(owner)
-                .copied()
-                .or_else(|| self.bundled_input(owner))
-            else {
+            let Some((parsed, source)) = files.get(owner).copied() else {
                 continue;
             };
             if let Some(record) = parsed
@@ -343,11 +235,7 @@ fn module_callables<'tree, 'a>(
     let mut functions = file_callables(parsed, source);
     for &(file, start) in &model.visible_callables {
         if file != current {
-            let Some((parsed, source)) = files
-                .get(file)
-                .copied()
-                .or_else(|| analysis.bundled_input(file))
-            else {
+            let Some((parsed, source)) = files.get(file).copied() else {
                 continue;
             };
             if let Some(node) = callable_at(parsed, start)

@@ -27,6 +27,7 @@ pub use signatures::{
     package_functions, package_modules, package_structs, struct_data,
 };
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use nieve_base::VfsPath;
@@ -227,7 +228,7 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
         .collect();
     let files: Vec<_> = trees
         .iter()
-        .map(|tree| (&tree.ast, SourceText::Pieces(&tree.text)))
+        .map(|tree| (&tree.ast, SourceText(&tree.text)))
         .collect();
     let core = crate::semantic::CoreLibrary::parse();
     let core = Arc::new(crate::semantic::CoreTypes::new(&core.asts()));
@@ -307,19 +308,6 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
     )
 }
 
-/// The one-pass analyzer over the same inputs as [`package_analysis`], kept to check the
-/// query-based analysis against it.
-#[doc(hidden)]
-pub fn legacy_package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
-    let inputs = package_inputs(db, package);
-    let files: Vec<_> = inputs
-        .files
-        .iter()
-        .map(|file| (file.parse(db).source(), &**file.text(db)))
-        .collect();
-    crate::semantic::analyze_modules(&files, &inputs.origins, analysis_paths(db, package))
-}
-
 /// Input paths and the source root of a user package, which import completion and fixes read.
 fn analysis_paths(
     db: &dyn Db,
@@ -333,6 +321,183 @@ fn analysis_paths(
             .collect();
         (paths, package.root(db).as_path().join("src"))
     })
+}
+
+/// A private copy of a session's inputs for analyzing edits nobody has made: candidate import
+/// fixes and renames are checked by analyzing the edited text here, so the session never
+/// changes and readers on other threads are never cancelled.
+///
+/// Nothing is copied until the first [`Speculation`](crate::Speculation) call, so a request
+/// that finds nothing to check costs nothing. Then the fork copies input handles, not analysis
+/// (text and parses are shared) and analyzes the package once; later calls re-run only the
+/// queries an edit affects, as in the session.
+pub struct Fork<'a> {
+    source: &'a dyn Db,
+    package: PackageData,
+    scratch: Option<Scratch>,
+}
+
+impl<'a> Fork<'a> {
+    /// A fork of `package` as `db` sees it.
+    pub fn new(db: &'a dyn Db, package: PackageData) -> Self {
+        Self {
+            source: db,
+            package,
+            scratch: None,
+        }
+    }
+}
+
+struct Scratch {
+    db: Database,
+    package: PackageData,
+    /// Every input of the package, in the order of the original package's inputs.
+    inputs: Vec<SourceFile>,
+    /// The original text of each input, to restore inputs that a later call does not edit.
+    texts: Vec<(Arc<str>, Parse)>,
+    edited: Vec<usize>,
+}
+
+impl Scratch {
+    /// Copy the inputs that `package` sees from `db`.
+    fn new(db: &dyn Db, package: PackageData) -> Self {
+        let mut scratch = Database::default();
+        let config = load_core(&mut scratch);
+        let original = SessionConfig::get(db);
+        let mut copier = Copier {
+            db,
+            files: original
+                .core(db)
+                .files(db)
+                .iter()
+                .copied()
+                .zip(config.core(&scratch).files(&scratch).iter().copied())
+                .collect(),
+            packages: HashMap::from([(original.core(db), config.core(&scratch))]),
+        };
+        let packages: Vec<_> = original
+            .packages(db)
+            .iter()
+            .map(|&package| copier.package(&scratch, package))
+            .collect();
+        let workspaces: Vec<_> = original
+            .workspaces(db)
+            .iter()
+            .map(|&workspace| {
+                let manifest = workspace
+                    .manifest(db)
+                    .map(|file| copier.file(&scratch, file));
+                let members = workspace
+                    .members(db)
+                    .iter()
+                    .map(|&member| copier.package(&scratch, member))
+                    .collect();
+                WorkspaceData::new(&scratch, workspace.root(db).clone(), manifest, members)
+            })
+            .collect();
+        let target = copier.package(&scratch, package);
+        let hosts: Vec<_> = HostApi::get(db)
+            .packages(db)
+            .iter()
+            .map(|&host| {
+                let modules = host
+                    .modules(db)
+                    .iter()
+                    .map(|(module, file)| (module.clone(), copier.file(&scratch, *file)))
+                    .collect();
+                HostPackage::new(&scratch, host.name(db).clone(), modules)
+            })
+            .collect();
+        let inputs: Vec<_> = package_inputs(db, package)
+            .files
+            .iter()
+            .map(|&file| copier.file(&scratch, file))
+            .collect();
+        config.set_packages(&mut scratch).to(packages);
+        config.set_workspaces(&mut scratch).to(workspaces);
+        HostApi::get(&scratch).set_packages(&mut scratch).to(hosts);
+        debug_assert_eq!(inputs, package_inputs(&scratch, target).files);
+        let texts = inputs
+            .iter()
+            .map(|file| (file.text(&scratch).clone(), file.parse(&scratch).clone()))
+            .collect();
+        Self {
+            db: scratch,
+            package: target,
+            inputs,
+            texts,
+            edited: Vec::new(),
+        }
+    }
+}
+
+/// Copies input handles from one database into another, once each.
+struct Copier<'a> {
+    db: &'a dyn Db,
+    files: HashMap<SourceFile, SourceFile>,
+    packages: HashMap<PackageData, PackageData>,
+}
+
+impl Copier<'_> {
+    fn file(&mut self, scratch: &Database, file: SourceFile) -> SourceFile {
+        let db = self.db;
+        *self.files.entry(file).or_insert_with(|| {
+            SourceFile::new(
+                scratch,
+                file.path(db).clone(),
+                file.text(db).clone(),
+                file.parse(db).clone(),
+            )
+        })
+    }
+
+    fn package(&mut self, scratch: &Database, package: PackageData) -> PackageData {
+        if let Some(&copied) = self.packages.get(&package) {
+            return copied;
+        }
+        let db = self.db;
+        let manifest = package.manifest(db).map(|file| self.file(scratch, file));
+        let files = package
+            .files(db)
+            .iter()
+            .map(|&file| self.file(scratch, file))
+            .collect();
+        let copied = PackageData::new(
+            scratch,
+            package.root(db).clone(),
+            package.kind(db),
+            manifest,
+            files,
+        );
+        self.packages.insert(package, copied);
+        copied
+    }
+}
+
+impl crate::Speculation for Fork<'_> {
+    fn analysis_with(&mut self, edits: &[(crate::FileId, String)]) -> &ModuleAnalysis {
+        let (source, package) = (self.source, self.package);
+        self.scratch
+            .get_or_insert_with(|| Scratch::new(source, package))
+            .analysis_with(edits)
+    }
+}
+
+impl Scratch {
+    fn analysis_with(&mut self, edits: &[(crate::FileId, String)]) -> &ModuleAnalysis {
+        for index in std::mem::take(&mut self.edited) {
+            if !edits.iter().any(|(file, _)| file.index() == index) {
+                let (text, parse) = self.texts[index].clone();
+                self.inputs[index].set_text(&mut self.db).to(text);
+                self.inputs[index].set_parse(&mut self.db).to(parse);
+            }
+        }
+        for (file, text) in edits {
+            self.inputs[file.index()].set_parsed_text(&mut self.db, text.as_str().into());
+            self.edited.push(file.index());
+        }
+        package_analysis(&self.db, self.package)
+    }
 }
 
 /// Add the bundled `nv` package as high-durability inputs and record it in the session config.

@@ -127,6 +127,7 @@ impl Snapshot {
             let context = self.context(at.package, at.file)?;
             let spans = context.analysis.rename_spans(
                 &context.sources,
+                &mut db::Fork::new(&self.db, at.package),
                 context.file,
                 at.offset,
                 new_name,
@@ -258,9 +259,12 @@ impl Snapshot {
         self.catch(|| {
             self.context(package, file)
                 .map_or_else(Vec::new, |context| {
-                    context
-                        .analysis
-                        .import_fixes(&context.sources, context.file, range)
+                    context.analysis.import_fixes(
+                        &context.sources,
+                        &mut db::Fork::new(&self.db, package),
+                        context.file,
+                        range,
+                    )
                 })
         })
     }
@@ -277,7 +281,12 @@ impl Snapshot {
                 .map_or_else(Vec::new, |context| {
                     context
                         .analysis
-                        .constant_name_fixes(&context.sources, context.file, range)
+                        .constant_name_fixes(
+                            &context.sources,
+                            &mut db::Fork::new(&self.db, package),
+                            context.file,
+                            range,
+                        )
                         .into_iter()
                         .map(|fix: ConstantNameFix| ConstantRename {
                             diagnostic: fix.diagnostic,

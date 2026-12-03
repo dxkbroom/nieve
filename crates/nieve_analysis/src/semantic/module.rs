@@ -3,24 +3,30 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{Diagnostic, FileId, ParsedSource, parse};
+use crate::{Diagnostic, FileId, ParsedSource};
 
 use super::{
-    SemanticModel, Symbol, analyze,
+    SemanticModel, Symbol,
     model::{DefKey, InferredThrows, renamed_keys, renamed_source},
 };
 
-/// Analysis of file modules, in the same order as the input sources.
+/// The analysis of one package's inputs, in input order, as the `package_analysis` query
+/// builds it.
 pub struct ModuleAnalysis {
-    core: super::core::CoreLibrary,
     models: Vec<SemanticModel>,
-    /// The origin of every input, including bundled modules appended after the sources.
+    /// The origin of every input.
     origins: Vec<ModuleOrigin>,
-    /// Source paths and the current package's source root, which import completion and fixes
+    /// Input paths and the current package's source root, which import completion and fixes
     /// read. `None` for detached files.
     paths: Option<(Vec<PathBuf>, PathBuf)>,
-    source_count: usize,
-    appended_core: Vec<usize>,
+}
+
+/// Analyses of edits nobody has made yet, such as a candidate import or rename, used to check
+/// that an edit means what it is meant to. Implemented on a private copy of the inputs, so the
+/// session is never changed.
+pub trait Speculation {
+    /// The analysis of the same package with the full text of each listed input replaced.
+    fn analysis_with(&mut self, edits: &[(FileId, String)]) -> &ModuleAnalysis;
 }
 
 /// The package an analysis input belongs to.
@@ -53,175 +59,6 @@ pub enum ModuleOrigin {
     },
     /// A file outside any package. It sees the bundled package and nothing else by path.
     Detached,
-}
-
-/// Analyze detached files: they see the bundled package and each other.
-pub fn analyze_files(files: &[(&ParsedSource, &str)]) -> ModuleAnalysis {
-    analyze_sources(files, &vec![ModuleOrigin::Detached; files.len()], None)
-}
-
-/// Analyze `files` with known origins. Bundled modules missing from `files` are appended.
-fn analyze_sources(
-    files: &[(&ParsedSource, &str)],
-    origins: &[ModuleOrigin],
-    paths: Option<(Vec<PathBuf>, PathBuf)>,
-) -> ModuleAnalysis {
-    assert_eq!(files.len(), origins.len());
-    let asts: Vec<_> = files
-        .iter()
-        .map(|(parsed, text)| parsed.ast(text))
-        .collect();
-    let mut inputs: Vec<_> = asts
-        .iter()
-        .zip(files)
-        .map(|(ast, (_, text))| (ast, super::SourceText::Plain(text)))
-        .collect();
-    let core = super::core::CoreLibrary::parse();
-    let core_asts = core.asts();
-    let mut origins = origins.to_vec();
-    let mut present = vec![false; super::core::SOURCES.len()];
-    for origin in &origins {
-        if let &ModuleOrigin::Bundled(module) = origin {
-            present[module] = true;
-        }
-    }
-    let mut appended_core = Vec::new();
-    for (module, present) in present.into_iter().enumerate() {
-        if !present {
-            let (_, source) = super::core::SOURCES[module];
-            inputs.push((&core_asts[module], super::SourceText::Plain(source)));
-            origins.push(ModuleOrigin::Bundled(module));
-            appended_core.push(module);
-        }
-    }
-    let mut models = analyze(
-        &inputs,
-        &origins,
-        &std::sync::Arc::new(super::CoreTypes::new(&core_asts)),
-    );
-    debug_assert!(
-        appended_core.len() < super::core::SOURCES.len()
-            || models
-                .iter()
-                .skip(files.len())
-                .all(|model| model.diagnostics.is_empty()),
-        "invalid bundled nv: {:?}",
-        models
-            .iter()
-            .skip(files.len())
-            .map(|model| &model.diagnostics)
-            .collect::<Vec<_>>()
-    );
-    for ((parsed, _), model) in files.iter().zip(&mut models) {
-        model.diagnostics = with_syntax_errors(parsed.syntax_diagnostics(), &model.diagnostics);
-    }
-    ModuleAnalysis {
-        core,
-        models,
-        origins,
-        paths,
-        source_count: files.len(),
-        appended_core,
-    }
-}
-
-/// Analyze inputs whose package and module are already known, such as the files a package graph
-/// selects, with the paths that import completion and fixes read. Every bundled module must be
-/// among the inputs; nothing is appended.
-pub(crate) fn analyze_modules(
-    files: &[(&ParsedSource, &str)],
-    origins: &[ModuleOrigin],
-    paths: Option<(Vec<PathBuf>, PathBuf)>,
-) -> ModuleAnalysis {
-    let analysis = analyze_sources(files, origins, paths);
-    debug_assert!(analysis.appended_core.is_empty());
-    analysis
-}
-
-/// Package manifest text keyed by package root directory, for tests that analyze packages by
-/// path.
-#[cfg(test)]
-pub(crate) type PackageManifests = std::collections::BTreeMap<PathBuf, String>;
-
-#[cfg(test)]
-struct PackageLayout {
-    paths: Vec<PathBuf>,
-    source_root: PathBuf,
-    manifests: PackageManifests,
-}
-
-/// Analyze package sources by path, reading the `package.nv` manifests that own `paths` from
-/// disk. Tests use this to set up packages without a database; editors and the CLI go through
-/// the package graph.
-#[cfg(test)]
-pub(crate) fn analyze_package(
-    files: &[(&ParsedSource, &str)],
-    paths: Vec<PathBuf>,
-    source_root: &Path,
-) -> ModuleAnalysis {
-    let manifests = crate::package::read_manifests(&paths, source_root);
-    analyze_package_with_manifests(files, paths, source_root, manifests)
-}
-
-/// [`analyze_package`] with caller-supplied manifests.
-#[cfg(test)]
-pub(crate) fn analyze_package_with_manifests(
-    files: &[(&ParsedSource, &str)],
-    paths: Vec<PathBuf>,
-    source_root: &Path,
-    manifests: PackageManifests,
-) -> ModuleAnalysis {
-    assert_eq!(files.len(), paths.len());
-    let layout = PackageLayout {
-        paths,
-        source_root: source_root.to_owned(),
-        manifests,
-    };
-    let origins = layout_origins(&layout);
-    analyze_sources(files, &origins, Some((layout.paths, layout.source_root)))
-}
-
-/// Derive each input's origin from file paths and manifests.
-#[cfg(test)]
-fn layout_origins(layout: &PackageLayout) -> Vec<ModuleOrigin> {
-    let mut origins = vec![ModuleOrigin::Detached; layout.paths.len()];
-    {
-        let current_root = layout.source_root.parent().unwrap_or(&layout.source_root);
-        let mut packages = std::collections::BTreeMap::new();
-        for (index, path) in layout.paths.iter().enumerate() {
-            let root = path
-                .ancestors()
-                .skip(1)
-                .find(|path| layout.manifests.contains_key(*path))
-                .unwrap_or(current_root);
-            let package = packages
-                .entry(root.to_owned())
-                .or_insert_with(|| {
-                    let manifest = layout.manifests.get(root).map_or("", String::as_str);
-                    std::sync::Arc::new(PackageOrigin {
-                        root: root.to_owned(),
-                        name: crate::package::name_from_manifest(root, manifest),
-                        dependencies: crate::package::workspace_dependencies(manifest),
-                    })
-                })
-                .clone();
-            let relative = path
-                .strip_prefix(root.join("src"))
-                .or_else(|_| path.strip_prefix(root.join("test")))
-                .or_else(|_| path.strip_prefix(&layout.source_root))
-                .unwrap_or(path);
-            origins[index] = ModuleOrigin::Package {
-                package,
-                module: module_path(relative),
-            };
-        }
-    }
-    for (file, path) in layout.paths.iter().enumerate() {
-        if let Some(module) = super::core::module_at_path(path) {
-            origins[file] = ModuleOrigin::Bundled(module);
-        }
-    }
-    origins
 }
 
 /// A file's diagnostics: its syntax errors, and the semantic diagnostics of the recovered tree
@@ -265,8 +102,8 @@ pub(crate) fn module_path(relative: &Path) -> String {
 }
 
 impl ModuleAnalysis {
-    /// Wrap models computed for a package's inputs, none appended. Syntax errors replace a
-    /// file's semantic diagnostics, as in [`analyze_modules`]. `paths` are every input's path and
+    /// Wrap models computed for a package's inputs. Syntax errors replace the semantic
+    /// diagnostics they overlap, as [`with_syntax_errors`] describes. `paths` are every input's path and
     /// the current package's source root, which import completion and fixes read.
     pub(crate) fn from_models(
         files: &[&ParsedSource],
@@ -278,26 +115,13 @@ impl ModuleAnalysis {
             model.diagnostics = with_syntax_errors(parsed.syntax_diagnostics(), &model.diagnostics);
         }
         Self {
-            core: super::core::CoreLibrary::parse(),
             models,
             origins,
             paths,
-            source_count: files.len(),
-            appended_core: Vec::new(),
         }
     }
 
-    /// Every file's model rendered as text, for comparing two analyzers.
-    #[doc(hidden)]
-    pub fn fingerprint(&self) -> Vec<String> {
-        self.models.iter().map(SemanticModel::fingerprint).collect()
-    }
-
-    pub(crate) fn into_model(mut self) -> SemanticModel {
-        self.models.remove(0)
-    }
-
-    /// The bundled `nv` module that analysis appended after the inputs, if `file` is one.
+    /// The bundled `nv` module input `file` holds, if it is one.
     pub fn bundled_source(&self, file: FileId) -> Option<super::core::BundledSource> {
         match self.origins.get(file.index())? {
             &ModuleOrigin::Bundled(module) => super::core::bundled_source(module),
@@ -316,26 +140,10 @@ impl ModuleAnalysis {
             })
     }
 
-    pub(crate) fn bundled_input(&self, index: usize) -> Option<(&ParsedSource, &'static str)> {
-        let module = *self
-            .appended_core
-            .get(index.checked_sub(self.source_count)?)?;
-        self.core.input(module)
-    }
-
     pub(crate) fn package_layout(&self) -> Option<(&[PathBuf], &Path)> {
         self.paths
             .as_ref()
             .map(|(paths, root)| (paths.as_slice(), root.as_path()))
-    }
-
-    /// Re-analyze edited inputs with this analysis' origins and paths.
-    pub(crate) fn reanalyze(&self, files: &[(&ParsedSource, &str)]) -> ModuleAnalysis {
-        analyze_sources(
-            files,
-            &self.origins[..self.source_count],
-            self.paths.clone(),
-        )
     }
 
     pub(crate) fn model(&self, file: usize) -> &SemanticModel {
@@ -416,29 +224,18 @@ impl ModuleAnalysis {
             .collect()
     }
 
-    /// Collect rename spans and verify that edits across modules preserve name resolution.
+    /// Collect rename spans and verify, by analyzing the renamed text, that the rename keeps
+    /// every reference in every input pointing where it pointed before.
     pub fn rename_spans(
         &self,
         files: &[(&ParsedSource, &str)],
+        speculation: &mut dyn Speculation,
         file: FileId,
         offset: usize,
         new_name: &str,
     ) -> Option<Vec<(FileId, Range<usize>)>> {
-        if files.len() == 1
-            && self.package_layout().is_none()
-            && self
-                .symbol_at(file, offset)
-                .is_none_or(|(definition, _)| definition == file)
-        {
-            return self.models[file.index()]
-                .rename_spans(files[file.index()].1, offset, new_name)
-                .map(|spans| spans.into_iter().map(|span| (file, span)).collect());
-        }
         let edits = self.references_at(file, offset, true);
-        if edits
-            .iter()
-            .any(|(edit, _)| edit.index() >= self.source_count || self.is_bundled(edit.index()))
-        {
+        if edits.iter().any(|(edit, _)| self.is_bundled(edit.index())) {
             return None;
         }
         if edits.is_empty() {
@@ -448,26 +245,16 @@ impl ModuleAnalysis {
         for (edit, span) in &edits {
             spans[edit.index()].push(span.clone());
         }
-        let mut renamed = Vec::new();
-        for ((_, text), spans) in files.iter().zip(&spans) {
-            if spans.is_empty() {
-                renamed.push(None);
-            } else {
-                let text = renamed_source(text, spans, new_name);
-                let parsed = parse(&text).ok()?;
-                renamed.push(Some((parsed, text)));
-            }
-        }
-        let inputs: Vec<_> = files
+        let renamed: Vec<_> = files
             .iter()
-            .zip(&renamed)
-            .map(|(&original, changed)| {
-                changed
-                    .as_ref()
-                    .map_or(original, |(parsed, text)| (parsed, text.as_str()))
+            .zip(&spans)
+            .enumerate()
+            .filter(|(_, (_, spans))| !spans.is_empty())
+            .map(|(index, ((_, text), spans))| {
+                (FileId::new(index), renamed_source(text, spans, new_name))
             })
             .collect();
-        let updated = self.reanalyze(&inputs);
+        let updated = speculation.analysis_with(&renamed);
         let renamed_keys = renamed_keys(self.models.iter().zip(&updated.models));
         let preserved =
             self.models

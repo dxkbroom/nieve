@@ -7,7 +7,7 @@ use std::{
 };
 
 use indoc::indoc;
-use nieve_analysis::{FileId, SourceAnalysis as _, analyze_files, parse};
+
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
@@ -60,9 +60,11 @@ fn two_spellings_of_a_package_root_are_one_package() {
     }
 }
 
+/// Detached files loaded together see each other's declarations, so each invalid example
+/// must still report its own error, and the same one as when it is analyzed alone (as in the
+/// corpus snapshot).
 #[test]
-fn standalone_files_match_the_one_pass_analysis() {
-    let mut session = Session::new();
+fn standalone_files_report_the_same_diagnostics_together_and_alone() {
     let directory = examples().join("semantics/invalid");
     let mut paths: Vec<_> = std::fs::read_dir(&directory)
         .unwrap()
@@ -70,25 +72,20 @@ fn standalone_files_match_the_one_pass_analysis() {
         .filter(|path| path.extension().is_some_and(|extension| extension == "nv"))
         .collect();
     paths.sort();
-    let package = session.load_detached(&directory, &paths).unwrap();
-    let snapshot = session.snapshot();
-
-    let texts: Vec<_> = paths
-        .iter()
-        .map(|path| std::fs::read_to_string(path).unwrap())
-        .collect();
-    let parsed: Vec<_> = texts.iter().map(|text| parse(text).unwrap()).collect();
-    let inputs: Vec<_> = parsed
-        .iter()
-        .zip(&texts)
-        .map(|(p, t)| (p, t.as_str()))
-        .collect();
-    let expected = analyze_files(&inputs);
-    for (index, path) in paths.iter().enumerate() {
-        let file = session.load_file(path).unwrap();
+    let mut together = Session::new();
+    let package = together.load_detached(&directory, &paths).unwrap();
+    let snapshot = together.snapshot();
+    for path in &paths {
+        let file = together.load_file(path).unwrap();
         let actual = snapshot.diagnostics(package, file).unwrap().unwrap();
-        assert!(!actual.is_empty(), "{}", paths[index].display());
-        assert_eq!(actual, expected.diagnostics(FileId::new(index)));
+        assert!(!actual.is_empty(), "{}", path.display());
+        let mut alone = Session::new();
+        let unit = alone
+            .load_detached(&directory, std::slice::from_ref(path))
+            .unwrap();
+        let file = alone.load_file(path).unwrap();
+        let expected = alone.snapshot().diagnostics(unit, file).unwrap().unwrap();
+        assert_eq!(actual, expected, "{}", path.display());
     }
 }
 
@@ -116,11 +113,11 @@ fn unsaved_text_comes_from_the_vfs_and_edits_update_diagnostics() {
     let diagnostics = snapshot.diagnostics(package, file).unwrap().unwrap();
     assert_eq!(diagnostics[0].code, "nv::semantic::unknown_name");
     assert_eq!(&*snapshot.text(file), "function main() -> Int { missing }");
-    assert!(snapshot.parse(file).diagnostics(&snapshot.text(file)).len() == 1);
+    assert_eq!(diagnostics.len(), 1);
 }
 
 #[test]
-fn setting_the_same_text_does_not_reanalyze() {
+fn setting_the_same_text_does_not_recompute() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(MemoryVfs(HashMap::new())), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
@@ -203,6 +200,6 @@ fn edits_reparse_incrementally_and_reject_bad_ranges() {
     );
     assert_eq!(
         snapshot.parse(file).pretty_tree(&text),
-        parse(&text).unwrap().pretty_tree(&text)
+        nieve_analysis::parse(&text).unwrap().pretty_tree(&text)
     );
 }

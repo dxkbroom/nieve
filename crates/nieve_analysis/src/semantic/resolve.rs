@@ -758,15 +758,8 @@ impl PackageScope {
         model
     }
 
-    /// Check effects across all bodies, then order each file's diagnostics by position.
-    /// Returns what each callable throws.
-    pub(crate) fn finish(&self, models: &mut [SemanticModel]) -> Vec<EffectSet> {
-        let effects = super::effects::infer(&self.functions, models);
-        self.finish_with(models, &effects);
-        effects
-    }
-
-    /// Like [`Self::finish`], with what each callable throws already known.
+    /// Report effects with what each callable throws, then order each file's diagnostics by
+    /// position.
     pub(crate) fn finish_with(&self, models: &mut [SemanticModel], effects: &[EffectSet]) {
         super::effects::report(&self.functions, &self.declarations, models, effects);
         for model in models {
@@ -856,39 +849,6 @@ impl PackageScope {
     pub(super) fn declared_effects(&self, index: usize) -> EffectSet {
         super::effects::declared(&self.functions[index])
     }
-}
-
-/// Analyze every file: the package scope, then each body in declaration order, then effects.
-pub(crate) fn analyze(
-    files: &[Input<'_>],
-    origins: &[super::module::ModuleOrigin],
-    core: &Arc<CoreTypes>,
-) -> Vec<SemanticModel> {
-    let (scope, mut models) = analyze_scope(files, origins, core);
-    #[cfg(test)]
-    let mut split = models.clone();
-    for index in 0..scope.declaration_count() {
-        let (file, declaration, _) = &scope.declarations[index];
-        if let Some(block) = &declaration.body {
-            scope.resolve_body(index, block, &mut models[*file]);
-            #[cfg(test)]
-            {
-                let body = scope.infer_body(index, block, &split[*file]);
-                split[*file].append_body(&body);
-            }
-        }
-    }
-    let _ = scope.finish(&mut models);
-    // Every analysis test also checks that resolving bodies one at a time, as the
-    // `infer_body` query does, gives the same models.
-    #[cfg(test)]
-    {
-        let _ = scope.finish(&mut split);
-        for (one_pass, per_body) in models.iter().zip(&split) {
-            assert_eq!(one_pass.fingerprint(), per_body.fingerprint());
-        }
-    }
-    models
 }
 
 fn build_families(
@@ -2957,13 +2917,8 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
 
 #[cfg(test)]
 mod tests {
-    use crate::SourceAnalysis as _;
-    use crate::{Diagnostic, parse};
+    use crate::test_support::{Analyzed, diagnostics as check};
     use indoc::{formatdoc, indoc};
-
-    fn analyze(source: &str) -> Vec<Diagnostic> {
-        parse(source).unwrap().diagnostics(source)
-    }
 
     #[test]
     fn infers_and_forwards_scoped_type_parameters() {
@@ -2973,14 +2928,14 @@ function carry<T>(_ input: T) -> T {
     confirmed
 }
 function departure(_ seal: Bool) -> Bool { carry(seal) }";
-        let diagnostics = analyze(source);
+        let diagnostics = check(source);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        let parsed = parse(source).unwrap();
+        let analyzed = Analyzed::source(source);
         let callee = source.rfind("carry(seal)").unwrap();
-        let symbol = parsed.symbol_at(source, callee).unwrap();
+        let symbol = analyzed.symbol_at(callee).unwrap();
         assert_eq!(symbol.signature, "function carry(_ input: Bool) -> Bool");
         let type_use = source.find("select<T, Int>").unwrap() + "select<".len();
-        let type_parameter = parsed.symbol_at(source, type_use).unwrap();
+        let type_parameter = analyzed.symbol_at(type_use).unwrap();
         assert_eq!(
             type_parameter.definition.start,
             source.find("carry<T>").unwrap() + "carry<".len()
@@ -3014,7 +2969,7 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
             let source = formatdoc! {r#"
                 {header}
                 function release(_ seal: Bool) -> Int {{ {body} }}"#};
-            let diagnostics = analyze(&source);
+            let diagnostics = check(&source);
             assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
             assert_eq!(diagnostics[0].code, code);
             assert_eq!(diagnostics[0].message, message);
@@ -3024,10 +2979,10 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
                 function read<T>() -> T { read<T>() }
                 function report() -> Int { read() }"#};
         assert_eq!(
-            analyze(unresolved)[0].code,
+            check(unresolved)[0].code,
             "nv::semantic::cannot_infer_type_argument"
         );
-        assert!(analyze(&unresolved.replace("{ read() }", "{ read<Int>() }")).is_empty());
+        assert!(check(&unresolved.replace("{ read() }", "{ read<Int>() }")).is_empty());
     }
 
     #[test]
@@ -3035,8 +2990,8 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
         let source = "function read<T>(_ value: T) -> T { value }
 function read(_ value: Int) -> Int { value }
 function report() -> Int { read(1) }";
-        assert_eq!(analyze(source)[0].code, "nv::semantic::ambiguous_call");
-        assert!(analyze(&source.replace("read(1)", "read<Int>(1)")).is_empty());
+        assert_eq!(check(source)[0].code, "nv::semantic::ambiguous_call");
+        assert!(check(&source.replace("read(1)", "read<Int>(1)")).is_empty());
     }
 
     #[test]
@@ -3079,7 +3034,7 @@ function report() -> Int { read(1) }";
         ];
         for (ty, body, expected) in cases {
             let source = format!("function example() -> {ty} {{ {body} }}");
-            let diagnostics = analyze(&source);
+            let diagnostics = check(&source);
             let codes: Vec<_> = diagnostics
                 .iter()
                 .map(|diagnostic| diagnostic.code)
@@ -3091,10 +3046,10 @@ function report() -> Int { read(1) }";
     #[test]
     fn comments_end_at_the_line_boundary() {
         let valid = "// first\r\nfunction f() -> Int { let n = // initializer\r\n1; n } // at EOF";
-        assert!(analyze(valid).is_empty());
+        assert!(check(valid).is_empty());
         let invalid = "function f() -> Int { /* comment */ 1 }";
         assert!(
-            analyze(invalid)
+            check(invalid)
                 .iter()
                 .any(|diagnostic| diagnostic.code == "nv::syntax::unexpected_input")
         );
@@ -3103,13 +3058,10 @@ function report() -> Int { read(1) }";
     #[test]
     fn rejects_local_rename_that_would_capture_another_binding() {
         let source = "function f(_ input: Int) -> Int { let local = input; input; local }";
-        let semantic = parse(source).unwrap().semantic(source);
+        let analyzed = Analyzed::source(source);
         let offset = source.rfind("local").unwrap();
-        assert!(semantic.rename_spans(source, offset, "input").is_none());
-        assert_eq!(
-            semantic.rename_spans(source, offset, "copy").unwrap().len(),
-            2
-        );
+        assert!(analyzed.rename(offset, "input").is_none());
+        assert_eq!(analyzed.rename(offset, "copy").unwrap().len(), 2);
     }
 
     #[test]
@@ -3120,8 +3072,8 @@ function report() -> Int { read(1) }";
         ] {
             for body in ["let named = 1; na", "let named = 1;\n    "] {
                 let source = format!("{header} {{ {body}");
-                let parsed = parse(&source).unwrap();
-                let completions = parsed.completions(&source, source.len());
+                let analyzed = Analyzed::source(&source);
+                let completions = analyzed.completions(source.len());
                 assert!(
                     completions.iter().any(|item| item.name == "named"),
                     "{source}"
@@ -3134,13 +3086,13 @@ function report() -> Int { read(1) }";
     fn resolves_functions_parameters_and_external_labels() {
         let source = "function target(label value: Int) -> Int { value }
 function main() -> Int { target(label: 1) }";
-        let parsed = parse(source).unwrap();
-        assert!(parsed.diagnostics(source).is_empty());
+        let analyzed = Analyzed::source(source);
+        assert!(crate::test_support::diagnostics(source).is_empty());
 
         let target_declaration = source.find("target").unwrap();
         let target_call = source.rfind("target").unwrap();
         assert_eq!(
-            parsed.references_at(source, target_call, true),
+            analyzed.references_at(target_call, true),
             vec![
                 target_declaration..target_declaration + 6,
                 target_call..target_call + 6
@@ -3150,14 +3102,14 @@ function main() -> Int { target(label: 1) }";
         let binding = source.find("value").unwrap();
         let body = source.rfind("value").unwrap();
         assert_eq!(
-            parsed.references_at(source, body, true),
+            analyzed.references_at(body, true),
             vec![binding..binding + 5, body..body + 5]
         );
 
         let label = source.find("label").unwrap();
         let call_label = source.rfind("label").unwrap();
         assert_eq!(
-            parsed.references_at(source, call_label, true),
+            analyzed.references_at(call_label, true),
             vec![label..label + 5, call_label..call_label + 5]
         );
     }
@@ -3171,21 +3123,21 @@ function wrap(_ value: Int) -> Int { value }
 function wrap(_ value: Bool) -> Bool { value }
 function main() -> Int { choose(left: 1) }
 function typed() -> Int { wrap(1) }";
-        let parsed = parse(source).unwrap();
+        let analyzed = Analyzed::source(source);
         assert!(
-            parsed.diagnostics(source).is_empty(),
+            crate::test_support::diagnostics(source).is_empty(),
             "{:?}",
-            parsed.diagnostics(source)
+            crate::test_support::diagnostics(source)
         );
 
         let left_decl = source.find("choose").unwrap();
         let left_call = source.find("choose(left: 1)").unwrap();
         assert_eq!(
-            parsed.references_at(source, left_call, true),
+            analyzed.references_at(left_call, true),
             vec![left_decl..left_decl + 6, left_call..left_call + 6]
         );
 
-        let symbol = parsed.symbol_at(source, left_call).unwrap();
+        let symbol = analyzed.symbol_at(left_call).unwrap();
         assert_eq!(symbol.definition, left_decl..left_decl + 6);
         assert!(symbol.signature.contains("left:"));
         assert!(!symbol.signature.contains("right:"));
@@ -3193,26 +3145,26 @@ function typed() -> Int { wrap(1) }";
         let wrap_int = source.find("function wrap").unwrap() + "function ".len();
         let wrap_call = source.find("wrap(1)").unwrap();
         assert_eq!(
-            parsed.references_at(source, wrap_call, true),
+            analyzed.references_at(wrap_call, true),
             vec![wrap_int..wrap_int + 4, wrap_call..wrap_call + 4]
         );
     }
 
     #[test]
     fn reports_name_and_call_errors() {
-        let diagnostics = analyze("function main() -> Int { missing() }");
+        let diagnostics = check("function main() -> Int { missing() }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::unknown_function");
         assert_eq!(diagnostics[0].message, "unknown function `missing`");
 
-        let diagnostics = analyze("function main() -> Int { missing }");
+        let diagnostics = check("function main() -> Int { missing }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::unknown_name");
     }
 
     #[test]
     fn reports_argument_shape_errors() {
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function one(_ value: Int) -> Int { value }
              function main() -> Int { one() }",
         );
@@ -3220,14 +3172,14 @@ function typed() -> Int { wrap(1) }";
         assert_eq!(diagnostics[0].code, "nv::semantic::argument_count");
         assert_eq!(diagnostics[0].message, "expected 1 argument, found 0");
 
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function one(value amount: Int) -> Int { amount }
              function main() -> Int { one(other: 1) }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::argument_label");
 
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function one(_ amount: Int) -> Int { amount }
              function main() -> Int { one(value: 1) }",
         );
@@ -3237,7 +3189,7 @@ function typed() -> Int { wrap(1) }";
 
     #[test]
     fn reports_overload_selection_errors() {
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function take(value: Int) -> Int { value }
              function take(value: Bool) -> Bool { value }
              function main() -> Int { take(other: 1) }",
@@ -3245,7 +3197,7 @@ function typed() -> Int { wrap(1) }";
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::no_match");
 
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function take(_ value: Int) -> Int { value }
              function take(_ value: Bool) -> Bool { value }
              function main() -> Int { take(missing) }",
@@ -3266,18 +3218,18 @@ function typed() -> Int { wrap(1) }";
 
     #[test]
     fn reports_declaration_and_type_errors() {
-        let diagnostics = analyze(
+        let diagnostics = check(
             "function duplicate() -> Int { 1 }
              function duplicate() -> Int { 2 }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::duplicate_declaration");
 
-        let diagnostics = analyze("function main(_ value: Missing) -> Int { value }");
+        let diagnostics = check("function main(_ value: Missing) -> Int { value }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::unknown_type");
 
-        let diagnostics = analyze("function main() -> String { 42 }");
+        let diagnostics = check("function main() -> String { 42 }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::return_type");
     }

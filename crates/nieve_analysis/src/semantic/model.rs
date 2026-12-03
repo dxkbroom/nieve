@@ -5,9 +5,8 @@ use nieve_base::Name;
 
 pub(crate) use super::def_key::{BodyKey, DefKey, FunctionKey, ItemKey, ItemKind};
 use super::types::Type;
+use crate::Diagnostic;
 use crate::ast::BindingKind;
-use crate::syntax::SourceAnalysis as _;
-use crate::{Diagnostic, parse};
 
 pub use nieve_syntax::SymbolKind;
 
@@ -234,121 +233,6 @@ impl SemanticModel {
         );
     }
 
-    /// A stable text rendering of everything analysis produced, for comparing two analyzers.
-    #[doc(hidden)]
-    pub fn fingerprint(&self) -> String {
-        use std::fmt::Write as _;
-        let mut out = String::new();
-        for item in &self.declarations {
-            let _ = writeln!(
-                out,
-                "declaration {:?} {:?} {:?} {:?}",
-                item.id, item.span, item.signature, item.kind
-            );
-        }
-        for item in &self.references {
-            let _ = writeln!(
-                out,
-                "reference {:?} {:?} {:?}",
-                item.span, item.target, item.kind
-            );
-        }
-        for item in &self.diagnostics {
-            let _ = writeln!(out, "diagnostic {item:?}");
-        }
-        for item in &self.locals {
-            let _ = writeln!(
-                out,
-                "local {:?} {} {:?} {} {:?} {:?} {}",
-                item.key,
-                item.name,
-                item.visible,
-                item.declaration,
-                item.ty.as_ref().map(ToString::to_string),
-                item.kind,
-                item.show_type_hint
-            );
-        }
-        for item in &self.calls {
-            let _ = writeln!(
-                out,
-                "call {} {:?} {:?} {} {:?} {:?} {:?}",
-                item.target.id,
-                item.span,
-                item.signature,
-                item.implicit_receiver,
-                item.parameters,
-                item.slots,
-                item.target
-                    .substitutions
-                    .iter()
-                    .map(|ty| ty.as_ref().map(ToString::to_string))
-                    .collect::<Vec<_>>()
-            );
-        }
-        for (owner, target) in &self.function_uses {
-            let _ = writeln!(out, "use {owner:?} {target}");
-        }
-        for item in &self.effects {
-            let _ = writeln!(
-                out,
-                "effect {:?} {} {:?} {}",
-                item.caller, item.target.id, item.span, item.delegation
-            );
-        }
-        for item in &self.inferred_throws {
-            let _ = writeln!(out, "throws {} {}", item.offset, item.label);
-        }
-        for item in &self.call_fixes {
-            let _ = writeln!(
-                out,
-                "fix {:?} {:?} {}",
-                item.diagnostic, item.edits, item.label
-            );
-        }
-        let mut documentation: Vec<_> = self.documentation.iter().collect();
-        documentation.sort_by_key(|(key, _)| **key);
-        let mut provenance: Vec<_> = self.provenance.iter().collect();
-        provenance.sort_by_key(|(key, _)| **key);
-        let mut signatures: Vec<_> = self
-            .callable_signatures
-            .iter()
-            .map(|(name, items)| {
-                let items: Vec<_> = items
-                    .iter()
-                    .map(|item| {
-                        let parameters: Vec<_> = item
-                            .parameters
-                            .iter()
-                            .map(|parameter| {
-                                (parameter.label, &parameter.signature, parameter.has_default)
-                            })
-                            .collect();
-                        format!("{} {parameters:?} {}", item.label, item.field_order)
-                    })
-                    .collect();
-                format!("{name} {items:?}")
-            })
-            .collect();
-        signatures.sort();
-        let fields: Vec<_> = self
-            .fields
-            .iter()
-            .map(|fields| {
-                fields
-                    .iter()
-                    .map(|field| format!("{} {}", field.name, field.signature))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        let _ = writeln!(
-            out,
-            "documentation {documentation:?}\nprovenance {provenance:?}\nsignatures {signatures:?}\nfields {fields:?}\noperations {:?}\ncallables {:?}\nstructs {:?}\nrecords {:?}",
-            self.operations, self.visible_callables, self.visible_structs, self.record_expressions
-        );
-        out
-    }
-
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }
@@ -464,36 +348,6 @@ impl SemanticModel {
         spans.sort_by_key(|span| span.start);
         spans.dedup();
         spans
-    }
-
-    /// Return no edit if renaming a scoped binding would change name resolution.
-    pub fn rename_spans(
-        &self,
-        source: &str,
-        offset: usize,
-        new_name: &str,
-    ) -> Option<Vec<Range<usize>>> {
-        let spans = self.references_at(offset, true);
-        if matches!(
-            self.occurrence_at(offset),
-            Some((
-                DefKey::Local { .. }
-                    | DefKey::Item(ItemKey {
-                        kind: ItemKind::Constant,
-                        ..
-                    })
-                    | DefKey::TypeParameter { .. },
-                _
-            ))
-        ) {
-            let renamed = renamed_source(source, &spans, new_name);
-            let updated = parse(&renamed).ok()?.semantic(&renamed);
-            let renamed_keys = renamed_keys([(self, &updated)]);
-            if !self.same_resolution(&updated, &spans, new_name.len(), &renamed_keys) {
-                return None;
-            }
-        }
-        Some(spans)
     }
 
     pub(super) fn same_resolution(

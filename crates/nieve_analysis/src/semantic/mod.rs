@@ -23,11 +23,9 @@ pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
-pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, analyze_files};
-#[cfg(test)]
-pub(crate) use module::{PackageManifests, analyze_package, analyze_package_with_manifests};
-pub(crate) use module::{analyze_modules, module_path, with_syntax_errors};
-pub(crate) use resolve::{PackageScope, analyze, analyze_scope};
+pub(crate) use module::module_path;
+pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
+pub(crate) use resolve::{PackageScope, analyze_scope};
 pub(crate) use signature::ScopeKeys;
 pub use signature::{
     CallableKey, CallableKind, FieldData, FunctionSignature, ModuleScope, ParameterSignature,
@@ -83,17 +81,15 @@ mod purity_tests {
 
 #[cfg(test)]
 mod ownership_tests {
-    use crate::SourceAnalysis as _;
-    use crate::{FileId, ModuleAnalysis, SemanticModel, analyze_files, ast::SourceFile, parse};
+    use crate::test_support::Analyzed;
+    use crate::{FileId, ast::SourceFile, parse};
 
     /// Lower and analyze a buffer that is dropped before the results are used.
-    fn analyze_temporary(source: String) -> (SourceFile, SemanticModel, ModuleAnalysis) {
-        let parsed = parse(&source).unwrap();
-        let ast = parsed.ast(&source);
-        let model = parsed.semantic(&source);
-        let analysis = analyze_files(&[(&parsed, &source)]);
+    fn analyze_temporary(source: String) -> (SourceFile, Analyzed) {
+        let ast = parse(&source).unwrap().ast(&source);
+        let analyzed = Analyzed::source(&source);
         drop(source);
-        (ast, model, analysis)
+        (ast, analyzed)
     }
 
     #[test]
@@ -102,7 +98,8 @@ mod ownership_tests {
 function main() -> Int { area(width: 2, height: missing) }"
             .to_owned();
         let call = source.rfind("area").unwrap();
-        let (ast, model, analysis) = analyze_temporary(source);
+        let (ast, analyzed) = analyze_temporary(source);
+        let (model, analysis) = (analyzed.model(), analyzed.analysis());
 
         assert_eq!(ast.functions[0].name.as_ref().unwrap().text, "area");
         assert_eq!(ast.functions[0].parameters.len(), 2);
@@ -130,8 +127,7 @@ function main() -> Int { area(width: 2, height: missing) }"
 #[cfg(test)]
 mod def_key_tests {
     use super::def_key::{BodyKey, DefKey};
-    use crate::SourceAnalysis as _;
-    use crate::{FileId, analyze_files, parse};
+    use crate::FileId;
     use indoc::formatdoc;
 
     const AREA: &str = "function area(width: Int) -> Int {
@@ -143,9 +139,8 @@ function main() -> Int { area(width: 2) }";
     /// Keys of `area`, its parameter, its local, and the call's target, in `source`.
     fn keys(prefix: &str) -> [DefKey; 4] {
         let source = format!("{prefix}{AREA}");
-        let parsed = parse(&source).unwrap();
-        let analysis = analyze_files(&[(&parsed, &source)]);
-        let model = analysis.model(0);
+        let analyzed = crate::test_support::Analyzed::source(&source);
+        let model = analyzed.model();
         let at = |needle: &str, nth: usize| {
             let offset = source.match_indices(needle).nth(nth).unwrap().0;
             model.occurrence_at(offset).unwrap().0
@@ -199,16 +194,12 @@ function main() -> Int { area(width: 2) }";
         let source = formatdoc! {r#"
             function helper() -> Int {{ 1 }}
             {AREA}"#};
-        let parsed = parse(&source).unwrap();
+        let analyzed = crate::test_support::Analyzed::source(&source);
         let offset = source.find("area").unwrap();
-        let spans = parsed
-            .semantic(&source)
-            .rename_spans(&source, offset, "surface");
+        let spans = analyzed.rename(offset, "surface");
         assert_eq!(spans.map(|spans| spans.len()), Some(2));
         let local = source.find("doubled").unwrap();
-        let spans = parsed
-            .semantic(&source)
-            .rename_spans(&source, local, "twice");
+        let spans = analyzed.rename(local, "twice");
         assert_eq!(spans.map(|spans| spans.len()), Some(2));
     }
 }

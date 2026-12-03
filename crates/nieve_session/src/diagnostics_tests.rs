@@ -1,42 +1,13 @@
-//! Diagnostics as queries: agreement with the one-pass analyzer, policy, and reuse.
+//! Diagnostics as queries: policy and reuse.
 
 use std::sync::{Arc, Mutex};
 
 use indoc::{formatdoc, indoc};
-use nieve_analysis::{
-    FileId,
-    db::{Db, file_diagnostics, legacy_package_analysis, package_diagnostics},
-};
+use nieve_analysis::db::{Db, file_diagnostics, package_diagnostics};
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
-use super::{PackageData, PackageKind, Session, StdVfs, scope_tests::corpus};
-
-#[test]
-fn package_diagnostics_match_the_one_pass_analyzer() {
-    let mut session = Session::new();
-    let units = corpus(&mut session);
-    let snapshot = session.snapshot();
-    let (mut files, mut diagnostics) = (0, 0);
-    for &unit in &units {
-        let legacy = legacy_package_analysis(&snapshot.db, unit);
-        for (index, entry) in package_diagnostics(&snapshot.db, unit).iter().enumerate() {
-            assert_eq!(
-                entry.diagnostics,
-                legacy.diagnostics(FileId::new(index)),
-                "{:?}",
-                snapshot.path(entry.file)
-            );
-            files += 1;
-            diagnostics += entry.diagnostics.len();
-        }
-    }
-    println!(
-        "{} units, {files} files, {diagnostics} diagnostics compared",
-        units.len()
-    );
-    assert!(files >= 308 && diagnostics > 0);
-}
+use super::{PackageData, PackageKind, Session, StdVfs};
 
 fn detached(session: &mut Session, path: &VfsPath, text: &str) -> PackageData {
     let file = session.set_file_text(path.clone(), text.into());
