@@ -302,12 +302,12 @@ impl FromElements for Readings {
         Readings(values: checked)
     }
 }
-struct Report { values: List<Entry<String, Int>> }
-impl FromEntries for Report {
+struct Chart { values: List<Entry<String, Int>> }
+impl FromEntries for Chart {
     type Key = String;
     type Value = Int;
     function from_entries(_ values: List<Entry<Key, Value>>) -> Self {
-        Report(values: values)
+        Chart(values: values)
     }
 }
 
@@ -317,7 +317,7 @@ function pair<T>(_ left: List<T>, _ right: Set<T>) -> Set<T> { right }
 function entry_key(_ entry: Entry<String, Int>) -> String { entry.key }
 function accept(_ readings: Readings) -> Readings { readings }
 function from_context() -> Readings { accept([0]) }
-function report() -> Report { ["cold": 1, "cold": 2] }
+function chart() -> Chart { ["cold": 1, "cold": 2] }
 function nested() -> Map<String, List<Int>> {
     let unique: Set<Int> = choose([1, 2]);
     let inferred = pair([1], []);
