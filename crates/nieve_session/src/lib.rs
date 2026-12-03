@@ -21,12 +21,12 @@ use nieve_analysis::{
     Diagnostic, ModuleAnalysis, ParsedSource,
     db::{self, Database, PackageGraph, SessionConfig},
 };
-use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
 pub use nieve_analysis::db::{
     PackageData, PackageKind, ProjectDiagnostic, SourceFile, WorkspaceData,
 };
+pub use nieve_base::VfsPath;
 pub use salsa::Cancelled;
 
 /// Where the session reads file text from.
