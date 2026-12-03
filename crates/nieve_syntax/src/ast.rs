@@ -35,7 +35,7 @@ pub struct TypeName {
     pub arguments: Vec<TypeName>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceFile {
     pub imports: Vec<ModuleImport>,
     pub functions: Vec<Function>,
@@ -48,6 +48,59 @@ pub struct SourceFile {
     pub exports: Vec<ModuleImport>,
     pub literal_defaults: Option<(Text, Text)>,
     pub types: Vec<TypeDeclaration>,
+}
+
+/// One top-level syntax item, with spans in the caller's coordinate system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Import(ModuleImport),
+    Function(Function),
+    Struct(Struct),
+    Constant(Binding),
+    CollectionImpl(CollectionImpl),
+    Operation(Operation),
+    OperationImpl(OperationImpl),
+    Activation(ModuleImport),
+    CoreDirective {
+        export: Option<ModuleImport>,
+        literal_defaults: Option<(Text, Text)>,
+    },
+    Type(TypeDeclaration),
+}
+
+impl Item {
+    /// Lower one direct child of a file's parse tree to an AST with item-relative spans.
+    pub fn from_node(node: tree_sitter::Node<'_>, source: &str) -> Option<Self> {
+        let mut item = lower::lower_item(node, source)?;
+        item.map_positions(&mut |position| position - node.start_byte());
+        Some(item)
+    }
+}
+
+impl SourceFile {
+    /// Append an item in source order.
+    pub fn push_item(&mut self, item: Item) {
+        match item {
+            Item::Import(item) => self.imports.push(item),
+            Item::Function(item) => self.functions.push(item),
+            Item::Struct(item) => self.structs.push(item),
+            Item::Constant(item) => self.constants.push(item),
+            Item::CollectionImpl(item) => self.collection_impls.push(item),
+            Item::Operation(item) => self.operations.push(item),
+            Item::OperationImpl(item) => self.operation_impls.push(item),
+            Item::Activation(item) => self.activations.push(item),
+            Item::CoreDirective {
+                export,
+                literal_defaults,
+            } => {
+                self.exports.extend(export);
+                if self.literal_defaults.is_none() {
+                    self.literal_defaults = literal_defaults;
+                }
+            }
+            Item::Type(item) => self.types.push(item),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

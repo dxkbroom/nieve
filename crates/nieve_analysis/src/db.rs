@@ -19,7 +19,7 @@ pub use graph::{
     package_inputs, package_manifest, workspace_packages,
 };
 pub use host::{function_host_calls, module_host_calls};
-pub use items::{ItemTree, VirtualFile, item_tree, virtual_file};
+pub use items::{ItemId, ItemTree, VirtualFile, item_ast, item_tree, virtual_file};
 pub use signatures::{
     CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ModuleId, ModuleScope,
     ParameterSignature, StructData, StructId, StructKey, function_signature, module_scope,
@@ -32,8 +32,8 @@ use std::sync::{Arc, Mutex};
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
-use crate::semantic::SourceText;
 use crate::{ModuleAnalysis, ParsedSource, ast, parse};
+use crate::{ast::MapPositions as _, semantic::SourceText};
 use bodies::BodyInference;
 
 /// The query surface of Nieve analysis.
@@ -49,6 +49,8 @@ pub struct SourceFile {
     pub text: Arc<str>,
     #[returns(ref)]
     pub parse: Parse,
+    #[returns(ref)]
+    items: Vec<items::ItemLocation>,
 }
 
 /// A parse stored as an input. Two parses compare equal only when they are the same tree, so a
@@ -84,14 +86,32 @@ impl SourceFile {
     /// Create a file input, parsing `text`.
     pub fn parsed(db: &dyn Db, path: VfsPath, text: Arc<str>, durability: Durability) -> Self {
         let parse = parse_text(&text);
-        SourceFile::builder(path, text, parse)
+        Self::from_parse(db, path, text, parse, durability)
+    }
+
+    fn from_parse(
+        db: &dyn Db,
+        path: VfsPath,
+        text: Arc<str>,
+        parse: Parse,
+        durability: Durability,
+    ) -> Self {
+        let items = items::new_items(db, &parse, &text, durability);
+        SourceFile::builder(path, text, parse, items)
             .durability(durability)
             .new(db)
     }
 
     /// Replace the text and its parse, keeping the file's durability.
     pub fn set_parsed_text(self, db: &mut dyn Db, text: Arc<str>) {
-        let parse = parse_text(&text);
+        self.set_parse_and_text(db, parse_text(&text), text);
+    }
+
+    fn set_parse_and_text(self, db: &mut dyn Db, parse: Parse, text: Arc<str>) {
+        let items = items::update_items(db, self, &parse, &text);
+        if self.items(db) != &items {
+            self.set_items(db).to(items);
+        }
         self.set_text(db).to(text);
         self.set_parse(db).to(parse);
     }
@@ -124,8 +144,7 @@ impl SourceFile {
                 .reparse(&old, range, replacement, &text)
                 .expect("the Nieve grammar loads"),
         );
-        self.set_text(db).to(text.into());
-        self.set_parse(db).to(parse);
+        self.set_parse_and_text(db, parse, text.into());
         true
     }
 }
@@ -207,10 +226,18 @@ pub struct HostApi {
     pub packages: Vec<HostPackage>,
 }
 
-/// The owned AST of a file.
+/// Assemble the file view expected by clients that need a single AST in absolute coordinates.
 #[salsa::tracked(returns(ref))]
 pub fn ast_file(db: &dyn Db, file: SourceFile) -> ast::SourceFile {
-    file.parse(db).source().ast(file.text(db))
+    let mut ast = ast::SourceFile::default();
+    for &items::ItemLocation { id, start } in file.items(db) {
+        if let Some(item) = item_ast(db, id) {
+            let mut item = (**item).clone();
+            item.map_positions(&mut |position| position + start);
+            ast.push_item(item);
+        }
+    }
+    ast
 }
 
 /// The index of the bundled types, built once from the compiled-in `nv` sources. It reads no
@@ -459,11 +486,12 @@ impl Copier<'_> {
     fn file(&mut self, scratch: &Database, file: SourceFile) -> SourceFile {
         let db = self.db;
         *self.files.entry(file).or_insert_with(|| {
-            SourceFile::new(
+            SourceFile::from_parse(
                 scratch,
                 file.path(db).clone(),
                 file.text(db).clone(),
                 file.parse(db).clone(),
+                Durability::LOW,
             )
         })
     }
@@ -505,8 +533,7 @@ impl Scratch {
         for index in std::mem::take(&mut self.edited) {
             if !edits.iter().any(|(file, _)| file.index() == index) {
                 let (text, parse) = self.texts[index].clone();
-                self.inputs[index].set_text(&mut self.db).to(text);
-                self.inputs[index].set_parse(&mut self.db).to(parse);
+                self.inputs[index].set_parse_and_text(&mut self.db, parse, text);
             }
         }
         for (file, text) in edits {
@@ -586,7 +613,7 @@ mod tests {
     use salsa::plumbing::AsId;
     use salsa::{Database as _, Durability, EventKind, Id};
 
-    use super::{Database, SourceFile, ast_file, load_core};
+    use super::{Database, SourceFile, ast_file, item_ast, load_core};
 
     type Log = Arc<Mutex<Vec<salsa::Event>>>;
 
@@ -622,7 +649,13 @@ mod tests {
         let b = file(&db, "b.nv", "function b() -> Int { 2 }");
         assert_eq!(ast_file(&db, a).functions.len(), 1);
         assert_eq!(ast_file(&db, b).functions.len(), 1);
-        assert_eq!(executed(&db, &log).len(), 2);
+        assert_eq!(
+            executed(&db, &log)
+                .iter()
+                .filter(|(name, _)| name == "ast_file")
+                .count(),
+            2,
+        );
 
         a.set_parsed_text(
             &mut db,
@@ -633,7 +666,52 @@ mod tests {
         );
         assert_eq!(ast_file(&db, a).functions.len(), 2);
         assert_eq!(ast_file(&db, b).functions.len(), 1);
-        assert_eq!(executed(&db, &log), [("ast_file".to_owned(), a.as_id())]);
+        let added = a.items(&db)[1].id;
+        assert_eq!(
+            executed(&db, &log),
+            [
+                ("ast_file".to_owned(), a.as_id()),
+                ("item_ast".to_owned(), added.as_id())
+            ],
+        );
+    }
+
+    #[test]
+    fn a_body_edit_only_reexecutes_the_edited_item_ast() {
+        let log = Log::default();
+        let mut db = Database::with_event_log(log.clone());
+        let text = indoc! {"
+            function first() -> Int { 1 }
+            function second() -> Int { 2 }
+            function third() -> Int { 3 }
+        "};
+        let source = file(&db, "main.nv", text);
+        let ids: Vec<_> = source.items(&db).iter().map(|item| item.id).collect();
+        let before: Vec<_> = ids.iter().map(|&id| item_ast(&db, id).clone()).collect();
+        executed(&db, &log);
+
+        let offset = text.find('2').unwrap();
+        assert!(source.edit_text(&mut db, offset..offset + 1, "21"));
+        let after: Vec<_> = source
+            .items(&db)
+            .iter()
+            .map(|item| item_ast(&db, item.id))
+            .collect();
+        assert_eq!(
+            source
+                .items(&db)
+                .iter()
+                .map(|item| item.id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(after[0], &before[0]);
+        assert_ne!(after[1], &before[1]);
+        assert_eq!(after[2], &before[2]);
+        assert_eq!(
+            executed(&db, &log),
+            [("item_ast".to_owned(), ids[1].as_id())]
+        );
     }
 
     #[test]
@@ -645,13 +723,26 @@ mod tests {
         for &file in core.iter().chain([&user]) {
             let _ = ast_file(&db, file);
         }
-        assert_eq!(executed(&db, &log).len(), core.len() + 1);
+        assert_eq!(
+            executed(&db, &log)
+                .iter()
+                .filter(|(name, _)| name == "ast_file")
+                .count(),
+            core.len() + 1,
+        );
 
         user.set_parsed_text(&mut db, "function main() -> Int { 2 }".into());
         for &file in core.iter().chain([&user]) {
             let _ = ast_file(&db, file);
         }
-        assert_eq!(executed(&db, &log), [("ast_file".to_owned(), user.as_id())]);
+        let edited = user.items(&db)[0].id;
+        assert_eq!(
+            executed(&db, &log),
+            [
+                ("item_ast".to_owned(), edited.as_id()),
+                ("ast_file".to_owned(), user.as_id())
+            ],
+        );
     }
 
     #[test]

@@ -1,13 +1,165 @@
 //! Item trees and the mapping between item-relative and file coordinates.
 
-use std::ops::Range;
+use std::{
+    collections::{HashMap, VecDeque},
+    ops::Range,
+    sync::Arc,
+};
+
+use salsa::{Durability, Setter};
+use tree_sitter::Node;
 
 use crate::{
     ast::{self, MapPositions as _},
     semantic::SourcePiece,
 };
 
-use super::{Db, SourceFile, ast_file};
+use super::{Db, Parse, SourceFile, ast_file};
+
+/// The identity of one top-level item while it is present in its file. The stored AST contains
+/// only that item's syntax, so a positional shift leaves the input and its consumers unchanged.
+#[salsa::input(debug)]
+pub struct ItemId {
+    #[returns(ref)]
+    syntax: Option<Arc<ast::Item>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemLocation {
+    pub(crate) id: ItemId,
+    pub(crate) start: usize,
+}
+
+#[salsa::tracked(returns(ref))]
+pub fn item_ast(db: &dyn Db, item: ItemId) -> Option<Arc<ast::Item>> {
+    item.syntax(db).clone()
+}
+
+pub(crate) fn new_items(
+    db: &dyn Db,
+    parse: &Parse,
+    text: &str,
+    durability: Durability,
+) -> Vec<ItemLocation> {
+    let root = parse.source().root();
+    nodes(root, &mut root.walk())
+        .map(|node| ItemLocation {
+            id: ItemId::builder(ast::Item::from_node(node, text).map(Arc::new))
+                .durability(durability)
+                .new(db),
+            start: node.start_byte(),
+        })
+        .collect()
+}
+
+/// Refresh item inputs while both the old and new trees are available. A reused node has the
+/// same shape. When tree-sitter had to build it again, compare its structure and bytes before
+/// lowering. Neither the resulting AST nor the item input retains either tree.
+pub(crate) fn update_items(
+    db: &mut dyn Db,
+    file: SourceFile,
+    parse: &Parse,
+    text: &str,
+) -> Vec<ItemLocation> {
+    let old_parse = file.parse(db).clone();
+    let old_text = file.text(db).clone();
+    let old_root = old_parse.source().root();
+    let mut old_by_key = HashMap::<_, VecDeque<_>>::new();
+    for (node, entry) in nodes(old_root, &mut old_root.walk()).zip(file.items(db)) {
+        old_by_key
+            .entry(item_key(node, &old_text))
+            .or_default()
+            .push_back((node, entry.id));
+    }
+    let root = parse.source().root();
+    let locations = nodes(root, &mut root.walk())
+        .map(|node| {
+            let previous = old_by_key
+                .get_mut(&item_key(node, text))
+                .and_then(VecDeque::pop_front);
+            let id = if let Some((old, id)) = previous {
+                if !same_syntax(old, &old_text, node, text) {
+                    let syntax = ast::Item::from_node(node, text).map(Arc::new);
+                    if id.syntax(db) != &syntax {
+                        id.set_syntax(db).to(syntax);
+                    }
+                }
+                id
+            } else {
+                ItemId::new(db, ast::Item::from_node(node, text).map(Arc::new))
+            };
+            ItemLocation {
+                id,
+                start: node.start_byte(),
+            }
+        })
+        .collect();
+    for (_, removed) in old_by_key.into_values().flatten() {
+        removed.set_syntax(db).to(None);
+    }
+    locations
+}
+
+fn nodes<'tree>(
+    root: Node<'tree>,
+    cursor: &mut tree_sitter::TreeCursor<'tree>,
+) -> impl Iterator<Item = Node<'tree>> {
+    root.named_children(cursor).filter(|node| !node.is_extra())
+}
+
+fn item_key<'text>(node: Node<'_>, text: &'text str) -> (u16, &'text str) {
+    let name = node
+        .child_by_field_name("name")
+        .or_else(|| node.child_by_field_name("operation"))
+        .or_else(|| node.child_by_field_name("target"))
+        .or_else(|| node.child_by_field_name("module"))
+        .map_or("", |name| &text[name.byte_range()]);
+    (node.kind_id(), name)
+}
+
+fn same_syntax(old: Node<'_>, old_text: &str, new: Node<'_>, new_text: &str) -> bool {
+    old_text[old.byte_range()] == new_text[new.byte_range()]
+        && (old.id() == new.id() || same_shape(old, new))
+}
+
+fn same_shape(old: Node<'_>, new: Node<'_>) -> bool {
+    let old_start = old.start_byte();
+    let new_start = new.start_byte();
+    let mut old = old.walk();
+    let mut new = new.walk();
+    loop {
+        let a = old.node();
+        let b = new.node();
+        if a.kind_id() != b.kind_id()
+            || old.field_id() != new.field_id()
+            || a.is_missing() != b.is_missing()
+            || a.start_byte() - old_start != b.start_byte() - new_start
+            || a.end_byte() - old_start != b.end_byte() - new_start
+        {
+            return false;
+        }
+        let descended = old.goto_first_child();
+        if descended != new.goto_first_child() {
+            return false;
+        }
+        if descended {
+            continue;
+        }
+        loop {
+            let sibling = old.goto_next_sibling();
+            if sibling != new.goto_next_sibling() {
+                return false;
+            }
+            if sibling {
+                break;
+            }
+            if !old.goto_parent() {
+                return true;
+            }
+            new.goto_parent();
+        }
+    }
+}
 
 /// Each segment gets its own address range in the transitional file-wide AST. Bytes within a
 /// segment are stored relative to its start. The segments at callable body ends keep the scope
@@ -51,12 +203,7 @@ pub struct VirtualFile {
 
 #[salsa::tracked(returns(ref))]
 pub(crate) fn item_span_map(db: &dyn Db, file: SourceFile) -> ItemSpanMap {
-    let root = file.parse(db).source().root();
-    let starts = root
-        .named_children(&mut root.walk())
-        .filter(|node| !node.is_extra())
-        .map(|node| node.start_byte())
-        .collect();
+    let starts = file.items(db).iter().map(|item| item.start).collect();
     ItemSpanMap::new(starts, &body_ranges(ast_file(db, file)))
 }
 

@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use super::{
     Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Expr, Field, Function,
-    Literal, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile,
+    Item, Literal, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile,
     Statement, Struct, Text, TypeDeclaration, TypeName,
 };
 
@@ -93,6 +93,28 @@ fields! {
     Binding { span, name, ty, value }
     Argument { span, label, value }
     CollectionItem { key, value }
+}
+
+impl MapPositions for Item {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Import(item) | Self::Activation(item) => item.map_positions(map),
+            Self::Function(item) => item.map_positions(map),
+            Self::Struct(item) => item.map_positions(map),
+            Self::Constant(item) => item.map_positions(map),
+            Self::CollectionImpl(item) => item.map_positions(map),
+            Self::Operation(item) => item.map_positions(map),
+            Self::OperationImpl(item) => item.map_positions(map),
+            Self::CoreDirective {
+                export,
+                literal_defaults,
+            } => {
+                export.map_positions(map);
+                literal_defaults.map_positions(map);
+            }
+            Self::Type(item) => item.map_positions(map),
+        }
+    }
 }
 
 impl MapPositions for ParameterLabel {

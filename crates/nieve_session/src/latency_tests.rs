@@ -335,11 +335,15 @@ fn large_file_report() {
     for functions in [500, 2_000, 8_000] {
         let path = VfsPath::in_memory("/large/main.nv");
         let source = large_text(functions);
+        let setup_started = Instant::now();
         let mut bench = Bench::large(&path, &source);
+        let setup = setup_started.elapsed();
         let body_offset = source.find("    0").unwrap() + 4;
         let last_name = format!("f{}", functions - 1);
         println!("\n{functions} functions ({} KiB)", source.len() / 1024);
-        report("cold check", &[bench.check()]);
+        let (cold, counts) = bench.check();
+        report("cold setup + check", &[(setup + cold, counts.clone())]);
+        report("cold check", &[(cold, counts)]);
         for (name, edit) in [
             (
                 "body edit + check",
