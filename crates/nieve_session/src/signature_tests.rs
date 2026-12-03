@@ -673,6 +673,94 @@ fn enum_shapes_come_from_the_package_scope() {
 }
 
 #[test]
+fn importing_an_enum_uses_the_types_selector() {
+    use nieve_analysis::db::{ModuleId, module_scope};
+
+    let mut session = Session::new();
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/app/package.nv"),
+        "#![project::package(app)]\n".into(),
+    );
+    let defs = session.set_file_text(
+        VfsPath::in_memory("/app/src/defs.nv"),
+        indoc! {"
+            pub enum Slot<T> {
+                Empty,
+                Filled(T),
+            }
+
+            enum Hidden {
+                Secret,
+            }
+        "}
+        .into(),
+    );
+    let importer = session.set_file_text(
+        VfsPath::in_memory("/app/src/main.nv"),
+        indoc! {"
+            #![scope::import(defs, types: [Slot])]
+
+            function hold(_ value: Slot<Int>) -> Slot<Int> {
+                value
+            }
+        "}
+        .into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/app"),
+        PackageKind::User,
+        Some(manifest),
+        vec![defs, importer],
+    );
+    let snapshot = session.snapshot();
+    let db = &snapshot.db;
+    let main = module_scope(db, ModuleId::new(db, package, "app::main".to_owned()));
+    assert_eq!(main.types.get("Slot").map(String::as_str), Some("Slot"));
+    assert!(!main.types.contains_key("Hidden"));
+    assert_eq!(
+        snapshot.diagnostics(package, importer).unwrap().unwrap(),
+        Vec::<nieve_analysis::Diagnostic>::new()
+    );
+
+    let mut session = Session::new();
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/app/package.nv"),
+        "#![project::package(app)]\n".into(),
+    );
+    let defs = session.set_file_text(
+        VfsPath::in_memory("/app/src/defs.nv"),
+        indoc! {"
+            enum Hidden {
+                Secret,
+            }
+        "}
+        .into(),
+    );
+    let importer = session.set_file_text(
+        VfsPath::in_memory("/app/src/main.nv"),
+        indoc! {"
+            #![scope::import(defs, types: [Hidden])]
+        "}
+        .into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/app"),
+        PackageKind::User,
+        Some(manifest),
+        vec![defs, importer],
+    );
+    let codes: Vec<_> = session
+        .snapshot()
+        .diagnostics(package, importer)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|diagnostic| diagnostic.code)
+        .collect();
+    assert_eq!(codes, ["nv::semantic::private_member"]);
+}
+
+#[test]
 fn editing_a_body_leaves_enum_data_cached() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
