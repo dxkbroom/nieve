@@ -50,35 +50,36 @@ Nieve code yet.
   `nieve_session` depend on salsa, pinned to an exact version; `nieve_analysis::db` holds the inputs
   and tracked queries. The package graph (`package_manifest`, `package_graph`, `package_inputs`)
   supplies file and module identities. A source file stores its incremental parse and ordered item
-  inputs. `item_ast(ItemId)` reads one owned item in item-relative byte coordinates.
-  `ItemSpanMap` maps between file coordinates and the segmented coordinates used by semantic
-  analysis. The CLI's `ast_file` view assembles absolute spans from the same items.
-  `item_tree` assembles body-free headers and source fragments for `package_scope`. The scope
-  computes declarations, imports and types. Its module and name projections expose visible overload
-  sets, and its signature and struct projections compare individual values.
-  `function_body(FunctionId)` reads the callable's own item. `infer_body` reads typed projections
-  for the names it uses. `function_effects` follows the callable's effect targets and uses a Salsa
-  cycle fixpoint for recursion. The scope still uses positional indexes internally, so insertion
-  can invalidate queries whose indexes shift. Semantic models and diagnostics read the bodies in
-  their own file and convert positions to absolute offsets. A file with syntax errors also reports
-  semantic diagnostics from its recovered tree when they do not overlap syntax errors.
-  Hover and definition read the requesting file and the definition's file. Completion and signature
-  help use the requesting file's model. References use an index of files by declaration identity.
-  Speculative edits (rename and quick-fix verification) run on `db::Fork`, a scratch database
-  that copies the input handles lazily and shares parsed text, so nothing outside salsa analyzes a
-  package. `Snapshot` also answers editor queries (`nieve_session::ide`: symbols, definitions,
-  references, rename, completion, signature help, hints and fixes) and returns `Cancelled` once the
-  session changes. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes on a
+  inputs. `item_ast(ItemId)` reads one owned item in item-relative byte coordinates. `ItemSpanMap`
+  maps between file coordinates and the segmented coordinates used by semantic analysis. The CLI's
+  `ast_file` view assembles absolute spans from the same items. `item_tree` assembles body-free
+  headers and source fragments for `package_scope`. The scope computes declarations, imports and
+  types. Its module and name projections expose visible overload sets, and its signature and struct
+  projections compare individual values. `function_body(FunctionId)` returns the callable body in
+  item-relative coordinates. `infer_body` caches its result in those coordinates and reads typed
+  projections for the names the body uses. `project_body_spans` maps cached body spans into the
+  declaration pass before `file_diagnostics` and `file_model` assemble absolute editor coordinates.
+  `function_effects` follows the callable's effect targets and uses a Salsa cycle fixpoint for
+  recursion. The declaration pass still uses dense indexes internally, but unrelated insertion or
+  removal should not re-run cached bodies. A file with syntax errors also reports semantic
+  diagnostics from its recovered tree when they do not overlap syntax errors. Hover and definition
+  read the requesting file and the definition's file. Completion and signature help use the
+  requesting file's model. References use an index of files by declaration identity. Speculative
+  edits (rename and quick-fix verification) run on `db::Fork`, a scratch database that copies the
+  input handles lazily and shares parsed text, so nothing outside salsa analyzes a package.
+  `Snapshot` also answers editor queries (`nieve_session::ide`: symbols, definitions, references,
+  rename, completion, signature help, hints and fixes) and returns `Cancelled` once the session
+  changes. `crates/nieve_lsp/` implements the stdio server and one-shot protocol probes on a
   `Session`: open documents overlay disk files, `didChange` edits are applied incrementally
-  (`Session::edit_file` reparses with `tree.edit`). A scratch parse of an intact edited function
-  can validate local error recovery, and edits that may affect other items use a fresh file parse.
-  Each request runs on a snapshot in its own thread and answers `ContentModified` when a change
-  cancels it. Analysis keeps no process-wide
-  state other than the append-only `nieve_base::Symbol` interner behind `Name`, and never writes
-  files. Code under `semantic/` never reads the disk either: packages, manifests and origins come
-  from the package graph, and only `package.rs` and session discovery read the disk; the bundled
-  `nv` package is parsed per analysis, and only the language server copies it to a read-only
-  `$XDG_CACHE_HOME/nieve/core/<version>-<fingerprint>/` directory when a definition points into it.
+  (`Session::edit_file` reparses with `tree.edit`). A scratch parse of an intact edited function can
+  validate local error recovery, and edits that may affect other items use a fresh file parse. Each
+  request runs on a snapshot in its own thread and answers `ContentModified` when a change cancels
+  it. Analysis keeps no process-wide state other than the append-only `nieve_base::Symbol` interner
+  behind `Name`, and never writes files. Code under `semantic/` never reads the disk either:
+  packages, manifests and origins come from the package graph, and only `package.rs` and session
+  discovery read the disk; the bundled `nv` package is parsed per analysis, and only the language
+  server copies it to a read-only `$XDG_CACHE_HOME/nieve/core/<version>-<fingerprint>/` directory
+  when a definition points into it.
 - `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic
   index and completion values from page frontmatter. `docs/` outside that directory holds language
   design notes.

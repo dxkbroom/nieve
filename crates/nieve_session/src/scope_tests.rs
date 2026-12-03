@@ -588,6 +588,61 @@ fn prepending_in_a_large_file_only_checks_the_new_body() {
 }
 
 #[test]
+fn prepending_shifts_unchanged_reference_offsets() {
+    use super::FilePosition;
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {"
+        function first() -> Int { 1 }
+        function second() -> Int { first() }
+    "};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let call_offset = text.rfind("first()").unwrap();
+    let references = |session: &Session, offset: usize| {
+        session
+            .snapshot()
+            .references(
+                FilePosition {
+                    package,
+                    file,
+                    offset,
+                },
+                false,
+            )
+            .unwrap()
+    };
+    let before = references(&session, call_offset);
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].span.start, call_offset);
+    executed(&session, &log);
+
+    let insert = "function added() -> Int { 2 }\n\n";
+    assert_eq!(session.edit_file(&path, 0..0, insert), Some(file));
+    assert!(
+        session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap()
+            .is_empty()
+    );
+    let shifted = call_offset + insert.len();
+    let after = references(&session, shifted);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].span.start, shifted);
+    let ran = executed(&session, &log);
+    assert_eq!(ran.iter().filter(|query| *query == "infer_body").count(), 1);
+}
+
+#[test]
 fn prepending_shifts_unchanged_body_diagnostic_offsets() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());

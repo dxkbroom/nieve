@@ -65,25 +65,26 @@ package graph -> package inputs -> module identities
 file parse -> item_ast -> item headers -> item_tree -> package_scope
                    |                                       |
                    |                                       v
-                   +-> function_body -> infer_body <- typed name and signature queries
+                   +-> function_body (item-relative) -> infer_body <- typed lookup queries
                                             |
                                             v
                                      function_effects
                                             |
                                             v
-                                   file diagnostics and models
+                         project_body_spans -> file diagnostics and models (absolute)
 ```
 
-An owned item stores byte offsets relative to its start. The item span map translates these
-offsets into the segmented coordinates used by the declaration pass and back to absolute offsets
-for diagnostics and editor results. A body edit can reuse the other items and the file's
-declarations. The file AST used by the CLI is assembled from the owned items.
+An owned item stores byte offsets relative to its start. The declaration pass still works in
+segmented file coordinates assembled from `item_tree` headers. Cached `infer_body` results stay in
+item-relative coordinates; `project_body_spans` maps them into the declaration pass before
+diagnostics and `file_model` turn positions absolute for editor consumers. A body edit can reuse the
+other items and the file's declarations. The file AST used by the CLI is assembled from the owned
+items.
 
 The package scope resolves declarations and imports. Module, name, signature and struct queries
-expose comparable projections. Body inference depends on the typed entries it uses. Callable,
-struct and module identities use keys derived from module paths and names. Some typed projections
-still carry indexes from the declaration pass, so inserting an item can invalidate otherwise
-unchanged bodies when those indexes shift.
+expose comparable projections keyed by stable declaration identities. Body inference depends only on
+the typed entries a body uses, so unrelated declaration moves reuse cached bodies while edits that
+change an overload family or a name a body reads still re-run the affected bodies.
 
 Callable effects follow the call graph and use a Salsa cycle fixpoint for recursion. Diagnostics
 and editor models read bodies from their own file. Hover and definition can read the target file as
