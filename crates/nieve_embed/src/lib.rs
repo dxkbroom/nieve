@@ -7,24 +7,44 @@
 //! only what depends on it. Nothing here runs a script yet.
 //!
 //! ```
+//! use indoc::indoc;
 //! use nieve_embed::{Engine, HostPackage};
 //!
+//! let world = indoc! {r#"
+//!     pub function spawn(_ name: String) -> Int;
+//!
+//!     pub function despawn(_ id: Int) -> Int;
+//! "#};
 //! let mut engine = Engine::new();
-//! engine.register_host(HostPackage::new("engine").module(
-//!     "world",
-//!     "pub function spawn(_ name: String) -> Int;\npub function despawn(_ id: Int) -> Int;\n",
-//! ))?;
+//! engine.register_host(HostPackage::new("engine").module("world", world))?;
+//!
 //! engine.load(
 //!     "joined.nv",
-//!     "#![scope::import(engine::world, members: [spawn])]\n\nfunction joined() -> Int { spawn(\"ada\") }\n",
+//!     indoc! {r#"
+//!         #![scope::import(engine::world, members: [spawn])]
+//!
+//!         function joined() -> Int {
+//!             spawn("ada")
+//!         }
+//!     "#},
 //! );
 //! assert!(engine.check("joined.nv")?.is_empty());
 //! let calls = engine.host_calls("joined.nv")?;
 //! assert_eq!(calls[0].to_string(), "engine::world::spawn");
 //!
-//! engine.load("broken.nv", "function main() -> Int { missing() }\n");
+//! engine.load(
+//!     "broken.nv",
+//!     indoc! {r#"
+//!         function main() -> Int {
+//!             missing()
+//!         }
+//!     "#},
+//! );
 //! let errors = engine.check("broken.nv")?;
-//! assert_eq!(errors[0].to_string(), "broken.nv:1:26: error[nv::semantic::unknown_function]: unknown function `missing`");
+//! assert_eq!(
+//!     errors[0].to_string(),
+//!     "broken.nv:2:5: error[nv::semantic::unknown_function]: unknown function `missing`",
+//! );
 //! # Ok::<(), nieve_embed::Error>(())
 //! ```
 

@@ -1,14 +1,22 @@
 //! The embedding API end to end.
 
+use indoc::indoc;
 use nieve_embed::{Engine, Error, HostCall, HostPackage, Position, Severity};
 
 #[path = "../examples/embed.rs"]
 mod embed;
 
-const WORLD: &str =
-    "pub function spawn(_ name: String) -> Int;\n\npub function despawn(_ id: Int) -> Int;\n";
+const WORLD: &str = indoc! {r#"
+    pub function spawn(_ name: String) -> Int;
 
-const JOINED: &str = "#![scope::import(engine::world, members: [spawn])]\n\nfunction joined() -> Int { spawn(\"ada\") }\n";
+    pub function despawn(_ id: Int) -> Int;
+"#};
+
+const JOINED: &str = indoc! {r#"
+    #![scope::import(engine::world, members: [spawn])]
+
+    function joined() -> Int { spawn("ada") }
+"#};
 
 fn engine() -> Engine {
     let mut engine = Engine::new();
@@ -63,12 +71,16 @@ fn scripts_check_against_registered_hosts() {
 #[test]
 fn scripts_do_not_see_each_other() {
     let mut engine = engine();
-    engine.load("a.nv", "function helper() -> Int { 1 }\n");
+    engine.load("a.nv", "function helper() -> Int { 1 }");
     engine.load(
         "b.nv",
-        "function helper() -> Int { 2 }\n\nfunction main() -> Int { helper() }\n",
+        indoc! {r#"
+            function helper() -> Int { 2 }
+
+            function main() -> Int { helper() }
+        "#},
     );
-    engine.load("c.nv", "function main() -> Int { helper() }\n");
+    engine.load("c.nv", "function main() -> Int { helper() }");
     assert_eq!(codes(&engine, "a.nv"), Vec::<&str>::new());
     assert_eq!(codes(&engine, "b.nv"), Vec::<&str>::new());
     assert_eq!(codes(&engine, "c.nv"), ["nv::semantic::unknown_function"]);
@@ -81,12 +93,12 @@ fn scripts_do_not_see_each_other() {
 #[test]
 fn loading_again_replaces_a_script_and_unloading_removes_it() {
     let mut engine = engine();
-    engine.load("main.nv", "function main() -> Int { missing() }\n");
+    engine.load("main.nv", "function main() -> Int { missing() }");
     assert_eq!(
         codes(&engine, "main.nv"),
         ["nv::semantic::unknown_function"]
     );
-    engine.load("main.nv", "function main() -> Int { 1 }\n");
+    engine.load("main.nv", "function main() -> Int { 1 }");
     assert_eq!(codes(&engine, "main.nv"), Vec::<&str>::new());
     assert!(engine.unload("main.nv"));
     assert!(!engine.unload("main.nv"));
@@ -103,7 +115,12 @@ fn loading_again_replaces_a_script_and_unloading_removes_it() {
 #[test]
 fn diagnostics_carry_spans_and_positions() {
     let mut engine = engine();
-    let source = "// héllo\nfunction main() -> Int {\n    missing()\n}\n";
+    let source = indoc! {r#"
+        // héllo
+        function main() -> Int {
+            missing()
+        }
+    "#};
     engine.load("main.nv", source);
     let diagnostics = engine.check("main.nv").unwrap();
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -124,7 +141,13 @@ fn diagnostics_carry_spans_and_positions() {
         "main.nv:3:5: error[nv::semantic::unknown_function]: unknown function `missing`"
     );
 
-    engine.load("late.nv", "// é\nfunction main() -> Int { missing() }\n");
+    engine.load(
+        "late.nv",
+        indoc! {r#"
+            // é
+            function main() -> Int { missing() }
+        "#},
+    );
     let late = engine.check("late.nv").unwrap();
     // Columns count characters, not bytes.
     assert_eq!(
@@ -158,16 +181,23 @@ fn several_host_packages_and_nested_modules() {
     engine
         .register_host(
             HostPackage::new("audio")
-                .module("mixer", "pub function play(_ sound: String) -> Int;\n")
-                .module(
-                    "mixer::effects",
-                    "pub function echo(_ times: Int) -> Int;\n",
-                ),
+                .module("mixer", "pub function play(_ sound: String) -> Int;")
+                .module("mixer::effects", "pub function echo(_ times: Int) -> Int;"),
         )
         .unwrap();
     engine.load(
         "show.nv",
-        "#![scope::import(engine::world, members: [spawn])]\n#![scope::import(audio::mixer, members: [play])]\n#![scope::import(audio::mixer::effects, members: [echo])]\n\nfunction show() -> Int { spawn(\"ada\") }\n\nfunction music() -> Int { play(\"song\") }\n\nfunction louder() -> Int { echo(music()) }\n",
+        indoc! {r#"
+            #![scope::import(engine::world, members: [spawn])]
+            #![scope::import(audio::mixer, members: [play])]
+            #![scope::import(audio::mixer::effects, members: [echo])]
+
+            function show() -> Int { spawn("ada") }
+
+            function music() -> Int { play("song") }
+
+            function louder() -> Int { echo(music()) }
+        "#},
     );
     assert_eq!(codes(&engine, "show.nv"), Vec::<&str>::new());
     let calls: Vec<_> = engine
