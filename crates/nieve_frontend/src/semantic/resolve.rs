@@ -75,7 +75,7 @@ struct Body<'s, 'a> {
     unreachable: bool,
 }
 
-fn empty_model() -> SemanticModel<'static> {
+fn empty_model(literal_defaults: (&'static str, &'static str)) -> SemanticModel<'static> {
     SemanticModel {
         declarations: Vec::new(),
         documentation: HashMap::new(),
@@ -93,6 +93,7 @@ fn empty_model() -> SemanticModel<'static> {
         effects: Vec::new(),
         inferred_throws: Vec::new(),
         call_fixes: Vec::new(),
+        literal_defaults,
     }
 }
 
@@ -145,8 +146,12 @@ pub(crate) fn analyze<'a>(
     files: &[(&SourceFile<'a>, &'a str)],
     layout: Option<&super::module::PackageLayout>,
     core_files: &[usize],
+    literal_defaults: (&'static str, &'static str),
 ) -> Vec<SemanticModel<'a>> {
-    let mut models: Vec<_> = files.iter().map(|_| empty_model()).collect();
+    let mut models: Vec<_> = files
+        .iter()
+        .map(|_| empty_model(literal_defaults))
+        .collect();
     let modules = Modules::new(files, layout, core_files);
     for (file, (ast, source)) in files.iter().enumerate() {
         for (declaration, ty) in ast.types.iter().enumerate() {
@@ -551,7 +556,10 @@ pub(crate) fn analyze<'a>(
     };
 
     // Collect the types first, so defaults can call functions declared later in the file.
-    let mut scratch: Vec<_> = files.iter().map(|_| empty_model()).collect();
+    let mut scratch: Vec<_> = files
+        .iter()
+        .map(|_| empty_model(literal_defaults))
+        .collect();
     check_defaults(&declarations, &records, scope_for, &mut scratch);
     check_defaults(&declarations, &records, scope_for, &mut models);
 
@@ -873,7 +881,7 @@ impl<'a> SemanticModel<'a> {
         {
             return (false, self.argument_types(arguments, body, scope));
         }
-        let mut probe = empty_model();
+        let mut probe = empty_model(self.literal_defaults);
         probe.locals.clone_from(&self.locals);
         let types = arguments
             .iter()
@@ -949,7 +957,7 @@ impl<'a> SemanticModel<'a> {
             slots,
         )?;
         loop {
-            let mut probe = empty_model();
+            let mut probe = empty_model(self.literal_defaults);
             probe.locals.clone_from(&self.locals);
             let types = probe.contextual_arguments(
                 call.arguments,
@@ -1481,8 +1489,8 @@ impl<'a> SemanticModel<'a> {
             Expr::Name(name) if name.text == "_" && scope.pipe.is_some() => {
                 scope.pipe.and_then(Clone::clone)
             }
-            Expr::Integer(value) => self.number(super::core::literal_type(false), value, false),
-            Expr::Float(value) => self.number(super::core::literal_type(true), value, true),
+            Expr::Integer(value) => self.number(self.literal_defaults.0, value, false),
+            Expr::Float(value) => self.number(self.literal_defaults.1, value, true),
             Expr::NumericLiteral {
                 target,
                 value,

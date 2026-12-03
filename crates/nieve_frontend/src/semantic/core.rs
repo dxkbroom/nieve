@@ -1,8 +1,4 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::OnceLock,
-};
+use std::path::Path;
 
 use crate::{
     ParsedSource,
@@ -18,10 +14,79 @@ pub(crate) const SOURCES: &[(&str, &str)] = &[
     ("prelude", include_str!("../../nv/src/prelude.nv")),
 ];
 
-pub(super) fn parsed() -> &'static [ParsedSource] {
-    static PARSED: OnceLock<Vec<ParsedSource>> = OnceLock::new();
-    PARSED.get_or_init(|| {
-        SOURCES
+const MANIFEST: &str = include_str!("../../nv/package.nv");
+
+/// Paths of the bundled sources in the checkout that built this binary.
+///
+/// Analysis treats a package file at one of these paths as the bundled module it defines, so the
+/// `nv` package can be edited in place.
+const DEVELOPMENT_PATHS: &[&str] = &[
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/op.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/numeric.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/types.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/control.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/prelude.nv"),
+];
+
+/// One module of the bundled `nv` package.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BundledSource {
+    /// Module name inside `nv`, such as `numeric`.
+    pub module: &'static str,
+    /// Path relative to the package root, such as `src/numeric.nv`.
+    pub relative_path: &'static str,
+    pub text: &'static str,
+    /// Where the source lived in the checkout that built this binary. The file may have changed
+    /// or may not exist on this machine.
+    pub development_path: &'static Path,
+}
+
+/// The `nv` package compiled into this binary.
+pub struct BundledPackage {
+    /// The `package.nv` manifest text.
+    pub manifest: &'static str,
+    pub sources: Vec<BundledSource>,
+}
+
+const RELATIVE_PATHS: &[&str] = &[
+    "src/op.nv",
+    "src/numeric.nv",
+    "src/types.nv",
+    "src/control.nv",
+    "src/prelude.nv",
+];
+
+pub(crate) fn bundled_source(module: usize) -> Option<BundledSource> {
+    let (name, text) = *SOURCES.get(module)?;
+    Some(BundledSource {
+        module: name,
+        relative_path: RELATIVE_PATHS[module],
+        text,
+        development_path: Path::new(DEVELOPMENT_PATHS[module]),
+    })
+}
+
+/// The bundled `nv` package, for hosts that present its sources as files.
+pub fn bundled_package() -> BundledPackage {
+    BundledPackage {
+        manifest: MANIFEST,
+        sources: (0..SOURCES.len()).filter_map(bundled_source).collect(),
+    }
+}
+
+/// Parsed bundled modules, owned by one analysis rather than shared process-wide.
+pub(crate) struct CoreLibrary {
+    parsed: Vec<ParsedSource>,
+}
+
+impl CoreLibrary {
+    /// Parse the bundled modules.
+    ///
+    /// # Panics
+    ///
+    /// Panics when a bundled module does not parse cleanly, which is a build defect.
+    pub(crate) fn parse() -> Self {
+        let parsed = SOURCES
             .iter()
             .map(|(module, text)| {
                 let parsed = parse(text).unwrap_or_else(|error| panic!("nv::{module}: {error}"));
@@ -32,19 +97,30 @@ pub(super) fn parsed() -> &'static [ParsedSource] {
                 );
                 parsed
             })
-            .collect()
-    })
-}
+            .collect();
+        Self { parsed }
+    }
 
-pub(super) fn asts() -> &'static [SourceFile<'static>] {
-    static ASTS: OnceLock<Vec<SourceFile<'static>>> = OnceLock::new();
-    ASTS.get_or_init(|| {
-        parsed()
+    pub(crate) fn input(&self, module: usize) -> Option<(&ParsedSource, &'static str)> {
+        Some((self.parsed.get(module)?, SOURCES[module].1))
+    }
+
+    pub(crate) fn asts(&self) -> Vec<SourceFile<'static>> {
+        self.parsed
             .iter()
             .zip(SOURCES)
             .map(|(parsed, (_, text))| parsed.ast(text))
             .collect()
-    })
+    }
+}
+
+/// The default integer and fractional literal types declared by the bundled prelude.
+pub(super) fn literal_defaults(asts: &[SourceFile<'static>]) -> (&'static str, &'static str) {
+    let (integer, fraction) = asts
+        .iter()
+        .find_map(|ast| ast.literal_defaults.as_ref())
+        .expect("nv prelude declares literal defaults");
+    (integer.text, fraction.text)
 }
 
 pub(super) fn annotation<'a>(annotations: &[Annotation<'a>], name: &str) -> Option<&'a str> {
@@ -139,68 +215,29 @@ pub(super) fn documentation(annotations: &[Annotation<'_>]) -> Option<String> {
     Some(decoded)
 }
 
-pub(super) fn literal_type(fractional: bool) -> &'static str {
-    let (integer, fraction) = asts()
-        .iter()
-        .find_map(|ast| ast.literal_defaults.as_ref())
-        .expect("nv prelude declares literal defaults");
-    if fractional {
-        fraction.text
-    } else {
-        integer.text
-    }
-}
-
-const PATHS: &[&str] = &[
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/op.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/numeric.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/types.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/control.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/prelude.nv"),
-];
-static MATERIALIZED: OnceLock<Option<Vec<PathBuf>>> = OnceLock::new();
-
+/// The bundled module defined by a file at `path`, if `path` is a known copy of the bundle.
+///
+/// Known copies are the checkout that built this binary and editor copies laid out as
+/// `.../nieve/core/<build>/src/<module>.nv`. Recognition is by path only, so analysis stays free of
+/// environment and filesystem reads.
 pub(crate) fn module_at_path(path: &Path) -> Option<usize> {
-    PATHS
+    DEVELOPMENT_PATHS
         .iter()
         .position(|file| path == Path::new(file))
-        .or_else(|| {
-            MATERIALIZED
-                .get()?
-                .as_ref()?
-                .iter()
-                .position(|file| path == file)
-        })
+        .or_else(|| cached_module(path))
 }
 
-pub(crate) fn source_at(index: usize) -> Option<(&'static Path, &'static str)> {
-    let (_, source) = SOURCES.get(index)?;
-    let build_path = Path::new(PATHS[index]);
-    if fs::read_to_string(build_path).is_ok_and(|text| text == *source) {
-        return Some((build_path, source));
-    }
-    let paths = MATERIALIZED.get_or_init(|| materialize().ok()).as_ref()?;
-    Some((paths.get(index)?.as_path(), source))
-}
-
-fn materialize() -> std::io::Result<Vec<PathBuf>> {
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("nieve-core-{}-{timestamp}", std::process::id()));
-    fs::create_dir(&root)?;
-    fs::write(root.join("package.nv"), include_str!("../../nv/package.nv"))?;
-    let source_root = root.join("src");
-    fs::create_dir(&source_root)?;
-    SOURCES
+fn cached_module(path: &Path) -> Option<usize> {
+    let mut components = path.iter().rev();
+    let file = components.next()?.to_str()?;
+    let module = RELATIVE_PATHS
         .iter()
-        .map(|(module, source)| {
-            let path = source_root.join(format!("{module}.nv"));
-            fs::write(&path, source)?;
-            Ok(path)
-        })
-        .collect()
+        .position(|relative| relative.strip_prefix("src/") == Some(file))?;
+    let src = components.next()?;
+    let _build = components.next()?;
+    let core = components.next()?;
+    let nieve = components.next()?;
+    (src == "src" && core == "core" && nieve == "nieve").then_some(module)
 }
 
 pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionInfo<'_>) -> bool {
@@ -244,4 +281,44 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
             })
         && result.as_deref() == Some(required.1)
         && function.error_type.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{RELATIVE_PATHS, SOURCES, bundled_package, module_at_path};
+
+    #[test]
+    fn recognizes_development_and_cached_copies_by_path() {
+        let numeric = SOURCES.iter().position(|(name, _)| *name == "numeric");
+        let source = bundled_package()
+            .sources
+            .into_iter()
+            .find(|source| source.module == "numeric")
+            .unwrap();
+        assert_eq!(module_at_path(source.development_path), numeric);
+        assert_eq!(
+            module_at_path(Path::new(
+                "/home/user/.cache/nieve/core/0.0.0-0123456789abcdef/src/numeric.nv"
+            )),
+            numeric
+        );
+        assert_eq!(
+            module_at_path(Path::new("/home/user/.cache/other/core/1/src/numeric.nv")),
+            None
+        );
+        assert_eq!(module_at_path(Path::new("/project/src/numeric.nv")), None);
+        assert_eq!(RELATIVE_PATHS.len(), SOURCES.len());
+    }
+
+    #[test]
+    fn each_analysis_parses_its_own_core_library() {
+        let first = super::CoreLibrary::parse();
+        let second = super::CoreLibrary::parse();
+        let (first, _) = first.input(0).unwrap();
+        let (second, _) = second.input(0).unwrap();
+        assert!(!std::ptr::eq(first, second));
+        assert_eq!(first.syntax_tree(), second.syntax_tree());
+    }
 }

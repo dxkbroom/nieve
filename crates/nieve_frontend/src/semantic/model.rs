@@ -140,6 +140,8 @@ pub struct SemanticModel<'a> {
     pub(super) effects: Vec<super::effects::Effect<'a>>,
     pub(super) inferred_throws: Vec<InferredThrows>,
     pub(super) call_fixes: Vec<CallFix>,
+    /// Default integer and fractional literal types declared by the bundled prelude.
+    pub(super) literal_defaults: (&'static str, &'static str),
 }
 
 #[derive(Clone)]

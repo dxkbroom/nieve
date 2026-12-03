@@ -393,7 +393,7 @@ fn file_callables<'tree, 'a>(
 fn module_callables<'tree, 'a>(
     files: &[(&'tree ParsedSource, &'a str)],
     current: usize,
-    analysis: &ModuleAnalysis<'a>,
+    analysis: &'tree ModuleAnalysis<'a>,
 ) -> Vec<call::Callable<'tree, 'a>> {
     let model = analysis.model(current);
     let (parsed, source) = files[current];
