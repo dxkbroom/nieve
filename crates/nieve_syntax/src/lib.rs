@@ -127,12 +127,147 @@ impl ParsedSource {
 }
 
 pub fn parse(source: &str) -> Result<ParsedSource, String> {
+    parse_with(source, None)
+}
+
+fn parse_with(source: &str, old: Option<&Tree>) -> Result<ParsedSource, String> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_nieve::LANGUAGE.into())
         .map_err(|error| error.to_string())?;
     let tree = parser
-        .parse(source, None)
+        .parse(source, old)
         .ok_or_else(|| "parser did not produce a syntax tree".to_owned())?;
     Ok(ParsedSource { tree })
+}
+
+impl ParsedSource {
+    /// Parse `new_text`, which is `old_text` with `range` replaced by `replacement`, reusing the
+    /// unchanged parts of this tree. The result equals a fresh parse of `new_text`.
+    ///
+    /// `range` must be a valid byte range of `old_text` on character boundaries.
+    pub fn reparse(
+        &self,
+        old_text: &str,
+        range: Range<usize>,
+        replacement: &str,
+        new_text: &str,
+    ) -> Result<ParsedSource, String> {
+        let point = |text: &str, offset: usize| {
+            let before = &text[..offset];
+            let row = before.matches('\n').count();
+            let column = offset - before.rfind('\n').map_or(0, |newline| newline + 1);
+            tree_sitter::Point { row, column }
+        };
+        let new_end = range.start + replacement.len();
+        let mut tree = self.tree.clone();
+        tree.edit(&tree_sitter::InputEdit {
+            start_byte: range.start,
+            old_end_byte: range.end,
+            new_end_byte: new_end,
+            start_position: point(old_text, range.start),
+            old_end_position: point(old_text, range.end),
+            new_end_position: point(new_text, new_end),
+        });
+        parse_with(new_text, Some(&tree))
+    }
+}
+
+#[cfg(test)]
+mod reparse_tests {
+    use super::parse;
+
+    /// A small deterministic generator, so failures reproduce.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self, bound: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((self.0 >> 33) as usize) % bound.max(1)
+        }
+    }
+
+    fn boundary(text: &str, mut offset: usize) -> usize {
+        while !text.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
+    }
+
+    fn files(directory: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(&path, out);
+            } else if path.extension().is_some_and(|extension| extension == "nv") {
+                out.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn incremental_reparses_match_fresh_parses() {
+        let mut paths = Vec::new();
+        files(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
+            &mut paths,
+        );
+        paths.sort();
+        let snippets = [
+            "",
+            "x",
+            " ",
+            "\n",
+            "{",
+            "}",
+            "(",
+            ")",
+            "let a: Int = 1;\n",
+            "function f() -> Int { 1 }\n",
+            "\"text\"",
+            "// note\n",
+            "é",
+            ",",
+            ":",
+            "throws ",
+            "match ",
+        ];
+        let mut random = Lcg(7);
+        let mut edits = 0;
+        for path in &paths {
+            let mut text = std::fs::read_to_string(path).unwrap();
+            let mut parsed = parse(&text).unwrap();
+            for _ in 0..40 {
+                let start = boundary(&text, random.next(text.len() + 1));
+                let end = boundary(&text, (start + random.next(12)).min(text.len())).max(start);
+                let replacement = snippets[random.next(snippets.len())];
+                let mut updated = text.clone();
+                updated.replace_range(start..end, replacement);
+                parsed = parsed
+                    .reparse(&text, start..end, replacement, &updated)
+                    .unwrap();
+                text = updated;
+                let fresh = parse(&text).unwrap();
+                assert_eq!(
+                    (
+                        parsed.syntax_tree(),
+                        parsed.pretty_tree(&text),
+                        parsed.syntax_diagnostics()
+                    ),
+                    (
+                        fresh.syntax_tree(),
+                        fresh.pretty_tree(&text),
+                        fresh.syntax_diagnostics()
+                    ),
+                    "{}: after replacing {start}..{end} with {replacement:?}",
+                    path.display()
+                );
+                edits += 1;
+            }
+        }
+        assert!(edits > 1000, "{edits}");
+    }
 }
