@@ -143,7 +143,7 @@ impl Primitive {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Type {
+pub(crate) enum Type {
     Builtin(Primitive),
     Hole,
     Applied(Primitive, Arc<[Type]>),

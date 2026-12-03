@@ -2,7 +2,7 @@
 
 use crate::{
     ast::{self, MapPositions as _},
-    semantic::NodePath,
+    semantic::{NodePath, infer_callable, model::Local},
 };
 
 use super::{
@@ -72,17 +72,45 @@ pub fn function_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<
 /// diagnostics, in body-independent coordinates.
 pub(crate) struct BodyInference(pub(crate) Option<crate::semantic::SemanticModel>);
 
-/// Resolve one callable's body against the package scope. It depends on the scope and on this
-/// body only, so editing another body does not re-run it.
+#[salsa::tracked(returns(copy))]
+fn body_owner<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<(usize, usize)> {
+    let scope = &package_scope(db, function.package(db)).scope;
+    let index = function.position(db)?;
+    (index < scope.declaration_count()).then(|| (index, scope.declaration_file(index)))
+}
+
+#[salsa::tracked(returns(ref))]
+fn body_locals<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Vec<Local> {
+    let Some((index, file)) = body_owner(db, function) else {
+        return Vec::new();
+    };
+    let scoped = package_scope(db, function.package(db));
+    scoped.scope.body_locals(index, &scoped.models[file])
+}
+
+/// Resolve a body against its own declaration and the names it uses.
 #[salsa::tracked(returns(ref), no_eq)]
 pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> BodyInference {
-    let package = function.package(db);
-    let scoped = package_scope(db, package);
-    let Some(index) = function.position(db) else {
+    let Some((index, file)) = body_owner(db, function) else {
         return BodyInference(None);
     };
     BodyInference(function_body(db, function).as_ref().map(|block| {
-        let file = scoped.scope.declaration_file(index);
-        scoped.scope.infer_body(index, block, &scoped.models[file])
+        let resolver = super::resolver::BodyResolver {
+            db,
+            package: function.package(db),
+            file,
+            implementation: matches!(
+                function.key(db).kind,
+                super::CallableKind::CollectionConstructor | super::CallableKind::OperationFunction
+            )
+            .then_some(index),
+        };
+        infer_callable(
+            super::core_types(db),
+            body_locals(db, function),
+            index,
+            block,
+            &resolver,
+        )
     }))
 }

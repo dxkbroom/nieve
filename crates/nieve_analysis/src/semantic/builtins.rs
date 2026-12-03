@@ -9,7 +9,7 @@ use crate::{
 
 use super::{core, module::path_name, types::Primitive};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct BuiltinTypeInfo {
     pub(crate) parameters: Box<[Name]>,
     pub(crate) description: String,

@@ -290,3 +290,47 @@ fn editing_a_body_rebuilds_only_that_files_model() {
     assert_eq!(count("infer_body"), 1, "{ran:?}");
     assert_eq!(count("package_scope"), 0, "{ran:?}");
 }
+
+#[test]
+fn a_signature_edit_reexecutes_only_the_callee_and_its_three_callers() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {"
+        function seed() -> Int { 1 }
+        function first() -> Int { seed() }
+        function second() -> Int { seed() }
+        function third() -> Int { seed() }
+        function unrelated() -> Int { 2 }
+    "};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let check = |session: &Session| {
+        assert_eq!(
+            session.snapshot().diagnostics(package, file).unwrap(),
+            Some(Vec::new())
+        );
+    };
+    check(&session);
+    executed(&session, &log);
+
+    let offset = text.find("seed()").unwrap() + "seed(".len();
+    assert_eq!(
+        session.edit_file(&path, offset..offset, "extra: Int = 1"),
+        Some(file)
+    );
+    check(&session);
+    assert_executions(
+        &executed(&session, &log),
+        &[
+            ("function_body", 1),
+            ("infer_body", 4),
+            ("file_diagnostics", 1),
+        ],
+    );
+}

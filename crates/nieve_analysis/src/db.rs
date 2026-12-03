@@ -11,6 +11,7 @@ mod graph;
 mod host;
 mod items;
 mod lookup;
+mod resolver;
 mod signatures;
 
 pub use bodies::function_body;

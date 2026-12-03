@@ -53,7 +53,46 @@ pub(super) struct Parameter {
     pub(super) default_type: std::sync::Mutex<Option<Type>>,
 }
 
-pub(super) struct FunctionInfo {
+impl Clone for Parameter {
+    fn clone(&self) -> Self {
+        Self {
+            binding: self.binding.clone(),
+            binding_id: self.binding_id,
+            label: self.label,
+            label_id: self.label_id,
+            ty: self.ty.clone(),
+            signature_prefix: self.signature_prefix.clone(),
+            signature_suffix: self.signature_suffix.clone(),
+            has_default: self.has_default,
+            default_type: std::sync::Mutex::new(self.default_type()),
+        }
+    }
+}
+
+impl Parameter {
+    fn default_type(&self) -> Option<Type> {
+        self.default_type.lock().expect("default type lock").clone()
+    }
+}
+
+impl PartialEq for Parameter {
+    fn eq(&self, other: &Self) -> bool {
+        self.binding == other.binding
+            && self.binding_id == other.binding_id
+            && self.label == other.label
+            && self.label_id == other.label_id
+            && self.ty == other.ty
+            && self.signature_prefix == other.signature_prefix
+            && self.signature_suffix == other.signature_suffix
+            && self.has_default == other.has_default
+            && self.default_type() == other.default_type()
+    }
+}
+
+impl Eq for Parameter {}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct FunctionInfo {
     pub(super) id: usize,
     pub(super) public: bool,
     pub(super) type_parameters: Vec<Name>,
@@ -77,8 +116,8 @@ impl FunctionInfo {
     }
 }
 
-#[derive(Clone)]
-pub(super) struct Local {
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Local {
     pub(super) key: DefKey,
     pub(super) name: Name,
     pub(super) visible: Range<usize>,

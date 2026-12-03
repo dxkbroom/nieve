@@ -12,8 +12,8 @@ use super::{
 };
 use crate::{Diagnostic, ast::Struct};
 
-#[derive(Clone, Default)]
-pub(super) struct TypeScope {
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct TypeScope {
     names: HashMap<String, Type>,
     pub(super) builtin_aliases: HashMap<String, super::builtins::BuiltinTypeInfo>,
 }
@@ -30,7 +30,8 @@ impl DerefMut for TypeScope {
     }
 }
 
-pub(super) struct Record {
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Record {
     pub file: usize,
     pub key: ItemKey,
     pub declaration: std::sync::Arc<Struct>,

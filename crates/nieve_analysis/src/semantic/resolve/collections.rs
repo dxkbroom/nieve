@@ -9,7 +9,8 @@ use crate::semantic::{
 use nieve_base::Name;
 use std::collections::HashMap;
 
-pub(super) struct CollectionImpl {
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct CollectionImpl {
     inputs: Vec<Type>,
     function: usize,
 }
@@ -150,7 +151,7 @@ impl SemanticModel {
                 body.function.id,
                 &body.function.type_parameters,
                 body.function.key(),
-                scope.types,
+                scope.resolver.types(),
             )?)
         } else {
             expected.cloned()
@@ -174,15 +175,19 @@ impl SemanticModel {
                 name: expected_name,
                 ..
             }) if *expected_name == name => expected.clone().map(|ty| (*index, ty)),
-            _ => scope.types.get(name.as_str()).and_then(|ty| match ty {
-                Type::Struct { index, .. } => Some((*index, ty.clone())),
-                _ => None,
-            }),
+            _ => scope
+                .resolver
+                .types()
+                .get(name.as_str())
+                .and_then(|ty| match ty {
+                    Type::Struct { index, .. } => Some((*index, ty.clone())),
+                    _ => None,
+                }),
         }
         .and_then(|(index, ty)| {
             scope
-                .collection_impls
-                .get(&(index, *entries))
+                .resolver
+                .collection(index, *entries)
                 .map(|implementation| (implementation, ty))
         });
         let supported = if *entries {

@@ -31,6 +31,7 @@ use super::records::{self, Record, TypeScope};
 use super::source_text::{Input, SourceText};
 use super::types::{EffectSet, Primitive, Type};
 
+pub(crate) use collections::CollectionImpl;
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
 
 #[derive(PartialEq, Eq, Hash)]
@@ -56,21 +57,101 @@ struct CallSite<'call> {
     explicit_types: Option<&'call [Type]>,
 }
 
+pub(crate) trait Resolver {
+    fn function(&self, index: usize) -> &FunctionInfo;
+    fn record(&self, index: usize) -> &Record;
+    fn types(&self) -> &TypeScope;
+    fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)>;
+    fn collection(&self, index: usize, entries: bool) -> Option<&CollectionImpl>;
+    fn family(&self, name: Name) -> Option<&[usize]>;
+    fn name(&self, name: Name) -> Option<&[usize]>;
+    fn qualified(&self, module: &str, member: &str) -> Option<Vec<usize>>;
+    fn operation(&self, name: &str) -> Option<Candidates>;
+}
+
+pub(crate) struct PackageResolver<'s> {
+    package: &'s PackageScope,
+    file: usize,
+    callable: Option<usize>,
+}
+
+impl Resolver for PackageResolver<'_> {
+    fn function(&self, index: usize) -> &FunctionInfo {
+        &self.package.functions[index]
+    }
+
+    fn record(&self, index: usize) -> &Record {
+        &self.package.records[index]
+    }
+
+    fn types(&self) -> &TypeScope {
+        self.callable
+            .and_then(|function| self.package.implementation_scopes.get(&function))
+            .unwrap_or(&self.package.types[self.file])
+    }
+
+    fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
+        self.package.constants[self.file].get(&name)
+    }
+
+    fn collection(&self, index: usize, entries: bool) -> Option<&CollectionImpl> {
+        self.package.collection_impls.get(&(index, entries))
+    }
+
+    fn family(&self, name: Name) -> Option<&[usize]> {
+        self.package.families[self.file]
+            .get(&name)
+            .map(Vec::as_slice)
+    }
+
+    fn name(&self, name: Name) -> Option<&[usize]> {
+        self.package.names[self.file].get(&name).map(Vec::as_slice)
+    }
+
+    fn qualified(&self, module: &str, member: &str) -> Option<Vec<usize>> {
+        let target = self.package.modules.resolve(self.file, module)?;
+        Some(
+            self.package.families[target]
+                .get(member)?
+                .iter()
+                .copied()
+                .filter(|&index| {
+                    self.package.function_files[index] == target
+                        && (self.file == target || self.package.functions[index].public)
+                })
+                .collect(),
+        )
+    }
+
+    fn operation(&self, name: &str) -> Option<Candidates> {
+        self.package
+            .operations
+            .candidates(self.file, name, &self.package.modules)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Scope<'s> {
-    functions: &'s [FunctionInfo],
-    operation_lookup: &'s Operations,
-    modules: &'s Modules,
-    all_families: &'s [Families],
-    function_files: &'s [usize],
-    file: usize,
-    families: &'s Families,
-    names: &'s Families,
-    types: &'s TypeScope,
-    records: &'s [Record],
-    collection_impls: &'s CollectionImpls,
+    resolver: &'s dyn Resolver,
     pipe: Option<&'s Option<Type>>,
-    constants: &'s HashMap<Name, (DefKey, Option<Type>)>,
+}
+
+impl Scope<'_> {
+    fn operation(self, name: &str, receiver: Option<&Type>) -> Option<Candidates> {
+        let mut candidates = self.resolver.operation(name)?;
+        candidates.filter_receiver(receiver, self.resolver);
+        Some(candidates)
+    }
+}
+
+struct Functions<'s>(&'s dyn Resolver);
+
+impl std::ops::Index<usize> for Functions<'_> {
+    type Output = FunctionInfo;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        self.0.function(index)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +186,44 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     }
 }
 
+pub(crate) fn infer_callable(
+    core: &Arc<CoreTypes>,
+    locals: &[Local],
+    index: usize,
+    block: &Block,
+    resolver: &dyn Resolver,
+) -> SemanticModel {
+    let mut model = empty_model(core);
+    model.locals.extend_from_slice(locals);
+    let function = resolver.function(index);
+    let body = Body {
+        function,
+        parameters: function.parameters.len(),
+        initializer_body: function.owner.is_some(),
+        pure: false,
+        unreachable: false,
+    };
+    let scope = Scope {
+        resolver,
+        pipe: None,
+    };
+    let actual = model.resolve_block(block, body, scope, function.return_type.as_ref());
+    if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
+        && differs(expected, &actual)
+    {
+        model.report(
+            "nv::semantic::return_type",
+            format!("expected `{expected}`, found `{actual}`"),
+            block
+                .tail
+                .as_ref()
+                .map_or_else(|| block.span.clone(), expression_span),
+        );
+    }
+    model.locals.drain(..locals.len());
+    model
+}
+
 fn empty_function(file: usize) -> FunctionInfo {
     let file = FileId::new(file);
     FunctionInfo {
@@ -128,20 +247,34 @@ fn empty_function(file: usize) -> FunctionInfo {
 fn check_defaults<'s>(
     declarations: &[(usize, &Function, Option<usize>)],
     records: &[Record],
-    scope_for: impl Fn(usize, usize) -> Scope<'s>,
+    scope_for: impl Fn(usize, usize) -> PackageResolver<'s>,
     models: &mut [SemanticModel],
 ) {
     for (id, &(file, declaration, _)) in declarations.iter().enumerate() {
-        let scope = scope_for(file, id);
+        let resolver = scope_for(file, id);
+        let scope = Scope {
+            resolver: &resolver,
+            pipe: None,
+        };
         for (index, parameter) in declaration.parameters.iter().enumerate() {
             if let Some(default) = &parameter.default {
-                models[file].check_default(default, &scope.functions[id], index, index, scope);
+                models[file].check_default(
+                    default,
+                    scope.resolver.function(id),
+                    index,
+                    index,
+                    scope,
+                );
             }
         }
     }
     for record in records {
-        let scope = scope_for(record.file, record.builder);
-        let builder = &scope.functions[record.builder];
+        let resolver = scope_for(record.file, record.builder);
+        let scope = Scope {
+            resolver: &resolver,
+            pipe: None,
+        };
+        let builder = scope.resolver.function(record.builder);
         for (index, field) in record.declaration.fields.iter().enumerate() {
             if let Some(default) = &field.default {
                 models[record.file].check_default(default, builder, 0, index, scope);
@@ -481,9 +614,7 @@ pub(crate) fn analyze_scope(
             })
             .collect();
         for name in operations.visible_names(file) {
-            let Some(candidates) =
-                operations.candidates(file, name.as_str(), None, &functions, &modules)
-            else {
+            let Some(candidates) = operations.candidates(file, name.as_str(), &modules) else {
                 continue;
             };
             model.operations.push(name);
@@ -564,7 +695,12 @@ pub(crate) fn analyze_scope(
                 pure: true,
                 unreachable: false,
             };
-            let (ty, _) = models[file].binding_type(binding, body, scope.scope(file, None));
+            let resolver = scope.scope(file, None);
+            let binding_scope = Scope {
+                resolver: &resolver,
+                pipe: None,
+            };
+            let (ty, _) = models[file].binding_type(binding, body, binding_scope);
             if let Some(name) = &binding.name {
                 let id = DefKey::Item(ItemKey::new(file, ItemKind::Constant, index));
                 models[file].declare_binding(name, ty.clone(), BindingKind::Const, id);
@@ -666,23 +802,11 @@ pub(crate) struct PackageScope {
 }
 
 impl PackageScope {
-    fn scope(&self, file: usize, function: Option<usize>) -> Scope<'_> {
-        Scope {
-            functions: &self.functions,
-            operation_lookup: &self.operations,
-            modules: &self.modules,
-            all_families: &self.families,
-            function_files: &self.function_files,
+    pub(crate) fn scope(&self, file: usize, callable: Option<usize>) -> PackageResolver<'_> {
+        PackageResolver {
+            package: self,
             file,
-            families: &self.families[file],
-            names: &self.names[file],
-            types: function
-                .and_then(|function| self.implementation_scopes.get(&function))
-                .unwrap_or(&self.types[file]),
-            records: &self.records,
-            collection_impls: &self.collection_impls,
-            pipe: None,
-            constants: &self.constants[file],
+            callable,
         }
     }
 
@@ -693,13 +817,7 @@ impl PackageScope {
         name: Name,
         keys: &super::ScopeKeys,
     ) -> Option<Vec<super::CallableKey>> {
-        let candidates = self.operations.candidates(
-            file,
-            name.as_str(),
-            None,
-            &self.functions,
-            &self.modules,
-        )?;
+        let candidates = self.scope(file, None).operation(name.as_str())?;
         Some(
             candidates
                 .functions
@@ -719,62 +837,24 @@ impl PackageScope {
         self.declarations[index].0
     }
 
-    /// Resolve the body of declared callable `index` into `model`. `block` is the body; it is
-    /// passed separately so callers can supply it from outside the scope.
-    pub(crate) fn resolve_body(&self, index: usize, block: &Block, model: &mut SemanticModel) {
-        let (file, _, owner) = &self.declarations[index];
-        let function = &self.functions[index];
-        let body = Body {
-            function,
-            parameters: function.parameters.len(),
-            initializer_body: owner.is_some(),
-            pure: false,
-            unreachable: false,
-        };
-        let actual = model.resolve_block(
-            block,
-            body,
-            self.scope(*file, Some(index)),
-            function.return_type.as_ref(),
-        );
-        if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
-            && differs(expected, &actual)
-        {
-            model.report(
-                "nv::semantic::return_type",
-                format!("expected `{expected}`, found `{actual}`"),
-                block
-                    .tail
-                    .as_ref()
-                    .map_or_else(|| block.span.clone(), expression_span),
-            );
-        }
+    pub(crate) fn callable(&self, index: usize) -> Option<&FunctionInfo> {
+        self.functions.get(index)
     }
 
-    /// Resolve the body of declared callable `index` on its own, into a model holding only what
-    /// the body adds. `base` is the declaring file's model before bodies.
-    pub(crate) fn infer_body(
-        &self,
-        index: usize,
-        block: &Block,
-        base: &SemanticModel,
-    ) -> SemanticModel {
+    pub(crate) fn record_at(&self, index: usize) -> Option<&Record> {
+        self.records.get(index)
+    }
+
+    /// Preserve the default expressions' local identities within this callable.
+    pub(crate) fn body_locals(&self, index: usize, base: &SemanticModel) -> Vec<Local> {
         let owner = self.functions[index].body;
-        let mut model = empty_model(&base.core);
-        // Local keys count the locals of the same body already in the model, such as those of
-        // parameter defaults. Seed them so keys match, then drop them from the result.
-        model.locals = base
-            .locals
+        base.locals
             .iter()
             .filter(
                 |local| matches!(local.key, DefKey::Local { owner: other, .. } if other == owner),
             )
             .cloned()
-            .collect();
-        let seeded = model.locals.len();
-        self.resolve_body(index, block, &mut model);
-        model.locals.drain(..seeded);
-        model
+            .collect()
     }
 
     /// Report effects with what each callable throws, then order each file's diagnostics by
@@ -1546,7 +1626,7 @@ impl SemanticModel {
                 body.function.id,
                 &body.function.type_parameters,
                 body.function.key(),
-                scope.types,
+                scope.resolver.types(),
             )
         });
         let mut actual = None;
@@ -1589,7 +1669,7 @@ impl SemanticModel {
                 .map_or_else(
                     || {
                         !body.function.bindings.contains_key(&name.text)
-                            && scope.constants.contains_key(&name.text)
+                            && scope.resolver.constant(name.text).is_some()
                     },
                     |local| local.kind == BindingKind::Const,
                 ),
@@ -1684,8 +1764,8 @@ impl SemanticModel {
             );
             return (None, false);
         };
-        let record = &scope.records[index];
-        let builder = &scope.functions[record.builder];
+        let record = scope.resolver.record(index);
+        let builder = scope.resolver.function(record.builder);
         if let Some((field, parameter)) = builder
             .parameters
             .iter()
@@ -1895,7 +1975,7 @@ impl SemanticModel {
                     },
                     body,
                     scope,
-                    &[scope.records[owner].builder],
+                    &[scope.resolver.record(owner).builder],
                     false,
                     None,
                 )
@@ -1930,7 +2010,7 @@ impl SemanticModel {
                     }
                     return parameter.ty.clone();
                 }
-                if let Some((id, ty)) = scope.constants.get(&name.text) {
+                if let Some((id, ty)) = scope.resolver.constant(name.text) {
                     self.references.push(Reference {
                         span: name.span.clone(),
                         target: *id,
@@ -1940,20 +2020,20 @@ impl SemanticModel {
                 }
                 // A function used as a value may be any member of its family, so each counts as
                 // used. Bare function names only bind a single-declaration family.
-                for &index in scope.names.get(&name.text).into_iter().flatten() {
+                for &index in scope.resolver.name(name.text).into_iter().flatten() {
                     self.use_function(body, index);
                 }
-                if let Some(indices) = scope.names.get(&name.text)
-                    && let [index] = indices.as_slice()
+                if let Some(indices) = scope.resolver.name(name.text)
+                    && let [index] = indices
                 {
                     self.references.push(Reference {
                         span: name.span.clone(),
-                        target: scope.functions[*index].definition,
+                        target: scope.resolver.function(*index).definition,
                         kind: SymbolKind::Function,
                     });
                     return None;
                 }
-                if !scope.names.contains_key(&name.text) {
+                if scope.resolver.name(name.text).is_none() {
                     self.diagnostics.push(Diagnostic {
                         code: "nv::semantic::unknown_name",
                         message: format!("unknown name `{}`", name.text),
@@ -1981,7 +2061,7 @@ impl SemanticModel {
                                 function.id,
                                 &function.type_parameters,
                                 function.key(),
-                                scope.types,
+                                scope.resolver.types(),
                             )
                         })
                         .collect();
@@ -2029,15 +2109,12 @@ impl SemanticModel {
             });
             return None;
         }
-        let operation = if scope.families.contains_key(&callee.text) {
+        let operation = if scope.resolver.family(callee.text).is_some() {
             None
         } else {
-            scope.operation_lookup.candidates(
-                scope.file,
+            scope.operation(
                 callee.text.as_str(),
                 call.argument_types.first().and_then(Option::as_ref),
-                scope.functions,
-                scope.modules,
             )
         };
         if let Some(operation) = &operation {
@@ -2077,37 +2154,23 @@ impl SemanticModel {
                 );
                 return None;
             };
-            let name = scope.records[owner].declaration.name.as_ref()?.text;
+            let name = scope.resolver.record(owner).declaration.name.as_ref()?.text;
             delegated = scope
-                .families
-                .get(&name)?
+                .resolver
+                .family(name)?
                 .iter()
                 .copied()
-                .filter(|&target| scope.functions[target].owner == Some(owner))
+                .filter(|&target| scope.resolver.function(target).owner == Some(owner))
                 .collect::<Vec<_>>();
             Some(delegated.as_slice())
         } else if let Some((module, member)) = normalize(callee.text.as_str()).rsplit_once("::") {
-            qualified = scope
-                .modules
-                .resolve(scope.file, module)
-                .and_then(|target| {
-                    scope.all_families[target].get(member).map(|functions| {
-                        functions
-                            .iter()
-                            .copied()
-                            .filter(|&index| {
-                                scope.function_files[index] == target
-                                    && (scope.file == target || scope.functions[index].public)
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                });
+            qualified = scope.resolver.qualified(module, member);
             qualified.as_deref()
         } else {
-            scope.families.get(&callee.text).map(Vec::as_slice)
+            scope.resolver.family(callee.text)
         };
         let Some(family) = family.filter(|family| !family.is_empty()) else {
-            if scope.types.contains_key(callee.text.as_str()) {
+            if scope.resolver.types().contains_key(callee.text.as_str()) {
                 self.report(
                     "nv::semantic::inaccessible_initializer",
                     format!("type `{}` has no accessible initializer", callee.text),
@@ -2143,7 +2206,7 @@ impl SemanticModel {
             contextual,
             explicit_types,
         } = call;
-        let functions = scope.functions;
+        let functions = Functions(scope.resolver);
         if let [index] = family
             && functions[*index].definition.is_struct()
             && let Err(error) = field_slots(arguments, &functions[*index])
@@ -2343,7 +2406,7 @@ impl SemanticModel {
                                     _,
                                 ) => {}
                                 Type::Struct { name, .. }
-                                    if scope.types.get(name.as_str()) == Some(&ty) => {}
+                                    if scope.resolver.types().get(name.as_str()) == Some(&ty) => {}
                                 _ => return None,
                             }
                             Some((span.start, ty.to_string()))
@@ -2406,12 +2469,9 @@ impl SemanticModel {
                         if qualifier == callee.text.as_str() {
                             return None;
                         }
-                        let selection = scope.operation_lookup.candidates(
-                            scope.file,
+                        let selection = scope.operation(
                             &qualifier,
                             argument_types.first().and_then(Option::as_ref),
-                            functions,
-                            scope.modules,
                         )?;
                         if applicable
                             .iter()
