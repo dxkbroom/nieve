@@ -1902,7 +1902,11 @@ impl SemanticModel {
                 self.declare_lambda_binding(name, ty, block, body);
             }
         }
-        let result = self.resolve_block(block, body, scope, Some(&function_ty.return_type));
+        let lambda_scope = Scope {
+            pipe: None,
+            ..scope
+        };
+        let result = self.resolve_block(block, body, lambda_scope, Some(&function_ty.return_type));
         if let (Some(actual), expected_return) = (result.as_ref(), &function_ty.return_type)
             && differs(expected_return, actual)
         {
@@ -4211,58 +4215,83 @@ fn pipeline_insertion_error(
 }
 
 fn stage_uses_topic(expression: &Expr) -> bool {
+    topic_in(expression, true)
+}
+
+fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
     match expression {
         Expr::Dollar {
             kind: DollarKind::Topic,
             ..
         } => true,
         Expr::Pipeline { .. } => false,
-        Expr::Lambda { body, .. } => block_uses_topic(body),
-        Expr::Block(block) => block_uses_topic(block),
+        Expr::Lambda { body, .. } if at_stage_root => block_uses_topic(body),
+        Expr::Block(block) if at_stage_root => block_uses_topic(block),
+        Expr::Lambda { .. } | Expr::Block(_) => false,
         Expr::Call {
             callee, arguments, ..
         } => {
-            callee.as_deref().is_some_and(stage_uses_topic)
-                || arguments
-                    .iter()
-                    .any(|argument| argument.value.as_ref().is_some_and(stage_uses_topic))
+            callee
+                .as_deref()
+                .is_some_and(|callee| topic_in(callee, false))
+                || arguments.iter().any(|argument| {
+                    argument
+                        .value
+                        .as_ref()
+                        .is_some_and(|value| topic_in(value, false))
+                })
         }
-        Expr::Field { base, .. } => stage_uses_topic(base),
+        Expr::Field { base, .. } => topic_in(base, false),
         Expr::If {
             condition,
             then_branch,
             else_branch,
             ..
         } => {
-            stage_uses_topic(condition)
-                || block_uses_topic(then_branch)
-                || else_branch
-                    .as_ref()
-                    .is_some_and(|branch| block_uses_topic(branch))
+            topic_in(condition, false)
+                || (at_stage_root
+                    && (block_uses_topic(then_branch)
+                        || else_branch
+                            .as_ref()
+                            .is_some_and(|branch| block_uses_topic(branch))))
         }
         Expr::Collection { items, .. } => items.iter().any(|item| {
-            item.key.as_ref().is_some_and(stage_uses_topic) || stage_uses_topic(&item.value)
+            item.key.as_ref().is_some_and(|key| topic_in(key, false))
+                || topic_in(&item.value, false)
         }),
         Expr::Construct { arguments, .. }
         | Expr::VariantShorthand {
             arguments: Some(arguments),
             ..
-        } => arguments
-            .iter()
-            .any(|argument| argument.value.as_ref().is_some_and(stage_uses_topic)),
+        } => arguments.iter().any(|argument| {
+            argument
+                .value
+                .as_ref()
+                .is_some_and(|value| topic_in(value, false))
+        }),
         _ => false,
     }
 }
 
 fn block_uses_topic(block: &Block) -> bool {
     block.statements.iter().any(|statement| match statement {
-        Statement::Binding(binding) => binding.value.as_ref().is_some_and(stage_uses_topic),
+        Statement::Binding(binding) => binding
+            .value
+            .as_ref()
+            .is_some_and(|value| topic_in(value, false)),
         Statement::Assignment { target, value, .. } => {
-            target.as_ref().is_some_and(stage_uses_topic)
-                || value.as_ref().is_some_and(stage_uses_topic)
+            target
+                .as_ref()
+                .is_some_and(|target| topic_in(target, false))
+                || value.as_ref().is_some_and(|value| topic_in(value, false))
         }
-        Statement::Expression { value, .. } => value.as_ref().is_some_and(stage_uses_topic),
-    }) || block.tail.as_ref().is_some_and(stage_uses_topic)
+        Statement::Expression { value, .. } => {
+            value.as_ref().is_some_and(|value| topic_in(value, false))
+        }
+    }) || block
+        .tail
+        .as_ref()
+        .is_some_and(|tail| topic_in(tail, false))
 }
 
 fn argument_slots(arguments: &[Argument], target: &FunctionInfo) -> Option<Vec<usize>> {

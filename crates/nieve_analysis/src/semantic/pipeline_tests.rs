@@ -103,6 +103,57 @@ fn existing_operation_pipelines_still_type_check() {
 }
 
 #[test]
+fn nested_pipelines_and_trailing_lambda_stages_type_check() {
+    let source = indoc! {r#"
+        struct User { active: Bool, name: String }
+        function filter(_ users: List<User>, _ keep: function(_ user: User) -> Bool) -> List<User> {
+            users
+        }
+        function map(_ users: List<User>, _ transform: function(_ user: User) -> String) -> List<String> {
+            []
+        }
+        function trim(_ value: String) -> String { value }
+        function names(_ users: List<User>) -> List<String> {
+            users |> filter { $0.active } |> map { $0.name |> trim }
+        }
+    "#};
+    assert!(codes(source).is_empty(), "{:?}", codes(source));
+}
+
+#[test]
+fn a_lambda_does_not_capture_the_outer_pipeline_topic() {
+    assert_eq!(
+        codes(indoc! {r#"
+            function map(_ values: List<Int>, _ transform: function(_ value: Int) -> Int) -> List<Int> {
+                values
+            }
+            function run(_ values: List<Int>) -> List<Int> {
+                values |> map { $$ }
+            }
+        "#}),
+        ["nv::semantic::pipeline_topic"]
+    );
+}
+
+#[test]
+fn method_pipeline_stages_use_the_receiver_type() {
+    assert!(
+        codes(indoc! {r#"
+            struct User { active: Bool }
+            impl User {
+                function kept(self, _ keep: function(_ user: User) -> Bool) -> Bool {
+                    keep(self)
+                }
+            }
+            function run(_ user: User) -> Bool {
+                user |> $$.kept { $0.active }
+            }
+        "#})
+        .is_empty()
+    );
+}
+
+#[test]
 fn a_bare_stage_that_is_not_callable_is_an_error() {
     assert_eq!(
         codes(indoc! {r#"
