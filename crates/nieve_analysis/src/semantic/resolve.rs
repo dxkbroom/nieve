@@ -29,7 +29,7 @@ use super::{
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeLookup, TypeScope};
 use super::source_text::{Input, SourceText};
-use super::types::{EffectSet, Primitive, Type};
+use super::types::{EffectSet, FunctionParam, Primitive, Type};
 
 pub(crate) use collections::CollectionImpl;
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
@@ -1002,7 +1002,11 @@ impl PackageScope {
             function
                 .parameters
                 .iter()
-                .map(|parameter| parameter.ty.clone().unwrap_or(Type::Hole))
+                .map(|parameter| FunctionParam {
+                    label: parameter.label,
+                    binding: parameter.binding.as_ref().map(|binding| binding.text),
+                    ty: parameter.ty.clone().unwrap_or(Type::Hole),
+                })
                 .collect(),
             function.return_type.clone().unwrap_or(Type::Hole),
             effects,
@@ -1074,7 +1078,11 @@ fn shape_type(ty: &Type) -> ShapeType {
             ShapeType::Applied(*primitive, arguments.iter().map(shape_type).collect())
         }
         Type::Function(function) => ShapeType::Function(
-            function.parameters.iter().map(shape_type).collect(),
+            function
+                .parameters
+                .iter()
+                .map(|parameter| shape_type(&parameter.ty))
+                .collect(),
             Box::new(shape_type(&function.return_type)),
         ),
         Type::Union(members) => ShapeType::Union(members.iter().map(shape_type).collect()),
@@ -1433,10 +1441,17 @@ impl SemanticModel {
                 let parameter_types = slots
                     .iter()
                     .map(|parameter| {
-                        parameter
+                        let ty = parameter
                             .ty
                             .as_ref()
-                            .and_then(|ty| self.resolve_type(ty, parameters, owner, types))
+                            .and_then(|ty| self.resolve_type(ty, parameters, owner, types))?;
+                        let binding = parameter.binding.as_ref().map(|binding| binding.text);
+                        let label = match &parameter.external_label {
+                            ParameterLabel::Positional(_) => None,
+                            ParameterLabel::Named(label) => Some(label.text),
+                            ParameterLabel::Implicit => binding,
+                        };
+                        Some(FunctionParam { label, binding, ty })
                     })
                     .collect::<Option<_>>()?;
                 let return_type = return_type

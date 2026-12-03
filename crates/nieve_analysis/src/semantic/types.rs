@@ -3,6 +3,7 @@ use nieve_base::Name;
 use super::def_key::{FunctionKey, ItemKey};
 use std::{
     fmt::{self, Display},
+    hash::{Hash, Hasher},
     sync::Arc,
 };
 
@@ -162,13 +163,74 @@ pub(crate) enum Type {
 /// A callable's parameter types, return type and the errors it may throw.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FunctionType {
-    pub(super) parameters: Vec<Type>,
+    pub(super) parameters: Vec<FunctionParam>,
     pub(super) return_type: Type,
     pub(super) effects: EffectSet,
 }
 
+/// One slot of a function type. Defaults are not part of the type. Binding names are
+/// rendered but not compared.
+#[derive(Clone, Debug)]
+pub(crate) struct FunctionParam {
+    /// `None` is a positional slot (`_`).
+    pub(super) label: Option<Name>,
+    pub(super) binding: Option<Name>,
+    pub(super) ty: Type,
+}
+
+impl PartialEq for FunctionParam {
+    fn eq(&self, other: &Self) -> bool {
+        self.label == other.label && self.ty == other.ty
+    }
+}
+
+impl Eq for FunctionParam {}
+
+impl Hash for FunctionParam {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.label.hash(state);
+        self.ty.hash(state);
+    }
+}
+
+impl FunctionParam {
+    fn substitute(&self, types: &[Option<Type>]) -> Option<Self> {
+        Some(Self {
+            label: self.label,
+            binding: self.binding,
+            ty: self.ty.substitute(types)?,
+        })
+    }
+
+    fn partially_substitute(&self, types: &[Option<Type>]) -> Self {
+        Self {
+            label: self.label,
+            binding: self.binding,
+            ty: self.ty.partially_substitute(types),
+        }
+    }
+}
+
+impl Display for FunctionParam {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match (self.label, self.binding) {
+            (None, None) => write!(f, "{}", self.ty),
+            (None, Some(binding)) => write!(f, "_ {binding}: {}", self.ty),
+            (Some(label), None) => write!(f, "{label}: {}", self.ty),
+            (Some(label), Some(binding)) if label == binding => {
+                write!(f, "{label}: {}", self.ty)
+            }
+            (Some(label), Some(binding)) => write!(f, "{label} {binding}: {}", self.ty),
+        }
+    }
+}
+
 impl Type {
-    pub(super) fn function(parameters: Vec<Type>, return_type: Type, effects: EffectSet) -> Self {
+    pub(super) fn function(
+        parameters: Vec<FunctionParam>,
+        return_type: Type,
+        effects: EffectSet,
+    ) -> Self {
         Self::Function(Arc::new(FunctionType {
             parameters,
             return_type,
@@ -288,7 +350,7 @@ impl Type {
                 function
                     .parameters
                     .iter()
-                    .map(|ty| ty.substitute(types))
+                    .map(|parameter| parameter.substitute(types))
                     .collect::<Option<_>>()?,
                 function.return_type.substitute(types)?,
                 function.effects.substitute(types),
@@ -317,7 +379,7 @@ impl Type {
                 function
                     .parameters
                     .iter()
-                    .map(|ty| ty.partially_substitute(types))
+                    .map(|parameter| parameter.partially_substitute(types))
                     .collect(),
                 function.return_type.partially_substitute(types),
                 function
@@ -338,7 +400,10 @@ impl Type {
             Self::Hole => true,
             Self::Applied(_, args) => args.iter().any(Self::contains_hole),
             Self::Function(function) => {
-                function.parameters.iter().any(Self::contains_hole)
+                function
+                    .parameters
+                    .iter()
+                    .any(|parameter| parameter.ty.contains_hole())
                     || function.return_type.contains_hole()
                     || function.effects.iter().any(Self::contains_hole)
             }
@@ -397,8 +462,16 @@ impl Display for Type {
 mod tests {
     use nieve_base::Name;
 
-    use super::{EffectSet, Primitive, Type};
+    use super::{EffectSet, FunctionParam, Primitive, Type};
     use crate::semantic::def_key::{FunctionKey, ItemKey, ItemKind};
+
+    fn unlabeled(ty: Type) -> FunctionParam {
+        FunctionParam {
+            label: None,
+            binding: None,
+            ty,
+        }
+    }
 
     fn error(name: &str, index: usize) -> Type {
         Type::Struct(ItemKey::new(0, ItemKind::Struct, Name::new(name), index))
@@ -436,7 +509,10 @@ mod tests {
             name: Name::new("E"),
         };
         let ty = Type::function(
-            vec![Type::Builtin(Primitive::Int64), Type::Hole],
+            vec![
+                unlabeled(Type::Builtin(Primitive::Int64)),
+                unlabeled(Type::Hole),
+            ],
             Type::Builtin(Primitive::Bool),
             [parameter, error("Invalid", 1)].into_iter().collect(),
         );
