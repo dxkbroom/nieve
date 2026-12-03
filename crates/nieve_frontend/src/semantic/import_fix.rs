@@ -1,8 +1,6 @@
 use std::{ops::Range, path::Path};
 
-use crate::{
-    Diagnostic, FileId, ModuleAnalysis, ParsedSource, analyze_package, ast::SourceFile, parse,
-};
+use crate::{Diagnostic, FileId, ModuleAnalysis, ParsedSource, ast::SourceFile, parse};
 
 pub struct ImportFix {
     pub diagnostic: Diagnostic,
@@ -66,7 +64,7 @@ impl ModuleAnalysis<'_> {
                 };
                 let mut inputs = files.to_vec();
                 inputs[file.index()] = (&parsed, &updated);
-                let analysis = analyze_package(&inputs, paths.to_vec(), root);
+                let analysis = self.reanalyze(&inputs);
                 let use_offset = diagnostic.span.start + insertion.len();
                 if analysis
                     .symbol_at(file, use_offset)

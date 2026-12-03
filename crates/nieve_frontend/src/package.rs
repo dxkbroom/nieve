@@ -32,26 +32,7 @@ impl Package {
 
     pub(crate) fn name_at(root: &Path) -> String {
         let manifest = fs::read_to_string(root.join("package.nv")).unwrap_or_default();
-        if let Ok(parsed) = crate::parse(&manifest)
-            && let Some((_, name)) = parsed
-                .project_directives(&manifest)
-                .find(|(directive, _)| *directive == "package")
-        {
-            return name;
-        }
-        // Preserve name discovery for manifests using the proposed extra fields.
-        if let Some(name) = manifest
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("#![project::package("))
-            .map(|line| line.split([',', ')']).next().unwrap_or_default().trim())
-            .find(|name| !name.is_empty())
-        {
-            return name.to_owned();
-        }
-        root.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("package")
-            .to_owned()
+        name_from_manifest(root, &manifest)
     }
 
     pub fn source_root(&self) -> PathBuf {
@@ -155,6 +136,53 @@ impl Package {
         directories.sort();
         Ok(directories)
     }
+}
+
+/// The package name a manifest declares, falling back to the root directory name.
+pub(crate) fn name_from_manifest(root: &Path, manifest: &str) -> String {
+    if let Ok(parsed) = crate::parse(manifest)
+        && let Some((_, name)) = parsed
+            .project_directives(manifest)
+            .find(|(directive, _)| *directive == "package")
+    {
+        return name;
+    }
+    // Preserve name discovery for manifests using the proposed extra fields.
+    if let Some(name) = manifest
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("#![project::package("))
+        .map(|line| line.split([',', ')']).next().unwrap_or_default().trim())
+        .find(|name| !name.is_empty())
+    {
+        return name.to_owned();
+    }
+    root.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("package")
+        .to_owned()
+}
+
+/// Read the `package.nv` manifest of every package that owns one of `paths`.
+///
+/// The package that owns `source_root` is always included when it has a manifest.
+pub(crate) fn read_manifests(
+    paths: &[PathBuf],
+    source_root: &Path,
+) -> crate::semantic::PackageManifests {
+    let mut manifests = crate::semantic::PackageManifests::new();
+    let roots = paths
+        .iter()
+        .flat_map(|path| path.ancestors().skip(1))
+        .chain(source_root.parent());
+    for root in roots {
+        if manifests.contains_key(root) {
+            continue;
+        }
+        if let Ok(text) = fs::read_to_string(root.join("package.nv")) {
+            manifests.insert(root.to_owned(), text);
+        }
+    }
+    manifests
 }
 
 pub(crate) fn workspace_dependencies(manifest: &str) -> Vec<String> {
