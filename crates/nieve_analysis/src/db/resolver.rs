@@ -100,6 +100,10 @@ impl Resolver for BodyResolver<'_> {
     fn enum_shape(&self, key: ItemKey) -> Option<EnumShape> {
         enumeration(self.db, self.package, key).clone()
     }
+
+    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+        inherent_methods(self.db, self.package, self.file, owner, name).clone()
+    }
 }
 
 #[salsa::tracked(returns(ref))]
@@ -235,4 +239,19 @@ fn operation(db: &dyn Db, package: PackageData, file: usize, name: Name) -> Opti
 #[salsa::tracked(returns(ref))]
 fn enumeration(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<EnumShape> {
     package_scope(db, package).scope.enum_shape(key)
+}
+
+#[salsa::tracked(returns(ref))]
+fn inherent_methods(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    owner: ItemKey,
+    name: Name,
+) -> Vec<BodyKey> {
+    let scoped = package_scope(db, package);
+    if scoped.models.get(file).is_none() {
+        return Vec::new();
+    }
+    scoped.scope.inherent_methods(file, owner, name)
 }

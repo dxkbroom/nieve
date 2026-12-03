@@ -88,10 +88,12 @@ item-relative coordinates. Per-function queries project those results into the d
 still see absolute coordinates after the file-level merge. A body edit can reuse the other items and
 the file's declarations. The file AST used by the CLI is assembled from the owned items.
 
-The package scope resolves declarations and imports. Module, name, signature and struct queries
-expose comparable projections keyed by stable declaration identities. Body inference depends only on
-the typed entries a body uses, so unrelated declaration moves reuse cached bodies while edits that
-change an overload family or a name a body reads still re-run the affected bodies.
+The package scope resolves declarations and imports. Module, name, signature, struct, and
+per-type method queries expose comparable projections keyed by stable declaration identities.
+`methods_named` is keyed by the type and the member name, so a body that never uses a type does not
+re-run when that type gains an impl. Body inference depends only on the typed entries a body uses,
+so unrelated declaration moves reuse cached bodies while edits that change an overload family or a
+name a body reads still re-run the affected bodies.
 
 Callable effects follow the call graph and use a Salsa cycle fixpoint for recursion. Diagnostics
 and editor models read bodies from their own file. Hover and definition can read the target file as

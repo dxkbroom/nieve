@@ -69,6 +69,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>>;
     fn operation(&self, name: &str) -> Option<Candidates>;
     fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape>;
+    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
 }
 
 pub(crate) struct PackageResolver<'s> {
@@ -166,6 +167,10 @@ impl Resolver for PackageResolver<'_> {
             .enumeration_by_key(key)
             .map(records::Enumeration::shape)
     }
+
+    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+        self.package.inherent_methods(self.file, owner, name)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -201,6 +206,14 @@ struct Body<'s> {
     unreachable: bool,
 }
 
+fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
+    match ty? {
+        Type::Struct(key) => Some(*key),
+        Type::Enum(enumeration) => Some(enumeration.key),
+        _ => None,
+    }
+}
+
 fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
         declarations: Vec::new(),
@@ -217,6 +230,7 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         enum_shorthands: Vec::new(),
         enum_variants: HashMap::new(),
         fields: Default::default(),
+        methods: Default::default(),
         callable_signatures: HashMap::new(),
         effects: Vec::new(),
         function_uses: Vec::new(),
@@ -480,6 +494,62 @@ pub(crate) fn analyze_scope(
             }
         }
     }
+    let mut inherent_functions = HashMap::new();
+    for (file, (ast, _)) in files.iter().enumerate() {
+        for implementation in &ast.inherent_impls {
+            let Some((name, _)) = implementation.target.named() else {
+                models[file].report(
+                    "nv::semantic::inherent_impl",
+                    "inherent methods can only be added to a type defined in this package".into(),
+                    implementation.target.span.clone(),
+                );
+                continue;
+            };
+            let Some(target) = types[file].get(&normalize(name.text.as_str())) else {
+                models[file].report(
+                    "nv::semantic::inherent_impl",
+                    "inherent methods can only be added to a type defined in this package".into(),
+                    name.span.clone(),
+                );
+                continue;
+            };
+            let (key, ty, type_file) = match target {
+                Type::Struct(key) => {
+                    let record = &records[record_positions[key]];
+                    (*key, record.ty.clone(), record.file)
+                }
+                Type::Enum(enumeration) => {
+                    let enumeration = &enumerations[enum_positions[&enumeration.key]];
+                    (enumeration.key, enumeration.ty.clone(), enumeration.file)
+                }
+                _ => {
+                    models[file].report(
+                        "nv::semantic::inherent_impl",
+                        "inherent methods can only be added to a type defined in this package"
+                            .into(),
+                        name.span.clone(),
+                    );
+                    continue;
+                }
+            };
+            if !modules.can_impl(file, type_file) {
+                models[file].report(
+                    "nv::semantic::inherent_impl",
+                    "an inherent impl must be in the same package as the type".into(),
+                    name.span.clone(),
+                );
+                continue;
+            }
+            let mut scope = types[file].clone();
+            scope.insert("Self".into(), ty);
+            for function in &implementation.functions {
+                let index = declarations.len();
+                inherent_functions.insert(index, key);
+                implementation_scopes.insert(index, scope.clone());
+                declarations.push((file, function, None));
+            }
+        }
+    }
     let mut names = vec![Families::new(); files.len()];
     // Initializers take their struct's name; unnamed callables share the empty name.
     let function_keys =
@@ -498,7 +568,9 @@ pub(crate) fn analyze_scope(
                 .and_then(|owner| records[owner].declaration.name.as_ref())
                 .or(function.name.as_ref());
             if let Some(name) = name.filter(|_| {
-                !implementations.contains_key(&index) && !operation_functions.contains_key(&index)
+                !implementations.contains_key(&index)
+                    && !operation_functions.contains_key(&index)
+                    && !inherent_functions.contains_key(&index)
             }) {
                 names[file].entry(name.text).or_default().push(index);
             }
@@ -670,6 +742,23 @@ pub(crate) fn analyze_scope(
         })
         .collect::<HashMap<_, _>>()
         .into();
+    let mut methods_by_type = HashMap::<ItemKey, Vec<FieldSymbol>>::new();
+    let mut inherent_named = HashMap::<(ItemKey, Name), Vec<usize>>::new();
+    for (&index, &owner) in &inherent_functions {
+        let function = declarations[index].1;
+        let Some(name) = function.name.as_ref() else {
+            continue;
+        };
+        inherent_named
+            .entry((owner, name.text))
+            .or_default()
+            .push(index);
+        methods_by_type.entry(owner).or_default().push(FieldSymbol {
+            name: name.text,
+            signature: callable_signature(name.text.as_str(), &functions[index], None).label,
+        });
+    }
+    let methods: Arc<HashMap<_, _>> = methods_by_type.into();
     let callable_positions: HashMap<_, _> = functions
         .iter()
         .enumerate()
@@ -712,6 +801,7 @@ pub(crate) fn analyze_scope(
         model.visible_structs.sort_unstable();
         model.visible_structs.dedup();
         model.fields = fields.clone();
+        model.methods = methods.clone();
         for (&name, indices) in &families[file] {
             if indices.iter().any(|&index| {
                 let target = &functions[index];
@@ -759,6 +849,7 @@ pub(crate) fn analyze_scope(
         collection_impls,
         implementation_scopes,
         function_files,
+        inherent_named,
         constants: vec![HashMap::new(); files.len()],
     };
     for (file, (ast, _)) in files.iter().enumerate() {
@@ -809,6 +900,7 @@ pub(crate) enum NodePath {
     Initializer { owner: usize, index: usize },
     CollectionConstructor(usize),
     OperationFunction { implementation: usize, index: usize },
+    InherentFunction { implementation: usize, index: usize },
 }
 
 impl NodePath {
@@ -837,6 +929,14 @@ impl NodePath {
                 });
             }
         }
+        for (implementation, inherent) in ast.inherent_impls.iter().enumerate() {
+            if let Some(index) = inherent.functions.iter().position(same) {
+                return Some(Self::InherentFunction {
+                    implementation,
+                    index,
+                });
+            }
+        }
         None
     }
 
@@ -850,6 +950,9 @@ impl NodePath {
                 Some(&item.constructor)
             }
             (Self::OperationFunction { index, .. }, ast::Item::OperationImpl(item)) => {
+                item.functions.get(index)
+            }
+            (Self::InherentFunction { index, .. }, ast::Item::InherentImpl(item)) => {
                 item.functions.get(index)
             }
             _ => None,
@@ -881,6 +984,7 @@ pub(crate) struct PackageScope {
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
+    inherent_named: HashMap<(ItemKey, Name), Vec<usize>>,
     pub(super) constants: Vec<HashMap<Name, (DefKey, Option<Type>)>>,
 }
 
@@ -943,6 +1047,24 @@ impl PackageScope {
     pub(crate) fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape> {
         self.enumeration_by_key(key)
             .map(records::Enumeration::shape)
+    }
+
+    pub(crate) fn inherent_methods(&self, file: usize, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+        self.inherent_named
+            .get(&(owner, name))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&index| self.function_files[index] == file || self.functions[index].public)
+            .map(|index| self.body_key(index))
+            .collect()
+    }
+
+    pub(crate) fn inherent_indices(&self, owner: ItemKey) -> impl Iterator<Item = usize> + '_ {
+        self.inherent_named
+            .iter()
+            .filter(move |((key, _), _)| *key == owner)
+            .flat_map(|(_, indices)| indices.iter().copied())
     }
 
     /// Preserve the default expressions' local identities within this callable.
@@ -2023,6 +2145,150 @@ impl SemanticModel {
         (None, false)
     }
 
+    fn has_field(&self, base: Option<&Type>, name: &Text, scope: Scope<'_>) -> bool {
+        let Some(base) = base else {
+            return false;
+        };
+        if let Type::Applied(Primitive::Entry, arguments) = base {
+            return match name.text.as_str() {
+                "key" => !arguments.is_empty(),
+                "value" => arguments.get(1).is_some(),
+                _ => false,
+            };
+        }
+        let Type::Struct(key) = *base else {
+            return false;
+        };
+        scope
+            .resolver
+            .function(BodyKey::Item(key))
+            .parameters
+            .iter()
+            .any(|field| field.label == Some(name.text))
+    }
+
+    fn method_value(
+        &mut self,
+        name: &Text,
+        methods: &[BodyKey],
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        if let Some(wanted @ Type::Function(_)) = expected {
+            let matches: Vec<_> = methods
+                .iter()
+                .copied()
+                .filter_map(|key| {
+                    let ty = declared_function_type(scope.resolver.function(key));
+                    (ty.inhabits(wanted) || ty.throws_beyond(wanted).is_some()).then_some((key, ty))
+                })
+                .collect();
+            return match matches.as_slice() {
+                [(key, ty)] => {
+                    self.use_function(body, *key);
+                    self.references.push(Reference {
+                        span: name.span.clone(),
+                        target: scope.resolver.function(*key).definition,
+                        kind: SymbolKind::Function,
+                    });
+                    Some(ty.clone())
+                }
+                [] => {
+                    self.report(
+                        "nv::semantic::no_match",
+                        format!(
+                            "no overload of `{}` matches the expected function type",
+                            name.text
+                        ),
+                        name.span.clone(),
+                    );
+                    None
+                }
+                _ => {
+                    self.report(
+                        "nv::semantic::ambiguous_call",
+                        format!(
+                            "`{}` is ambiguous between {} overloads",
+                            name.text,
+                            matches.len()
+                        ),
+                        name.span.clone(),
+                    );
+                    None
+                }
+            };
+        }
+        self.report(
+            "nv::semantic::not_callable",
+            format!("`{}` is a method; call it with ()", name.text),
+            name.span.clone(),
+        );
+        None
+    }
+
+    fn call_inherent_method(
+        &mut self,
+        call: CallSite<'_>,
+        base: &Expr,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let name = call.callee;
+        let receiver = self.resolve_expression(base, body, scope);
+        if receiver == Some(Type::Builtin(Primitive::Never)) {
+            return receiver;
+        }
+        let methods = match inherent_owner(receiver.as_ref()) {
+            Some(key) => scope.resolver.inherent_methods(key, name.text),
+            None => Vec::new(),
+        };
+        if methods.is_empty() {
+            if self.has_field(receiver.as_ref(), name, scope) {
+                self.report(
+                    "nv::semantic::not_callable",
+                    format!("`{}` is a field, not a method", name.text),
+                    name.span.clone(),
+                );
+            } else {
+                let ty = receiver
+                    .as_ref()
+                    .map_or_else(|| "?".to_owned(), ToString::to_string);
+                self.report(
+                    "nv::semantic::unknown_method",
+                    format!("no method `{}` on `{ty}`", name.text),
+                    name.span.clone(),
+                );
+            }
+            return None;
+        }
+        let mut call_arguments = Vec::with_capacity(call.arguments.len() + 1);
+        call_arguments.push(Argument {
+            span: 0..0,
+            label: None,
+            value: Some(base.clone()),
+        });
+        call_arguments.extend_from_slice(call.arguments);
+        let mut types = Vec::with_capacity(call.argument_types.len() + 1);
+        types.push(receiver);
+        types.extend_from_slice(call.argument_types);
+        self.resolve_candidates(
+            CallSite {
+                callee: name,
+                span: call.span,
+                arguments: &call_arguments,
+                argument_types: &types,
+                contextual: call.contextual,
+                explicit_types: call.explicit_types,
+            },
+            body,
+            scope,
+            &methods,
+            false,
+            None,
+        )
+    }
+
     fn report(&mut self, code: &'static str, message: String, span: Range<usize>) {
         self.diagnostics.push(Diagnostic {
             code,
@@ -2061,7 +2327,7 @@ impl SemanticModel {
         scope: Scope<'_>,
     ) -> Option<Type> {
         let ty = self.resolve_expression_type(expression, expected, body, scope);
-        if let Some(Type::Struct(key)) = ty {
+        if let Some(key) = inherent_owner(ty.as_ref()) {
             self.record_expressions
                 .push((expression_span(expression).end, key));
         }
@@ -2133,6 +2399,15 @@ impl SemanticModel {
             Expr::Boolean(_) => Some(Type::Builtin(Primitive::Bool)),
             Expr::Field { base, name, .. } => {
                 let ty = self.resolve_expression(base, body, scope);
+                if self.has_field(ty.as_ref(), name, scope) {
+                    return self.resolve_field(ty, name, scope).0;
+                }
+                if let Some(key) = inherent_owner(ty.as_ref()) {
+                    let methods = scope.resolver.inherent_methods(key, name.text);
+                    if !methods.is_empty() {
+                        return self.method_value(name, &methods, expected, body, scope);
+                    }
+                }
                 self.resolve_field(ty, name, scope).0
             }
             Expr::If {
@@ -2375,12 +2650,23 @@ impl SemanticModel {
                     None
                 };
                 let callee = callee.as_deref()?;
+                if let Expr::Field { base, name, .. } = callee {
+                    return self.call_inherent_method(
+                        CallSite {
+                            callee: name,
+                            span,
+                            arguments,
+                            argument_types: &argument_types,
+                            contextual,
+                            explicit_types: explicit.as_deref(),
+                        },
+                        base,
+                        body,
+                        scope,
+                    );
+                }
                 let Expr::Name(callee) = callee else {
-                    if let Expr::Field { base, .. } = callee {
-                        self.resolve_expression(base, body, scope);
-                    } else {
-                        self.resolve_expression(callee, body, scope);
-                    }
+                    self.resolve_expression(callee, body, scope);
                     return None;
                 };
                 self.select_overload(
@@ -2756,6 +3042,14 @@ impl SemanticModel {
             })
             .cloned();
         let Some(variant) = variant else {
+            if inherent_owner(scope.resolver.type_named(owner_name)).is_some_and(|key| {
+                !scope
+                    .resolver
+                    .inherent_methods(key, Name::new(variant_name))
+                    .is_empty()
+            }) {
+                return None;
+            }
             self.report(
                 "nv::semantic::unknown_variant",
                 format!("unknown variant `{variant_name}`"),
@@ -2905,7 +3199,16 @@ impl SemanticModel {
                 .collect::<Vec<_>>();
             Some(Cow::Owned(delegated))
         } else if let Some((module, member)) = normalize(callee.text.as_str()).rsplit_once("::") {
-            scope.resolver.qualified(module, member).map(Cow::Owned)
+            if let Some(key) = inherent_owner(scope.resolver.type_named(module)) {
+                let methods = scope.resolver.inherent_methods(key, Name::new(member));
+                if methods.is_empty() {
+                    scope.resolver.qualified(module, member).map(Cow::Owned)
+                } else {
+                    Some(Cow::Owned(methods))
+                }
+            } else {
+                scope.resolver.qualified(module, member).map(Cow::Owned)
+            }
         } else {
             scope.resolver.family(callee.text)
         };
@@ -3384,6 +3687,10 @@ impl SemanticModel {
             || !target.type_parameters.is_empty()
             || is_constructor(target)
             || target.parameters.iter().any(|p| p.has_default)
+            || arguments
+                .first()
+                .is_some_and(|argument| argument.span.is_empty())
+            || callee.text.as_str().contains("::")
         {
             let name = if callee.text == "Self" {
                 target

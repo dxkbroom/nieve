@@ -6,7 +6,9 @@ description: Declare shared verbs and add overloads for a receiver type.
 ---
 
 An operation gives a verb a declaration that several modules can contribute to. Each overload
-defines its own arguments, defaults, result type, and effects.
+defines its own arguments, defaults, result type, and effects. This is not an inherent `impl`:
+write `impl Op for Type` for an operation, and `impl Type { ... }` for that type's own methods.
+See [inherent methods](methods.md).
 
 ## Example
 

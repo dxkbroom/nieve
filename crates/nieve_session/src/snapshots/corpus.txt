@@ -2238,14 +2238,16 @@ hint 458 Int
 @292 Parameter workspaces/resize/packages/printing/src/press.nv:195..200 width: Int
   definition Some("workspaces/resize/packages/printing/src/press.nv:195..200") references workspaces/resize/packages/printing/src/press.nv:195..200 workspaces/resize/packages/printing/src/press.nv:292..297
 @292 help Some(1) pub function Pixels::resize(_ self: Image, width: Int, height: Int = 600) -> Image/3
-@314 Function workspaces/resize/packages/imaging/src/pixels.nv:377..395 pub function with_print_density(_ image: Image, dpi: Int) -> Image
+@314 Function workspaces/resize/packages/imaging/src/pixels.nv:377..395 pub function Pixels::with_print_density(_ image: Image, dpi: Int) -> Image
   definition Some("workspaces/resize/packages/imaging/src/pixels.nv:377..395") references workspaces/resize/packages/imaging/src/pixels.nv:377..395 workspaces/resize/packages/printing/src/press.nv:314..340
-@322 Function workspaces/resize/packages/imaging/src/pixels.nv:377..395 pub function with_print_density(_ image: Image, dpi: Int) -> Image
+@322 Function workspaces/resize/packages/imaging/src/pixels.nv:377..395 pub function Pixels::with_print_density(_ image: Image, dpi: Int) -> Image
   definition Some("workspaces/resize/packages/imaging/src/pixels.nv:377..395") references workspaces/resize/packages/imaging/src/pixels.nv:377..395 workspaces/resize/packages/printing/src/press.nv:314..340
 @341 ArgumentLabel workspaces/resize/packages/imaging/src/pixels.nv:412..415 dpi: Int
   definition Some("workspaces/resize/packages/imaging/src/pixels.nv:412..415") references workspaces/resize/packages/imaging/src/pixels.nv:412..415 workspaces/resize/packages/imaging/src/pixels.nv:490..493 workspaces/resize/packages/printing/src/press.nv:341..344
+@341 help Some(1) pub function Pixels::with_print_density(_ image: Image, dpi: Int) -> Image/2
 @346 Parameter workspaces/resize/packages/printing/src/press.nv:207..210 dpi: Int = 300
   definition Some("workspaces/resize/packages/printing/src/press.nv:207..210") references workspaces/resize/packages/printing/src/press.nv:207..210 workspaces/resize/packages/printing/src/press.nv:346..349
+@346 help Some(1) pub function Pixels::with_print_density(_ image: Image, dpi: Int) -> Image/2
 == modules/basic
 -- modules/basic/http.nv
 @9 Function modules/basic/http.nv:9..21 function default_port() -> Int

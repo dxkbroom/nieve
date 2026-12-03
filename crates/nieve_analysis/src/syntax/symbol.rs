@@ -40,18 +40,32 @@ pub(super) fn completions<'a>(
             .rev()
             .find(|(offset, _)| *offset == end)
             .map_or_else(Vec::new, |(_, key)| {
-                semantic
-                    .fields
+                let fields =
+                    semantic
+                        .fields
+                        .get(key)
+                        .into_iter()
+                        .flatten()
+                        .map(|field| Completion {
+                            name: field.name.to_string().into(),
+                            signature: field.signature.clone().into(),
+                            kind: SymbolKind::Field,
+                            edit: None,
+                        });
+                let methods = semantic
+                    .methods
                     .get(key)
                     .into_iter()
                     .flatten()
-                    .filter(|field| field.name.as_str().starts_with(prefix))
-                    .map(|field| Completion {
-                        name: field.name.to_string().into(),
-                        signature: field.signature.clone().into(),
-                        kind: SymbolKind::Field,
+                    .map(|method| Completion {
+                        name: method.name.to_string().into(),
+                        signature: method.signature.clone().into(),
+                        kind: SymbolKind::Function,
                         edit: None,
-                    })
+                    });
+                fields
+                    .chain(methods)
+                    .filter(|item| item.name.starts_with(prefix))
                     .collect()
             });
         if !fields.is_empty() {

@@ -192,6 +192,7 @@ pub struct SemanticModel {
     pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
     pub(crate) enum_variants: HashMap<ItemKey, Vec<(Name, String)>>,
     pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
+    pub(crate) methods: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
     pub(super) effects: Vec<super::effects::Effect>,
     /// Every callable that code names, whether it calls it or uses it as a value, with the

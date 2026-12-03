@@ -197,3 +197,74 @@ fn a_body_edit_in_a_large_package_re_runs_few_queries() {
     );
     assert!(ran.len() < 28, "{} queries re-ran: {ran:?}", ran.len());
 }
+
+#[test]
+fn methods_support_hover_completion_and_signature_help() {
+    let mut session = Session::new();
+    let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {r#"
+        struct User {
+            name: String,
+        }
+
+        impl User {
+            function display_name(self) -> String {
+                self.name
+            }
+        }
+
+        function show(_ user: User) -> String {
+            user.display_name()
+        }
+    "#};
+    let file = session.set_file_text(path, text.into());
+    let package = session.set_package(
+        nieve_base::VfsPath::in_memory("/memory"),
+        super::PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    let at = |offset| FilePosition {
+        package,
+        file,
+        offset,
+    };
+    let method = text.find("user.display_name()").unwrap() + "user.".len();
+    let (_, symbol) = snapshot
+        .symbol_at(at(method))
+        .unwrap()
+        .expect("method hover");
+    assert!(
+        symbol.signature.contains("display_name"),
+        "{}",
+        symbol.signature
+    );
+
+    let dot = text.find("user.display_name()").unwrap() + "user.".len();
+    let names: Vec<_> = snapshot
+        .completions(at(dot))
+        .unwrap()
+        .into_iter()
+        .map(|item| item.name.into_owned())
+        .collect();
+    assert!(names.contains(&"display_name".to_owned()), "{names:?}");
+    assert!(names.contains(&"name".to_owned()), "{names:?}");
+
+    let args = text.find("user.display_name()").unwrap() + "user.display_name(".len();
+    let help = snapshot
+        .call_signature(at(args))
+        .unwrap()
+        .expect("method signature help");
+    assert!(
+        help.signatures
+            .iter()
+            .any(|signature| signature.label.contains("display_name")),
+        "{}",
+        help.signatures
+            .iter()
+            .map(|signature| signature.label.as_ref())
+            .collect::<Vec<_>>()
+            .join("; ")
+    );
+}

@@ -252,6 +252,7 @@ pub struct ItemTree {
     structs: Vec<(usize, ItemId)>,
     collections: Vec<(usize, ItemId)>,
     operations: Vec<(usize, ItemId)>,
+    inherent_impls: Vec<(usize, ItemId)>,
 }
 
 impl ItemTree {
@@ -262,6 +263,9 @@ impl ItemTree {
             NodePath::CollectionConstructor(index) => self.collections.get(index),
             NodePath::OperationFunction { implementation, .. } => {
                 self.operations.get(implementation)
+            }
+            NodePath::InherentFunction { implementation, .. } => {
+                self.inherent_impls.get(implementation)
             }
         }
         .copied()
@@ -280,6 +284,7 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
         structs: Vec::new(),
         collections: Vec::new(),
         operations: Vec::new(),
+        inherent_impls: Vec::new(),
     };
     for (index, location) in file.items(db).iter().enumerate() {
         let Some(mut header) = item_header(db, location.id).clone() else {
@@ -291,6 +296,7 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
             ast::Item::Struct(_) => tree.structs.push(item),
             ast::Item::CollectionImpl(_) => tree.collections.push(item),
             ast::Item::OperationImpl(_) => tree.operations.push(item),
+            ast::Item::InherentImpl(_) => tree.inherent_impls.push(item),
             _ => {}
         }
         header.map_positions(&mut |position| spans.relative(location.start + position));

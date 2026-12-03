@@ -295,9 +295,10 @@ special pipeline operator. Ordinary pipeline stages returning Unit pass Unit onw
 
 ## 7. Methods and associated functions (preferred)
 
-The defining module owns a type's official interface. Multiple inherent `impl` blocks may appear
-across contributing files. This is a proposed stricter boundary than Rust's owning crate. A receiver
-determines whether an associated callable is an instance method; no `static` keyword is needed.
+The type's own package owns its official interface. Multiple inherent `impl` blocks may appear in
+any module of that package, and not from outside it. A receiver determines whether an associated
+callable is an instance method; no `static` keyword is needed. UFCS was considered and rejected:
+free functions cannot be called with a dot. Extensions are the future way to add more dot members.
 
 ```nieve
 impl User {
@@ -317,11 +318,11 @@ user |> _.display_name();
 User::from_json(source);
 ```
 
-These should identify one callable when equivalent (including effects and docs), not generate
-unrelated wrappers. Receiver ownership, visibility, dynamic dispatch and whether all methods admit
-qualified calls remain to be specified. PascalCase enum variants are preferred; `Option::Some` and
-contextual `.Some` do not conflict lexically with snake_case member names. A leading-dot pipeline
-receiver shorthand is optional; explicit `_` already works.
+These identify one callable when equivalent (including effects and docs), not unrelated wrappers.
+`user.display_name()` and `User::display_name(user)` are the same method. PascalCase enum variants
+are preferred; `Option::Some` and contextual `.Some` do not conflict lexically with snake_case
+member names. A leading-dot pipeline receiver shorthand is optional; explicit `_` already works.
+Pipeline method stages such as `user |> _.display_name()` wait for the pipeline stack.
 
 Rust inspiration:
 
@@ -342,6 +343,9 @@ The checker supports receiverless construction requirements in implementations o
 collection traits. See the [collection initializer reference](reference/syntax/collection.md).
 
 ## 8. Named extensions and coherence (experimental)
+
+UFCS is not deferred and is not how extra dot members will appear. Extensions are that future
+mechanism, and they are out of scope for the current checker.
 
 ```nieve
 extension StringUtilities for String {

@@ -8,8 +8,8 @@ use std::{
 use indoc::{formatdoc, indoc};
 use nieve_analysis::db::{
     CallableKey, CallableKind, Db, FieldData, FunctionId, FunctionSignature, ParameterSignature,
-    VariantData, VariantPayload, enum_data, function_signature, package_enums, package_functions,
-    package_structs, struct_data,
+    VariantData, VariantPayload, enum_data, function_signature, methods_named, package_enums,
+    package_functions, package_structs, struct_data,
 };
 use nieve_base::VfsPath;
 use salsa::EventKind;
@@ -600,6 +600,207 @@ fn an_unrelated_overload_keeps_consumers_of_other_names_cached() {
         !ran.iter().any(|query| query == "operation_overload_count"),
         "{ran:?}"
     );
+}
+
+fn user_struct<'db>(
+    db: &'db dyn Db,
+    package: super::PackageData,
+) -> (
+    nieve_analysis::db::StructId<'db>,
+    nieve_analysis::db::StructData,
+) {
+    package_structs(db, package)
+        .iter()
+        .filter_map(|&id| Some((id, struct_data(db, id).clone()?)))
+        .find(|(_, data)| data.name == "User")
+        .unwrap()
+}
+
+#[test]
+fn inherent_methods_are_visible_on_the_struct() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let file = session.set_file_text(
+        path,
+        indoc! {r#"
+            struct User {
+                name: String,
+            }
+
+            impl User {
+                function new(_ name: String) -> User {
+                    User(name: name)
+                }
+
+                function display_name(self) -> String {
+                    self.name
+                }
+            }
+        "#}
+        .into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    let db = &snapshot.db;
+    let (id, user) = user_struct(db, package);
+    assert_eq!(
+        user.methods
+            .iter()
+            .map(|key| (key.name.as_str(), key.kind))
+            .collect::<Vec<_>>(),
+        [("display_name", CallableKind::Method)]
+    );
+    assert_eq!(
+        user.associated_functions
+            .iter()
+            .map(|key| (key.name.as_str(), key.kind))
+            .collect::<Vec<_>>(),
+        [("new", CallableKind::AssociatedFunction)]
+    );
+    assert_eq!(
+        methods_named(db, id, nieve_base::Name::new("display_name"))
+            .iter()
+            .map(|key| key.kind)
+            .collect::<Vec<_>>(),
+        [CallableKind::Method]
+    );
+    let method = signature(&snapshot, package, "display_name");
+    assert_eq!(method.parameters, vec![parameter(None, "self", "User")]);
+    assert_eq!(method.declared_type, "function(_ self: User) -> String");
+    let associated = signature(&snapshot, package, "new");
+    assert_eq!(associated.declared_type, "function(_ name: String) -> User");
+    assert!(
+        snapshot
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn inherent_methods_are_visible_on_the_enum() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let file = session.set_file_text(
+        path,
+        indoc! {r#"
+            enum Slot {
+                Empty,
+                Filled,
+            }
+
+            impl Slot {
+                function is_empty(self) -> Bool {
+                    true
+                }
+            }
+        "#}
+        .into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    let db = &snapshot.db;
+    let slot = package_enums(db, package)
+        .iter()
+        .filter_map(|&id| enum_data(db, id).clone())
+        .find(|data| data.name == "Slot")
+        .unwrap();
+    assert_eq!(
+        slot.methods
+            .iter()
+            .map(|key| (key.name.as_str(), key.kind))
+            .collect::<Vec<_>>(),
+        [("is_empty", CallableKind::Method)]
+    );
+    let method = signature(&snapshot, package, "is_empty");
+    assert_eq!(method.parameters, vec![parameter(None, "self", "Slot")]);
+    assert!(
+        snapshot
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn an_impl_in_another_package_is_an_error() {
+    let mut session = Session::new();
+    let imaging_manifest = session.set_file_text(
+        VfsPath::in_memory("/memory/ws/imaging/package.nv"),
+        "#![project::package(imaging)]\n".into(),
+    );
+    let imaging_lib = session.set_file_text(
+        VfsPath::in_memory("/memory/ws/imaging/src/lib.nv"),
+        indoc! {r#"
+            pub struct Point {
+                x: Int,
+            }
+        "#}
+        .into(),
+    );
+    let imaging = session.set_package(
+        VfsPath::in_memory("/memory/ws/imaging"),
+        PackageKind::User,
+        Some(imaging_manifest),
+        vec![imaging_lib],
+    );
+    let app_manifest = session.set_file_text(
+        VfsPath::in_memory("/memory/ws/app/package.nv"),
+        indoc! {r#"
+            #![project::package(app)]
+            #![project::dependency(imaging, source: workspace())]
+        "#}
+        .into(),
+    );
+    let app_main = session.set_file_text(
+        VfsPath::in_memory("/memory/ws/app/src/main.nv"),
+        indoc! {r#"
+            #![scope::import(imaging::lib, types: [Point])]
+
+            impl Point {
+                function label(self) -> String {
+                    "guest"
+                }
+            }
+        "#}
+        .into(),
+    );
+    let app = session.set_package(
+        VfsPath::in_memory("/memory/ws/app"),
+        PackageKind::User,
+        Some(app_manifest),
+        vec![app_main],
+    );
+    let workspace_manifest = session.set_file_text(
+        VfsPath::in_memory("/memory/ws/workspace.nv"),
+        "// workspace\n".into(),
+    );
+    session.set_workspace(
+        VfsPath::in_memory("/memory/ws"),
+        Some(workspace_manifest),
+        vec![imaging, app],
+    );
+    let snapshot = session.snapshot();
+    let codes: Vec<_> = snapshot
+        .diagnostics(app, app_main)
+        .unwrap()
+        .unwrap()
+        .iter()
+        .map(|diagnostic| diagnostic.code)
+        .collect();
+    assert_eq!(codes, ["nv::semantic::inherent_impl"], "{codes:?}");
 }
 
 #[test]
