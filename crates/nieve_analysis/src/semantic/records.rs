@@ -1,5 +1,4 @@
 use std::{
-    cell::RefCell,
     collections::{HashMap, HashSet},
     ops::{Deref, DerefMut},
 };
@@ -8,12 +7,10 @@ use super::{
     def_key::{BodyKey, ItemKey, ItemKind},
     model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
     module::{Modules, path_name},
+    source_text::{Input, SourceText},
     types::Type,
 };
-use crate::{
-    Diagnostic,
-    ast::{SourceFile, Struct},
-};
+use crate::{Diagnostic, ast::Struct};
 
 #[derive(Clone, Default)]
 pub(super) struct TypeScope {
@@ -33,19 +30,19 @@ impl DerefMut for TypeScope {
     }
 }
 
-pub(super) struct Record<'ast> {
+pub(super) struct Record {
     pub file: usize,
     pub key: ItemKey,
-    pub declaration: &'ast Struct,
+    pub declaration: std::sync::Arc<Struct>,
     pub ty: Type,
     pub builder: usize,
 }
 
-pub(super) fn collect<'ast>(
-    files: &[(&'ast SourceFile, &str)],
+pub(super) fn collect(
+    files: &[Input<'_>],
     modules: &Modules,
     models: &mut [SemanticModel],
-) -> (Vec<Record<'ast>>, Vec<TypeScope>) {
+) -> (Vec<Record>, Vec<TypeScope>) {
     let mut records = Vec::new();
     let mut scopes = vec![TypeScope::default(); files.len()];
     for (file, (ast, source)) in files.iter().enumerate() {
@@ -91,7 +88,7 @@ pub(super) fn collect<'ast>(
             records.push(Record {
                 file,
                 key,
-                declaration,
+                declaration: std::sync::Arc::new(declaration.clone()),
                 ty,
                 builder: 0,
             });
@@ -237,11 +234,11 @@ pub(super) fn collect<'ast>(
 }
 
 pub(super) fn builder(
-    record: &Record<'_>,
+    record: &Record,
     id: usize,
     scope: &TypeScope,
     model: &mut SemanticModel,
-    source: &str,
+    source: SourceText<'_>,
 ) -> FunctionInfo {
     let mut seen = HashSet::new();
     let parameters = record
@@ -296,7 +293,7 @@ pub(super) fn builder(
                     .unwrap_or_default()
                     .to_owned(),
                 has_default: item.default.is_some(),
-                default_type: RefCell::new(None),
+                default_type: std::sync::Mutex::new(None),
             }
         })
         .collect();

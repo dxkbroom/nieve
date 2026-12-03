@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::{borrow::Cow, collections::HashMap};
 use std::{ops::Range, sync::Arc};
 
@@ -28,6 +27,7 @@ pub(super) struct SpannedName {
     pub(super) span: Range<usize>,
 }
 
+#[derive(Clone)]
 pub(super) struct Declaration {
     pub(super) id: DefKey,
     pub(super) span: Range<usize>,
@@ -35,6 +35,7 @@ pub(super) struct Declaration {
     pub(super) kind: SymbolKind,
 }
 
+#[derive(Clone)]
 pub(super) struct Reference {
     pub(super) span: Range<usize>,
     pub(super) target: DefKey,
@@ -50,7 +51,7 @@ pub(super) struct Parameter {
     pub(super) signature_prefix: String,
     pub(super) signature_suffix: String,
     pub(super) has_default: bool,
-    pub(super) default_type: RefCell<Option<Type>>,
+    pub(super) default_type: std::sync::Mutex<Option<Type>>,
 }
 
 pub(super) struct FunctionInfo {
@@ -88,6 +89,7 @@ pub(super) struct Local {
     pub(super) show_type_hint: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct ResolvedCall {
     pub(super) target: super::effects::CallTarget,
     pub(crate) span: Range<usize>,
@@ -97,12 +99,14 @@ pub(crate) struct ResolvedCall {
     pub(crate) implicit_receiver: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct CallableSignature {
     pub(crate) label: String,
     pub(crate) parameters: Vec<CallableParameter>,
     pub(crate) field_order: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct CallableParameter {
     pub(crate) label: Option<Name>,
     pub(crate) signature: String,
@@ -110,6 +114,7 @@ pub(crate) struct CallableParameter {
 }
 
 /// Resolved declarations, references and semantic diagnostics for one source file.
+#[derive(Clone)]
 pub struct SemanticModel {
     pub(super) declarations: Vec<Declaration>,
     pub(super) documentation: HashMap<DefKey, String>,
@@ -138,6 +143,7 @@ pub struct CallFix {
     pub label: String,
 }
 
+#[derive(Clone)]
 pub struct InferredThrows {
     pub offset: usize,
     pub label: String,
@@ -149,6 +155,161 @@ pub(crate) struct FieldSymbol {
     pub(crate) signature: String,
 }
 impl SemanticModel {
+    /// Rewrite every byte position, for results computed in other coordinates. `map` takes the
+    /// file a position belongs to, since visible callables and structs point into other files.
+    pub(crate) fn map_positions(&mut self, file: usize, map: &dyn Fn(usize, usize) -> usize) {
+        let position = |offset: &mut usize| *offset = map(file, *offset);
+        let range = |span: &mut Range<usize>| {
+            span.start = map(file, span.start);
+            span.end = map(file, span.end);
+        };
+        self.declarations
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        self.references
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        self.diagnostics
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        self.locals
+            .iter_mut()
+            .for_each(|item| range(&mut item.visible));
+        self.calls.iter_mut().for_each(|item| range(&mut item.span));
+        self.effects
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        for (offset, _) in &mut self.record_expressions {
+            position(offset);
+        }
+        for throws in &mut self.inferred_throws {
+            position(&mut throws.offset);
+        }
+        for fix in &mut self.call_fixes {
+            range(&mut fix.diagnostic.span);
+            fix.edits.iter_mut().for_each(|(span, _)| range(span));
+        }
+        for (owner, offset) in self
+            .visible_callables
+            .iter_mut()
+            .chain(&mut self.visible_structs)
+        {
+            *offset = map(*owner, *offset);
+        }
+    }
+
+    /// A stable text rendering of everything analysis produced, for comparing two analyzers.
+    #[doc(hidden)]
+    pub fn fingerprint(&self) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for item in &self.declarations {
+            let _ = writeln!(
+                out,
+                "declaration {:?} {:?} {:?} {:?}",
+                item.id, item.span, item.signature, item.kind
+            );
+        }
+        for item in &self.references {
+            let _ = writeln!(
+                out,
+                "reference {:?} {:?} {:?}",
+                item.span, item.target, item.kind
+            );
+        }
+        for item in &self.diagnostics {
+            let _ = writeln!(out, "diagnostic {item:?}");
+        }
+        for item in &self.locals {
+            let _ = writeln!(
+                out,
+                "local {:?} {} {:?} {} {:?} {:?} {}",
+                item.key,
+                item.name,
+                item.visible,
+                item.declaration,
+                item.ty.as_ref().map(ToString::to_string),
+                item.kind,
+                item.show_type_hint
+            );
+        }
+        for item in &self.calls {
+            let _ = writeln!(
+                out,
+                "call {} {:?} {:?} {} {:?} {:?} {:?}",
+                item.target.id,
+                item.span,
+                item.signature,
+                item.implicit_receiver,
+                item.parameters,
+                item.slots,
+                item.target
+                    .substitutions
+                    .iter()
+                    .map(|ty| ty.as_ref().map(ToString::to_string))
+                    .collect::<Vec<_>>()
+            );
+        }
+        for item in &self.effects {
+            let _ = writeln!(
+                out,
+                "effect {:?} {} {:?} {}",
+                item.caller, item.target.id, item.span, item.delegation
+            );
+        }
+        for item in &self.inferred_throws {
+            let _ = writeln!(out, "throws {} {}", item.offset, item.label);
+        }
+        for item in &self.call_fixes {
+            let _ = writeln!(
+                out,
+                "fix {:?} {:?} {}",
+                item.diagnostic, item.edits, item.label
+            );
+        }
+        let mut documentation: Vec<_> = self.documentation.iter().collect();
+        documentation.sort_by_key(|(key, _)| **key);
+        let mut provenance: Vec<_> = self.provenance.iter().collect();
+        provenance.sort_by_key(|(key, _)| **key);
+        let mut signatures: Vec<_> = self
+            .callable_signatures
+            .iter()
+            .map(|(name, items)| {
+                let items: Vec<_> = items
+                    .iter()
+                    .map(|item| {
+                        let parameters: Vec<_> = item
+                            .parameters
+                            .iter()
+                            .map(|parameter| {
+                                (parameter.label, &parameter.signature, parameter.has_default)
+                            })
+                            .collect();
+                        format!("{} {parameters:?} {}", item.label, item.field_order)
+                    })
+                    .collect();
+                format!("{name} {items:?}")
+            })
+            .collect();
+        signatures.sort();
+        let fields: Vec<_> = self
+            .fields
+            .iter()
+            .map(|fields| {
+                fields
+                    .iter()
+                    .map(|field| format!("{} {}", field.name, field.signature))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let _ = writeln!(
+            out,
+            "documentation {documentation:?}\nprovenance {provenance:?}\nsignatures {signatures:?}\nfields {fields:?}\noperations {:?}\ncallables {:?}\nstructs {:?}\nrecords {:?}",
+            self.operations, self.visible_callables, self.visible_structs, self.record_expressions
+        );
+        out
+    }
+
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }

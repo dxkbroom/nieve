@@ -103,7 +103,7 @@ fn analyze_sources(
     let mut inputs: Vec<_> = asts
         .iter()
         .zip(files)
-        .map(|(ast, (_, text))| (ast, *text))
+        .map(|(ast, (_, text))| (ast, super::SourceText::Plain(text)))
         .collect();
     let core = super::core::CoreLibrary::parse();
     let core_asts = core.asts();
@@ -123,7 +123,7 @@ fn analyze_sources(
             file.unwrap_or_else(|| {
                 let index = inputs.len();
                 let (_, source) = super::core::SOURCES[module];
-                inputs.push((&core_asts[module], source));
+                inputs.push((&core_asts[module], super::SourceText::Plain(source)));
                 appended_core.push(module);
                 index
             })
@@ -177,7 +177,7 @@ pub(crate) fn analyze_modules(
     let inputs: Vec<_> = asts
         .iter()
         .zip(files)
-        .map(|(ast, (_, text))| (ast, *text))
+        .map(|(ast, (_, text))| (ast, super::SourceText::Plain(text)))
         .collect();
     let core = super::core::CoreLibrary::parse();
     let mut models = analyze(
@@ -257,6 +257,30 @@ pub(crate) fn module_path(relative: &Path) -> String {
 }
 
 impl ModuleAnalysis {
+    /// Wrap models computed for a package's inputs, none appended. Syntax errors replace a
+    /// file's semantic diagnostics, as in [`analyze_modules`].
+    pub(crate) fn from_models(files: &[&ParsedSource], mut models: Vec<SemanticModel>) -> Self {
+        for (parsed, model) in files.iter().zip(&mut models) {
+            let syntax = parsed.syntax_diagnostics();
+            if !syntax.is_empty() {
+                model.diagnostics = syntax;
+            }
+        }
+        Self {
+            core: super::core::CoreLibrary::parse(),
+            models,
+            layout: None,
+            source_count: files.len(),
+            appended_core: Vec::new(),
+        }
+    }
+
+    /// Every file's model rendered as text, for comparing two analyzers.
+    #[doc(hidden)]
+    pub fn fingerprint(&self) -> Vec<String> {
+        self.models.iter().map(SemanticModel::fingerprint).collect()
+    }
+
     pub(crate) fn into_model(mut self) -> SemanticModel {
         self.models.remove(0)
     }
@@ -440,7 +464,7 @@ pub(super) struct Modules {
 }
 
 impl Modules {
-    pub(super) fn new(files: &[(&crate::ast::SourceFile, &str)], origins: &[ModuleOrigin]) -> Self {
+    pub(super) fn new(files: &[super::source_text::Input<'_>], origins: &[ModuleOrigin]) -> Self {
         let mut names = vec![None; files.len()];
         let mut packages = vec![None; files.len()];
         let mut local_names = vec![None; files.len()];

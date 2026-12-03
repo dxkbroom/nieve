@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     Diagnostic,
-    ast::{Function, OperationImpl, SourceFile, Text},
+    ast::{Function, OperationImpl, Text},
 };
 
 use super::{
@@ -46,7 +46,10 @@ pub(super) struct Candidates {
 }
 
 impl Operations {
-    pub(super) fn collect(files: &[(&SourceFile, &str)], models: &mut [SemanticModel]) -> Self {
+    pub(super) fn collect(
+        files: &[super::source_text::Input<'_>],
+        models: &mut [SemanticModel],
+    ) -> Self {
         let mut operations = Self {
             declarations: HashMap::new(),
             by_module: vec![HashMap::new(); files.len()],
@@ -134,7 +137,7 @@ impl Operations {
     pub(super) fn prelude(
         &mut self,
         modules: &Modules,
-        files: &[(&SourceFile, &str)],
+        files: &[super::source_text::Input<'_>],
         names: &[super::resolve::Families],
     ) {
         let prelude = modules
@@ -165,7 +168,7 @@ impl Operations {
         file: usize,
         overload: (&OperationImpl, &Function),
         info: &FunctionInfo,
-        records: &[Record<'_>],
+        records: &[Record],
         modules: &Modules,
         model: &mut SemanticModel,
     ) -> Option<OperationId> {
@@ -261,7 +264,7 @@ impl Operations {
 
     pub(super) fn activate(
         &mut self,
-        files: &[(&SourceFile, &str)],
+        files: &[super::source_text::Input<'_>],
         modules: &Modules,
         models: &mut [SemanticModel],
     ) {

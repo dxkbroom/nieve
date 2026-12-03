@@ -4,8 +4,8 @@ mod collections;
 use std::ops::Range;
 use std::sync::Arc;
 use std::{
-    cell::RefCell,
     collections::{HashMap, HashSet},
+    sync::Mutex,
 };
 
 use crate::syntax::ast::{
@@ -28,6 +28,7 @@ use super::{
 
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeScope};
+use super::source_text::{Input, SourceText};
 use super::types::{Primitive, Type};
 
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
@@ -63,7 +64,7 @@ struct Scope<'s> {
     families: &'s Families,
     names: &'s Families,
     types: &'s TypeScope,
-    records: &'s [Record<'s>],
+    records: &'s [Record],
     collection_impls: &'s CollectionImpls,
     pipe: Option<&'s Option<Type>>,
     constants: &'s HashMap<Name, (DefKey, Option<Type>)>,
@@ -122,7 +123,7 @@ fn empty_function(file: usize) -> FunctionInfo {
 
 fn check_defaults<'s>(
     declarations: &[(usize, &Function, Option<usize>)],
-    records: &[Record<'_>],
+    records: &[Record],
     scope_for: impl Fn(usize, usize) -> Scope<'s>,
     models: &mut [SemanticModel],
 ) {
@@ -149,11 +150,13 @@ fn differs(expected: &Type, actual: &Type) -> bool {
     expected != actual && *actual != Type::Builtin(Primitive::Never)
 }
 
-pub(crate) fn analyze(
-    files: &[(&SourceFile, &str)],
+/// Everything before bodies: modules, types, records, signatures, imports, operations,
+/// constants and parameter defaults.
+pub(crate) fn analyze_scope(
+    files: &[Input<'_>],
     origins: &[super::module::ModuleOrigin],
     core: &Arc<CoreTypes>,
-) -> Vec<SemanticModel> {
+) -> (PackageScope, Vec<SemanticModel>) {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
     let modules = Modules::new(files, origins);
     for (file, (ast, source)) in files.iter().enumerate() {
@@ -167,7 +170,7 @@ pub(crate) fn analyze(
                 module,
                 declaration,
             };
-            let tail = source.get(ty.name.span.start..).unwrap_or_default();
+            let tail = source.tail(ty.name.span.start).unwrap_or_default();
             let header = tail.split_once(';').map_or(tail, |(header, _)| header);
             models[file].declarations.push(Declaration {
                 id,
@@ -198,9 +201,9 @@ pub(crate) fn analyze(
         })
         .collect();
     for (owner, record) in records.iter().enumerate() {
+        let declaration = &files[record.file].0.structs[record.key.ordinal];
         declarations.extend(
-            record
-                .declaration
+            declaration
                 .initializers
                 .iter()
                 .map(|init| (record.file, init, Some(owner))),
@@ -522,25 +525,33 @@ pub(crate) fn analyze(
     }
     let mut function_files: Vec<_> = declarations.iter().map(|(file, _, _)| *file).collect();
     function_files.extend(records.iter().map(|record| record.file));
-    let mut constants = vec![HashMap::new(); files.len()];
+    let paths = declarations
+        .iter()
+        .map(|&(file, function, _)| {
+            NodePath::find(files[file].0, function).expect("declared callables come from the AST")
+        })
+        .collect();
+    let mut scope = PackageScope {
+        declarations: declarations
+            .iter()
+            .map(|&(file, function, owner)| (file, Arc::new(function.clone()), owner))
+            .collect(),
+        paths,
+        functions,
+        operations,
+        modules,
+        families,
+        names,
+        types,
+        records,
+        collection_impls,
+        implementation_scopes,
+        function_files,
+        constants: vec![HashMap::new(); files.len()],
+    };
     for (file, (ast, _)) in files.iter().enumerate() {
         let dummy = empty_function(file);
         for (index, binding) in ast.constants.iter().enumerate() {
-            let scope = Scope {
-                functions: &functions,
-                operation_lookup: &operations,
-                modules: &modules,
-                all_families: &families,
-                function_files: &function_files,
-                file,
-                families: &families[file],
-                names: &names[file],
-                types: &types[file],
-                records: &records,
-                collection_impls: &collection_impls,
-                pipe: None,
-                constants: &constants[file],
-            };
             let body = Body {
                 function: &dummy,
                 parameters: 0,
@@ -548,11 +559,11 @@ pub(crate) fn analyze(
                 pure: true,
                 unreachable: false,
             };
-            let (ty, _) = models[file].binding_type(binding, body, scope);
+            let (ty, _) = models[file].binding_type(binding, body, scope.scope(file, None));
             if let Some(name) = &binding.name {
                 let id = DefKey::Item(ItemKey::new(file, ItemKind::Constant, index));
                 models[file].declare_binding(name, ty.clone(), BindingKind::Const, id);
-                if constants[file].insert(name.text, (id, ty)).is_some() {
+                if scope.constants[file].insert(name.text, (id, ty)).is_some() {
                     models[file].report(
                         "nv::semantic::duplicate_binding",
                         format!("constant `{}` is already declared", name.text),
@@ -562,65 +573,185 @@ pub(crate) fn analyze(
             }
         }
     }
-    let scope_for = |file: usize, function| Scope {
-        functions: &functions,
-        operation_lookup: &operations,
-        modules: &modules,
-        all_families: &families,
-        function_files: &function_files,
-        file,
-        families: &families[file],
-        names: &names[file],
-        types: implementation_scopes.get(&function).unwrap_or(&types[file]),
-        records: &records,
-        collection_impls: &collection_impls,
-        pipe: None,
-        constants: &constants[file],
-    };
 
     // Collect the types first, so defaults can call functions declared later in the file.
+    let scope_for = |file: usize, function| scope.scope(file, Some(function));
     let mut scratch: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
-    check_defaults(&declarations, &records, scope_for, &mut scratch);
-    check_defaults(&declarations, &records, scope_for, &mut models);
+    check_defaults(&declarations, &scope.records, scope_for, &mut scratch);
+    check_defaults(&declarations, &scope.records, scope_for, &mut models);
+    (scope, models)
+}
 
-    for (index, &(file, declaration, owner)) in declarations.iter().enumerate() {
-        if let Some(block) = &declaration.body {
-            let model = &mut models[file];
-            let function = &functions[index];
-            let body = Body {
-                function,
-                parameters: function.parameters.len(),
-                initializer_body: owner.is_some(),
-                pure: false,
-                unreachable: false,
-            };
-            let actual = model.resolve_block(
-                block,
-                body,
-                scope_for(file, index),
-                function.return_type.as_ref(),
-            );
-            if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
-                && differs(expected, &actual)
-            {
-                model.report(
-                    "nv::semantic::return_type",
-                    format!("expected `{expected}`, found `{actual}`"),
-                    block
-                        .tail
-                        .as_ref()
-                        .map_or_else(|| block.span.clone(), expression_span),
-                );
+/// Where a declared callable sits in its file's AST.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NodePath {
+    Function(usize),
+    Initializer { owner: usize, index: usize },
+    CollectionConstructor(usize),
+    OperationFunction { implementation: usize, index: usize },
+}
+
+impl NodePath {
+    fn find(ast: &SourceFile, function: &Function) -> Option<Self> {
+        let same = |candidate: &Function| std::ptr::eq(candidate, function);
+        if let Some(index) = ast.functions.iter().position(same) {
+            return Some(Self::Function(index));
+        }
+        for (owner, declaration) in ast.structs.iter().enumerate() {
+            if let Some(index) = declaration.initializers.iter().position(same) {
+                return Some(Self::Initializer { owner, index });
             }
         }
+        if let Some(index) = ast
+            .collection_impls
+            .iter()
+            .position(|implementation| same(&implementation.constructor))
+        {
+            return Some(Self::CollectionConstructor(index));
+        }
+        for (implementation, operation) in ast.operation_impls.iter().enumerate() {
+            if let Some(index) = operation.functions.iter().position(same) {
+                return Some(Self::OperationFunction {
+                    implementation,
+                    index,
+                });
+            }
+        }
+        None
     }
-    super::effects::check(&functions, &declarations, &mut models);
 
-    for model in &mut models {
-        model
-            .diagnostics
-            .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
+    /// The callable at this path in `ast`.
+    pub(crate) fn get(self, ast: &SourceFile) -> Option<&Function> {
+        match self {
+            Self::Function(index) => ast.functions.get(index),
+            Self::Initializer { owner, index } => ast.structs.get(owner)?.initializers.get(index),
+            Self::CollectionConstructor(index) => ast
+                .collection_impls
+                .get(index)
+                .map(|item| &item.constructor),
+            Self::OperationFunction {
+                implementation,
+                index,
+            } => ast
+                .operation_impls
+                .get(implementation)?
+                .functions
+                .get(index),
+        }
     }
+}
+
+/// A declared callable: its file, its syntax and the struct it initializes, if any.
+pub(super) type Declared = (usize, Arc<Function>, Option<usize>);
+
+/// Everything about a package that function bodies resolve against: declarations, signatures,
+/// imports, operations and constants. It is computed before any body and does not depend on
+/// bodies, so it can be cached while bodies change.
+pub(crate) struct PackageScope {
+    pub(super) declarations: Vec<Declared>,
+    /// The AST location of each declared callable, parallel to `declarations`.
+    pub(crate) paths: Vec<NodePath>,
+    pub(super) functions: Vec<FunctionInfo>,
+    operations: Operations,
+    modules: Modules,
+    families: Vec<Families>,
+    names: Vec<Families>,
+    types: Vec<TypeScope>,
+    records: Vec<Record>,
+    collection_impls: CollectionImpls,
+    implementation_scopes: HashMap<usize, TypeScope>,
+    function_files: Vec<usize>,
+    constants: Vec<HashMap<Name, (DefKey, Option<Type>)>>,
+}
+
+impl PackageScope {
+    fn scope(&self, file: usize, function: Option<usize>) -> Scope<'_> {
+        Scope {
+            functions: &self.functions,
+            operation_lookup: &self.operations,
+            modules: &self.modules,
+            all_families: &self.families,
+            function_files: &self.function_files,
+            file,
+            families: &self.families[file],
+            names: &self.names[file],
+            types: function
+                .and_then(|function| self.implementation_scopes.get(&function))
+                .unwrap_or(&self.types[file]),
+            records: &self.records,
+            collection_impls: &self.collection_impls,
+            pipe: None,
+            constants: &self.constants[file],
+        }
+    }
+
+    /// The number of declared callables, which is the range of body indices.
+    pub(crate) fn declaration_count(&self) -> usize {
+        self.declarations.len()
+    }
+
+    /// The file that declares callable `index`.
+    pub(crate) fn declaration_file(&self, index: usize) -> usize {
+        self.declarations[index].0
+    }
+
+    /// Resolve the body of declared callable `index` into `model`. `block` is the body; it is
+    /// passed separately so callers can supply it from outside the scope.
+    pub(crate) fn resolve_body(&self, index: usize, block: &Block, model: &mut SemanticModel) {
+        let (file, _, owner) = &self.declarations[index];
+        let function = &self.functions[index];
+        let body = Body {
+            function,
+            parameters: function.parameters.len(),
+            initializer_body: owner.is_some(),
+            pure: false,
+            unreachable: false,
+        };
+        let actual = model.resolve_block(
+            block,
+            body,
+            self.scope(*file, Some(index)),
+            function.return_type.as_ref(),
+        );
+        if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
+            && differs(expected, &actual)
+        {
+            model.report(
+                "nv::semantic::return_type",
+                format!("expected `{expected}`, found `{actual}`"),
+                block
+                    .tail
+                    .as_ref()
+                    .map_or_else(|| block.span.clone(), expression_span),
+            );
+        }
+    }
+
+    /// Check effects across all bodies, then order each file's diagnostics by position.
+    pub(crate) fn finish(&self, models: &mut [SemanticModel]) {
+        super::effects::check(&self.functions, &self.declarations, models);
+        for model in models {
+            model
+                .diagnostics
+                .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
+        }
+    }
+}
+
+/// Analyze every file: the package scope, then each body in declaration order, then effects.
+pub(crate) fn analyze(
+    files: &[Input<'_>],
+    origins: &[super::module::ModuleOrigin],
+    core: &Arc<CoreTypes>,
+) -> Vec<SemanticModel> {
+    let (scope, mut models) = analyze_scope(files, origins, core);
+    for index in 0..scope.declaration_count() {
+        let (file, declaration, _) = &scope.declarations[index];
+        if let Some(block) = &declaration.body {
+            scope.resolve_body(index, block, &mut models[*file]);
+        }
+    }
+    scope.finish(&mut models);
     models
 }
 
@@ -689,7 +820,7 @@ fn build_function(
     index: usize,
     key: FunctionKey,
     function: &Function,
-    source: &str,
+    source: SourceText<'_>,
     model: &mut SemanticModel,
     types: &TypeScope,
     owner: Option<(usize, Type)>,
@@ -799,7 +930,7 @@ fn build_function(
                     .to_owned()
             },
             has_default: parameter.default.is_some(),
-            default_type: RefCell::new(None),
+            default_type: Mutex::new(None),
         });
     }
 
@@ -874,11 +1005,9 @@ impl SemanticModel {
         let target = &function.parameters[target_index];
         let actual = self.resolve_expected(expression, target.ty.as_ref(), body, scope);
         if matches!(target.ty, Some(Type::Parameter { .. })) {
-            target.default_type.replace(
-                actual
-                    .clone()
-                    .filter(|ty| *ty != Type::Builtin(Primitive::Never)),
-            );
+            *target.default_type.lock().expect("default type lock") = actual
+                .clone()
+                .filter(|ty| *ty != Type::Builtin(Primitive::Never));
         }
         if let (Some(expected), Some(actual)) = (target.ty.as_ref(), actual)
             && !matches!(expected, Type::Parameter { .. })
@@ -2599,7 +2728,7 @@ where
     Ok(slots)
 }
 
-fn header<'s>(function: &Function, source: &'s str) -> &'s str {
+fn header<'s>(function: &Function, source: SourceText<'s>) -> &'s str {
     let end = function
         .body
         .as_ref()
@@ -2610,7 +2739,10 @@ fn header<'s>(function: &Function, source: &'s str) -> &'s str {
         .trim_end()
 }
 
-fn parameter_signature<'s>(parameter: &crate::syntax::ast::Parameter, source: &'s str) -> &'s str {
+fn parameter_signature<'s>(
+    parameter: &crate::syntax::ast::Parameter,
+    source: SourceText<'s>,
+) -> &'s str {
     source
         .get(parameter.span.clone())
         .unwrap_or_default()

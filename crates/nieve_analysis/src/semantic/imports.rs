@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::{Diagnostic, ast::SourceFile};
+use crate::Diagnostic;
 
 use super::{
     model::{Reference, SemanticModel, SymbolKind},
@@ -11,7 +11,7 @@ use super::{
 
 pub(super) fn resolve_imports(
     modules: &Modules,
-    files: &[(&SourceFile, &str)],
+    files: &[super::source_text::Input<'_>],
     functions: &[super::model::FunctionInfo],
     families: &mut [Families],
     names: &mut [Families],

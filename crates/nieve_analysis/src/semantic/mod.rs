@@ -13,10 +13,12 @@ mod operations;
 mod prelude;
 mod records;
 mod resolve;
+mod source_text;
 mod types;
 
 pub(crate) use builtins::CoreTypes;
 pub use constant_name::ConstantNameFix;
+pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub use import_fix::ImportFix;
 pub use model::{SemanticModel, Symbol, SymbolKind};
@@ -25,7 +27,8 @@ pub use module::{
     analyze_package_with_manifests,
 };
 pub(crate) use module::{analyze_modules, module_path};
-pub(crate) use resolve::analyze;
+pub(crate) use resolve::{PackageScope, analyze, analyze_scope};
+pub(crate) use source_text::SourceText;
 
 #[cfg(test)]
 mod construction_tests;

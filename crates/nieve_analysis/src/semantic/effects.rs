@@ -4,7 +4,6 @@ use std::{
 };
 
 use crate::Diagnostic;
-use crate::ast::Function;
 
 use super::{
     model::{DefKey, FunctionInfo, InferredThrows, SemanticModel},
@@ -28,6 +27,7 @@ impl CallTarget {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Effect {
     pub caller: Option<usize>,
     pub target: CallTarget,
@@ -37,7 +37,7 @@ pub(super) struct Effect {
 
 pub(super) fn check(
     functions: &[FunctionInfo],
-    declarations: &[(usize, &Function, Option<usize>)],
+    declarations: &[super::resolve::Declared],
     models: &mut [SemanticModel],
 ) {
     let mut escaping: Vec<HashSet<_>> = functions
@@ -71,7 +71,7 @@ pub(super) fn check(
     let labels: Vec<_> = declarations
         .iter()
         .enumerate()
-        .map(|(index, &(_, declaration, _))| {
+        .map(|(index, (_, declaration, _))| {
             if declaration.error_type.is_some() {
                 None
             } else {
