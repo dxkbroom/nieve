@@ -22,7 +22,8 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 - [Lambdas](lambda.md) covers `$n`, `{ a, b -> ... }`, and a single trailing lambda as the last
   argument of a call.
 - [Pipelines](pipeline.md) covers `|>`, `$$`, first-unlabeled insertion, and bare callable stages.
-  Pipelines are complementary to methods, not mandatory.
+  Pipelines are complementary to methods, not mandatory. `$` holes and `>>` composition are
+  specified in the [callables](../../callables.md) design note.
 - [Numbers](numeric.md), [strings](string.md), and [collections](collection.md) cover the
   corresponding literal and initializer forms. Boolean literals are `true` and `false`.
 - [Comments](comment.md) begin with `//`.

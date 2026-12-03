@@ -43,5 +43,7 @@ A lambda in a stage does not capture the outer topic. Nested pipelines bind thei
 `users |> filter { $0.active }` looks up `filter` lexically. `users |> $$.filter { $0.active }` is
 the method form. Pipelines do not look up methods on their own.
 
+`>>` composes callables and is not a pipeline operator; see [callables](../../callables.md).
+
 See the design note [value flow](../../value_flow.md). Methods remain available without a pipeline;
 see [inherent methods](methods.md).

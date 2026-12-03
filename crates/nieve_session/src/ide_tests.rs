@@ -88,6 +88,49 @@ fn hover_shows_a_function_value_type() {
     );
 }
 
+#[test]
+fn hover_shows_a_derived_partial_application_type() {
+    let mut session = Session::new();
+    let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {r#"
+        function multiply(_ x: Int, _ y: Int) -> Int { x }
+
+        function run() -> Int {
+            let double = multiply($, 2);
+            double(3)
+        }
+    "#};
+    let file = session.set_file_text(path, text.into());
+    let package = session.set_package(
+        nieve_base::VfsPath::in_memory("/memory"),
+        super::PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    let offset = text.find("double").unwrap();
+    let (_, symbol) = snapshot
+        .symbol_at(FilePosition {
+            package,
+            file,
+            offset,
+        })
+        .unwrap()
+        .expect("double resolves");
+    assert!(
+        symbol.signature.contains("function(_ x: Int) -> Int"),
+        "{}",
+        symbol.signature
+    );
+    let hints = snapshot.binding_type_hints(package, file).unwrap();
+    assert!(
+        hints
+            .iter()
+            .any(|(_, ty)| ty.contains("function(_ x: Int) -> Int")),
+        "{hints:?}"
+    );
+}
+
 /// Editing one body of a 50-file package re-runs a bounded number of queries before the next
 /// hover and diagnostics, however many files the package has.
 #[test]

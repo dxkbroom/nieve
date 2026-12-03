@@ -32,12 +32,16 @@
 (call_expression callee: (field_expression name: (identifier) @function.call))
 (parameter binding: (identifier) @variable.parameter)
 ["operation" "operations" "export" "as" "literal_defaults"] @keyword
-["|>" "|" "->"] @operator
+["|>" ">>" "|" "->"] @operator
 (implicit_parameter) @variable.parameter
 (partial_hole) @operator
 (pipeline_topic) @operator
 (pipeline_expression stage: (identifier) @function.call)
 (pipeline_expression stage: (qualified_name) @function.call)
+(composition_expression left: (identifier) @function.call)
+(composition_expression left: (qualified_name) @function.call)
+(composition_expression stage: (identifier) @function.call)
+(composition_expression stage: (qualified_name) @function.call)
 (lambda_parameter binding: (identifier) @variable.parameter)
 ((argument label: (identifier) value: (identifier) @keyword)
   (#eq? @keyword "default"))

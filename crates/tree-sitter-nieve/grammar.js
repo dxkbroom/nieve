@@ -213,13 +213,13 @@ module.exports = grammar({
 
     expression_statement: $ => seq(field('value', $._expression), ';'),
 
-    _expression: $ => choice($._value_expression, $.pipeline_expression),
+    _expression: $ => choice($._value_expression, $.pipeline_expression, $.composition_expression),
 
     // Trailing lambdas are a postfix of a completed call or callee. They are not
     // part of an `if` condition, so `if ready { 1 }` keeps today's meaning.
     _value_expression: $ => choice(alias($.trailing_call, $.call_expression), $._primary_expression),
 
-    _if_condition: $ => choice($._primary_expression, $.pipeline_expression),
+    _if_condition: $ => choice($._primary_expression, $.pipeline_expression, $.composition_expression),
 
     _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
@@ -238,6 +238,13 @@ module.exports = grammar({
     pipeline_expression: $ => seq(
       field('left', $._primary_expression),
       repeat1(seq('|>', field('stage', $._value_expression))),
+    ),
+
+    // Same chaining shape as `|>`, at the same expression layer. The two
+    // operators do not mix in one chain; group with a block if both are needed.
+    composition_expression: $ => seq(
+      field('left', $._primary_expression),
+      repeat1(seq('>>', field('stage', $._value_expression))),
     ),
 
     field_expression: $ => prec.left(1, seq(

@@ -176,6 +176,9 @@ pub(crate) struct FunctionParam {
     pub(super) label: Option<Name>,
     pub(super) binding: Option<Name>,
     pub(super) ty: Type,
+    /// Whether the remaining parameter may still be omitted. Defaults are not
+    /// compared as part of the type.
+    pub(super) has_default: bool,
 }
 
 impl PartialEq for FunctionParam {
@@ -199,6 +202,7 @@ impl FunctionParam {
             label: self.label,
             binding: self.binding,
             ty: self.ty.substitute(types)?,
+            has_default: self.has_default,
         })
     }
 
@@ -207,6 +211,7 @@ impl FunctionParam {
             label: self.label,
             binding: self.binding,
             ty: self.ty.partially_substitute(types),
+            has_default: self.has_default,
         }
     }
 }
@@ -536,6 +541,7 @@ mod tests {
             label: None,
             binding: None,
             ty,
+            has_default: false,
         }
     }
 

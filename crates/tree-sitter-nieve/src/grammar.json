@@ -2599,6 +2599,10 @@
         {
           "type": "SYMBOL",
           "name": "pipeline_expression"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "composition_expression"
         }
       ]
     },
@@ -2630,6 +2634,10 @@
         {
           "type": "SYMBOL",
           "name": "pipeline_expression"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "composition_expression"
         }
       ]
     },
@@ -2786,6 +2794,39 @@
               {
                 "type": "STRING",
                 "value": "|>"
+              },
+              {
+                "type": "FIELD",
+                "name": "stage",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_value_expression"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "composition_expression": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "left",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_primary_expression"
+          }
+        },
+        {
+          "type": "REPEAT1",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": ">>"
               },
               {
                 "type": "FIELD",

@@ -68,7 +68,7 @@ This stack introduces the tokens. Only `$n` has lambda meaning here.
 
 - `$n` — implicit lambda parameter
 - `$$` — pipeline topic; see [value flow](value_flow.md)
-- `$` — partial-application hole (see later composition work)
+- `$` — partial-application hole; see [callables](callables.md)
 
 Do not reuse `_` as a lambda parameter. String interpolation with `$` is not part of this design.
 
