@@ -6,6 +6,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use indoc::indoc;
 use nieve_analysis::{FileId, Package, db::codes};
 use nieve_base::VfsPath;
 use salsa::EventKind;
@@ -99,10 +100,17 @@ impl Project {
         );
         let app = self.package(
             "ws/app",
-            "#![project::package(app)]\n#![project::dependency(imaging, source: workspace())]\n",
+            indoc! {r#"
+                #![project::package(app)]
+                #![project::dependency(imaging, source: workspace())]
+            "#},
             &[(
                 "main.nv",
-                "#![scope::import(imaging::lib, members: [scale])]\n\nfunction main() -> Int { scale() }\n",
+                indoc! {r#"
+                    #![scope::import(imaging::lib, members: [scale])]
+
+                    function main() -> Int { scale() }
+                "#},
             )],
         );
         self.workspace("ws", vec![imaging, app]);
@@ -211,7 +219,10 @@ fn an_unsaved_manifest_edit_changes_the_graph() {
 
     project.file(
         "ws/app/package.nv",
-        "#![project::package(app)]\n#![project::dependency(imaging, source: workspace())]\n",
+        indoc! {r#"
+            #![project::package(app)]
+            #![project::dependency(imaging, source: workspace())]
+        "#},
     );
     assert!(codes_of(&project.session.snapshot(), app).is_empty());
 }
@@ -228,7 +239,11 @@ fn editing_a_source_file_keeps_the_graph() {
 
     project.file(
         "ws/app/src/main.nv",
-        "#![scope::import(imaging::lib, members: [scale])]\n\nfunction main() -> Int { scale() + 1 }\n",
+        indoc! {r#"
+            #![scope::import(imaging::lib, members: [scale])]
+
+            function main() -> Int { scale() + 1 }
+        "#},
     );
     let _ = codes_of(&project.session.snapshot(), app);
     let executed: Vec<_> = std::mem::take(&mut *log.lock().unwrap())
@@ -257,12 +272,19 @@ fn manifest_errors_are_reported() {
     let reserved = project.package("ws/nv", "#![project::package(nv)]\n", &[]);
     let a = project.package(
         "ws/a",
-        "#![project::package(a)]\n#![project::dependency(b, source: workspace())]\n",
+        indoc! {r#"
+            #![project::package(a)]
+            #![project::dependency(b, source: workspace())]
+        "#},
         &[],
     );
     let b = project.package(
         "ws/b",
-        "#![project::package(b)]\n#![project::dependency(a, source: workspace())]\n#![project::dependency(missing, source: workspace())]\n",
+        indoc! {r#"
+            #![project::package(b)]
+            #![project::dependency(a, source: workspace())]
+            #![project::dependency(missing, source: workspace())]
+        "#},
         &[],
     );
     project.workspace("ws", vec![reserved, a, b]);
@@ -343,11 +365,18 @@ fn an_unresolved_workspace_dependency_is_a_manifest_error() {
     let (_, app) = project.imaging_and_app();
     project.file(
         "ws/app/package.nv",
-        "#![project::package(app)]\n#![project::dependency(imaging, source: workspace())]\n#![project::dependency(audio, source: workspace())]\n",
+        indoc! {r#"
+            #![project::package(app)]
+            #![project::dependency(imaging, source: workspace())]
+            #![project::dependency(audio, source: workspace())]
+        "#},
     );
     let loose = project.package(
         "loose",
-        "#![project::package(loose)]\n#![project::dependency(imaging, source: workspace())]\n",
+        indoc! {r#"
+            #![project::package(loose)]
+            #![project::dependency(imaging, source: workspace())]
+        "#},
         &[],
     );
     let snapshot = project.session.snapshot();

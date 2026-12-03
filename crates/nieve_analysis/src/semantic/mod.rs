@@ -132,6 +132,7 @@ mod def_key_tests {
     use super::def_key::{BodyKey, DefKey};
     use crate::SourceAnalysis as _;
     use crate::{FileId, analyze_files, parse};
+    use indoc::formatdoc;
 
     const AREA: &str = "function area(width: Int) -> Int {
     let doubled = width
@@ -195,7 +196,9 @@ function main() -> Int { area(width: 2) }";
 
     #[test]
     fn renaming_a_function_keeps_resolution() {
-        let source = format!("function helper() -> Int {{ 1 }}\n{AREA}");
+        let source = formatdoc! {r#"
+            function helper() -> Int {{ 1 }}
+            {AREA}"#};
         let parsed = parse(&source).unwrap();
         let offset = source.find("area").unwrap();
         let spans = parsed

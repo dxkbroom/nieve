@@ -12,5 +12,8 @@ serde = { version = "1", features = ["derive"] }
 textwrap = "0.16"
 unicode-width = "0.2"
 
+[dev-dependencies]
+indoc = "2"
+
 [lints.rust]
 unsafe_code = "forbid"

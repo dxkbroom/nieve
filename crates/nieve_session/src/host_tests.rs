@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use indoc::{formatdoc, indoc};
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
@@ -10,9 +11,22 @@ use super::{
     Session, StdVfs,
 };
 
-const WORLD: &str = "pub struct Player { name: String }\n\npub function spawn(_ player: Player) -> Int;\n\npub function despawn(_ id: Int) -> Int;\n";
+const WORLD: &str = indoc! {r#"
+    pub struct Player { name: String }
 
-const SCRIPT: &str = "#![scope::import(engine::world, members: [spawn])]\n#![scope::import(engine::world, types: [Player])]\n\nfunction joined(name: String) -> Int { spawn(Player(name: name)) }\n\nfunction main() -> Int { joined(name: \"ada\") }\n";
+    pub function spawn(_ player: Player) -> Int;
+
+    pub function despawn(_ id: Int) -> Int;
+"#};
+
+const SCRIPT: &str = indoc! {r#"
+    #![scope::import(engine::world, members: [spawn])]
+    #![scope::import(engine::world, types: [Player])]
+
+    function joined(name: String) -> Int { spawn(Player(name: name)) }
+
+    function main() -> Int { joined(name: "ada") }
+"#};
 
 fn engine(world: &str) -> Vec<HostPackageSource> {
     vec![HostPackageSource {
@@ -146,9 +160,12 @@ fn host_calls_follow_calls_through_script_functions() {
     session.set_host_api(engine(WORLD)).unwrap();
     let package = script(
         &mut session,
-        &format!(
-            "{SCRIPT}\nfunction ping(n: Int) -> Int {{ pong(n: n) }}\n\nfunction pong(n: Int) -> Int {{ ping(n: subtract(n, 1)) }}\n"
-        ),
+        &formatdoc! {r#"
+            {SCRIPT}
+            function ping(n: Int) -> Int {{ pong(n: n) }}
+
+            function pong(n: Int) -> Int {{ ping(n: subtract(n, 1)) }}
+        "#},
     );
     assert_eq!(codes(&session, package), Vec::<&str>::new());
     let snapshot = session.snapshot();
@@ -163,8 +180,11 @@ fn host_calls_follow_calls_through_script_functions() {
     drop(snapshot);
     let package = script(
         &mut session,
-        &format!("{SCRIPT}\nfunction leave() -> Int {{ despawn(1) }}\n")
-            .replace("members: [spawn]", "members: [spawn, despawn]"),
+        &formatdoc! {r#"
+            {SCRIPT}
+            function leave() -> Int {{ despawn(1) }}
+        "#}
+        .replace("members: [spawn]", "members: [spawn, despawn]"),
     );
     let snapshot = session.snapshot();
     let file = snapshot.package_files(package)[0];
@@ -239,7 +259,10 @@ fn replacing_the_host_api_reruns_only_the_queries_that_read_it() {
 
     // A new declaration re-runs the script's analysis, not the bundled package's.
     session
-        .set_host_api(engine(&format!("{WORLD}\npub function tick() -> Int;\n")))
+        .set_host_api(engine(&formatdoc! {r#"
+            {WORLD}
+            pub function tick() -> Int;
+        "#}))
         .unwrap();
     analyze(&session);
     let changed = executed(&session, &log);

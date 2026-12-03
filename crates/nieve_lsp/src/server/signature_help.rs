@@ -58,6 +58,7 @@ pub(super) fn respond(request: Request, documents: &View) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use indoc::indoc;
     use lsp_server::{Notification, Request};
     use serde_json::json;
 
@@ -105,11 +106,15 @@ function pick(right: Int) -> Int { right }
                 Some((vec![zero], None)),
             ),
             (
-                "function main() -> Int { choose(// 雪 ❄\n    value: 1, ¦2) }",
+                indoc! {r#"
+                    function main() -> Int { choose(// 雪 ❄
+                        value: 1, ¦2) }"#},
                 Some((vec![choose], Some(1))),
             ),
             (
-                "function main() -> Int { choose(// snow,¦\n    1, 2) }",
+                indoc! {r#"
+                    function main() -> Int { choose(// snow,¦
+                        1, 2) }"#},
                 None,
             ),
             ("function main(_ choose: Int) -> Int { choose(¦", None),

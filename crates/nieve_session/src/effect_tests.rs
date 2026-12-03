@@ -2,13 +2,18 @@
 
 use std::sync::{Arc, Mutex};
 
+use indoc::{formatdoc, indoc};
 use nieve_analysis::FileId;
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
 use super::{PackageData, PackageKind, Session, StdVfs};
 
-const ERRORS: &str = "struct Failure { code: Int }\nstruct Other { code: Int }\n\n";
+const ERRORS: &str = indoc! {r#"
+    struct Failure { code: Int }
+    struct Other { code: Int }
+
+"#};
 
 fn package(session: &mut Session, text: &str) -> (PackageData, VfsPath) {
     let path = VfsPath::in_memory("/memory/main.nv");
@@ -50,7 +55,16 @@ fn mutual_recursion_without_annotations_converges() {
     let mut session = Session::new();
     let (package, _) = package(
         &mut session,
-        "function ping(n: Int) -> Int {\n    if less_than(n, 0) { throw(Failure(code: n)); };\n    pong(n: n)\n}\n\nfunction pong(n: Int) -> Int { ping(n: subtract(n, 1)) }\n\nfunction quiet(n: Int) -> Int { n }\n",
+        indoc! {r#"
+            function ping(n: Int) -> Int {
+                if less_than(n, 0) { throw(Failure(code: n)); };
+                pong(n: n)
+            }
+
+            function pong(n: Int) -> Int { ping(n: subtract(n, 1)) }
+
+            function quiet(n: Int) -> Int { n }
+        "#},
     );
     assert_eq!(codes(&session, package), Vec::new());
     assert_eq!(
@@ -64,7 +78,13 @@ fn a_declared_throws_type_is_a_ceiling() {
     let mut session = Session::new();
     let (package, _) = package(
         &mut session,
-        "function fails() -> Int { throw(Failure(code: 1)) }\n\nfunction strict() -> Int throws Other { fails() }\n\nfunction caller() -> Int { strict() }\n",
+        indoc! {r#"
+            function fails() -> Int { throw(Failure(code: 1)) }
+
+            function strict() -> Int throws Other { fails() }
+
+            function caller() -> Int { strict() }
+        "#},
     );
     assert_eq!(
         codes(&session, package),
@@ -84,9 +104,13 @@ fn editing_a_leaf_reruns_only_its_dependents() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let text = |leaf: &str| {
-        format!(
-            "function leaf() -> Int {{ {leaf} }}\n\nfunction middle() -> Int {{ leaf() }}\n\nfunction unrelated() -> Int {{ 2 }}\n"
-        )
+        formatdoc! {r#"
+            function leaf() -> Int {{ {leaf} }}
+
+            function middle() -> Int {{ leaf() }}
+
+            function unrelated() -> Int {{ 2 }}
+        "#}
     };
     let (package, path) = package(&mut session, &text("throw(Failure(code: 1))"));
     assert_eq!(

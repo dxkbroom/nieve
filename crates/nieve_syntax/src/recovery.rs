@@ -73,6 +73,7 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
 #[cfg(test)]
 mod tests {
     use crate::parse;
+    use indoc::formatdoc;
 
     #[test]
     fn reports_incomplete_imports_without_swallowing_the_next_function() {
@@ -85,7 +86,10 @@ mod tests {
             ),
         ] {
             let header = format!("#![scope::import(network::ports,{suffix}");
-            let source = format!("{header}\n\nfunction listener_port() -> Int {{ https_port() }}");
+            let source = formatdoc! {r#"
+                {header}
+
+                function listener_port() -> Int {{ https_port() }}"#};
             let parsed = parse(&source).unwrap();
             assert_eq!(parsed.ast(&source).functions.len(), 1);
             let diagnostics = parsed.syntax_diagnostics();

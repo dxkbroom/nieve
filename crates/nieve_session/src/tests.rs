@@ -6,6 +6,7 @@ use std::{
     thread,
 };
 
+use indoc::indoc;
 use nieve_analysis::{FileId, SourceAnalysis as _, analyze_files, parse};
 use nieve_base::VfsPath;
 use salsa::EventKind;
@@ -193,7 +194,13 @@ fn edits_reparse_incrementally_and_reject_bad_ranges() {
     );
     let snapshot = session.snapshot();
     let text = snapshot.text(file);
-    assert_eq!(&*text, "// é\nfunction main() -> Int { 2 }\n");
+    assert_eq!(
+        &*text,
+        indoc! {r#"
+        // é
+        function main() -> Int { 2 }
+    "#}
+    );
     assert_eq!(
         snapshot.parse(file).pretty_tree(&text),
         parse(&text).unwrap().pretty_tree(&text)

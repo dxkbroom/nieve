@@ -480,6 +480,7 @@ dependencies = [
 name = "nieve"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "miette",
  "nieve_analysis",
  "nieve_lsp",
@@ -495,6 +496,7 @@ dependencies = [
 name = "nieve_analysis"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "nieve_base",
  "nieve_core_lib",
  "nieve_docs",
@@ -533,6 +535,7 @@ dependencies = [
 name = "nieve_lsp"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "lsp-server",
  "lsp-types",
  "nieve_analysis",
@@ -546,6 +549,7 @@ dependencies = [
 name = "nieve_markdown"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "nieve_syntax",
  "pulldown-cmark",
  "serde",
@@ -557,6 +561,7 @@ dependencies = [
 name = "nieve_session"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "nieve_analysis",
  "nieve_base",
  "salsa",
@@ -566,6 +571,7 @@ dependencies = [
 name = "nieve_syntax"
 version = "0.0.0"
 dependencies = [
+ "indoc",
  "nieve_base",
  "nieve_docs",
  "smol_str",

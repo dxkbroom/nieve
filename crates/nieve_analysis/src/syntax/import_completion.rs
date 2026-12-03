@@ -293,6 +293,7 @@ fn item<'a>(
 
 #[cfg(test)]
 mod tests {
+    use indoc::indoc;
     use std::path::Path;
 
     use crate::{analyze_package, parse};
@@ -314,8 +315,9 @@ mod tests {
                 "https_port",
             ),
         ];
-        let exports =
-            "pub function https_port() -> Int { 443 }\nfunction private_port() -> Int { 80 }";
+        let exports = indoc! {r#"
+                pub function https_port() -> Int { 443 }
+                function private_port() -> Int { 80 }"#};
         let target = parse(exports).unwrap();
         for (input, label, replacement) in cases {
             let parsed = parse(input).unwrap();

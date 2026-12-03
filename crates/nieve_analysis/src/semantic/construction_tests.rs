@@ -1,5 +1,6 @@
 use crate::SourceAnalysis as _;
 use crate::parse;
+use indoc::{formatdoc, indoc};
 
 fn codes(source: &str) -> Vec<&'static str> {
     parse(source)
@@ -45,7 +46,9 @@ struct Retry { let limit: Int = 3, var delay: Int = INITIAL_DELAY, }";
         ),
     ];
     for (body, expected) in cases {
-        let source = format!("{fields}\nfunction run() -> Int {{ {body} }}");
+        let source = formatdoc! {r#"
+            {fields}
+            function run() -> Int {{ {body} }}"#};
         assert_eq!(
             codes(&source),
             expected.into_iter().collect::<Vec<_>>(),
@@ -73,17 +76,22 @@ function run() -> Int { policy(3000, attempts: 5) }").is_empty());
         ["nv::semantic::default_parameter_scope"]
     );
     let header = "function choose<T>(_ value: T, fallback: T = 1) -> T { fallback }";
-    assert!(codes(&format!("{header}\nfunction run() -> Int {{ choose(2) }}")).is_empty());
     assert!(
-        codes(&format!(
-            "{header}\nfunction run() -> Bool {{ choose(true, fallback: false) }}"
-        ))
+        codes(&formatdoc! {r#"
+        {header}
+        function run() -> Int {{ choose(2) }}"#})
+        .is_empty()
+    );
+    assert!(
+        codes(&formatdoc! {r#"
+            {header}
+            function run() -> Bool {{ choose(true, fallback: false) }}"#})
         .is_empty()
     );
     assert_eq!(
-        codes(&format!(
-            "{header}\nfunction run() -> Bool {{ choose(true) }}"
-        )),
+        codes(&formatdoc! {r#"
+            {header}
+            function run() -> Bool {{ choose(true) }}"#}),
         ["nv::semantic::default_argument_type"]
     );
     assert_eq!(
@@ -111,21 +119,21 @@ struct Chunk {
     init(start: Int, end: Int) throws Invalid { Self(offset: start, length: subtract(end, start)) }
 }";
     assert!(
-        codes(&format!(
-            "{header}\nfunction resume() -> Chunk throws Invalid {{ Chunk(start: 0, end: 16) }}"
-        ))
+        codes(&formatdoc! {r#"
+            {header}
+            function resume() -> Chunk throws Invalid {{ Chunk(start: 0, end: 16) }}"#})
         .is_empty()
     );
     assert_eq!(
-        codes(&format!(
-            "{header}\nfunction resume() -> Chunk throws Unexpected {{ Chunk(start: 0, end: 16) }}"
-        )),
+        codes(&formatdoc! {r#"
+            {header}
+            function resume() -> Chunk throws Unexpected {{ Chunk(start: 0, end: 16) }}"#}),
         ["nv::semantic::escaping_error"]
     );
     assert_eq!(
-        codes(&format!(
-            "{header}\nfunction resume() -> Chunk {{ Chunk(offset: 0, length: 16, attempts: 10) }}"
-        )),
+        codes(&formatdoc! {r#"
+            {header}
+            function resume() -> Chunk {{ Chunk(offset: 0, length: 16, attempts: 10) }}"#}),
         ["nv::semantic::no_match"]
     );
     assert_eq!(
@@ -249,7 +257,9 @@ struct Chunk {
     assert_eq!(initializers.len(), 1);
     assert_eq!(
         initializers[0].declaration,
-        "init() throws Invalid // Validation always fails here.\n    { throw(Invalid()) }"
+        indoc! {r#"
+            init() throws Invalid // Validation always fails here.
+                { throw(Invalid()) }"#}
     );
 }
 
@@ -327,7 +337,9 @@ function nested() -> Map<String, List<Int>> {
     let parsed = crate::parse(source).unwrap();
     assert_eq!(parsed.diagnostics(source), []);
 
-    let outside = format!("{source}\nfunction outside(_ value: Element) -> Unit {{}}");
+    let outside = formatdoc! {r#"
+        {source}
+        function outside(_ value: Element) -> Unit {{}}"#};
     let parsed = crate::parse(&outside).unwrap();
     let diagnostics = parsed.diagnostics(&outside);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -479,7 +491,9 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
         .iter()
         .map(|path| fs::read_to_string(path).unwrap())
         .collect();
-    let tail = "\nfunction undecided(_ image: Pixels::Image) -> Pixels::Image { image |> resize(width: 800) }";
+    let tail = indoc! {r#"
+
+        function undecided(_ image: Pixels::Image) -> Pixels::Image { image |> resize(width: 800) }"#};
     let start = sources[app].len() + tail.find("resize").unwrap();
     sources[app].push_str(tail);
     let asts: Vec<_> = sources
@@ -538,7 +552,9 @@ function name(_ value: Text, at path: files::Path) -> nv::text::Text { value }
         ["nv::semantic::unknown_type", "nv::semantic::unknown_type"]
     );
     assert_eq!(
-        codes("#![scope::import(nv::text, types: [Text])]\nstruct Text { value: Int }"),
+        codes(indoc! {r#"
+            #![scope::import(nv::text, types: [Text])]
+            struct Text { value: Int }"#}),
         ["nv::semantic::import_conflict"]
     );
     assert_eq!(
@@ -617,9 +633,9 @@ function sum() -> Int { nv::op::add(1, 2) }
 ";
     assert_eq!(codes(source), ["nv::semantic::shadows_prelude"]);
     assert_eq!(
-        codes(
-            "function sum() -> Int { add(1, 2) }\nfunction add(_ text: String) -> String { text }"
-        ),
+        codes(indoc! {r#"
+                function sum() -> Int { add(1, 2) }
+                function add(_ text: String) -> String { text }"#}),
         [
             "nv::semantic::argument_count",
             "nv::semantic::shadows_prelude"
@@ -635,7 +651,9 @@ fn explicit_imports_rank_above_the_prelude() {
         [] as [&str; 0]
     );
     assert_eq!(
-        codes("#![scope::import(nv::op, members: [add])]\nfunction sum() -> Int { add(1, 2) }"),
+        codes(indoc! {r#"
+            #![scope::import(nv::op, members: [add])]
+            function sum() -> Int { add(1, 2) }"#}),
         [] as [&str; 0]
     );
 }

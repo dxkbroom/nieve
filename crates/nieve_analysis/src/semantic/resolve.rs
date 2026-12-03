@@ -2946,6 +2946,7 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
 mod tests {
     use crate::SourceAnalysis as _;
     use crate::{Diagnostic, parse};
+    use indoc::{formatdoc, indoc};
 
     fn analyze(source: &str) -> Vec<Diagnostic> {
         parse(source).unwrap().diagnostics(source)
@@ -2997,15 +2998,18 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
             ),
         ];
         for (body, code, message, span) in cases {
-            let source = format!("{header}\nfunction release(_ seal: Bool) -> Int {{ {body} }}");
+            let source = formatdoc! {r#"
+                {header}
+                function release(_ seal: Bool) -> Int {{ {body} }}"#};
             let diagnostics = analyze(&source);
             assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
             assert_eq!(diagnostics[0].code, code);
             assert_eq!(diagnostics[0].message, message);
             assert_eq!(&source[diagnostics[0].span.clone()], span);
         }
-        let unresolved =
-            "function read<T>() -> T { read<T>() }\nfunction report() -> Int { read() }";
+        let unresolved = indoc! {r#"
+                function read<T>() -> T { read<T>() }
+                function report() -> Int { read() }"#};
         assert_eq!(
             analyze(unresolved)[0].code,
             "nv::semantic::cannot_infer_type_argument"

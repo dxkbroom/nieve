@@ -5,6 +5,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use indoc::{formatdoc, indoc};
 use nieve_analysis::db::{
     CallableKey, CallableKind, Db, FieldData, FunctionId, FunctionSignature, ParameterSignature,
     function_signature, package_functions, package_structs, struct_data,
@@ -129,9 +130,13 @@ fn editing_a_body_leaves_signatures_cached() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let source = |parameters: &str, body: &str| {
-        format!(
-            "struct Point {{ x: Int }}\n\nfunction helper({parameters}) -> Int {{ {body} }}\n\nfunction main() -> Int {{ helper(value: 1) }}\n"
-        )
+        formatdoc! {r#"
+            struct Point {{ x: Int }}
+
+            function helper({parameters}) -> Int {{ {body} }}
+
+            function main() -> Int {{ helper(value: 1) }}
+        "#}
     };
     let file = session.set_file_text(path.clone(), source("value: Int", "value").into());
     let package = session.set_package(
@@ -167,7 +172,13 @@ fn editing_a_body_leaves_signatures_cached() {
 
     session.set_file_text(
         path.clone(),
-        source("value: Int", "let copied: Int = value;\n    copied").into(),
+        source(
+            "value: Int",
+            indoc! {r#"
+            let copied: Int = value;
+                copied"#},
+        )
+        .into(),
     );
     let (helper, unchanged) = read(&session);
     let ran = executed(&session);
@@ -212,9 +223,11 @@ fn function_ids_survive_inserting_a_function_above() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let source = |extra: &str| {
-        format!(
-            "{extra}function helper(value: Int) -> Int {{ value }}\n\nfunction main() -> Int {{ helper(value: 1) }}\n"
-        )
+        formatdoc! {r#"
+            {extra}function helper(value: Int) -> Int {{ value }}
+
+            function main() -> Int {{ helper(value: 1) }}
+        "#}
     };
     let file = session.set_file_text(path.clone(), source("").into());
     let package = session.set_package(
@@ -299,7 +312,12 @@ fn module_scopes_cut_off_changes_to_other_modules() {
     let b = VfsPath::in_memory("/memory/b.nv");
     let a_file = session.set_file_text(
         a,
-        "struct Point { x: Int }\n\nfunction helper(value: Int) -> Int { value }\n".into(),
+        indoc! {r#"
+            struct Point { x: Int }
+
+            function helper(value: Int) -> Int { value }
+        "#}
+        .into(),
     );
     let b_file = session.set_file_text(b.clone(), "function other() -> Int { 1 }\n".into());
     let package = session.set_package(
@@ -334,7 +352,12 @@ fn module_scopes_cut_off_changes_to_other_modules() {
 
     session.set_file_text(
         b,
-        "function other() -> Int { 1 }\n\nfunction another() -> Int { 2 }\n".into(),
+        indoc! {r#"
+            function other() -> Int { 1 }
+
+            function another() -> Int { 2 }
+        "#}
+        .into(),
     );
     let snapshot = session.snapshot();
     let after = counts(&snapshot);

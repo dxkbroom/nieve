@@ -115,6 +115,7 @@ fn role(kind: HighlightKind) -> Role {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use indoc::indoc;
 
     fn text(lines: &[Line]) -> Vec<&str> {
         lines.iter().map(|line| line.text.as_str()).collect()
@@ -124,7 +125,11 @@ mod tests {
     fn numbers_code_lines_in_a_right_aligned_gutter() {
         let lines = format(
             "nieve line-numbers title=\"sum.nv\"",
-            "function sum() -> Int {\n    1\n}\n",
+            indoc! {r#"
+                function sum() -> Int {
+                    1
+                }
+            "#},
         )
         .unwrap();
         assert_eq!(

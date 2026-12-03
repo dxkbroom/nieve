@@ -397,6 +397,7 @@ impl Db for Database {}
 
 #[cfg(test)]
 mod tests {
+    use indoc::indoc;
     use std::sync::{Arc, Mutex};
 
     use nieve_base::VfsPath;
@@ -443,7 +444,10 @@ mod tests {
 
         a.set_parsed_text(
             &mut db,
-            "function a() -> Int { 1 }\nfunction c() -> Int { 3 }".into(),
+            indoc! {r#"
+                function a() -> Int { 1 }
+                function c() -> Int { 3 }"#}
+            .into(),
         );
         assert_eq!(ast_file(&db, a).functions.len(), 2);
         assert_eq!(ast_file(&db, b).functions.len(), 1);

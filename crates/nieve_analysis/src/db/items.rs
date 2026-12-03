@@ -146,6 +146,7 @@ fn for_each_body(ast: &mut ast::SourceFile, visit: &mut dyn FnMut(&mut ast::Bloc
 mod tests {
     use super::VirtualFile;
     use crate::parse;
+    use indoc::indoc;
 
     fn virtual_file(text: &str) -> VirtualFile {
         VirtualFile::new(parse(text).unwrap().ast(text))
@@ -153,7 +154,10 @@ mod tests {
 
     #[test]
     fn positions_round_trip() {
-        let text = "function a() -> Int { 1 }\nfunction b() -> Int { 2 }\n";
+        let text = indoc! {r#"
+            function a() -> Int { 1 }
+            function b() -> Int { 2 }
+        "#};
         let file = virtual_file(text);
         for position in 0..=text.len() {
             assert_eq!(file.absolute(file.relative(position)), position);
@@ -162,8 +166,14 @@ mod tests {
 
     #[test]
     fn a_body_edit_keeps_later_positions() {
-        let before = virtual_file("function a() -> Int { 1 }\nfunction b() -> Int { 2 }\n");
-        let after = virtual_file("function a() -> Int { 1 + 41 }\nfunction b() -> Int { 2 }\n");
+        let before = virtual_file(indoc! {r#"
+            function a() -> Int { 1 }
+            function b() -> Int { 2 }
+        "#});
+        let after = virtual_file(indoc! {r#"
+            function a() -> Int { 1 + 41 }
+            function b() -> Int { 2 }
+        "#});
         assert_eq!(before.ast.functions[1], after.ast.functions[1]);
         assert_ne!(before.ast.functions[0], after.ast.functions[0]);
     }

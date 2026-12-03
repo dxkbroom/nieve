@@ -13,5 +13,8 @@ smol_str = "0.3"
 tree-sitter = "0.26"
 tree-sitter-nieve = { path = "../tree-sitter-nieve" }
 
+[dev-dependencies]
+indoc = "2"
+
 [lints.rust]
 unsafe_code = "forbid"

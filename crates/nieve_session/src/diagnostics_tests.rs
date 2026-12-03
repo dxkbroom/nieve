@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use indoc::{formatdoc, indoc};
 use nieve_analysis::{
     FileId,
     db::{Db, file_diagnostics, legacy_package_analysis, package_diagnostics},
@@ -64,7 +65,11 @@ fn syntax_errors_are_reported_with_semantic_diagnostics() {
     assert_eq!(codes(&session), ["nv::semantic::unknown_name"]);
     session.set_file_text(
         path,
-        "function main() -> Int { missing }\nfunction (\n".into(),
+        indoc! {r#"
+            function main() -> Int { missing }
+            function (
+        "#}
+        .into(),
     );
     let codes = codes(&session);
     assert_eq!(codes[0], "nv::semantic::unknown_name", "{codes:?}");
@@ -92,7 +97,11 @@ fn unchanged_diagnostics_are_not_republished() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = |body: &str| {
-        format!("function broken() -> Int {{ missing }}\n\nfunction fine() -> Int {{ {body} }}\n")
+        formatdoc! {r#"
+            function broken() -> Int {{ missing }}
+
+            function fine() -> Int {{ {body} }}
+        "#}
     };
     let package = detached(&mut session, &path, &text("1"));
     let executed = |session: &Session| -> Vec<String> {
@@ -112,7 +121,13 @@ fn unchanged_diagnostics_are_not_republished() {
     let _ = executed(&session);
 
     // An edit after the error changes no diagnostic: they are recomputed and compare equal.
-    session.set_file_text(path.clone(), text("let one: Int = 1;\n    one").into());
+    session.set_file_text(
+        path.clone(),
+        text(indoc! {r#"
+        let one: Int = 1;
+            one"#})
+        .into(),
+    );
     assert_eq!(error_count(&session.snapshot().db, package), 1);
     let ran = executed(&session);
     assert!(ran.contains(&"package_diagnostics".to_owned()), "{ran:?}");

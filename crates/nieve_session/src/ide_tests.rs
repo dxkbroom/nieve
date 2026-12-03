@@ -1,5 +1,6 @@
 //! Editor queries on a snapshot against the one-pass analyzer over the same inputs.
 
+use indoc::{formatdoc, indoc};
 use nieve_analysis::{FileId, db::legacy_package_analysis};
 
 use super::{FilePosition, Session, scope_tests::corpus};
@@ -187,7 +188,11 @@ fn layout_features_match_the_package_analyzer() {
 fn definitions_in_bundled_modules_name_their_source() {
     let mut session = Session::new();
     let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
-    let text = "function main() -> Int {\n    add(1, 2)\n}\n";
+    let text = indoc! {r#"
+        function main() -> Int {
+            add(1, 2)
+        }
+    "#};
     let file = session.set_file_text(path, text.into());
     let package = session.set_package(
         nieve_base::VfsPath::in_memory("/memory"),
@@ -238,9 +243,13 @@ fn a_body_edit_in_a_large_package_re_runs_few_queries() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(super::StdVfs), log.clone());
     let module = |index: usize, body: &str| {
-        format!(
-            "pub function first_{index}(value: Int) -> Int {{ {body} }}\n\npub function second_{index}(value: Int) -> Int {{ first_{index}(value: value) }}\n\nfunction third_{index}() -> Int {{ second_{index}(value: {index}) }}\n"
-        )
+        formatdoc! {r#"
+            pub function first_{index}(value: Int) -> Int {{ {body} }}
+
+            pub function second_{index}(value: Int) -> Int {{ first_{index}(value: value) }}
+
+            function third_{index}() -> Int {{ second_{index}(value: {index}) }}
+        "#}
     };
     let manifest = session.set_file_text(
         VfsPath::in_memory("/memory/big/package.nv"),
@@ -278,7 +287,13 @@ fn a_body_edit_in_a_large_package_re_runs_few_queries() {
 
     session.set_file_text(
         path(25),
-        module(25, "let other: Int = value;\n    other").into(),
+        module(
+            25,
+            indoc! {r#"
+            let other: Int = value;
+                other"#},
+        )
+        .into(),
     );
     let (diagnostics, symbol) = query(&session);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");

@@ -14,5 +14,8 @@ nieve_session = { path = "../nieve_session" }
 serde_json = "1"
 url = "2"
 
+[dev-dependencies]
+indoc = "2"
+
 [lints.rust]
 unsafe_code = "forbid"

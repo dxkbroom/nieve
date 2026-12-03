@@ -5,6 +5,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use indoc::{formatdoc, indoc};
 use nieve_analysis::{
     FileId,
     db::{check_function_effects, legacy_package_analysis},
@@ -122,9 +123,11 @@ fn editing_a_body_does_not_recompute_the_package_scope() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = |body: &str| {
-        format!(
-            "function helper(value: Int) -> Int {{ {body} }}\n\nfunction main() -> Int {{ helper(value: 1) }}\n"
-        )
+        formatdoc! {r#"
+            function helper(value: Int) -> Int {{ {body} }}
+
+            function main() -> Int {{ helper(value: 1) }}
+        "#}
     };
     let file = session.set_file_text(path.clone(), text("value").into());
     let package = session.set_package(
@@ -139,7 +142,10 @@ fn editing_a_body_does_not_recompute_the_package_scope() {
 
     session.set_file_text(
         path.clone(),
-        text("let copied: Int = value;\n    copied").into(),
+        text(indoc! {r#"
+            let copied: Int = value;
+                copied"#})
+        .into(),
     );
     let snapshot = session.snapshot();
     let diagnostics = snapshot.diagnostics(package, file).unwrap().unwrap();
@@ -165,8 +171,12 @@ fn editing_a_body_does_not_recompute_the_package_scope() {
 
     session.set_file_text(
         path,
-        "function helper(value: Int, extra: Int) -> Int { value }\n\nfunction main() -> Int { helper(value: 1) }\n"
-            .into(),
+        indoc! {r#"
+            function helper(value: Int, extra: Int) -> Int { value }
+
+            function main() -> Int { helper(value: 1) }
+        "#}
+        .into(),
     );
     let _ = session.snapshot().analysis(package).unwrap();
     let signature = executed(&session, &log);
@@ -182,9 +192,13 @@ fn editing_one_body_reresolves_only_that_body() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = |body: &str| {
-        format!(
-            "function first() -> Int {{ 1 }}\n\nfunction helper(value: Int) -> Int {{ {body} }}\n\nfunction main() -> Int {{ helper(value: first()) }}\n"
-        )
+        formatdoc! {r#"
+            function first() -> Int {{ 1 }}
+
+            function helper(value: Int) -> Int {{ {body} }}
+
+            function main() -> Int {{ helper(value: first()) }}
+        "#}
     };
     let file = session.set_file_text(path.clone(), text("value").into());
     let package = session.set_package(
@@ -198,7 +212,13 @@ fn editing_one_body_reresolves_only_that_body() {
     let bodies = |ran: &[String]| ran.iter().filter(|query| *query == "infer_body").count();
     assert!(bodies(&first) > 3, "{first:?}");
 
-    session.set_file_text(path, text("let copied: Int = value;\n    copied").into());
+    session.set_file_text(
+        path,
+        text(indoc! {r#"
+        let copied: Int = value;
+            copied"#})
+        .into(),
+    );
     let snapshot = session.snapshot();
     assert_eq!(
         snapshot.diagnostics(package, file).unwrap(),

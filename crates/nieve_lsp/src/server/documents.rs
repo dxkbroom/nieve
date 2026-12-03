@@ -431,6 +431,7 @@ fn publish(diagnostics: PublishDiagnosticsParams) -> Notification {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use indoc::{formatdoc, indoc};
     use serde_json::json;
 
     #[test]
@@ -466,7 +467,9 @@ mod tests {
         let mut documents = Documents::default();
         let call = "function main() -> Int { helper() }";
         documents.update(open(&sibling, call)).unwrap();
-        let importer = format!("#![scope::import(unsaved_helper, members: [helper])]\n{call}");
+        let importer = formatdoc! {r#"
+            #![scope::import(unsaved_helper, members: [helper])]
+            {call}"#};
         let first = documents.update(open(&main, &importer)).unwrap();
         assert_eq!(
             diagnostics(&first, &main)[0]["code"],
@@ -642,7 +645,10 @@ mod tests {
     #[test]
     fn a_change_cancels_running_requests_with_content_modified() {
         let uri = "file:///cancel.nv";
-        let text = "function helper(value: Int) -> Int { value }\nfunction main() -> Int { helper(value: 1) }\n";
+        let text = indoc! {r#"
+            function helper(value: Int) -> Int { value }
+            function main() -> Int { helper(value: 1) }
+        "#};
         let mut documents = Documents::default();
         documents.update(open_notification(uri, 1, text)).unwrap();
         let view = documents.view();

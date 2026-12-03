@@ -1,3 +1,5 @@
+use indoc::indoc;
+
 use std::process::{Command, Output};
 
 fn nieve(args: &[&str]) -> Output {
@@ -363,7 +365,9 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
 
     write(
         "src/main.nv",
-        "#![scope::import(helper, members: [helper])]\nfunction main() -> Int { helper(value: 1) }",
+        indoc! {r#"
+            #![scope::import(helper, members: [helper])]
+            function main() -> Int { helper(value: 1) }"#},
     );
     write(
         "src/helper.nv",
@@ -425,7 +429,10 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
             .ends_with("/test/check.nv")
     );
 
-    let broken_import = "#![scope::import(helper, )]\n\nfunction main() -> Int { helper() }";
+    let broken_import = indoc! {r#"
+        #![scope::import(helper, )]
+
+        function main() -> Int { helper() }"#};
     write("src/main.nv", broken_import);
     let broken = check("src/main.nv");
     assert_eq!(broken.status.code(), Some(1), "{broken:?}");
@@ -593,7 +600,11 @@ fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
     );
     assert_eq!(
         probe("hover", "-> RetryPolicy", 3)["contents"]["value"],
-        "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}"
+        indoc! {r#"
+            pub struct RetryPolicy {
+                let max_attempts: Int = 3,
+                var delay_ms: Int = STANDARD_RETRY_DELAY_MS,
+            }"#}
     );
     let hover = probe("hover", "add(policy.delay_ms", 0);
     let hover = hover["contents"]["value"].as_str().unwrap();
@@ -960,7 +971,10 @@ fn lsp_declaration_groups_overloads_and_expands_inferred_throws() {
     assert_eq!(family.len(), 2);
     assert_eq!(
         family[0]["declaration"],
-        "function choose(left: Int) -> Int {\n    left\n}"
+        indoc! {r#"
+            function choose(left: Int) -> Int {
+                left
+            }"#}
     );
     assert_eq!(family[1]["signature"], "function choose(right: Int) -> Int");
     assert_eq!(family[1]["location"]["range"]["start"]["line"], 4);
@@ -1286,7 +1300,10 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
     write("workspace.nv", "// Workspace.\n");
     write(
         "packages/app/package.nv",
-        "#![project::package(app)]\n#![project::dependency(audio, source: workspace())]\n",
+        indoc! {r#"
+            #![project::package(app)]
+            #![project::dependency(audio, source: workspace())]
+        "#},
     );
     write("packages/app/src/main.nv", "function main() -> Int { 1 }\n");
     write("packages/left/package.nv", "#![project::package(shared)]\n");
