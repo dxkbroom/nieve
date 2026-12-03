@@ -40,7 +40,7 @@ pub(super) fn respond(request: Request, documents: &Documents, hierarchical: boo
 }
 
 #[allow(deprecated)]
-fn function_symbol(source: &str, function: Function<'_>) -> Option<DocumentSymbol> {
+fn function_symbol(source: &str, function: Function) -> Option<DocumentSymbol> {
     let name = function.name?;
     let detail = function
         .body
@@ -52,7 +52,7 @@ fn function_symbol(source: &str, function: Function<'_>) -> Option<DocumentSymbo
         .filter_map(|parameter| parameter_symbol(source, parameter))
         .collect();
     Some(DocumentSymbol {
-        name: name.text.to_owned(),
+        name: name.text.to_string(),
         detail,
         kind: SymbolKind::FUNCTION,
         tags: None,
@@ -64,10 +64,10 @@ fn function_symbol(source: &str, function: Function<'_>) -> Option<DocumentSymbo
 }
 
 #[allow(deprecated)]
-fn parameter_symbol(source: &str, parameter: Parameter<'_>) -> Option<DocumentSymbol> {
+fn parameter_symbol(source: &str, parameter: Parameter) -> Option<DocumentSymbol> {
     let binding = parameter.binding?;
     Some(DocumentSymbol {
-        name: binding.text.to_owned(),
+        name: binding.text.to_string(),
         detail: parameter
             .ty
             .and_then(|ty| source.get(ty.span))

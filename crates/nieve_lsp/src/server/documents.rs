@@ -43,7 +43,7 @@ impl ModuleDocuments<'_> {
 
     pub(super) fn location(
         &self,
-        analysis: &ModuleAnalysis<'_>,
+        analysis: &ModuleAnalysis,
         file: FileId,
         span: std::ops::Range<usize>,
     ) -> Option<Location> {
@@ -67,7 +67,7 @@ impl ModuleDocuments<'_> {
             .map(FileId::new)
     }
 
-    pub(super) fn analyze(&self) -> ModuleAnalysis<'_> {
+    pub(super) fn analyze(&self) -> ModuleAnalysis {
         let sources = self.sources();
         match &self.package {
             Some((paths, source_root)) => analyze_package(&sources, paths.clone(), source_root),

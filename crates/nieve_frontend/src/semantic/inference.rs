@@ -11,37 +11,37 @@ use super::{
     types::{Primitive, Type},
 };
 
-pub(super) enum Mismatch<'a> {
+pub(super) enum Mismatch {
     TypeArgumentCount(usize),
     Argument {
         index: usize,
-        expected: Type<'a>,
-        actual: Type<'a>,
+        expected: Type,
+        actual: Type,
     },
     Inconsistent {
         parameter: usize,
         index: usize,
-        expected: Type<'a>,
-        actual: Type<'a>,
+        expected: Type,
+        actual: Type,
         inferred_from: Option<usize>,
         explicit: bool,
     },
     CannotInfer(usize),
     Default {
         index: usize,
-        expected: Type<'a>,
-        actual: Type<'a>,
+        expected: Type,
+        actual: Type,
     },
     Unknown,
 }
 
-pub(super) fn match_call<'a>(
-    target: &FunctionInfo<'a>,
-    explicit: Option<&[Type<'a>]>,
-    arguments: &[Option<Type<'a>>],
+pub(super) fn match_call(
+    target: &FunctionInfo,
+    explicit: Option<&[Type]>,
+    arguments: &[Option<Type>],
     slots: &[usize],
-    syntax: &[Argument<'a>],
-) -> Result<Vec<Option<Type<'a>>>, Mismatch<'a>> {
+    syntax: &[Argument],
+) -> Result<Vec<Option<Type>>, Mismatch> {
     let substitutions = infer_arguments(target, explicit, arguments, slots)?;
     if let Some(slot) = substitutions.iter().position(Option::is_none) {
         if slots.iter().any(|&parameter| {
@@ -75,12 +75,12 @@ pub(super) fn match_call<'a>(
     Ok(substitutions)
 }
 
-pub(super) fn infer_arguments<'a>(
-    target: &FunctionInfo<'a>,
-    explicit: Option<&[Type<'a>]>,
-    arguments: &[Option<Type<'a>>],
+pub(super) fn infer_arguments(
+    target: &FunctionInfo,
+    explicit: Option<&[Type]>,
+    arguments: &[Option<Type>],
     slots: &[usize],
-) -> Result<Vec<Option<Type<'a>>>, Mismatch<'a>> {
+) -> Result<Vec<Option<Type>>, Mismatch> {
     let mut substitutions = vec![None; target.type_parameters.len()];
     if let Some(explicit) = explicit {
         if explicit.len() != substitutions.len() {
@@ -110,16 +110,16 @@ pub(super) fn infer_arguments<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn match_argument<'a>(
-    target: &FunctionInfo<'a>,
-    explicit: Option<&[Type<'a>]>,
-    arguments: &[Option<Type<'a>>],
+fn match_argument(
+    target: &FunctionInfo,
+    explicit: Option<&[Type]>,
+    arguments: &[Option<Type>],
     slots: &[usize],
-    substitutions: &mut [Option<Type<'a>>],
+    substitutions: &mut [Option<Type>],
     index: usize,
-    expected: &Type<'a>,
-    actual: &Type<'a>,
-) -> Result<(), Mismatch<'a>> {
+    expected: &Type,
+    actual: &Type,
+) -> Result<(), Mismatch> {
     if *actual == Type::Builtin(Primitive::Never) {
         return Ok(());
     }
@@ -180,12 +180,12 @@ fn match_argument<'a>(
     }
 }
 
-impl Mismatch<'_> {
+impl Mismatch {
     pub(super) fn diagnostic(
         self,
-        target: &FunctionInfo<'_>,
+        target: &FunctionInfo,
         call_span: &Range<usize>,
-        arguments: &[Argument<'_>],
+        arguments: &[Argument],
     ) -> Option<Diagnostic> {
         let argument_span = |index: usize| {
             let argument = &arguments[index];

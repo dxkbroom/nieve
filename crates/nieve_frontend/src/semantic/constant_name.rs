@@ -41,7 +41,7 @@ fn suggestion(name: &str) -> Option<String> {
     is_valid(&result).then_some(result)
 }
 
-impl ModuleAnalysis<'_> {
+impl ModuleAnalysis {
     pub fn constant_name_fixes(
         &self,
         files: &[(&ParsedSource, &str)],

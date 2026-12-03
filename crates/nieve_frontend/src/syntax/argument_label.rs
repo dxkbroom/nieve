@@ -1,3 +1,4 @@
+use nieve_base::Name;
 use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use tree_sitter::Node;
@@ -12,7 +13,7 @@ pub(super) fn complete<'a>(
     offset: usize,
     prefix: &str,
     functions: &[call::Callable<'_, 'a>],
-    semantic: &SemanticModel<'a>,
+    semantic: &SemanticModel,
 ) -> Vec<Completion<'a>> {
     let start = offset - prefix.len();
     let mut tokens = call::tokens_before(root, start).peekable();
@@ -38,11 +39,11 @@ pub(super) fn complete<'a>(
             for slot in contextual_call::available_parameters(signature, &labels[..index]) {
                 let parameter = &signature.parameters[slot];
                 if let Some(name) = parameter.label
-                    && name.starts_with(prefix)
+                    && name.as_str().starts_with(prefix)
                     && seen.insert(name)
                 {
                     items.push(item(
-                        name,
+                        name.to_string(),
                         parameter.signature.clone(),
                         source,
                         range.clone(),
@@ -66,7 +67,7 @@ pub(super) fn complete<'a>(
         let Some(name) = definition.get(label.byte_range()) else {
             continue;
         };
-        if !name.starts_with(prefix) || !seen.insert(name) {
+        if !name.starts_with(prefix) || !seen.insert(Name::new(name)) {
             continue;
         }
         let Some(signature) = definition.get(parameter.byte_range()) else {
@@ -86,18 +87,19 @@ pub(super) fn label_end(source: &str, offset: usize) -> usize {
 }
 
 pub(super) fn item<'a>(
-    name: &'a str,
+    name: impl Into<Cow<'a, str>>,
     signature: impl Into<Cow<'a, str>>,
     source: &str,
     range: Range<usize>,
 ) -> Completion<'a> {
+    let name = name.into();
     let replacement = if separator_follows(&source[range.end..]) {
-        name.to_owned()
+        name.to_string()
     } else {
         format!("{name}: ")
     };
     Completion {
-        name: name.into(),
+        name,
         signature: signature.into(),
         kind: SymbolKind::ArgumentLabel,
         edit: Some(CompletionEdit {

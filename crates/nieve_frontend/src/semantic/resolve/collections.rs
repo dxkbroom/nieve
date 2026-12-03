@@ -6,28 +6,30 @@ use crate::semantic::{
     records::TypeScope,
     types::{Primitive, Type},
 };
+use nieve_base::Name;
 use std::collections::HashMap;
 
-pub(super) struct CollectionImpl<'a> {
-    inputs: Vec<Type<'a>>,
+pub(super) struct CollectionImpl {
+    inputs: Vec<Type>,
     function: usize,
 }
 
-pub(super) type CollectionImpls<'a> = HashMap<(usize, bool), CollectionImpl<'a>>;
+pub(super) type CollectionImpls = HashMap<(usize, bool), CollectionImpl>;
 
-pub(super) struct CollectionContract<'a> {
-    pub(super) aliases: Vec<(&'static str, Type<'a>)>,
+pub(super) struct CollectionContract {
+    pub(super) aliases: Vec<(&'static str, Type)>,
     entries: bool,
     name: &'static str,
 }
 
-pub(super) fn collection_contract<'a>(
-    model: &mut SemanticModel<'a>,
-    implementation: &crate::ast::CollectionImpl<'a>,
-    types: &TypeScope<'a>,
+pub(super) fn collection_contract(
+    model: &mut SemanticModel,
+    implementation: &crate::ast::CollectionImpl,
+    types: &TypeScope,
     function: usize,
-) -> Option<CollectionContract<'a>> {
-    let (entries, name, associated): (bool, _, &[_]) = match implementation.trait_name.text {
+) -> Option<CollectionContract> {
+    let (entries, name, associated): (bool, _, &[_]) = match implementation.trait_name.text.as_str()
+    {
         "FromElements" => (false, "from_elements", &["Element"]),
         "FromEntries" => (true, "from_entries", &["Key", "Value"]),
         name => {
@@ -71,14 +73,14 @@ pub(super) fn collection_contract<'a>(
     })
 }
 
-pub(super) fn validate_collection_impl<'a>(
-    model: &mut SemanticModel<'a>,
+pub(super) fn validate_collection_impl(
+    model: &mut SemanticModel,
     owner: usize,
-    implementation: &crate::ast::CollectionImpl<'a>,
-    contract: &CollectionContract<'a>,
-    constructor: &FunctionInfo<'a>,
-    target: &Type<'a>,
-    collection_impls: &mut CollectionImpls<'a>,
+    implementation: &crate::ast::CollectionImpl,
+    contract: &CollectionContract,
+    constructor: &FunctionInfo,
+    target: &Type,
+    collection_impls: &mut CollectionImpls,
 ) {
     let CollectionContract { entries, name, .. } = *contract;
     let inputs: Vec<_> = contract.aliases.iter().map(|(_, ty)| ty.clone()).collect();
@@ -119,14 +121,14 @@ pub(super) fn validate_collection_impl<'a>(
     }
 }
 
-impl<'a> SemanticModel<'a> {
+impl SemanticModel {
     pub(super) fn collection(
         &mut self,
-        expression: &Expr<'a>,
-        expected: Option<&Type<'a>>,
-        body: Body<'_, 'a>,
-        scope: Scope<'_, 'a>,
-    ) -> Option<Type<'a>> {
+        expression: &Expr,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
         let Expr::Collection {
             span,
             target,
@@ -153,17 +155,21 @@ impl<'a> SemanticModel<'a> {
             .as_ref()
             .map(|target| target.name.text)
             .or(match expected.as_ref() {
-                Some(Type::Applied(primitive, _)) => Some(primitive.display()),
+                Some(Type::Applied(primitive, _)) => Some(Name::new(primitive.display())),
                 Some(Type::Struct { name, .. }) => Some(*name),
                 _ => None,
             })
-            .unwrap_or(if *entries { "Map" } else { "List" });
+            .unwrap_or(if *entries {
+                Name::new("Map")
+            } else {
+                Name::new("List")
+            });
         let custom = match &expected {
             Some(Type::Struct {
                 index,
                 name: expected_name,
             }) if *expected_name == name => expected.clone().map(|ty| (*index, ty)),
-            _ => scope.types.get(name).and_then(|ty| match ty {
+            _ => scope.types.get(name.as_str()).and_then(|ty| match ty {
                 Type::Struct { index, .. } => Some((*index, ty.clone())),
                 _ => None,
             }),
@@ -175,9 +181,9 @@ impl<'a> SemanticModel<'a> {
                 .map(|implementation| (implementation, ty))
         });
         let supported = if *entries {
-            matches!(name, "Map" | "IndexMap")
+            matches!(name.as_str(), "Map" | "IndexMap")
         } else {
-            matches!(name, "List" | "Set")
+            matches!(name.as_str(), "List" | "Set")
         };
         if !supported && custom.is_none() {
             self.report(
@@ -279,7 +285,7 @@ impl<'a> SemanticModel<'a> {
             );
             return None;
         };
-        let primitive = match name {
+        let primitive = match name.as_str() {
             "List" => Primitive::List,
             "Set" => Primitive::Set,
             "Map" => Primitive::Map,

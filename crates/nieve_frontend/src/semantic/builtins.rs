@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
+use nieve_base::Name;
+
 use crate::{
     Diagnostic,
     syntax::ast::{SourceFile, Text},
@@ -9,8 +11,8 @@ use super::{core, module::path_name, types::Primitive};
 
 #[derive(Clone)]
 pub(crate) struct BuiltinTypeInfo {
-    pub(crate) parameters: Box<[&'static str]>,
-    pub(crate) description: &'static str,
+    pub(crate) parameters: Box<[Name]>,
+    pub(crate) description: String,
     pub(super) module: usize,
     pub(super) declaration: usize,
     pub(super) primitive: Primitive,
@@ -19,7 +21,7 @@ pub(crate) struct BuiltinTypeInfo {
 /// Bundled type declarations and literal defaults, derived from one analysis's core library.
 pub(crate) struct CoreTypes {
     types: HashMap<String, BuiltinTypeInfo>,
-    pub(super) literal_defaults: (&'static str, &'static str),
+    pub(super) literal_defaults: (Name, Name),
 }
 
 impl CoreTypes {
@@ -29,7 +31,7 @@ impl CoreTypes {
     ///
     /// Panics when the bundled package declares an unknown primitive or a duplicate name, which
     /// is a build defect.
-    pub(crate) fn new(asts: &[SourceFile<'static>]) -> Self {
+    pub(crate) fn new(asts: &[SourceFile]) -> Self {
         let prelude = core::SOURCES
             .iter()
             .position(|(name, _)| *name == "prelude")
@@ -62,7 +64,9 @@ impl CoreTypes {
                     .unwrap_or_else(|| panic!("unknown compiler primitive `{hook}`"));
                 let info = BuiltinTypeInfo {
                     parameters: ty.parameters.iter().map(|name| name.text).collect(),
-                    description: core::annotation(&ty.annotations, "meta::doc").unwrap_or_default(),
+                    description: core::annotation(&ty.annotations, "meta::doc")
+                        .unwrap_or_default()
+                        .to_owned(),
                     primitive,
                     module,
                     declaration,
@@ -73,7 +77,7 @@ impl CoreTypes {
                         .is_none()
                 );
                 if exports.contains(&(path.clone(), ty.name.text)) {
-                    assert!(types.insert(ty.name.text.to_owned(), info).is_none());
+                    assert!(types.insert(ty.name.text.to_string(), info).is_none());
                 }
             }
         }
@@ -97,8 +101,8 @@ impl CoreTypes {
             .is_some_and(|info| info.parameters.is_empty())
     }
 
-    pub(super) fn check_type(&self, diagnostics: &mut Vec<Diagnostic>, ty: &Text<'_>) {
-        if !self.is_builtin_type(ty.text) {
+    pub(super) fn check_type(&self, diagnostics: &mut Vec<Diagnostic>, ty: &Text) {
+        if !self.is_builtin_type(ty.text.as_str()) {
             diagnostics.push(Diagnostic {
                 code: "nv::semantic::unknown_type",
                 message: format!("unknown type `{}`", ty.text),
@@ -108,7 +112,7 @@ impl CoreTypes {
     }
 
     /// The type a bundled name denotes, if it names a bundled type.
-    pub(super) fn builtin_type<'a>(&self, name: &str) -> Option<super::types::Type<'a>> {
+    pub(super) fn builtin_type(&self, name: &str) -> Option<super::types::Type> {
         self.info(name)
             .map(|info| super::types::Type::Builtin(info.primitive))
     }
@@ -128,8 +132,8 @@ mod tests {
             for ty in ast.types.iter().filter(|ty| ty.target.is_none()) {
                 let hook = core::annotation(&ty.annotations, "compiler::primitive").unwrap();
                 let primitive = Primitive::from_hook(hook).unwrap();
-                let display =
-                    core::annotation(&ty.annotations, "compiler::display").unwrap_or(ty.name.text);
+                let display = core::annotation(&ty.annotations, "compiler::display")
+                    .unwrap_or(ty.name.text.as_str());
                 assert_eq!(primitive.display(), display, "display name of `{hook}`");
                 seen.push(primitive);
             }

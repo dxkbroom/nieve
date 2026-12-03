@@ -1,3 +1,5 @@
+use nieve_base::Name;
+
 mod argument_label;
 pub mod ast;
 mod attribute;
@@ -36,7 +38,7 @@ pub struct KeywordDocumentation {
 
 pub struct BuiltinTypeDocumentation {
     pub signature: String,
-    pub description: &'static str,
+    pub description: String,
     pub span: Range<usize>,
 }
 
@@ -62,7 +64,7 @@ impl ParsedSource {
         tree::pretty(self.tree.root_node(), source)
     }
 
-    pub fn ast<'a>(&self, source: &'a str) -> ast::SourceFile<'a> {
+    pub fn ast(&self, source: &str) -> ast::SourceFile {
         ast::lower(self.tree.root_node(), source)
     }
 
@@ -128,7 +130,7 @@ impl ParsedSource {
     }
 
     /// Resolve declarations and references for this source file.
-    pub fn semantic<'a>(&self, source: &'a str) -> SemanticModel<'a> {
+    pub fn semantic(&self, source: &str) -> SemanticModel {
         semantic::analyze_files(&[(self, source)]).into_model()
     }
 
@@ -147,7 +149,7 @@ impl ParsedSource {
         diagnostics
     }
 
-    pub fn symbol_at<'a>(&self, source: &'a str, offset: usize) -> Option<Symbol<'a>> {
+    pub fn symbol_at(&self, source: &str, offset: usize) -> Option<Symbol> {
         self.semantic(source).symbol_at(offset)
     }
 
@@ -187,11 +189,18 @@ impl ParsedSource {
         let signature = if info.parameters.is_empty() {
             name.to_owned()
         } else {
-            format!("{name}<{}>", info.parameters.join(", "))
+            format!(
+                "{name}<{}>",
+                info.parameters
+                    .iter()
+                    .map(Name::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         };
         Some(BuiltinTypeDocumentation {
             signature,
-            description: info.description,
+            description: info.description.clone(),
             span,
         })
     }
@@ -228,7 +237,7 @@ impl ParsedSource {
     }
 }
 
-impl<'a> ModuleAnalysis<'a> {
+impl<'a> ModuleAnalysis {
     pub fn callable_declarations(
         &self,
         files: &[(&ParsedSource, &'a str)],
@@ -394,7 +403,7 @@ fn file_callables<'tree, 'a>(
 fn module_callables<'tree, 'a>(
     files: &[(&'tree ParsedSource, &'a str)],
     current: usize,
-    analysis: &'tree ModuleAnalysis<'a>,
+    analysis: &'tree ModuleAnalysis,
 ) -> Vec<call::Callable<'tree, 'a>> {
     let model = analysis.model(current);
     let (parsed, source) = files[current];

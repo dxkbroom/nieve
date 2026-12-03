@@ -2,7 +2,7 @@ use tree_sitter::Node;
 
 use crate::semantic::SemanticModel;
 
-pub(super) fn is_local(semantic: &SemanticModel<'_>, source: &str, callee: Node<'_>) -> bool {
+pub(super) fn is_local(semantic: &SemanticModel, source: &str, callee: Node<'_>) -> bool {
     source
         .get(callee.byte_range())
         .is_some_and(|name| semantic.has_local(name, callee.start_byte()))
