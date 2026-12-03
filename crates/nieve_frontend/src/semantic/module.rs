@@ -12,6 +12,7 @@ use super::{
 
 /// Analysis of file modules, in the same order as the input sources.
 pub struct ModuleAnalysis<'a> {
+    core: super::core::CoreLibrary,
     models: Vec<SemanticModel<'a>>,
     layout: Option<PackageLayout>,
     source_count: usize,
@@ -56,6 +57,8 @@ fn analyze_sources<'a>(
         .zip(files)
         .map(|(ast, (_, text))| (ast, *text))
         .collect();
+    let core = super::core::CoreLibrary::parse();
+    let core_asts = core.asts();
     let mut core_files = vec![None; super::core::SOURCES.len()];
     if let Some(layout) = &layout {
         for (file, path) in layout.paths.iter().enumerate() {
@@ -72,13 +75,18 @@ fn analyze_sources<'a>(
             file.unwrap_or_else(|| {
                 let index = inputs.len();
                 let (_, source) = super::core::SOURCES[module];
-                inputs.push((&super::core::asts()[module], source));
+                inputs.push((&core_asts[module], source));
                 appended_core.push(module);
                 index
             })
         })
         .collect();
-    let mut models = analyze(&inputs, layout.as_ref(), &core_files);
+    let mut models = analyze(
+        &inputs,
+        layout.as_ref(),
+        &core_files,
+        super::core::literal_defaults(&core_asts),
+    );
     debug_assert!(
         core_files.iter().any(|&file| file < files.len())
             || models
@@ -99,6 +107,7 @@ fn analyze_sources<'a>(
         }
     }
     ModuleAnalysis {
+        core,
         models,
         layout,
         source_count: files.len(),
@@ -111,23 +120,20 @@ impl<'a> ModuleAnalysis<'a> {
         self.models.remove(0)
     }
 
-    /// The path and text of a bundled `nv` module that analysis appended after the inputs.
-    pub fn bundled_source(&self, file: FileId) -> Option<(&'static Path, &'static str)> {
-        super::core::source_at(
+    /// The bundled `nv` module that analysis appended after the inputs, if `file` is one.
+    pub fn bundled_source(&self, file: FileId) -> Option<super::core::BundledSource> {
+        super::core::bundled_source(
             *self
                 .appended_core
                 .get(file.index().checked_sub(self.source_count)?)?,
         )
     }
 
-    pub(crate) fn bundled_input(
-        &self,
-        index: usize,
-    ) -> Option<(&'static ParsedSource, &'static str)> {
+    pub(crate) fn bundled_input(&self, index: usize) -> Option<(&ParsedSource, &'static str)> {
         let module = *self
             .appended_core
             .get(index.checked_sub(self.source_count)?)?;
-        super::core_input(module)
+        self.core.input(module)
     }
 
     pub(crate) fn package_layout(&self) -> Option<(&[PathBuf], &Path)> {

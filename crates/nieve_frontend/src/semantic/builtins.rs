@@ -20,11 +20,12 @@ pub(crate) fn builtin_type_info(name: &str) -> Option<&'static BuiltinTypeInfo> 
     static TYPES: OnceLock<HashMap<String, BuiltinTypeInfo>> = OnceLock::new();
     TYPES
         .get_or_init(|| {
+            let asts = core::CoreLibrary::parse().asts();
             let prelude = core::SOURCES
                 .iter()
                 .position(|(name, _)| *name == "prelude")
                 .unwrap();
-            let exports: HashSet<_> = core::asts()[prelude]
+            let exports: HashSet<_> = asts[prelude]
                 .exports
                 .iter()
                 .filter(|export| export.types)
@@ -37,7 +38,7 @@ pub(crate) fn builtin_type_info(name: &str) -> Option<&'static BuiltinTypeInfo> 
                 })
                 .collect();
             let mut types = HashMap::new();
-            for (module, ast) in core::asts().iter().enumerate() {
+            for (module, ast) in asts.iter().enumerate() {
                 let path = format!("nv::{}", core::SOURCES[module].0);
                 for (declaration, ty) in ast.types.iter().enumerate() {
                     let primitive = ty.target.as_ref().map_or(ty, |target| {

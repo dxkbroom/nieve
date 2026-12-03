@@ -435,9 +435,11 @@ function combined(_ values: List<Int>) -> List<Int> {
             .contains("64-bit integers")
     );
     assert!(symbol.origin.as_deref().unwrap().contains("nv::op::add"));
-    let (path, bundled_source) = analysis.bundled_source(file).unwrap();
-    assert!(path.ends_with("numeric.nv"));
-    assert_eq!(&bundled_source[symbol.definition], "add");
+    let bundled = analysis.bundled_source(file).unwrap();
+    assert_eq!(bundled.module, "numeric");
+    assert_eq!(bundled.relative_path, "src/numeric.nv");
+    assert!(bundled.development_path.ends_with("nv/src/numeric.nv"));
+    assert_eq!(&bundled.text[symbol.definition], "add");
 }
 
 #[test]
