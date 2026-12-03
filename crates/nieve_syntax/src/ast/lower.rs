@@ -439,28 +439,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             let mut left = expression_field(node, "left", source)?;
             let mut cursor = node.walk();
             for stage_node in node.children_by_field_name("stage", &mut cursor) {
-                let mut stage = expression(stage_node, source)?;
-                if !stage_mentions_topic(stage_node)
-                    && let Expr::Call {
-                        arguments,
-                        callee: Some(callee),
-                        ..
-                    } = &mut stage
-                    && let Expr::Name(name) = callee.as_ref()
-                {
-                    let span = name.span.end..name.span.end;
-                    arguments.insert(
-                        0,
-                        Argument {
-                            span: span.clone(),
-                            label: None,
-                            value: Some(Expr::Dollar {
-                                span,
-                                kind: DollarKind::Topic,
-                            }),
-                        },
-                    );
-                }
+                let stage = expression(stage_node, source)?;
                 left = Expr::Pipeline {
                     span: node.start_byte()..stage_node.end_byte(),
                     left: Box::new(left),
@@ -574,17 +553,6 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),
     }
-}
-
-fn stage_mentions_topic(node: Node<'_>) -> bool {
-    if node.kind() == "pipeline_topic" {
-        return true;
-    }
-    if node.kind() == "pipeline_expression" {
-        return false;
-    }
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor).any(stage_mentions_topic)
 }
 
 fn arguments(node: Node<'_>, source: &str) -> Vec<Argument> {

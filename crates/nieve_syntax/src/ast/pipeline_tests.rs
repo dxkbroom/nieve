@@ -40,8 +40,8 @@ fn lowers_insertion_topic_method_and_bare_stages() {
     let Expr::Call { arguments, .. } = stage.as_ref() else {
         panic!("{stage:?}");
     };
-    assert_eq!(arguments.len(), 3);
-    assert!(topic(arguments[0].value.as_ref().unwrap()));
+    assert_eq!(arguments.len(), 2);
+    assert!(!topic(arguments[0].value.as_ref().unwrap()));
 
     let explicit = tail("function demo() -> Int { value |> transform(a, $$, b) }");
     let Expr::Pipeline { stage, .. } = explicit else {
@@ -125,9 +125,8 @@ fn lowers_trailing_lambda_and_method_pipeline_stages() {
         panic!("{callee:?}");
     };
     assert_eq!(name.text, Name::new("filter"));
-    assert_eq!(arguments.len(), 2);
-    assert!(topic(arguments[0].value.as_ref().unwrap()));
-    assert!(matches!(arguments[1].value, Some(Expr::Block(_))));
+    assert_eq!(arguments.len(), 1);
+    assert!(matches!(arguments[0].value, Some(Expr::Block(_))));
 
     let method = tail("function demo() -> Int { users |> $$.filter { $0.active } }");
     let Expr::Pipeline { stage, .. } = method else {
@@ -189,8 +188,8 @@ fn incremental_reparse_inside_a_pipeline_stage() {
             let Expr::Call { arguments, .. } = stage.as_ref() else {
                 panic!("{stage:?}");
             };
-            assert_eq!(arguments.len(), 4);
-            assert!(topic(arguments[0].value.as_ref().unwrap()));
+            assert_eq!(arguments.len(), 3);
+            assert!(!topic(arguments[0].value.as_ref().unwrap()));
         }
         other => panic!("{other:?}"),
     }
