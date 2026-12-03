@@ -1,0 +1,387 @@
+//! The package graph as queries: manifests, workspace membership, dependency edges and the
+//! files each analysis sees.
+
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    path::Path,
+    sync::Arc,
+};
+
+use super::{Db, PackageData, PackageKind, SessionConfig, SourceFile, WorkspaceData};
+use crate::{Diagnostic, ModuleOrigin, PackageOrigin};
+
+/// Diagnostic codes for manifest and workspace errors.
+pub mod codes {
+    pub const RESERVED_PACKAGE_NAME: &str = "nv::project::reserved_package_name";
+    pub const UNKNOWN_DEPENDENCY: &str = "nv::project::unknown_dependency";
+    pub const DEPENDENCY_CYCLE: &str = "nv::project::dependency_cycle";
+    pub const NESTED_WORKSPACE: &str = "nv::project::nested_workspace";
+    pub const PACKAGE_OUTSIDE_WORKSPACE: &str = "nv::project::package_outside_workspace";
+}
+
+/// What a `package.nv` declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Manifest {
+    /// The declared name, or the root directory name when the manifest declares none.
+    pub name: String,
+    /// The span of the declared name, if any.
+    pub name_span: Option<Range<usize>>,
+    pub dependencies: Vec<Dependency>,
+}
+
+/// A `#![project::dependency(name, source: workspace())]` directive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dependency {
+    pub name: String,
+    pub span: Range<usize>,
+}
+
+/// A diagnostic in a manifest file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectDiagnostic {
+    pub file: SourceFile,
+    pub diagnostic: Diagnostic,
+}
+
+/// Parse a package manifest into its name and dependencies.
+#[salsa::tracked(returns(ref))]
+pub fn package_manifest(db: &dyn Db, package: PackageData) -> Manifest {
+    let root = package.root(db).as_path();
+    let Some(file) = package.manifest(db) else {
+        return Manifest {
+            name: crate::package::name_from_manifest(root, ""),
+            name_span: None,
+            dependencies: Vec::new(),
+        };
+    };
+    let text = file.text(db);
+    let mut name = None;
+    let mut dependencies = Vec::new();
+    for (directive, argument, span) in file.parse(db).source().project_directive_spans(text) {
+        match directive {
+            "package" if name.is_none() => name = Some((argument, span)),
+            "dependency" => dependencies.push(Dependency {
+                name: argument,
+                span,
+            }),
+            _ => {}
+        }
+    }
+    let (name, name_span) = match name {
+        Some((name, span)) => (name, Some(span)),
+        // Keep accepting manifests that use the proposed extra fields.
+        None => (crate::package::name_from_manifest(root, text), None),
+    };
+    Manifest {
+        name,
+        name_span,
+        dependencies,
+    }
+}
+
+/// The packages of a workspace, sorted by root and without duplicates.
+#[salsa::tracked(returns(ref))]
+pub fn workspace_packages(db: &dyn Db, workspace: WorkspaceData) -> Vec<PackageData> {
+    let mut members = workspace.members(db).clone();
+    members.sort_by(|left, right| left.root(db).cmp(right.root(db)));
+    members.dedup();
+    members
+}
+
+/// Resolved dependency edges between the loaded packages, and manifest diagnostics.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageGraph {
+    core: PackageData,
+    edges: HashMap<PackageData, Vec<PackageData>>,
+    diagnostics: Vec<ProjectDiagnostic>,
+}
+
+impl PackageGraph {
+    /// The direct dependencies of `package`. Every package except `nv` depends on `nv`, which
+    /// comes last.
+    pub fn dependencies(&self, package: PackageData) -> Vec<PackageData> {
+        let mut dependencies = self.edges.get(&package).cloned().unwrap_or_default();
+        if package != self.core {
+            dependencies.push(self.core);
+        }
+        dependencies
+    }
+
+    /// `package` and every package it depends on, directly or not, except `nv`.
+    pub fn closure(&self, package: PackageData) -> Vec<PackageData> {
+        let mut seen = HashSet::from([package]);
+        let mut order = vec![package];
+        let mut next = 0;
+        while let Some(&current) = order.get(next) {
+            next += 1;
+            for &dependency in self.edges.get(&current).into_iter().flatten() {
+                if seen.insert(dependency) {
+                    order.push(dependency);
+                }
+            }
+        }
+        order
+    }
+
+    /// Manifest and workspace errors, sorted by file and position.
+    pub fn diagnostics(&self) -> &[ProjectDiagnostic] {
+        &self.diagnostics
+    }
+}
+
+/// Resolve every loaded package's dependencies among the members of its workspaces, and report
+/// manifest and workspace errors.
+#[salsa::tracked(returns(ref))]
+pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
+    let core = config.core(db);
+    let workspaces = config.workspaces(db);
+    let mut packages = config.packages(db).clone();
+    for &workspace in workspaces {
+        packages.extend(workspace_packages(db, workspace));
+    }
+    packages.sort_by(|left, right| left.root(db).cmp(right.root(db)));
+    packages.dedup();
+
+    let mut diagnostics = Vec::new();
+    let mut report = |file: Option<SourceFile>, code, message, span: Range<usize>| {
+        if let Some(file) = file {
+            diagnostics.push(ProjectDiagnostic {
+                file,
+                diagnostic: Diagnostic {
+                    code,
+                    message,
+                    span,
+                },
+            });
+        }
+    };
+
+    let mut edges = HashMap::new();
+    let mut edge_spans = HashMap::new();
+    for &package in &packages {
+        if package.kind(db) != PackageKind::User {
+            continue;
+        }
+        let manifest = package_manifest(db, package);
+        if manifest.name == "nv" {
+            report(
+                package.manifest(db),
+                codes::RESERVED_PACKAGE_NAME,
+                "the package name `nv` is reserved for the bundled package".to_owned(),
+                manifest.name_span.clone().unwrap_or(0..0),
+            );
+        }
+        let mut containing: Vec<_> = workspaces
+            .iter()
+            .copied()
+            .filter(|&workspace| workspace_packages(db, workspace).contains(&package))
+            .collect();
+        // The nearest workspace wins when a name exists in several.
+        containing.sort_by_key(|workspace| {
+            std::cmp::Reverse(workspace.root(db).as_path().as_os_str().len())
+        });
+        let mut resolved = Vec::new();
+        for dependency in &manifest.dependencies {
+            let target = containing.iter().find_map(|&workspace| {
+                workspace_packages(db, workspace)
+                    .iter()
+                    .copied()
+                    .find(|&member| {
+                        member != package
+                            && member.kind(db) == PackageKind::User
+                            && package_manifest(db, member).name == dependency.name
+                    })
+            });
+            match target {
+                Some(target) => {
+                    if !resolved.contains(&target) {
+                        resolved.push(target);
+                        edge_spans.insert((package, target), dependency.span.clone());
+                    }
+                }
+                None => report(
+                    package.manifest(db),
+                    codes::UNKNOWN_DEPENDENCY,
+                    format!(
+                        "no package named `{}` in this package's workspace",
+                        dependency.name
+                    ),
+                    dependency.span.clone(),
+                ),
+            }
+        }
+        edges.insert(package, resolved);
+    }
+
+    for cycle in cycles(&packages, &edges) {
+        let names: Vec<_> = cycle
+            .iter()
+            .chain(cycle.first())
+            .map(|&package| package_manifest(db, package).name.as_str())
+            .collect();
+        let message = format!("dependency cycle: {}", names.join(" -> "));
+        for (index, &package) in cycle.iter().enumerate() {
+            let next = cycle[(index + 1) % cycle.len()];
+            report(
+                package.manifest(db),
+                codes::DEPENDENCY_CYCLE,
+                message.clone(),
+                edge_spans.get(&(package, next)).cloned().unwrap_or(0..0),
+            );
+        }
+    }
+
+    for &inner in workspaces {
+        let root = inner.root(db).as_path();
+        if let Some(outer) = workspaces.iter().find(|outer| {
+            let outer = outer.root(db).as_path();
+            outer != root && root.starts_with(outer)
+        }) {
+            report(
+                inner.manifest(db),
+                codes::NESTED_WORKSPACE,
+                format!(
+                    "workspaces cannot nest: this workspace is inside the workspace at {}",
+                    outer.root(db).as_path().display()
+                ),
+                0..0,
+            );
+        }
+        for &member in workspace_packages(db, inner) {
+            if !member.root(db).as_path().starts_with(root) {
+                report(
+                    member.manifest(db).or(inner.manifest(db)),
+                    codes::PACKAGE_OUTSIDE_WORKSPACE,
+                    format!(
+                        "package `{}` must be inside its workspace at {}",
+                        package_manifest(db, member).name,
+                        root.display()
+                    ),
+                    0..0,
+                );
+            }
+        }
+    }
+
+    diagnostics.sort_by(|left, right| {
+        (
+            left.file.path(db),
+            left.diagnostic.span.start,
+            left.diagnostic.code,
+        )
+            .cmp(&(
+                right.file.path(db),
+                right.diagnostic.span.start,
+                right.diagnostic.code,
+            ))
+    });
+    diagnostics.dedup();
+    PackageGraph {
+        core,
+        edges,
+        diagnostics,
+    }
+}
+
+/// Every elementary dependency cycle, each listed once, starting at its smallest package.
+fn cycles(
+    packages: &[PackageData],
+    edges: &HashMap<PackageData, Vec<PackageData>>,
+) -> Vec<Vec<PackageData>> {
+    fn visit(
+        package: PackageData,
+        edges: &HashMap<PackageData, Vec<PackageData>>,
+        stack: &mut Vec<PackageData>,
+        done: &mut HashSet<PackageData>,
+        found: &mut Vec<Vec<PackageData>>,
+    ) {
+        if let Some(start) = stack.iter().position(|&entry| entry == package) {
+            found.push(stack[start..].to_vec());
+            return;
+        }
+        if done.contains(&package) {
+            return;
+        }
+        stack.push(package);
+        for &dependency in edges.get(&package).into_iter().flatten() {
+            visit(dependency, edges, stack, done, found);
+        }
+        stack.pop();
+        done.insert(package);
+    }
+    let mut found = Vec::new();
+    let mut done = HashSet::new();
+    for &package in packages {
+        visit(package, edges, &mut Vec::new(), &mut done, &mut found);
+    }
+    found
+}
+
+/// The files one analysis reads, in order, with the package and module each belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageInputs {
+    pub files: Vec<SourceFile>,
+    pub origins: Vec<ModuleOrigin>,
+}
+
+/// The files of `package` and of everything it depends on, sorted by path, followed by the
+/// bundled `nv` modules.
+#[salsa::tracked(returns(ref))]
+pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
+    let config = SessionConfig::get(db);
+    let core = config.core(db);
+    let mut files = Vec::new();
+    if package.kind(db) == PackageKind::Detached {
+        files.extend(
+            package
+                .files(db)
+                .iter()
+                .map(|&file| (file, ModuleOrigin::Detached)),
+        );
+    } else {
+        for member in package_graph(db, config).closure(package) {
+            if member == core {
+                continue;
+            }
+            let manifest = package_manifest(db, member);
+            let root = member.root(db).as_path();
+            let origin = Arc::new(PackageOrigin {
+                root: root.to_owned(),
+                name: manifest.name.clone(),
+                dependencies: manifest
+                    .dependencies
+                    .iter()
+                    .map(|dependency| dependency.name.clone())
+                    .collect(),
+            });
+            for &file in member.files(db) {
+                files.push((
+                    file,
+                    ModuleOrigin::Package {
+                        package: origin.clone(),
+                        module: module_path(root, file.path(db).as_path()),
+                    },
+                ));
+            }
+        }
+        files.sort_by(|(left, _), (right, _)| left.path(db).cmp(right.path(db)));
+        files.dedup_by(|(left, _), (right, _)| left == right);
+    }
+    files.extend(
+        core.files(db)
+            .iter()
+            .enumerate()
+            .map(|(module, &file)| (file, ModuleOrigin::Bundled(module))),
+    );
+    let (files, origins) = files.into_iter().unzip();
+    PackageInputs { files, origins }
+}
+
+fn module_path(root: &Path, path: &Path) -> String {
+    let relative = path
+        .strip_prefix(root.join("src"))
+        .or_else(|_| path.strip_prefix(root.join("test")))
+        .unwrap_or(path);
+    crate::semantic::module_path(relative)
+}

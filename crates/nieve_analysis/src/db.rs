@@ -4,18 +4,19 @@
 //! tree) and stores the parse next to the text as one input. Queries start from that parse.
 //! Nothing here reads the disk.
 
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
+mod graph;
+
+pub use graph::{
+    Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
+    package_inputs, package_manifest, workspace_packages,
 };
+
+use std::sync::{Arc, Mutex};
 
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
-use crate::{
-    ModuleAnalysis, PackageManifests, ParsedSource, analyze_files, analyze_package_with_manifests,
-    ast, parse,
-};
+use crate::{ModuleAnalysis, ParsedSource, ast, parse};
 
 /// The query surface of Nieve analysis.
 #[salsa::db]
@@ -82,34 +83,57 @@ fn parse_text(text: &str) -> Parse {
     Parse::new(parse(text).expect("the Nieve grammar loads"))
 }
 
-/// A unit of analysis: a package with the files it sees, or a set of standalone files.
+/// What a package is, which decides how its files are analyzed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PackageKind {
+    /// The bundled `nv` package. Every other package depends on it implicitly.
+    Bundled,
+    /// A package with a `package.nv` manifest.
+    User,
+    /// Files outside any package. They see the bundled package and each other's declarations,
+    /// but have no module paths.
+    Detached,
+}
+
+/// A package: its root, its manifest and its own source files. Dependencies come from
+/// [`package_graph`], not from this input.
 #[salsa::input(debug)]
 pub struct PackageData {
-    /// The package root, or the directory of standalone files.
+    /// The canonical package root, or the directory of detached files.
     #[returns(ref)]
     pub root: VfsPath,
-    /// Every file the analysis reads, including workspace dependencies' files.
+    #[returns(copy)]
+    pub kind: PackageKind,
+    /// The `package.nv` file, read as an ordinary source file so unsaved edits apply.
+    #[returns(copy)]
+    pub manifest: Option<SourceFile>,
+    /// The package's files under `src/` and `test/`, sorted by path.
     #[returns(ref)]
     pub files: Vec<SourceFile>,
-    /// The package layout, or `None` for standalone files.
+}
+
+/// A workspace: a grouping of packages under a directory with a `workspace.nv` file. Packages
+/// resolve `source: workspace()` dependencies among the members of their workspaces.
+#[salsa::input(debug)]
+pub struct WorkspaceData {
     #[returns(ref)]
-    pub layout: Option<PackageLayout>,
+    pub root: VfsPath,
+    #[returns(copy)]
+    pub manifest: Option<SourceFile>,
+    #[returns(ref)]
+    pub members: Vec<PackageData>,
 }
 
-/// Where a package's sources live and the manifests that own them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PackageLayout {
-    /// The `src/` directory of the package being analyzed.
-    pub source_root: PathBuf,
-    /// Manifest text keyed by package root, for every package that owns one of the files.
-    pub manifests: PackageManifests,
-}
-
-/// Settings shared by the whole session, including the bundled `nv` package.
+/// Settings shared by the whole session: the bundled package and every loaded package and
+/// workspace.
 #[salsa::input(singleton, debug)]
 pub struct SessionConfig {
+    #[returns(copy)]
+    pub core: PackageData,
     #[returns(ref)]
-    pub core: Vec<SourceFile>,
+    pub packages: Vec<PackageData>,
+    #[returns(ref)]
+    pub workspaces: Vec<WorkspaceData>,
 }
 
 /// Declarations a host application provides. Empty until host packages land.
@@ -130,29 +154,18 @@ pub fn ast_file(db: &dyn Db, file: SourceFile) -> ast::SourceFile {
 /// The result is not compared across revisions; any change to an input recomputes it.
 #[salsa::tracked(returns(ref), no_eq)]
 pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
-    let files = package.files(db);
-    let inputs: Vec<_> = files
+    let inputs = package_inputs(db, package);
+    let files: Vec<_> = inputs
+        .files
         .iter()
         .map(|file| (file.parse(db).source(), &**file.text(db)))
         .collect();
-    match package.layout(db) {
-        Some(layout) => analyze_package_with_manifests(
-            &inputs,
-            files
-                .iter()
-                .map(|file| file.path(db).as_path().to_owned())
-                .collect(),
-            &layout.source_root,
-            layout.manifests.clone(),
-        ),
-        None => analyze_files(&inputs),
-    }
+    crate::semantic::analyze_modules(&files, &inputs.origins)
 }
 
-/// Add the bundled `nv` sources as high-durability inputs and record them in the session
-/// config.
+/// Add the bundled `nv` package as high-durability inputs and record it in the session config.
 pub fn load_core(db: &mut dyn Db) -> SessionConfig {
-    let core: Vec<_> = nieve_core_lib::SOURCES
+    let files: Vec<_> = nieve_core_lib::SOURCES
         .iter()
         .zip(nieve_core_lib::RELATIVE_PATHS)
         .map(|(&(_, text), relative)| {
@@ -164,7 +177,21 @@ pub fn load_core(db: &mut dyn Db) -> SessionConfig {
             )
         })
         .collect();
-    SessionConfig::builder(core)
+    let manifest = SourceFile::parsed(
+        db,
+        VfsPath::in_memory("<bundled nv>/package.nv"),
+        nieve_core_lib::MANIFEST.into(),
+        Durability::HIGH,
+    );
+    let core = PackageData::builder(
+        VfsPath::in_memory("<bundled nv>"),
+        PackageKind::Bundled,
+        Some(manifest),
+        files,
+    )
+    .durability(Durability::HIGH)
+    .new(db);
+    SessionConfig::builder(core, Vec::new(), Vec::new())
         .durability(Durability::HIGH)
         .new(db)
 }
@@ -252,7 +279,7 @@ mod tests {
     fn editing_a_user_file_does_not_reexecute_core_queries() {
         let log = Log::default();
         let mut db = Database::with_event_log(log.clone());
-        let core = load_core(&mut db).core(&db).clone();
+        let core = load_core(&mut db).core(&db).files(&db).clone();
         let user = file(&db, "main.nv", "function main() -> Int { 1 }");
         for &file in core.iter().chain([&user]) {
             let _ = ast_file(&db, file);
@@ -269,7 +296,7 @@ mod tests {
     #[test]
     fn core_files_are_the_bundled_sources() {
         let mut db = Database::default();
-        let core = load_core(&mut db).core(&db).clone();
+        let core = load_core(&mut db).core(&db).files(&db).clone();
         assert_eq!(core.len(), nieve_core_lib::SOURCES.len());
         let prelude = core
             .iter()

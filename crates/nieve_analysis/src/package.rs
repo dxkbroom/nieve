@@ -165,7 +165,10 @@ pub(crate) fn name_from_manifest(root: &Path, manifest: &str) -> String {
 /// Read the `package.nv` manifest of every package that owns one of `paths`.
 ///
 /// The package that owns `source_root` is always included when it has a manifest.
-pub fn read_manifests(paths: &[PathBuf], source_root: &Path) -> crate::semantic::PackageManifests {
+pub(crate) fn read_manifests(
+    paths: &[PathBuf],
+    source_root: &Path,
+) -> crate::semantic::PackageManifests {
     let mut manifests = crate::semantic::PackageManifests::new();
     let roots = paths
         .iter()

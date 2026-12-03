@@ -28,6 +28,32 @@ pub(crate) struct PackageLayout {
     pub(crate) manifests: PackageManifests,
 }
 
+/// The package an analysis input belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageOrigin {
+    /// The package root directory.
+    pub root: PathBuf,
+    /// The name the manifest declares.
+    pub name: String,
+    /// The names of the packages it declares as dependencies.
+    pub dependencies: Vec<String>,
+}
+
+/// Where one analysis input comes from, which fixes its module path and what it can import.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModuleOrigin {
+    /// A module of a user package, named by its path below `src/` or `test/`, such as
+    /// `network::client`.
+    Package {
+        package: std::sync::Arc<PackageOrigin>,
+        module: String,
+    },
+    /// A module of the bundled `nv` package, by its position in the bundled sources.
+    Bundled(usize),
+    /// A file outside any package. It sees the bundled package and nothing else by path.
+    Detached,
+}
+
 /// Package manifest text keyed by package root directory.
 ///
 /// Analysis reads manifests only from this map, never from disk, so unsaved manifests and
@@ -103,10 +129,10 @@ fn analyze_sources(
             })
         })
         .collect();
+    let origins = layout_origins(layout.as_ref(), inputs.len(), &core_files);
     let mut models = analyze(
         &inputs,
-        layout.as_ref(),
-        &core_files,
+        &origins,
         &std::sync::Arc::new(super::CoreTypes::new(&core_asts)),
     );
     debug_assert!(
@@ -135,6 +161,99 @@ fn analyze_sources(
         source_count: files.len(),
         appended_core,
     }
+}
+
+/// Analyze inputs whose package and module are already known, such as the files a package graph
+/// selects. Every bundled module must be among the inputs; nothing is appended.
+pub(crate) fn analyze_modules(
+    files: &[(&ParsedSource, &str)],
+    origins: &[ModuleOrigin],
+) -> ModuleAnalysis {
+    assert_eq!(files.len(), origins.len());
+    let asts: Vec<_> = files
+        .iter()
+        .map(|(parsed, text)| parsed.ast(text))
+        .collect();
+    let inputs: Vec<_> = asts
+        .iter()
+        .zip(files)
+        .map(|(ast, (_, text))| (ast, *text))
+        .collect();
+    let core = super::core::CoreLibrary::parse();
+    let mut models = analyze(
+        &inputs,
+        origins,
+        &std::sync::Arc::new(super::CoreTypes::new(&core.asts())),
+    );
+    for ((parsed, _), model) in files.iter().zip(&mut models) {
+        let syntax = parsed.syntax_diagnostics();
+        if !syntax.is_empty() {
+            model.diagnostics = syntax;
+        }
+    }
+    ModuleAnalysis {
+        core,
+        models,
+        layout: None,
+        source_count: files.len(),
+        appended_core: Vec::new(),
+    }
+}
+
+/// Derive each input's origin from file paths and manifests, for callers that only know a
+/// package layout. Package-graph callers supply origins directly.
+fn layout_origins(
+    layout: Option<&PackageLayout>,
+    count: usize,
+    core_files: &[usize],
+) -> Vec<ModuleOrigin> {
+    let mut origins = vec![ModuleOrigin::Detached; count];
+    if let Some(layout) = layout {
+        let current_root = layout.source_root.parent().unwrap_or(&layout.source_root);
+        let mut packages = BTreeMap::new();
+        for (index, path) in layout.paths.iter().enumerate() {
+            let root = path
+                .ancestors()
+                .skip(1)
+                .find(|path| layout.manifests.contains_key(*path))
+                .unwrap_or(current_root);
+            let package = packages
+                .entry(root.to_owned())
+                .or_insert_with(|| {
+                    let manifest = layout.manifests.get(root).map_or("", String::as_str);
+                    std::sync::Arc::new(PackageOrigin {
+                        root: root.to_owned(),
+                        name: crate::package::name_from_manifest(root, manifest),
+                        dependencies: crate::package::workspace_dependencies(manifest),
+                    })
+                })
+                .clone();
+            let relative = path
+                .strip_prefix(root.join("src"))
+                .or_else(|_| path.strip_prefix(root.join("test")))
+                .or_else(|_| path.strip_prefix(&layout.source_root))
+                .unwrap_or(path);
+            origins[index] = ModuleOrigin::Package {
+                package,
+                module: module_path(relative),
+            };
+        }
+    }
+    for (module, &file) in core_files.iter().enumerate() {
+        origins[file] = ModuleOrigin::Bundled(module);
+    }
+    origins
+}
+
+/// The module path of a file relative to its source root: `network/client.nv` is
+/// `network::client`.
+pub(crate) fn module_path(relative: &Path) -> String {
+    relative
+        .with_extension("")
+        .iter()
+        .map(|part| part.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("::")
 }
 
 impl ModuleAnalysis {
@@ -321,55 +440,39 @@ pub(super) struct Modules {
 }
 
 impl Modules {
-    pub(super) fn new(
-        files: &[(&crate::ast::SourceFile, &str)],
-        layout: Option<&PackageLayout>,
-        core_files: &[usize],
-    ) -> Self {
+    pub(super) fn new(files: &[(&crate::ast::SourceFile, &str)], origins: &[ModuleOrigin]) -> Self {
         let mut names = vec![None; files.len()];
         let mut packages = vec![None; files.len()];
         let mut local_names = vec![None; files.len()];
         let mut package_names = vec![None; files.len()];
         let mut dependencies = std::collections::HashMap::new();
-        if let Some(layout) = layout {
-            let current_root = layout.source_root.parent().unwrap_or(&layout.source_root);
-            for (index, path) in layout.paths.iter().enumerate() {
-                let root = path
-                    .ancestors()
-                    .skip(1)
-                    .find(|path| layout.manifests.contains_key(*path))
-                    .unwrap_or(current_root);
-                let manifest = layout.manifests.get(root).map_or("", String::as_str);
-                let relative = path
-                    .strip_prefix(root.join("src"))
-                    .or_else(|_| path.strip_prefix(root.join("test")))
-                    .or_else(|_| path.strip_prefix(&layout.source_root))
-                    .unwrap_or(path);
-                let name = relative
-                    .with_extension("")
-                    .iter()
-                    .map(|part| part.to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("::");
-                let package = crate::package::name_from_manifest(root, manifest);
-                dependencies.entry(root.to_owned()).or_insert_with(|| {
-                    crate::package::workspace_dependencies(manifest)
-                        .into_iter()
-                        .collect()
-                });
-                names[index] = Some(format!("{package}::{name}"));
-                packages[index] = Some(root.to_path_buf());
-                local_names[index] = Some(name);
-                package_names[index] = Some(package);
+        let mut core_files = vec![None; super::core::SOURCES.len()];
+        for (index, origin) in origins.iter().enumerate() {
+            match origin {
+                ModuleOrigin::Package { package, module } => {
+                    dependencies
+                        .entry(package.root.clone())
+                        .or_insert_with(|| package.dependencies.iter().cloned().collect());
+                    names[index] = Some(format!("{}::{module}", package.name));
+                    packages[index] = Some(package.root.clone());
+                    local_names[index] = Some(module.clone());
+                    package_names[index] = Some(package.name.clone());
+                }
+                &ModuleOrigin::Bundled(module) => {
+                    let name = super::core::SOURCES[module].0;
+                    names[index] = Some(format!("nv::{name}"));
+                    local_names[index] = Some(name.to_owned());
+                    package_names[index] = Some("nv".to_owned());
+                    packages[index] = Some(PathBuf::from("<bundled nv>"));
+                    core_files[module] = Some(index);
+                }
+                ModuleOrigin::Detached => {}
             }
         }
-        for (module, &file) in core_files.iter().enumerate() {
-            let name = super::core::SOURCES[module].0;
-            names[file] = Some(format!("nv::{name}"));
-            local_names[file] = Some(name.to_owned());
-            package_names[file] = Some("nv".to_owned());
-            packages[file] = Some(PathBuf::from("<bundled nv>"));
-        }
+        let core_files: Vec<usize> = core_files
+            .into_iter()
+            .map(|file| file.expect("every bundled nv module is an analysis input"))
+            .collect();
         let mut modules = Self {
             names,
             packages,
@@ -377,7 +480,7 @@ impl Modules {
             package_names,
             dependencies,
             aliases: (0..files.len()).map(|_| Default::default()).collect(),
-            core_files: core_files.to_vec(),
+            core_files,
         };
         for (file, (ast, _)) in files.iter().enumerate() {
             for import in &ast.imports {

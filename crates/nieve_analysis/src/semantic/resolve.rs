@@ -151,12 +151,11 @@ fn differs(expected: &Type, actual: &Type) -> bool {
 
 pub(crate) fn analyze(
     files: &[(&SourceFile, &str)],
-    layout: Option<&super::module::PackageLayout>,
-    core_files: &[usize],
+    origins: &[super::module::ModuleOrigin],
     core: &Arc<CoreTypes>,
 ) -> Vec<SemanticModel> {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
-    let modules = Modules::new(files, layout, core_files);
+    let modules = Modules::new(files, origins);
     for (file, (ast, source)) in files.iter().enumerate() {
         for (declaration, ty) in ast.types.iter().enumerate() {
             let Some(module) = modules.core_module(file) else {

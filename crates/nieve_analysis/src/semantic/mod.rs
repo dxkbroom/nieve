@@ -21,9 +21,10 @@ pub use core::{BundledPackage, BundledSource, bundled_package};
 pub use import_fix::ImportFix;
 pub use model::{SemanticModel, Symbol, SymbolKind};
 pub use module::{
-    ModuleAnalysis, PackageManifests, analyze_files, analyze_package,
+    ModuleAnalysis, ModuleOrigin, PackageManifests, PackageOrigin, analyze_files, analyze_package,
     analyze_package_with_manifests,
 };
+pub(crate) use module::{analyze_modules, module_path};
 pub(crate) use resolve::analyze;
 
 #[cfg(test)]
