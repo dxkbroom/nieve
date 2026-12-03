@@ -236,6 +236,7 @@ fn item_body_ranges(db: &dyn Db, file: SourceFile) -> Vec<Range<usize>> {
             ast::Item::Struct(item) => item.initializers.iter().for_each(add),
             ast::Item::CollectionImpl(item) => add(&item.constructor),
             ast::Item::OperationImpl(item) => item.functions.iter().for_each(add),
+            ast::Item::InherentImpl(item) => item.functions.iter().for_each(add),
             _ => {}
         }
     }
@@ -341,6 +342,7 @@ fn strip_bodies(item: &mut ast::Item) {
         ast::Item::Struct(item) => item.initializers.iter_mut().for_each(strip_body),
         ast::Item::CollectionImpl(item) => strip_body(&mut item.constructor),
         ast::Item::OperationImpl(item) => item.functions.iter_mut().for_each(strip_body),
+        ast::Item::InherentImpl(item) => item.functions.iter_mut().for_each(strip_body),
         _ => {}
     }
 }
@@ -384,6 +386,11 @@ fn for_each_body(ast: &mut ast::SourceFile, visit: &mut dyn FnMut(&mut ast::Bloc
         )
         .chain(
             ast.operation_impls
+                .iter_mut()
+                .flat_map(|item| item.functions.iter_mut()),
+        )
+        .chain(
+            ast.inherent_impls
                 .iter_mut()
                 .flat_map(|item| item.functions.iter_mut()),
         );

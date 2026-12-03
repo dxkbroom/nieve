@@ -38,6 +38,20 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
                 callable(f, function, "Function", 2)?;
             }
         }
+        for implementation in &ast.inherent_impls {
+            writeln!(
+                f,
+                "  InherentImpl {} {}",
+                type_name(Some(&implementation.target)),
+                span(&implementation.span)
+            )?;
+            for parameter in &implementation.type_parameters {
+                writeln!(f, "    TypeParameter {}", text(Some(parameter)))?;
+            }
+            for function in &implementation.functions {
+                callable(f, function, "Function", 2)?;
+            }
+        }
         for ty in &ast.types {
             writeln!(f, "  Type {}", ty.name.text)?;
         }
@@ -314,13 +328,16 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             arguments,
             type_arguments,
         }) => {
-            writeln!(
-                f,
-                "{:indent$}Call {} {}",
-                "",
-                text(callee.as_ref()),
-                span(range)
-            )?;
+            match callee.as_deref() {
+                Some(Expr::Name(name)) => {
+                    writeln!(f, "{:indent$}Call {} {}", "", text(Some(name)), span(range))?;
+                }
+                Some(callee) => {
+                    writeln!(f, "{:indent$}Call {}", "", span(range))?;
+                    expression(f, Some(callee), depth + 1)?;
+                }
+                None => writeln!(f, "{:indent$}Call <missing> {}", "", span(range))?,
+            }
             let indent = indent + 2;
             for ty in type_arguments.iter().flatten() {
                 writeln!(f, "{:indent$}TypeArgument {}", "", type_name(Some(ty)))?;

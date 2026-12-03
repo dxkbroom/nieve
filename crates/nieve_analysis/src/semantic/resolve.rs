@@ -2236,7 +2236,7 @@ impl SemanticModel {
                 let (contextual, mut argument_types) =
                     self.prepare_arguments(arguments, body, scope);
                 if !contextual
-                    && let Some(name) = callee.as_ref()
+                    && let Some(Expr::Name(name)) = callee.as_deref()
                     && let Some(family) = scope.resolver.family(name.text)
                     && let [key] = family.as_ref()
                 {
@@ -2284,9 +2284,18 @@ impl SemanticModel {
                 } else {
                     None
                 };
+                let callee = callee.as_deref()?;
+                let Expr::Name(callee) = callee else {
+                    if let Expr::Field { base, .. } = callee {
+                        self.resolve_expression(base, body, scope);
+                    } else {
+                        self.resolve_expression(callee, body, scope);
+                    }
+                    return None;
+                };
                 self.select_overload(
                     CallSite {
-                        callee: callee.as_ref()?,
+                        callee,
                         span,
                         arguments,
                         argument_types: &argument_types,

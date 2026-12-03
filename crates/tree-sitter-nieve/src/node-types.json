@@ -116,6 +116,10 @@
             "named": true
           },
           {
+            "type": "self",
+            "named": false
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -213,6 +217,10 @@
             "named": true
           },
           {
+            "type": "self",
+            "named": false
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -307,6 +315,10 @@
             "named": true
           },
           {
+            "type": "self",
+            "named": false
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -366,6 +378,10 @@
           {
             "type": "Self",
             "named": false
+          },
+          {
+            "type": "field_expression",
+            "named": true
           },
           {
             "type": "identifier",
@@ -594,6 +610,10 @@
             "named": true
           },
           {
+            "type": "self",
+            "named": false
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -722,6 +742,10 @@
             "named": true
           },
           {
+            "type": "self",
+            "named": false
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -782,6 +806,10 @@
           {
             "type": "pipeline_expression",
             "named": true
+          },
+          {
+            "type": "self",
+            "named": false
           },
           {
             "type": "string",
@@ -960,6 +988,10 @@
             "named": true
           },
           {
+            "type": "self",
+            "named": false
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -1037,6 +1069,10 @@
           {
             "type": "numeric_literal",
             "named": true
+          },
+          {
+            "type": "self",
+            "named": false
           },
           {
             "type": "string",
@@ -1203,6 +1239,10 @@
             "named": true
           },
           {
+            "type": "self",
+            "named": false
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -1272,6 +1312,56 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "inherent_impl",
+    "named": true,
+    "fields": {
+      "target": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_name",
+            "named": true
+          }
+        ]
+      },
+      "type_parameters": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_parameters",
+            "named": true
+          }
+        ]
+      },
+      "visibility": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "pub",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "function_declaration",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1419,6 +1509,10 @@
           {
             "type": "pipeline_expression",
             "named": true
+          },
+          {
+            "type": "self",
+            "named": false
           },
           {
             "type": "string",
@@ -1737,7 +1831,7 @@
     "fields": {
       "binding": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "identifier",
@@ -1798,6 +1892,10 @@
             "named": true
           },
           {
+            "type": "self",
+            "named": false
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -1821,9 +1919,19 @@
           }
         ]
       },
+      "receiver": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "self",
+            "named": false
+          }
+        ]
+      },
       "type": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "type_name",
@@ -1899,6 +2007,10 @@
           {
             "type": "numeric_literal",
             "named": true
+          },
+          {
+            "type": "self",
+            "named": false
           },
           {
             "type": "string",
@@ -2031,6 +2143,10 @@
           "named": true
         },
         {
+          "type": "inherent_impl",
+          "named": true
+        },
+        {
           "type": "module_import",
           "named": true
         },
@@ -2156,6 +2272,10 @@
           {
             "type": "pipeline_expression",
             "named": true
+          },
+          {
+            "type": "self",
+            "named": false
           },
           {
             "type": "string",
