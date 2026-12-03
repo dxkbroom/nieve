@@ -216,4 +216,37 @@ function second() -> Int { 2 }
             &new_text,
         ));
     }
+
+    #[test]
+    fn reparses_a_method_body_like_a_fresh_parse() {
+        let source = indoc! {"
+            impl User {
+                function display_name(self) -> String {
+                    self.name
+                }
+            }
+        "};
+        let previous = parse(source).unwrap();
+        let start = source.find("self.name").unwrap();
+        let replacement = "self.title";
+        let mut text = source.to_owned();
+        text.replace_range(start..start + "self.name".len(), replacement);
+        let parsed = previous
+            .reparse(source, start..start + "self.name".len(), replacement, &text)
+            .unwrap();
+        let fresh = parse(&text).unwrap();
+        assert_eq!(parsed.pretty_tree(&text), fresh.pretty_tree(&text));
+        let ast = parsed.ast(&text);
+        match ast.inherent_impls[0].functions[0]
+            .body
+            .as_ref()
+            .unwrap()
+            .tail
+            .as_ref()
+            .unwrap()
+        {
+            crate::ast::Expr::Field { name, .. } => assert_eq!(name.text.as_str(), "title"),
+            other => panic!("{other:?}"),
+        }
+    }
 }

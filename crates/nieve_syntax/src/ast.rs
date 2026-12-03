@@ -70,6 +70,7 @@ pub struct SourceFile {
     pub collection_impls: Vec<CollectionImpl>,
     pub operations: Vec<Operation>,
     pub operation_impls: Vec<OperationImpl>,
+    pub inherent_impls: Vec<InherentImpl>,
     pub activations: Vec<ModuleImport>,
     pub exports: Vec<ModuleImport>,
     pub literal_defaults: Option<(Text, Text)>,
@@ -87,6 +88,7 @@ pub enum Item {
     CollectionImpl(CollectionImpl),
     Operation(Operation),
     OperationImpl(OperationImpl),
+    InherentImpl(InherentImpl),
     Activation(ModuleImport),
     CoreDirective {
         export: Option<ModuleImport>,
@@ -116,6 +118,7 @@ impl SourceFile {
             Item::CollectionImpl(item) => self.collection_impls.push(item),
             Item::Operation(item) => self.operations.push(item),
             Item::OperationImpl(item) => self.operation_impls.push(item),
+            Item::InherentImpl(item) => self.inherent_impls.push(item),
             Item::Activation(item) => self.activations.push(item),
             Item::CoreDirective {
                 export,
@@ -158,6 +161,16 @@ pub struct TypeDeclaration {
     pub public: bool,
     pub parameters: Vec<Text>,
     pub target: Option<TypeName>,
+    pub annotations: Vec<Annotation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InherentImpl {
+    pub span: Range<usize>,
+    pub public: bool,
+    pub type_parameters: Vec<Text>,
+    pub target: TypeName,
+    pub functions: Vec<Function>,
     pub annotations: Vec<Annotation>,
 }
 
@@ -323,7 +336,7 @@ pub enum Expr {
     Block(Box<Block>),
     Call {
         span: Range<usize>,
-        callee: Option<Text>,
+        callee: Option<Box<Expr>>,
         type_arguments: Option<Vec<TypeName>>,
         arguments: Vec<Argument>,
     },

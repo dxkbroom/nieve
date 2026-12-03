@@ -7,9 +7,9 @@ use std::ops::Range;
 
 use super::{
     Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum, EnumField,
-    EnumPayload, EnumVariant, Expr, Field, Function, Item, Literal, ModuleImport, Operation,
-    OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text, TypeDeclaration,
-    TypeKind, TypeName,
+    EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, ModuleImport,
+    Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text,
+    TypeDeclaration, TypeKind, TypeName,
 };
 
 /// Visit every byte position of a node, letting `map` replace it.
@@ -75,11 +75,12 @@ fields! {
     TypeName { span, kind }
     SourceFile {
         imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
-        activations, exports, literal_defaults, types
+        inherent_impls, activations, exports, literal_defaults, types
     }
     Annotation { name, content }
     Operation { name, annotations }
     OperationImpl { name, target, functions }
+    InherentImpl { span, type_parameters, target, functions, annotations }
     TypeDeclaration { name, parameters, target, annotations }
     CollectionImpl { trait_name, target, associated_types, constructor }
     ModuleImport { span, module, path, members, alias }
@@ -110,6 +111,7 @@ impl MapPositions for Item {
             Self::CollectionImpl(item) => item.map_positions(map),
             Self::Operation(item) => item.map_positions(map),
             Self::OperationImpl(item) => item.map_positions(map),
+            Self::InherentImpl(item) => item.map_positions(map),
             Self::CoreDirective {
                 export,
                 literal_defaults,
@@ -263,7 +265,8 @@ mod tests {
             const LIMIT = 3;\n\
             pub struct Point { x: Int = 1\n init(_ v: Int) { Point(x: v) } }\n\
             pub enum Slot<T> { Empty, Filled(T), Moved { x: Int, y: Int }, }\n\
-            function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; if true { value } else { value } |> g(_) }\n\
+            impl Point { function origin() -> Point { Point(x: 0) } function offset(self) -> Int { self.x } }\n\
+            function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; p.offset(); if true { value } else { value } |> g(_) }\n\
             type Errors = A | B;\n\
             function apply(_ action: function(to name: String) -> String throws Errors) -> Int { 1 }\n";
         let parsed = crate::parse(source).unwrap();

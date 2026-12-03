@@ -2,7 +2,7 @@ use std::{ops::Range, sync::OnceLock};
 
 use tree_sitter::{Node, Query, QueryCursor, StreamingIterator};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum HighlightKind {
     Keyword,
     Comment,
@@ -46,4 +46,37 @@ pub(super) fn collect(root: Node<'_>, source: &str) -> Vec<Highlight> {
         }
     }
     highlights
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HighlightKind;
+    use crate::parse;
+    use indoc::indoc;
+
+    #[test]
+    fn highlights_inherent_impls_and_method_calls() {
+        let source = indoc! {r#"
+            impl User {
+                function display_name(self) -> String { self.name }
+            }
+            function show(user: User) -> String { user.display_name() }
+        "#};
+        let parsed = parse(source).unwrap();
+        let highlights = parsed.highlights(source);
+        let has = |needle: &str, kind: HighlightKind| {
+            let start = source.find(needle).unwrap();
+            highlights
+                .iter()
+                .any(|highlight| highlight.span.start == start && highlight.kind == kind)
+        };
+        assert!(has("impl", HighlightKind::Keyword));
+        assert!(has("User", HighlightKind::Type));
+        assert!(has("display_name", HighlightKind::Function));
+        assert!(has("self", HighlightKind::Parameter));
+        let call = source.rfind("display_name").unwrap();
+        assert!(highlights.iter().any(|highlight| {
+            highlight.span.start == call && highlight.kind == HighlightKind::Function
+        }));
+    }
 }

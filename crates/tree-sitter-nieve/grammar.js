@@ -8,7 +8,8 @@ module.exports = grammar({
   rules: {
     source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive, $.project_directive)), repeat(choice(
       $.function_declaration, $.struct_declaration, $.enum_declaration, $.const_declaration,
-      $.collection_impl, $.operation_declaration, $.operation_impl, $.type_declaration,
+      $.collection_impl, $.operation_declaration, $.operation_impl, $.inherent_impl,
+      $.type_declaration,
     ))),
 
     // Keep incomplete selectors in the import so recovery can continue at the next declaration.
@@ -92,6 +93,12 @@ module.exports = grammar({
       field('target', $.identifier), '{',
       repeat($.associated_type), field('constructor', $.function_declaration), '}'),
 
+    inherent_impl: $ => seq(
+      repeat($.annotation), optional(field('visibility', 'pub')), 'impl',
+      optional(field('type_parameters', $.type_parameters)), field('target', $.type_name),
+      '{', repeat($.function_declaration), '}',
+    ),
+
     associated_type: $ => seq('type', field('name', $.identifier), '=', field('value', $.type_name), ';'),
 
     struct_declaration: $ => seq(
@@ -137,10 +144,13 @@ module.exports = grammar({
     type_parameters: $ => seq('<', nonemptyCommaList($.identifier), '>'),
     type_arguments: $ => seq('<', nonemptyCommaList($.type_name), '>'),
 
-    parameter: $ => seq(
-      optional(field('external_label', choice('_', $.identifier))),
-      field('binding', $.identifier), ':', field('type', $.type_name),
-      optional(seq('=', field('default', $._expression))),
+    parameter: $ => choice(
+      field('receiver', 'self'),
+      seq(
+        optional(field('external_label', choice('_', $.identifier))),
+        field('binding', $.identifier), ':', field('type', $.type_name),
+        optional(seq('=', field('default', $._expression))),
+      ),
     ),
 
     // Named types keep the historical `type_name` shape (`name` / `arguments`).
@@ -184,14 +194,16 @@ module.exports = grammar({
 
     _value_expression: $ => choice(
       $.call_expression, $.field_expression, $.field_construction, $.if_expression,
-      $.identifier, $.integer, $.float, $.string, $.numeric_literal, $.boolean, $.block,
+      $.identifier, 'self', $.integer, $.float, $.string, $.numeric_literal, $.boolean, $.block,
       $.collection, $.typed_collection,
     ),
 
     pipeline_expression: $ => seq(field('left', $._value_expression),
       repeat1(seq('|>', field('stage', choice($.call_expression, $.field_expression))))),
 
-    field_expression: $ => prec.left(seq(field('base', $._value_expression), '.', field('name', $.identifier))),
+    field_expression: $ => prec.left(1, seq(
+      field('base', $._value_expression), '.', field('name', $.identifier),
+    )),
 
     field_construction: $ => seq('Self', '{', commaList($.argument), '}'),
 
@@ -200,11 +212,11 @@ module.exports = grammar({
       optional(seq('else', field('else', $.block))),
     )),
 
-    call_expression: $ => seq(
-      field('callee', choice($.identifier, $.qualified_name, 'Self')),
+    call_expression: $ => prec(2, seq(
+      field('callee', choice($.identifier, $.qualified_name, 'Self', $.field_expression)),
       optional(field('type_arguments', $.type_arguments)),
       field('arguments', $.argument_list),
-    ),
+    )),
 
     argument_list: $ => seq('(', commaList($.argument), ')'),
 

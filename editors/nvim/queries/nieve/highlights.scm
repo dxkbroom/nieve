@@ -26,7 +26,10 @@
 (boolean) @keyword
 (type_parameters (identifier) @type)
 (function_declaration name: (identifier) @function)
+"self" @variable.parameter
+(inherent_impl (type_name name: [(identifier) (qualified_name)] @type))
 (call_expression callee: (identifier) @function.call)
+(call_expression callee: (field_expression name: (identifier) @function.call))
 (parameter binding: (identifier) @variable.parameter)
 ["operation" "operations" "export" "as" "literal_defaults"] @keyword
 ["|>" "|"] @operator

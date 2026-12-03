@@ -2,9 +2,9 @@ use tree_sitter::Node;
 
 use super::{
     Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Enum,
-    EnumField, EnumPayload, EnumVariant, Expr, Field, Function, Item, Literal, ModuleImport, Name,
-    Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text,
-    TypeDeclaration, TypeKind, TypeName,
+    EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
+    ModuleImport, Name, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement,
+    Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -25,6 +25,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             annotations: annotations(node, source),
         }),
         "operation_impl" => Item::OperationImpl(operation_impl(node, source)?),
+        "inherent_impl" => Item::InherentImpl(inherent_impl(node, source)?),
         "type_declaration" => Item::Type(TypeDeclaration {
             name: field(node, "name", source)?,
             public: node.child_by_field_name("visibility").is_some(),
@@ -170,6 +171,34 @@ fn type_parameters(node: Node<'_>, source: &str) -> Vec<Text> {
         .unwrap_or_default()
 }
 
+fn inherent_impl(node: Node<'_>, source: &str) -> Option<InherentImpl> {
+    let target = type_field(node, "target", source)?;
+    Some(InherentImpl {
+        span: node.byte_range(),
+        public: node.child_by_field_name("visibility").is_some(),
+        type_parameters: type_parameters(node, source),
+        functions: children(node, "function_declaration", |item| {
+            method_function(item, source, &target)
+        }),
+        target,
+        annotations: annotations(node, source),
+    })
+}
+
+fn method_function(node: Node<'_>, source: &str, target: &TypeName) -> Function {
+    let mut function = function(node, source);
+    if let Some(receiver) = function.parameters.first_mut()
+        && receiver
+            .binding
+            .as_ref()
+            .is_some_and(|binding| binding.text == "self")
+        && receiver.ty.is_none()
+    {
+        receiver.ty = Some(target.clone());
+    }
+    function
+}
+
 fn operation_impl(node: Node<'_>, source: &str) -> Option<OperationImpl> {
     let target = type_field(node, "target", source)?;
     Some(OperationImpl {
@@ -223,6 +252,15 @@ fn function(node: Node<'_>, source: &str) -> Function {
 }
 
 fn parameter(node: Node<'_>, source: &str) -> Parameter {
+    if let Some(receiver) = field(node, "receiver", source) {
+        return Parameter {
+            span: node.byte_range(),
+            external_label: ParameterLabel::Positional(receiver.clone()),
+            binding: Some(receiver),
+            ty: None,
+            default: None,
+        };
+    }
     let external_label = match field(node, "external_label", source) {
         Some(label) if label.text == "_" => ParameterLabel::Positional(label),
         Some(label) => ParameterLabel::Named(label),
@@ -303,7 +341,7 @@ fn expression_field(node: Node<'_>, name: &str, source: &str) -> Option<Expr> {
 
 fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
     match node.kind() {
-        "identifier" => text(node, source).map(Expr::Name),
+        "identifier" | "self" => text(node, source).map(Expr::Name),
         "integer" => literal(node, source).map(Expr::Integer),
         "float" => literal(node, source).map(Expr::Float),
         "string" => literal(node, source).map(Expr::String),
@@ -384,8 +422,9 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                         callee: Some(callee),
                         ..
                     } = &mut stage
+                    && let Expr::Name(name) = callee.as_ref()
                 {
-                    let span = callee.span.end..callee.span.end;
+                    let span = name.span.end..name.span.end;
                     arguments.insert(
                         0,
                         Argument {
@@ -408,7 +447,9 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         }
         "call_expression" => Some(Expr::Call {
             span: node.byte_range(),
-            callee: field(node, "callee", source),
+            callee: node
+                .child_by_field_name("callee")
+                .and_then(|callee| call_callee(callee, source)),
             type_arguments: node.child_by_field_name("type_arguments").map(|list| {
                 children(list, "type_name", |node| type_name(node, source))
                     .into_iter()
@@ -422,6 +463,14 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         }),
         _ => None,
     }
+}
+
+fn call_callee(node: Node<'_>, source: &str) -> Option<Box<Expr>> {
+    match node.kind() {
+        "field_expression" => expression(node, source),
+        _ => text(node, source).map(Expr::Name),
+    }
+    .map(Box::new)
 }
 
 fn has_placeholder(node: Node<'_>, source: &str) -> bool {
@@ -555,4 +604,210 @@ fn literal(node: Node<'_>, source: &str) -> Option<Literal> {
         text: source.get(span.clone())?.into(),
         span,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse;
+    use indoc::indoc;
+
+    fn ast(source: &str) -> SourceFile {
+        let parsed = parse(source).unwrap();
+        assert!(!parsed.root().has_error(), "{}", parsed.pretty_tree(source));
+        parsed.ast(source)
+    }
+
+    #[test]
+    fn lowers_inherent_impl_methods_and_associated_functions() {
+        let source = indoc! {r#"
+            struct User { name: String }
+            impl User {
+                function new(_ name: String) -> User { User(name: name) }
+            }
+            impl<T> Box<T> {
+                function wrap(_ value: T) -> Box<T> { Box(value: value) }
+                function get(self) -> T { self.value }
+            }
+        "#};
+        let file = ast(source);
+        assert_eq!(file.inherent_impls.len(), 2);
+        assert_eq!(file.operation_impls.len(), 0);
+        assert_eq!(file.collection_impls.len(), 0);
+        let user = &file.inherent_impls[0];
+        assert_eq!(user.target.named().unwrap().0.text.as_str(), "User");
+        assert_eq!(user.functions.len(), 1);
+        assert_eq!(
+            user.functions[0].name.as_ref().unwrap().text.as_str(),
+            "new"
+        );
+        assert_eq!(user.functions[0].parameters.len(), 1);
+        let boxed = &file.inherent_impls[1];
+        assert_eq!(boxed.type_parameters[0].text.as_str(), "T");
+        assert_eq!(boxed.target.named().unwrap().0.text.as_str(), "Box");
+        assert_eq!(boxed.functions.len(), 2);
+        let get = &boxed.functions[1];
+        assert_eq!(get.parameters.len(), 1);
+        let receiver = &get.parameters[0];
+        assert_eq!(receiver.binding.as_ref().unwrap().text.as_str(), "self");
+        assert_eq!(
+            receiver
+                .ty
+                .as_ref()
+                .unwrap()
+                .named()
+                .unwrap()
+                .0
+                .text
+                .as_str(),
+            "Box"
+        );
+        match get.body.as_ref().unwrap().tail.as_ref().unwrap() {
+            Expr::Field { name, base, .. } => {
+                assert_eq!(name.text.as_str(), "value");
+                match base.as_ref() {
+                    Expr::Name(name) => assert_eq!(name.text.as_str(), "self"),
+                    other => panic!("{other:?}"),
+                }
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn lowers_method_calls_with_labels_and_type_arguments() {
+        let source = indoc! {r#"
+            function show(user: User) -> String {
+                user.display_name()
+            }
+            function mapped(values: List<Int>) -> List<String> {
+                values.map<String>(label: "n")
+            }
+        "#};
+        let file = ast(source);
+        match file.functions[0]
+            .body
+            .as_ref()
+            .unwrap()
+            .tail
+            .as_ref()
+            .unwrap()
+        {
+            Expr::Call {
+                callee: Some(callee),
+                arguments,
+                ..
+            } => {
+                assert!(arguments.is_empty());
+                match callee.as_ref() {
+                    Expr::Field { name, base, .. } => {
+                        assert_eq!(name.text.as_str(), "display_name");
+                        match base.as_ref() {
+                            Expr::Name(name) => assert_eq!(name.text.as_str(), "user"),
+                            other => panic!("{other:?}"),
+                        }
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+            other => panic!("{other:?}"),
+        }
+        match file.functions[1]
+            .body
+            .as_ref()
+            .unwrap()
+            .tail
+            .as_ref()
+            .unwrap()
+        {
+            Expr::Call {
+                callee: Some(callee),
+                type_arguments: Some(types),
+                arguments,
+                ..
+            } => {
+                assert_eq!(types[0].named().unwrap().0.text.as_str(), "String");
+                assert_eq!(arguments[0].label.as_ref().unwrap().text.as_str(), "label");
+                match callee.as_ref() {
+                    Expr::Field { name, .. } => assert_eq!(name.text.as_str(), "map"),
+                    other => panic!("{other:?}"),
+                }
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn keeps_bare_field_access() {
+        let source = "function name(user: User) -> String { user.name }\n";
+        let file = ast(source);
+        match file.functions[0]
+            .body
+            .as_ref()
+            .unwrap()
+            .tail
+            .as_ref()
+            .unwrap()
+        {
+            Expr::Field { name, .. } => assert_eq!(name.text.as_str(), "name"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn does_not_parse_operation_impls_as_inherent() {
+        let source = indoc! {r#"
+            pub impl nv::op::get for List<Int> {
+                function get(self, at index: Int) -> Option<Int>;
+            }
+            impl FromElements for Readings {
+                type Element = Int;
+                function from_elements(_ values: List<Element>) -> Self {
+                    Readings(values: values)
+                }
+            }
+            impl User {
+                function display_name(self) -> String { self.name }
+            }
+        "#};
+        let file = ast(source);
+        assert_eq!(file.operation_impls.len(), 1);
+        assert_eq!(file.collection_impls.len(), 1);
+        assert_eq!(file.inherent_impls.len(), 1);
+        assert_eq!(file.operation_impls[0].name.text.as_str(), "nv::op::get");
+        assert_eq!(
+            file.collection_impls[0].trait_name.text.as_str(),
+            "FromElements"
+        );
+        assert_eq!(
+            file.inherent_impls[0]
+                .target
+                .named()
+                .unwrap()
+                .0
+                .text
+                .as_str(),
+            "User"
+        );
+    }
+
+    #[test]
+    fn recovers_an_incomplete_method_call_without_dropping_the_next_function() {
+        let source = indoc! {r#"
+            function show(user: User) -> String {
+                user.display_name(
+            }
+
+            function later() -> Int { 1 }
+        "#};
+        let parsed = parse(source).unwrap();
+        assert!(parsed.root().has_error());
+        let file = parsed.ast(source);
+        assert_eq!(file.functions.len(), 2);
+        assert_eq!(
+            file.functions[1].name.as_ref().unwrap().text.as_str(),
+            "later"
+        );
+        assert!(!parsed.syntax_diagnostics().is_empty());
+    }
 }
