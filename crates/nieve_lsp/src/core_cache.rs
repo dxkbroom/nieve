@@ -163,13 +163,13 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap(), source.text);
             assert!(fs::metadata(&path).unwrap().permissions().readonly());
         }
-        let modified = fs::metadata(root.join("src/types.nv"))
+        let modified = fs::metadata(root.join("src/collections.nv"))
             .unwrap()
             .modified()
             .unwrap();
         assert_eq!(materialize(&cache, &package).unwrap(), root);
         assert_eq!(
-            fs::metadata(root.join("src/types.nv"))
+            fs::metadata(root.join("src/collections.nv"))
                 .unwrap()
                 .modified()
                 .unwrap(),
@@ -185,7 +185,7 @@ mod tests {
         let cache = scratch("damaged");
         let package = bundled_package();
         let root = materialize(&cache, &package).unwrap();
-        let path = root.join("src/types.nv");
+        let path = root.join("src/collections.nv");
         let mut permissions = fs::metadata(&path).unwrap().permissions();
         #[allow(clippy::permissions_set_readonly_false)]
         permissions.set_readonly(false);
@@ -197,7 +197,7 @@ mod tests {
             package
                 .sources
                 .iter()
-                .find(|s| s.module == "types")
+                .find(|s| s.module == "collections")
                 .unwrap()
                 .text
         );

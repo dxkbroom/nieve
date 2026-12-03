@@ -92,3 +92,22 @@ A package can export named literal families, e.g. `postgres_sql`, and advertise 
 Use `#![scope::import(printing::press, as: Press)]` to bind a module alias. For an operation, `Press::resize(...)` selects that module's contributions. `#![scope::operations(Press, members: [resize])]` makes them eligible for ordinary lookup in that file. Import the operation identity separately to use `resize(...)`.
 
 The frontend bundles [the `nv` package](../crates/nieve_frontend/nv/src/prelude.nv). Its source declares the curated prelude, literal default type names, public aliases, and core operation signatures. A restricted bootstrap lets the bundled package bind primitive type and callable hooks. The public API is analyzed alongside ordinary modules.
+
+Everything Nieve ships lives under `nv`; there is no separate standard library. The modules are:
+
+| Module | Contents |
+| --- | --- |
+| `nv::num` | `Int`, `UInt`, `Float`, `Byte`, and the sized integer and float types |
+| `nv::core` | `Bool`, `Unit`, `Never`, `Any` |
+| `nv::text` | `String`, `Text` |
+| `nv::collections` | `List`, `Set`, `Map`, `IndexMap`, `Entry` |
+| `nv::outcome` | `Option`, `Result` |
+| `nv::control` | `throw` |
+| `nv::op` | Core operations such as `add`, `equals`, `concat` and `get` |
+| `nv::fs` | `Path`; the first capability-gated module |
+| `nv::lang` | Home of the attribute namespaces (`scope`, `compiler`, `meta`, `contract`, `lint`, `diagnostic`, `project`, `tooling`) |
+| `nv::prelude` | The curated names every module sees without an import |
+
+The prelude re-exports the numeric types, everything in `nv::core`, `String`, the collections, `Option`, `Result`, `throw`, and the `add`, `subtract`, `divide` and `less_than` operations. Reach anything else by its full path or import it, for example `#![scope::import(nv::text, types: [Text])]`.
+
+The attribute namespaces are still recognized by the frontend rather than declared in `nv::lang`; see [attributes](attributes.md).

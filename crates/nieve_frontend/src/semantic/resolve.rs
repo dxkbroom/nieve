@@ -2979,7 +2979,7 @@ function typed() -> Int { wrap(1) }";
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::unknown_type");
 
-        let diagnostics = analyze("function main() -> Text { 42 }");
+        let diagnostics = analyze("function main() -> String { 42 }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "nv::semantic::return_type");
     }

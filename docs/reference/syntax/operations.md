@@ -108,7 +108,7 @@ A more specific matching parameter type wins. When the matches have equivalent s
 ## Bundled operations
 
 - The prelude includes `add`, `subtract`, `divide`, and `less_than` for `Int64`, also known as `Int`.
-- Import `multiply` for `Int64` and `equals` for `Int64`, `Bool`, and `String` from `nv::op`.
+- Import `multiply` for `Int64` and `equals` for `Int64`, `Bool`, and `String` from `nv::op`. The `Int64` providers live in `nv::num`, the `Bool` provider in `nv::core`, and the `String` providers in `nv::text`.
 - `concat` joins two strings or two lists of the same element type.
 - `get(list, at: index)` returns `Option<T>` for a `List<T>`. List indices start at zero. Negative and out-of-range indices produce an empty option.
 

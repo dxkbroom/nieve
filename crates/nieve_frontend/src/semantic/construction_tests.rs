@@ -404,7 +404,7 @@ function invalid() -> Int { required(value: default) }
 fn bundled_operations_resolve_in_isolated_sources() {
     let source = "
 #![scope::import(nv::op, members: [multiply, concat, equals, get])]
-#![scope::import(nv::numeric, as: Numeric)]
+#![scope::import(nv::num, as: Numeric)]
 function integer(_ value: Numeric::Int64) -> Int {
     value |> add(2) |> multiply(3)
 }
@@ -436,9 +436,9 @@ function combined(_ values: List<Int>) -> List<Int> {
     );
     assert!(symbol.origin.as_deref().unwrap().contains("nv::op::add"));
     let bundled = analysis.bundled_source(file).unwrap();
-    assert_eq!(bundled.module, "numeric");
-    assert_eq!(bundled.relative_path, "src/numeric.nv");
-    assert!(bundled.development_path.ends_with("nv/src/numeric.nv"));
+    assert_eq!(bundled.module, "num");
+    assert_eq!(bundled.relative_path, "src/num.nv");
+    assert!(bundled.development_path.ends_with("nv/src/num.nv"));
     assert_eq!(&bundled.text[symbol.definition], "add");
 }
 
@@ -526,11 +526,32 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
 }
 
 #[test]
+fn bundled_types_outside_the_prelude_are_imported_or_qualified() {
+    let source = "#![scope::import(nv::text, types: [Text])]
+#![scope::import(nv::fs, as: files)]
+function name(_ value: Text, at path: files::Path) -> nv::text::Text { value }
+";
+    assert_eq!(codes(source), [] as [&str; 0]);
+    assert_eq!(
+        codes("function name(_ value: Text) -> Path { value }"),
+        ["nv::semantic::unknown_type", "nv::semantic::unknown_type"]
+    );
+    assert_eq!(
+        codes("#![scope::import(nv::core, types: [Bool])]"),
+        ["nv::semantic::import_conflict"]
+    );
+    assert_eq!(
+        codes("#![scope::import(nv::text, types: [Missing])]"),
+        ["nv::semantic::unknown_member"]
+    );
+}
+
+#[test]
 fn bundled_types_compare_by_primitive_not_spelling() {
-    let source = "#![scope::import(nv::numeric, as: numbers)]
+    let source = "#![scope::import(nv::num, as: numbers)]
 function wide(_ value: Int64) -> numbers::Int64 { value }
 function narrow(_ value: Int) -> Int { wide(value) }
-function qualified(_ value: nv::numeric::Int) -> Int64 { narrow(value) }
+function qualified(_ value: nv::num::Int) -> Int64 { narrow(value) }
 function shown() -> Int { qualified(1) }
 ";
     assert_eq!(codes(source), [] as [&str; 0]);
