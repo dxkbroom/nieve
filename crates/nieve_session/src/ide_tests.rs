@@ -268,3 +268,46 @@ fn methods_support_hover_completion_and_signature_help() {
             .join("; ")
     );
 }
+
+#[test]
+fn trailing_lambda_signature_help_uses_the_last_parameter() {
+    let mut session = Session::new();
+    let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {r#"
+        function apply(_ action: function(_ value: Int) -> Int) -> Int {
+            action(1)
+        }
+        function main() -> Int {
+            apply { $0 }
+        }
+    "#};
+    let file = session.set_file_text(path, text.into());
+    let package = session.set_package(
+        nieve_base::VfsPath::in_memory("/memory"),
+        super::PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    let offset = text.find("$0").unwrap();
+    let help = snapshot
+        .call_signature(FilePosition {
+            package,
+            file,
+            offset,
+        })
+        .unwrap()
+        .expect("trailing lambda signature help");
+    assert_eq!(help.active_parameter, Some(0));
+    assert!(
+        help.signatures
+            .iter()
+            .any(|signature| signature.label.contains("apply")),
+        "{}",
+        help.signatures
+            .iter()
+            .map(|signature| signature.label.as_ref())
+            .collect::<Vec<_>>()
+            .join("; ")
+    );
+}

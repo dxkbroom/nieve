@@ -257,6 +257,50 @@ fn field_text<'a>(node: Node<'_>, field: &str, source: &'a str) -> Option<&'a st
     source.get(child.byte_range())
 }
 
+/// Cursor inside a trailing lambda: the trailing block is the last argument.
+pub(super) fn trailing_argument_context(
+    root: Node<'_>,
+    offset: usize,
+) -> Option<(Node<'_>, usize, Vec<Option<&str>>)> {
+    let end = root.end_byte();
+    if end == 0 {
+        return None;
+    }
+    let start = offset.min(end.saturating_sub(1));
+    let finish = start.saturating_add(1).min(end);
+    let mut node = root.descendant_for_byte_range(start, finish)?;
+    loop {
+        if node.kind() == "call_expression"
+            && let Some(trailing) = node.child_by_field_name("trailing_lambda")
+            && trailing.start_byte() <= offset
+            && offset <= trailing.end_byte()
+        {
+            let mut extra = 0;
+            let mut callee = node.child_by_field_name("callee")?;
+            while callee.kind() == "call_expression" {
+                extra += callee
+                    .child_by_field_name("arguments")
+                    .map(argument_count)
+                    .unwrap_or(0);
+                callee = callee.child_by_field_name("callee")?;
+            }
+            if callee.kind() == "field_expression" {
+                callee = callee.child_by_field_name("name")?;
+            }
+            let paren_args = node
+                .child_by_field_name("arguments")
+                .map(argument_count)
+                .unwrap_or(0);
+            let index = extra + paren_args;
+            return Some((callee, index, vec![None; index + 1]));
+        }
+        node = node.parent()?;
+        if node == root {
+            return None;
+        }
+    }
+}
+
 /// Callee, active argument index, and labels seen so far (including the current slot).
 pub(super) fn argument_context<'tree, 'a>(
     tokens: impl Iterator<Item = Node<'tree>>,

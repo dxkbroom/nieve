@@ -83,4 +83,11 @@ fn trailing_lambda_on_a_method_uses_the_last_parameter() {
         "#})
         .is_empty()
     );
+    assert!(
+        codes(indoc! {r#"
+            function show(_ value: Int) -> Int { value }
+            function run() -> Int { show { $0 } }
+        "#})
+        .contains(&"nv::semantic::untyped_lambda")
+    );
 }
