@@ -1764,6 +1764,22 @@ impl SemanticModel {
                     self.report("nv::semantic::typed_literal_annotation", "a binding initialized directly by a typed literal cannot have a type annotation".into(), expression_span(value));
                 }
                 actual = self.resolve_expected(value, expected.as_ref(), body, scope);
+                if expected.is_none()
+                    && actual.is_none()
+                    && let Expr::Name(name) = value
+                    && let Some(indices) = scope.resolver.name(name.text)
+                    && indices.len() > 1
+                {
+                    self.report(
+                        "nv::semantic::ambiguous_call",
+                        format!(
+                            "`{}` is ambiguous between {} overloads",
+                            name.text,
+                            indices.len()
+                        ),
+                        name.span.clone(),
+                    );
+                }
             }
             if let (Some(expected), Some(actual)) = (expected.as_ref(), actual.as_ref()) {
                 if let Some(errors) = actual.throws_beyond(expected) {
@@ -2155,55 +2171,52 @@ impl SemanticModel {
                         });
                         return Some(declared_function_type(function));
                     }
-                    let matches: Vec<_> = indices
-                        .iter()
-                        .copied()
-                        .filter_map(|key| {
-                            let ty = declared_function_type(scope.resolver.function(key));
-                            match expected {
-                                Some(expected)
-                                    if ty.inhabits(expected)
-                                        || ty.throws_beyond(expected).is_some() =>
-                                {
-                                    Some((key, ty))
-                                }
-                                Some(_) => None,
-                                None => Some((key, ty)),
+                    if let Some(wanted @ Type::Function(_)) = expected {
+                        let matches: Vec<_> = indices
+                            .iter()
+                            .copied()
+                            .filter_map(|key| {
+                                let ty = declared_function_type(scope.resolver.function(key));
+                                (ty.inhabits(wanted) || ty.throws_beyond(wanted).is_some())
+                                    .then_some((key, ty))
+                            })
+                            .collect();
+                        match matches.as_slice() {
+                            [(key, ty)] => {
+                                self.use_function(body, *key);
+                                self.references.push(Reference {
+                                    span: name.span.clone(),
+                                    target: scope.resolver.function(*key).definition,
+                                    kind: SymbolKind::Function,
+                                });
+                                return Some(ty.clone());
                             }
-                        })
-                        .collect();
-                    match matches.as_slice() {
-                        [(key, ty)] if expected.is_some() => {
-                            self.use_function(body, *key);
-                            self.references.push(Reference {
-                                span: name.span.clone(),
-                                target: scope.resolver.function(*key).definition,
-                                kind: SymbolKind::Function,
-                            });
-                            return Some(ty.clone());
+                            [] => {
+                                self.report(
+                                    "nv::semantic::no_match",
+                                    format!(
+                                        "no overload of `{}` matches the expected function type",
+                                        name.text
+                                    ),
+                                    name.span.clone(),
+                                );
+                            }
+                            _ => {
+                                self.report(
+                                    "nv::semantic::ambiguous_call",
+                                    format!(
+                                        "`{}` is ambiguous between {} overloads",
+                                        name.text,
+                                        matches.len()
+                                    ),
+                                    name.span.clone(),
+                                );
+                            }
                         }
-                        [] if expected.is_some() => {
-                            self.report(
-                                "nv::semantic::no_match",
-                                format!(
-                                    "no overload of `{}` matches the expected function type",
-                                    name.text
-                                ),
-                                name.span.clone(),
-                            );
+                    } else {
+                        for &key in indices.iter() {
+                            self.use_function(body, key);
                         }
-                        [_, _, ..] if expected.is_some() => {
-                            self.report(
-                                "nv::semantic::ambiguous_call",
-                                format!(
-                                    "`{}` is ambiguous between {} overloads",
-                                    name.text,
-                                    matches.len()
-                                ),
-                                name.span.clone(),
-                            );
-                        }
-                        _ => {}
                     }
                 } else {
                     self.diagnostics.push(Diagnostic {
@@ -2220,7 +2233,41 @@ impl SemanticModel {
                 type_arguments,
                 arguments,
             } => {
-                let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
+                let (contextual, mut argument_types) =
+                    self.prepare_arguments(arguments, body, scope);
+                if !contextual
+                    && let Some(name) = callee.as_ref()
+                    && let Some(family) = scope.resolver.family(name.text)
+                    && let [key] = family.as_ref()
+                {
+                    let target = scope.resolver.function(*key);
+                    if let Some(slots) = argument_slots(arguments, target) {
+                        for (index, argument) in arguments.iter().enumerate() {
+                            if argument_types.get(index) != Some(&None) {
+                                continue;
+                            }
+                            let Some(Expr::Name(argument_name)) = argument.value.as_ref() else {
+                                continue;
+                            };
+                            let Some(overloads) = scope.resolver.name(argument_name.text) else {
+                                continue;
+                            };
+                            if overloads.len() < 2 {
+                                continue;
+                            }
+                            let expected = target.parameters[slots[index]]
+                                .ty
+                                .as_ref()
+                                .map(|ty| ty.partially_substitute(&[]));
+                            argument_types[index] = self.resolve_expected(
+                                argument.value.as_ref().unwrap(),
+                                expected.as_ref(),
+                                body,
+                                scope,
+                            );
+                        }
+                    }
+                }
                 let explicit = if let Some(types) = type_arguments {
                     let resolved: Vec<_> = types
                         .iter()
@@ -2885,7 +2932,17 @@ impl SemanticModel {
 
         let (index, substitutions, slots) = by_types.pop()?;
         let target = &functions[index];
-        if contextual {
+        let needs_function_expected = arguments.iter().any(|argument| {
+            matches!(
+                &argument.value,
+                Some(Expr::Name(name))
+                    if scope
+                        .resolver
+                        .name(name.text)
+                        .is_some_and(|indices| indices.len() > 1)
+            )
+        });
+        if contextual || needs_function_expected {
             self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
         }
         let call_target = super::effects::CallTarget {

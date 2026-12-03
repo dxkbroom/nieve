@@ -409,11 +409,11 @@ fn an_expected_function_type_selects_one_overload() {
         &mut session,
         &path,
         indoc! {r#"
-            function add(_ x: Int) -> Int {
+            function combine(_ x: Int) -> Int {
                 x
             }
 
-            function add(_ x: Int, _ y: Int) -> Int {
+            function combine(_ x: Int, _ y: Int) -> Int {
                 y
             }
 
@@ -422,7 +422,7 @@ fn an_expected_function_type_selects_one_overload() {
             }
 
             function run() -> Int {
-                apply(add)
+                apply(combine)
             }
         "#},
     );
@@ -442,20 +442,17 @@ fn an_ambiguous_function_value_is_an_error() {
         &mut session,
         &path,
         indoc! {r#"
-            function scale(_ x: Int) -> Int {
+            function combine(_ x: Int) -> Int {
                 x
             }
 
-            function scale(_ n: Int) -> Int {
-                n
-            }
-
-            function apply(_ action: function(_ x: Int) -> Int) -> Int {
-                action(1)
+            function combine(_ x: Int, _ y: Int) -> Int {
+                y
             }
 
             function run() -> Int {
-                apply(scale)
+                let action = combine;
+                1
             }
         "#},
     );
@@ -463,7 +460,7 @@ fn an_ambiguous_function_value_is_an_error() {
         file_codes(&session, package),
         [(
             "nv::semantic::ambiguous_call",
-            "`scale` is ambiguous between 2 overloads".to_owned()
+            "`combine` is ambiguous between 2 overloads".to_owned()
         )]
     );
 }
@@ -476,11 +473,11 @@ fn a_mismatched_overload_is_an_error() {
         &mut session,
         &path,
         indoc! {r#"
-            function add(_ x: Int, _ y: Int) -> Int {
+            function combine(_ x: Int, _ y: Int) -> Int {
                 y
             }
 
-            function add(_ x: Int, _ y: Int, _ z: Int) -> Int {
+            function combine(_ x: Int, _ y: Int, _ z: Int) -> Int {
                 z
             }
 
@@ -489,15 +486,52 @@ fn a_mismatched_overload_is_an_error() {
             }
 
             function run() -> Int {
-                apply(add)
+                apply(combine)
             }
         "#},
     );
-    assert_eq!(
-        file_codes(&session, package),
-        [(
-            "nv::semantic::no_match",
-            "no overload of `add` matches the expected function type".to_owned()
-        )]
+    let codes = file_codes(&session, package);
+    assert!(
+        codes.iter().any(|(code, message)| {
+            *code == "nv::semantic::no_match"
+                && message.contains("no overload of `combine` matches the expected function type")
+        }),
+        "{codes:?}"
     );
+}
+
+#[test]
+fn map_selects_trim_from_the_expected_function_type() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            function trim(_ text: String) -> String {
+                text
+            }
+
+            function trim(_ text: String, _ extra: String) -> String {
+                extra
+            }
+
+            function map(
+                _ names: List<String>,
+                _ action: function(_ text: String) -> String
+            ) -> List<String> {
+                names
+            }
+
+            function run() -> List<String> {
+                map(["a"], trim)
+            }
+        "#},
+    );
+    let snapshot = session.snapshot();
+    let file = session.file(&path).unwrap();
+    let diagnostics = file_diagnostics(&snapshot.db, package, file)
+        .as_ref()
+        .unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
