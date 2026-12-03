@@ -276,8 +276,11 @@
   definition Some("<bundled nv>/src/collections.nv:555..560") references <bundled nv>/src/collections.nv:555..560
 @562 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
   definition Some("<bundled nv>/src/num.nv:1897..1900") references <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@570 BuiltinType <bundled nv>/src/outcome.nv:159..165 pub type Option<T>;
-  definition Some("<bundled nv>/src/outcome.nv:159..165") references <bundled nv>/src/collections.nv:570..576 <bundled nv>/src/outcome.nv:159..165
+@570 Enum <bundled nv>/src/outcome.nv:107..113 pub enum Option<T> {
+    Some(T),
+    None,
+}
+  definition Some("<bundled nv>/src/outcome.nv:107..113") references <bundled nv>/src/collections.nv:570..576 <bundled nv>/src/outcome.nv:107..113
 @577 TypeParameter <bundled nv>/src/collections.nv:368..369 type parameter T
   definition Some("<bundled nv>/src/collections.nv:368..369") references <bundled nv>/src/collections.nv:368..369 <bundled nv>/src/collections.nv:392..393 <bundled nv>/src/collections.nv:577..578
 @736 BuiltinType <bundled nv>/src/collections.nv:736..739 pub type Set<T>;
@@ -289,10 +292,16 @@
 @1273 BuiltinType <bundled nv>/src/collections.nv:1273..1278 pub type Entry<K, V>;
   definition Some("<bundled nv>/src/collections.nv:1273..1278") references <bundled nv>/src/collections.nv:1273..1278
 -- <bundled nv>/src/outcome.nv
-@159 BuiltinType <bundled nv>/src/outcome.nv:159..165 pub type Option<T>;
-  definition Some("<bundled nv>/src/outcome.nv:159..165") references <bundled nv>/src/collections.nv:570..576 <bundled nv>/src/outcome.nv:159..165
-@298 BuiltinType <bundled nv>/src/outcome.nv:298..304 pub type Result<T, E>;
-  definition Some("<bundled nv>/src/outcome.nv:298..304") references <bundled nv>/src/outcome.nv:298..304
+@107 Enum <bundled nv>/src/outcome.nv:107..113 pub enum Option<T> {
+    Some(T),
+    None,
+}
+  definition Some("<bundled nv>/src/outcome.nv:107..113") references <bundled nv>/src/collections.nv:570..576 <bundled nv>/src/outcome.nv:107..113
+@220 Enum <bundled nv>/src/outcome.nv:220..226 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:220..226") references <bundled nv>/src/outcome.nv:220..226
 -- <bundled nv>/src/fs.nv
 @219 BuiltinType <bundled nv>/src/fs.nv:219..223 pub type Path;
   definition Some("<bundled nv>/src/fs.nv:219..223") references <bundled nv>/src/fs.nv:219..223

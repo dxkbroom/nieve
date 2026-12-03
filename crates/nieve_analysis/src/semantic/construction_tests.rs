@@ -586,8 +586,7 @@ function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> 
     let (_, bundled) = analysis
         .symbol_at(file, source.find("nv::outcome::Option").unwrap() + 14)
         .unwrap();
-    assert_eq!(bundled.kind, crate::SymbolKind::BuiltinType);
-    assert_eq!(bundled.origin.as_deref(), Some("`nv::outcome::Option`"));
+    assert_eq!(bundled.kind, crate::SymbolKind::Enum);
 }
 
 #[test]
@@ -760,6 +759,27 @@ fn constructs_contextual_variant_shorthand() {
     let names: Vec<_> = items.iter().map(|item| item.name.as_ref()).collect();
     assert!(names.contains(&"Filled"), "{names:?}");
     assert!(names.contains(&"Empty"), "{names:?}");
+}
+
+#[test]
+fn option_and_result_construct_as_prelude_enums() {
+    let ok = [
+        r#"function some_name() -> Option<String> { .Some("snow") }"#,
+        r#"function anonymous() -> Option<String> { .None }"#,
+        r#"function inferred() -> Option<String> { let name = Option::Some("snow"); name }"#,
+        r#"function qualified_none() -> Option<String> { let nickname: Option<String> = Option::None; nickname }"#,
+        r#"struct InvalidConfig { message: String }
+function saved(_ document: String) -> Result<String, InvalidConfig> { .Ok(document) }"#,
+        r#"struct InvalidConfig { message: String }
+function rejected() -> Result<String, InvalidConfig> { .Err(InvalidConfig(message: "empty")) }"#,
+    ];
+    for body in ok {
+        assert_eq!(codes(body), [] as [&str; 0], "{body}");
+    }
+    assert_eq!(
+        codes("function needs_annotation() -> Option<String> { let nickname = .None; nickname }"),
+        ["nv::semantic::cannot_infer_variant"]
+    );
 }
 
 const USER: &str = "

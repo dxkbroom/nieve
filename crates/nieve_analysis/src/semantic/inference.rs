@@ -154,6 +154,23 @@ fn match_argument(
         }
         return Ok(());
     }
+    if let (Type::Enum(left), Type::Enum(right)) = (expected, actual)
+        && left.key == right.key
+    {
+        for (expected, actual) in left.arguments.iter().zip(right.arguments.iter()) {
+            match_argument(
+                target,
+                explicit,
+                arguments,
+                slots,
+                substitutions,
+                index,
+                expected,
+                actual,
+            )?;
+        }
+        return Ok(());
+    }
     if let (Type::Applied(left, expected), Type::Applied(right, actual)) = (expected, actual)
         && left == right
     {

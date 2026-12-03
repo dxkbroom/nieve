@@ -1,9 +1,13 @@
 // Types that describe whether a value or an error is present.
 
-#[meta::doc(#:md("An optional value of type `T`."))]
-#[compiler::primitive("option")]
-pub type Option<T>;
+// An optional value of type `T`.
+pub enum Option<T> {
+    Some(T),
+    None,
+}
 
-#[meta::doc(#:md("Either a successful value of type `T` or an error of type `E`."))]
-#[compiler::primitive("result")]
-pub type Result<T, E>;
+// Either a successful value of type `T` or an error of type `E`.
+pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}

@@ -44,13 +44,15 @@ let display = match nickname {
 };
 ```
 
-User-defined enums use the same commas, payloads, and construction as this sketch: `Color::Blue`,
-`Slot::Filled(7)`, and `.None` when the expected type is known. Pattern matching is still out of
-scope. Prefer explicit `Option<T>` over implicit nullable references. Use PascalCase variants and
-snake_case ordinary members. `T?` shorthand remains open; initially evaluate the explicit form
-without adding optional operators. No universal `null` or `undefined` is preferred, although
-existing sources still illustrate them. A missing structural property may need separate presence
-metadata when exchanging data with a host.
+`Option` and `Result` in `nv::outcome` (and the prelude) are these enums, not opaque primitives.
+Construction uses `.Some(x)` / `.None` and `.Ok(value)` / `.Err(error)` when the expected type is
+known, and `Option::Some(x)` / `Option::None` otherwise. User-defined enums use the same commas,
+payloads, and construction: `Color::Blue`, `Slot::Filled(7)`, and `.None` when the expected type is
+known. Pattern matching is still out of scope. Prefer explicit `Option<T>` over implicit nullable
+references. Use PascalCase variants and snake_case ordinary members. `T?` shorthand remains open;
+initially evaluate the explicit form without adding optional operators. No universal `null` or
+`undefined` is preferred, although existing sources still illustrate them. A missing structural
+property may need separate presence metadata when exchanging data with a host.
 
 ```nieve
 struct UserUpdate {

@@ -438,6 +438,32 @@ pub(super) fn collect(
             }
         }
     }
+    if let Some(prelude) = modules.resolve(modules.core_file(), "nv::prelude") {
+        let mut exported = Vec::new();
+        for export in files[prelude]
+            .0
+            .exports
+            .iter()
+            .filter(|export| export.types)
+        {
+            let path = path_name(&export.path);
+            let Some(target) = modules.resolve(prelude, &path) else {
+                continue;
+            };
+            for member in &export.members {
+                if let Some(ty) = exports[target].get(member.text.as_str()) {
+                    exported.push((member.text.to_string(), ty.clone()));
+                }
+            }
+        }
+        for scope in &mut scopes {
+            for (name, ty) in &exported {
+                if !scope.contains_key(name) {
+                    scope.insert(name.clone(), ty.clone());
+                }
+            }
+        }
+    }
     CollectedTypes {
         records,
         enumerations,
