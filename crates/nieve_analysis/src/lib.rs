@@ -4,6 +4,7 @@
 //! The analysis still runs as one pass over a set of files. Salsa queries replace that pass in
 //! later steps of the Session plan.
 
+pub mod db;
 mod package;
 mod semantic;
 mod source_files;
