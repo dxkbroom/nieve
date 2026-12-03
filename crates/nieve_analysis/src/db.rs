@@ -39,8 +39,6 @@ use salsa::{Durability, Setter};
 
 use crate::{ModuleAnalysis, ParsedSource, ast, parse};
 use crate::{ast::MapPositions as _, semantic::SourceText};
-use bodies::BodyInference;
-
 /// The query surface of Nieve analysis.
 #[salsa::db]
 pub trait Db: salsa::Database {}
@@ -337,12 +335,8 @@ pub(crate) fn file_model(
     let ScopedPackage { scope, models, .. } = package_scope(db, package);
     let mut model = models[index].clone();
     for &function in diagnostics::file_functions(db, package, file) {
-        if let BodyInference(Some(body)) = bodies::infer_body(db, function) {
-            #[cfg(feature = "assembly_probe")]
-            crate::assembly_probe::record_body_model_clone();
-            let mut projected = body.clone();
-            bodies::project_body_spans(db, function, index, &mut projected);
-            model.append_body(&projected);
+        if let Some(body) = bodies::body_projected_model(db, function) {
+            model.append_body(body);
         }
     }
     let escaping = |callee| {

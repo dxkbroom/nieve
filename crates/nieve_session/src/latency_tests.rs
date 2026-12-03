@@ -9,7 +9,8 @@
 //! functions (release, with diagnostics) the post-stack baseline is roughly: cold check ≈ 286 ms
 //! (`infer_body` still 8,000 on first check), body edit ≈ 114 ms (`infer_body` = 1), append ≈
 //! 320 ms → ~255 ms after per-function diagnostics projection, `infer_body` = 1). Assembly probes
-//! (`assembly_probe` feature, on for `bench:incremental`)
+//! (`assembly_probe` feature, on for `bench:incremental`). `file_model` uses cached
+//! `body_projected_model` so IDE reads project one body per edit, not every declaration.
 //! record `file_diagnostics` / `file_model` clone and `project_body_spans` counts. Re-run
 //! `large_file_report` after changes and update the summary at the end of its output.
 
@@ -261,6 +262,7 @@ fn report(name: &str, samples: &[Sample]) {
                     | "function_effects"
                     | "package_analysis"
                     | "body_file_diagnostics"
+                    | "body_projected_model"
                     | "file_diagnostics"
                     | "file_model"
                     | "initializer_delegations"
