@@ -101,12 +101,40 @@ pub(crate) fn project_body_spans<'db>(
     });
 }
 
+/// Map diagnostics and effects from item coordinates into segmented file coordinates.
+pub(crate) fn project_body_diagnostic_spans<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+    slice: &mut crate::semantic::ProjectedBodyForDiagnostics,
+) {
+    #[cfg(feature = "assembly_probe")]
+    crate::assembly_probe::record_project_body_diagnostic_spans();
+    let Some(source) = body_source(db, function) else {
+        return;
+    };
+    let Some(base) = item_start(db, source.file, source.item) else {
+        return;
+    };
+    let spans = item_span_map(db, source.file);
+    let map = |position: usize| spans.relative(base + position);
+    let map_range = |span: &mut std::ops::Range<usize>| {
+        span.start = map(span.start);
+        span.end = map(span.end);
+    };
+    for diagnostic in &mut slice.diagnostics {
+        map_range(&mut diagnostic.span);
+    }
+    for effect in &mut slice.effects {
+        map_range(&mut effect.span);
+    }
+}
+
 /// What resolving one body adds to its file's model: locals, references, calls, effects and
 /// diagnostics, in coordinates relative to the owning item.
 pub(crate) struct BodyInference(pub(crate) Option<crate::semantic::SemanticModel>);
 
 #[salsa::tracked(returns(copy))]
-pub(super) fn body_owner<'db>(
+pub(crate) fn body_owner<'db>(
     db: &'db dyn Db,
     function: FunctionId<'db>,
 ) -> Option<(usize, usize)> {

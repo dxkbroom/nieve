@@ -938,7 +938,7 @@ impl PackageScope {
     pub(crate) fn file_diagnostics(
         &self,
         scoped: &SemanticModel,
-        bodies: &[&SemanticModel],
+        bodies: &[&super::ProjectedBodyForDiagnostics],
         delegations: &super::Delegations,
         escaping: &dyn Fn(BodyKey) -> EffectSet,
     ) -> Vec<crate::Diagnostic> {
@@ -946,9 +946,10 @@ impl PackageScope {
         for body in bodies {
             diagnostics.extend(body.diagnostics.iter().cloned());
         }
-        let effects = std::iter::once(scoped)
-            .chain(bodies.iter().copied())
-            .flat_map(|model| &model.effects);
+        let effects = scoped
+            .effects
+            .iter()
+            .chain(bodies.iter().flat_map(|body| &body.effects));
         super::effects::check(
             &self.functions,
             &self.callable_positions,

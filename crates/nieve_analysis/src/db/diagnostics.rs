@@ -8,12 +8,12 @@ use nieve_base::Diagnostic;
 
 use super::{
     CallableKind, Db, FunctionId, PackageData, SourceFile,
-    bodies::{infer_body, project_body_spans},
+    bodies::{self, BodyInference, infer_body},
     effects::{self, function_effects},
     items::item_span_map,
     package_functions, package_inputs, package_scope,
 };
-use crate::semantic::with_syntax_errors;
+use crate::semantic::{ProjectedBodyForDiagnostics, with_syntax_errors};
 
 /// The diagnostics of one file of a package's analysis inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,19 +57,10 @@ pub fn file_diagnostics(
         .position(|&input| input == file)?;
     let scoped = package_scope(db, package);
     let scope = &scoped.scope;
-    let body_models: Vec<_> = file_functions(db, package, file)
+    let body_slices: Vec<_> = file_functions(db, package, file)
         .iter()
-        .filter_map(|&function| {
-            infer_body(db, function).0.as_ref().map(|body| {
-                #[cfg(feature = "assembly_probe")]
-                crate::assembly_probe::record_body_model_clone();
-                let mut projected = body.clone();
-                project_body_spans(db, function, index, &mut projected);
-                projected
-            })
-        })
+        .filter_map(|&function| body_file_diagnostics(db, function).as_ref())
         .collect();
-    let bodies: Vec<_> = body_models.iter().collect();
     let escaping = |callee| {
         effects::function_for_body(db, package, callee)
             .map(|function| function_effects(db, function).clone())
@@ -77,7 +68,7 @@ pub fn file_diagnostics(
     };
     let mut diagnostics = scope.file_diagnostics(
         &scoped.models[index],
-        &bodies,
+        &body_slices,
         initializer_delegations(db, package),
         &escaping,
     );
@@ -90,6 +81,20 @@ pub fn file_diagnostics(
         file.parse(db).source().syntax_diagnostics(),
         &diagnostics,
     ))
+}
+
+/// Diagnostics and effects for one body, projected into segmented file coordinates for merging.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(crate) fn body_file_diagnostics<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<ProjectedBodyForDiagnostics> {
+    let BodyInference(Some(body)) = infer_body(db, function) else {
+        return None;
+    };
+    let mut slice = ProjectedBodyForDiagnostics::from_body(body);
+    bodies::project_body_diagnostic_spans(db, function, &mut slice);
+    Some(slice)
 }
 
 /// Declared callables owned by one analysis input, in declaration order.
