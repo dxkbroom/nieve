@@ -761,3 +761,147 @@ fn constructs_contextual_variant_shorthand() {
     assert!(names.contains(&"Filled"), "{names:?}");
     assert!(names.contains(&"Empty"), "{names:?}");
 }
+
+const USER: &str = "
+struct User {
+    name: String,
+}
+
+impl User {
+    function new(_ name: String) -> User {
+        User(name: name)
+    }
+
+    function display_name(self) -> String {
+        self.name
+    }
+}
+
+function label(_ name: String) -> String {
+    name
+}
+";
+
+#[test]
+fn inherent_methods_are_called_with_a_dot_or_on_the_type() {
+    assert!(
+        codes(&formatdoc! {r#"
+            {USER}
+            function show(_ user: User) -> String {{
+                user.display_name()
+            }}
+        "#})
+        .is_empty()
+    );
+    assert!(
+        codes(&formatdoc! {r#"
+            {USER}
+            function show(_ user: User) -> String {{
+                User::display_name(user)
+            }}
+        "#})
+        .is_empty()
+    );
+    assert!(
+        codes(&formatdoc! {r#"
+            {USER}
+            function created() -> User {{
+                User::new("snow")
+            }}
+        "#})
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_free_function_or_unknown_name_is_not_a_method() {
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {USER}
+            function bad(_ user: User) -> String {{
+                user.unknown()
+            }}
+        "#}),
+        ["nv::semantic::unknown_method"]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {USER}
+            function bad(_ user: User) -> String {{
+                user.label("guest")
+            }}
+        "#}),
+        ["nv::semantic::unknown_method"]
+    );
+}
+
+#[test]
+fn a_field_is_not_called_and_a_method_is_not_a_field() {
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {USER}
+            function bad(_ user: User) -> String {{
+                user.name()
+            }}
+        "#}),
+        ["nv::semantic::not_callable"]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {USER}
+            function bad(_ user: User) -> String {{
+                user.display_name
+            }}
+        "#}),
+        ["nv::semantic::not_callable"]
+    );
+}
+
+#[test]
+fn a_method_without_call_parentheses_can_be_a_function_value() {
+    assert!(
+        codes(&formatdoc! {r#"
+            {USER}
+            function stored(_ user: User) -> String {{
+                let shown: function(_ self: User) -> String = user.display_name;
+                shown(user)
+            }}
+        "#})
+        .is_empty()
+    );
+}
+
+const SLOT: &str = "
+enum Slot {
+    Empty,
+    Filled,
+}
+
+impl Slot {
+    function is_empty(self) -> Bool {
+        true
+    }
+}
+";
+
+#[test]
+fn inherent_methods_are_called_on_enums() {
+    assert!(
+        codes(&formatdoc! {r#"
+            {SLOT}
+            function check(_ slot: Slot) -> Bool {{
+                slot.is_empty()
+            }}
+        "#})
+        .is_empty()
+    );
+    assert!(
+        codes(&formatdoc! {r#"
+            {SLOT}
+            function check(_ slot: Slot) -> Bool {{
+                Slot::is_empty(slot)
+            }}
+        "#})
+        .is_empty()
+    );
+}
