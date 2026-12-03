@@ -1,9 +1,12 @@
 use std::path::Path;
 
-pub(crate) fn parse_file(path: &Path) -> Result<(String, nieve_frontend::ParsedSource), String> {
-    let source =
-        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let parsed =
-        nieve_frontend::parse(&source).map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok((source, parsed))
+use nieve_session::{Session, Snapshot, SourceFile};
+
+/// Read one file into a fresh session and return a snapshot to query it.
+pub(crate) fn load_file(path: &Path) -> Result<(Snapshot, SourceFile), String> {
+    let mut session = Session::new();
+    let file = session
+        .load_file(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok((session.snapshot(), file))
 }

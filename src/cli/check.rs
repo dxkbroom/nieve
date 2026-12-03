@@ -3,12 +3,10 @@ use std::{
     process::ExitCode,
 };
 
-use nieve_frontend::{
-    Diagnostic, FileId, Package, ParsedSource, analyze_files, analyze_package, is_source_directory,
-    is_source_file,
-};
+use nieve_frontend::{Diagnostic, Package, ParsedSource, is_source_directory, is_source_file};
+use nieve_session::{PackageData, Session, Snapshot};
 
-use crate::{report, source};
+use crate::report;
 
 #[derive(usage_rs::Args)]
 #[usage(
@@ -35,64 +33,30 @@ pub(super) struct Check {
     format: String,
 }
 
+/// What `nieve check` analyzes and which of its files it reports.
+struct Unit {
+    /// Every file the analysis reads, in analysis order.
+    paths: Vec<PathBuf>,
+    /// The files to report; `None` reports all of `paths`.
+    selected: Option<Vec<PathBuf>>,
+    /// The owning package root, or `None` for standalone files.
+    package: Option<PathBuf>,
+    /// The identity of a standalone unit.
+    directory: PathBuf,
+}
+
 impl Check {
     pub(super) fn run(self) -> Result<ExitCode, String> {
         let directory = self.file.is_dir();
-        let package = if directory {
-            Package::at(&self.file).map_err(|error| path_error(&self.file, error))?
-        } else {
-            None
-        };
-        let mut reports = if let Some(package) = package {
-            let selected = package
-                .source_files()
-                .map_err(|error| path_error(&self.file, error))?;
-            let paths = package
-                .analysis_source_files()
-                .map_err(|error| path_error(&self.file, error))?;
-            let selected: Vec<_> = selected
-                .iter()
-                .map(|path| path.canonicalize().map_err(|error| path_error(path, error)))
-                .collect::<Result<_, _>>()?;
-            check_sources(paths, Some(&selected), Some(&package))?
-        } else {
-            let parent = if directory {
-                self.file.as_path()
-            } else {
-                parent_directory(&self.file)
-            };
-            let selected = if directory {
-                if !is_source_directory(parent).map_err(|error| path_error(parent, error))? {
-                    return Err(format!(
-                        "{}: package source files must be under src/ or test/",
-                        parent.display()
-                    ));
-                }
-                source_files_in_directory(parent)?
-            } else {
-                vec![self.file.clone()]
-            };
-            let package = if directory || is_source_file(&self.file) {
-                Package::for_source_directory(parent).map_err(|error| path_error(parent, error))?
-            } else {
-                None
-            };
-            if let Some(package) = package {
-                let mut paths = package
-                    .analysis_source_files()
-                    .map_err(|error| path_error(package.root(), error))?;
-                let selected: Vec<_> = selected
-                    .iter()
-                    .map(|path| path.canonicalize().map_err(|error| path_error(path, error)))
-                    .collect::<Result<_, _>>()?;
-                paths.extend(selected.iter().cloned());
-                paths.sort();
-                paths.dedup();
-                check_sources(paths, Some(&selected), Some(&package))?
-            } else {
-                check_sources(selected, None, None)?
-            }
-        };
+        let unit = self.unit(directory)?;
+        let mut session = Session::new();
+        let package = match &unit.package {
+            Some(root) => session.load_package_files(root, &unit.paths),
+            None => session.load_standalone(&unit.directory, &unit.paths),
+        }
+        .map_err(|error| path_error(&self.file, error))?;
+        let snapshot = session.snapshot();
+        let mut reports = check_sources(&snapshot, package, &unit)?;
         if !directory {
             for report in &mut reports {
                 report.path = self.file.clone();
@@ -111,8 +75,8 @@ impl Check {
             for report in reports {
                 report::print_text(
                     &report.path,
-                    report.text,
-                    &report.parsed,
+                    report.text.to_string(),
+                    report.parsed,
                     &report.diagnostics,
                 );
             }
@@ -124,55 +88,125 @@ impl Check {
             ExitCode::from(1)
         })
     }
+
+    /// Decide what to analyze. A package directory checks the package; a source directory or a
+    /// file under a package's `src/` or `test/` is checked in that package's context; anything
+    /// else is a standalone file or directory.
+    fn unit(&self, directory: bool) -> Result<Unit, String> {
+        let package = if directory {
+            Package::at(&self.file).map_err(|error| path_error(&self.file, error))?
+        } else {
+            None
+        };
+        if let Some(package) = package {
+            let selected = canonical(
+                &package
+                    .source_files()
+                    .map_err(|error| path_error(&self.file, error))?,
+            )?;
+            let paths = package
+                .analysis_source_files()
+                .map_err(|error| path_error(&self.file, error))?;
+            return Ok(Unit {
+                paths,
+                selected: Some(selected),
+                package: Some(package.root().to_owned()),
+                directory: self.file.clone(),
+            });
+        }
+        let parent = if directory {
+            self.file.as_path()
+        } else {
+            parent_directory(&self.file)
+        };
+        let selected = if directory {
+            if !is_source_directory(parent).map_err(|error| path_error(parent, error))? {
+                return Err(format!(
+                    "{}: package source files must be under src/ or test/",
+                    parent.display()
+                ));
+            }
+            source_files_in_directory(parent)?
+        } else {
+            vec![self.file.clone()]
+        };
+        let package = if directory || is_source_file(&self.file) {
+            Package::for_source_directory(parent).map_err(|error| path_error(parent, error))?
+        } else {
+            None
+        };
+        let Some(package) = package else {
+            return Ok(Unit {
+                paths: selected,
+                selected: None,
+                package: None,
+                directory: parent.to_owned(),
+            });
+        };
+        let mut paths = package
+            .analysis_source_files()
+            .map_err(|error| path_error(package.root(), error))?;
+        let selected = canonical(&selected)?;
+        paths.extend(selected.iter().cloned());
+        paths.sort();
+        paths.dedup();
+        Ok(Unit {
+            paths,
+            selected: Some(selected),
+            package: Some(package.root().to_owned()),
+            directory: parent.to_owned(),
+        })
+    }
 }
 
-struct CheckedSource {
+struct CheckedSource<'a> {
     path: PathBuf,
-    text: String,
-    parsed: ParsedSource,
+    text: std::sync::Arc<str>,
+    parsed: &'a ParsedSource,
     diagnostics: Vec<Diagnostic>,
 }
 
-fn check_sources(
-    paths: Vec<PathBuf>,
-    selected: Option<&[PathBuf]>,
-    package: Option<&Package>,
-) -> Result<Vec<CheckedSource>, String> {
-    let sources: Vec<_> = paths
+fn check_sources<'a>(
+    snapshot: &'a Snapshot,
+    package: PackageData,
+    unit: &Unit,
+) -> Result<Vec<CheckedSource<'a>>, String> {
+    let analysis = snapshot.analysis(package).map_err(cancelled)?;
+    let mut reports = Vec::new();
+    for (index, (path, &file)) in unit
+        .paths
         .iter()
-        .map(|path| source::parse_file(path))
-        .collect::<Result<_, _>>()?;
-    let inputs: Vec<_> = sources
-        .iter()
-        .map(|(text, parsed)| (parsed, text.as_str()))
-        .collect();
-    let analysis = match package {
-        Some(package) => {
-            let root = package
-                .source_root()
-                .canonicalize()
-                .map_err(|error| path_error(package.root(), error))?;
-            analyze_package(&inputs, paths.clone(), &root)
+        .zip(snapshot.package_files(package))
+        .enumerate()
+    {
+        let diagnostics = analysis.diagnostics(nieve_frontend::FileId::new(index));
+        if diagnostics.is_empty()
+            || unit
+                .selected
+                .as_ref()
+                .is_some_and(|selected| !selected.contains(path))
+        {
+            continue;
         }
-        None => analyze_files(&inputs),
-    };
-    let diagnostics: Vec<_> = (0..sources.len())
-        .map(|index| analysis.diagnostics(FileId::new(index)).to_vec())
-        .collect();
-    Ok(paths
-        .into_iter()
-        .zip(sources)
-        .zip(diagnostics)
-        .filter(|((path, _), diagnostics)| {
-            !diagnostics.is_empty() && selected.is_none_or(|selected| selected.contains(path))
-        })
-        .map(|((path, (text, parsed)), diagnostics)| CheckedSource {
-            path,
-            text,
-            parsed,
-            diagnostics,
-        })
-        .collect())
+        reports.push(CheckedSource {
+            path: path.clone(),
+            text: snapshot.text(file),
+            parsed: snapshot.parse(file),
+            diagnostics: diagnostics.to_vec(),
+        });
+    }
+    Ok(reports)
+}
+
+fn cancelled(_: nieve_session::Cancelled) -> String {
+    "analysis was cancelled".to_owned()
+}
+
+fn canonical(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    paths
+        .iter()
+        .map(|path| path.canonicalize().map_err(|error| path_error(path, error)))
+        .collect()
 }
 
 fn parent_directory(file: &Path) -> &Path {

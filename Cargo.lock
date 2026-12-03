@@ -475,6 +475,7 @@ dependencies = [
  "nieve_frontend",
  "nieve_lsp",
  "nieve_markdown",
+ "nieve_session",
  "owo-colors",
  "serde_json",
  "terminal_size",
