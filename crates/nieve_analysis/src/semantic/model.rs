@@ -98,7 +98,7 @@ pub(crate) struct FunctionInfo {
     pub(super) parameters: Vec<Parameter>,
     pub(super) bindings: HashMap<Name, Option<usize>>,
     pub(super) return_type: Option<Type>,
-    pub(super) owner: Option<usize>,
+    pub(super) owner: Option<ItemKey>,
     pub(super) definition: DefKey,
     /// Owner of the locals declared in this callable's bodies.
     pub(super) body: BodyKey,
@@ -163,8 +163,8 @@ pub struct SemanticModel {
     pub(crate) operations: Vec<Name>,
     pub(crate) visible_callables: Vec<(usize, usize)>,
     pub(crate) visible_structs: Vec<(usize, usize)>,
-    pub(crate) record_expressions: Vec<(usize, usize)>,
-    pub(crate) fields: Arc<[Vec<FieldSymbol>]>,
+    pub(crate) record_expressions: Vec<(usize, ItemKey)>,
+    pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
     pub(super) effects: Vec<super::effects::Effect>,
     /// Every callable that code names, whether it calls it or uses it as a value, with the

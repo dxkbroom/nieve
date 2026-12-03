@@ -6,8 +6,8 @@ use std::borrow::Cow;
 use nieve_base::Name;
 
 use crate::semantic::{
-    BodyKey, Candidates, CollectionImpl, DefKey, Record, Resolver, Type, TypeScope,
-    model::FunctionInfo,
+    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, DefKey, ItemKey, Resolver, Type,
+    TypeLookup, model::FunctionInfo,
 };
 
 use super::{Db, PackageData, package_scope};
@@ -19,6 +19,30 @@ pub(super) struct BodyResolver<'db> {
     pub(super) implementation: Option<BodyKey>,
 }
 
+impl TypeLookup for BodyResolver<'_> {
+    fn type_named(&self, name: &str) -> Option<&Type> {
+        named_type(
+            self.db,
+            self.package,
+            self.file,
+            self.implementation,
+            Name::new(name),
+        )
+        .as_ref()
+    }
+
+    fn builtin_alias(&self, name: &str) -> Option<&BuiltinTypeInfo> {
+        builtin_alias(
+            self.db,
+            self.package,
+            self.file,
+            self.implementation,
+            Name::new(name),
+        )
+        .as_ref()
+    }
+}
+
 impl Resolver for BodyResolver<'_> {
     fn function(&self, key: BodyKey) -> &FunctionInfo {
         callable(self.db, self.package, key)
@@ -26,22 +50,16 @@ impl Resolver for BodyResolver<'_> {
             .expect("resolved callable index")
     }
 
-    fn record(&self, index: usize) -> &Record {
-        record(self.db, self.package, index)
-            .as_ref()
-            .expect("resolved record index")
-    }
-
-    fn types(&self) -> &TypeScope {
-        body_types(self.db, self.package, self.file, self.implementation)
+    fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]> {
+        mutable_fields(self.db, self.package, key).as_deref()
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
         constant(self.db, self.package, self.file, name).as_ref()
     }
 
-    fn collection(&self, index: usize, entries: bool) -> Option<&CollectionImpl> {
-        collection(self.db, self.package, index, entries).as_ref()
+    fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
+        collection(self.db, self.package, key, entries).as_ref()
     }
 
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
@@ -82,30 +100,48 @@ fn callable(db: &dyn Db, package: PackageData, key: BodyKey) -> Option<FunctionI
 }
 
 #[salsa::tracked(returns(ref))]
-fn record(db: &dyn Db, package: PackageData, index: usize) -> Option<Record> {
-    package_scope(db, package).scope.record_at(index).cloned()
+fn mutable_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Vec<bool>> {
+    package_scope(db, package)
+        .scope
+        .scope(key.file.index(), None)
+        .mutable_fields(key)
+        .map(<[_]>::to_vec)
 }
 
 #[salsa::tracked(returns(ref))]
-fn body_types(
+fn named_type(
     db: &dyn Db,
     package: PackageData,
     file: usize,
     implementation: Option<BodyKey>,
-) -> TypeScope {
+    name: Name,
+) -> Option<Type> {
     let scoped = package_scope(db, package);
-    if file < scoped.models.len() {
-        scoped
-            .scope
-            .scope(
-                file,
-                implementation.and_then(|key| scoped.scope.callable_position(key)),
-            )
-            .types()
-            .clone()
-    } else {
-        TypeScope::default()
-    }
+    scoped.models.get(file)?;
+    let index = implementation.and_then(|key| scoped.scope.callable_position(key));
+    scoped
+        .scope
+        .scope(file, index)
+        .type_named(name.as_str())
+        .cloned()
+}
+
+#[salsa::tracked(returns(ref))]
+fn builtin_alias(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    implementation: Option<BodyKey>,
+    name: Name,
+) -> Option<BuiltinTypeInfo> {
+    let scoped = package_scope(db, package);
+    scoped.models.get(file)?;
+    let index = implementation.and_then(|key| scoped.scope.callable_position(key));
+    scoped
+        .scope
+        .scope(file, index)
+        .builtin_alias(name.as_str())
+        .cloned()
 }
 
 #[salsa::tracked(returns(ref))]
@@ -124,13 +160,13 @@ fn constant(
 fn collection(
     db: &dyn Db,
     package: PackageData,
-    index: usize,
+    key: ItemKey,
     entries: bool,
 ) -> Option<CollectionImpl> {
     package_scope(db, package)
         .scope
         .scope(0, None)
-        .collection(index, entries)
+        .collection(key, entries)
         .cloned()
 }
 

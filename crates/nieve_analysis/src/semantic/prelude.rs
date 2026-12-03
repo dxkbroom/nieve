@@ -67,7 +67,7 @@ pub(super) fn check(
                 });
             }
         }
-        for (ordinal, declaration) in ast.structs.iter().enumerate() {
+        for declaration in &ast.structs {
             let Some(name) = &declaration.name else {
                 continue;
             };
@@ -75,7 +75,7 @@ pub(super) fn check(
                 continue;
             };
             model.provenance.insert(
-                DefKey::Item(ItemKey::new(file, ItemKind::Struct, ordinal)),
+                DefKey::Item(ItemKey::new(file, ItemKind::Struct, name.text, 0)),
                 format!("Shadows `{path}` from the prelude"),
             );
             shadowed(model, "struct", name, &path);

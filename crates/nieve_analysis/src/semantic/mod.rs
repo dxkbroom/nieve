@@ -17,18 +17,18 @@ mod signature;
 mod source_text;
 mod types;
 
-pub(crate) use builtins::CoreTypes;
+pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
 pub use constant_name::ConstantNameFix;
 pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
-pub(crate) use def_key::{BodyKey, DefKey};
+pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
 pub(crate) use effects::{CallTarget, Delegations};
 pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, with_syntax_errors};
 pub(crate) use operations::Candidates;
-pub(crate) use records::{Record, TypeScope};
+pub(crate) use records::TypeLookup;
 pub(crate) use resolve::{
     CollectionImpl, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
 };

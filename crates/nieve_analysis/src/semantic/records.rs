@@ -18,6 +18,21 @@ pub(crate) struct TypeScope {
     pub(super) builtin_aliases: HashMap<String, super::builtins::BuiltinTypeInfo>,
 }
 
+pub(crate) trait TypeLookup {
+    fn type_named(&self, name: &str) -> Option<&Type>;
+    fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo>;
+}
+
+impl TypeLookup for TypeScope {
+    fn type_named(&self, name: &str) -> Option<&Type> {
+        self.names.get(name)
+    }
+
+    fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo> {
+        self.builtin_aliases.get(name)
+    }
+}
+
 impl Deref for TypeScope {
     type Target = HashMap<String, Type>;
     fn deref(&self) -> &Self::Target {
@@ -33,18 +48,21 @@ impl DerefMut for TypeScope {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Record {
     pub file: usize,
+    pub ordinal: usize,
     pub key: ItemKey,
     pub declaration: std::sync::Arc<Struct>,
     pub ty: Type,
     pub builder: usize,
+    pub mutable_fields: Vec<bool>,
 }
 
 pub(super) fn collect(
     files: &[Input<'_>],
     modules: &Modules,
     models: &mut [SemanticModel],
-) -> (Vec<Record>, Vec<TypeScope>) {
+) -> (Vec<Record>, Vec<TypeScope>, HashMap<ItemKey, usize>) {
     let mut records = Vec::new();
+    let mut positions = HashMap::new();
     let mut scopes = vec![TypeScope::default(); files.len()];
     for (file, (ast, source)) in files.iter().enumerate() {
         for (ordinal, declaration) in ast.structs.iter().enumerate() {
@@ -59,13 +77,9 @@ pub(super) fn collect(
                 });
                 continue;
             }
-            let index = records.len();
-            let key = ItemKey::new(file, ItemKind::Struct, ordinal);
-            let ty = Type::Struct {
-                index,
-                key,
-                name: name.text,
-            };
+            let key = ItemKey::new(file, ItemKind::Struct, name.text, 0);
+            positions.insert(key, records.len());
+            let ty = Type::Struct(key);
             scopes[file].insert(name.text.to_string(), ty.clone());
             let visibility = if declaration.public { "pub " } else { "" };
             let mut signature = format!("{visibility}struct {} {{", name.text);
@@ -88,10 +102,16 @@ pub(super) fn collect(
             });
             records.push(Record {
                 file,
+                ordinal,
                 key,
                 declaration: std::sync::Arc::new(declaration.clone()),
                 ty,
                 builder: 0,
+                mutable_fields: declaration
+                    .fields
+                    .iter()
+                    .map(|field| field.mutable)
+                    .collect(),
             });
         }
     }
@@ -144,7 +164,7 @@ pub(super) fn collect(
                     continue;
                 }
                 let error = match ty {
-                    Some(Type::Struct { index, .. }) if !records[index].declaration.public => {
+                    Some(Type::Struct(key)) if !records[positions[&key]].declaration.public => {
                         Some(("nv::semantic::private_member", "is private"))
                     }
                     Some(_) if scopes[file].contains_key(member.text.as_str()) => {
@@ -159,11 +179,11 @@ pub(super) fn collect(
                         message: format!("type `{}` {message}", member.text),
                         span: member.span.clone(),
                     });
-                } else if let Some(ty @ Type::Struct { index, .. }) = ty {
+                } else if let Some(ty @ Type::Struct(key)) = ty {
                     scopes[file].insert(member.text.to_string(), ty);
                     models[file].references.push(super::model::Reference {
                         span: member.span.clone(),
-                        target: DefKey::Item(records[index].key),
+                        target: DefKey::Item(key),
                         kind: SymbolKind::Struct,
                     });
                 }
@@ -191,10 +211,10 @@ pub(super) fn collect(
                 continue;
             }
             for (name, ty) in types.iter() {
-                let Type::Struct { index, .. } = ty else {
+                let Type::Struct(key) = ty else {
                     continue;
                 };
-                if target != file && !records[*index].declaration.public {
+                if target != file && !records[positions[key]].declaration.public {
                     continue;
                 }
                 for (alias, &index) in &modules.aliases[file] {
@@ -214,7 +234,7 @@ pub(super) fn collect(
             }
         }
     }
-    (records, scopes)
+    (records, scopes, positions)
 }
 
 pub(super) fn builder(

@@ -13,11 +13,10 @@ use super::{
         SymbolKind,
     },
     module::{Modules, normalize, path_name},
-    records::Record,
     types::{Primitive, Type},
 };
 
-type OperationId = (usize, usize);
+type OperationId = ItemKey;
 
 struct Operation {
     name: Name,
@@ -80,9 +79,9 @@ impl Operations {
         };
         for (file, (ast, _)) in files.iter().enumerate() {
             let model = &mut models[file];
-            for (index, operation) in ast.operations.iter().enumerate() {
+            for operation in &ast.operations {
                 core::check_annotations(&operation.annotations, &[], model);
-                let id = (file, index);
+                let id = ItemKey::new(file, ItemKind::Operation, operation.name.text, 0);
                 if operations.by_module[file].contains_key(&operation.name.text) {
                     model.diagnostics.push(Diagnostic {
                         code: "nv::semantic::duplicate_declaration",
@@ -190,7 +189,6 @@ impl Operations {
         file: usize,
         overload: (&OperationImpl, &Function),
         callable: (usize, &FunctionInfo),
-        records: &[Record],
         modules: &Modules,
         model: &mut SemanticModel,
     ) -> Option<OperationId> {
@@ -219,7 +217,7 @@ impl Operations {
         }
         let receiver = info.parameters.first()?.ty.as_ref()?;
         let owner = match receiver {
-            Type::Struct { index, .. } => records[*index].file,
+            Type::Struct(key) => key.file.index(),
             Type::Builtin(_) | Type::Applied(..) => modules.core_file(),
             Type::Parameter { .. } => {
                 model.diagnostics.push(Diagnostic {
@@ -344,7 +342,7 @@ impl Operations {
             self.declarations
                 .iter()
                 .any(|(id, operation)| {
-                    (operation.public || id.0 == file)
+                    (operation.public || id.file.index() == file)
                         && operation.name == verb
                         && operation.functions.iter().any(|contribution| {
                             contribution.provider == provider
@@ -360,7 +358,7 @@ impl Operations {
             let (_, verb) = qualified?;
             let provider = provider?;
             let mut provided = self.declarations.iter().filter(|(id, op)| {
-                (op.public || id.0 == file)
+                (op.public || id.file.index() == file)
                     && op.name == verb
                     && op
                         .functions
@@ -422,6 +420,6 @@ fn receiver_matches(pattern: &Type, actual: &Type) -> bool {
     }
 }
 
-fn declaration((file, index): OperationId) -> DefKey {
-    DefKey::Item(ItemKey::new(file, ItemKind::Operation, index))
+fn declaration(id: OperationId) -> DefKey {
+    DefKey::Item(id)
 }

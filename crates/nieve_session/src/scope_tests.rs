@@ -470,3 +470,53 @@ fn appending_an_unrelated_function_only_checks_its_body() {
         .collect();
     assert_eq!(ran, [added.as_id()]);
 }
+
+#[test]
+fn an_unrelated_record_keeps_field_access_cached() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {"
+        struct Point { x: Int }
+        function read(point: Point) -> Int {
+            let copy: Point = point;
+            copy.x
+        }
+        function unrelated() -> Int { 1 }
+    "};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let diagnostics = |session: &Session| {
+        session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(diagnostics(&session).is_empty());
+    executed(&session, &log);
+
+    assert_eq!(
+        session.edit_file(
+            &path,
+            text.len()..text.len(),
+            "struct Unused { value: Int }\n"
+        ),
+        Some(file),
+    );
+    assert!(diagnostics(&session).is_empty());
+    assert_executions(&executed(&session, &log), &[("infer_body", 0)]);
+
+    let type_offset = text.find("x: Int").unwrap() + "x: ".len();
+    assert_eq!(
+        session.edit_file(&path, type_offset..type_offset + 3, "Bool"),
+        Some(file)
+    );
+    assert_eq!(diagnostics(&session)[0].code, "nv::semantic::return_type");
+    assert_executions(&executed(&session, &log), &[("infer_body", 1)]);
+}

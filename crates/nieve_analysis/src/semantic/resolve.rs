@@ -27,7 +27,7 @@ use super::{
 };
 
 pub(super) type Families = HashMap<Name, Vec<usize>>;
-use super::records::{self, Record, TypeScope};
+use super::records::{self, Record, TypeLookup, TypeScope};
 use super::source_text::{Input, SourceText};
 use super::types::{EffectSet, Primitive, Type};
 
@@ -38,7 +38,7 @@ use collections::{CollectionImpls, collection_contract, validate_collection_impl
 enum ShapeType {
     Builtin(Primitive),
     Parameter(usize),
-    Struct(usize),
+    Struct(ItemKey),
     Applied(Primitive, Vec<ShapeType>),
     /// Two function types have the same shape when their parameters and results do; the
     /// errors they throw do not distinguish overloads.
@@ -57,12 +57,11 @@ struct CallSite<'call> {
     explicit_types: Option<&'call [Type]>,
 }
 
-pub(crate) trait Resolver {
+pub(crate) trait Resolver: TypeLookup {
     fn function(&self, key: BodyKey) -> &FunctionInfo;
-    fn record(&self, index: usize) -> &Record;
-    fn types(&self) -> &TypeScope;
+    fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]>;
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)>;
-    fn collection(&self, index: usize, entries: bool) -> Option<&CollectionImpl>;
+    fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl>;
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>>;
@@ -75,27 +74,41 @@ pub(crate) struct PackageResolver<'s> {
     callable: Option<usize>,
 }
 
+impl PackageResolver<'_> {
+    fn types(&self) -> &TypeScope {
+        self.callable
+            .and_then(|function| self.package.implementation_scopes.get(&function))
+            .unwrap_or(&self.package.types[self.file])
+    }
+}
+
+impl TypeLookup for PackageResolver<'_> {
+    fn type_named(&self, name: &str) -> Option<&Type> {
+        self.types().type_named(name)
+    }
+
+    fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo> {
+        self.types().builtin_alias(name)
+    }
+}
+
 impl Resolver for PackageResolver<'_> {
     fn function(&self, key: BodyKey) -> &FunctionInfo {
         &self.package.functions[self.package.callable_positions[&key]]
     }
 
-    fn record(&self, index: usize) -> &Record {
-        &self.package.records[index]
-    }
-
-    fn types(&self) -> &TypeScope {
-        self.callable
-            .and_then(|function| self.package.implementation_scopes.get(&function))
-            .unwrap_or(&self.package.types[self.file])
+    fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]> {
+        self.package
+            .record_by_key(key)
+            .map(|record| record.mutable_fields.as_slice())
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
         self.package.constants[self.file].get(&name)
     }
 
-    fn collection(&self, index: usize, entries: bool) -> Option<&CollectionImpl> {
-        self.package.collection_impls.get(&(index, entries))
+    fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
+        self.package.collection_impls.get(&(key, entries))
     }
 
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
@@ -342,7 +355,7 @@ pub(crate) fn analyze_scope(
     }
     super::prelude::check(files, &modules, &mut models);
     let mut operations = Operations::collect(files, &mut models);
-    let (mut records, types) = records::collect(files, &modules, &mut models);
+    let (mut records, types, record_positions) = records::collect(files, &modules, &mut models);
     let mut declarations: Vec<_> = files
         .iter()
         .enumerate()
@@ -353,7 +366,7 @@ pub(crate) fn analyze_scope(
         })
         .collect();
     for (owner, record) in records.iter().enumerate() {
-        let declaration = &files[record.file].0.structs[record.key.ordinal];
+        let declaration = &files[record.file].0.structs[record.ordinal];
         declarations.extend(
             declaration
                 .initializers
@@ -366,8 +379,7 @@ pub(crate) fn analyze_scope(
     for (file, (ast, _)) in files.iter().enumerate() {
         for implementation in &ast.collection_impls {
             let model = &mut models[file];
-            let Some(Type::Struct { index: owner, .. }) =
-                types[file].get(implementation.target.text.as_str())
+            let Some(Type::Struct(key)) = types[file].get(implementation.target.text.as_str())
             else {
                 model.report(
                     "nv::semantic::collection_impl",
@@ -376,7 +388,8 @@ pub(crate) fn analyze_scope(
                 );
                 continue;
             };
-            if records[*owner].file != file {
+            let owner = record_positions[key];
+            if records[owner].file != file {
                 model.report(
                     "nv::semantic::collection_impl",
                     "a collection conformance belongs in the file that defines the struct".into(),
@@ -387,7 +400,7 @@ pub(crate) fn analyze_scope(
             let function = declarations.len();
             declarations.push((file, &implementation.constructor, None));
             let mut scope = types[file].clone();
-            scope.insert("Self".to_owned(), records[*owner].ty.clone());
+            scope.insert("Self".to_owned(), records[owner].ty.clone());
             let contract = collection_contract(model, implementation, &scope);
             if let Some(contract) = &contract {
                 scope.extend(
@@ -398,7 +411,7 @@ pub(crate) fn analyze_scope(
                 );
             }
             implementation_scopes.insert(function, scope);
-            implementations.insert(function, (*owner, implementation, contract));
+            implementations.insert(function, (owner, implementation, contract));
         }
     }
     let mut operation_functions = HashMap::new();
@@ -449,7 +462,7 @@ pub(crate) fn analyze_scope(
             }) {
                 names[file].entry(name.text).or_default().push(index);
             }
-            let owner = owner.map(|owner| (owner, records[owner].ty.clone()));
+            let owner = owner.map(|owner| (records[owner].key, records[owner].ty.clone()));
             build_function(
                 function_keys[index],
                 function,
@@ -465,7 +478,7 @@ pub(crate) fn analyze_scope(
         if let Some((owner, implementation, Some(contract))) = implementations.get(&index) {
             validate_collection_impl(
                 &mut models[file],
-                *owner,
+                records[*owner].key,
                 implementation,
                 contract,
                 &functions[index],
@@ -522,7 +535,6 @@ pub(crate) fn analyze_scope(
                 file,
                 (implementation, function),
                 (index, &functions[index]),
-                &records,
                 &modules,
                 model,
             )
@@ -568,10 +580,10 @@ pub(crate) fn analyze_scope(
             if name.contains("::") {
                 continue;
             }
-            let Type::Struct { index: owner, .. } = *ty else {
+            let Type::Struct(owner) = *ty else {
                 continue;
             };
-            let record = &records[owner];
+            let record = &records[record_positions[&owner]];
             let constructors = if record.declaration.initializers.is_empty() {
                 vec![record.builder]
             } else {
@@ -597,10 +609,10 @@ pub(crate) fn analyze_scope(
             );
         }
     }
-    let fields: std::sync::Arc<[_]> = records
+    let fields: Arc<HashMap<_, _>> = records
         .iter()
         .map(|record| {
-            functions[record.builder]
+            let fields = functions[record.builder]
                 .parameters
                 .iter()
                 .zip(&record.declaration.fields)
@@ -613,9 +625,10 @@ pub(crate) fn analyze_scope(
                         signature: format!("{keyword} {name}: {ty}"),
                     })
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (record.key, fields)
         })
-        .collect::<Vec<_>>()
+        .collect::<HashMap<_, _>>()
         .into();
     let callable_positions: HashMap<_, _> = functions
         .iter()
@@ -649,10 +662,10 @@ pub(crate) fn analyze_scope(
         model.visible_structs = types[file]
             .values()
             .filter_map(|ty| {
-                let &Type::Struct { index, .. } = ty else {
+                let &Type::Struct(key) = ty else {
                     return None;
                 };
-                let record = &records[index];
+                let record = &records[record_positions[&key]];
                 Some((record.file, record.declaration.name.as_ref()?.span.start))
             })
             .collect();
@@ -700,6 +713,7 @@ pub(crate) fn analyze_scope(
         names,
         types,
         records,
+        record_positions,
         collection_impls,
         implementation_scopes,
         function_files,
@@ -707,7 +721,8 @@ pub(crate) fn analyze_scope(
     };
     for (file, (ast, _)) in files.iter().enumerate() {
         let dummy = empty_function(file);
-        for (index, binding) in ast.constants.iter().enumerate() {
+        let mut ordinals = HashMap::<Name, usize>::new();
+        for binding in &ast.constants {
             let body = Body {
                 function: &dummy,
                 parameters: 0,
@@ -722,7 +737,9 @@ pub(crate) fn analyze_scope(
             };
             let (ty, _) = models[file].binding_type(binding, body, binding_scope);
             if let Some(name) = &binding.name {
-                let id = DefKey::Item(ItemKey::new(file, ItemKind::Constant, index));
+                let ordinal = ordinals.entry(name.text).or_default();
+                let id = DefKey::Item(ItemKey::new(file, ItemKind::Constant, name.text, *ordinal));
+                *ordinal += 1;
                 models[file].declare_binding(name, ty.clone(), BindingKind::Const, id);
                 if scope.constants[file].insert(name.text, (id, ty)).is_some() {
                     models[file].report(
@@ -816,6 +833,7 @@ pub(crate) struct PackageScope {
     names: Vec<Families>,
     pub(super) types: Vec<TypeScope>,
     pub(super) records: Vec<Record>,
+    record_positions: HashMap<ItemKey, usize>,
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
@@ -870,8 +888,8 @@ impl PackageScope {
         self.functions[index].body
     }
 
-    pub(crate) fn record_at(&self, index: usize) -> Option<&Record> {
-        self.records.get(index)
+    fn record_by_key(&self, key: ItemKey) -> Option<&Record> {
+        self.records.get(*self.record_positions.get(&key)?)
     }
 
     /// Preserve the default expressions' local identities within this callable.
@@ -1050,7 +1068,7 @@ fn shape_type(ty: &Type) -> ShapeType {
     match ty {
         Type::Builtin(primitive) => ShapeType::Builtin(*primitive),
         Type::Hole => unreachable!(),
-        Type::Struct { index, .. } => ShapeType::Struct(*index),
+        Type::Struct(key) => ShapeType::Struct(*key),
         Type::Parameter { index, .. } => ShapeType::Parameter(*index),
         Type::Applied(primitive, arguments) => {
             ShapeType::Applied(*primitive, arguments.iter().map(shape_type).collect())
@@ -1068,7 +1086,7 @@ fn build_function(
     source: SourceText<'_>,
     model: &mut SemanticModel,
     types: &TypeScope,
-    owner: Option<(usize, Type)>,
+    owner: Option<(ItemKey, Type)>,
 ) -> FunctionInfo {
     let signature = header(function, source);
     if let Some(docs) = core::documentation(&function.annotations) {
@@ -1398,16 +1416,15 @@ impl SemanticModel {
         ty: &TypeName,
         parameters: &[Name],
         owner: Option<FunctionKey>,
-        types: &TypeScope,
+        types: &dyn TypeLookup,
     ) -> Option<Type> {
         let name = ty.name.text;
         let normalized = normalize(name.as_str());
         // Explicit imports and local declarations rank above the prelude.
         if let Some(info) = types
-            .builtin_aliases
-            .get(&normalized)
+            .builtin_alias(&normalized)
             .or_else(|| {
-                (!types.contains_key(&normalized))
+                (types.type_named(&normalized).is_none())
                     .then(|| self.core.info(&normalized))
                     .flatten()
             })
@@ -1468,8 +1485,10 @@ impl SemanticModel {
                 index: parameter,
                 name: ty.text,
             })
-        } else if let Some(ty) = types.get(super::module::normalize(ty.text.as_str()).as_str()) {
-            if let Type::Struct { key, .. } = ty {
+        } else if let Some(ty) =
+            types.type_named(super::module::normalize(ty.text.as_str()).as_str())
+        {
+            if let Type::Struct(key) = ty {
                 self.references.push(Reference {
                     span: source_type_span.clone(),
                     target: DefKey::Item(*key),
@@ -1642,7 +1661,7 @@ impl SemanticModel {
                 ty,
                 &body.function.type_parameters,
                 body.function.key(),
-                scope.resolver.types(),
+                scope.resolver,
             )
         });
         let mut actual = None;
@@ -1772,7 +1791,7 @@ impl SemanticModel {
                 return (Some(field.clone()), false);
             }
         }
-        let Type::Struct { index, .. } = base else {
+        let Type::Struct(key) = base else {
             self.report(
                 "nv::semantic::unknown_field",
                 format!("type `{base}` has no field `{}`", name.text),
@@ -1780,8 +1799,7 @@ impl SemanticModel {
             );
             return (None, false);
         };
-        let record = scope.resolver.record(index);
-        let builder = scope.resolver.function(BodyKey::Item(record.key));
+        let builder = scope.resolver.function(BodyKey::Item(key));
         if let Some((field, parameter)) = builder
             .parameters
             .iter()
@@ -1791,14 +1809,14 @@ impl SemanticModel {
             self.references.push(Reference {
                 span: name.span.clone(),
                 target: DefKey::Field {
-                    owner: record.key,
+                    owner: key,
                     index: field,
                 },
                 kind: SymbolKind::Field,
             });
             return (
                 parameter.ty.clone(),
-                record.declaration.fields[field].mutable,
+                scope.resolver.mutable_fields(key).expect("record fields")[field],
             );
         }
         self.report(
@@ -1847,9 +1865,9 @@ impl SemanticModel {
         scope: Scope<'_>,
     ) -> Option<Type> {
         let ty = self.resolve_expression_type(expression, expected, body, scope);
-        if let Some(Type::Struct { index, .. }) = ty {
+        if let Some(Type::Struct(key)) = ty {
             self.record_expressions
-                .push((expression_span(expression).end, index));
+                .push((expression_span(expression).end, key));
         }
         ty
     }
@@ -1991,7 +2009,7 @@ impl SemanticModel {
                     },
                     body,
                     scope,
-                    &[BodyKey::Item(scope.resolver.record(owner).key)],
+                    &[BodyKey::Item(owner)],
                     false,
                     None,
                 )
@@ -2074,7 +2092,7 @@ impl SemanticModel {
                                 ty,
                                 &function.type_parameters,
                                 function.key(),
-                                scope.resolver.types(),
+                                scope.resolver,
                             )
                         })
                         .collect();
@@ -2165,7 +2183,7 @@ impl SemanticModel {
                 );
                 return None;
             };
-            let name = scope.resolver.record(owner).declaration.name.as_ref()?.text;
+            let name = owner.name;
             let delegated = scope
                 .resolver
                 .family(name)?
@@ -2180,7 +2198,7 @@ impl SemanticModel {
             scope.resolver.family(callee.text)
         };
         let Some(family) = family.filter(|family| !family.is_empty()) else {
-            if scope.resolver.types().contains_key(callee.text.as_str()) {
+            if scope.resolver.type_named(callee.text.as_str()).is_some() {
                 self.report(
                     "nv::semantic::inaccessible_initializer",
                     format!("type `{}` has no accessible initializer", callee.text),
@@ -2351,7 +2369,7 @@ impl SemanticModel {
                 && let Some(error) = failure
                 && (explicit_types.is_some()
                     || !functions[*index].type_parameters.is_empty()
-                    || matches!(functions[*index].return_type, Some(Type::Struct { .. })))
+                    || matches!(functions[*index].return_type, Some(Type::Struct(_))))
             {
                 if let Some(diagnostic) = error.diagnostic(&functions[*index], call_span, arguments)
                 {
@@ -2415,8 +2433,9 @@ impl SemanticModel {
                                     | Primitive::IndexMap,
                                     _,
                                 ) => {}
-                                Type::Struct { name, .. }
-                                    if scope.resolver.types().get(name.as_str()) == Some(&ty) => {}
+                                Type::Struct(key)
+                                    if scope.resolver.type_named(key.name.as_str())
+                                        == Some(&ty) => {}
                                 _ => return None,
                             }
                             Some((span.start, ty.to_string()))
@@ -2641,7 +2660,7 @@ impl SemanticModel {
                     .return_type
                     .as_ref()
                     .map_or(callee.text, |ty| match ty {
-                        Type::Struct { name, .. } => *name,
+                        Type::Struct(key) => key.name,
                         _ => callee.text,
                     })
             } else {
