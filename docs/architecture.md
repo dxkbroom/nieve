@@ -152,6 +152,7 @@ deferred.
 - [CodeObjects, symbols and resources](code_objects.md)
 - [Attributes and effects](attributes.md)
 - [Callable declarations and overloads](callables.md)
+- [Lambdas](lambdas.md)
 - [Compile-time evaluation and macros](comptime.md)
 - [Numeric types](numeric_types.md)
 - [Typed literals](typed_literals.md)

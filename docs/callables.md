@@ -160,12 +160,17 @@ Adopt tail expressions, not necessarily Rust's unit spelling, ownership or compl
 rules. Decide whether unused non-Unit expressions trigger warnings and how `return`, `break`,
 `throw` and `defer` interact with nested expression blocks.
 
-## 5. Lambdas (preferred semantics, experimental grammar)
+## 5. Lambdas
 
-A single inferred parameter may be named `it`; explicit parameters are preferred when multiple
-values or nested scopes are involved. `self` denotes a receiver; `_` denotes a pipeline placeholder
-in the pipeline context (and a discard in patterns/labels). These roles do not implicitly bleed into
-each other.
+Shipped syntax and typing live in [lambdas](lambdas.md). Implicit parameters are `$0`, `$1`, … of
+the nearest lambda. Explicit headers use `{ a, b -> ... }`. Mixing the two in one lambda is an
+error. A trailing lambda is the last argument of the call:
+`users.filter { $0.active }` means `users.filter({ $0.active })`. Types use `function(...)`, not a
+short `(Int) -> Int` form.
+
+The notes below keep the earlier comparison with Kotlin, Swift, and Rust. Prefer `$n` over `it`.
+`self` denotes a receiver; `$$` will be the pipeline topic in later work. These roles do not
+implicitly bleed into each other.
 
 ```nieve
 let names = users |> map { it.name };
