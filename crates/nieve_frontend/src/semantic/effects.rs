@@ -5,7 +5,7 @@ use crate::ast::Function;
 
 use super::{
     model::{DeclarationId, FunctionInfo, InferredThrows, SemanticModel},
-    types::Type,
+    types::{Primitive, Type},
 };
 
 #[derive(Clone)]
@@ -43,7 +43,7 @@ pub(super) fn check<'a>(
             function
                 .error_type
                 .iter()
-                .filter(|&ty| *ty != Type::Builtin("Never"))
+                .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
                 .cloned()
                 .collect()
         })

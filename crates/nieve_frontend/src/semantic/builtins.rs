@@ -1,96 +1,152 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::OnceLock,
+use std::collections::{HashMap, HashSet};
+
+use crate::{
+    Diagnostic,
+    syntax::ast::{SourceFile, Text},
 };
 
-use crate::{Diagnostic, syntax::ast::Text};
+use super::{core, module::path_name, types::Primitive};
 
-use super::{core, module::path_name};
-
+#[derive(Clone)]
 pub(crate) struct BuiltinTypeInfo {
     pub(crate) parameters: Box<[&'static str]>,
     pub(crate) description: &'static str,
     pub(super) module: usize,
     pub(super) declaration: usize,
-    pub(super) canonical: &'static str,
-    pub(super) primitive: &'static str,
+    pub(super) primitive: Primitive,
 }
 
-pub(crate) fn builtin_type_info(name: &str) -> Option<&'static BuiltinTypeInfo> {
-    static TYPES: OnceLock<HashMap<String, BuiltinTypeInfo>> = OnceLock::new();
-    TYPES
-        .get_or_init(|| {
-            let asts = core::CoreLibrary::parse().asts();
-            let prelude = core::SOURCES
-                .iter()
-                .position(|(name, _)| *name == "prelude")
-                .unwrap();
-            let exports: HashSet<_> = asts[prelude]
-                .exports
-                .iter()
-                .filter(|export| export.types)
-                .flat_map(|export| {
-                    let module = path_name(&export.path);
-                    export
-                        .members
+/// Bundled type declarations and literal defaults, derived from one analysis's core library.
+pub(crate) struct CoreTypes {
+    types: HashMap<String, BuiltinTypeInfo>,
+    pub(super) literal_defaults: (&'static str, &'static str),
+}
+
+impl CoreTypes {
+    /// Index the bundled type declarations by their exported and qualified names.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the bundled package declares an unknown primitive or a duplicate name, which
+    /// is a build defect.
+    pub(crate) fn new(asts: &[SourceFile<'static>]) -> Self {
+        let prelude = core::SOURCES
+            .iter()
+            .position(|(name, _)| *name == "prelude")
+            .unwrap();
+        let exports: HashSet<_> = asts[prelude]
+            .exports
+            .iter()
+            .filter(|export| export.types)
+            .flat_map(|export| {
+                let module = path_name(&export.path);
+                export
+                    .members
+                    .iter()
+                    .map(move |member| (module.clone(), member.text))
+            })
+            .collect();
+        let mut types = HashMap::new();
+        for (module, ast) in asts.iter().enumerate() {
+            let path = format!("nv::{}", core::SOURCES[module].0);
+            for (declaration, ty) in ast.types.iter().enumerate() {
+                let primitive = ty.target.as_ref().map_or(ty, |target| {
+                    ast.types
                         .iter()
-                        .map(move |member| (module.clone(), member.text))
-                })
-                .collect();
-            let mut types = HashMap::new();
-            for (module, ast) in asts.iter().enumerate() {
-                let path = format!("nv::{}", core::SOURCES[module].0);
-                for (declaration, ty) in ast.types.iter().enumerate() {
-                    let primitive = ty.target.as_ref().map_or(ty, |target| {
-                        ast.types
-                            .iter()
-                            .find(|item| {
-                                item.name.text == target.name.text && item.target.is_none()
-                            })
-                            .expect("nv type alias resolves to a primitive in its module")
-                    });
-                    let canonical = core::annotation(&primitive.annotations, "compiler::display")
-                        .unwrap_or(primitive.name.text);
-                    let primitive = core::annotation(&primitive.annotations, "compiler::primitive")
-                        .expect("bundled primitive names a compiler type");
-                    let info = || BuiltinTypeInfo {
-                        parameters: ty.parameters.iter().map(|name| name.text).collect(),
-                        description: core::annotation(&ty.annotations, "meta::doc")
-                            .unwrap_or_default(),
-                        canonical,
-                        primitive,
-                        module,
-                        declaration,
-                    };
-                    assert!(
-                        types
-                            .insert(format!("{path}::{}", ty.name.text), info())
-                            .is_none()
-                    );
-                    if exports.contains(&(path.clone(), ty.name.text)) {
-                        assert!(types.insert(ty.name.text.to_owned(), info()).is_none());
-                    }
+                        .find(|item| item.name.text == target.name.text && item.target.is_none())
+                        .expect("nv type alias resolves to a primitive in its module")
+                });
+                let hook = core::annotation(&primitive.annotations, "compiler::primitive")
+                    .expect("bundled primitive names a compiler type");
+                let primitive = Primitive::from_hook(hook)
+                    .unwrap_or_else(|| panic!("unknown compiler primitive `{hook}`"));
+                let info = BuiltinTypeInfo {
+                    parameters: ty.parameters.iter().map(|name| name.text).collect(),
+                    description: core::annotation(&ty.annotations, "meta::doc").unwrap_or_default(),
+                    primitive,
+                    module,
+                    declaration,
+                };
+                assert!(
+                    types
+                        .insert(format!("{path}::{}", ty.name.text), info.clone())
+                        .is_none()
+                );
+                if exports.contains(&(path.clone(), ty.name.text)) {
+                    assert!(types.insert(ty.name.text.to_owned(), info).is_none());
                 }
             }
-            types
-        })
-        .get(name)
-}
+        }
+        Self {
+            types,
+            literal_defaults: core::literal_defaults(asts),
+        }
+    }
 
-pub(super) fn is_builtin_type(name: &str) -> bool {
-    builtin_type_info(name).is_some_and(|info| info.parameters.is_empty())
-}
+    /// Parse the bundled package and index it. Prefer the analysis's own index when one exists.
+    pub(crate) fn bundled() -> Self {
+        Self::new(&core::CoreLibrary::parse().asts())
+    }
 
-pub(super) fn check_type(diagnostics: &mut Vec<Diagnostic>, ty: &Text<'_>) {
-    if !is_builtin_type(ty.text) {
-        diagnostics.push(Diagnostic {
-            code: "nv::semantic::unknown_type",
-            message: format!("unknown type `{}`", ty.text),
-            span: ty.span.clone(),
-        });
+    pub(crate) fn info(&self, name: &str) -> Option<&BuiltinTypeInfo> {
+        self.types.get(name)
+    }
+
+    pub(super) fn is_builtin_type(&self, name: &str) -> bool {
+        self.info(name)
+            .is_some_and(|info| info.parameters.is_empty())
+    }
+
+    pub(super) fn check_type(&self, diagnostics: &mut Vec<Diagnostic>, ty: &Text<'_>) {
+        if !self.is_builtin_type(ty.text) {
+            diagnostics.push(Diagnostic {
+                code: "nv::semantic::unknown_type",
+                message: format!("unknown type `{}`", ty.text),
+                span: ty.span.clone(),
+            });
+        }
+    }
+
+    /// The type a bundled name denotes, if it names a bundled type.
+    pub(super) fn builtin_type<'a>(&self, name: &str) -> Option<super::types::Type<'a>> {
+        self.info(name)
+            .map(|info| super::types::Type::Builtin(info.primitive))
     }
 }
 
-pub(super) fn builtin_type(name: &str) -> super::types::Type<'_> {
-    super::types::Type::Builtin(builtin_type_info(name).map_or(name, |ty| ty.canonical))
+#[cfg(test)]
+mod tests {
+    use super::{CoreTypes, Primitive};
+    use crate::semantic::core;
+
+    #[test]
+    fn primitive_names_match_the_bundled_declarations() {
+        let asts = core::CoreLibrary::parse().asts();
+        let types = CoreTypes::new(&asts);
+        let mut seen = Vec::new();
+        for ast in &asts {
+            for ty in ast.types.iter().filter(|ty| ty.target.is_none()) {
+                let hook = core::annotation(&ty.annotations, "compiler::primitive").unwrap();
+                let primitive = Primitive::from_hook(hook).unwrap();
+                let display =
+                    core::annotation(&ty.annotations, "compiler::display").unwrap_or(ty.name.text);
+                assert_eq!(primitive.display(), display, "display name of `{hook}`");
+                seen.push(primitive);
+            }
+        }
+        seen.sort();
+        assert_eq!(
+            seen,
+            Primitive::ALL,
+            "every primitive is declared exactly once"
+        );
+        assert_eq!(
+            types.info("Int").map(|info| info.primitive),
+            types.info("Int64").map(|info| info.primitive)
+        );
+        assert_eq!(
+            types.info("nv::numeric::Byte").map(|info| info.primitive),
+            Some(Primitive::UInt8)
+        );
+    }
 }

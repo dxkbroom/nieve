@@ -10,7 +10,7 @@ use super::{
     model::{Declaration, DeclarationId, FunctionInfo, Reference, SemanticModel, SymbolKind},
     module::{Modules, normalize, path_name},
     records::Record,
-    types::Type,
+    types::{Primitive, Type},
 };
 
 type OperationId = (usize, usize);
@@ -390,7 +390,8 @@ impl<'a> Operations<'a> {
 
 fn receiver_matches(pattern: &Type<'_>, actual: &Type<'_>) -> bool {
     match (pattern, actual) {
-        (Type::Parameter { .. } | Type::Hole, _) | (_, Type::Hole | Type::Builtin("Never")) => true,
+        (Type::Parameter { .. } | Type::Hole, _)
+        | (_, Type::Hole | Type::Builtin(Primitive::Never)) => true,
         (Type::Applied(left, lhs), Type::Applied(right, rhs)) => {
             left == right
                 && lhs.len() == rhs.len()

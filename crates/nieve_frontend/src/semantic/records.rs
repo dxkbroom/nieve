@@ -17,7 +17,7 @@ use crate::{
 #[derive(Clone, Default)]
 pub(super) struct TypeScope<'a> {
     names: HashMap<String, Type<'a>>,
-    pub(super) builtin_aliases: HashMap<String, &'static super::builtins::BuiltinTypeInfo>,
+    pub(super) builtin_aliases: HashMap<String, super::builtins::BuiltinTypeInfo>,
 }
 
 impl<'a> Deref for TypeScope<'a> {
@@ -51,7 +51,8 @@ pub(super) fn collect<'ast, 'a>(
             let Some(name) = &declaration.name else {
                 continue;
             };
-            if scopes[file].contains_key(name.text) || super::builtins::is_builtin_type(name.text) {
+            if scopes[file].contains_key(name.text) || models[file].core.is_builtin_type(name.text)
+            {
                 models[file].diagnostics.push(Diagnostic {
                     code: "nv::semantic::duplicate_type",
                     message: format!("type `{}` is already declared", name.text),
@@ -129,7 +130,7 @@ pub(super) fn collect<'ast, 'a>(
                     }
                     Some(_)
                         if scopes[file].contains_key(member.text)
-                            || super::builtins::is_builtin_type(member.text) =>
+                            || models[file].core.is_builtin_type(member.text) =>
                     {
                         Some(("nv::semantic::import_conflict", "is already in scope"))
                     }
@@ -161,12 +162,10 @@ pub(super) fn collect<'ast, 'a>(
             {
                 for declaration in &files[target].0.types {
                     let local = declaration.name.text;
-                    if let Some(info) =
-                        super::builtins::builtin_type_info(&format!("{name}::{local}"))
-                    {
+                    if let Some(info) = models[file].core.info(&format!("{name}::{local}")) {
                         scope
                             .builtin_aliases
-                            .insert(format!("{alias}::{local}"), info);
+                            .insert(format!("{alias}::{local}"), info.clone());
                     }
                 }
             }

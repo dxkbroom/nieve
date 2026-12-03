@@ -85,7 +85,7 @@ fn analyze_sources<'a>(
         &inputs,
         layout.as_ref(),
         &core_files,
-        super::core::literal_defaults(&core_asts),
+        &std::sync::Arc::new(super::CoreTypes::new(&core_asts)),
     );
     debug_assert!(
         core_files.iter().any(|&file| file < files.len())

@@ -1,6 +1,7 @@
 mod collections;
 
 use std::ops::Range;
+use std::sync::Arc;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -12,7 +13,7 @@ use crate::syntax::ast::{
     Text, TypeName,
 };
 
-use super::builtins::{check_type, is_builtin_type};
+use super::CoreTypes;
 use super::model::{
     CallableParameter, CallableSignature, Declaration, DeclarationId, FieldSymbol, FunctionInfo,
     Local, Name, Parameter, Reference, ResolvedCall, SemanticModel, SymbolKind,
@@ -25,19 +26,19 @@ use super::{
 
 pub(super) type Families<'a> = HashMap<&'a str, Vec<usize>>;
 use super::records::{self, Record, TypeScope};
-use super::types::Type;
+use super::types::{Primitive, Type};
 
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
 
 #[derive(PartialEq, Eq, Hash)]
-enum ShapeType<'a> {
-    Builtin(&'a str),
+enum ShapeType {
+    Builtin(Primitive),
     Parameter(usize),
     Struct(usize),
-    Applied(&'a str, Vec<ShapeType<'a>>),
+    Applied(Primitive, Vec<ShapeType>),
 }
 
-type CallShape<'a> = (usize, Vec<(Option<&'a str>, Option<ShapeType<'a>>)>);
+type CallShape<'a> = (usize, Vec<(Option<&'a str>, Option<ShapeType>)>);
 
 #[derive(Clone, Copy)]
 struct CallSite<'call, 'a> {
@@ -75,7 +76,7 @@ struct Body<'s, 'a> {
     unreachable: bool,
 }
 
-fn empty_model(literal_defaults: (&'static str, &'static str)) -> SemanticModel<'static> {
+fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel<'static> {
     SemanticModel {
         declarations: Vec::new(),
         documentation: HashMap::new(),
@@ -93,7 +94,7 @@ fn empty_model(literal_defaults: (&'static str, &'static str)) -> SemanticModel<
         effects: Vec::new(),
         inferred_throws: Vec::new(),
         call_fixes: Vec::new(),
-        literal_defaults,
+        core: Arc::clone(core),
     }
 }
 
@@ -139,19 +140,16 @@ fn check_defaults<'s, 'a>(
 }
 
 fn differs(expected: &Type<'_>, actual: &Type<'_>) -> bool {
-    expected != actual && *actual != Type::Builtin("Never")
+    expected != actual && *actual != Type::Builtin(Primitive::Never)
 }
 
 pub(crate) fn analyze<'a>(
     files: &[(&SourceFile<'a>, &'a str)],
     layout: Option<&super::module::PackageLayout>,
     core_files: &[usize],
-    literal_defaults: (&'static str, &'static str),
+    core: &Arc<CoreTypes>,
 ) -> Vec<SemanticModel<'a>> {
-    let mut models: Vec<_> = files
-        .iter()
-        .map(|_| empty_model(literal_defaults))
-        .collect();
+    let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
     let modules = Modules::new(files, layout, core_files);
     for (file, (ast, source)) in files.iter().enumerate() {
         for (declaration, ty) in ast.types.iter().enumerate() {
@@ -249,9 +247,9 @@ pub(crate) fn analyze<'a>(
                         .get(&normalize(implementation.target.name.text))
                         .cloned()
                         .or_else(|| {
-                            is_builtin_type(implementation.target.name.text).then(|| {
-                                super::builtins::builtin_type(implementation.target.name.text)
-                            })
+                            core.is_builtin_type(implementation.target.name.text)
+                                .then(|| core.builtin_type(implementation.target.name.text))
+                                .flatten()
                         })
                 {
                     scope.insert("Self".into(), ty);
@@ -556,10 +554,7 @@ pub(crate) fn analyze<'a>(
     };
 
     // Collect the types first, so defaults can call functions declared later in the file.
-    let mut scratch: Vec<_> = files
-        .iter()
-        .map(|_| empty_model(literal_defaults))
-        .collect();
+    let mut scratch: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
     check_defaults(&declarations, &records, scope_for, &mut scratch);
     check_defaults(&declarations, &records, scope_for, &mut models);
 
@@ -653,14 +648,14 @@ fn call_shape<'a>(function: &FunctionInfo<'a>) -> CallShape<'a> {
     (function.type_parameters.len(), parameters)
 }
 
-fn shape_type<'a>(ty: &Type<'a>) -> ShapeType<'a> {
+fn shape_type(ty: &Type<'_>) -> ShapeType {
     match ty {
-        Type::Builtin(name) => ShapeType::Builtin(name),
+        Type::Builtin(primitive) => ShapeType::Builtin(*primitive),
         Type::Hole => unreachable!(),
         Type::Struct { index, .. } => ShapeType::Struct(*index),
         Type::Parameter { index, .. } => ShapeType::Parameter(*index),
-        Type::Applied(name, arguments) => {
-            ShapeType::Applied(name, arguments.iter().map(shape_type).collect())
+        Type::Applied(primitive, arguments) => {
+            ShapeType::Applied(*primitive, arguments.iter().map(shape_type).collect())
         }
     }
 }
@@ -852,9 +847,11 @@ impl<'a> SemanticModel<'a> {
         let target = &function.parameters[target_index];
         let actual = self.resolve_expected(expression, target.ty.as_ref(), body, scope);
         if matches!(target.ty, Some(Type::Parameter { .. })) {
-            target
-                .default_type
-                .replace(actual.clone().filter(|ty| *ty != Type::Builtin("Never")));
+            target.default_type.replace(
+                actual
+                    .clone()
+                    .filter(|ty| *ty != Type::Builtin(Primitive::Never)),
+            );
         }
         if let (Some(expected), Some(actual)) = (target.ty.as_ref(), actual)
             && !matches!(expected, Type::Parameter { .. })
@@ -881,7 +878,7 @@ impl<'a> SemanticModel<'a> {
         {
             return (false, self.argument_types(arguments, body, scope));
         }
-        let mut probe = empty_model(self.literal_defaults);
+        let mut probe = empty_model(&self.core);
         probe.locals.clone_from(&self.locals);
         let types = arguments
             .iter()
@@ -909,7 +906,7 @@ impl<'a> SemanticModel<'a> {
                     .value
                     .as_ref()
                     .and_then(|value| self.resolve_expression(value, body, scope));
-                body.unreachable |= ty == Some(Type::Builtin("Never"));
+                body.unreachable |= ty == Some(Type::Builtin(Primitive::Never));
                 ty
             })
             .collect()
@@ -936,7 +933,7 @@ impl<'a> SemanticModel<'a> {
                     .value
                     .as_ref()
                     .and_then(|value| self.resolve_expected(value, expected.as_ref(), body, scope));
-                body.unreachable |= resolved == Some(Type::Builtin("Never"));
+                body.unreachable |= resolved == Some(Type::Builtin(Primitive::Never));
                 resolved
             })
             .collect()
@@ -957,7 +954,7 @@ impl<'a> SemanticModel<'a> {
             slots,
         )?;
         loop {
-            let mut probe = empty_model(self.literal_defaults);
+            let mut probe = empty_model(&self.core);
             probe.locals.clone_from(&self.locals);
             let types = probe.contextual_arguments(
                 call.arguments,
@@ -1003,8 +1000,8 @@ impl<'a> SemanticModel<'a> {
         if let Some(info) = types
             .builtin_aliases
             .get(&normalized)
-            .copied()
-            .or_else(|| super::builtins::builtin_type_info(&normalized))
+            .or_else(|| self.core.info(&normalized))
+            .cloned()
         {
             let arity = info.parameters.len();
             if ty.arguments.len() != arity {
@@ -1025,16 +1022,15 @@ impl<'a> SemanticModel<'a> {
                     },
                     kind: SymbolKind::BuiltinType,
                 });
-                let canonical = info.canonical;
                 if arity == 0 {
-                    return Some(Type::Builtin(canonical));
+                    return Some(Type::Builtin(info.primitive));
                 }
                 let arguments = ty
                     .arguments
                     .iter()
                     .map(|argument| self.resolve_type(argument, function, parameters, types))
                     .collect::<Option<_>>()?;
-                return Some(Type::Applied(canonical, arguments));
+                return Some(Type::Applied(info.primitive, arguments));
             }
         }
         if !ty.arguments.is_empty() {
@@ -1070,10 +1066,10 @@ impl<'a> SemanticModel<'a> {
                 });
             }
             Some(ty.clone())
-        } else if is_builtin_type(ty.text) {
-            Some(super::builtins::builtin_type(ty.text))
+        } else if self.core.is_builtin_type(ty.text) {
+            self.core.builtin_type(ty.text)
         } else {
-            check_type(&mut self.diagnostics, ty);
+            self.core.check_type(&mut self.diagnostics, ty);
             None
         }
     }
@@ -1107,7 +1103,7 @@ impl<'a> SemanticModel<'a> {
                         && binding.ty.is_none()
                         && actual
                             .as_ref()
-                            .is_some_and(|ty| *ty != Type::Builtin("Never"))
+                            .is_some_and(|ty| *ty != Type::Builtin(Primitive::Never))
                         && self.diagnostics.len() == diagnostics_before;
                     if let Some(name) = &binding.name {
                         if declared.insert(name.text) {
@@ -1140,9 +1136,9 @@ impl<'a> SemanticModel<'a> {
                         .map(|target| self.place(target, body, scope));
                     let body = Body {
                         unreachable: body.unreachable
-                            || place
-                                .as_ref()
-                                .is_some_and(|(ty, _)| *ty == Some(Type::Builtin("Never"))),
+                            || place.as_ref().is_some_and(|(ty, _)| {
+                                *ty == Some(Type::Builtin(Primitive::Never))
+                            }),
                         ..body
                     };
                     let expected = place.as_ref().and_then(|(ty, _)| ty.as_ref());
@@ -1170,9 +1166,9 @@ impl<'a> SemanticModel<'a> {
                     }
                     if place
                         .as_ref()
-                        .is_some_and(|(ty, _)| *ty == Some(Type::Builtin("Never")))
+                        .is_some_and(|(ty, _)| *ty == Some(Type::Builtin(Primitive::Never)))
                     {
-                        Some(Type::Builtin("Never"))
+                        Some(Type::Builtin(Primitive::Never))
                     } else {
                         actual
                     }
@@ -1181,7 +1177,7 @@ impl<'a> SemanticModel<'a> {
                     .as_ref()
                     .and_then(|value| self.resolve_expression(value, body, scope)),
             };
-            diverges |= result == Some(Type::Builtin("Never"));
+            diverges |= result == Some(Type::Builtin(Primitive::Never));
         }
         let result = match &block.tail {
             Some(tail) => {
@@ -1198,10 +1194,10 @@ impl<'a> SemanticModel<'a> {
                     scope,
                 )
             }
-            None => Some(Type::Builtin("Unit")),
+            None => Some(Type::Builtin(Primitive::Unit)),
         };
         if diverges {
-            Some(Type::Builtin("Never"))
+            Some(Type::Builtin(Primitive::Never))
         } else {
             result
         }
@@ -1348,10 +1344,10 @@ impl<'a> SemanticModel<'a> {
         let Some(base) = base else {
             return (None, false);
         };
-        if base == Type::Builtin("Never") {
+        if base == Type::Builtin(Primitive::Never) {
             return (Some(base), true);
         }
-        if let Type::Applied("Entry", arguments) = &base {
+        if let Type::Applied(Primitive::Entry, arguments) = &base {
             let field = match name.text {
                 "key" => arguments.first(),
                 "value" => arguments.get(1),
@@ -1444,11 +1440,14 @@ impl<'a> SemanticModel<'a> {
     }
 
     fn number(&mut self, target: &'a str, value: &Text<'a>, fractional: bool) -> Option<Type<'a>> {
-        if let Err(message) = super::literals::number_type(target, value.text, fractional) {
+        let primitive = self.core.info(target).map(|info| info.primitive);
+        if let Err(message) =
+            super::literals::number_type(primitive, target, value.text, fractional)
+        {
             self.report("nv::semantic::numeric_literal", message, value.span.clone());
             return None;
         }
-        Some(super::builtins::builtin_type(target))
+        self.core.builtin_type(target)
     }
 
     fn string(&mut self, value: &Text<'a>) -> Option<Type<'a>> {
@@ -1460,7 +1459,7 @@ impl<'a> SemanticModel<'a> {
             );
             return None;
         }
-        Some(Type::Builtin("String"))
+        Some(Type::Builtin(Primitive::String))
     }
 
     fn resolve_expression_type(
@@ -1480,7 +1479,7 @@ impl<'a> SemanticModel<'a> {
                     ..scope
                 };
                 let result = self.resolve_expected(stage, expected, body, stage_scope);
-                if input == Some(Type::Builtin("Never")) {
+                if input == Some(Type::Builtin(Primitive::Never)) {
                     input
                 } else {
                     result
@@ -1489,8 +1488,8 @@ impl<'a> SemanticModel<'a> {
             Expr::Name(name) if name.text == "_" && scope.pipe.is_some() => {
                 scope.pipe.and_then(Clone::clone)
             }
-            Expr::Integer(value) => self.number(self.literal_defaults.0, value, false),
-            Expr::Float(value) => self.number(self.literal_defaults.1, value, true),
+            Expr::Integer(value) => self.number(self.core.literal_defaults.0, value, false),
+            Expr::Float(value) => self.number(self.core.literal_defaults.1, value, true),
             Expr::NumericLiteral {
                 target,
                 value,
@@ -1499,7 +1498,7 @@ impl<'a> SemanticModel<'a> {
             } => self.number(target.text, value, *fractional),
             Expr::String(value) => self.string(value),
             Expr::Collection { .. } => self.collection(expression, expected, body, scope),
-            Expr::Boolean(_) => Some(Type::Builtin("Bool")),
+            Expr::Boolean(_) => Some(Type::Builtin(Primitive::Bool)),
             Expr::Field { base, name, .. } => {
                 let ty = self.resolve_expression(base, body, scope);
                 self.resolve_field(ty, name, scope).0
@@ -1512,7 +1511,7 @@ impl<'a> SemanticModel<'a> {
             } => {
                 let condition_type = self.resolve_expression(condition, body, scope);
                 if let Some(actual) = condition_type.as_ref()
-                    && differs(&Type::Builtin("Bool"), actual)
+                    && differs(&Type::Builtin(Primitive::Bool), actual)
                 {
                     self.report(
                         "nv::semantic::condition_type",
@@ -1520,7 +1519,7 @@ impl<'a> SemanticModel<'a> {
                         expression_span(condition),
                     );
                 }
-                let diverges = condition_type == Some(Type::Builtin("Never"));
+                let diverges = condition_type == Some(Type::Builtin(Primitive::Never));
                 let body = Body {
                     unreachable: body.unreachable || diverges,
                     ..body
@@ -1528,12 +1527,12 @@ impl<'a> SemanticModel<'a> {
                 let left = self.resolve_block(then_branch, body, scope, expected);
                 let right = match else_branch {
                     Some(branch) => self.resolve_block(branch, body, scope, expected),
-                    None => Some(Type::Builtin("Unit")),
+                    None => Some(Type::Builtin(Primitive::Unit)),
                 };
                 match (left, right) {
                     _ if diverges => condition_type,
-                    (Some(Type::Builtin("Never")), right) => right,
-                    (left, Some(Type::Builtin("Never"))) => left,
+                    (Some(Type::Builtin(Primitive::Never)), right) => right,
+                    (left, Some(Type::Builtin(Primitive::Never))) => left,
                     (Some(left), Some(right)) if left == right => Some(left),
                     (Some(left), Some(right)) => {
                         self.report(
@@ -1548,8 +1547,8 @@ impl<'a> SemanticModel<'a> {
             }
             Expr::Construct { span, arguments } => {
                 let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
-                if !contextual && argument_types.contains(&Some(Type::Builtin("Never"))) {
-                    return Some(Type::Builtin("Never"));
+                if !contextual && argument_types.contains(&Some(Type::Builtin(Primitive::Never))) {
+                    return Some(Type::Builtin(Primitive::Never));
                 }
                 let Some(owner) = function.owner.filter(|_| body.initializer_body) else {
                     self.report(
@@ -1644,8 +1643,8 @@ impl<'a> SemanticModel<'a> {
                 arguments,
             } => {
                 let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
-                if !contextual && argument_types.contains(&Some(Type::Builtin("Never"))) {
-                    return Some(Type::Builtin("Never"));
+                if !contextual && argument_types.contains(&Some(Type::Builtin(Primitive::Never))) {
+                    return Some(Type::Builtin(Primitive::Never));
                 }
                 let explicit = if let Some(types) = type_arguments {
                     let resolved: Vec<_> = types
@@ -2009,7 +2008,13 @@ impl<'a> SemanticModel<'a> {
                                 .as_ref()?
                                 .substitute(substitutions)?;
                             match &ty {
-                                Type::Applied("List" | "Set" | "Map" | "IndexMap", _) => {}
+                                Type::Applied(
+                                    Primitive::List
+                                    | Primitive::Set
+                                    | Primitive::Map
+                                    | Primitive::IndexMap,
+                                    _,
+                                ) => {}
                                 Type::Struct { name, .. }
                                     if scope.types.get(*name) == Some(&ty) => {}
                                 _ => return None,
@@ -2193,9 +2198,9 @@ impl<'a> SemanticModel<'a> {
         if contextual
             && self
                 .contextual_arguments(arguments, body, scope, target, slots, &substitutions)
-                .contains(&Some(Type::Builtin("Never")))
+                .contains(&Some(Type::Builtin(Primitive::Never)))
         {
-            return Some(Type::Builtin("Never"));
+            return Some(Type::Builtin(Primitive::Never));
         }
         let call_target = super::effects::CallTarget {
             id: index,
@@ -2421,7 +2426,7 @@ fn stronger_match(
             < right.parameters.len() - right_slots.len() + defaults
 }
 
-fn specificity(left: &ShapeType<'_>, right: &ShapeType<'_>) -> Option<bool> {
+fn specificity(left: &ShapeType, right: &ShapeType) -> Option<bool> {
     match (left, right) {
         (ShapeType::Parameter(_), ShapeType::Parameter(_)) => Some(false),
         (_, ShapeType::Parameter(_)) => Some(true),

@@ -4,7 +4,7 @@ use crate::semantic::{
     effects::{CallTarget, Effect},
     model::{DeclarationId, FunctionInfo, Reference, SemanticModel, SymbolKind},
     records::TypeScope,
-    types::Type,
+    types::{Primitive, Type},
 };
 use std::collections::HashMap;
 
@@ -83,11 +83,11 @@ pub(super) fn validate_collection_impl<'a>(
     let CollectionContract { entries, name, .. } = *contract;
     let inputs: Vec<_> = contract.aliases.iter().map(|(_, ty)| ty.clone()).collect();
     let element = if entries {
-        Type::Applied("Entry", inputs.clone().into())
+        Type::Applied(Primitive::Entry, inputs.clone().into())
     } else {
         inputs[0].clone()
     };
-    let parameter = Type::Applied("List", [element].into());
+    let parameter = Type::Applied(Primitive::List, [element].into());
     if implementation
         .constructor
         .name
@@ -153,7 +153,8 @@ impl<'a> SemanticModel<'a> {
             .as_ref()
             .map(|target| target.name.text)
             .or(match expected.as_ref() {
-                Some(Type::Applied(name, _) | Type::Struct { name, .. }) => Some(*name),
+                Some(Type::Applied(primitive, _)) => Some(primitive.display()),
+                Some(Type::Struct { name, .. }) => Some(*name),
                 _ => None,
             })
             .unwrap_or(if *entries { "Map" } else { "List" });
@@ -195,7 +196,7 @@ impl<'a> SemanticModel<'a> {
             None => vec![None; arity],
         };
         if let Some(Type::Applied(expected, arguments)) = expected
-            && expected == name
+            && expected.display() == name
         {
             for (ty, expected) in types.iter_mut().zip(arguments.iter()) {
                 *ty = (*expected != Type::Hole).then(|| expected.clone());
@@ -220,7 +221,7 @@ impl<'a> SemanticModel<'a> {
                     scope,
                 );
                 match (types[index].as_ref(), actual) {
-                    (_, Some(Type::Builtin("Never"))) => diverges = true,
+                    (_, Some(Type::Builtin(Primitive::Never))) => diverges = true,
                     (Some(want), Some(actual)) if want.contains_hole() => {
                         types[index] = Some(actual)
                     }
@@ -240,7 +241,7 @@ impl<'a> SemanticModel<'a> {
             return None;
         }
         if diverges {
-            return Some(Type::Builtin("Never"));
+            return Some(Type::Builtin(Primitive::Never));
         }
         if let Some((implementation, ty)) = custom {
             if !body.unreachable {
@@ -278,6 +279,13 @@ impl<'a> SemanticModel<'a> {
             );
             return None;
         };
-        Some(Type::Applied(name, types))
+        let primitive = match name {
+            "List" => Primitive::List,
+            "Set" => Primitive::Set,
+            "Map" => Primitive::Map,
+            "IndexMap" => Primitive::IndexMap,
+            _ => unreachable!("unsupported collection targets are rejected above"),
+        };
+        Some(Type::Applied(primitive, types))
     }
 }
