@@ -47,9 +47,10 @@ impl ModuleDocuments<'_> {
         file: FileId,
         span: std::ops::Range<usize>,
     ) -> Option<Location> {
-        if let Some((path, source)) = analysis.bundled_source(file) {
+        if let Some(source) = analysis.bundled_source(file) {
+            let path = crate::core_cache::bundled_path(&source)?;
             let uri = Url::from_file_path(path).ok()?.as_str().parse().ok()?;
-            Some(Location::new(uri, position::lsp_range(source, span)))
+            Some(Location::new(uri, position::lsp_range(source.text, span)))
         } else {
             let (uri, document) = self.files.get(file.index())?;
             Some(Location::new(
