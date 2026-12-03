@@ -1139,3 +1139,58 @@ fn operation_providers_and_documentation_work_across_workspace_packages() {
     assert!(hover.contains("dpi: Int = 300"), "{hover}");
     assert!(hover.contains("sets its print density"), "{hover}");
 }
+
+#[test]
+fn check_reports_manifest_and_workspace_errors() {
+    use std::{
+        fs,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let fixture = Fixture(
+        std::env::temp_dir().join(format!("nieve-manifest-{}-{unique}", std::process::id())),
+    );
+    let write = |relative: &str, text: &str| {
+        let file = fixture.0.join(relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write("workspace.nv", "// Outer workspace.\n");
+    write("inner/workspace.nv", "// Nested workspace.\n");
+    write("inner/packages/nv/package.nv", "#![project::package(nv)]\n");
+    write(
+        "inner/packages/nv/src/main.nv",
+        "function main() -> Int { 1 }\n",
+    );
+
+    let package = fixture.0.join("inner/packages/nv");
+    let output = nieve(&["check", package.to_str().unwrap(), "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let diagnostics: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let codes: Vec<_> = diagnostics
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|diagnostic| diagnostic["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            "nv::project::reserved_package_name",
+            "nv::project::nested_workspace"
+        ],
+        "{diagnostics:#}"
+    );
+}

@@ -10,7 +10,7 @@ use nieve_analysis::{FileId, SourceAnalysis as _, analyze_files, parse};
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
-use super::{Session, Snapshot, Vfs};
+use super::{PackageData, PackageKind, Session, Snapshot, SourceFile, Vfs};
 
 fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -29,6 +29,15 @@ impl Vfs for MemoryVfs {
             .cloned()
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
+}
+
+fn detached(session: &mut Session, file: SourceFile) -> PackageData {
+    session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    )
 }
 
 #[test]
@@ -60,11 +69,7 @@ fn standalone_files_match_the_one_pass_analysis() {
         .filter(|path| path.extension().is_some_and(|extension| extension == "nv"))
         .collect();
     paths.sort();
-    let files: Vec<_> = paths
-        .iter()
-        .map(|path| session.load_file(path).unwrap())
-        .collect();
-    let package = session.set_package(VfsPath::canonical(&directory).unwrap(), files.clone(), None);
+    let package = session.load_detached(&directory, &paths).unwrap();
     let snapshot = session.snapshot();
 
     let texts: Vec<_> = paths
@@ -78,7 +83,8 @@ fn standalone_files_match_the_one_pass_analysis() {
         .map(|(p, t)| (p, t.as_str()))
         .collect();
     let expected = analyze_files(&inputs);
-    for (index, &file) in files.iter().enumerate() {
+    for (index, path) in paths.iter().enumerate() {
+        let file = session.load_file(path).unwrap();
         let actual = snapshot.diagnostics(package, file).unwrap().unwrap();
         assert!(!actual.is_empty(), "{}", paths[index].display());
         assert_eq!(actual, expected.diagnostics(FileId::new(index)));
@@ -94,7 +100,7 @@ fn unsaved_text_comes_from_the_vfs_and_edits_update_diagnostics() {
     )]));
     let mut session = Session::with_vfs(Box::new(vfs));
     let file = session.load_file(&path).unwrap();
-    let package = session.set_package(VfsPath::in_memory("/memory"), vec![file], None);
+    let package = detached(&mut session, file);
     assert_eq!(
         session.snapshot().diagnostics(package, file).unwrap(),
         Some(Vec::new())
@@ -118,7 +124,7 @@ fn setting_the_same_text_does_not_reanalyze() {
     let mut session = Session::with_event_log(Box::new(MemoryVfs(HashMap::new())), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let file = session.set_file_text(path.clone(), "function main() -> Int { 1 }".into());
-    let package = session.set_package(VfsPath::in_memory("/memory"), vec![file], None);
+    let package = detached(&mut session, file);
     let _ = session.snapshot().analysis(package).unwrap();
     let executions = |log: &Mutex<Vec<salsa::Event>>| {
         std::mem::take(&mut *log.lock().unwrap())
@@ -142,7 +148,7 @@ fn writing_cancels_queries_on_live_snapshots() {
     let mut session = Session::new();
     let path = VfsPath::in_memory("/memory/main.nv");
     let file = session.set_file_text(path.clone(), "function main() -> Int { 1 }".into());
-    let package = session.set_package(VfsPath::in_memory("/memory"), vec![file], None);
+    let package = detached(&mut session, file);
     let snapshot = session.snapshot();
     let (started, ready) = mpsc::channel();
     let reader = thread::spawn(move || {

@@ -1,9 +1,12 @@
 //! The long-lived analysis session and the snapshots it hands out.
 //!
-//! A [`Session`] owns the analysis database and is the only writer: it reads files through a
-//! [`Vfs`], parses them, and stores text and parse as inputs. A [`Snapshot`] is a cloned,
-//! read-only database handle that can move to another thread. Writing to the session cancels
-//! queries still running on older snapshots; their methods then return [`Cancelled`].
+//! A [`Session`] owns the analysis database and is the only writer: it discovers packages and
+//! workspaces, reads files through a [`Vfs`], parses them, and stores text and parse as inputs.
+//! A [`Snapshot`] is a cloned, read-only database handle that can move to another thread.
+//! Writing to the session cancels queries still running on older snapshots; their methods then
+//! return [`Cancelled`].
+
+mod discovery;
 
 use std::{
     collections::HashMap,
@@ -14,13 +17,15 @@ use std::{
 };
 
 use nieve_analysis::{
-    Diagnostic, FileId, ModuleAnalysis, Package, ParsedSource,
-    db::{self, Database, PackageLayout, SessionConfig},
+    Diagnostic, FileId, ModuleAnalysis, ParsedSource,
+    db::{self, Database, PackageGraph, SessionConfig},
 };
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
-pub use nieve_analysis::db::{PackageData, SourceFile};
+pub use nieve_analysis::db::{
+    PackageData, PackageKind, ProjectDiagnostic, SourceFile, WorkspaceData,
+};
 pub use salsa::Cancelled;
 
 /// Where the session reads file text from.
@@ -43,7 +48,8 @@ pub struct Session {
     vfs: Box<dyn Vfs>,
     files: HashMap<VfsPath, SourceFile>,
     packages: HashMap<VfsPath, PackageData>,
-    core: SessionConfig,
+    workspaces: HashMap<VfsPath, WorkspaceData>,
+    config: SessionConfig,
 }
 
 impl Default for Session {
@@ -65,19 +71,20 @@ impl Session {
     }
 
     fn with_database(mut db: Database, vfs: Box<dyn Vfs>) -> Self {
-        let core = db::load_core(&mut db);
+        let config = db::load_core(&mut db);
         Self {
             db,
             vfs,
             files: HashMap::new(),
             packages: HashMap::new(),
-            core,
+            workspaces: HashMap::new(),
+            config,
         }
     }
 
-    /// The bundled `nv` modules.
-    pub fn core_files(&self) -> &[SourceFile] {
-        self.core.core(&self.db)
+    /// The bundled `nv` package.
+    pub fn core(&self) -> PackageData {
+        self.config.core(&self.db)
     }
 
     /// Set the text of `path`, creating the file input on first use. The session parses the text.
@@ -95,13 +102,16 @@ impl Session {
     }
 
     /// Read `path` through the VFS unless the session already has it, and return its input.
+    /// Errors name `path` as given.
     pub fn load_file(&mut self, path: &Path) -> io::Result<SourceFile> {
-        let path = VfsPath::new(path)?;
-        if let Some(&file) = self.files.get(&path) {
+        let with_path =
+            |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+        let key = VfsPath::new(path).map_err(with_path)?;
+        if let Some(&file) = self.files.get(&key) {
             return Ok(file);
         }
-        let text = self.vfs.read_to_string(path.as_path())?;
-        Ok(self.set_file_text(path, text.into()))
+        let text = self.vfs.read_to_string(key.as_path()).map_err(with_path)?;
+        Ok(self.set_file_text(key, text.into()))
     }
 
     /// The input for `path`, if the session has loaded it.
@@ -109,80 +119,122 @@ impl Session {
         self.files.get(path).copied()
     }
 
-    /// Create or update the analysis unit rooted at `root`.
+    /// The package rooted at `root`, if the session has loaded it.
+    pub fn package(&self, root: &VfsPath) -> Option<PackageData> {
+        self.packages.get(root).copied()
+    }
+
+    /// Create or update the package rooted at `root`. Files are kept sorted by path.
     pub fn set_package(
         &mut self,
         root: VfsPath,
-        files: Vec<SourceFile>,
-        layout: Option<PackageLayout>,
+        kind: PackageKind,
+        manifest: Option<SourceFile>,
+        mut files: Vec<SourceFile>,
     ) -> PackageData {
-        if let Some(&package) = self.packages.get(&root) {
+        files.sort_by(|left, right| left.path(&self.db).cmp(right.path(&self.db)));
+        files.dedup();
+        let package = if let Some(&package) = self.packages.get(&root) {
+            if package.kind(&self.db) != kind {
+                package.set_kind(&mut self.db).to(kind);
+            }
+            if package.manifest(&self.db) != manifest {
+                package.set_manifest(&mut self.db).to(manifest);
+            }
             if *package.files(&self.db) != files {
                 package.set_files(&mut self.db).to(files);
             }
-            if *package.layout(&self.db) != layout {
-                package.set_layout(&mut self.db).to(layout);
-            }
-            return package;
-        }
-        let package = PackageData::new(&self.db, root.clone(), files, layout);
-        self.packages.insert(root, package);
+            package
+        } else {
+            let package = PackageData::new(&self.db, root.clone(), kind, manifest, files);
+            self.packages.insert(root, package);
+            package
+        };
+        self.update_config();
         package
     }
 
-    /// Load the package at `root` with the files of its workspace dependencies and the manifests
-    /// that own them. Two spellings of the same directory yield the same package.
-    pub fn load_package(&mut self, root: &Path) -> io::Result<PackageData> {
-        let package = Package::at(root)?.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("{}: no package.nv", root.display()),
-            )
-        })?;
-        let paths = package.analysis_source_files()?;
-        self.load_package_files(root, &paths)
-    }
-
-    /// Load the package at `root` as an analysis unit over exactly `paths`, for example the
-    /// package's own files plus a loose file being checked in its context.
-    pub fn load_package_files(
+    /// Create or update the workspace rooted at `root`.
+    pub fn set_workspace(
         &mut self,
-        root: &Path,
-        paths: &[PathBuf],
-    ) -> io::Result<PackageData> {
-        let root = VfsPath::canonical(root)?;
-        let files = self.load_files(paths)?;
-        let source_root = root.as_path().join("src");
-        let manifests = nieve_analysis::read_manifests(paths, &source_root);
-        Ok(self.set_package(
-            root,
-            files,
-            Some(PackageLayout {
-                source_root,
-                manifests,
-            }),
-        ))
+        root: VfsPath,
+        manifest: Option<SourceFile>,
+        members: Vec<PackageData>,
+    ) -> WorkspaceData {
+        let workspace = if let Some(&workspace) = self.workspaces.get(&root) {
+            if workspace.manifest(&self.db) != manifest {
+                workspace.set_manifest(&mut self.db).to(manifest);
+            }
+            if *workspace.members(&self.db) != members {
+                workspace.set_members(&mut self.db).to(members);
+            }
+            workspace
+        } else {
+            let workspace = WorkspaceData::new(&self.db, root.clone(), manifest, members);
+            self.workspaces.insert(root, workspace);
+            workspace
+        };
+        self.update_config();
+        workspace
     }
 
-    /// Load `paths` as standalone files that see each other and the bundled package, but no
-    /// package manifest. The unit is identified by `directory`.
-    pub fn load_standalone(
+    /// Add `paths` to a package's files, for example a loose file checked in the context of the
+    /// package whose source tree contains it.
+    pub fn include_files(&mut self, package: PackageData, paths: &[PathBuf]) -> io::Result<()> {
+        let mut files = package.files(&self.db).clone();
+        for path in paths {
+            files.push(self.load_file(path)?);
+        }
+        let root = package.root(&self.db).clone();
+        let kind = package.kind(&self.db);
+        let manifest = package.manifest(&self.db);
+        self.set_package(root, kind, manifest, files);
+        Ok(())
+    }
+
+    /// Load `paths` as detached files: they see the bundled package and each other, but belong
+    /// to no package. The unit is identified by `directory`.
+    pub fn load_detached(
         &mut self,
         directory: &Path,
         paths: &[PathBuf],
     ) -> io::Result<PackageData> {
-        let files = self.load_files(paths)?;
-        Ok(self.set_package(VfsPath::new(directory)?, files, None))
-    }
-
-    fn load_files(&mut self, paths: &[PathBuf]) -> io::Result<Vec<SourceFile>> {
-        paths.iter().map(|path| self.load_file(path)).collect()
+        let files = paths
+            .iter()
+            .map(|path| self.load_file(path))
+            .collect::<io::Result<_>>()?;
+        Ok(self.set_package(VfsPath::new(directory)?, PackageKind::Detached, None, files))
     }
 
     /// A read-only view of the current inputs that can move to another thread.
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             db: self.db.clone(),
+            config: self.config,
+        }
+    }
+
+    fn update_config(&mut self) {
+        let mut packages: Vec<_> = self.packages.iter().collect();
+        packages.sort_by(|left, right| left.0.cmp(right.0));
+        let packages: Vec<_> = packages.into_iter().map(|(_, &package)| package).collect();
+        let mut workspaces: Vec<_> = self.workspaces.iter().collect();
+        workspaces.sort_by(|left, right| left.0.cmp(right.0));
+        let workspaces: Vec<_> = workspaces
+            .into_iter()
+            .map(|(_, &workspace)| workspace)
+            .collect();
+        if *self.config.packages(&self.db) != packages {
+            self.config
+                .set_packages(&mut self.db)
+                .with_durability(Durability::LOW)
+                .to(packages);
+        }
+        if *self.config.workspaces(&self.db) != workspaces {
+            self.config
+                .set_workspaces(&mut self.db)
+                .with_durability(Durability::LOW)
+                .to(workspaces);
         }
     }
 
@@ -196,25 +248,28 @@ impl Session {
 /// input after this snapshot was taken.
 pub struct Snapshot {
     db: Database,
+    config: SessionConfig,
 }
 
 impl Snapshot {
-    /// The analysis of a package or a set of standalone files.
+    /// The analysis of a package together with its dependencies, or of detached files.
     pub fn analysis(&self, package: PackageData) -> Result<&ModuleAnalysis, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| db::package_analysis(&self.db, package)))
     }
 
-    /// Diagnostics for `file` as analyzed within `package`, or `None` if the package does not
-    /// contain the file.
+    /// Diagnostics for `file` as analyzed within `package`, or `None` if that analysis does not
+    /// read the file.
     pub fn diagnostics(
         &self,
         package: PackageData,
         file: SourceFile,
     ) -> Result<Option<Vec<Diagnostic>>, Cancelled> {
-        let index = package
-            .files(&self.db)
-            .iter()
-            .position(|&other| other == file);
+        let index = Cancelled::catch(AssertUnwindSafe(|| {
+            db::package_inputs(&self.db, package)
+                .files
+                .iter()
+                .position(|&other| other == file)
+        }))?;
         let Some(index) = index else {
             return Ok(None);
         };
@@ -223,6 +278,35 @@ impl Snapshot {
                 .diagnostics(FileId::new(index))
                 .to_vec(),
         ))
+    }
+
+    /// The resolved package graph of everything the session has loaded.
+    pub fn graph(&self) -> Result<&PackageGraph, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::package_graph(&self.db, self.config)
+        }))
+    }
+
+    /// Manifest and workspace errors that concern `package`: those in its own manifest and in
+    /// the manifests of the workspaces that list it.
+    pub fn project_diagnostics(
+        &self,
+        package: PackageData,
+    ) -> Result<Vec<ProjectDiagnostic>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            let mut files: Vec<_> = package.manifest(&self.db).into_iter().collect();
+            for &workspace in self.config.workspaces(&self.db) {
+                if db::workspace_packages(&self.db, workspace).contains(&package) {
+                    files.extend(workspace.manifest(&self.db));
+                }
+            }
+            db::package_graph(&self.db, self.config)
+                .diagnostics()
+                .iter()
+                .filter(|diagnostic| files.contains(&diagnostic.file))
+                .cloned()
+                .collect()
+        }))
     }
 
     /// The text of `file`.
@@ -240,7 +324,7 @@ impl Snapshot {
         file.path(&self.db)
     }
 
-    /// The files of `package`, in analysis order.
+    /// The package's own files, sorted by path.
     pub fn package_files(&self, package: PackageData) -> &[SourceFile] {
         package.files(&self.db)
     }
@@ -251,5 +335,7 @@ impl Snapshot {
     }
 }
 
+#[cfg(test)]
+mod graph_tests;
 #[cfg(test)]
 mod tests;
