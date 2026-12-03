@@ -102,18 +102,14 @@ pub(crate) fn module_path(relative: &Path) -> String {
 }
 
 impl ModuleAnalysis {
-    /// Wrap models computed for a package's inputs. Syntax errors replace the semantic
-    /// diagnostics they overlap, as [`with_syntax_errors`] describes. `paths` are every input's path and
-    /// the current package's source root, which import completion and fixes read.
+    /// Wrap models computed for a package's inputs, whose diagnostics already include syntax
+    /// errors. `paths` are every input's path and the current package's source root, which
+    /// import completion and fixes read.
     pub(crate) fn from_models(
-        files: &[&ParsedSource],
-        mut models: Vec<SemanticModel>,
+        models: Vec<SemanticModel>,
         origins: Vec<ModuleOrigin>,
         paths: Option<(Vec<PathBuf>, PathBuf)>,
     ) -> Self {
-        for (parsed, model) in files.iter().zip(&mut models) {
-            model.diagnostics = with_syntax_errors(parsed.syntax_diagnostics(), &model.diagnostics);
-        }
         Self {
             models,
             origins,

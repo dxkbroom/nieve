@@ -290,21 +290,16 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
     let effects: Vec<_> = (0..scope.function_count())
         .map(|index| effects::function_effects(db, FunctionId::at(db, package, index)).clone())
         .collect();
-    scope.finish_with(&mut models, &effects);
-    for (file, model) in models.iter_mut().enumerate() {
-        model.map_positions(file, &|file, position| files[file].absolute(position));
+    scope.label_effects(&mut models, &effects);
+    for (index, model) in models.iter_mut().enumerate() {
+        model.map_positions(index, &|file, position| files[file].absolute(position));
+        model.set_diagnostics(
+            file_diagnostics(db, package, inputs.files[index])
+                .clone()
+                .unwrap_or_default(),
+        );
     }
-    let parsed: Vec<_> = inputs
-        .files
-        .iter()
-        .map(|file| file.parse(db).source())
-        .collect();
-    ModuleAnalysis::from_models(
-        &parsed,
-        models,
-        inputs.origins.clone(),
-        analysis_paths(db, package),
-    )
+    ModuleAnalysis::from_models(models, inputs.origins.clone(), analysis_paths(db, package))
 }
 
 /// Input paths and the source root of a user package, which import completion and fixes read.

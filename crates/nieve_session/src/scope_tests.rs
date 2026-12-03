@@ -129,8 +129,13 @@ fn editing_a_body_does_not_recompute_the_package_scope() {
     assert_eq!(diagnostics, Vec::new());
     let edited = executed(&session, &log);
     assert!(edited.contains(&"item_tree".to_owned()), "{edited:?}");
+    // Diagnostics come from the edited file's own query; nothing merges the package's bodies.
     assert!(
-        edited.contains(&"package_analysis".to_owned()),
+        edited.contains(&"file_diagnostics".to_owned()),
+        "{edited:?}"
+    );
+    assert!(
+        !edited.contains(&"package_analysis".to_owned()),
         "{edited:?}"
     );
     assert!(!edited.contains(&"package_scope".to_owned()), "{edited:?}");

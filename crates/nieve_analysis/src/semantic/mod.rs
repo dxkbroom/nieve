@@ -23,8 +23,8 @@ pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
-pub(crate) use module::module_path;
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
+pub(crate) use module::{module_path, with_syntax_errors};
 pub(crate) use resolve::{PackageScope, analyze_scope};
 pub(crate) use signature::ScopeKeys;
 pub use signature::{

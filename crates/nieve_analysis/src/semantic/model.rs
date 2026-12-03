@@ -202,6 +202,11 @@ impl SemanticModel {
         }
     }
 
+    /// Replace the diagnostics with `diagnostics`, computed per file by the database.
+    pub(crate) fn set_diagnostics(&mut self, diagnostics: Vec<Diagnostic>) {
+        self.diagnostics = diagnostics;
+    }
+
     /// Append what one body added, as returned by `PackageScope::infer_body`.
     pub(crate) fn append_body(&mut self, body: &SemanticModel) {
         let offset = self.declarations.len();

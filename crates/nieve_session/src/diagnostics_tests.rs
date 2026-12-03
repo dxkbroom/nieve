@@ -28,6 +28,7 @@ fn syntax_errors_are_reported_with_semantic_diagnostics() {
     let codes = |session: &Session| -> Vec<&'static str> {
         let snapshot = session.snapshot();
         file_diagnostics(&snapshot.db, package, file)
+            .as_ref()
             .unwrap()
             .iter()
             .map(|diagnostic| diagnostic.code)
@@ -91,7 +92,8 @@ fn unchanged_diagnostics_are_not_republished() {
     assert_eq!(error_count(&session.snapshot().db, package), 1);
     let _ = executed(&session);
 
-    // An edit after the error changes no diagnostic: they are recomputed and compare equal.
+    // An edit after the error changes no diagnostic: the file's diagnostics are recomputed and
+    // compare equal, so neither the package's list nor its reader runs again.
     session.set_file_text(
         path.clone(),
         text(indoc! {r#"
@@ -101,7 +103,8 @@ fn unchanged_diagnostics_are_not_republished() {
     );
     assert_eq!(error_count(&session.snapshot().db, package), 1);
     let ran = executed(&session);
-    assert!(ran.contains(&"package_diagnostics".to_owned()), "{ran:?}");
+    assert!(ran.contains(&"file_diagnostics".to_owned()), "{ran:?}");
+    assert!(!ran.contains(&"package_diagnostics".to_owned()), "{ran:?}");
     assert!(!ran.contains(&"error_count".to_owned()), "{ran:?}");
 
     // A new error does reach the reader.

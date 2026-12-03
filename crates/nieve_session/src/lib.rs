@@ -305,7 +305,7 @@ impl Snapshot {
         file: SourceFile,
     ) -> Result<Option<Vec<Diagnostic>>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
-            db::file_diagnostics(&self.db, package, file).map(<[Diagnostic]>::to_vec)
+            db::file_diagnostics(&self.db, package, file).clone()
         }))
     }
 
@@ -394,9 +394,9 @@ mod graph_tests;
 #[cfg(test)]
 mod host_tests;
 #[cfg(test)]
-mod latency_tests;
-#[cfg(test)]
 mod ide_tests;
+#[cfg(test)]
+mod latency_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]

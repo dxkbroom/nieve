@@ -4,9 +4,13 @@
 //! interact poorly with the `function_effects` cycle. The policy is unchanged: a file with
 //! syntax errors reports those instead of its semantic diagnostics.
 
-use nieve_base::{Diagnostic, FileId};
+use nieve_base::Diagnostic;
 
-use super::{Db, PackageData, SourceFile, package_analysis, package_inputs};
+use super::{
+    Db, FunctionId, PackageData, SourceFile, bodies::infer_body, effects::function_effects,
+    package_functions, package_inputs, package_scope, virtual_file,
+};
+use crate::semantic::with_syntax_errors;
 
 /// The diagnostics of one file of a package's analysis inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,27 +24,69 @@ pub struct FileDiagnostics {
 /// that read it are not re-run when an edit leaves every diagnostic as it was.
 #[salsa::tracked(returns(ref))]
 pub fn package_diagnostics(db: &dyn Db, package: PackageData) -> Vec<FileDiagnostics> {
-    let analysis = package_analysis(db, package);
     package_inputs(db, package)
         .files
         .iter()
-        .enumerate()
-        .map(|(index, &file)| FileDiagnostics {
+        .map(|&file| FileDiagnostics {
             file,
-            diagnostics: analysis.diagnostics(FileId::new(index)).to_vec(),
+            diagnostics: file_diagnostics(db, package, file)
+                .clone()
+                .unwrap_or_default(),
         })
         .collect()
 }
 
 /// The diagnostics of `file` as analyzed within `package`, or `None` if that analysis does not
-/// read the file.
+/// read the file: syntax errors, and the semantic diagnostics that do not overlap one.
+///
+/// Built from the file's part of the package scope, the bodies it declares, what their callees
+/// throw and the package's initializer delegations, so editing a body re-runs that body and
+/// this query for its file, not the merge of every body in the package.
+#[salsa::tracked(returns(ref))]
 pub fn file_diagnostics(
     db: &dyn Db,
     package: PackageData,
     file: SourceFile,
-) -> Option<&[Diagnostic]> {
-    package_diagnostics(db, package)
+) -> Option<Vec<Diagnostic>> {
+    let index = package_inputs(db, package)
+        .files
         .iter()
-        .find(|entry| entry.file == file)
-        .map(|entry| entry.diagnostics.as_slice())
+        .position(|&input| input == file)?;
+    let scoped = package_scope(db, package);
+    let scope = &scoped.scope;
+    let bodies: Vec<_> = package_functions(db, package)
+        .iter()
+        .filter_map(|&function| {
+            let position = function.position(db)?;
+            (scope.declaration_file(position) == index)
+                .then(|| infer_body(db, function).0.as_ref())
+                .flatten()
+        })
+        .collect();
+    let escaping = |callee| function_effects(db, FunctionId::at(db, package, callee)).clone();
+    let mut diagnostics = scope.file_diagnostics(
+        &scoped.models[index],
+        &bodies,
+        initializer_delegations(db, package),
+        &escaping,
+    );
+    let text = virtual_file(db, file);
+    for diagnostic in &mut diagnostics {
+        diagnostic.span = text.absolute(diagnostic.span.start)..text.absolute(diagnostic.span.end);
+    }
+    Some(with_syntax_errors(
+        file.parse(db).source().syntax_diagnostics(),
+        &diagnostics,
+    ))
+}
+
+/// The callables each initializer of `package` delegates to. Compared, so editing a body that
+/// does not change a delegation leaves the cycle checks of other files alone.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn initializer_delegations(db: &dyn Db, package: PackageData) -> Vec<Vec<usize>> {
+    let scoped = package_scope(db, package);
+    let bodies = package_functions(db, package)
+        .iter()
+        .filter_map(|&function| infer_body(db, function).0.as_ref());
+    scoped.scope.delegations(scoped.models.iter().chain(bodies))
 }

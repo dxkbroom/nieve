@@ -760,13 +760,46 @@ impl PackageScope {
 
     /// Report effects with what each callable throws, then order each file's diagnostics by
     /// position.
-    pub(crate) fn finish_with(&self, models: &mut [SemanticModel], effects: &[EffectSet]) {
-        super::effects::report(&self.functions, &self.declarations, models, effects);
-        for model in models {
-            model
-                .diagnostics
-                .sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
+    /// Label signatures, calls and `throws` hints with what each callable throws.
+    pub(crate) fn label_effects(&self, models: &mut [SemanticModel], effects: &[EffectSet]) {
+        super::effects::label(&self.functions, &self.declarations, models, effects);
+    }
+
+    /// The callables each initializer delegates to, from the effects of `models`: every file's
+    /// model before bodies and every body.
+    pub(crate) fn delegations<'a>(
+        &self,
+        models: impl IntoIterator<Item = &'a SemanticModel>,
+    ) -> Vec<Vec<usize>> {
+        super::effects::delegations(self.functions.len(), models)
+    }
+
+    /// One file's semantic diagnostics: those of its model before bodies, then those of its
+    /// `bodies` in declaration order, then initializer cycles and escaping errors of their
+    /// effects, ordered by position. `escaping` gives what a callable throws.
+    pub(crate) fn file_diagnostics(
+        &self,
+        scoped: &SemanticModel,
+        bodies: &[&SemanticModel],
+        delegations: &[Vec<usize>],
+        escaping: &dyn Fn(usize) -> EffectSet,
+    ) -> Vec<crate::Diagnostic> {
+        let mut diagnostics = scoped.diagnostics.clone();
+        for body in bodies {
+            diagnostics.extend(body.diagnostics.iter().cloned());
         }
+        let effects = std::iter::once(scoped)
+            .chain(bodies.iter().copied())
+            .flat_map(|model| &model.effects);
+        super::effects::check(
+            &self.functions,
+            effects,
+            delegations,
+            escaping,
+            &mut diagnostics,
+        );
+        diagnostics.sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
+        diagnostics
     }
 
     /// The number of callables, including struct builders, which is the range of callee ids.

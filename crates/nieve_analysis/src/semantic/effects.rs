@@ -55,9 +55,9 @@ pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
         .collect()
 }
 
-/// Label signatures and calls with what callables throw, report initializer delegation cycles,
-/// and report errors that escape their declaration.
-pub(super) fn report(
+/// Label signatures and calls with what callables throw, and add the inferred `throws` hints of
+/// declarations without one.
+pub(super) fn label(
     functions: &[FunctionInfo],
     declarations: &[super::resolve::Declared],
     models: &mut [SemanticModel],
@@ -84,15 +84,6 @@ pub(super) fn report(
         }
     }
 
-    let mut delegations = vec![Vec::new(); functions.len()];
-    for effect in models.iter().flat_map(|model| &model.effects) {
-        if effect.delegation
-            && let Some(caller) = effect.caller
-        {
-            delegations[caller].push(effect.target.id);
-        }
-    }
-
     let function_indices: HashMap<_, _> = functions
         .iter()
         .enumerate()
@@ -115,33 +106,71 @@ pub(super) fn report(
                 call.signature.push_str(&label);
             }
         }
-        for effect in &model.effects {
-            if effect.delegation
-                && let Some(caller) = effect.caller
-                && reaches(effect.target.id, caller, &delegations)
-            {
-                model.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::initializer_cycle",
-                    message: "initializer delegation forms a cycle".into(),
-                    span: effect.span.clone(),
-                });
-            }
-            let errors = effect.target.each_error(&escaping[effect.target.id]);
-            let mut messages: Vec<_> = errors.filter_map(|ty| {
-                match effect.caller {
-                    None => Some(format!("default or constant expressions cannot throw `{ty}`")),
-                    Some(caller) => functions[caller].error_type.as_ref().filter(|allowed| **allowed != ty).cloned()
-                        .map(|allowed| format!("this expression throws `{ty}`, but the declaration allows `{allowed}`")),
-                }
-            }).collect();
-            messages.sort();
-            for message in messages {
-                model.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::escaping_error",
-                    message,
-                    span: effect.span.clone(),
-                });
-            }
+    }
+}
+
+/// The callables each initializer delegates to, from every effect in `models`.
+pub(super) fn delegations<'a>(
+    function_count: usize,
+    models: impl IntoIterator<Item = &'a SemanticModel>,
+) -> Vec<Vec<usize>> {
+    let mut delegations = vec![Vec::new(); function_count];
+    for effect in models.into_iter().flat_map(|model| &model.effects) {
+        if effect.delegation
+            && let Some(caller) = effect.caller
+        {
+            delegations[caller].push(effect.target.id);
+        }
+    }
+    delegations
+}
+
+/// Report initializer delegation cycles and errors that escape their declaration, for `effects`
+/// in order. `escaping` gives what a callable throws.
+pub(super) fn check<'a>(
+    functions: &[FunctionInfo],
+    effects: impl IntoIterator<Item = &'a Effect>,
+    delegations: &[Vec<usize>],
+    escaping: &dyn Fn(usize) -> EffectSet,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    for effect in effects {
+        if effect.delegation
+            && let Some(caller) = effect.caller
+            && reaches(effect.target.id, caller, delegations)
+        {
+            diagnostics.push(Diagnostic {
+                code: "nv::semantic::initializer_cycle",
+                message: "initializer delegation forms a cycle".into(),
+                span: effect.span.clone(),
+            });
+        }
+        let thrown = escaping(effect.target.id);
+        let errors = effect.target.each_error(&thrown);
+        let mut messages: Vec<_> = errors
+            .filter_map(|ty| match effect.caller {
+                None => Some(format!(
+                    "default or constant expressions cannot throw `{ty}`"
+                )),
+                Some(caller) => functions[caller]
+                    .error_type
+                    .as_ref()
+                    .filter(|allowed| **allowed != ty)
+                    .cloned()
+                    .map(|allowed| {
+                        format!(
+                            "this expression throws `{ty}`, but the declaration allows `{allowed}`"
+                        )
+                    }),
+            })
+            .collect();
+        messages.sort();
+        for message in messages {
+            diagnostics.push(Diagnostic {
+                code: "nv::semantic::escaping_error",
+                message,
+                span: effect.span.clone(),
+            });
         }
     }
 }

@@ -249,7 +249,7 @@ fn editing_a_source_file_keeps_the_graph() {
         })
         .collect();
     assert!(
-        executed.contains(&"package_analysis".to_owned()),
+        executed.contains(&"file_diagnostics".to_owned()),
         "{executed:?}"
     );
     for query in ["package_graph", "package_manifest", "package_inputs"] {
