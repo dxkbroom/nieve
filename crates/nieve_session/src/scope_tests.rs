@@ -52,7 +52,7 @@ fn walk(directory: &Path) -> Vec<PathBuf> {
 /// Every analysis unit in the examples: the bundled package, each package and workspace
 /// member, the module example as one detached unit, and each syntax and semantics example on
 /// its own.
-fn corpus(session: &mut Session) -> Vec<PackageData> {
+pub(super) fn corpus(session: &mut Session) -> Vec<PackageData> {
     let examples = examples();
     let mut units = vec![session.core()];
     for name in ["basic", "cold_chain", "upload_client"] {
