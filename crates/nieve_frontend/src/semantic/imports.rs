@@ -200,4 +200,53 @@ pub function unselected() -> Int { 0 }",
         );
         assert!(codes(crate::FileId::new(2)).is_empty());
     }
+
+    #[test]
+    fn resolves_workspace_dependencies_from_in_memory_manifests() {
+        let app = "#![scope::import(shapes::area, members: [square])]
+
+function main() -> Int { square(3) }";
+        let area = "pub function square(_ side: Int) -> Int { side * side }";
+        let parsed = [parse(app).unwrap(), parse(area).unwrap()];
+        let inputs = [(&parsed[0], app), (&parsed[1], area)];
+        // None of these paths exist: every package fact comes from the manifests below.
+        let workspace = Path::new("/nieve-in-memory/workspace/packages");
+        let paths = vec![
+            workspace.join("app/src/main.nv"),
+            workspace.join("shapes/src/area.nv"),
+        ];
+        let codes = |app_manifest: &str| {
+            let manifests = crate::PackageManifests::from([
+                (workspace.join("app"), app_manifest.to_owned()),
+                (
+                    workspace.join("shapes"),
+                    "#![project::package(shapes)]".to_owned(),
+                ),
+            ]);
+            let analysis = crate::analyze_package_with_manifests(
+                &inputs,
+                paths.clone(),
+                &workspace.join("app/src"),
+                manifests,
+            );
+            analysis
+                .diagnostics(crate::FileId::new(0))
+                .iter()
+                .map(|diagnostic| diagnostic.code)
+                .collect::<Vec<_>>()
+        };
+
+        assert!(
+            codes(
+                "#![project::package(app)]
+#![project::dependency(shapes, source: workspace())]"
+            )
+            .is_empty()
+        );
+        let undeclared = codes("#![project::package(app)]");
+        assert!(
+            undeclared.contains(&"nv::semantic::unknown_module"),
+            "{undeclared:?}"
+        );
+    }
 }

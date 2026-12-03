@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     ops::Range,
     path::{Path, PathBuf},
 };
@@ -23,16 +24,36 @@ pub struct ModuleAnalysis<'a> {
 pub(crate) struct PackageLayout {
     pub(crate) paths: Vec<PathBuf>,
     pub(crate) source_root: PathBuf,
+    /// `package.nv` text keyed by package root, for every package that owns an input path.
+    pub(crate) manifests: PackageManifests,
 }
+
+/// Package manifest text keyed by package root directory.
+///
+/// Analysis reads manifests only from this map, never from disk, so unsaved manifests and
+/// in-memory packages analyze the same way as files on disk.
+pub type PackageManifests = BTreeMap<PathBuf, String>;
 
 pub fn analyze_files<'a>(files: &[(&ParsedSource, &'a str)]) -> ModuleAnalysis<'a> {
     analyze_sources(files, None)
 }
 
+/// Analyze package sources, reading the `package.nv` manifests that own `paths` from disk.
 pub fn analyze_package<'a>(
     files: &[(&ParsedSource, &'a str)],
     paths: Vec<PathBuf>,
     source_root: &Path,
+) -> ModuleAnalysis<'a> {
+    let manifests = crate::package::read_manifests(&paths, source_root);
+    analyze_package_with_manifests(files, paths, source_root, manifests)
+}
+
+/// Analyze package sources with caller-supplied manifests and no filesystem access.
+pub fn analyze_package_with_manifests<'a>(
+    files: &[(&ParsedSource, &'a str)],
+    paths: Vec<PathBuf>,
+    source_root: &Path,
+    manifests: PackageManifests,
 ) -> ModuleAnalysis<'a> {
     assert_eq!(files.len(), paths.len());
     analyze_sources(
@@ -40,6 +61,7 @@ pub fn analyze_package<'a>(
         Some(PackageLayout {
             paths,
             source_root: source_root.to_owned(),
+            manifests,
         }),
     )
 }
@@ -140,6 +162,10 @@ impl<'a> ModuleAnalysis<'a> {
         self.layout
             .as_ref()
             .map(|layout| (layout.paths.as_slice(), layout.source_root.as_path()))
+    }
+    /// Re-analyze edited inputs under this analysis' package layout and manifests.
+    pub(crate) fn reanalyze<'b>(&self, files: &[(&ParsedSource, &'b str)]) -> ModuleAnalysis<'b> {
+        analyze_sources(files, self.layout.clone())
     }
     pub(crate) fn model(&self, file: usize) -> &SemanticModel<'a> {
         &self.models[file]
@@ -308,8 +334,9 @@ impl Modules {
                 let root = path
                     .ancestors()
                     .skip(1)
-                    .find(|path| path.join("package.nv").is_file())
+                    .find(|path| layout.manifests.contains_key(*path))
                     .unwrap_or(current_root);
+                let manifest = layout.manifests.get(root).map_or("", String::as_str);
                 let relative = path
                     .strip_prefix(root.join("src"))
                     .or_else(|_| path.strip_prefix(root.join("test")))
@@ -321,10 +348,9 @@ impl Modules {
                     .map(|part| part.to_string_lossy())
                     .collect::<Vec<_>>()
                     .join("::");
-                let package = crate::Package::name_at(root);
+                let package = crate::package::name_from_manifest(root, manifest);
                 dependencies.entry(root.to_owned()).or_insert_with(|| {
-                    let text = std::fs::read_to_string(root.join("package.nv")).unwrap_or_default();
-                    crate::package::workspace_dependencies(&text)
+                    crate::package::workspace_dependencies(manifest)
                         .into_iter()
                         .collect()
                 });
