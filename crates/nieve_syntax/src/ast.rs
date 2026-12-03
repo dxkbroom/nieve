@@ -317,6 +317,11 @@ pub enum Expr {
         left: Box<Expr>,
         stage: Box<Expr>,
     },
+    Compose {
+        span: Range<usize>,
+        left: Box<Expr>,
+        stage: Box<Expr>,
+    },
     Integer(Literal),
     Float(Literal),
     String(Literal),
@@ -419,6 +424,8 @@ impl Expr {
     }
 }
 
+#[cfg(test)]
+mod compose_tests;
 #[cfg(test)]
 mod enum_tests;
 #[cfg(test)]

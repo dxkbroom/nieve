@@ -2731,6 +2731,47 @@ impl SemanticModel {
         }
     }
 
+    fn resolve_composition(
+        &mut self,
+        left: &Expr,
+        stage: &Expr,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+        span: &Range<usize>,
+    ) -> Option<Type> {
+        let left_ty = self.resolve_expression(left, body, scope);
+        let Some(Type::Function(left_fn)) = left_ty else {
+            self.report(
+                "nv::semantic::composition_stage",
+                "the left-hand side of `>>` must be a callable".into(),
+                expression_span(left),
+            );
+            return None;
+        };
+        let stage_expected = compose_adapter_expected(&left_fn, expected);
+        let stage_ty = self.resolve_expected(stage, stage_expected.as_ref(), body, scope);
+        let Some(Type::Function(right_fn)) = stage_ty else {
+            self.report(
+                "nv::semantic::composition_stage",
+                "this composition stage cannot accept the previous result".into(),
+                span.clone(),
+            );
+            return None;
+        };
+        if let Some(message) = composition_mismatch(&left_fn, &right_fn) {
+            self.report("nv::semantic::composition_stage", message, span.clone());
+            return None;
+        }
+        let mut effects = left_fn.effects.clone();
+        effects.extend(right_fn.effects.iter().cloned());
+        Some(Type::function(
+            left_fn.parameters.clone(),
+            right_fn.return_type.clone(),
+            effects,
+        ))
+    }
+
     fn resolve_expression_type(
         &mut self,
         expression: &Expr,
@@ -2741,6 +2782,9 @@ impl SemanticModel {
         let function = body.function;
         match expression {
             Expr::DefaultArgument(_) => None,
+            Expr::Compose { left, stage, span } => {
+                self.resolve_composition(left, stage, expected, body, scope, span)
+            }
             Expr::Pipeline { left, stage, span } => {
                 let input = self.resolve_expression(left, body, scope);
                 let stage_scope = Scope {
@@ -4457,6 +4501,7 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
             ..
         } => true,
         Expr::Pipeline { .. } => false,
+        Expr::Compose { left, stage, .. } => topic_in(left, false) || topic_in(stage, false),
         Expr::Lambda { body, .. } if at_stage_root => block_uses_topic(body),
         Expr::Block(block) if at_stage_root => block_uses_topic(block),
         Expr::Lambda { .. } | Expr::Block(_) => false,
@@ -4620,6 +4665,51 @@ fn partial_function_value(
         function.effects.iter().cloned(),
         function.return_type.clone(),
     )
+}
+
+fn compose_adapter_expected(
+    left: &super::types::FunctionType,
+    expected: Option<&Type>,
+) -> Option<Type> {
+    let return_type = match expected {
+        Some(Type::Function(function)) => function.return_type.clone(),
+        Some(other) => other.clone(),
+        None => return None,
+    };
+    Some(Type::function(
+        vec![FunctionParam {
+            label: None,
+            binding: None,
+            ty: left.return_type.clone(),
+            has_default: false,
+        }],
+        return_type,
+        EffectSet::default(),
+    ))
+}
+
+fn composition_mismatch(
+    left: &super::types::FunctionType,
+    right: &super::types::FunctionType,
+) -> Option<String> {
+    let [first, rest @ ..] = right.parameters.as_slice() else {
+        return Some("this composition stage cannot accept the previous result".into());
+    };
+    if first.label.is_some() {
+        return Some(
+            "this composition stage needs a labeled argument; use a lambda adapter".into(),
+        );
+    }
+    if rest.iter().any(|parameter| !parameter.has_default) {
+        return Some("this composition stage cannot accept the previous result".into());
+    }
+    if differs(&first.ty, &left.return_type) {
+        return Some(format!(
+            "this composition stage expected `{}`, found `{}`",
+            first.ty, left.return_type
+        ));
+    }
+    None
 }
 
 fn function_value_slots(
@@ -4963,7 +5053,7 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
                 }
             }
         }
-        Expr::Pipeline { left, stage, .. } => {
+        Expr::Pipeline { left, stage, .. } | Expr::Compose { left, stage, .. } => {
             collect_implicit_indices(left, into);
             collect_implicit_indices(stage, into);
         }
@@ -5043,7 +5133,9 @@ fn needs_collection_context(expression: &Expr) -> bool {
 pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
-        Expr::DefaultArgument(span) | Expr::Pipeline { span, .. } => span.clone(),
+        Expr::DefaultArgument(span) | Expr::Pipeline { span, .. } | Expr::Compose { span, .. } => {
+            span.clone()
+        }
         Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
             value.span.clone()
         }

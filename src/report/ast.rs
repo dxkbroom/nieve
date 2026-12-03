@@ -252,6 +252,15 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             expression(f, Some(left), depth + 1)?;
             expression(f, Some(stage), depth + 1)
         }
+        Some(Expr::Compose {
+            span: range,
+            left,
+            stage,
+        }) => {
+            writeln!(f, "{:indent$}Compose {}", "", span(range))?;
+            expression(f, Some(left), depth + 1)?;
+            expression(f, Some(stage), depth + 1)
+        }
         Some(Expr::Name(name)) => writeln!(f, "{:indent$}Name {}", "", text(Some(name))),
         Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", literal(value)),
         Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", literal(value)),

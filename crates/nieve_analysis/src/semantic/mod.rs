@@ -41,6 +41,8 @@ pub(crate) use source_text::{SourcePiece, SourceText};
 pub(crate) use types::{EffectSet, Type};
 
 #[cfg(test)]
+mod compose_tests;
+#[cfg(test)]
 mod construction_tests;
 #[cfg(test)]
 mod lambda_tests;

@@ -451,15 +451,24 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "implicit_parameter" | "pipeline_topic" | "partial_hole" => {
             dollar(node, source).map(|(span, kind)| Expr::Dollar { span, kind })
         }
-        "pipeline_expression" => {
+        "pipeline_expression" | "composition_expression" => {
             let mut left = expression_field(node, "left", source)?;
             let mut cursor = node.walk();
             for stage_node in node.children_by_field_name("stage", &mut cursor) {
                 let stage = expression(stage_node, source)?;
-                left = Expr::Pipeline {
-                    span: node.start_byte()..stage_node.end_byte(),
-                    left: Box::new(left),
-                    stage: Box::new(stage),
+                let span = node.start_byte()..stage_node.end_byte();
+                left = if node.kind() == "composition_expression" {
+                    Expr::Compose {
+                        span,
+                        left: Box::new(left),
+                        stage: Box::new(stage),
+                    }
+                } else {
+                    Expr::Pipeline {
+                        span,
+                        left: Box::new(left),
+                        stage: Box::new(stage),
+                    }
                 };
             }
             Some(left)
@@ -582,9 +591,10 @@ fn dollar(node: Node<'_>, source: &str) -> Option<(std::ops::Range<usize>, Dolla
 fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
-        Expr::DefaultArgument(span) | Expr::Pipeline { span, .. } | Expr::Dollar { span, .. } => {
-            span.clone()
-        }
+        Expr::DefaultArgument(span)
+        | Expr::Pipeline { span, .. }
+        | Expr::Compose { span, .. }
+        | Expr::Dollar { span, .. } => span.clone(),
         Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
             value.span.clone()
         }

@@ -190,7 +190,7 @@ impl MapPositions for Expr {
         match self {
             Self::Name(text) => text.map_positions(map),
             Self::DefaultArgument(span) => span.map_positions(map),
-            Self::Pipeline { span, left, stage } => {
+            Self::Pipeline { span, left, stage } | Self::Compose { span, left, stage } => {
                 span.map_positions(map);
                 left.map_positions(map);
                 stage.map_positions(map);
