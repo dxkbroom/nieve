@@ -19,6 +19,8 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 - [Enums](enum.md) covers variants, qualified construction, and the leading-dot shorthand.
 - [Inherent methods](methods.md) covers `impl Type { ... }`, `self`, `value.method()`, and
   `Type::method(value)`. UFCS was considered and rejected.
+- [Lambdas](lambda.md) covers `$n`, `{ a, b -> ... }`, and a single trailing lambda as the last
+  argument of a call.
 - [Numbers](numeric.md), [strings](string.md), and [collections](collection.md) cover the
   corresponding literal and initializer forms. Boolean literals are `true` and `false`.
 - [Comments](comment.md) begin with `//`.
@@ -29,5 +31,5 @@ a `Bool` condition.
 Import package members or types using `#![scope::import(module::path, members: [name])]` or
 `#![scope::import(module::path, types: [Name])]`.
 
-The design notes also describe proposed features, including pipelines, lambdas, variadic and lazy
+The design notes also describe proposed features, including pipelines, variadic and lazy
 parameters, and extensible `#:` interpreters. The pages above describe the current frontend.

@@ -33,8 +33,8 @@ pub(super) fn at<'a>(
         return None;
     }
 
-    let (callee, index, labels) =
-        call::argument_context(call::tokens_before(root, offset), source, offset)?;
+    let (callee, index, labels) = call::trailing_argument_context(root, offset)
+        .or_else(|| call::argument_context(call::tokens_before(root, offset), source, offset))?;
     if call::is_local(semantic, source, callee) {
         return None;
     }
@@ -144,5 +144,32 @@ mod tests {
             assert!(help.signatures[0].label.contains("right:"), "{body}");
             assert!(!help.signatures[0].label.contains("left:"), "{body}");
         }
+    }
+
+    #[test]
+    fn trailing_lambda_is_the_last_parameter() {
+        let marked = indoc::indoc! {r#"
+            function apply(_ action: function(_ value: Int) -> Int) -> Int {
+                action(1)
+            }
+            function main() -> Int {
+                apply { $0¦ }
+            }
+        "#};
+        let offset = marked.find('¦').unwrap();
+        let source = marked.replace('¦', "");
+        let analyzed = crate::test_support::Analyzed::source(&source);
+        let help = analyzed.call_signature(offset).unwrap();
+        assert_eq!(help.active_parameter, Some(0));
+        assert!(
+            help.signatures
+                .iter()
+                .any(|signature| signature.label.contains("apply")),
+            "{:?}",
+            help.signatures
+                .iter()
+                .map(|signature| signature.label.as_ref())
+                .collect::<Vec<_>>()
+        );
     }
 }

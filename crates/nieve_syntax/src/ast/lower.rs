@@ -1,8 +1,8 @@
 use tree_sitter::Node;
 
 use super::{
-    Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, Enum,
-    EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
+    Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, DollarKind,
+    Enum, EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
     ModuleImport, Name, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement,
     Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
@@ -424,6 +424,17 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                 .map(|node| Box::new(block(node, source))),
         }),
         "block" => Some(Expr::Block(Box::new(block(node, source)))),
+        "lambda_expression" => Some(Expr::Lambda {
+            span: node.byte_range(),
+            parameters: node
+                .child_by_field_name("parameters")
+                .map(|list| children(list, "lambda_parameter", |child| parameter(child, source)))
+                .unwrap_or_default(),
+            body: Box::new(block(node, source)),
+        }),
+        "implicit_parameter" | "pipeline_topic" | "partial_hole" => {
+            dollar(node, source).map(|(span, kind)| Expr::Dollar { span, kind })
+        }
         "pipeline_expression" => {
             let mut left = expression_field(node, "left", source)?;
             let mut cursor = node.walk();
@@ -458,24 +469,64 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             }
             Some(left)
         }
-        "call_expression" => Some(Expr::Call {
-            span: node.byte_range(),
-            callee: node
-                .child_by_field_name("callee")
-                .and_then(|callee| call_callee(callee, source)),
-            type_arguments: node.child_by_field_name("type_arguments").map(|list| {
-                children(list, "type_name", |node| type_name(node, source))
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }),
-            arguments: node
-                .child_by_field_name("arguments")
-                .map(|list| arguments(list, source))
-                .unwrap_or_default(),
-        }),
+        "call_expression" => call_expression(node, source),
         _ => None,
     }
+}
+
+fn call_expression(node: Node<'_>, source: &str) -> Option<Expr> {
+    let type_arguments = node.child_by_field_name("type_arguments").map(|list| {
+        children(list, "type_name", |node| type_name(node, source))
+            .into_iter()
+            .flatten()
+            .collect()
+    });
+    let mut args = node
+        .child_by_field_name("arguments")
+        .map(|list| arguments(list, source))
+        .unwrap_or_default();
+    if let Some(trailing) = node
+        .child_by_field_name("trailing_lambda")
+        .and_then(|lambda| expression(lambda, source))
+    {
+        args.push(Argument {
+            span: expression_range(&trailing),
+            label: None,
+            value: Some(trailing),
+        });
+    }
+    let callee_node = node.child_by_field_name("callee")?;
+    if callee_node.kind() == "call_expression" {
+        let inner = expression(callee_node, source)?;
+        if let Expr::Call {
+            mut span,
+            callee,
+            type_arguments: inner_types,
+            arguments: mut inner_args,
+        } = inner
+        {
+            span.end = node.end_byte();
+            inner_args.extend(args);
+            return Some(Expr::Call {
+                span,
+                callee,
+                type_arguments: type_arguments.or(inner_types),
+                arguments: inner_args,
+            });
+        }
+        return Some(Expr::Call {
+            span: node.byte_range(),
+            callee: Some(Box::new(inner)),
+            type_arguments,
+            arguments: args,
+        });
+    }
+    Some(Expr::Call {
+        span: node.byte_range(),
+        callee: call_callee(callee_node, source),
+        type_arguments,
+        arguments: args,
+    })
 }
 
 fn call_callee(node: Node<'_>, source: &str) -> Option<Box<Expr>> {
@@ -484,6 +535,45 @@ fn call_callee(node: Node<'_>, source: &str) -> Option<Box<Expr>> {
         _ => text(node, source).map(Expr::Name),
     }
     .map(Box::new)
+}
+
+fn dollar(node: Node<'_>, source: &str) -> Option<(std::ops::Range<usize>, DollarKind)> {
+    let span = node.byte_range();
+    let kind = match node.kind() {
+        "partial_hole" => DollarKind::Hole,
+        "pipeline_topic" => DollarKind::Topic,
+        "implicit_parameter" => {
+            let index = source
+                .get(span.clone())?
+                .strip_prefix('$')?
+                .parse::<u32>()
+                .ok()?;
+            DollarKind::Implicit(index)
+        }
+        _ => return None,
+    };
+    Some((span, kind))
+}
+
+fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
+    match expression {
+        Expr::Name(name) => name.span.clone(),
+        Expr::DefaultArgument(span) | Expr::Pipeline { span, .. } | Expr::Dollar { span, .. } => {
+            span.clone()
+        }
+        Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
+            value.span.clone()
+        }
+        Expr::Block(block) => block.span.clone(),
+        Expr::Lambda { span, .. }
+        | Expr::Collection { span, .. }
+        | Expr::NumericLiteral { span, .. }
+        | Expr::Call { span, .. }
+        | Expr::Field { span, .. }
+        | Expr::Construct { span, .. }
+        | Expr::If { span, .. }
+        | Expr::VariantShorthand { span, .. } => span.clone(),
+    }
 }
 
 fn has_placeholder(node: Node<'_>, source: &str) -> bool {

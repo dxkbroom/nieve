@@ -334,6 +334,15 @@ pub enum Expr {
     },
     Boolean(Literal),
     Block(Box<Block>),
+    Lambda {
+        span: Range<usize>,
+        parameters: Vec<Parameter>,
+        body: Box<Block>,
+    },
+    Dollar {
+        span: Range<usize>,
+        kind: DollarKind,
+    },
     Call {
         span: Range<usize>,
         callee: Option<Box<Expr>>,
@@ -363,6 +372,14 @@ pub enum Expr {
     },
 }
 
+/// Tokens in the dollar-sign family: `$`, `$$`, and `$n`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DollarKind {
+    Hole,
+    Topic,
+    Implicit(u32),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Argument {
     pub span: Range<usize>,
@@ -378,6 +395,8 @@ pub struct CollectionItem {
 
 #[cfg(test)]
 mod enum_tests;
+#[cfg(test)]
+mod lambda_tests;
 
 #[cfg(test)]
 mod tests {

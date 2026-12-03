@@ -104,7 +104,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -112,7 +120,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -213,7 +229,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -221,7 +245,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -319,7 +351,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -327,7 +367,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -387,7 +435,7 @@
     "fields": {
       "arguments": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "argument_list",
@@ -404,6 +452,10 @@
             "named": false
           },
           {
+            "type": "call_expression",
+            "named": true
+          },
+          {
             "type": "field_expression",
             "named": true
           },
@@ -413,6 +465,20 @@
           },
           {
             "type": "qualified_name",
+            "named": true
+          }
+        ]
+      },
+      "trailing_lambda": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           }
         ]
@@ -489,7 +555,15 @@
           "named": true
         },
         {
+          "type": "implicit_parameter",
+          "named": true
+        },
+        {
           "type": "integer",
+          "named": true
+        },
+        {
+          "type": "lambda_expression",
           "named": true
         },
         {
@@ -497,7 +571,15 @@
           "named": true
         },
         {
+          "type": "partial_hole",
+          "named": true
+        },
+        {
           "type": "pipeline_expression",
+          "named": true
+        },
+        {
+          "type": "pipeline_topic",
           "named": true
         },
         {
@@ -630,7 +712,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -638,7 +728,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -770,7 +868,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -778,7 +884,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -844,7 +958,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -852,7 +974,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -1032,7 +1162,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -1040,7 +1178,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -1127,11 +1273,27 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
             "named": true
           },
           {
+            "type": "lambda_expression",
+            "named": true
+          },
+          {
             "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -1299,7 +1461,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -1307,7 +1477,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -1501,6 +1679,189 @@
     }
   },
   {
+    "type": "lambda_expression",
+    "named": true,
+    "fields": {
+      "parameters": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "lambda_parameters",
+            "named": true
+          }
+        ]
+      },
+      "tail": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "collection",
+            "named": true
+          },
+          {
+            "type": "field_construction",
+            "named": true
+          },
+          {
+            "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expression",
+            "named": true
+          },
+          {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
+            "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
+            "named": true
+          },
+          {
+            "type": "qualified_name",
+            "named": true
+          },
+          {
+            "type": "self",
+            "named": false
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "assignment",
+          "named": true
+        },
+        {
+          "type": "const_declaration",
+          "named": true
+        },
+        {
+          "type": "expression_statement",
+          "named": true
+        },
+        {
+          "type": "let_statement",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "lambda_parameter",
+    "named": true,
+    "fields": {
+      "binding": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "external_label": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "lambda_parameters",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "lambda_parameter",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "let_statement",
     "named": true,
     "fields": {
@@ -1579,7 +1940,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -1587,7 +1956,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -1968,7 +2345,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -1976,7 +2361,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -2097,11 +2490,27 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
             "named": true
           },
           {
+            "type": "lambda_expression",
+            "named": true
+          },
+          {
             "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -2366,7 +2775,15 @@
             "named": true
           },
           {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
             "named": true
           },
           {
@@ -2374,7 +2791,15 @@
             "named": true
           },
           {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
             "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
             "named": true
           },
           {
@@ -2802,6 +3227,10 @@
     "named": false
   },
   {
+    "type": "implicit_parameter",
+    "named": true
+  },
+  {
     "type": "import",
     "named": false
   },
@@ -2844,6 +3273,14 @@
   {
     "type": "package",
     "named": false
+  },
+  {
+    "type": "partial_hole",
+    "named": true
+  },
+  {
+    "type": "pipeline_topic",
+    "named": true
   },
   {
     "type": "project",

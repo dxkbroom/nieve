@@ -220,6 +220,16 @@ impl MapPositions for Expr {
                 items.map_positions(map);
             }
             Self::Block(block) => block.map_positions(map),
+            Self::Lambda {
+                span,
+                parameters,
+                body,
+            } => {
+                span.map_positions(map);
+                parameters.map_positions(map);
+                body.map_positions(map);
+            }
+            Self::Dollar { span, kind: _ } => span.map_positions(map),
             Self::Call {
                 span,
                 callee,
@@ -279,7 +289,7 @@ mod tests {
             impl Point { function origin() -> Point { Point(x: 0) } function offset(self) -> Int { self.x } }\n\
             function f<T>(label value: T, n: Int = 2) -> T throws E { let y = [1, 2]; p.offset(); if true { value } else { value } |> g(_) }\n\
             type Errors = A | B;\n\
-            function apply(_ action: function(to name: String) -> String throws Errors) -> Int { 1 }\n";
+            function apply(_ action: function(to name: String) -> String throws Errors) -> Int { users.filter { $0 }; { a, b -> a }; $; $$; $1 }\n";
         let parsed = crate::parse(source).unwrap();
         let ast = parsed.ast(source);
         let mut shifted = ast.clone();
