@@ -68,6 +68,14 @@ The nearest enclosing directory with a `package.nv` file establishes the package
 
 Package discovery currently uses the presence of `package.nv`. Try `nieve check examples/packages/basic` to check the [example package](../examples/packages/basic/package.nv). The configuration syntax below describes the planned manifest format.
 
+A directory with a `workspace.nv` file groups the packages directly under it and under its `packages/` directory. A `#![project::dependency(name, source: workspace())]` directive resolves among the packages of the same workspace, and every package depends on the bundled `nv` package implicitly. Try `nieve check examples/workspaces/resize/packages/app`. `nieve check` reports these manifest errors on `package.nv` and `workspace.nv`:
+
+- `nv::project::reserved_package_name`: a package named `nv`.
+- `nv::project::unknown_dependency`: no package of that name in the workspace.
+- `nv::project::dependency_cycle`: packages that depend on each other.
+- `nv::project::nested_workspace`: a workspace inside another workspace's directory.
+- `nv::project::package_outside_workspace`: a workspace member outside the workspace's directory.
+
 Package identity is independent of distribution. No mandatory central registry. Git, workspace and other independent sources are possible. Exact dependency resolution and version collision rules are deferred.
 
 ```nieve
