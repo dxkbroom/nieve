@@ -57,8 +57,10 @@ Nieve code yet.
   types. Its module and name projections expose visible overload sets, and its signature and struct
   projections compare individual values. `function_body(FunctionId)` returns the callable body in
   item-relative coordinates. `infer_body` caches its result in those coordinates and reads typed
-  projections for the names the body uses. `project_body_spans` maps cached body spans into the
-  declaration pass before `file_diagnostics` and `file_model` assemble absolute editor coordinates.
+  projections for the names the body uses. `body_file_diagnostics` projects only diagnostics and
+  effects for merging; `body_projected_model` caches full bodies for `file_model`. Both read cached
+  `infer_body` output and map spans into segmented file coordinates before `file_diagnostics` and
+  `file_model` turn positions absolute for editor consumers.
   `function_effects` follows the callable's effect targets and uses a Salsa cycle fixpoint for
   recursion. The declaration pass still uses dense indexes internally, but unrelated insertion or
   removal should not re-run cached bodies. A file with syntax errors also reports semantic

@@ -67,19 +67,25 @@ file parse -> item_ast -> item headers -> item_tree -> package_scope
                    |                                       v
                    +-> function_body (item-relative) -> infer_body <- typed lookup queries
                                             |
-                                            v
-                                     function_effects
-                                            |
-                                            v
-                         project_body_spans -> file diagnostics and models (absolute)
+                        +-------------------+-------------------+
+                        v                   v                   v
+                 function_effects   body_file_diagnostics   body_projected_model
+                        |                   |                   |
+                        +-------------------+--------+----------+
+                                             v        v
+                                  file_diagnostics   file_model
+                                             \        /
+                                              v      v
+                                         absolute editor coordinates
 ```
 
 An owned item stores byte offsets relative to its start. The declaration pass still works in
 segmented file coordinates assembled from `item_tree` headers. Cached `infer_body` results stay in
-item-relative coordinates; `project_body_spans` maps them into the declaration pass before
-diagnostics and `file_model` turn positions absolute for editor consumers. A body edit can reuse the
-other items and the file's declarations. The file AST used by the CLI is assembled from the owned
-items.
+item-relative coordinates. Per-function queries project those results into the declaration pass:
+`body_file_diagnostics` merges diagnostics and effects for `file_diagnostics`;
+`body_projected_model` feeds `file_model` without re-cloning every body on each check. Consumers
+still see absolute coordinates after the file-level merge. A body edit can reuse the other items and
+the file's declarations. The file AST used by the CLI is assembled from the owned items.
 
 The package scope resolves declarations and imports. Module, name, signature and struct queries
 expose comparable projections keyed by stable declaration identities. Body inference depends only on
