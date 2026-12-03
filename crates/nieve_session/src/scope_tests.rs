@@ -172,3 +172,36 @@ fn editing_a_body_does_not_recompute_the_package_scope() {
         "{signature:?}"
     );
 }
+
+#[test]
+fn editing_one_body_reresolves_only_that_body() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = |body: &str| {
+        format!(
+            "function first() -> Int {{ 1 }}\n\nfunction helper(value: Int) -> Int {{ {body} }}\n\nfunction main() -> Int {{ helper(value: first()) }}\n"
+        )
+    };
+    let file = session.set_file_text(path.clone(), text("value").into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let _ = session.snapshot().analysis(package).unwrap();
+    let first = executed(&session, &log);
+    let bodies = |ran: &[String]| ran.iter().filter(|query| *query == "infer_body").count();
+    assert!(bodies(&first) > 3, "{first:?}");
+
+    session.set_file_text(path, text("let copied: Int = value;\n    copied").into());
+    let snapshot = session.snapshot();
+    assert_eq!(
+        snapshot.diagnostics(package, file).unwrap(),
+        Some(Vec::new())
+    );
+    let ran = executed(&session, &log);
+    assert_eq!(bodies(&ran), 1, "{ran:?}");
+    assert!(!ran.contains(&"package_scope".to_owned()), "{ran:?}");
+}
