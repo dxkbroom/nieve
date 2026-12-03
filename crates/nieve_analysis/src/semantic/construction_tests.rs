@@ -824,6 +824,75 @@ fn option_and_result_methods_type_check() {
     assert!(labels.contains(&"throws InvalidPort"), "{labels:?}");
 }
 
+const PARSE: &str = r#"
+struct ParseFailed { input: String }
+function parse_int(_ input: String) -> Int throws ParseFailed {
+    throw(ParseFailed(input: input))
+}
+"#;
+
+#[test]
+fn try_materializes_a_result_and_removes_throws() {
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {PARSE}
+            function collected(_ input: String) -> Result<Int, ParseFailed> {{
+                try(parse_int(input))
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {PARSE}
+            function block(_ input: String) -> Result<Int, ParseFailed> {{
+                try {{ parse_int(input) }}
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {PARSE}
+            function parsed_again(_ input: String) -> Int throws ParseFailed {{
+                try(parse_int(input)).or_throw()
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        codes(&formatdoc! {r#"
+            {PARSE}
+            function port_or_zero(_ input: String) -> Int {{
+                try(parse_int(input)).unwrap_or(0)
+            }}
+        "#}),
+        [] as [&str; 0]
+    );
+    let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
+        {PARSE}
+        function collected(_ input: String) -> Result<Int, ParseFailed> {{
+            try(parse_int(input))
+        }}
+        function parsed(_ input: String) -> Int throws ParseFailed {{
+            parse_int(input)
+        }}
+        function port_or_zero(_ input: String) -> Int {{
+            try(parse_int(input)).unwrap_or(0)
+        }}
+    "#});
+    let labels: Vec<_> = analyzed
+        .analysis()
+        .inferred_throws(crate::FileId::new(0))
+        .iter()
+        .map(|throws| throws.label.as_str())
+        .collect();
+    assert!(
+        !labels.iter().any(|label| label.contains("ParseFailed")),
+        "try should remove ParseFailed from collected and port_or_zero: {labels:?}"
+    );
+}
+
 const USER: &str = "
 struct User {
     name: String,

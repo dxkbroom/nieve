@@ -282,7 +282,7 @@ Result value.
 ```nieve
 function parse_int(_ input: String) -> Int throws ParseError { /* ... */ }
 let value = parse_int("42"); // Int; failure propagates
-let outcome = try(parse_int("42")); // materialized result
+let outcome = try(parse_int("42")); // Result<Int, ParseError>
 ```
 
 Why retain both? A computation can propagate by default, while explicit values allow collecting,
@@ -333,10 +333,13 @@ function try_report<T, effect E>(
 effects without_errors(E);
 ```
 
-Generic E in throw represents an expected-error type; in try it is an effect set. Valid error
-constraints, Report overload disambiguation, and exact effect-kind grammar remain open. Throwing an
-existing report preserves its provenance instead of wrapping it in another occurrence. No ordinary
-throw(Cause) overload: users must not manufacture cancellation/defects by throwing domain errors.
+Until `effect E` exists, `try` is shipped as an intrinsic next to `throw`: `try(parse_int(input))`
+and `try { parse_int(input) }` both return `Result<T, E>` and remove those errors from the caller's
+`throws` set. `deferred T` stays an internal convention, not source syntax. Generic E in throw
+represents an expected-error type; in try it is an effect set. Valid error constraints, Report
+overload disambiguation, and exact effect-kind grammar remain open. Throwing an existing report
+preserves its provenance instead of wrapping it in another occurrence. No ordinary throw(Cause)
+overload: users must not manufacture cancellation/defects by throwing domain errors.
 
 ```text
 function load_settings(_ path: Path) {

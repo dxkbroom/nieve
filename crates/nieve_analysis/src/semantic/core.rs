@@ -257,6 +257,11 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
                     .as_ref()
                     .is_some_and(|ty| ty.to_string() == "E");
         }
+        Some("control.try") => {
+            return types.as_slice() == [(None, Some("T".into()))]
+                && result.as_deref() == Some("Result<T, E>")
+                && function.error_type.is_none();
+        }
         Some("control.throw") => {
             return types.as_slice() == [(None, Some("E".into()))]
                 && result.as_deref() == Some("Never")

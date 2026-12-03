@@ -1,3 +1,7 @@
 #[meta::doc(#:md("Raises a typed error and ends the current path."))]
 #[compiler::intrinsic("control.throw")]
 pub function throw<E>(_ error: E) -> Never throws E;
+
+#[meta::doc(#:md("Runs a deferred action and materializes a `Result` instead of throwing."))]
+#[compiler::intrinsic("control.try")]
+pub function try<T, E>(_ action: T) -> Result<T, E>;
