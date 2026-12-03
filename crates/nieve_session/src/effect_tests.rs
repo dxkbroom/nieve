@@ -100,6 +100,72 @@ fn a_declared_throws_type_is_a_ceiling() {
 }
 
 #[test]
+fn a_declared_throws_union_is_a_ceiling() {
+    let mut session = Session::new();
+    let (package, _) = package(
+        &mut session,
+        indoc! {r#"
+            type Errors = Failure | Other;
+
+            function subset() -> Int throws Failure | Other {
+                throw(Failure(code: 1))
+            }
+
+            function aliased() -> Int throws Errors {
+                throw(Other(code: 2))
+            }
+
+            function both() -> Int throws Failure | Other {
+                if true { throw(Failure(code: 1)) } else { throw(Other(code: 2)) }
+            }
+
+            function caller() -> Int { subset() }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::new());
+    assert_eq!(inferred(&session, package), ["throws Failure | Other"]);
+}
+
+#[test]
+fn a_narrow_throws_union_rejects_an_error_outside_the_ceiling() {
+    let mut session = Session::new();
+    let (package, _) = package(
+        &mut session,
+        indoc! {r#"
+            struct Extra { code: Int }
+
+            function narrow() -> Int throws Failure | Other {
+                throw(Extra(code: 1))
+            }
+        "#},
+    );
+    assert_eq!(
+        codes(&session, package),
+        [(
+            "nv::semantic::escaping_error",
+            "this expression throws `Extra`, but the declaration allows `Failure | Other`"
+                .to_owned()
+        )]
+    );
+    assert!(inferred(&session, package).is_empty());
+}
+
+#[test]
+fn omitting_throws_infers_a_union() {
+    let mut session = Session::new();
+    let (package, _) = package(
+        &mut session,
+        indoc! {r#"
+            function mixed() -> Int {
+                if true { throw(Failure(code: 1)) } else { throw(Other(code: 2)) }
+            }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::new());
+    assert_eq!(inferred(&session, package), ["throws Failure | Other"]);
+}
+
+#[test]
 fn editing_a_leaf_reruns_only_its_dependents() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());

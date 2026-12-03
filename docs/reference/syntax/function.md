@@ -50,3 +50,6 @@ function parse(_ value: Int) -> Int throws NetworkError | Timeout {
     value
 }
 ```
+
+A declared `throws` clause is a ceiling. The body may throw a subset of the named types. An error
+outside the clause is `nv::semantic::escaping_error`. Omitting `throws` still infers the thrown set.
