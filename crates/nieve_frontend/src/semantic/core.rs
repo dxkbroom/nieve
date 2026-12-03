@@ -9,9 +9,14 @@ use crate::{
 
 pub(crate) const SOURCES: &[(&str, &str)] = &[
     ("op", include_str!("../../nv/src/op.nv")),
-    ("numeric", include_str!("../../nv/src/numeric.nv")),
-    ("types", include_str!("../../nv/src/types.nv")),
+    ("num", include_str!("../../nv/src/num.nv")),
+    ("core", include_str!("../../nv/src/core.nv")),
+    ("text", include_str!("../../nv/src/text.nv")),
+    ("collections", include_str!("../../nv/src/collections.nv")),
+    ("outcome", include_str!("../../nv/src/outcome.nv")),
+    ("fs", include_str!("../../nv/src/fs.nv")),
     ("control", include_str!("../../nv/src/control.nv")),
+    ("lang", include_str!("../../nv/src/lang.nv")),
     ("prelude", include_str!("../../nv/src/prelude.nv")),
 ];
 
@@ -23,18 +28,23 @@ const MANIFEST: &str = include_str!("../../nv/package.nv");
 /// `nv` package can be edited in place.
 const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/op.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/numeric.nv"),
-    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/types.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/num.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/core.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/text.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/collections.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/outcome.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/fs.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/control.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/prelude.nv"),
 ];
 
 /// One module of the bundled `nv` package.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BundledSource {
-    /// Module name inside `nv`, such as `numeric`.
+    /// Module name inside `nv`, such as `num`.
     pub module: &'static str,
-    /// Path relative to the package root, such as `src/numeric.nv`.
+    /// Path relative to the package root, such as `src/num.nv`.
     pub relative_path: &'static str,
     pub text: &'static str,
     /// Where the source lived in the checkout that built this binary. The file may have changed
@@ -51,9 +61,14 @@ pub struct BundledPackage {
 
 const RELATIVE_PATHS: &[&str] = &[
     "src/op.nv",
-    "src/numeric.nv",
-    "src/types.nv",
+    "src/num.nv",
+    "src/core.nv",
+    "src/text.nv",
+    "src/collections.nv",
+    "src/outcome.nv",
+    "src/fs.nv",
     "src/control.nv",
+    "src/lang.nv",
     "src/prelude.nv",
 ];
 
@@ -292,24 +307,24 @@ mod tests {
 
     #[test]
     fn recognizes_development_and_cached_copies_by_path() {
-        let numeric = SOURCES.iter().position(|(name, _)| *name == "numeric");
+        let numeric = SOURCES.iter().position(|(name, _)| *name == "num");
         let source = bundled_package()
             .sources
             .into_iter()
-            .find(|source| source.module == "numeric")
+            .find(|source| source.module == "num")
             .unwrap();
         assert_eq!(module_at_path(source.development_path), numeric);
         assert_eq!(
             module_at_path(Path::new(
-                "/home/user/.cache/nieve/core/0.0.0-0123456789abcdef/src/numeric.nv"
+                "/home/user/.cache/nieve/core/0.0.0-0123456789abcdef/src/num.nv"
             )),
             numeric
         );
         assert_eq!(
-            module_at_path(Path::new("/home/user/.cache/other/core/1/src/numeric.nv")),
+            module_at_path(Path::new("/home/user/.cache/other/core/1/src/num.nv")),
             None
         );
-        assert_eq!(module_at_path(Path::new("/project/src/numeric.nv")), None);
+        assert_eq!(module_at_path(Path::new("/project/src/num.nv")), None);
         assert_eq!(RELATIVE_PATHS.len(), SOURCES.len());
     }
 

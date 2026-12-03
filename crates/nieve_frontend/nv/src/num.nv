@@ -1,3 +1,6 @@
+// Numeric types: sized integers and floats, the `Int`, `UInt`, `Float` and `Byte` aliases, and
+// their arithmetic and comparison operations.
+
 #[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
 #[compiler::primitive("int8")]
 pub type Int8;

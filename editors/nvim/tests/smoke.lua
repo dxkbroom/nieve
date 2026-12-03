@@ -467,10 +467,10 @@ assert_hover(upload_position("-> RetryPolicy", 3),
     "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}",
     " Struct ", "@property.nieve", true)
 assert_hover(upload_position("add(policy.delay_ms"),
-    "Adds two signed 64-bit integers.\n\nnv::op::add from nv::numeric\n\n```nieve\npub function add(_ self: Int, _ rhs: Int) -> Int",
+    "Adds two signed 64-bit integers.\n\nnv::op::add from nv::num\n\n```nieve\npub function add(_ self: Int, _ rhs: Int) -> Int",
     " Operation ", "@function.nieve", true, true)
 
-vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/crates/nieve_frontend/nv/src/types.nv"))
+vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/crates/nieve_frontend/nv/src/collections.nv"))
 local core_buf = vim.api.nvim_get_current_buf()
 local core_client
 assert(vim.wait(3000, function()

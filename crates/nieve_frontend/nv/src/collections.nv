@@ -1,0 +1,32 @@
+// Built-in collections and their element and entry types.
+
+#[meta::doc(#:md("An ordered collection of elements of type `T`. Construct it with `[element, element]`."))]
+#[compiler::primitive("list")]
+pub type List<T>;
+
+pub impl<T> nv::op::concat for List<T> {
+    #[compiler::intrinsic("list.concat")]
+    function concat(self, _ rhs: List<T>) -> List<T>;
+}
+
+pub impl<T> nv::op::get for List<T> {
+    #[meta::doc(#:md("Looks up a zero-based index. Returns None when it is out of range."))]
+    #[compiler::intrinsic("list.get")]
+    function get(self, at index: Int) -> Option<T>;
+}
+
+#[meta::doc(#:md("A collection of distinct elements of type `T`. Construct it with `Set [element, element]`."))]
+#[compiler::primitive("set")]
+pub type Set<T>;
+
+#[meta::doc(#:md("A mapping from keys of type `K` to values of type `V`. Construct it with `[key: value]`."))]
+#[compiler::primitive("map")]
+pub type Map<K, V>;
+
+#[meta::doc(#:md("An insertion-ordered mapping from keys of type `K` to values of type `V`. Construct it with `IndexMap [key: value]`."))]
+#[compiler::primitive("index_map")]
+pub type IndexMap<K, V>;
+
+#[meta::doc(#:md("A key-value pair with fields `key: K` and `value: V`. Used as input to `FromEntries` implementations."))]
+#[compiler::primitive("entry")]
+pub type Entry<K, V>;

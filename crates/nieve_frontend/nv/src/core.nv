@@ -1,0 +1,22 @@
+// Foundational types every program uses: truth values, the unit and never types, and `Any`.
+
+#[meta::doc(#:md("The type of `true` and `false`."))]
+#[compiler::primitive("bool")]
+pub type Bool;
+
+pub impl nv::op::equals for Bool {
+    #[compiler::intrinsic("bool.equals")]
+    function equals(self, _ rhs: Bool) -> Bool;
+}
+
+#[meta::doc(#:md("The result type of a block with no final expression."))]
+#[compiler::primitive("unit")]
+pub type Unit;
+
+#[meta::doc(#:md("The type of an expression that does not produce a value because control never returns normally."))]
+#[compiler::primitive("never")]
+pub type Never;
+
+#[meta::doc(#:md("A type intended to accept values of any type."))]
+#[compiler::primitive("any")]
+pub type Any;

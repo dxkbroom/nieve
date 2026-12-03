@@ -71,16 +71,16 @@ attribute allow(
 
 Attributes use the dedicated `attribute` keyword and share the callable signature grammar with functions, loaders and searchers. They can themselves have meta-attributes. Compiler-known bootstrap facilities establish the primitive contract without circular self-definition.
 
-Canonical foundational namespaces are proposed under `nv`, with fixed short aliases such as `meta` and `scope`. Namespacing is an established direction; the exact alias inventory is not finalized.
+The foundational namespaces belong to the `nv::lang` module of the bundled `nv` package, and the prelude makes their short names such as `meta` and `scope` available everywhere. Today the frontend still recognizes `scope`, `compiler`, `meta` and `project` attributes directly; declaring them in `nv::lang` source is follow-up work. The exact inventory is not finalized.
 
 | Namespace | Proposed core facilities |
 | --- | --- |
-| `nv::meta` | `targets`, `repeatable`, `retention`, `doc`, `since`, `deprecated` |
-| `nv::scope` | `import`, `export`, `prelude` |
-| `nv::project` | `workspace`, `package`, `dependency`, extension registration |
-| `nv::lint` | `allow`, `warn`, `deny` |
-| `nv::reflect` | Reflection policy |
-| `nv::capability` | Capability requirements |
+| `nv::lang::meta` | `targets`, `repeatable`, `retention`, `doc`, `since`, `deprecated` |
+| `nv::lang::scope` | `import`, `export`, `prelude` |
+| `nv::lang::project` | `workspace`, `package`, `dependency`, extension registration |
+| `nv::lang::lint` | `allow`, `warn`, `deny` |
+| `nv::lang::reflect` | Reflection policy |
+| `nv::lang::capability` | Capability requirements |
 
 `phase` and `inherit` are possible meta-attributes. Prefer a small compiler-known substrate, standard-library definitions and independently supplied ecosystem attributes. Test and entrypoint discovery are additional candidates, not finalized core requirements.
 

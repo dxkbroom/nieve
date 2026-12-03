@@ -149,7 +149,7 @@ mod tests {
             types.info("Int64").map(|info| info.primitive)
         );
         assert_eq!(
-            types.info("nv::numeric::Byte").map(|info| info.primitive),
+            types.info("nv::num::Byte").map(|info| info.primitive),
             Some(Primitive::UInt8)
         );
     }

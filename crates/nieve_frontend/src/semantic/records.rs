@@ -128,8 +128,43 @@ pub(super) fn collect<'ast>(
                 });
                 continue;
             };
+            let bundled_module = modules.names[target]
+                .as_deref()
+                .filter(|_| modules.core_module(target).is_some());
             for member in &import.members {
                 let ty = exports[target].get(member.text.as_str()).cloned();
+                let bundled = bundled_module
+                    .filter(|_| ty.is_none())
+                    .and_then(|module| {
+                        models[file]
+                            .core
+                            .info(&format!("{module}::{}", member.text))
+                    })
+                    .cloned();
+                if let Some(info) = bundled {
+                    let local = member.text.as_str();
+                    if scopes[file].contains_key(local)
+                        || scopes[file].builtin_aliases.contains_key(local)
+                        || models[file].core.info(local).is_some()
+                    {
+                        models[file].diagnostics.push(Diagnostic {
+                            code: "nv::semantic::import_conflict",
+                            message: format!("type `{}` is already in scope", member.text),
+                            span: member.span.clone(),
+                        });
+                        continue;
+                    }
+                    models[file].references.push(super::model::Reference {
+                        span: member.span.clone(),
+                        target: DefKey::BuiltinType {
+                            module: info.module,
+                            declaration: info.declaration,
+                        },
+                        kind: SymbolKind::BuiltinType,
+                    });
+                    scopes[file].builtin_aliases.insert(local.to_owned(), info);
+                    continue;
+                }
                 let error = match ty {
                     Some(Type::Struct { index, .. }) if !records[index].declaration.public => {
                         Some(("nv::semantic::private_member", "is private"))
