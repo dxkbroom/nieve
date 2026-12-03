@@ -2,7 +2,7 @@
 
 use crate::{
     ast::{self, MapPositions as _},
-    semantic::{NodePath, infer_callable, model::Local},
+    semantic::{BodyKey, NodePath, infer_callable, model::Local},
 };
 
 use super::{
@@ -91,10 +91,21 @@ fn body_locals<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Vec<Local> {
     scoped.scope.body_locals(index, &scoped.models[file])
 }
 
+#[salsa::tracked(returns(copy))]
+fn body_identity<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<(BodyKey, usize)> {
+    let (index, file) = body_owner(db, function)?;
+    Some((
+        package_scope(db, function.package(db))
+            .scope
+            .body_key(index),
+        file,
+    ))
+}
+
 /// Resolve a body against its own declaration and the names it uses.
 #[salsa::tracked(returns(ref), no_eq)]
 pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> BodyInference {
-    let Some((index, file)) = body_owner(db, function) else {
+    let Some((key, file)) = body_identity(db, function) else {
         return BodyInference(None);
     };
     BodyInference(function_body(db, function).as_ref().map(|block| {
@@ -106,12 +117,12 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
                 function.key(db).kind,
                 super::CallableKind::CollectionConstructor | super::CallableKind::OperationFunction
             )
-            .then_some(index),
+            .then_some(key),
         };
         infer_callable(
             super::core_types(db),
             body_locals(db, function),
-            index,
+            key,
             block,
             &resolver,
         )

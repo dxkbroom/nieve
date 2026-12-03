@@ -409,3 +409,64 @@ fn adding_a_missing_callable_rechecks_the_caller() {
     assert!(diagnostics(&session).is_empty());
     assert_executions(&executed(&session, &log), &[("infer_body", 2)]);
 }
+
+#[test]
+fn appending_an_unrelated_function_only_checks_its_body() {
+    use salsa::{Database as _, plumbing::AsId};
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {"
+        function first() -> Int { add(1, 2) }
+        function second() -> Int { add(first(), 3) }
+    "};
+    let file = session.set_file_text(path.clone(), text.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let check = |session: &Session| {
+        assert!(
+            session
+                .snapshot()
+                .diagnostics(package, file)
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+    };
+    check(&session);
+    executed(&session, &log);
+
+    assert_eq!(
+        session.edit_file(
+            &path,
+            text.len()..text.len(),
+            "function added() -> Int { 1 }\n"
+        ),
+        Some(file),
+    );
+    check(&session);
+    let snapshot = session.snapshot();
+    let db = &snapshot.db;
+    let added = nieve_analysis::db::package_functions(db, package)
+        .iter()
+        .copied()
+        .find(|id| id.key(db).name == "added")
+        .unwrap();
+    let ran: Vec<_> = std::mem::take(&mut *log.lock().unwrap())
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::WillExecute { database_key }
+                if db.ingredient_debug_name(database_key.ingredient_index()) == "infer_body" =>
+            {
+                Some(database_key.key_index())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ran, [added.as_id()]);
+}

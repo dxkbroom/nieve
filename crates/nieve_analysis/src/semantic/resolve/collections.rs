@@ -2,7 +2,7 @@ use super::{Body, Scope, differs, expression_span};
 use crate::ast::Expr;
 use crate::semantic::{
     effects::{CallTarget, Effect},
-    model::{DefKey, FunctionInfo, Reference, SemanticModel, SymbolKind},
+    model::{BodyKey, DefKey, FunctionInfo, Reference, SemanticModel, SymbolKind},
     records::TypeScope,
     types::{Primitive, Type},
 };
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct CollectionImpl {
     inputs: Vec<Type>,
-    function: usize,
+    function: BodyKey,
 }
 
 pub(super) type CollectionImpls = HashMap<(usize, bool), CollectionImpl>;
@@ -110,7 +110,7 @@ pub(super) fn validate_collection_impl(
         std::collections::hash_map::Entry::Vacant(slot) => {
             slot.insert(CollectionImpl {
                 inputs,
-                function: constructor.id,
+                function: constructor.body,
             });
         }
         std::collections::hash_map::Entry::Occupied(_) => model.report(
@@ -259,7 +259,7 @@ impl SemanticModel {
                 self.effects.push(Effect {
                     caller: (!body.pure).then_some(body.function.body),
                     target: CallTarget {
-                        id: scope.resolver.function(implementation.function).body,
+                        id: implementation.function,
                         substitutions: Vec::new(),
                     },
                     span: span.clone(),

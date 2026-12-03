@@ -9,7 +9,8 @@ use crate::{
 use super::{
     core,
     model::{
-        Declaration, DefKey, FunctionInfo, ItemKey, ItemKind, Reference, SemanticModel, SymbolKind,
+        BodyKey, Declaration, DefKey, FunctionInfo, ItemKey, ItemKind, Reference, SemanticModel,
+        SymbolKind,
     },
     module::{Modules, normalize, path_name},
     records::Record,
@@ -41,8 +42,8 @@ pub(super) struct Operations {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Candidates {
-    pub(super) functions: Vec<usize>,
-    pub(super) providers: HashMap<usize, String>,
+    pub(super) functions: Vec<BodyKey>,
+    pub(super) providers: HashMap<BodyKey, String>,
     pub(super) operation: DefKey,
 }
 
@@ -188,13 +189,13 @@ impl Operations {
         &mut self,
         file: usize,
         overload: (&OperationImpl, &Function),
-        info: &FunctionInfo,
+        callable: (usize, &FunctionInfo),
         records: &[Record],
         modules: &Modules,
         model: &mut SemanticModel,
     ) -> Option<OperationId> {
         let (implementation, function) = overload;
-        let index = info.id;
+        let (index, info) = callable;
         let Some(id) = self.identity(file, implementation.name.text.as_str(), modules) else {
             model.diagnostics.push(Diagnostic {
                 code: "nv::semantic::unknown_operation",
@@ -332,6 +333,7 @@ impl Operations {
         file: usize,
         name: &str,
         modules: &Modules,
+        functions: &[FunctionInfo],
     ) -> Option<Candidates> {
         let normalized = normalize(name);
         let qualified = normalized.rsplit_once("::");
@@ -388,7 +390,8 @@ impl Operations {
             if !visible || !contribution.public && file != contribution.provider {
                 continue;
             }
-            candidates.functions.push(contribution.function);
+            let key = functions[contribution.function].body;
+            candidates.functions.push(key);
             if let Some(provider) = modules.aliases[file]
                 .iter()
                 .filter(|(_, target)| **target == contribution.provider)
@@ -396,9 +399,7 @@ impl Operations {
                 .min()
                 .or(modules.names[contribution.provider].as_ref())
             {
-                candidates
-                    .providers
-                    .insert(contribution.function, provider.clone());
+                candidates.providers.insert(key, provider.clone());
             }
         }
         Some(candidates)

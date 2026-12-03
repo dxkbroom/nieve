@@ -23,8 +23,6 @@ use super::{
 
 type Sample = (Duration, BTreeMap<String, usize>);
 
-const ADDED_FUNCTION: &str = "pub function added() -> Int { 1 }\n\n";
-
 const MODULES: usize = 40;
 const FUNCTIONS: usize = 50;
 const RUNS: usize = 20;
@@ -355,12 +353,32 @@ impl Bench {
             .collect()
     }
 
-    fn declaration_samples(&mut self, path: &VfsPath, edit: &Edit<'_>) -> Vec<Sample> {
+    fn declaration_samples(
+        &mut self,
+        path: &VfsPath,
+        offset: usize,
+        label: &str,
+        remove: bool,
+    ) -> Vec<Sample> {
         let mut final_bodies = BTreeSet::new();
         let samples = (0..RUNS)
             .map(|run| {
+                let item = format!("pub function probe_{label}_{run}() -> Int {{ 1 }}\n\n");
+                let edit = Edit {
+                    offset,
+                    before: "",
+                    after: &item,
+                };
+                if remove {
+                    edit.apply(self, path);
+                    self.check();
+                }
                 let start = Instant::now();
-                edit.apply(self, path);
+                if remove {
+                    edit.reset(self, path);
+                } else {
+                    edit.apply(self, path);
+                }
                 let diagnostics = self.diagnostics();
                 let elapsed = start.elapsed();
                 assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -392,8 +410,10 @@ impl Bench {
                         }
                     }
                 }
-                edit.reset(self, path);
-                self.check();
+                if !remove {
+                    edit.reset(self, path);
+                    self.check();
+                }
                 (elapsed, counts)
             })
             .collect();
@@ -483,30 +503,15 @@ fn large_file_report() {
         let middle = source
             .find(&format!("pub function f{}(", functions / 2))
             .unwrap();
-        for (name, offset) in [
-            ("append item + check", source.len()),
-            ("prepend item + check", 0),
-            ("insert middle + check", middle),
+        for (label, offset, remove) in [
+            ("append", source.len(), false),
+            ("prepend", 0, false),
+            ("middle", middle, false),
+            ("remove", middle, true),
         ] {
-            let edit = Edit {
-                offset,
-                before: "",
-                after: ADDED_FUNCTION,
-            };
-            let samples = bench.declaration_samples(&path, &edit);
-            report(name, &samples);
+            let samples = bench.declaration_samples(&path, offset, label, remove);
+            report(&format!("{label} item + check"), &samples);
         }
-        let removal = Edit {
-            offset: middle,
-            before: ADDED_FUNCTION,
-            after: "",
-        };
-        removal.reset(&mut bench, &path);
-        bench.check();
-        let samples = bench.declaration_samples(&path, &removal);
-        report("remove item + check", &samples);
-        removal.apply(&mut bench, &path);
-        bench.check();
 
         let broken = Edit {
             offset: body_offset,

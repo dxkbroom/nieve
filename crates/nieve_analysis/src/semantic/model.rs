@@ -93,7 +93,6 @@ impl Eq for Parameter {}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct FunctionInfo {
-    pub(super) id: usize,
     pub(super) public: bool,
     pub(super) type_parameters: Vec<Name>,
     pub(super) parameters: Vec<Parameter>,

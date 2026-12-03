@@ -219,7 +219,6 @@ pub(super) fn collect(
 
 pub(super) fn builder(
     record: &Record,
-    id: usize,
     scope: &TypeScope,
     model: &mut SemanticModel,
     source: SourceText<'_>,
@@ -282,7 +281,6 @@ pub(super) fn builder(
         })
         .collect();
     FunctionInfo {
-        id,
         public: record.declaration.public,
         type_parameters: Vec::new(),
         parameters,
