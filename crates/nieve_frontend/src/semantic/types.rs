@@ -1,4 +1,6 @@
 use nieve_base::Name;
+
+use super::def_key::ItemKey;
 use std::{
     fmt::{self, Display},
     sync::Arc,
@@ -147,6 +149,8 @@ pub(super) enum Type {
     Applied(Primitive, Arc<[Type]>),
     Struct {
         index: usize,
+        /// The struct's owned identity; always agrees with `index` within one analysis.
+        key: ItemKey,
         name: Name,
     },
     Parameter {

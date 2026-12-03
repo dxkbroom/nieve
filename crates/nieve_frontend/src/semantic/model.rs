@@ -4,6 +4,7 @@ use std::{ops::Range, sync::Arc};
 
 use nieve_base::Name;
 
+pub(crate) use super::def_key::{BodyKey, DefKey, FunctionKey, ItemKey, ItemKind};
 use super::types::Type;
 use crate::ast::BindingKind;
 use crate::{Diagnostic, parse};
@@ -42,22 +43,8 @@ pub(super) struct SpannedName {
     pub(super) span: Range<usize>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum DeclarationId {
-    Function(usize),
-    Operation { file: usize, index: usize },
-    Parameter { function: usize, parameter: usize },
-    Label { function: usize, parameter: usize },
-    TypeParameter { function: usize, parameter: usize },
-    Struct(usize),
-    BuiltinType { module: usize, declaration: usize },
-    Field { owner: usize, field: usize },
-    Constant { file: usize, index: usize },
-    Local(usize),
-}
-
 pub(super) struct Declaration {
-    pub(super) id: DeclarationId,
+    pub(super) id: DefKey,
     pub(super) span: Range<usize>,
     pub(super) signature: Cow<'static, str>,
     pub(super) kind: SymbolKind,
@@ -65,15 +52,15 @@ pub(super) struct Declaration {
 
 pub(super) struct Reference {
     pub(super) span: Range<usize>,
-    pub(super) target: DeclarationId,
+    pub(super) target: DefKey,
     pub(super) kind: SymbolKind,
 }
 
 pub(super) struct Parameter {
     pub(super) binding: Option<SpannedName>,
-    pub(super) binding_id: Option<DeclarationId>,
+    pub(super) binding_id: Option<DefKey>,
     pub(super) label: Option<Name>,
-    pub(super) label_id: Option<DeclarationId>,
+    pub(super) label_id: Option<DefKey>,
     pub(super) ty: Option<Type>,
     pub(super) signature_prefix: String,
     pub(super) signature_suffix: String,
@@ -89,12 +76,25 @@ pub(super) struct FunctionInfo {
     pub(super) bindings: HashMap<Name, Option<usize>>,
     pub(super) return_type: Option<Type>,
     pub(super) owner: Option<usize>,
-    pub(super) definition: DeclarationId,
+    pub(super) definition: DefKey,
+    /// Owner of the locals declared in this callable's bodies.
+    pub(super) body: BodyKey,
     pub(super) error_type: Option<Type>,
+}
+
+impl FunctionInfo {
+    /// The key of a declared callable; `None` for struct builders and file-level bodies.
+    pub(super) fn key(&self) -> Option<FunctionKey> {
+        match (self.definition, self.body) {
+            (DefKey::Function(key), BodyKey::Function(_)) => Some(key),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone)]
 pub(super) struct Local {
+    pub(super) key: DefKey,
     pub(super) name: Name,
     pub(super) visible: Range<usize>,
     pub(super) declaration: usize,
@@ -127,8 +127,8 @@ pub(crate) struct CallableParameter {
 /// Resolved declarations, references and semantic diagnostics for one source file.
 pub struct SemanticModel {
     pub(super) declarations: Vec<Declaration>,
-    pub(super) documentation: HashMap<DeclarationId, String>,
-    pub(super) provenance: HashMap<DeclarationId, String>,
+    pub(super) documentation: HashMap<DefKey, String>,
+    pub(super) provenance: HashMap<DefKey, String>,
     pub(super) references: Vec<Reference>,
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) locals: Vec<Local>,
@@ -186,7 +186,7 @@ impl SemanticModel {
         symbol
     }
 
-    pub(super) fn occurrence_at(&self, offset: usize) -> Option<(DeclarationId, SymbolKind)> {
+    pub(super) fn occurrence_at(&self, offset: usize) -> Option<(DefKey, SymbolKind)> {
         if let Some(declaration) = self
             .declarations
             .iter()
@@ -201,7 +201,7 @@ impl SemanticModel {
             .map(|reference| (reference.target, reference.kind))
     }
 
-    pub(super) fn symbol_for(&self, id: DeclarationId, kind: SymbolKind) -> Option<Symbol> {
+    pub(super) fn symbol_for(&self, id: DefKey, kind: SymbolKind) -> Option<Symbol> {
         let declaration = self
             .declarations
             .iter()
@@ -260,11 +260,7 @@ impl SemanticModel {
         self.references_to(id, include_declaration)
     }
 
-    pub(super) fn references_to(
-        &self,
-        id: DeclarationId,
-        include_declaration: bool,
-    ) -> Vec<Range<usize>> {
+    pub(super) fn references_to(&self, id: DefKey, include_declaration: bool) -> Vec<Range<usize>> {
         let mut spans = Vec::new();
         if include_declaration
             && let Some(declaration) = self
@@ -296,15 +292,19 @@ impl SemanticModel {
         if matches!(
             self.occurrence_at(offset),
             Some((
-                DeclarationId::Local(_)
-                    | DeclarationId::Constant { .. }
-                    | DeclarationId::TypeParameter { .. },
+                DefKey::Local { .. }
+                    | DefKey::Item(ItemKey {
+                        kind: ItemKind::Constant,
+                        ..
+                    })
+                    | DefKey::TypeParameter { .. },
                 _
             ))
         ) {
             let renamed = renamed_source(source, &spans, new_name);
             let updated = parse(&renamed).ok()?.semantic(&renamed);
-            if !self.same_resolution(&updated, &spans, new_name.len()) {
+            let renamed_keys = renamed_keys([(self, &updated)]);
+            if !self.same_resolution(&updated, &spans, new_name.len(), &renamed_keys) {
                 return None;
             }
         }
@@ -316,6 +316,7 @@ impl SemanticModel {
         updated: &SemanticModel,
         spans: &[Range<usize>],
         new_len: usize,
+        renamed_keys: &HashMap<DefKey, DefKey>,
     ) -> bool {
         let old_len = spans.first().map_or(0, Range::len);
         let conflicts = |model: &SemanticModel| {
@@ -345,9 +346,27 @@ impl SemanticModel {
                 .all(|(old, new)| {
                     let preceding = spans.partition_point(|edit| edit.end <= old.span.start);
                     let start = old.span.start + preceding * new_len - preceding * old_len;
-                    new.span.start == start && old.target == new.target
+                    new.span.start == start
+                        && renamed_keys.get(&old.target).unwrap_or(&old.target) == &new.target
                 })
     }
+}
+
+/// Pair each declaration key before a rename with its key after the rename.
+///
+/// Function keys contain the function's name, so renaming a function (or anything it owns)
+/// changes its key. Renaming never adds or removes declarations, so models with the same
+/// declaration count line up position by position.
+pub(super) fn renamed_keys<'m>(
+    models: impl IntoIterator<Item = (&'m SemanticModel, &'m SemanticModel)>,
+) -> HashMap<DefKey, DefKey> {
+    models
+        .into_iter()
+        .filter(|(old, new)| old.declarations.len() == new.declarations.len())
+        .flat_map(|(old, new)| old.declarations.iter().zip(&new.declarations))
+        .filter(|(old, new)| old.id != new.id)
+        .map(|(old, new)| (old.id, new.id))
+        .collect()
 }
 
 pub(super) fn renamed_source(source: &str, spans: &[Range<usize>], new_name: &str) -> String {

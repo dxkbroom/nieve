@@ -8,7 +8,7 @@ use crate::{Diagnostic, FileId, ParsedSource, parse};
 
 use super::{
     SemanticModel, Symbol, analyze,
-    model::{DeclarationId, InferredThrows, renamed_source},
+    model::{DefKey, InferredThrows, renamed_keys, renamed_source},
 };
 
 /// Analysis of file modules, in the same order as the input sources.
@@ -204,7 +204,7 @@ impl ModuleAnalysis {
     pub fn symbol_at(&self, file: FileId, offset: usize) -> Option<(FileId, Symbol)> {
         let current = &self.models[file.index()];
         let (id, kind) = current.occurrence_at(offset)?;
-        if matches!(id, DeclarationId::Local(_)) {
+        if matches!(id, DefKey::Local { .. }) {
             return current.symbol_for(id, kind).map(|symbol| (file, symbol));
         }
         self.models.iter().enumerate().find_map(|(index, model)| {
@@ -226,7 +226,7 @@ impl ModuleAnalysis {
         let Some((id, _)) = self.models[file.index()].occurrence_at(offset) else {
             return Vec::new();
         };
-        if matches!(id, DeclarationId::Local(_)) {
+        if matches!(id, DefKey::Local { .. }) {
             return self.models[file.index()]
                 .references_to(id, include_declaration)
                 .into_iter()
@@ -297,12 +297,15 @@ impl ModuleAnalysis {
             })
             .collect();
         let updated = analyze_sources(&inputs, self.layout.clone());
-        let preserved = self
-            .models
-            .iter()
-            .zip(&updated.models)
-            .zip(&spans)
-            .all(|((old, new), spans)| old.same_resolution(new, spans, new_name.len()));
+        let renamed_keys = renamed_keys(self.models.iter().zip(&updated.models));
+        let preserved =
+            self.models
+                .iter()
+                .zip(&updated.models)
+                .zip(&spans)
+                .all(|((old, new), spans)| {
+                    old.same_resolution(new, spans, new_name.len(), &renamed_keys)
+                });
         preserved.then_some(edits)
     }
 }

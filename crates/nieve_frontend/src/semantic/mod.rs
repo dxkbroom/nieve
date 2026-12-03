@@ -1,6 +1,7 @@
 mod builtins;
 mod constant_name;
 pub(crate) mod core;
+mod def_key;
 mod effects;
 mod import_fix;
 mod imports;
@@ -111,5 +112,87 @@ function main() -> Int { area(width: 2, height: missing) }"
         let name = |ast: &SourceFile| ast.functions[0].parameters[0].binding.clone().unwrap().text;
         assert_eq!(name(&ast), name(&other));
         assert!(std::ptr::eq(name(&ast).as_str(), name(&other).as_str()));
+    }
+}
+
+#[cfg(test)]
+mod def_key_tests {
+    use super::def_key::{BodyKey, DefKey};
+    use crate::{FileId, analyze_files, parse};
+
+    const AREA: &str = "function area(width: Int) -> Int {
+    let doubled = width
+    doubled
+}
+function main() -> Int { area(width: 2) }";
+
+    /// Keys of `area`, its parameter, its local, and the call's target, in `source`.
+    fn keys(prefix: &str) -> [DefKey; 4] {
+        let source = format!("{prefix}{AREA}");
+        let parsed = parse(&source).unwrap();
+        let analysis = analyze_files(&[(&parsed, &source)]);
+        let model = analysis.model(0);
+        let at = |needle: &str, nth: usize| {
+            let offset = source.match_indices(needle).nth(nth).unwrap().0;
+            model.occurrence_at(offset).unwrap().0
+        };
+        let start = prefix.len();
+        [
+            at("area", 0),
+            at("width", 0),
+            model
+                .occurrence_at(start + AREA.find("doubled").unwrap())
+                .unwrap()
+                .0,
+            model
+                .occurrence_at(start + AREA.rfind("area").unwrap())
+                .unwrap()
+                .0,
+        ]
+    }
+
+    #[test]
+    fn keys_survive_inserting_an_unrelated_function_above() {
+        let before = keys("");
+        let after = keys("function helper() -> Int { 1 }\n");
+        assert_eq!(before, after);
+        let [area, width, doubled, call] = before;
+        let DefKey::Function(function) = area else {
+            panic!("expected a function key, found {area:?}");
+        };
+        assert_eq!(function.file, FileId::new(0));
+        assert_eq!(function.name, "area");
+        assert_eq!(function.overload, 0);
+        assert_eq!(
+            width,
+            DefKey::Parameter {
+                owner: function,
+                index: 0
+            }
+        );
+        assert_eq!(
+            doubled,
+            DefKey::Local {
+                owner: BodyKey::Function(function),
+                index: 0
+            }
+        );
+        assert_eq!(call, area);
+    }
+
+    #[test]
+    fn renaming_a_function_keeps_resolution() {
+        let source = format!("function helper() -> Int {{ 1 }}\n{AREA}");
+        let parsed = parse(&source).unwrap();
+        let offset = source.find("area").unwrap();
+        let spans = parsed
+            .semantic(&source)
+            .rename_spans(&source, offset, "surface");
+        assert_eq!(spans.map(|spans| spans.len()), Some(2));
+        let local = source.find("doubled").unwrap();
+        let spans = parsed
+            .semantic(&source)
+            .rename_spans(&source, local, "twice");
+        assert_eq!(spans.map(|spans| spans.len()), Some(2));
     }
 }

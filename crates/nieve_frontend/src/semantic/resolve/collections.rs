@@ -2,7 +2,7 @@ use super::{Body, Scope, differs, expression_span};
 use crate::ast::Expr;
 use crate::semantic::{
     effects::{CallTarget, Effect},
-    model::{DeclarationId, FunctionInfo, Reference, SemanticModel, SymbolKind},
+    model::{DefKey, FunctionInfo, Reference, SemanticModel, SymbolKind},
     records::TypeScope,
     types::{Primitive, Type},
 };
@@ -56,7 +56,10 @@ pub(super) fn collection_contract(
             );
             return None;
         };
-        aliases.push((*required, model.resolve_type(ty, function, &[], types)?));
+        aliases.push((
+            *required,
+            model.resolve_type(ty, function, &[], None, types)?,
+        ));
     }
     if implementation.associated_types.len() != associated.len() {
         model.report(
@@ -146,6 +149,7 @@ impl SemanticModel {
                 target,
                 body.function.id,
                 &body.function.type_parameters,
+                body.function.key(),
                 scope.types,
             )?)
         } else {
@@ -168,6 +172,7 @@ impl SemanticModel {
             Some(Type::Struct {
                 index,
                 name: expected_name,
+                ..
             }) if *expected_name == name => expected.clone().map(|ty| (*index, ty)),
             _ => scope.types.get(name.as_str()).and_then(|ty| match ty {
                 Type::Struct { index, .. } => Some((*index, ty.clone())),
@@ -262,12 +267,12 @@ impl SemanticModel {
                 });
             }
             if let Some(target) = target {
-                let Type::Struct { index, .. } = ty else {
+                let Type::Struct { key, .. } = ty else {
                     unreachable!()
                 };
                 self.references.push(Reference {
                     span: target.name.span.clone(),
-                    target: DeclarationId::Struct(index),
+                    target: DefKey::Item(key),
                     kind: SymbolKind::Struct,
                 });
             }

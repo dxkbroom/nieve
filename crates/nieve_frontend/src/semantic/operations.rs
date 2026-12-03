@@ -8,7 +8,9 @@ use crate::{
 
 use super::{
     core,
-    model::{Declaration, DeclarationId, FunctionInfo, Reference, SemanticModel, SymbolKind},
+    model::{
+        Declaration, DefKey, FunctionInfo, ItemKey, ItemKind, Reference, SemanticModel, SymbolKind,
+    },
     module::{Modules, normalize, path_name},
     records::Record,
     types::{Primitive, Type},
@@ -40,7 +42,7 @@ pub(super) struct Operations {
 pub(super) struct Candidates {
     pub(super) functions: Vec<usize>,
     pub(super) providers: HashMap<usize, String>,
-    pub(super) operation: DeclarationId,
+    pub(super) operation: DefKey,
 }
 
 impl Operations {
@@ -213,12 +215,12 @@ impl Operations {
         if let Some(docs) = &operation.documentation {
             model
                 .documentation
-                .entry(DeclarationId::Function(index))
+                .entry(info.definition)
                 .or_insert_with(|| docs.clone());
         }
         if let Some(provider) = &modules.names[file] {
             model.provenance.insert(
-                DeclarationId::Function(index),
+                info.definition,
                 format!(
                     "{} from {provider}",
                     normalize(implementation.name.text.as_str())
@@ -405,6 +407,6 @@ fn receiver_matches(pattern: &Type, actual: &Type) -> bool {
     }
 }
 
-fn declaration((file, index): OperationId) -> DeclarationId {
-    DeclarationId::Operation { file, index }
+fn declaration((file, index): OperationId) -> DefKey {
+    DefKey::Item(ItemKey::new(file, ItemKind::Operation, index))
 }
