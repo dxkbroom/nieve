@@ -481,3 +481,80 @@ fn module_scope_reexecutes_for_an_imported_overload() {
     assert_eq!(read(&session), [2, 2, 0]);
     assert_eq!(runs(&session), 2);
 }
+
+#[salsa::tracked(returns(copy))]
+fn ordinary_overload_count<'db>(
+    db: &'db dyn Db,
+    module: nieve_analysis::db::ModuleId<'db>,
+    name: nieve_base::Name,
+) -> usize {
+    nieve_analysis::db::items_named(db, module, name).len()
+}
+
+#[salsa::tracked(returns(copy))]
+fn operation_overload_count<'db>(
+    db: &'db dyn Db,
+    module: nieve_analysis::db::ModuleId<'db>,
+    name: nieve_base::Name,
+) -> Option<usize> {
+    nieve_analysis::db::operation_overloads(db, module, name)
+        .as_ref()
+        .map(Vec::len)
+}
+
+#[test]
+fn an_unrelated_overload_keeps_consumers_of_other_names_cached() {
+    use nieve_analysis::db::ModuleId;
+    use nieve_base::Name;
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = indoc! {"
+        function read(value: Int) -> Int { value }
+        function other(value: Int) -> Int { value }
+    "};
+    let file = session.set_file_text(path.clone(), source.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let read = |session: &Session| {
+        let snapshot = session.snapshot();
+        let db = &snapshot.db;
+        let module = ModuleId::new(db, package, "/memory/main.nv".to_owned());
+        (
+            ordinary_overload_count(db, module, Name::new("read")),
+            ordinary_overload_count(db, module, Name::new("other")),
+            operation_overload_count(db, module, Name::new("add")).unwrap(),
+        )
+    };
+    let before = read(&session);
+    assert_eq!((before.0, before.1), (1, 1));
+    assert!(before.2 > 0);
+    super::scope_tests::executed(&session, &log);
+
+    assert_eq!(
+        session.edit_file(
+            &path,
+            source.len()..source.len(),
+            "function other(_ value: Int) -> Int { value }\n",
+        ),
+        Some(file)
+    );
+    assert_eq!(read(&session), (before.0, before.1 + 1, before.2));
+    let ran = super::scope_tests::executed(&session, &log);
+    assert_eq!(
+        ran.iter()
+            .filter(|query| *query == "ordinary_overload_count")
+            .count(),
+        1,
+        "{ran:?}"
+    );
+    assert!(
+        !ran.iter().any(|query| query == "operation_overload_count"),
+        "{ran:?}"
+    );
+}

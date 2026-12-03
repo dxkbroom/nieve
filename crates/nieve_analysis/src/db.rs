@@ -10,6 +10,7 @@ mod effects;
 mod graph;
 mod host;
 mod items;
+mod lookup;
 mod signatures;
 
 pub use bodies::function_body;
@@ -20,6 +21,7 @@ pub use graph::{
 };
 pub use host::{function_host_calls, module_host_calls};
 pub use items::{ItemId, ItemTree, VirtualFile, item_ast, item_tree, virtual_file};
+pub use lookup::{items_named, operation_overloads};
 pub use signatures::{
     CallableKey, CallableKind, FieldData, FunctionId, FunctionSignature, ModuleId, ModuleScope,
     ParameterSignature, StructData, StructId, StructKey, constant_type, function_signature,

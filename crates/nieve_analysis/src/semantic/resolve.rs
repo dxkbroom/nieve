@@ -686,6 +686,29 @@ impl PackageScope {
         }
     }
 
+    /// Operation implementations in resolver order, preserving provider visibility rules.
+    pub(crate) fn operation_overloads(
+        &self,
+        file: usize,
+        name: Name,
+        keys: &super::ScopeKeys,
+    ) -> Option<Vec<super::CallableKey>> {
+        let candidates = self.operations.candidates(
+            file,
+            name.as_str(),
+            None,
+            &self.functions,
+            &self.modules,
+        )?;
+        Some(
+            candidates
+                .functions
+                .iter()
+                .map(|&index| keys.callables[index].clone())
+                .collect(),
+        )
+    }
+
     /// The number of declared callables, which is the range of body indices.
     pub(crate) fn declaration_count(&self) -> usize {
         self.declarations.len()
