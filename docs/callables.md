@@ -1,5 +1,10 @@
 # Callables, partial application, and composition
 
+The current frontend is documented in the [function](reference/syntax/function.md),
+[lambda](reference/syntax/lambda.md), [pipeline](reference/syntax/pipeline.md), and
+[partial application and composition](reference/syntax/composition.md) reference pages. This note
+is the design specification those pages implement.
+
 A callable is a first-class value whose type uses the word `function`, with labels as part of the
 type and defaults not part of the type:
 

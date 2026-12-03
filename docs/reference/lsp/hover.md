@@ -10,9 +10,13 @@ Press `K` in a Nieve buffer or run `:NieveHover` to show a reference or signatur
 | Cursor target | Hover content |
 | :--- | :--- |
 | `function` keyword | Declaration syntax and an example |
+| `enum`, `impl`, `throws`, or `type` | Matching syntax reference page |
 | Function name at a declaration or call | Function signature |
+| Function value, `$` hole, or `>>` binding | Derived `function(...)` type |
 | Parameter binding or use in the body | Parameter declaration with its label and type |
 | Argument label in a call | Declaration of the corresponding parameter |
+| Method or associated function | Method signature |
+| Enum type or variant | Enum or variant declaration |
 | Built-in type name | Type signature, description, and the `nv::` path it resolved to |
 | Struct that shadows a prelude type | Struct declaration and the prelude type it shadows |
 

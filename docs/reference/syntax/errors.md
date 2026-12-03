@@ -1,0 +1,68 @@
+---
+id: nv::syntax::errors
+aliases: [errors, throw, throws, never, option, result, try, report]
+title: Errors and outcomes
+description: Raise typed errors with `throw`, and collect them with `try` into `Result`.
+---
+
+`throw` is an ordinary call. It has type `Never` and ends the current path. `Never` inhabits every
+type in expression position, so `throw(...)` is accepted wherever a value of type `T` is required.
+
+```nieve
+struct ParseFailed {
+    input: String,
+}
+
+function parse_int(_ input: String) -> Int throws ParseFailed {
+    throw(ParseFailed(input: input))
+}
+```
+
+Write `throws` on a declaration to name the errors that may escape. A declared clause is a ceiling:
+the body may throw a subset. An error outside the clause is `nv::semantic::escaping_error`. Omitting
+`throws` still infers the thrown set. Write `throws Never` to require that no typed error escapes.
+See [function declarations](function.md#function-types).
+
+Default and constant expressions cannot throw.
+
+## Option, Result, and Report
+
+The prelude defines [enums](enum.md) for optional values and fallible results:
+
+- `Option<T>` is `Some(T)` or `None`.
+- `Result<T, E>` is `Ok(T)` or `Err(E)`.
+- `Report<E>` wraps a typed error occurrence.
+
+Methods live in inherent [impl](methods.md) blocks. `or_throw` turns `None` or `Err` into a thrown
+error. `unwrap_or` supplies a default. `map` and `Result.map_err` transform the payload.
+
+```nieve
+function require_name(_ nickname: Option<String>) -> String throws MissingName {
+    nickname.or_throw(MissingName())
+}
+
+function port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort {
+    outcome.or_throw()
+}
+```
+
+## try and try_report
+
+`try` runs a deferred action and materializes a `Result` instead of throwing. `try_report` does the
+same with `Result<T, Report<E>>`. A trailing lambda may wrap the action.
+
+```nieve
+function collected(_ input: String) -> Result<Int, ParseFailed> {
+    try(parse_int(input))
+}
+
+function from_block(_ input: String) -> Result<Int, ParseFailed> {
+    try { parse_int(input) }
+}
+
+function port_or_zero(_ input: String) -> Int {
+    try(parse_int(input)).unwrap_or(0)
+}
+```
+
+See the design note [errors](../../errors.md).

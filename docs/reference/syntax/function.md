@@ -23,7 +23,8 @@ function identity(value input: Int) -> Int {
 > Use `()` for a function with no parameters. Here the caller writes `value:` and the function body
 > uses `input`.
 
-See [function parameters](parameter.md), [function calls](call.md), and [local bindings](let.md).
+See [function parameters](parameter.md), [function calls](call.md), [lambdas](lambda.md), and
+[local bindings](let.md).
 
 Put type parameters after the function name, as in
 `function identity<T>(_ value: T) -> T { value }`. See [generics](generics.md).
@@ -53,3 +54,7 @@ function parse(_ value: Int) -> Int throws NetworkError | Timeout {
 
 A declared `throws` clause is a ceiling. The body may throw a subset of the named types. An error
 outside the clause is `nv::semantic::escaping_error`. Omitting `throws` still infers the thrown set.
+Write `throws Never` to require that no typed error escapes.
+
+`throw(...)` is an ordinary call with type `Never`. See [errors and outcomes](errors.md). A
+function name used as a value, `$` holes, and `>>` are [composition](composition.md).

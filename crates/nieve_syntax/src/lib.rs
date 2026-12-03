@@ -116,6 +116,10 @@ impl ParsedSource {
             "function" => "nv::syntax::function",
             "let" | "var" | "const" => "nv::syntax::let",
             "struct" | "init" => "nv::syntax::struct",
+            "enum" => "nv::syntax::enum",
+            "impl" => "nv::syntax::methods",
+            "throws" => "nv::syntax::errors",
+            "type" => "nv::syntax::generics",
             _ => return project::documentation(token, offset),
         };
         if token.is_missing() {

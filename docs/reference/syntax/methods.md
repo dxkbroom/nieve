@@ -58,4 +58,5 @@ An operation `impl` names a verb and a receiver with `impl Op for Type`. An inhe
 only the type: `impl Type { ... }`. Operation calls go through the verb or a pipeline. Inherent
 methods go through `.` or `Type::method(...)`.
 
-See [operations](operations.md) and [function declarations](function.md).
+See [operations](operations.md), [function declarations](function.md), and
+[partial application and composition](composition.md) for using a method as a function value.
