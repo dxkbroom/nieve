@@ -6,7 +6,6 @@ use std::{
 };
 
 use indoc::{formatdoc, indoc};
-use nieve_analysis::db::check_function_effects;
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
@@ -205,18 +204,4 @@ fn editing_one_body_reresolves_only_that_body() {
     let ran = executed(&session, &log);
     assert_eq!(bodies(&ran), 1, "{ran:?}");
     assert!(!ran.contains(&"package_scope".to_owned()), "{ran:?}");
-}
-
-#[test]
-fn function_effects_match_the_whole_package_fixpoint() {
-    let mut session = Session::new();
-    let units = corpus(&mut session);
-    let snapshot = session.snapshot();
-    let mut callables = 0;
-    for &unit in &units {
-        callables += check_function_effects(&snapshot.db, unit)
-            .unwrap_or_else(|error| panic!("{:?}: {error}", unit.root(&snapshot.db)));
-    }
-    println!("{} units, {callables} callables compared", units.len());
-    assert!(callables >= 395, "{callables}");
 }

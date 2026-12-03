@@ -6,7 +6,7 @@ use super::{Db, FunctionId, bodies::infer_body, package_scope};
 
 /// What a callable throws: its declared `throws` type, or else the union of what its calls
 /// throw. Mutually recursive callables form a query cycle; salsa iterates it from empty sets
-/// until the sets stop growing, which gives the same least fixpoint as the whole-package loop.
+/// until the sets stop growing, which gives the least fixpoint.
 #[salsa::tracked(
     returns(ref),
     cycle_fn = recover,
@@ -48,34 +48,4 @@ fn recover<'db>(
     _function: FunctionId<'db>,
 ) -> EffectSet {
     value
-}
-
-/// Check [`function_effects`] against the whole-package fixpoint for every callable of
-/// `package`. Returns the number of callables compared, or the first that differs.
-#[doc(hidden)]
-pub fn check_function_effects(db: &dyn Db, package: super::PackageData) -> Result<usize, String> {
-    let scoped = package_scope(db, package);
-    let scope = &scoped.scope;
-    let mut models = scoped.models.clone();
-    for &function in super::package_functions(db, package) {
-        if let Some(body) = &infer_body(db, function).0 {
-            let Some(index) = function.position(db) else {
-                continue;
-            };
-            let file = scope.declaration_file(index);
-            models[file].append_body(body);
-        }
-    }
-    let expected = scope.infer_effects(&models);
-    for (index, expected) in expected.iter().enumerate() {
-        let actual = function_effects(db, FunctionId::at(db, package, index));
-        if actual != expected {
-            return Err(format!(
-                "callable {index}: query {:?}, fixpoint {:?}",
-                actual.label(),
-                expected.label()
-            ));
-        }
-    }
-    Ok(expected.len())
 }

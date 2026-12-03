@@ -55,28 +55,6 @@ pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
         .collect()
 }
 
-/// What every callable throws, by iterating over all calls until nothing changes. A declared
-/// `throws` type is final; otherwise a callable throws what its calls throw.
-pub(super) fn infer(functions: &[FunctionInfo], models: &[SemanticModel]) -> Vec<EffectSet> {
-    let mut escaping: Vec<EffectSet> = functions.iter().map(declared).collect();
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for effect in models.iter().flat_map(|model| &model.effects) {
-            let Some(caller) = effect.caller else {
-                continue;
-            };
-            if functions[caller].error_type.is_some() {
-                continue;
-            }
-            for error in effect.target.errors(&escaping).iter() {
-                changed |= escaping[caller].insert(error.clone());
-            }
-        }
-    }
-    escaping
-}
-
 /// Label signatures and calls with what callables throw, report initializer delegation cycles,
 /// and report errors that escape their declaration.
 pub(super) fn report(

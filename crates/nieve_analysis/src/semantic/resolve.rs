@@ -769,12 +769,6 @@ impl PackageScope {
         }
     }
 
-    /// What every callable throws, by the whole-package fixpoint over `models`. Kept to check
-    /// the per-callable query against.
-    pub(crate) fn infer_effects(&self, models: &[SemanticModel]) -> Vec<EffectSet> {
-        super::effects::infer(&self.functions, models)
-    }
-
     /// The number of callables, including struct builders, which is the range of callee ids.
     pub(crate) fn function_count(&self) -> usize {
         self.functions.len()

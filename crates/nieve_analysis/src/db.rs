@@ -14,7 +14,6 @@ mod signatures;
 
 pub use bodies::function_body;
 pub use diagnostics::{FileDiagnostics, file_diagnostics, package_diagnostics};
-pub use effects::check_function_effects;
 pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
     package_inputs, package_manifest, workspace_packages,
