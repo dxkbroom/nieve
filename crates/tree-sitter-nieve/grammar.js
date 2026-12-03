@@ -171,8 +171,31 @@ module.exports = grammar({
       ),
     ),
     block: $ => seq(
-      '{', repeat(choice($.let_statement, $.const_declaration, $.assignment, $.expression_statement)),
-      optional(field('tail', $._expression)), '}',
+      '{',
+      repeat(choice($.let_statement, $.const_declaration, $.assignment, $.expression_statement)),
+      optional(field('tail', $._expression)),
+      '}',
+    ),
+
+    lambda_expression: $ => seq(
+      '{',
+      field('parameters', $.lambda_parameters),
+      '->',
+      repeat(choice($.let_statement, $.const_declaration, $.assignment, $.expression_statement)),
+      optional(field('tail', $._expression)),
+      '}',
+    ),
+
+    lambda_parameters: $ => seq(
+      $.lambda_parameter,
+      repeat(seq(',', $.lambda_parameter)),
+      optional(','),
+    ),
+
+    lambda_parameter: $ => seq(
+      optional(field('external_label', choice('_', $.identifier))),
+      field('binding', $.identifier),
+      optional(seq(':', field('type', $.type_name))),
     ),
 
     let_statement: $ => seq(
@@ -192,10 +215,17 @@ module.exports = grammar({
 
     _expression: $ => choice($._value_expression, $.pipeline_expression),
 
-    _value_expression: $ => choice(
+    // Trailing lambdas are a postfix of a completed call or callee. They are not
+    // part of an `if` condition, so `if ready { 1 }` keeps today's meaning.
+    _value_expression: $ => choice(alias($.trailing_call, $.call_expression), $._primary_expression),
+
+    _if_condition: $ => choice($._primary_expression, $.pipeline_expression),
+
+    _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
       $.if_expression, $.identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
-      $.numeric_literal, $.boolean, $.block, $.collection, $.typed_collection,
+      $.numeric_literal, $.boolean, $.lambda_expression, $.block, $.collection, $.typed_collection,
+      $.implicit_parameter, $.pipeline_topic, $.partial_hole,
     ),
 
     variant_shorthand: $ => seq(
@@ -205,17 +235,17 @@ module.exports = grammar({
       optional(field('arguments', $.argument_list)),
     ),
 
-    pipeline_expression: $ => seq(field('left', $._value_expression),
+    pipeline_expression: $ => seq(field('left', $._primary_expression),
       repeat1(seq('|>', field('stage', choice($.call_expression, $.field_expression))))),
 
     field_expression: $ => prec.left(1, seq(
-      field('base', $._value_expression), '.', field('name', $.identifier),
+      field('base', $._primary_expression), '.', field('name', $.identifier),
     )),
 
     field_construction: $ => seq('Self', '{', commaList($.argument), '}'),
 
     if_expression: $ => prec.right(seq(
-      'if', field('condition', $._expression), field('then', $.block),
+      'if', field('condition', $._if_condition), field('then', $.block),
       optional(seq('else', field('else', $.block))),
     )),
 
@@ -225,12 +255,22 @@ module.exports = grammar({
       field('arguments', $.argument_list),
     )),
 
+    trailing_call: $ => prec(3, seq(
+      field('callee', choice($.identifier, $.qualified_name, $.field_expression, $.call_expression)),
+      optional(field('type_arguments', $.type_arguments)),
+      field('trailing_lambda', choice($.lambda_expression, $.block)),
+    )),
+
     argument_list: $ => seq('(', commaList($.argument), ')'),
 
     argument: $ => seq(
       optional(seq(field('label', $.identifier), ':')),
       field('value', $._expression),
     ),
+
+    implicit_parameter: _ => /\$[0-9]+/,
+    pipeline_topic: _ => '$$',
+    partial_hole: _ => '$',
 
     identifier: _ => /[a-zA-Z_][a-zA-Z_0-9]*/,
     integer: _ => /-?(0[xX][0-9a-fA-F](_?[0-9a-fA-F])*|0[bB][01](_?[01])*|0[oO][0-7](_?[0-7])*|[0-9](_?[0-9])*)/,

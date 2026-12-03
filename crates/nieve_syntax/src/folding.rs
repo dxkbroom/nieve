@@ -20,7 +20,7 @@ pub(super) fn collect(root: Node<'_>, source: &str) -> Vec<Fold> {
     let mut pending = vec![root];
     while let Some(node) = pending.pop() {
         match node.kind() {
-            "block" | "parameter_list" | "argument_list" => {
+            "block" | "lambda_expression" | "parameter_list" | "argument_list" => {
                 push(node.byte_range(), FoldKind::Region, source, &mut folds);
             }
             "comment" => comments.push(node),

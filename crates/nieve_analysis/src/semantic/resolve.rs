@@ -2486,6 +2486,10 @@ impl SemanticModel {
                 )
             }
             Expr::Block(block) => self.resolve_block(block, body, scope, expected),
+            Expr::Lambda {
+                body: lambda_body, ..
+            } => self.resolve_block(lambda_body, body, scope, expected),
+            Expr::Dollar { .. } => None,
             Expr::Name(name) => {
                 if let Some(ty) = self.resolve_local(name) {
                     return ty;
@@ -4156,6 +4160,7 @@ fn needs_collection_context(expression: &Expr) -> bool {
     match expression {
         Expr::Collection { .. } | Expr::VariantShorthand { .. } => true,
         Expr::Block(block) => block.tail.as_ref().is_some_and(needs_collection_context),
+        Expr::Lambda { body, .. } => body.tail.as_ref().is_some_and(needs_collection_context),
         Expr::If {
             then_branch,
             else_branch,
@@ -4182,7 +4187,9 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
             value.span.clone()
         }
         Expr::Block(block) => block.span.clone(),
-        Expr::Collection { span, .. }
+        Expr::Lambda { span, .. }
+        | Expr::Dollar { span, .. }
+        | Expr::Collection { span, .. }
         | Expr::NumericLiteral { span, .. }
         | Expr::Call { span, .. }
         | Expr::Field { span, .. }

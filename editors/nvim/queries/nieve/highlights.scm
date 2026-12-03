@@ -32,7 +32,11 @@
 (call_expression callee: (field_expression name: (identifier) @function.call))
 (parameter binding: (identifier) @variable.parameter)
 ["operation" "operations" "export" "as" "literal_defaults"] @keyword
-["|>" "|"] @operator
+["|>" "|" "->"] @operator
+(implicit_parameter) @variable.parameter
+(partial_hole) @operator
+(pipeline_topic) @operator
+(lambda_parameter binding: (identifier) @variable.parameter)
 ((argument label: (identifier) value: (identifier) @keyword)
   (#eq? @keyword "default"))
 (operation_declaration name: (identifier) @function)

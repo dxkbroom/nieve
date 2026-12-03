@@ -340,6 +340,25 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             Ok(())
         }
         Some(Expr::Block(value)) => block(f, value, depth),
+        Some(Expr::Lambda {
+            span: range,
+            parameters,
+            body,
+        }) => {
+            writeln!(f, "{:indent$}Lambda {}", "", span(range))?;
+            for parameter in parameters {
+                writeln!(
+                    f,
+                    "{:indent$}  Parameter {}",
+                    "",
+                    text(parameter.binding.as_ref())
+                )?;
+            }
+            block(f, body, depth + 1)
+        }
+        Some(Expr::Dollar { span: range, kind }) => {
+            writeln!(f, "{:indent$}Dollar {:?} {}", "", kind, span(range))
+        }
         Some(Expr::Call {
             span: range,
             callee,
