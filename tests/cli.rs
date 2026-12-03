@@ -1194,3 +1194,63 @@ fn check_reports_manifest_and_workspace_errors() {
         "{diagnostics:#}"
     );
 }
+
+#[test]
+fn check_reports_unknown_dependencies_and_duplicate_package_names() {
+    use std::{
+        fs,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let fixture =
+        Fixture(std::env::temp_dir().join(format!("nieve-names-{}-{unique}", std::process::id())));
+    let write = |relative: &str, text: &str| {
+        let file = fixture.0.join(relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write("workspace.nv", "// Workspace.\n");
+    write(
+        "packages/app/package.nv",
+        "#![project::package(app)]\n#![project::dependency(audio, source: workspace())]\n",
+    );
+    write("packages/app/src/main.nv", "function main() -> Int { 1 }\n");
+    write("packages/left/package.nv", "#![project::package(shared)]\n");
+    write("packages/left/src/lib.nv", "function left() -> Int { 1 }\n");
+    write(
+        "packages/right/package.nv",
+        "#![project::package(shared)]\n",
+    );
+    write(
+        "packages/right/src/lib.nv",
+        "function right() -> Int { 1 }\n",
+    );
+
+    let codes = |package: &str| {
+        let path = fixture.0.join("packages").join(package);
+        let output = nieve(&["check", path.to_str().unwrap(), "--format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let diagnostics: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|diagnostic| diagnostic["code"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes("app"), ["nv::project::unknown_dependency"]);
+    assert_eq!(codes("left"), ["nv::project::duplicate_package_name"]);
+    assert_eq!(codes("right"), ["nv::project::duplicate_package_name"]);
+}

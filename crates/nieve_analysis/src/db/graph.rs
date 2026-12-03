@@ -15,6 +15,7 @@ use crate::{Diagnostic, ModuleOrigin, PackageOrigin};
 pub mod codes {
     pub const RESERVED_PACKAGE_NAME: &str = "nv::project::reserved_package_name";
     pub const UNKNOWN_DEPENDENCY: &str = "nv::project::unknown_dependency";
+    pub const DUPLICATE_PACKAGE_NAME: &str = "nv::project::duplicate_package_name";
     pub const DEPENDENCY_CYCLE: &str = "nv::project::dependency_cycle";
     pub const NESTED_WORKSPACE: &str = "nv::project::nested_workspace";
     pub const PACKAGE_OUTSIDE_WORKSPACE: &str = "nv::project::package_outside_workspace";
@@ -203,10 +204,17 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                 None => report(
                     package.manifest(db),
                     codes::UNKNOWN_DEPENDENCY,
-                    format!(
-                        "no package named `{}` in this package's workspace",
-                        dependency.name
-                    ),
+                    if containing.is_empty() {
+                        format!(
+                            "`{}` cannot be resolved: `source: workspace()` needs this package to be in a workspace",
+                            dependency.name
+                        )
+                    } else {
+                        format!(
+                            "no package named `{}` in this package's workspace",
+                            dependency.name
+                        )
+                    },
                     dependency.span.clone(),
                 ),
             }
@@ -229,6 +237,42 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                 message.clone(),
                 edge_spans.get(&(package, next)).cloned().unwrap_or(0..0),
             );
+        }
+    }
+
+    for &workspace in workspaces {
+        let mut by_name: HashMap<&str, Vec<PackageData>> = HashMap::new();
+        for &member in workspace_packages(db, workspace) {
+            if member.kind(db) == PackageKind::User {
+                by_name
+                    .entry(package_manifest(db, member).name.as_str())
+                    .or_default()
+                    .push(member);
+            }
+        }
+        for (name, members) in by_name {
+            if members.len() < 2 {
+                continue;
+            }
+            for &member in &members {
+                let others: Vec<_> = members
+                    .iter()
+                    .filter(|&&other| other != member)
+                    .map(|other| other.root(db).as_path().display().to_string())
+                    .collect();
+                report(
+                    member.manifest(db),
+                    codes::DUPLICATE_PACKAGE_NAME,
+                    format!(
+                        "another package in this workspace is also named `{name}`: {}",
+                        others.join(", ")
+                    ),
+                    package_manifest(db, member)
+                        .name_span
+                        .clone()
+                        .unwrap_or(0..0),
+                );
+            }
         }
     }
 

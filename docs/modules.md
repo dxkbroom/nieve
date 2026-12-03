@@ -71,7 +71,8 @@ Package discovery currently uses the presence of `package.nv`. Try `nieve check 
 A directory with a `workspace.nv` file groups the packages directly under it and under its `packages/` directory. A `#![project::dependency(name, source: workspace())]` directive resolves among the packages of the same workspace, and every package depends on the bundled `nv` package implicitly. Try `nieve check examples/workspaces/resize/packages/app`. `nieve check` reports these manifest errors on `package.nv` and `workspace.nv`:
 
 - `nv::project::reserved_package_name`: a package named `nv`.
-- `nv::project::unknown_dependency`: no package of that name in the workspace.
+- `nv::project::unknown_dependency`: no package of that name in the workspace, or the package is not in a workspace.
+- `nv::project::duplicate_package_name`: two packages with the same name in one workspace.
 - `nv::project::dependency_cycle`: packages that depend on each other.
 - `nv::project::nested_workspace`: a workspace inside another workspace's directory.
 - `nv::project::package_outside_workspace`: a workspace member outside the workspace's directory.

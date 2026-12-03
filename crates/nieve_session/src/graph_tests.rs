@@ -321,3 +321,117 @@ fn manifest_errors_are_reported() {
 fn project_diagnostic_files(snapshot: &Snapshot, package: PackageData) -> usize {
     snapshot.project_diagnostics(package).unwrap().len()
 }
+
+/// Manifest diagnostics as (path below `/memory`, code, text at the span).
+fn located(snapshot: &Snapshot) -> Vec<(String, &'static str, String)> {
+    snapshot
+        .graph()
+        .unwrap()
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| {
+            let text = snapshot.text(diagnostic.file);
+            (
+                snapshot
+                    .path(diagnostic.file)
+                    .as_path()
+                    .strip_prefix("/memory")
+                    .unwrap()
+                    .display()
+                    .to_string(),
+                diagnostic.diagnostic.code,
+                text[diagnostic.diagnostic.span.clone()].to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_unresolved_workspace_dependency_is_a_manifest_error() {
+    let mut project = Project::new();
+    let (_, app) = project.imaging_and_app();
+    project.file(
+        "ws/app/package.nv",
+        "#![project::package(app)]\n#![project::dependency(imaging, source: workspace())]\n#![project::dependency(audio, source: workspace())]\n",
+    );
+    let loose = project.package(
+        "loose",
+        "#![project::package(loose)]\n#![project::dependency(imaging, source: workspace())]\n",
+        &[],
+    );
+    let snapshot = project.session.snapshot();
+    assert_eq!(
+        located(&snapshot),
+        [
+            (
+                "loose/package.nv".to_owned(),
+                codes::UNKNOWN_DEPENDENCY,
+                "imaging".to_owned()
+            ),
+            (
+                "ws/app/package.nv".to_owned(),
+                codes::UNKNOWN_DEPENDENCY,
+                "audio".to_owned()
+            ),
+        ]
+    );
+    let messages: Vec<_> = snapshot
+        .graph()
+        .unwrap()
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic.diagnostic.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "`imaging` cannot be resolved: `source: workspace()` needs this package to be in a workspace",
+            "no package named `audio` in this package's workspace",
+        ]
+    );
+    // The resolvable dependency still resolves, and each error belongs to its own package.
+    assert!(codes_of(&snapshot, app).is_empty());
+    assert_eq!(snapshot.project_diagnostics(app).unwrap().len(), 1);
+    assert_eq!(snapshot.project_diagnostics(loose).unwrap().len(), 1);
+}
+
+#[test]
+fn duplicate_package_names_in_a_workspace_are_manifest_errors() {
+    let mut project = Project::new();
+    let (imaging, app) = project.imaging_and_app();
+    let copy = project.package(
+        "ws/imaging_copy",
+        "#![project::package(imaging)]\n",
+        &[("lib.nv", "pub function scale() -> Int { 2 }\n")],
+    );
+    project.workspace("ws", vec![imaging, app, copy]);
+    // The same name in another workspace is not a conflict.
+    let elsewhere = project.package("other/imaging", "#![project::package(imaging)]\n", &[]);
+    project.workspace("other", vec![elsewhere]);
+    let snapshot = project.session.snapshot();
+    assert_eq!(
+        located(&snapshot),
+        [
+            (
+                "ws/imaging/package.nv".to_owned(),
+                codes::DUPLICATE_PACKAGE_NAME,
+                "imaging".to_owned()
+            ),
+            (
+                "ws/imaging_copy/package.nv".to_owned(),
+                codes::DUPLICATE_PACKAGE_NAME,
+                "imaging".to_owned()
+            ),
+        ]
+    );
+    assert!(
+        snapshot.graph().unwrap().diagnostics()[0]
+            .diagnostic
+            .message
+            .ends_with("/memory/ws/imaging_copy")
+    );
+    // A dependent still resolves deterministically, to the first package by path.
+    assert_eq!(snapshot.graph().unwrap().dependencies(app)[0], imaging);
+    assert!(snapshot.project_diagnostics(app).unwrap().is_empty());
+    assert_eq!(snapshot.project_diagnostics(copy).unwrap().len(), 1);
+}
