@@ -338,6 +338,8 @@ pub(crate) fn file_model(
     let mut model = models[index].clone();
     for &function in diagnostics::file_functions(db, package, file) {
         if let BodyInference(Some(body)) = bodies::infer_body(db, function) {
+            #[cfg(feature = "assembly_probe")]
+            crate::assembly_probe::record_body_model_clone();
             let mut projected = body.clone();
             bodies::project_body_spans(db, function, index, &mut projected);
             model.append_body(&projected);
@@ -626,6 +628,18 @@ impl salsa::Database for Database {}
 
 #[salsa::db]
 impl Db for Database {}
+
+/// Warm `package_scope` only; used by assembly latency probes.
+#[cfg(feature = "assembly_probe")]
+pub fn probe_package_scope(db: &dyn Db, package: PackageData) {
+    let _ = package_scope(db, package);
+}
+
+/// Full file model assembly, including a second `file_diagnostics` pass; used by assembly probes.
+#[cfg(feature = "assembly_probe")]
+pub fn probe_file_model(db: &dyn Db, package: PackageData, file: SourceFile) {
+    let _ = file_model(db, package, file);
+}
 
 #[cfg(test)]
 mod tests {

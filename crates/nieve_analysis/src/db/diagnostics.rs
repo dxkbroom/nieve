@@ -61,6 +61,8 @@ pub fn file_diagnostics(
         .iter()
         .filter_map(|&function| {
             infer_body(db, function).0.as_ref().map(|body| {
+                #[cfg(feature = "assembly_probe")]
+                crate::assembly_probe::record_body_model_clone();
                 let mut projected = body.clone();
                 project_body_spans(db, function, index, &mut projected);
                 projected

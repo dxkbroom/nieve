@@ -86,6 +86,8 @@ pub(crate) fn project_body_spans<'db>(
     file: usize,
     model: &mut SemanticModel,
 ) {
+    #[cfg(feature = "assembly_probe")]
+    crate::assembly_probe::record_project_body_spans();
     let Some(source) = body_source(db, function) else {
         return;
     };

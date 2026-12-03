@@ -18,5 +18,8 @@ tree-sitter = "0.26"
 [dev-dependencies]
 indoc = "2"
 
+[features]
+assembly_probe = []
+
 [lints.rust]
 unsafe_code = "forbid"
