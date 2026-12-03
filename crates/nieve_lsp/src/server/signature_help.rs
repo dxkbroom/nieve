@@ -3,10 +3,10 @@ use lsp_types::{
     ParameterInformation, ParameterLabel, SignatureHelp, SignatureHelpParams, SignatureInformation,
 };
 
-use super::documents::Documents;
+use super::documents::View;
 use crate::position;
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: SignatureHelpParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -21,7 +21,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     let result = documents
         .get(&params.text_document.uri)
         .and_then(|document| {
-            let offset = position::byte_offset(&document.text, params.position)?;
+            let offset = position::byte_offset(document.text, params.position)?;
             let module = documents.module(&params.text_document.uri);
             let file = module.index(&params.text_document.uri)?;
             let help = module

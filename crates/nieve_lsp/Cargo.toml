@@ -10,6 +10,7 @@ lsp-server = "0.10"
 lsp-types = "0.97"
 nieve_base = { path = "../nieve_base" }
 nieve_frontend = { path = "../nieve_frontend" }
+nieve_session = { path = "../nieve_session" }
 serde_json = "1"
 url = "2"
 

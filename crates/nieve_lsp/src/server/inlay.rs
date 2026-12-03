@@ -1,10 +1,10 @@
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{InlayHint, InlayHintKind, InlayHintParams};
 
-use super::documents::Documents;
+use super::documents::View;
 use crate::position;
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: InlayHintParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -24,10 +24,10 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     };
     let analysis = module.analyze();
     let mut hints: Vec<_> = analysis
-        .parameter_type_hints(&document.parsed, &document.text, file)
+        .parameter_type_hints(document.parsed, document.text, file)
         .into_iter()
         .filter_map(|hint| {
-            let position = position::position(&document.text, hint.offset);
+            let position = position::position(document.text, hint.offset);
             (params.range.start <= position && position < params.range.end).then(|| InlayHint {
                 position,
                 label: hint.expected_type.to_owned().into(),
@@ -44,7 +44,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
         analysis
             .binding_type_hints(file)
             .filter_map(|(offset, ty)| {
-                let position = position::position(&document.text, offset);
+                let position = position::position(document.text, offset);
                 (params.range.start <= position && position < params.range.end).then(|| InlayHint {
                     position,
                     label: format!(": {ty}").into(),
@@ -58,7 +58,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
             }),
     );
     hints.extend(analysis.inferred_throws(file).iter().filter_map(|hint| {
-        let position = position::position(&document.text, hint.offset);
+        let position = position::position(document.text, hint.offset);
         (params.range.start <= position && position < params.range.end).then(|| InlayHint {
             position,
             label: hint.label.clone().into(),
@@ -82,7 +82,8 @@ mod tests {
     use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
     use serde_json::json;
 
-    use super::{Documents, respond};
+    use super::respond;
+    use crate::server::documents::Documents;
 
     #[test]
     fn shows_inferred_binding_types_after_unannotated_let_names() {
@@ -114,7 +115,7 @@ function readings() -> List<Int> {
                     "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 9, "character": 0 } }
                 }),
             ),
-            &documents,
+            &documents.view(),
         );
         let hints: Vec<InlayHint> =
             serde_json::from_value(response.response_result.unwrap()).unwrap();

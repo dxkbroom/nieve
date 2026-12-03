@@ -5,10 +5,10 @@ use lsp_types::{
 };
 use nieve_frontend::ast::{Function, Parameter};
 
-use super::documents::Documents;
+use super::documents::View;
 use crate::position::lsp_range;
 
-pub(super) fn respond(request: Request, documents: &Documents, hierarchical: bool) -> Response {
+pub(super) fn respond(request: Request, documents: &View, hierarchical: bool) -> Response {
     let params: DocumentSymbolParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -23,10 +23,10 @@ pub(super) fn respond(request: Request, documents: &Documents, hierarchical: boo
     let symbols = documents.get(&uri).map_or_else(Vec::new, |document| {
         document
             .parsed
-            .ast(&document.text)
+            .ast(document.text)
             .functions
             .into_iter()
-            .filter_map(|function| function_symbol(&document.text, function))
+            .filter_map(|function| function_symbol(document.text, function))
             .collect()
     });
     let result = if hierarchical {

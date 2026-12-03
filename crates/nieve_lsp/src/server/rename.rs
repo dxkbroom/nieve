@@ -1,6 +1,6 @@
 use std::{collections::HashMap, ops::Range};
 
-use super::documents::{Documents, ModuleDocuments};
+use super::documents::{ModuleDocuments, View};
 use crate::position::{byte_offset, lsp_range};
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{
@@ -8,7 +8,7 @@ use lsp_types::{
 };
 use nieve_frontend::{FileId, SymbolKind};
 
-pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
+pub(super) fn prepare(request: Request, documents: &View) -> Response {
     let params: TextDocumentPositionParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -22,7 +22,7 @@ pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
     let result = documents
         .get(&params.text_document.uri)
         .and_then(|document| {
-            let offset = byte_offset(&document.text, params.position)?;
+            let offset = byte_offset(document.text, params.position)?;
             let uri = &params.text_document.uri;
             let module = documents.module(uri);
             let index = module.index(uri)?;
@@ -45,14 +45,14 @@ pub(super) fn prepare(request: Request, documents: &Documents) -> Response {
                 symbol.definition
             };
             Some(PrepareRenameResponse::RangeWithPlaceholder {
-                range: lsp_range(&document.text, span),
+                range: lsp_range(document.text, span),
                 placeholder,
             })
         });
     Response::new_ok(request.id, result)
 }
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: RenameParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -75,7 +75,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     let Some(document) = documents.get(&uri) else {
         return Response::new_ok(request.id, None::<WorkspaceEdit>);
     };
-    let Some(offset) = byte_offset(&document.text, position.position) else {
+    let Some(offset) = byte_offset(document.text, position.position) else {
         return Response::new_ok(request.id, None::<WorkspaceEdit>);
     };
     let module = documents.module(&uri);
@@ -103,7 +103,7 @@ pub(super) fn workspace_edit(
     for (file, span) in spans {
         let (_, target) = module.file(file);
         changes.entry(file).or_default().push(TextEdit::new(
-            lsp_range(&target.text, span),
+            lsp_range(target.text, span),
             new_name.to_owned(),
         ));
     }

@@ -1,10 +1,10 @@
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{DocumentHighlight, DocumentHighlightKind, DocumentHighlightParams};
 
-use super::documents::Documents;
+use super::documents::View;
 use crate::position::{byte_offset, lsp_range};
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: DocumentHighlightParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -19,7 +19,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     let result = documents
         .get(&params.text_document.uri)
         .and_then(|document| {
-            let offset = byte_offset(&document.text, params.position)?;
+            let offset = byte_offset(document.text, params.position)?;
             let module = documents.module(&params.text_document.uri);
             let index = module.index(&params.text_document.uri)?;
             let analysis = module.analyze();
@@ -34,7 +34,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
                     } else {
                         DocumentHighlightKind::READ
                     }),
-                    range: lsp_range(&document.text, span),
+                    range: lsp_range(document.text, span),
                 })
                 .collect();
             (!highlights.is_empty()).then_some(highlights)

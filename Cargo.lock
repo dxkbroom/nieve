@@ -527,6 +527,7 @@ dependencies = [
  "lsp-types",
  "nieve_base",
  "nieve_frontend",
+ "nieve_session",
  "serde_json",
  "url",
 ]

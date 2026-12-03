@@ -4,9 +4,9 @@ use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::DocumentSymbolParams;
 use serde_json::{Value, json};
 
-use super::documents::Documents;
+use super::documents::View;
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let mut params = request.params;
     let name = match params
         .as_object_mut()
@@ -39,7 +39,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     if let Some(file) = module.index(uri) {
         let analysis = module.analyze();
         for callable in analysis.callable_declarations(&module.sources(), file, name.as_deref()) {
-            let Some(location) = module.location(&analysis, callable.file, callable.span) else {
+            let Some(location) = module.location(analysis, callable.file, callable.span) else {
                 continue;
             };
             families.entry(callable.name).or_default().push(json!({

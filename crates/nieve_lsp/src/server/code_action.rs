@@ -1,11 +1,11 @@
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{CodeAction, CodeActionKind, CodeActionParams, TextEdit, WorkspaceEdit};
 
-use super::documents::{Documents, lsp_diagnostic};
+use super::documents::{View, lsp_diagnostic};
 use super::rename::workspace_edit;
 use crate::position::{byte_offset, lsp_range};
 
-pub(super) fn respond(request: Request, documents: &Documents) -> Response {
+pub(super) fn respond(request: Request, documents: &View) -> Response {
     let params: CodeActionParams = match serde_json::from_value(request.params) {
         Ok(params) => params,
         Err(error) => {
@@ -19,7 +19,7 @@ pub(super) fn respond(request: Request, documents: &Documents) -> Response {
     Response::new_ok(request.id, actions(documents, params).unwrap_or_default())
 }
 
-fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAction>> {
+fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>> {
     if let Some(only) = params.context.only
         && !only
             .iter()
@@ -29,8 +29,8 @@ fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAc
     }
     let uri = params.text_document.uri;
     let document = documents.get(&uri)?;
-    let start = byte_offset(&document.text, params.range.start)?;
-    let end = byte_offset(&document.text, params.range.end)?;
+    let start = byte_offset(document.text, params.range.start)?;
+    let end = byte_offset(document.text, params.range.end)?;
     if start > end {
         return None;
     }
@@ -44,13 +44,13 @@ fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAc
         .into_iter()
         .map(|fix| {
             let edit = TextEdit::new(
-                lsp_range(&document.text, fix.offset..fix.offset),
+                lsp_range(document.text, fix.offset..fix.offset),
                 fix.insertion,
             );
             CodeAction {
                 title: format!("Import {} from {}", fix.name, fix.module),
                 kind: Some(CodeActionKind::QUICKFIX),
-                diagnostics: Some(vec![lsp_diagnostic(&document.text, &fix.diagnostic)]),
+                diagnostics: Some(vec![lsp_diagnostic(document.text, &fix.diagnostic)]),
                 edit: Some(WorkspaceEdit {
                     changes: Some([(uri.clone(), vec![edit])].into_iter().collect()),
                     ..WorkspaceEdit::default()
@@ -67,7 +67,7 @@ fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAc
             .map(|fix| CodeAction {
                 title: format!("Rename constant to {}", fix.new_name),
                 kind: Some(CodeActionKind::QUICKFIX),
-                diagnostics: Some(vec![lsp_diagnostic(&document.text, &fix.diagnostic)]),
+                diagnostics: Some(vec![lsp_diagnostic(document.text, &fix.diagnostic)]),
                 edit: workspace_edit(&package, fix.edits, &fix.new_name),
                 is_preferred: Some(true),
                 ..CodeAction::default()
@@ -81,12 +81,12 @@ fn actions(documents: &Documents, params: CodeActionParams) -> Option<Vec<CodeAc
                 let edits = fix
                     .edits
                     .into_iter()
-                    .map(|(range, text)| TextEdit::new(lsp_range(&document.text, range), text))
+                    .map(|(range, text)| TextEdit::new(lsp_range(document.text, range), text))
                     .collect();
                 CodeAction {
                     title: format!("Use {}", fix.label),
                     kind: Some(CodeActionKind::QUICKFIX),
-                    diagnostics: Some(vec![lsp_diagnostic(&document.text, &fix.diagnostic)]),
+                    diagnostics: Some(vec![lsp_diagnostic(document.text, &fix.diagnostic)]),
                     edit: Some(WorkspaceEdit {
                         changes: Some([(uri.clone(), edits)].into_iter().collect()),
                         ..WorkspaceEdit::default()
@@ -128,7 +128,7 @@ mod tests {
                     "context": { "diagnostics": [], "only": ["quickfix"] },
                 }),
             ),
-            &documents,
+            &documents.view(),
         );
         serde_json::from_value(response.response_result.unwrap()).unwrap()
     }
