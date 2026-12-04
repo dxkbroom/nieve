@@ -9,8 +9,9 @@
     "start": "vite preview",
     "preview": "vite preview",
     "types:check": "tsc --noEmit",
-    "predev": "node scripts/prepare-content.mjs && node scripts/build-parser.mjs",
-    "prebuild": "node scripts/prepare-content.mjs && node scripts/build-parser.mjs"
+    "guides:check": "node scripts/build-parser.mjs && node scripts/check-guides.mjs",
+    "predev": "node scripts/prepare-content.mjs && npm run guides:check",
+    "prebuild": "node scripts/prepare-content.mjs && npm run guides:check"
   },
   "dependencies": {
     "@tanstack/react-router": "1.170.46",
