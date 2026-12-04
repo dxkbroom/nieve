@@ -1,0 +1,3 @@
+function keep(_ value: Option<Int>) -> Option<Int> {
+    value.map({ number -> give number })
+}

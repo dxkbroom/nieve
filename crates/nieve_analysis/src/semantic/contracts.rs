@@ -94,6 +94,16 @@ impl Contracts {
         self.0.iter()
     }
 
+    pub(super) fn invocation(&self, slot: usize) -> Option<InvocationCount> {
+        self.0.iter().find_map(|contract| match contract {
+            Contract::CallsInPlace {
+                slot: callback,
+                count,
+            } if *callback == slot => Some(*count),
+            _ => None,
+        })
+    }
+
     pub(super) fn supplies(&self, wanted: &Self) -> bool {
         wanted.0.iter().all(|wanted| {
             self.0.iter().any(|actual| match (actual, wanted) {

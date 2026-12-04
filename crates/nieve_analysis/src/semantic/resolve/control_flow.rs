@@ -4,6 +4,36 @@ use super::{
 use crate::ast::{JumpKind, WhileLoop};
 use std::collections::HashSet;
 
+pub(super) struct LambdaFrame<'s> {
+    parent: Option<&'s Self>,
+    pub(super) depth: usize,
+    expected: Option<&'s Type>,
+    in_place: bool,
+    pub(super) anchor: usize,
+}
+
+impl<'s> LambdaFrame<'s> {
+    pub(super) fn new(
+        parent: Option<&'s Self>,
+        expected: Option<&'s Type>,
+        in_place: bool,
+        anchor: usize,
+    ) -> Self {
+        Self {
+            parent,
+            depth: parent.map_or(1, |frame| frame.depth + 1),
+            expected,
+            in_place,
+            anchor,
+        }
+    }
+
+    fn between(frame: Option<&'s Self>, depth: usize) -> impl Iterator<Item = &'s Self> {
+        std::iter::successors(frame, |frame| frame.parent)
+            .take_while(move |frame| frame.depth > depth)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct LoopFrame<'s> {
     parent: Option<&'s Self>,
@@ -37,7 +67,7 @@ impl SemanticModel {
         let frame = LoopFrame {
             parent: body.loop_frame,
             label,
-            lambda_depth: body.lambda_depth,
+            lambda_depth: body.lambda.map_or(0, |lambda| lambda.depth),
         };
         let body = Body {
             loop_frame: Some(&frame),
@@ -114,23 +144,33 @@ impl SemanticModel {
                         "`return` must be inside a function or initializer body".into(),
                         span.clone(),
                     );
-                } else if body.lambda_depth != 0 {
-                    self.jump_out_of_lambda("return", span);
+                } else {
+                    self.cross_lambdas("return", span, body, 0);
                 }
-                let actual = match value.as_deref() {
-                    Some(value) => self.resolve_expected(value, expected, body, scope),
-                    None => Some(Type::Builtin(Primitive::Unit)),
-                };
-                if let (Some(expected), Some(actual)) = (expected, actual)
-                    && differs(expected, &actual)
-                {
+                self.jump_value(value.as_deref(), expected, span, body, scope);
+            }
+            JumpKind::Give => {
+                if let Some(lambda) = body.lambda {
+                    let actual =
+                        self.jump_value(value.as_deref(), lambda.expected, span, body, scope);
+                    if let Some(actual) = actual
+                        && !body.unreachable
+                        && !actual.is_never()
+                    {
+                        if lambda.expected.is_none_or(Type::contains_hole) {
+                            self.lambda_gives
+                                .push((lambda.anchor, actual, span.clone()));
+                        }
+                    }
+                } else {
                     self.report(
-                        "nv::semantic::return_type",
-                        format!("expected `{expected}`, found `{actual}`"),
-                        value
-                            .as_deref()
-                            .map_or_else(|| span.clone(), expression_span),
+                        "nv::semantic::give_outside_lambda",
+                        "`give` must be inside a lambda".into(),
+                        span.clone(),
                     );
+                    if let Some(value) = value.as_deref() {
+                        self.resolve_expression(value, body, scope);
+                    }
                 }
             }
         }
@@ -171,16 +211,77 @@ impl SemanticModel {
             }
             return;
         };
-        if frame.lambda_depth != body.lambda_depth {
-            self.jump_out_of_lambda(keyword, span);
+        self.cross_lambdas(keyword, span, body, frame.lambda_depth);
+    }
+
+    fn cross_lambdas(&mut self, keyword: &str, span: &Range<usize>, body: Body<'_>, depth: usize) {
+        if LambdaFrame::between(body.lambda, depth).any(|frame| !frame.in_place) {
+            self.report(
+                "nv::semantic::jump_out_of_lambda",
+                format!("`{keyword}` cannot leave a lambda without a calls-in-place guarantee"),
+                span.clone(),
+            );
+        } else if !body.unreachable {
+            for frame in LambdaFrame::between(body.lambda, depth) {
+                self.crossed_lambdas.push(frame.anchor);
+            }
         }
     }
 
-    fn jump_out_of_lambda(&mut self, keyword: &str, span: &Range<usize>) {
-        self.report(
-            "nv::semantic::jump_out_of_lambda",
-            format!("`{keyword}` cannot leave this lambda"),
-            span.clone(),
-        );
+    fn jump_value(
+        &mut self,
+        value: Option<&Expr>,
+        expected: Option<&Type>,
+        span: &Range<usize>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let actual = match value {
+            Some(value) => self.resolve_expected(value, expected, body, scope),
+            None => Some(Type::Builtin(Primitive::Unit)),
+        };
+        if let (Some(expected), Some(actual)) = (expected, &actual)
+            && !expected.contains_hole()
+            && differs(expected, actual)
+        {
+            self.report(
+                "nv::semantic::return_type",
+                format!("expected `{expected}`, found `{actual}`"),
+                value.map_or_else(|| span.clone(), expression_span),
+            );
+        }
+        actual
+    }
+
+    pub(super) fn join_lambda_gives(
+        &mut self,
+        frame: &LambdaFrame<'_>,
+        mut result: Option<Type>,
+    ) -> Option<Type> {
+        let mut gives = Vec::new();
+        self.lambda_gives.retain(|(anchor, ty, span)| {
+            if *anchor == frame.anchor {
+                gives.push((ty.clone(), span.clone()));
+                false
+            } else {
+                true
+            }
+        });
+        for (given, span) in &gives {
+            match result.as_ref() {
+                Some(tail) if given.inhabits(tail) => {}
+                Some(tail) if tail.inhabits(given) => result = Some(given.clone()),
+                Some(tail) => {
+                    self.report(
+                        "nv::semantic::branch_type",
+                        format!("lambda exits have different types `{tail}` and `{given}`"),
+                        span.clone(),
+                    );
+                    return None;
+                }
+                None => return None,
+            }
+        }
+        result
     }
 }

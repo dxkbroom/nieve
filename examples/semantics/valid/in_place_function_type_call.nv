@@ -1,0 +1,8 @@
+type Executor =
+    #[contract::calls_in_place(action, count: .AtMostOnce)]
+    function(_ action: function() -> Unit) -> Unit;
+
+function invoke(_ run: Executor) -> Int {
+    run { return 1; };
+    0
+}

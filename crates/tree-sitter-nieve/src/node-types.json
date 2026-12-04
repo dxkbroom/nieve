@@ -2309,6 +2309,10 @@
             "named": false
           },
           {
+            "type": "give",
+            "named": false
+          },
+          {
             "type": "return",
             "named": false
           }

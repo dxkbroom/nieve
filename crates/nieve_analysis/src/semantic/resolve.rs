@@ -229,7 +229,7 @@ struct Body<'s> {
     pure: bool,
     unreachable: bool,
     loop_frame: Option<&'s control_flow::LoopFrame<'s>>,
-    lambda_depth: usize,
+    lambda: Option<&'s control_flow::LambdaFrame<'s>>,
 }
 
 fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
@@ -258,6 +258,8 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         pattern_fields: Vec::new(),
         refinement_calls: Vec::new(),
         place_writes: Vec::new(),
+        lambda_gives: Vec::new(),
+        crossed_lambdas: Vec::new(),
         fields: Default::default(),
         methods: Default::default(),
         callable_signatures: HashMap::new(),
@@ -286,7 +288,7 @@ pub(crate) fn infer_callable(
         pure: false,
         unreachable: false,
         loop_frame: None,
-        lambda_depth: 0,
+        lambda: None,
     };
     let scope = Scope {
         resolver,
@@ -309,6 +311,8 @@ pub(crate) fn infer_callable(
     model.locals.drain(..locals.len());
     model.refinement_calls.clear();
     model.place_writes.clear();
+    model.lambda_gives.clear();
+    model.crossed_lambdas.clear();
     model
 }
 
@@ -1018,7 +1022,7 @@ pub(crate) fn analyze_scope(
                 pure: true,
                 unreachable: false,
                 loop_frame: None,
-                lambda_depth: 0,
+                lambda: None,
             };
             let resolver = scope.scope(file, None);
             let binding_scope = Scope {
@@ -1678,12 +1682,30 @@ impl SemanticModel {
             return None;
         }
         let start = self.effects.len();
+        let in_place = scope.resolver.contracts(handler).invocation(0).is_some();
+        let lambda = control_flow::LambdaFrame::new(
+            body.lambda,
+            None,
+            in_place,
+            argument
+                .value
+                .as_ref()
+                .map_or(span.start, |value| expression_span(value).start),
+        );
         let success = argument.value.as_ref().and_then(|value| {
-            let body = Body {
-                lambda_depth: body.lambda_depth + usize::from(matches!(value, Expr::Block(_))),
-                ..body
-            };
-            self.resolve_expression(value, body, scope)
+            if matches!(value, Expr::Block(_)) {
+                let value = self.resolve_expression(
+                    value,
+                    Body {
+                        lambda: Some(&lambda),
+                        ..body
+                    },
+                    scope,
+                );
+                self.join_lambda_gives(&lambda, value)
+            } else {
+                self.resolve_expression(value, body, scope)
+            }
         });
         let captured: Vec<_> = self.effects.drain(start..).collect();
         let mut errors = EffectSet::default();
@@ -1700,7 +1722,14 @@ impl SemanticModel {
         } else {
             error.clone()
         };
-        let result = applied_enum(scope, "Result", vec![success.clone(), payload])?;
+        let result = if success.is_never()
+            && errors.iter().next().is_none()
+            && self.crossed_lambdas.contains(&lambda.anchor)
+        {
+            success.clone()
+        } else {
+            applied_enum(scope, "Result", vec![success.clone(), payload])?
+        };
         let substitutions = vec![Some(success), Some(error)];
         self.use_function(body, handler);
         if !body.unreachable {
@@ -1738,7 +1767,7 @@ impl SemanticModel {
             pure: true,
             unreachable: false,
             loop_frame: None,
-            lambda_depth: 0,
+            lambda: None,
         };
         let target = &function.parameters[target_index];
         let actual = self.resolve_expected(expression, target.ty.as_ref(), body, scope);
@@ -1818,6 +1847,12 @@ impl SemanticModel {
         slots: &[usize],
         substitutions: &[Option<Type>],
     ) -> Vec<Option<Type>> {
+        let contracts =
+            if target.contracts.is_empty() || arguments.iter().any(Argument::is_partial_hole) {
+                Contracts::default()
+            } else {
+                scope.resolver.contracts(target.body)
+            };
         arguments
             .iter()
             .zip(slots)
@@ -1829,10 +1864,15 @@ impl SemanticModel {
                 if argument.is_partial_hole() {
                     return None;
                 }
-                let resolved = argument
-                    .value
-                    .as_ref()
-                    .and_then(|value| self.resolve_expected(value, expected.as_ref(), body, scope));
+                let resolved = argument.value.as_ref().and_then(|value| {
+                    self.resolve_argument(
+                        value,
+                        expected.as_ref(),
+                        body,
+                        scope,
+                        contracts.invocation(slot).is_some(),
+                    )
+                });
                 body.unreachable |= resolved == Some(Type::Builtin(Primitive::Never));
                 resolved
             })
@@ -2162,6 +2202,32 @@ impl SemanticModel {
         }
     }
 
+    fn resolve_argument(
+        &mut self,
+        value: &Expr,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+        in_place: bool,
+    ) -> Option<Type> {
+        if in_place && matches!(expected, Some(Type::Function(_))) {
+            match value {
+                Expr::Block(block) => {
+                    return self.resolve_lambda(&[], block, expected, body, scope, true);
+                }
+                Expr::Lambda {
+                    parameters,
+                    body: lambda,
+                    ..
+                } => {
+                    return self.resolve_lambda(parameters, lambda, expected, body, scope, true);
+                }
+                _ => {}
+            }
+        }
+        self.resolve_expected(value, expected, body, scope)
+    }
+
     fn resolve_lambda(
         &mut self,
         parameters: &[crate::syntax::ast::Parameter],
@@ -2169,6 +2235,7 @@ impl SemanticModel {
         expected: Option<&Type>,
         body: Body<'_>,
         scope: Scope<'_>,
+        in_place: bool,
     ) -> Option<Type> {
         let Some(Type::Function(function_ty)) = expected else {
             self.report(
@@ -2271,7 +2338,7 @@ impl SemanticModel {
         let refinements: Vec<_> = scope
             .refinements
             .iter()
-            .filter(|fact| !fact.can_change())
+            .filter(|fact| in_place || !fact.can_change())
             .cloned()
             .collect();
         let lambda_scope = Scope {
@@ -2279,11 +2346,30 @@ impl SemanticModel {
             refinements: &refinements,
             ..scope
         };
+        let lambda = control_flow::LambdaFrame::new(
+            body.lambda,
+            Some(&function_ty.return_type),
+            in_place,
+            block.span.start,
+        );
         let body = Body {
-            lambda_depth: body.lambda_depth + 1,
+            lambda: Some(&lambda),
             ..body
         };
         let result = self.resolve_block(block, body, lambda_scope, Some(&function_ty.return_type));
+        if function_ty.return_type.contains_hole() {
+            if let Some(actual) = self.join_lambda_gives(&lambda, result) {
+                return Some(
+                    Type::function(
+                        function_ty.parameters.clone(),
+                        actual,
+                        function_ty.effects.clone(),
+                    )
+                    .with_contracts(function_ty.contracts.clone()),
+                );
+            }
+            return expected.cloned();
+        }
         if let (Some(actual), expected_return) = (result.as_ref(), &function_ty.return_type)
             && differs(expected_return, actual)
         {
@@ -3155,7 +3241,7 @@ impl SemanticModel {
             }
             Expr::Block(block) => {
                 if matches!(expected, Some(Type::Function(_))) {
-                    self.resolve_lambda(&[], block, expected, body, scope)
+                    self.resolve_lambda(&[], block, expected, body, scope, false)
                 } else if !implicit_indices_in_block(block).is_empty() {
                     self.report(
                         "nv::semantic::untyped_lambda",
@@ -3173,7 +3259,7 @@ impl SemanticModel {
                 span,
             } => {
                 if matches!(expected, Some(Type::Function(_))) {
-                    self.resolve_lambda(parameters, lambda_body, expected, body, scope)
+                    self.resolve_lambda(parameters, lambda_body, expected, body, scope, false)
                 } else {
                     self.report(
                         "nv::semantic::untyped_lambda",
@@ -3308,6 +3394,8 @@ impl SemanticModel {
                 arguments,
             } => {
                 if let Some(Expr::Name(name)) = callee.as_deref()
+                    && !self.has_local(name.text.as_str(), name.span.start)
+                    && !body.function.bindings.contains_key(&name.text)
                     && let Some(handler) = deferred_handler(scope, name.text)
                 {
                     return self.call_deferred(handler, name, span.clone(), arguments, body, scope);
@@ -3430,6 +3518,22 @@ impl SemanticModel {
             return None;
         }
         if call.arguments.iter().any(Argument::is_partial_hole) {
+            if call.contextual
+                && let Some(slots) = function_value_slots(call.arguments, function)
+            {
+                for (argument, slot) in call.arguments.iter().zip(slots) {
+                    if let Some(value) = &argument.value
+                        && !argument.is_partial_hole()
+                    {
+                        self.resolve_expected(
+                            value,
+                            Some(&function.parameters[slot].ty),
+                            body,
+                            scope,
+                        );
+                    }
+                }
+            }
             return Some(partial_function_value(
                 function,
                 call.arguments,
@@ -3499,10 +3603,21 @@ impl SemanticModel {
                 }
                 (None, None) => {}
             }
-            if let (Some(expected), Some(actual)) = (
-                Some(&parameter.ty),
-                call.argument_types.get(index).and_then(Option::as_ref),
-            ) {
+            let actual = if call.contextual {
+                argument.value.as_ref().and_then(|value| {
+                    self.resolve_argument(
+                        value,
+                        Some(&parameter.ty),
+                        body,
+                        scope,
+                        function.contracts.invocation(slots[index]).is_some(),
+                    )
+                })
+            } else {
+                call.argument_types.get(index).cloned().flatten()
+            };
+            if let Some(actual) = actual.as_ref() {
+                let expected = &parameter.ty;
                 if let Some(errors) = actual.throws_beyond(expected) {
                     for error in errors {
                         self.report(
@@ -3525,7 +3640,7 @@ impl SemanticModel {
                     );
                 }
             }
-            if call.argument_types.get(index) == Some(&Some(Type::Builtin(Primitive::Never))) {
+            if actual.as_ref().is_some_and(Type::is_never) {
                 body.unreachable = true;
             }
         }

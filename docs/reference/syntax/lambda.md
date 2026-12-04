@@ -45,3 +45,24 @@ A lambda used where no `function(...)` type is expected is an error.
 [partial application and composition](composition.md).
 
 See the design note [lambdas](../../lambdas.md).
+
+## Exiting a lambda
+
+`give value` exits the nearest lambda with that value. Write `give` to produce `()`.
+Both forms have type `Never`. A `give` outside a lambda produces
+`nv::semantic::give_outside_lambda`.
+
+```nieve
+function non_negative(_ input: Option<Int>) -> Option<Int> {
+    input.map({ value ->
+        if less_than(value, 0) { give 0; };
+        value
+    })
+}
+```
+
+A `return`, `break`, or `continue` can cross a lambda boundary when the lambda was
+passed directly to a parameter with a verified
+[calls-in-place contract](function.md#contracts). Each enclosing lambda crossed by the
+jump needs this guarantee. Other cross-boundary jumps produce
+`nv::semantic::jump_out_of_lambda`.

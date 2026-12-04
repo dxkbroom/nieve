@@ -1,0 +1,6 @@
+function answer(_ default: Bool) -> Result<Int, Never> {
+    try {
+        if default { give 42; };
+        7
+    }
+}
