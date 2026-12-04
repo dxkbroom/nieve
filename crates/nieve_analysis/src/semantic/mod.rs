@@ -15,6 +15,7 @@ mod records;
 mod resolve;
 mod signature;
 mod source_text;
+mod throws_fix;
 mod types;
 
 pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
@@ -25,6 +26,7 @@ pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
 pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
+pub use throws_fix::ThrowsFix;
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, with_syntax_errors};
 pub(crate) use operations::Candidates;

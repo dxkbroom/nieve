@@ -20,8 +20,9 @@ function parse_int(_ input: String) -> Int throws ParseFailed {
 
 Write `throws` on a declaration to name the errors that may escape. A declared clause is a ceiling:
 the body may throw a subset. An error outside the clause is `nv::semantic::escaping_error`. Omitting
-`throws` still infers the thrown set. Write `throws Never` to require that no typed error escapes.
-See [function declarations](function.md#function-types).
+`throws` still infers the thrown set; the language server shows that set as an inlay and offers a
+[code action](../lsp/code_action.md) to write or omit the clause. Write `throws Never` to require
+that no typed error escapes. See [function declarations](function.md#function-types).
 
 Default and constant expressions cannot throw.
 

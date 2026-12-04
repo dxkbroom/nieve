@@ -20,11 +20,15 @@ pub(super) fn respond(request: Request, documents: &View) -> Response {
 }
 
 fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>> {
-    if let Some(only) = params.context.only
-        && !only
-            .iter()
+    let wants_quickfix = params.context.only.as_ref().is_none_or(|only| {
+        only.iter()
             .any(|kind| kind.as_str().is_empty() || *kind == CodeActionKind::QUICKFIX)
-    {
+    });
+    let wants_refactor = params.context.only.as_ref().is_none_or(|only| {
+        only.iter()
+            .any(|kind| kind.as_str().is_empty() || *kind == CodeActionKind::REFACTOR)
+    });
+    if !wants_quickfix && !wants_refactor {
         return None;
     }
     let uri = params.text_document.uri;
@@ -36,11 +40,11 @@ fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>
     }
     let (package, file) = documents.open_file(&uri)?;
     let snapshot = documents.snapshot();
-    let fixes = unwind(snapshot.import_fixes(package, file, start..end));
-    let preferred = fixes.len() == 1;
-    let mut actions: Vec<_> = fixes
-        .into_iter()
-        .map(|fix| {
+    let mut actions = Vec::new();
+    if wants_quickfix {
+        let fixes = unwind(snapshot.import_fixes(package, file, start..end));
+        let preferred = fixes.len() == 1;
+        actions.extend(fixes.into_iter().map(|fix| {
             let edit = TextEdit::new(
                 lsp_range(document.text, fix.offset..fix.offset),
                 fix.insertion,
@@ -56,41 +60,63 @@ fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>
                 is_preferred: preferred.then_some(true),
                 ..CodeAction::default()
             }
-        })
-        .collect();
-    actions.extend(
-        unwind(snapshot.constant_name_fixes(package, file, start..end))
-            .into_iter()
-            .map(|fix| CodeAction {
-                title: format!("Rename constant to {}", fix.new_name),
-                kind: Some(CodeActionKind::QUICKFIX),
-                diagnostics: Some(vec![lsp_diagnostic(document.text, &fix.diagnostic)]),
-                edit: workspace_edit(documents, fix.edits, &fix.new_name),
-                is_preferred: Some(true),
-                ..CodeAction::default()
-            }),
-    );
-    actions.extend(
-        unwind(snapshot.call_fixes(package, file, start..end))
-            .into_iter()
-            .map(|fix| {
-                let edits = fix
-                    .edits
-                    .into_iter()
-                    .map(|(range, text)| TextEdit::new(lsp_range(document.text, range), text))
-                    .collect();
-                CodeAction {
-                    title: format!("Use {}", fix.label),
+        }));
+        actions.extend(
+            unwind(snapshot.constant_name_fixes(package, file, start..end))
+                .into_iter()
+                .map(|fix| CodeAction {
+                    title: format!("Rename constant to {}", fix.new_name),
                     kind: Some(CodeActionKind::QUICKFIX),
                     diagnostics: Some(vec![lsp_diagnostic(document.text, &fix.diagnostic)]),
-                    edit: Some(WorkspaceEdit {
-                        changes: Some([(uri.clone(), edits)].into_iter().collect()),
-                        ..WorkspaceEdit::default()
-                    }),
+                    edit: workspace_edit(documents, fix.edits, &fix.new_name),
+                    is_preferred: Some(true),
                     ..CodeAction::default()
-                }
-            }),
-    );
+                }),
+        );
+        actions.extend(
+            unwind(snapshot.call_fixes(package, file, start..end))
+                .into_iter()
+                .map(|fix| {
+                    let edits = fix
+                        .edits
+                        .into_iter()
+                        .map(|(range, text)| TextEdit::new(lsp_range(document.text, range), text))
+                        .collect();
+                    CodeAction {
+                        title: format!("Use {}", fix.label),
+                        kind: Some(CodeActionKind::QUICKFIX),
+                        diagnostics: Some(vec![lsp_diagnostic(document.text, &fix.diagnostic)]),
+                        edit: Some(WorkspaceEdit {
+                            changes: Some([(uri.clone(), edits)].into_iter().collect()),
+                            ..WorkspaceEdit::default()
+                        }),
+                        ..CodeAction::default()
+                    }
+                }),
+        );
+    }
+    if wants_refactor {
+        actions.extend(
+            unwind(snapshot.throws_fixes(package, file, start..end))
+                .into_iter()
+                .map(|fix| {
+                    let edits = fix
+                        .edits
+                        .into_iter()
+                        .map(|(range, text)| TextEdit::new(lsp_range(document.text, range), text))
+                        .collect();
+                    CodeAction {
+                        title: fix.title,
+                        kind: Some(CodeActionKind::REFACTOR),
+                        edit: Some(WorkspaceEdit {
+                            changes: Some([(uri.clone(), edits)].into_iter().collect()),
+                            ..WorkspaceEdit::default()
+                        }),
+                        ..CodeAction::default()
+                    }
+                }),
+        );
+    }
     Some(actions)
 }
 
@@ -120,6 +146,10 @@ mod tests {
     }
 
     fn fixes_at(source: &str, offset: usize) -> Vec<Value> {
+        actions_at(source, offset, &["quickfix"])
+    }
+
+    fn actions_at(source: &str, offset: usize, only: &[&str]) -> Vec<Value> {
         let uri = "file:///constant_name.nv";
         let mut documents = Documents::default();
         documents
@@ -138,7 +168,7 @@ mod tests {
                 json!({
                     "textDocument": { "uri": uri },
                     "range": { "start": cursor, "end": cursor },
-                    "context": { "diagnostics": [], "only": ["quickfix"] },
+                    "context": { "diagnostics": [], "only": only },
                 }),
             ),
             &documents.view(),
@@ -203,5 +233,29 @@ function read() -> Int {
     retryDelay
 }";
         assert!(fixes_at(source, source.find("retryDelay").unwrap()).is_empty());
+    }
+
+    #[test]
+    fn toggles_inferred_and_explicit_throws() {
+        let inferred = "struct Failed {}
+function fail() -> Int {
+    throw(Failed())
+}";
+        let actions = actions_at(inferred, inferred.find("fail").unwrap(), &["refactor"]);
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["title"], "Add throws Failed");
+        assert_eq!(actions[0]["kind"], "refactor");
+        let edit = &actions[0]["edit"]["changes"]["file:///constant_name.nv"][0];
+        assert_eq!(edit["newText"], " throws Failed ");
+
+        let explicit = "struct Failed {}
+function fail() -> Int throws Failed {
+    throw(Failed())
+}";
+        let actions = actions_at(explicit, explicit.find("throws").unwrap(), &["refactor"]);
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["title"], "Omit throws Failed");
+        let edit = &actions[0]["edit"]["changes"]["file:///constant_name.nv"][0];
+        assert_eq!(edit["newText"], "");
     }
 }
