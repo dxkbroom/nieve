@@ -2373,7 +2373,8 @@ impl SemanticModel {
             | Expr::Float(_)
             | Expr::String(_)
             | Expr::NumericLiteral { .. }
-            | Expr::Boolean(_) => true,
+            | Expr::Boolean(_)
+            | Expr::Unit(_) => true,
             Expr::Name(name) => self
                 .visible_locals(name.span.start)
                 .find(|local| local.name == name.text)
@@ -2846,6 +2847,7 @@ impl SemanticModel {
             Expr::String(value) => self.string(value),
             Expr::Collection { .. } => self.collection(expression, expected, body, scope),
             Expr::Boolean(_) => Some(Type::Builtin(Primitive::Bool)),
+            Expr::Unit(_) => Some(Type::Builtin(Primitive::Unit)),
             Expr::Field { base, name, .. } => {
                 let ty = self.resolve_expression(base, body, scope);
                 if self.has_field(ty.as_ref(), name, scope) {
@@ -5197,9 +5199,10 @@ fn needs_collection_context(expression: &Expr) -> bool {
 pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
-        Expr::DefaultArgument(span) | Expr::Pipeline { span, .. } | Expr::Compose { span, .. } => {
-            span.clone()
-        }
+        Expr::DefaultArgument(span)
+        | Expr::Unit(span)
+        | Expr::Pipeline { span, .. }
+        | Expr::Compose { span, .. } => span.clone(),
         Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
             value.span.clone()
         }

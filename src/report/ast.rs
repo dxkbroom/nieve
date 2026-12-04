@@ -305,6 +305,7 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             Ok(())
         }
         Some(Expr::Boolean(value)) => writeln!(f, "{:indent$}Boolean {}", "", literal(value)),
+        Some(Expr::Unit(range)) => writeln!(f, "{:indent$}Unit {}", "", span(range)),
         Some(Expr::Field { base, name, .. }) => {
             writeln!(f, "{:indent$}FieldAccess {}", "", text(Some(name)))?;
             expression(f, Some(base), depth + 1)

@@ -182,7 +182,7 @@ fn several_host_packages_and_nested_modules() {
         .register_host(
             HostPackage::new("audio")
                 .module("mixer", "pub function play(_ sound: String) -> Int;")
-                .module("mixer::effects", "pub function echo(_ times: Int) -> Int;"),
+                .module("mixer::filters", "pub function echo(_ times: Int) -> Int;"),
         )
         .unwrap();
     engine.load(
@@ -190,7 +190,7 @@ fn several_host_packages_and_nested_modules() {
         indoc! {r#"
             #![scope::import(engine::world, members: [spawn])]
             #![scope::import(audio::mixer, members: [play])]
-            #![scope::import(audio::mixer::effects, members: [echo])]
+            #![scope::import(audio::mixer::filters, members: [echo])]
 
             function show() -> Int { spawn("ada") }
 
@@ -210,7 +210,7 @@ fn several_host_packages_and_nested_modules() {
         calls,
         [
             "audio::mixer::play",
-            "audio::mixer::effects::echo",
+            "audio::mixer::filters::echo",
             "engine::world::spawn"
         ]
     );

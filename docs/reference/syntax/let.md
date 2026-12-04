@@ -40,7 +40,7 @@ function next_attempt(_ attempts: Int) -> Int {
 ```
 
 Use `const` for a compile-time value at module or block scope. Constant initializers currently
-accept numbers, explicitly typed numeric literals, strings, booleans, and names of earlier
+accept numbers, explicitly typed numeric literals, strings, booleans, `()`, and names of earlier
 constants.
 
 Constant names use `SCREAMING_SNAKE_CASE`. Start with an uppercase letter, then use uppercase

@@ -1,0 +1,15 @@
+function match() -> Unit {}
+function for() -> Unit {}
+function in() -> Unit {}
+function while() -> Unit {}
+function break() -> Unit {}
+function continue() -> Unit {}
+function return() -> Unit {}
+function give() -> Unit {}
+function defer() -> Unit {}
+function trait() -> Unit {}
+function effect() -> Unit {}
+function effects() -> Unit {}
+function suspend() -> Unit {}
+function when() -> Unit {}
+function as() -> Unit {}

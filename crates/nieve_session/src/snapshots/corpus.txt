@@ -2553,6 +2553,37 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("syntax/invalid/unexpected_input.nv:9..13") references syntax/invalid/unexpected_input.nv:9..13
 @19 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
   definition Some("<bundled nv>/src/num.nv:1897..1900") references syntax/invalid/unexpected_input.nv:19..22 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+== syntax/invalid
+-- syntax/invalid/unexpected_input.nv
+diag nv::syntax::unexpected_input 29..30
+@9 Function syntax/invalid/unexpected_input.nv:9..13 function main() -> Int
+  definition Some("syntax/invalid/unexpected_input.nv:9..13") references syntax/invalid/unexpected_input.nv:9..13
+@19 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references syntax/invalid/unexpected_input.nv:19..22 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+== syntax/valid
+-- syntax/valid/var_binding.nv
+@9 Function syntax/valid/var_binding.nv:9..15 function sample() -> Int
+  definition Some("syntax/valid/var_binding.nv:9..15") references syntax/valid/var_binding.nv:9..15
+@21 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references syntax/valid/var_binding.nv:21..24 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@35 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+@50 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+@65 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+== syntax/valid
+-- syntax/valid/var_binding.nv
+@9 Function syntax/valid/var_binding.nv:9..15 function sample() -> Int
+  definition Some("syntax/valid/var_binding.nv:9..15") references syntax/valid/var_binding.nv:9..15
+@21 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references syntax/valid/var_binding.nv:21..24 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@35 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+@50 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+@65 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
 == syntax/valid
 -- syntax/valid/var_binding.nv
 @9 Function syntax/valid/var_binding.nv:9..15 function sample() -> Int
@@ -3717,112 +3748,128 @@ diag nv::semantic::untyped_lambda 28..34
 @18 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
   definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/untyped_lambda.nv:18..21 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
 == semantics/valid
--- semantics/valid/throws_inference.nv
-throws 41 throws Failed
-@7 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@27 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
-@37 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@47 Function <bundled nv>/src/control.nv:123..128 pub function throw(_ error: Failed) -> Never throws Failed
-  definition Some("<bundled nv>/src/control.nv:123..128") references semantics/valid/throws_inference.nv:47..52 <bundled nv>/src/control.nv:123..128
-@53 Struct semantics/valid/throws_inference.nv:7..13 Failed()
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@53 help Some(0) pub function throw(_ error: Failed) -> Never throws Failed/1
-@75 Function semantics/valid/throws_inference.nv:75..81 function resume() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:75..81") references semantics/valid/throws_inference.nv:75..81
-@87 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@98 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@111 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@55 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 == semantics/valid
--- semantics/valid/throws_inference.nv
-throws 41 throws Failed
-@7 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@27 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
-@37 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@47 Function <bundled nv>/src/control.nv:123..128 pub function throw(_ error: Failed) -> Never throws Failed
-  definition Some("<bundled nv>/src/control.nv:123..128") references semantics/valid/throws_inference.nv:47..52 <bundled nv>/src/control.nv:123..128
-@53 Struct semantics/valid/throws_inference.nv:7..13 Failed()
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@53 help Some(0) pub function throw(_ error: Failed) -> Never throws Failed/1
-@75 Function semantics/valid/throws_inference.nv:75..81 function resume() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:75..81") references semantics/valid/throws_inference.nv:75..81
-@87 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@98 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@111 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@55 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 == semantics/valid
--- semantics/valid/throws_inference.nv
-throws 41 throws Failed
-@7 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@27 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
-@37 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@47 Function <bundled nv>/src/control.nv:123..128 pub function throw(_ error: Failed) -> Never throws Failed
-  definition Some("<bundled nv>/src/control.nv:123..128") references semantics/valid/throws_inference.nv:47..52 <bundled nv>/src/control.nv:123..128
-@53 Struct semantics/valid/throws_inference.nv:7..13 Failed()
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@53 help Some(0) pub function throw(_ error: Failed) -> Never throws Failed/1
-@75 Function semantics/valid/throws_inference.nv:75..81 function resume() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:75..81") references semantics/valid/throws_inference.nv:75..81
-@87 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@98 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@111 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@55 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 == semantics/valid
--- semantics/valid/throws_inference.nv
-throws 41 throws Failed
-@7 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@27 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
-@37 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@47 Function <bundled nv>/src/control.nv:123..128 pub function throw(_ error: Failed) -> Never throws Failed
-  definition Some("<bundled nv>/src/control.nv:123..128") references semantics/valid/throws_inference.nv:47..52 <bundled nv>/src/control.nv:123..128
-@53 Struct semantics/valid/throws_inference.nv:7..13 Failed()
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@53 help Some(0) pub function throw(_ error: Failed) -> Never throws Failed/1
-@75 Function semantics/valid/throws_inference.nv:75..81 function resume() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:75..81") references semantics/valid/throws_inference.nv:75..81
-@87 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@98 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@111 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@55 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 == semantics/valid
--- semantics/valid/throws_inference.nv
-throws 41 throws Failed
-@7 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@27 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
-@37 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@47 Function <bundled nv>/src/control.nv:123..128 pub function throw(_ error: Failed) -> Never throws Failed
-  definition Some("<bundled nv>/src/control.nv:123..128") references semantics/valid/throws_inference.nv:47..52 <bundled nv>/src/control.nv:123..128
-@53 Struct semantics/valid/throws_inference.nv:7..13 Failed()
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@53 help Some(0) pub function throw(_ error: Failed) -> Never throws Failed/1
-@75 Function semantics/valid/throws_inference.nv:75..81 function resume() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:75..81") references semantics/valid/throws_inference.nv:75..81
-@87 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
-  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/throws_inference.nv:37..40 semantics/valid/throws_inference.nv:87..90 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
-@98 Struct semantics/valid/throws_inference.nv:7..13 struct Failed {}
-  definition Some("semantics/valid/throws_inference.nv:7..13") references semantics/valid/throws_inference.nv:7..13 semantics/valid/throws_inference.nv:53..59 semantics/valid/throws_inference.nv:98..104
-@111 Function semantics/valid/throws_inference.nv:27..31 function fail() -> Int throws Failed
-  definition Some("semantics/valid/throws_inference.nv:27..31") references semantics/valid/throws_inference.nv:27..31 semantics/valid/throws_inference.nv:111..115
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@55 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+== semantics/valid
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@55 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+== semantics/valid
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@55 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
