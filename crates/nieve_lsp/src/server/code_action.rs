@@ -20,14 +20,24 @@ pub(super) fn respond(request: Request, documents: &View) -> Response {
 }
 
 fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>> {
-    let wants_quickfix = params.context.only.as_ref().is_none_or(|only| {
-        only.iter()
-            .any(|kind| kind.as_str().is_empty() || *kind == CodeActionKind::QUICKFIX)
-    });
-    let wants_refactor = params.context.only.as_ref().is_none_or(|only| {
-        only.iter()
-            .any(|kind| kind.as_str().is_empty() || *kind == CodeActionKind::REFACTOR)
-    });
+    // Missing or empty `only` means every supported kind. Clients such as Neovim's
+    // default `gra` omit the filter entirely.
+    let only = params
+        .context
+        .only
+        .as_ref()
+        .filter(|kinds| !kinds.is_empty());
+    let wants = |kind: &CodeActionKind| {
+        only.is_none_or(|kinds| {
+            kinds.iter().any(|requested| {
+                requested.as_str().is_empty()
+                    || requested == kind
+                    || kind.as_str().starts_with(&format!("{}.", requested.as_str()))
+            })
+        })
+    };
+    let wants_quickfix = wants(&CodeActionKind::QUICKFIX);
+    let wants_refactor = wants(&CodeActionKind::REFACTOR);
     if !wants_quickfix && !wants_refactor {
         return None;
     }
@@ -248,14 +258,21 @@ function fail() -> Int {
         let edit = &actions[0]["edit"]["changes"]["file:///constant_name.nv"][0];
         assert_eq!(edit["newText"], " throws Failed ");
 
-        let explicit = "struct Failed {}
-function fail() -> Int throws Failed {
-    throw(Failed())
-}";
-        let actions = actions_at(explicit, explicit.find("throws").unwrap(), &["refactor"]);
-        assert_eq!(actions.len(), 1);
-        assert_eq!(actions[0]["title"], "Omit throws Failed");
-        let edit = &actions[0]["edit"]["changes"]["file:///constant_name.nv"][0];
-        assert_eq!(edit["newText"], "");
+        let explicit = include_str!("../../../../examples/syntax/valid/function_throws.nv");
+        // Neovim's default `gra` sends no `only` filter.
+        let actions = actions_at(explicit, explicit.find("fail").unwrap(), &[]);
+        assert!(
+            actions.iter().any(|action| action["title"] == "Omit throws Failed"),
+            "{actions:?}"
+        );
+        let omit = actions
+            .iter()
+            .find(|action| action["title"] == "Omit throws Failed")
+            .unwrap();
+        assert_eq!(omit["kind"], "refactor");
+        assert_eq!(
+            omit["edit"]["changes"]["file:///constant_name.nv"][0]["newText"],
+            ""
+        );
     }
 }

@@ -5,8 +5,9 @@ title: Code actions in Neovim
 description: Apply quick fixes and refactors offered at the cursor.
 ---
 
-Run `:lua vim.lsp.buf.code_action()` in a Nieve buffer (or your usual code-action mapping) to apply
-an edit at the cursor.
+Press `gra` in a Nieve buffer (Neovim's default code-action mapping) or run
+`:lua vim.lsp.buf.code_action()` to apply an edit at the cursor. After rebuilding the language
+server binary, restart it with `:LspRestart` so new actions show up.
 
 | Kind | When | Action |
 | :--- | :--- | :--- |
