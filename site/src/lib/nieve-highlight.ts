@@ -14,6 +14,22 @@ const classes: Record<string, string> = {
   'variable.parameter': 'nv-parameter',
 };
 
+const topLevelItems = new Set([
+  'module_import',
+  'operation_activation',
+  'core_directive',
+  'project_directive',
+  'function_declaration',
+  'struct_declaration',
+  'enum_declaration',
+  'const_declaration',
+  'collection_impl',
+  'operation_declaration',
+  'operation_impl',
+  'inherent_impl',
+  'type_declaration',
+]);
+
 let highlighter: ReturnType<typeof createHighlighter> | undefined;
 
 async function createHighlighter() {
@@ -31,7 +47,7 @@ async function createHighlighter() {
     if (!parsed) throw new Error('Could not parse a Nieve reference example');
 
     // Match the terminal renderer for fences that contain only an expression.
-    const prefix = parsed.rootNode.namedChildren.some((node) => node?.type === 'function_declaration')
+    const prefix = parsed.rootNode.namedChildren.some((node) => node && topLevelItems.has(node.type))
       ? ''
       : 'function example() -> Int {\n';
     const tree = prefix ? parser.parse(`${prefix}${code}\n}`) : parsed;

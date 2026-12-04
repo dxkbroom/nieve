@@ -80,7 +80,7 @@ fn parse(info: &str) -> Result<(&str, Options<'_>), String> {
 
 fn highlights(code: &str) -> Result<Vec<Highlight>, String> {
     let parsed = nieve_syntax::parse(code)?;
-    if !parsed.ast(code).functions.is_empty() {
+    if has_top_level_item(&parsed) {
         return Ok(parsed.highlights(code));
     }
     // A reference fence can contain an expression rather than a whole source file.
@@ -98,6 +98,28 @@ fn highlights(code: &str) -> Result<Vec<Highlight>, String> {
             })
         })
         .collect())
+}
+
+fn has_top_level_item(parsed: &nieve_syntax::ParsedSource) -> bool {
+    let root = parsed.root();
+    root.named_children(&mut root.walk()).any(|node| {
+        matches!(
+            node.kind(),
+            "module_import"
+                | "operation_activation"
+                | "core_directive"
+                | "project_directive"
+                | "function_declaration"
+                | "struct_declaration"
+                | "enum_declaration"
+                | "const_declaration"
+                | "collection_impl"
+                | "operation_declaration"
+                | "operation_impl"
+                | "inherent_impl"
+                | "type_declaration"
+        )
+    })
 }
 
 fn role(kind: HighlightKind) -> Role {
@@ -160,5 +182,49 @@ mod tests {
     #[test]
     fn rejects_unknown_fence_options() {
         assert_eq!(format("nieve highlight", "1\n").unwrap_err(), SUPPORTED);
+    }
+
+    #[test]
+    fn highlights_struct_fences_without_wrapping_them() {
+        let source = indoc! {r#"
+            struct UploadChunk {
+                offset: Int,
+                length: Int,
+                var attempts_made: Int = 0,
+
+                init(offset: Int, length: Int) {
+                    Self { offset: offset, length: length }
+                }
+            }
+        "#};
+        let lines = format("nieve", source).unwrap();
+        let joined = lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n");
+        assert!(joined.contains("struct UploadChunk"));
+
+        let highlights = highlights(source).unwrap();
+        let has = |needle: &str, kind: HighlightKind| {
+            let start = source.find(needle).unwrap();
+            highlights
+                .iter()
+                .any(|item| item.span.start == start && item.kind == kind)
+        };
+        assert!(has("struct", HighlightKind::Keyword));
+        assert!(has("UploadChunk", HighlightKind::Type));
+        assert!(has("init", HighlightKind::Keyword));
+        assert!(has("Self", HighlightKind::Type));
+        let param = source.find("init(offset").unwrap() + "init(".len();
+        assert!(highlights.iter().any(|item| {
+            item.span.start == param && item.kind == HighlightKind::Parameter
+        }));
+        assert!(!has("UploadChunk", HighlightKind::Function));
+    }
+
+    #[test]
+    fn still_wraps_expression_only_fences() {
+        let highlights = highlights("choose(first: 1, second: 2)\n").unwrap();
+        assert!(highlights.iter().any(|item| {
+            item.kind == HighlightKind::Function && &"choose(first: 1, second: 2)\n"[item.span.clone()] == "choose"
+        }));
+        assert!(highlights.iter().any(|item| item.kind == HighlightKind::Number));
     }
 }
