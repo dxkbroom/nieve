@@ -1,0 +1,8 @@
+#![scope::import(pattern_limits::limits, as: Limits)]
+
+function at_ceiling(_ value: Int) -> Bool {
+    match value {
+        Limits::CEILING -> true,
+        _ -> false,
+    }
+}

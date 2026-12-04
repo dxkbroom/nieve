@@ -1,5 +1,6 @@
 use nieve_base::Name;
 mod collections;
+mod patterns;
 
 use std::sync::Arc;
 use std::{borrow::Cow, ops::Range};
@@ -63,6 +64,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]>;
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)>;
+    fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)>;
     fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl>;
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
@@ -112,7 +114,15 @@ impl Resolver for PackageResolver<'_> {
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
-        self.package.constants[self.file].get(&name)
+        self.package.constants[self.file].get(&name).map(|constant| &constant.definition)
+    }
+
+    fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)> {
+        let qualified = normalize(path.as_str());
+        let (module, member) = qualified.rsplit_once("::")?;
+        let target = self.package.modules.resolve(self.file, module)?;
+        let constant = self.package.constants[target].get(member)?;
+        (target == self.file || constant.public).then_some(&constant.definition)
     }
 
     fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
@@ -989,7 +999,16 @@ pub(crate) fn analyze_scope(
                 let id = DefKey::Item(ItemKey::new(file, ItemKind::Constant, name.text, *ordinal));
                 *ordinal += 1;
                 models[file].declare_binding(name, ty.clone(), BindingKind::Const, id);
-                if scope.constants[file].insert(name.text, (id, ty)).is_some() {
+                if scope.constants[file]
+                    .insert(
+                        name.text,
+                        ModuleConstant {
+                            public: binding.public,
+                            definition: (id, ty),
+                        },
+                    )
+                    .is_some()
+                {
                     models[file].report(
                         "nv::semantic::duplicate_binding",
                         format!("constant `{}` is already declared", name.text),
@@ -1100,7 +1119,13 @@ pub(crate) struct PackageScope {
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
     inherent_named: HashMap<(ItemKey, Name), Vec<usize>>,
-    pub(super) constants: Vec<HashMap<Name, (DefKey, Option<Type>)>>,
+    pub(super) constants: Vec<HashMap<Name, ModuleConstant>>,
+}
+
+#[derive(Clone)]
+pub(super) struct ModuleConstant {
+    public: bool,
+    pub(super) definition: (DefKey, Option<Type>),
 }
 
 impl PackageScope {
@@ -2107,13 +2132,13 @@ impl SemanticModel {
         if parameters.is_empty() {
             for (index, parameter) in function_ty.parameters.iter().enumerate() {
                 let name = implicit_parameter_name(index as u32);
-                self.declare_lambda_binding(
+                self.declare_scoped_binding(
                     Text {
                         text: name,
                         span: block.span.start..block.span.start,
                     },
                     Some(parameter.ty.clone()),
-                    block,
+                    block.span.start..block.scope_end,
                     body,
                 );
             }
@@ -2126,7 +2151,7 @@ impl SemanticModel {
                 let Some(name) = parameter.binding.clone() else {
                     continue;
                 };
-                self.declare_lambda_binding(name, ty, block, body);
+                self.declare_scoped_binding(name, ty, block.span.start..block.scope_end, body);
             }
         }
         let lambda_scope = Scope {
@@ -2150,11 +2175,11 @@ impl SemanticModel {
         expected.cloned()
     }
 
-    fn declare_lambda_binding(
+    fn declare_scoped_binding(
         &mut self,
         name: Text,
         ty: Option<Type>,
-        block: &Block,
+        visible: Range<usize>,
         body: Body<'_>,
     ) {
         let owner = body.function.body;
@@ -2173,7 +2198,7 @@ impl SemanticModel {
         self.locals.push(Local {
             key: id,
             name: name.text,
-            visible: block.span.start..block.scope_end,
+            visible,
             declaration,
             ty,
             kind: BindingKind::Let,
@@ -2886,6 +2911,11 @@ impl SemanticModel {
                 }
                 self.resolve_field(ty, name, scope).0
             }
+            Expr::Match {
+                span,
+                scrutinee,
+                arms,
+            } => self.resolve_match(span, scrutinee, arms, expected, body, scope),
             Expr::If {
                 condition,
                 then_branch,
@@ -4622,6 +4652,16 @@ fn stage_uses_topic(expression: &Expr) -> bool {
 
 fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
     match expression {
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            topic_in(scrutinee, false)
+                || arms.iter().any(|arm| {
+                    arm.value
+                        .as_ref()
+                        .is_some_and(|value| topic_in(value, at_stage_root))
+                })
+        }
         Expr::Dollar {
             kind: DollarKind::Topic,
             ..
@@ -5199,6 +5239,14 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
             }
         }
         Expr::Field { base, .. } => collect_implicit_indices(base, into),
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            collect_implicit_indices(scrutinee, into);
+            for value in arms.iter().filter_map(|arm| arm.value.as_ref()) {
+                collect_implicit_indices(value, into);
+            }
+        }
         Expr::If {
             condition,
             then_branch,
@@ -5238,6 +5286,10 @@ fn needs_collection_context(expression: &Expr) -> bool {
     match expression {
         Expr::Collection { .. } | Expr::VariantShorthand { .. } | Expr::Lambda { .. } => true,
         Expr::Block(_) => true,
+        Expr::Match { arms, .. } => arms
+            .iter()
+            .filter_map(|arm| arm.value.as_ref())
+            .any(needs_collection_context),
         Expr::If {
             then_branch,
             else_branch,
@@ -5275,6 +5327,7 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
+        | Expr::Match { span, .. }
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),
     }
