@@ -2,7 +2,10 @@ use std::{collections::HashSet, ops::Range};
 
 use nieve_base::{Diagnostic, Name};
 
-use crate::ast::{Annotation, Argument, Block, DollarKind, Expr, Pattern, PatternKind, Statement};
+use crate::ast::{
+    Annotation, Argument, Block, DollarKind, Expr, JumpKind, Pattern, PatternKind, Statement,
+    WhileLoop,
+};
 
 use super::{Contract, Contracts, Outcome, Type};
 use crate::semantic::{CoreTypes, Resolver, core, model::FunctionInfo};
@@ -97,8 +100,7 @@ pub(in crate::semantic) fn verify(
             span,
         }),
         Contract::CallsInPlace { count, .. }
-            if flow
-                .normal
+            if join(flow.normal, flow.returned)
                 .is_some_and(|(min, max)| !count.allows(min, max)) =>
         {
             Some(Diagnostic {
@@ -111,7 +113,7 @@ pub(in crate::semantic) fn verify(
         }
         Contract::Implies {
             outcome, target, ..
-        } if flow.normal.is_some()
+        } if join(flow.normal, flow.returned).is_some()
             && !slot_type
                 .is_some_and(|ty| ty.members().iter().all(|member| member.inhabits(target)))
             && !checker.implies(block, scope, *outcome, target, false) =>
@@ -169,6 +171,7 @@ struct Flow {
     // Counts saturate at two, which represents two or more invocations.
     normal: Counts,
     stopped: Counts,
+    returned: Counts,
     invokes: bool,
     escapes: bool,
 }
@@ -184,6 +187,7 @@ impl Flow {
     const NORMAL: Self = Self {
         normal: Some((0, 0)),
         stopped: None,
+        returned: None,
         invokes: false,
         escapes: false,
     };
@@ -209,6 +213,7 @@ impl Flow {
         Self {
             normal: after(next.normal),
             stopped: join(self.stopped, after(next.stopped)),
+            returned: join(self.returned, after(next.returned)),
             invokes: self.invokes || next.invokes,
             escapes: self.escapes || next.escapes,
         }
@@ -218,6 +223,7 @@ impl Flow {
         Self {
             normal: join(self.normal, other.normal),
             stopped: join(self.stopped, other.stopped),
+            returned: join(self.returned, other.returned),
             invokes: self.invokes || other.invokes,
             escapes: self.escapes || other.escapes,
         }
@@ -230,6 +236,11 @@ impl Flow {
 
     fn stop(mut self) -> Self {
         self.stopped = join(self.stopped, self.normal.take());
+        self
+    }
+
+    fn return_from_body(mut self) -> Self {
+        self.returned = join(self.returned, self.normal.take());
         self
     }
 
@@ -257,10 +268,22 @@ impl Checker<'_> {
     fn implies(
         &self,
         block: &Block,
+        scope: Bindings,
+        outcome: Outcome,
+        tested: &Type,
+        proved: bool,
+    ) -> bool {
+        self.implies_in_block(block, scope, outcome, tested, proved, true)
+    }
+
+    fn implies_in_block(
+        &self,
+        block: &Block,
         mut scope: Bindings,
         outcome: Outcome,
         tested: &Type,
         mut proved: bool,
+        tail_is_result: bool,
     ) -> bool {
         for statement in &block.statements {
             match statement {
@@ -292,7 +315,31 @@ impl Checker<'_> {
                         ),
                     ..
                 } => {
-                    if self.expression(expr, &scope).normal.is_none() {
+                    let flow = self.expression(expr, &scope);
+                    if !proved && flow.returned.is_some() {
+                        let yes = self.test_when(condition, true, tested, &scope);
+                        let no = self.test_when(condition, false, tested, &scope);
+                        if !self.implies_in_block(
+                            then_branch,
+                            scope.clone(),
+                            outcome,
+                            tested,
+                            yes,
+                            false,
+                        ) || else_branch.as_ref().is_some_and(|otherwise| {
+                            !self.implies_in_block(
+                                otherwise,
+                                scope.clone(),
+                                outcome,
+                                tested,
+                                no,
+                                false,
+                            )
+                        }) {
+                            return false;
+                        }
+                    }
+                    if flow.normal.is_none() {
                         return true;
                     }
                     if self.block(then_branch, scope.clone()).normal.is_none() {
@@ -305,20 +352,47 @@ impl Checker<'_> {
                     }
                 }
                 Statement::Expression { value, .. } => {
-                    if self.optional(value.as_ref(), &scope).normal.is_none() {
+                    let flow = self.optional(value.as_ref(), &scope);
+                    if flow.returned.is_some() && !proved {
+                        return value
+                            .as_ref()
+                            .is_some_and(|expr| self.return_proves(expr, outcome, tested, &scope));
+                    }
+                    if flow.normal.is_none() {
                         return true;
                     }
                 }
-                Statement::Assignment { .. } => {}
+                Statement::Assignment { target, value, .. } => {
+                    if !proved
+                        && self
+                            .optional(target.as_ref(), &scope)
+                            .then(self.optional(value.as_ref(), &scope))
+                            .returned
+                            .is_some()
+                    {
+                        return false;
+                    }
+                }
+                Statement::While(loop_) => {
+                    if !proved && self.loop_flow(loop_, &scope).returned.is_some() {
+                        return false;
+                    }
+                }
             }
         }
 
-        if proved || incompatible_outcome(block.tail.as_ref(), outcome) {
+        if proved {
             return true;
         }
         let Some(tail) = &block.tail else {
-            return false;
+            return !tail_is_result;
         };
+        if self.expression(tail, &scope).returned.is_some() {
+            return self.return_proves(tail, outcome, tested, &scope);
+        }
+        if !tail_is_result || incompatible_outcome(Some(tail), outcome) {
+            return true;
+        }
         match tail {
             Expr::If {
                 condition,
@@ -349,6 +423,28 @@ impl Checker<'_> {
                 Outcome::Normal => false,
             },
         }
+    }
+
+    fn return_proves(
+        &self,
+        expression: &Expr,
+        outcome: Outcome,
+        tested: &Type,
+        scope: &Bindings,
+    ) -> bool {
+        let Expr::Jump {
+            kind: JumpKind::Return,
+            value,
+            ..
+        } = expression
+        else {
+            return false;
+        };
+        let Some(value) = value.as_deref() else {
+            return false;
+        };
+        incompatible_outcome(Some(value), outcome)
+            || matches!(outcome, Outcome::Bool(wanted) if self.test_when(value, wanted, tested, scope))
     }
 
     fn test_when(&self, expr: &Expr, wanted: bool, tested: &Type, scope: &Bindings) -> bool {
@@ -402,6 +498,7 @@ impl Checker<'_> {
         let mut flow = Flow::NORMAL;
         for statement in &block.statements {
             let next = match statement {
+                Statement::While(loop_) => self.loop_flow(loop_, &scope),
                 Statement::Binding(binding) => {
                     let mut next = self.optional(binding.value.as_ref(), &scope);
                     if let Some(branch) = &binding.else_branch {
@@ -426,8 +523,37 @@ impl Checker<'_> {
         flow.then(self.optional(block.tail.as_ref(), &scope))
     }
 
+    fn loop_flow(&self, loop_: &WhileLoop, scope: &Bindings) -> Flow {
+        let condition = self.optional(loop_.condition.as_ref(), scope);
+        if matches!(&loop_.condition, Some(Expr::Boolean(value)) if value.text == "false")
+            && loop_.pattern.is_none()
+        {
+            return condition;
+        }
+        let mut inner = scope.clone();
+        if let Some(pattern) = &loop_.pattern {
+            inner.pattern(pattern, self.name);
+        }
+        let body = self.block(&loop_.body, inner);
+        let invokes = condition.invokes || body.invokes;
+        let widened = if invokes { (0, 2) } else { (0, 0) };
+        Flow {
+            normal: Some(widened),
+            returned: join(condition.returned, body.returned).map(|_| widened),
+            stopped: join(condition.stopped, body.stopped).map(|_| widened),
+            invokes,
+            escapes: condition.escapes || body.escapes,
+        }
+    }
+
     fn expression(&self, expr: &Expr, scope: &Bindings) -> Flow {
         match expr {
+            Expr::Jump {
+                kind: JumpKind::Return,
+                value,
+                ..
+            } => self.optional(value.as_deref(), scope).return_from_body(),
+            Expr::Jump { .. } => Flow::EMPTY,
             Expr::Name(_) | Expr::Dollar { .. } if self.is_callback(expr, scope) => Flow::ESCAPE,
             Expr::Block(block) => {
                 let flow = self.block(block, scope.clone());

@@ -1,3 +1,4 @@
+use super::{JumpKind, WhileLoop};
 use tree_sitter::Node;
 
 use super::{
@@ -313,6 +314,16 @@ fn block(node: Node<'_>, source: &str) -> Block {
             "let_statement" | "const_declaration" => {
                 Some(Statement::Binding(binding(child, source)))
             }
+            "while_statement" => {
+                let (condition, pattern) = condition(child, source);
+                Some(Statement::While(WhileLoop {
+                    span: child.byte_range(),
+                    label: field(child, "label", source),
+                    condition,
+                    pattern,
+                    body: Box::new(block(child.child_by_field_name("body")?, source)),
+                }))
+            }
             "assignment" => Some(Statement::Assignment {
                 span: child.byte_range(),
                 target: expression_field(child, "target", source),
@@ -369,6 +380,21 @@ fn binding(node: Node<'_>, source: &str) -> Binding {
         else_branch: node
             .child_by_field_name("else")
             .map(|node| Box::new(block(node, source))),
+    }
+}
+
+fn condition(node: Node<'_>, source: &str) -> (Option<Expr>, Option<Pattern>) {
+    let Some(node) = node.child_by_field_name("condition") else {
+        return (None, None);
+    };
+    if node.kind() == "binding_condition" {
+        (
+            expression_field(node, "value", source),
+            node.child_by_field_name("pattern")
+                .and_then(|node| pattern(node, source)),
+        )
+    } else {
+        (expression(node, source), None)
     }
 }
 
@@ -453,6 +479,20 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             span: node.byte_range(),
             arguments: arguments(node, source),
         }),
+        "jump_expression" => {
+            let kind = match node.child_by_field_name("kind")?.kind() {
+                "break" => JumpKind::Break,
+                "continue" => JumpKind::Continue,
+                "return" => JumpKind::Return,
+                _ => return None,
+            };
+            Some(Expr::Jump {
+                span: node.byte_range(),
+                kind,
+                label: field(node, "label", source),
+                value: expression_field(node, "value", source).map(Box::new),
+            })
+        }
         "match_expression" => Some(Expr::Match {
             span: node.byte_range(),
             scrutinee: Box::new(expression_field(node, "scrutinee", source)?),
@@ -466,20 +506,10 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             }),
         }),
         "if_expression" => {
-            let condition = node.child_by_field_name("condition")?;
-            let (condition, pattern) = if condition.kind() == "binding_condition" {
-                (
-                    expression_field(condition, "value", source)?,
-                    condition
-                        .child_by_field_name("pattern")
-                        .and_then(|node| pattern(node, source)),
-                )
-            } else {
-                (expression(condition, source)?, None)
-            };
+            let (condition, pattern) = condition(node, source);
             Some(Expr::If {
                 span: node.byte_range(),
-                condition: Box::new(condition),
+                condition: Box::new(condition?),
                 pattern,
                 then_branch: Box::new(block(node.child_by_field_name("then")?, source)),
                 else_branch: node.child_by_field_name("else").map(|branch| {
@@ -665,6 +695,7 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
+        | Expr::Jump { span, .. }
         | Expr::Match { span, .. }
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),

@@ -307,6 +307,7 @@ pub struct Binding {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Statement {
     Binding(Binding),
+    While(WhileLoop),
     Assignment {
         span: Range<usize>,
         target: Option<Expr>,
@@ -316,6 +317,22 @@ pub enum Statement {
         span: Range<usize>,
         value: Option<Expr>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhileLoop {
+    pub span: Range<usize>,
+    pub label: Option<Text>,
+    pub condition: Option<Expr>,
+    pub pattern: Option<Pattern>,
+    pub body: Box<Block>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JumpKind {
+    Break,
+    Continue,
+    Return,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -387,6 +404,12 @@ pub enum Expr {
         name: Text,
         type_arguments: Option<Vec<TypeName>>,
         arguments: Option<Vec<Argument>>,
+    },
+    Jump {
+        span: Range<usize>,
+        kind: JumpKind,
+        label: Option<Text>,
+        value: Option<Box<Expr>>,
     },
     Match {
         span: Range<usize>,

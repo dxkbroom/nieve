@@ -1,0 +1,7 @@
+function save(_ run: function() -> Unit) -> Unit {}
+
+function sample(_ ready: Bool) -> Unit {
+    while ready {
+        save { break; };
+    }
+}

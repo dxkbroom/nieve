@@ -183,7 +183,7 @@ module.exports = grammar({
     block: $ => seq(
       '{',
       repeat(choice($.let_statement, alias($.incomplete_callable_binding, $.let_statement),
-        $.const_declaration, $.assignment, $.expression_statement)),
+        $.const_declaration, $.assignment, $.while_statement, $.expression_statement)),
       optional(field('tail', $._expression)),
       '}',
     ),
@@ -193,7 +193,7 @@ module.exports = grammar({
       field('parameters', $.lambda_parameters),
       '->',
       repeat(choice($.let_statement, alias($.incomplete_callable_binding, $.let_statement),
-        $.const_declaration, $.assignment, $.expression_statement)),
+        $.const_declaration, $.assignment, $.while_statement, $.expression_statement)),
       optional(field('tail', $._expression)),
       '}',
     ),
@@ -251,13 +251,13 @@ module.exports = grammar({
 
     // Trailing lambdas are a postfix of a completed call or callee. They are not
     // part of an `if` condition, so `if ready { 1 }` keeps today's meaning.
-    _value_expression: $ => choice(alias($.trailing_call, $.call_expression), $._primary_expression),
+    _value_expression: $ => prec.right(choice(alias($.trailing_call, $.call_expression), $._primary_expression)),
 
     _if_condition: $ => choice($._primary_expression, $.pipeline_expression, $.composition_expression),
 
     _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
-      $.if_expression, $.match_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
+      $.if_expression, $.match_expression, $.jump_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
       $.numeric_literal, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
       $.implicit_parameter, $.pipeline_topic, $.partial_hole,
     ),
@@ -269,17 +269,17 @@ module.exports = grammar({
       optional(field('arguments', $.argument_list)),
     ),
 
-    pipeline_expression: $ => seq(
+    pipeline_expression: $ => prec.right(seq(
       field('left', $._primary_expression),
       repeat1(seq('|>', field('stage', $._value_expression))),
-    ),
+    )),
 
     // Same chaining shape as `|>`, at the same expression layer. The two
     // operators do not mix in one chain; group with a block if both are needed.
-    composition_expression: $ => seq(
+    composition_expression: $ => prec.right(seq(
       field('left', $._primary_expression),
       repeat1(seq('>>', field('stage', $._value_expression))),
-    ),
+    )),
 
     field_expression: $ => prec.left(1, seq(
       field('base', $._primary_expression), '.', field('name', $._identifier),
@@ -290,6 +290,17 @@ module.exports = grammar({
     if_expression: $ => prec.right(seq(
       'if', field('condition', choice($.binding_condition, $._if_condition)), field('then', $.block),
       optional(seq('else', field('else', choice($.block, $.if_expression)))),
+    )),
+
+    while_statement: $ => prec(1, seq(
+      optional(seq(field('label', $._identifier), ':')),
+      'while', field('condition', choice($.binding_condition, $._if_condition)),
+      field('body', $.block),
+    )),
+
+    jump_expression: $ => prec.right(1, choice(
+      seq(field('kind', 'return'), optional(field('value', $._expression))),
+      seq(field('kind', choice('break', 'continue')), optional(field('label', $._identifier))),
     )),
 
     binding_condition: $ => seq(
