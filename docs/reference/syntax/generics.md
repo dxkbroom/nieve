@@ -20,7 +20,8 @@ function example() -> List<Int> {
 ```
 
 Built-in applied types include `List<T>`, `Set<T>`, `Map<K, V>`, `IndexMap<K, V>`, `Entry<K, V>`,
-`Option<T>`, and `Result<T, E>`. Type arguments can be nested.
+`Option<T>`, and `Result<T, E>`. Type arguments can be nested. See
+[errors and outcomes](errors.md) for `Option`, `Result`, and `Report`.
 
 ```nieve
 function empty_by_zone() -> Map<String, List<Int>> {

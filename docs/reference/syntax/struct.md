@@ -54,3 +54,5 @@ struct UploadChunk {
 
 Within a package, declare `pub struct` and import it with `types:` to use it from another module.
 Custom initializers intended for callers in other modules also use `pub`.
+
+Methods do not go in the struct body. Declare them in an inherent [impl](methods.md) block.

@@ -1,5 +1,8 @@
 # Absence, typed errors, execution outcomes and diagnostics
 
+The current frontend is documented in [errors and outcomes](reference/syntax/errors.md). This note
+is the broader design; examples here are proposals unless the reference already covers them.
+
 Status: detailed working design. The user favors explicit Option/Result/Exit values, inferred or
 explicit typed throws, try/try_report, semantic inlay hints and foundational structured diagnostics.
 Exact grammar, representation and resource/concurrency integration remain open. This is a revised

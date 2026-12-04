@@ -87,4 +87,4 @@ function needs_annotation() -> Slot<Int> {
 `let nickname = .Empty` cannot infer `T`. A payload of the wrong type is an argument-type error. An
 unknown variant is `nv::semantic::unknown_variant`.
 
-Methods do not go in the enum body. They wait for inherent `impl` blocks.
+Methods do not go in the enum body. Declare them in an inherent [impl](methods.md) block.

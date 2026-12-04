@@ -41,4 +41,7 @@ conditions still use `{` for the then-block.
 
 A lambda used where no `function(...)` type is expected is an error.
 
+`$` without a digit is a partial-application hole, not a lambda parameter. See
+[partial application and composition](composition.md).
+
 See the design note [lambdas](../../lambdas.md).
