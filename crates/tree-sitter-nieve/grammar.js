@@ -180,10 +180,14 @@ module.exports = grammar({
         optional(field('arguments', $.type_arguments)),
       ),
     ),
+    _statement: $ => choice(
+      $.let_statement, alias($.incomplete_callable_binding, $.let_statement),
+      $.const_declaration, $.assignment, $.while_statement, $.defer_statement, $.expression_statement,
+    ),
+
     block: $ => seq(
       '{',
-      repeat(choice($.let_statement, alias($.incomplete_callable_binding, $.let_statement),
-        $.const_declaration, $.assignment, $.while_statement, $.expression_statement)),
+      repeat($._statement),
       optional(field('tail', $._expression)),
       '}',
     ),
@@ -192,8 +196,7 @@ module.exports = grammar({
       '{',
       field('parameters', $.lambda_parameters),
       '->',
-      repeat(choice($.let_statement, alias($.incomplete_callable_binding, $.let_statement),
-        $.const_declaration, $.assignment, $.while_statement, $.expression_statement)),
+      repeat($._statement),
       optional(field('tail', $._expression)),
       '}',
     ),
@@ -297,6 +300,13 @@ module.exports = grammar({
       'while', field('condition', choice($.binding_condition, $._if_condition)),
       field('body', $.block),
     )),
+
+    defer_statement: $ => prec(1, seq('defer', field('body', $.defer_block))),
+
+    defer_block: $ => seq(
+      '{', optional(seq(field('exit', $._identifier), '->')),
+      repeat($._statement), optional(field('tail', $._expression)), '}',
+    ),
 
     jump_expression: $ => prec.right(1, choice(
       seq(field('kind', choice('return', 'give')), optional(field('value', $._expression))),

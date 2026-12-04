@@ -1,0 +1,22 @@
+struct Before {}
+struct After {}
+
+function before(_ failed: Bool) -> Unit throws Before {
+    if failed { throw(Before()); };
+}
+
+function after(_ failed: Bool) -> Unit throws After {
+    if failed { throw(After()); };
+}
+
+function cleanup(_ failed: Bool) -> Unit throws Before | After {
+    before(failed);
+    defer { exit ->
+        match exit {
+            .Ok(()) -> (),
+            .Err(After()) -> (),
+        };
+    }
+    let handled = try { before(failed) };
+    after(failed);
+}

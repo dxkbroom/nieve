@@ -308,6 +308,7 @@ pub struct Binding {
 pub enum Statement {
     Binding(Binding),
     While(WhileLoop),
+    Defer(Defer),
     Assignment {
         span: Range<usize>,
         target: Option<Expr>,
@@ -317,6 +318,13 @@ pub enum Statement {
         span: Range<usize>,
         value: Option<Expr>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Defer {
+    pub span: Range<usize>,
+    pub exit: Option<Text>,
+    pub body: Box<Block>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

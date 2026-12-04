@@ -1,0 +1,4 @@
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
+function at_exit(_ action: function() -> Unit) -> Unit {
+    defer { action(); }
+}

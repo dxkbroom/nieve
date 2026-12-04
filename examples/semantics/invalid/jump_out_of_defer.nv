@@ -1,0 +1,5 @@
+function invalid(_ repeating: Bool) -> Unit {
+    while repeating {
+        defer { break; }
+    }
+}

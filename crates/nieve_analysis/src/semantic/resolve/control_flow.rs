@@ -7,6 +7,7 @@ use std::collections::HashSet;
 pub(super) struct LambdaFrame<'s> {
     parent: Option<&'s Self>,
     pub(super) depth: usize,
+    defer_depth: usize,
     expected: Option<&'s Type>,
     in_place: bool,
     pub(super) anchor: usize,
@@ -17,6 +18,7 @@ impl<'s> LambdaFrame<'s> {
         parent: Option<&'s Self>,
         expected: Option<&'s Type>,
         in_place: bool,
+        defer_depth: usize,
         anchor: usize,
     ) -> Self {
         Self {
@@ -24,6 +26,7 @@ impl<'s> LambdaFrame<'s> {
             depth: parent.map_or(1, |frame| frame.depth + 1),
             expected,
             in_place,
+            defer_depth,
             anchor,
         }
     }
@@ -39,6 +42,7 @@ pub(super) struct LoopFrame<'s> {
     parent: Option<&'s Self>,
     label: Option<Name>,
     lambda_depth: usize,
+    defer_depth: usize,
 }
 
 impl LoopFrame<'_> {
@@ -68,6 +72,7 @@ impl SemanticModel {
             parent: body.loop_frame,
             label,
             lambda_depth: body.lambda.map_or(0, |lambda| lambda.depth),
+            defer_depth: body.defer_depth,
         };
         let body = Body {
             loop_frame: Some(&frame),
@@ -138,7 +143,9 @@ impl SemanticModel {
             }
             JumpKind::Return => {
                 let expected = body.function.return_type.as_ref();
-                if body.pure {
+                if body.defer_depth != 0 {
+                    self.jump_out_of_defer("return", span);
+                } else if body.pure {
                     self.report(
                         "nv::semantic::return_outside_body",
                         "`return` must be inside a function or initializer body".into(),
@@ -151,10 +158,15 @@ impl SemanticModel {
             }
             JumpKind::Give => {
                 if let Some(lambda) = body.lambda {
+                    let can_exit = lambda.defer_depth == body.defer_depth;
+                    if !can_exit {
+                        self.jump_out_of_defer("give", span);
+                    }
                     let actual =
                         self.jump_value(value.as_deref(), lambda.expected, span, body, scope);
                     if let Some(actual) = actual
                         && !body.unreachable
+                        && can_exit
                         && !actual.is_never()
                     {
                         if lambda.expected.is_none_or(Type::contains_hole) {
@@ -211,7 +223,19 @@ impl SemanticModel {
             }
             return;
         };
-        self.cross_lambdas(keyword, span, body, frame.lambda_depth);
+        if frame.defer_depth != body.defer_depth {
+            self.jump_out_of_defer(keyword, span);
+        } else {
+            self.cross_lambdas(keyword, span, body, frame.lambda_depth);
+        }
+    }
+
+    fn jump_out_of_defer(&mut self, keyword: &str, span: &Range<usize>) {
+        self.report(
+            "nv::semantic::jump_out_of_defer",
+            format!("`{keyword}` cannot leave a `defer` block"),
+            span.clone(),
+        );
     }
 
     fn cross_lambdas(&mut self, keyword: &str, span: &Range<usize>, body: Body<'_>, depth: usize) {
