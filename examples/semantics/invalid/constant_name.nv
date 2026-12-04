@@ -1,0 +1,5 @@
+const max_upload_size = 4;
+
+function sample() -> Int {
+    max_upload_size
+}

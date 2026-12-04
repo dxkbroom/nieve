@@ -1,0 +1,11 @@
+const INITIAL = 250;
+
+struct Retry {
+    let limit: Int = 3,
+    var delay: Int = INITIAL,
+}
+
+function sample() -> Int {
+    let policy = Retry(limit: 5);
+    policy.delay
+}

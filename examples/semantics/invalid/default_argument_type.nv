@@ -1,0 +1,7 @@
+function choose<T>(_ value: T, fallback: T = 1) -> T {
+    fallback
+}
+
+function run() -> Bool {
+    choose(true)
+}

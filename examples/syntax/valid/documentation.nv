@@ -1,0 +1,4 @@
+#[meta::doc(#:md("Returns its argument."))]
+function identity(_ value: Int) -> Int {
+    value
+}

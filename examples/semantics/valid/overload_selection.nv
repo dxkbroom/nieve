@@ -1,0 +1,11 @@
+function wrap(_ value: Int) -> Int {
+    value
+}
+
+function wrap(_ value: Bool) -> Bool {
+    value
+}
+
+function sample() -> Int {
+    wrap(1)
+}

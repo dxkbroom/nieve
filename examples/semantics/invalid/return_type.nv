@@ -1,0 +1,4 @@
+function sample() -> Int {
+    let result = 1;
+    result;
+}

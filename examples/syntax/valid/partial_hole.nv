@@ -1,0 +1,12 @@
+function multiply(_ x: Int, _ y: Int) -> Int {
+    x
+}
+
+function apply(_ action: function(_ value: Int) -> Int, _ value: Int) -> Int {
+    action(value)
+}
+
+function sample() -> Int {
+    let double: function(_ x: Int) -> Int = multiply($, 2);
+    apply(double, 3)
+}

@@ -1,0 +1,11 @@
+function identity(_ value: String) -> String {
+    value
+}
+
+function greet(to name: String) -> String {
+    name
+}
+
+function sample() -> function(_ value: String) -> String {
+    identity >> greet
+}

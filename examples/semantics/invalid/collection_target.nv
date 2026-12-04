@@ -1,0 +1,3 @@
+function sample() -> Unit {
+    let values = Set [1: 2];
+}

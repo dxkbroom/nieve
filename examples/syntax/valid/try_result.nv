@@ -1,0 +1,11 @@
+struct ParseFailed {
+    input: String,
+}
+
+function parse_int(_ input: String) -> Int throws ParseFailed {
+    throw(ParseFailed(input: input))
+}
+
+function collected(_ input: String) -> Result<Int, ParseFailed> {
+    try(parse_int(input))
+}

@@ -1,0 +1,6 @@
+const SIZE = 4;
+
+function f(SIZE: Int) -> Int {
+    const HALF = SIZE;
+    0
+}

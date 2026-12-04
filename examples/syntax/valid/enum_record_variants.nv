@@ -1,0 +1,7 @@
+enum Event {
+    Moved { x: Int, y: Int },
+}
+
+function sample() -> Event {
+    Event::Moved(x: 0, y: 1)
+}

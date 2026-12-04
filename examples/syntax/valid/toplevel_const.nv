@@ -1,0 +1,5 @@
+const MAX_SIZE = 16;
+
+function sample() -> Int {
+    MAX_SIZE
+}

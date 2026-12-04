@@ -1,0 +1,7 @@
+function identity<T>(_ value: T) -> T {
+    value
+}
+
+function sample() -> Int {
+    identity<Int>(1)
+}

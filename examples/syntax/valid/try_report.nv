@@ -1,0 +1,19 @@
+struct NotFound {
+    path: String,
+}
+
+struct StartupFailed {
+    message: String,
+}
+
+function read_text(_ path: String) -> String throws NotFound {
+    throw(NotFound(path: path))
+}
+
+function as_startup(_ report: Report<NotFound>) -> Report<StartupFailed> {
+    report.change_context(StartupFailed(message: "unable to start"))
+}
+
+function collected(_ path: String) -> Result<String, Report<NotFound>> {
+    try_report(read_text(path))
+}

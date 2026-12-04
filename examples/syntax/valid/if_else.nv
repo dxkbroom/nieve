@@ -1,0 +1,3 @@
+function sample(_ flag: Bool) -> Int {
+    if flag { 1 } else { 0 }
+}

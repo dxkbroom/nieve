@@ -1,0 +1,7 @@
+function sample() -> Bool {
+    true
+}
+
+function opposite() -> Bool {
+    false
+}

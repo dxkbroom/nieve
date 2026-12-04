@@ -1,0 +1,11 @@
+function echo(input: Int) -> Int {
+    input
+}
+
+function labeled(value input: Int) -> Int {
+    input
+}
+
+function sample() -> Int {
+    labeled(value: echo(input: 1))
+}

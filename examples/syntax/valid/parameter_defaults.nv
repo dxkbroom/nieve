@@ -1,0 +1,7 @@
+function policy(_ deadline: Int, delay: Int = deadline, attempts: Int = 3) -> Int {
+    delay
+}
+
+function run() -> Int {
+    policy(3000, attempts: 5)
+}

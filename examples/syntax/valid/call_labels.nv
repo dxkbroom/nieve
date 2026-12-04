@@ -1,0 +1,7 @@
+function greet(to name: String) -> String {
+    name
+}
+
+function sample() -> String {
+    greet(to: "snow")
+}

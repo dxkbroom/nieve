@@ -1,0 +1,16 @@
+struct Chunk {
+    offset: Int,
+    length: Int,
+
+    init(offset: Int, length: Int) {
+        Self { offset: offset, length: length }
+    }
+
+    init(start: Int, end: Int) {
+        Self(offset: start, length: subtract(end, start))
+    }
+}
+
+function sample() -> Chunk {
+    Chunk(start: 0, end: 16)
+}

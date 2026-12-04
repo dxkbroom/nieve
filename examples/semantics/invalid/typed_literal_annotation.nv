@@ -1,0 +1,4 @@
+function sample() -> UInt16 {
+    let value: UInt16 = #:UInt16(8080);
+    value
+}

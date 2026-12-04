@@ -1,0 +1,13 @@
+struct Point {
+    x: Int,
+}
+
+impl Point {
+    function abscissa(self) -> Int {
+        self.x
+    }
+}
+
+function sample(_ point: Point) -> Int {
+    point.abscissa()
+}

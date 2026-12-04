@@ -1,0 +1,4 @@
+function sample() -> Int {
+    const HALF = 2;
+    HALF
+}

@@ -1,0 +1,3 @@
+function policy(delay: Int = attempts, attempts: Int = 3) -> Int {
+    delay
+}

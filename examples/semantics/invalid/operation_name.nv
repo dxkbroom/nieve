@@ -1,0 +1,15 @@
+operation resize;
+
+struct Image {
+    width: Int,
+}
+
+impl resize for Image {
+    function scale(self, width pixels: Int) -> Image {
+        Image(width: pixels)
+    }
+
+    function scale(self, square size: Int) -> Image {
+        Image(width: size)
+    }
+}

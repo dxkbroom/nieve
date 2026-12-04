@@ -1,0 +1,8 @@
+struct Chunk {
+    offset: Int,
+    size: Int,
+}
+
+function sample() -> Chunk {
+    Chunk(size: 16)
+}

@@ -1,0 +1,7 @@
+function display_name(_ nickname: Option<String>) -> String {
+    nickname.unwrap_or("Anonymous")
+}
+
+function has_nickname(_ nickname: Option<String>) -> Bool {
+    nickname.is_some()
+}

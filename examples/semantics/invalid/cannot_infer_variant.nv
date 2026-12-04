@@ -1,0 +1,9 @@
+enum Slot<T> {
+    Empty,
+    Filled(T),
+}
+
+function sample() -> Slot<Int> {
+    let nickname = .Empty;
+    nickname
+}

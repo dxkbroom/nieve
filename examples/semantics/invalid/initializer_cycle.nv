@@ -1,0 +1,6 @@
+struct Chunk {
+    offset: Int,
+    init(offset: Int) {
+        Self(offset: offset)
+    }
+}

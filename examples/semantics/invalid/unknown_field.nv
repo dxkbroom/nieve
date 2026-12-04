@@ -1,0 +1,7 @@
+struct Retry {
+    delay: Int = 3,
+}
+
+function sample() -> Int {
+    Retry(duration: 4).delay
+}

@@ -1,0 +1,7 @@
+function required(value: Int) -> Int {
+    value
+}
+
+function sample() -> Int {
+    required(value: default)
+}

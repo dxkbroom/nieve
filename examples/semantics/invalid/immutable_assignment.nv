@@ -1,0 +1,9 @@
+struct Retry {
+    let limit: Int = 3,
+}
+
+function sample() -> Int {
+    var policy = Retry();
+    policy.limit = 5;
+    policy.limit
+}

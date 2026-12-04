@@ -1,0 +1,3 @@
+function identity<T, T>(_ value: T) -> T {
+    value
+}

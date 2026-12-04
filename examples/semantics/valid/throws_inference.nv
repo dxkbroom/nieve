@@ -1,0 +1,9 @@
+struct Failed {}
+
+function fail() -> Int {
+    throw(Failed())
+}
+
+function resume() -> Int throws Failed {
+    fail()
+}

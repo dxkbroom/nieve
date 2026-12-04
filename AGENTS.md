@@ -29,8 +29,12 @@ Nieve code yet.
   under the parent command's directory. Shared source loading and output formatting live in
   `src/source.rs` and `src/report.rs`.
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
-- `examples/syntax/` contains valid input and isolated syntax errors to inspect with `nieve tree`
-  and `nieve check`.
+- `examples/syntax/` and `examples/semantics/` are the single-file language corpus. Valid files are
+  one bit of functionality each (from the grammar, AST, and checker — not one file per reference
+  page). Invalid files are one diagnostic code each: the filename stem is the code suffix
+  (`escaping_error.nv` → `nv::semantic::escaping_error`). Inspect with `nieve tree` and
+  `nieve check`. Packages, modules, workspaces, and host fixtures cover cross-file and project
+  graph concerns only.
 - `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run
   `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.
 - `crates/nieve_base/` holds leaf types shared by every other crate: `FileId`, `VfsPath`,
@@ -108,6 +112,19 @@ Nieve code yet.
 - `docs/` contains the language design. Start with `docs/architecture.md` and read the relevant
   topic document before implementing its examples. The documents identify open decisions and
   provisional syntax.
+
+## Materializing syntax
+
+When a language bit moves from design notes into the frontend (grammar, AST, checker), ship the
+user-facing surfaces with it:
+
+- Add focused files under `examples/syntax/` and `examples/semantics/` for that bit (valid forms and
+  any new diagnostic codes), following the corpus conventions above.
+- Add or extend pages under `docs/reference/` so the topic is available on the Fumadocs site and
+  through `nieve docs` (and Neovim `:NieveDocs`). Design notes in `docs/` stay the place for open
+  decisions; the reference is what users read.
+
+Do not leave implemented syntax covered only by Rust tests or package narratives.
 
 ## Design rules
 

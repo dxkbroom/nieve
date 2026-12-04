@@ -1,0 +1,5 @@
+// Line comments run to the end of the line.
+function sample() -> Int {
+    // Inside a body.
+    1
+}

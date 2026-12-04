@@ -1,0 +1,4 @@
+function sample() -> Bool {
+    let result: Bool = 1;
+    result
+}

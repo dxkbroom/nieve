@@ -1,0 +1,11 @@
+function plus(_ x: Int, _ y: Int) -> Int {
+    x
+}
+
+function as_text(_ value: Int) -> String {
+    "1"
+}
+
+function sample() -> function(_ x: Int, _ y: Int) -> String {
+    plus >> as_text
+}

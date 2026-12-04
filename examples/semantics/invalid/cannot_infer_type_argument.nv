@@ -1,0 +1,7 @@
+function choose<T>(value: T = 1) -> T {
+    value
+}
+
+function run() -> Int {
+    choose()
+}

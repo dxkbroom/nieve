@@ -1,0 +1,11 @@
+function trim(_ value: String) -> String {
+    value
+}
+
+function lowercase(_ value: String) -> String {
+    value
+}
+
+function sample(_ value: String) -> String {
+    value |> trim |> lowercase
+}

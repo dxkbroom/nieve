@@ -1,0 +1,7 @@
+function transform(_ value: Int, _ a: Int, _ b: Int) -> Int {
+    value
+}
+
+function sample(_ value: Int) -> Int {
+    value |> transform(2, $$, 3)
+}

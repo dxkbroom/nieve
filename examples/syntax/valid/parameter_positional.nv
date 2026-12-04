@@ -1,0 +1,7 @@
+function take(_ input: Int) -> Int {
+    input
+}
+
+function sample() -> Int {
+    take(7)
+}

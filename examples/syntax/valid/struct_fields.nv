@@ -1,0 +1,9 @@
+struct Point {
+    x: Int,
+    let y: Int,
+    var z: Int,
+}
+
+function sample() -> Point {
+    Point(x: 1, y: 2, z: 3)
+}

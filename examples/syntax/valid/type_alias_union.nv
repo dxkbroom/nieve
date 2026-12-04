@@ -1,0 +1,5 @@
+type Errors = Int | String;
+
+function sample(_ value: Errors) -> Errors {
+    value
+}

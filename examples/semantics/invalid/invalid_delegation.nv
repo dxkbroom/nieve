@@ -1,0 +1,10 @@
+struct Chunk {
+    offset: Int,
+    init(offset: Int) {
+        Self { offset: offset }
+    }
+}
+
+function sample() -> Chunk {
+    Self(offset: 1)
+}

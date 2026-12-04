@@ -1,0 +1,13 @@
+struct Invalid {}
+struct Unexpected {}
+
+struct Chunk {
+    offset: Int,
+    init(offset: Int) throws Invalid {
+        Self { offset: offset }
+    }
+}
+
+function resume() -> Chunk throws Unexpected {
+    Chunk(offset: 0)
+}

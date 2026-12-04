@@ -1,0 +1,11 @@
+function choose(width: Int, height: Int = width) -> Int {
+    height
+}
+
+function choose(width: Int, dpi: Int = 300) -> String {
+    "print"
+}
+
+function screen() -> Int {
+    choose(width: 800, height: default)
+}

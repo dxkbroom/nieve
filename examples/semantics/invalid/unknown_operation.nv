@@ -1,0 +1,13 @@
+struct Image {
+    width: Int,
+}
+
+impl resize for Image {
+    function resize(self, width pixels: Int) -> Image {
+        Image(width: pixels)
+    }
+
+    function resize(self, square size: Int) -> Image {
+        Image(width: size)
+    }
+}

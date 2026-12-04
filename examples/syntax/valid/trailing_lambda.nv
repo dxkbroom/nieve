@@ -1,0 +1,13 @@
+struct User {
+    active: Bool,
+}
+
+impl User {
+    function kept(self, _ keep: function(_ user: User) -> Bool) -> Bool {
+        keep(self)
+    }
+}
+
+function sample(_ user: User) -> Bool {
+    user.kept { $0.active }
+}

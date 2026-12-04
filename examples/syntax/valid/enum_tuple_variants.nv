@@ -1,0 +1,8 @@
+enum Slot<T> {
+    Empty,
+    Filled(T),
+}
+
+function sample() -> Slot<Int> {
+    Slot::Filled(7)
+}

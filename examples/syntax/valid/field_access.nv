@@ -1,0 +1,8 @@
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+function sample(_ point: Point) -> Int {
+    point.x
+}

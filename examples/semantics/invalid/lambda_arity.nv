@@ -1,0 +1,7 @@
+function apply(_ action: function(_ value: Int) -> Int, _ value: Int) -> Int {
+    action(value)
+}
+
+function run() -> Int {
+    apply({ $1 }, 1)
+}

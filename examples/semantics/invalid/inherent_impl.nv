@@ -1,0 +1,5 @@
+impl Missing {
+    function label(self) -> String {
+        "guest"
+    }
+}

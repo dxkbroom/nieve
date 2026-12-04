@@ -1,0 +1,13 @@
+struct User {
+    name: String,
+}
+
+impl User {
+    function display_name(self) -> String {
+        self.name
+    }
+}
+
+function bad(_ user: User) -> String {
+    user.name()
+}

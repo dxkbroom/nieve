@@ -1,6 +1,10 @@
 use indoc::indoc;
 
-use std::process::{Command, Output};
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output},
+};
 
 fn nieve(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nieve"))
@@ -8,6 +12,60 @@ fn nieve(args: &[&str]) -> Output {
         .env("NO_COLOR", "1")
         .output()
         .expect("run nieve")
+}
+
+fn example_nv_files(dir: &str) -> Vec<PathBuf> {
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .unwrap_or_else(|error| panic!("read {dir}: {error}"))
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "nv"))
+        .collect();
+    files.sort();
+    files
+}
+
+fn assert_valid_examples(dir: &str) {
+    for path in example_nv_files(dir) {
+        let file = path.to_str().unwrap();
+        let clean = nieve(&["check", file, "--format", "json"]);
+        assert!(clean.status.success(), "{file}: {clean:?}");
+        assert_eq!(clean.stdout, b"[]\n", "{file}");
+    }
+}
+
+fn assert_invalid_examples(dir: &str, prefix: &str) {
+    for path in example_nv_files(dir) {
+        let file = path.to_str().unwrap();
+        let stem = path.file_stem().unwrap().to_str().unwrap();
+        let expected = format!("{prefix}{stem}");
+        let output = nieve(&["check", file, "--format", "json"]);
+        assert!(output.status.success() || output.status.code() == Some(1), "{file}: {output:?}");
+        let diagnostics: Vec<serde_json::Value> =
+            serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+                panic!(
+                    "{file}: invalid json {}",
+                    String::from_utf8_lossy(&output.stdout)
+                )
+            });
+        assert!(
+            !diagnostics.is_empty(),
+            "{file}: expected diagnostics for {expected}"
+        );
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic["code"] == expected),
+            "{file}: expected {expected} in {diagnostics:?}"
+        );
+        let only_warnings = diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic["severity"] == "warning");
+        if only_warnings {
+            assert!(output.status.success(), "{file}: {output:?}");
+        } else {
+            assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
+        }
+    }
 }
 
 #[test]
@@ -40,78 +98,39 @@ fn tree_and_ast_show_source_structure() {
         "{ast}"
     );
 
-    let recovered = nieve(&["ast", "examples/syntax/invalid/missing_return_type.nv"]);
+    let recovered = nieve(&["tree", "examples/syntax/invalid/missing_token.nv"]);
     assert!(recovered.status.success(), "{recovered:?}");
-    assert!(String::from_utf8_lossy(&recovered.stdout).contains("ReturnType <missing>"));
+    assert!(String::from_utf8_lossy(&recovered.stdout).contains("MISSING"));
 }
 
 #[test]
 fn syntax_examples_report_errors_and_keep_the_parse_tree() {
-    let valid = "examples/syntax/valid/function_syntax.nv";
-    let clean = nieve(&["check", valid, "--format", "json"]);
-    assert!(clean.status.success(), "{clean:?}");
-    assert_eq!(clean.stdout, b"[]\n");
+    assert_valid_examples("examples/syntax/valid");
+    assert_invalid_examples("examples/syntax/invalid", "nv::syntax::");
 
-    let cases = [
-        (
-            "missing_closing_paren.nv",
-            "nv::syntax::missing_token",
-            "expected `)`",
-        ),
-        (
-            "unexpected_token.nv",
-            "nv::syntax::unexpected_input",
-            "unexpected input",
-        ),
-        (
-            "missing_return_type.nv",
-            "nv::syntax::missing_token",
-            "expected `identifier`",
-        ),
-    ];
-    for (name, code, message) in cases {
-        let file = format!("examples/syntax/invalid/{name}");
-        let output = nieve(&["check", &file]);
-        assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
-        assert!(output.stderr.is_empty(), "{file}: {output:?}");
-        let text = String::from_utf8_lossy(&output.stdout);
-        assert!(text.contains(code), "{text}");
-        assert!(text.contains(message), "{text}");
-        assert!(text.contains(&file), "{text}");
-        assert!(!text.contains('\x1b'), "{text}");
+    let missing_token = "examples/syntax/invalid/missing_token.nv";
+    let output = nieve(&["check", missing_token, "--format", "json"]);
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let syntax: Vec<_> = diagnostics
+        .iter()
+        .filter(|diagnostic| {
+            diagnostic["code"]
+                .as_str()
+                .unwrap()
+                .starts_with("nv::syntax::")
+        })
+        .collect();
+    assert_eq!(syntax.len(), 1, "{missing_token}");
+    assert_eq!(syntax[0]["code"], "nv::syntax::missing_token");
+    assert_eq!(syntax[0]["message"], "expected `)`");
+    let semantic: Vec<_> = diagnostics
+        .iter()
+        .filter(|diagnostic| !syntax.contains(diagnostic))
+        .map(|diagnostic| diagnostic["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(semantic, ["nv::semantic::unknown_function"], "{missing_token}");
 
-        let output = nieve(&["check", &file, "--format", "json"]);
-        assert_eq!(output.status.code(), Some(1), "{file}: {output:?}");
-        let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        let syntax: Vec<_> = diagnostics
-            .iter()
-            .filter(|diagnostic| {
-                diagnostic["code"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("nv::syntax::")
-            })
-            .collect();
-        assert_eq!(syntax.len(), 1, "{file}");
-        assert_eq!(syntax[0]["code"], code);
-        assert_eq!(syntax[0]["message"], message);
-        // Semantic diagnostics of the recovered tree are reported too: the call to the
-        // undeclared `identity` survives the missing `)`.
-        let semantic: Vec<_> = diagnostics
-            .iter()
-            .filter(|diagnostic| !syntax.contains(diagnostic))
-            .map(|diagnostic| diagnostic["code"].as_str().unwrap())
-            .collect();
-        let expected: &[&str] = if name == "missing_closing_paren.nv" {
-            &["nv::semantic::unknown_function"]
-        } else {
-            &[]
-        };
-        assert_eq!(semantic, expected, "{file}");
-    }
-
-    let missing_paren = "examples/syntax/invalid/missing_closing_paren.nv";
-    let tree = nieve(&["tree", missing_paren]);
+    let tree = nieve(&["tree", missing_token]);
     assert!(tree.status.success(), "{tree:?}");
     let text = String::from_utf8_lossy(&tree.stdout);
     assert!(text.contains("call_expression"), "{text}");
@@ -243,15 +262,8 @@ fn lsp_probes_query_a_stdio_server() {
 
 #[test]
 fn check_reports_semantic_diagnostics() {
-    for valid in [
-        "examples/semantics/valid/identity.nv",
-        "examples/semantics/valid/overloads.nv",
-        "examples/semantics/valid/local_bindings.nv",
-    ] {
-        let clean = nieve(&["check", valid, "--format", "json"]);
-        assert!(clean.status.success(), "{valid}: {clean:?}");
-        assert_eq!(clean.stdout, b"[]\n", "{valid}");
-    }
+    assert_valid_examples("examples/semantics/valid");
+    assert_invalid_examples("examples/semantics/invalid", "nv::semantic::");
 
     let cases = [
         (

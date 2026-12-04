@@ -1,0 +1,7 @@
+function verify<T>(reported _reported: T, verified: T) -> T {
+    verified
+}
+
+function release(_ seal: Bool) -> Int {
+    verify(reported: 4, verified: seal)
+}

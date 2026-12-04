@@ -1,0 +1,7 @@
+enum Color {
+    Red,
+}
+
+function sample() -> Color {
+    Color::Orange
+}

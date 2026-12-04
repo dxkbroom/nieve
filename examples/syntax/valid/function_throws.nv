@@ -1,0 +1,9 @@
+struct Failed {}
+
+function fail() -> Int throws Failed {
+    throw(Failed())
+}
+
+function quiet() -> Int throws Never {
+    1
+}

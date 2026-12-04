@@ -1,0 +1,5 @@
+#![scope::import(nv::text, as: nv)]
+
+function size() -> nv::num::Int {
+    1
+}

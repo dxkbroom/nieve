@@ -1,0 +1,4 @@
+#[meta::doc("plain string")]
+function sample() -> Int {
+    1
+}

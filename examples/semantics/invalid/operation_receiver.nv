@@ -1,0 +1,11 @@
+operation resize;
+
+impl<T> resize for T {
+    function resize(self, width pixels: Int) -> Int {
+        pixels
+    }
+
+    function resize(self, square size: Int) -> Int {
+        size
+    }
+}

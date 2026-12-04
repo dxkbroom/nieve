@@ -1,0 +1,5 @@
+type Count = Int;
+
+function sample(_ value: Count) -> Count {
+    value
+}

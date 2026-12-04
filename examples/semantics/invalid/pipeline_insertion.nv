@@ -1,0 +1,7 @@
+function connect(host: String, port: Int) -> Int {
+    1
+}
+
+function run() -> Int {
+    "localhost" |> connect(port: 8080)
+}

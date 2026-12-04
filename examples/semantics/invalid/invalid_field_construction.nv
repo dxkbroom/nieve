@@ -1,0 +1,4 @@
+function sample() -> Int {
+    Self { offset: 1 };
+    1
+}

@@ -1,0 +1,10 @@
+struct Readings {
+    values: List<Int>,
+}
+
+impl NotATrait for Readings {
+    type Element = Int;
+    function from_elements(_ values: List<Element>) -> Self {
+        Readings(values: values)
+    }
+}
