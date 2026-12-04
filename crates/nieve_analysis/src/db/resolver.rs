@@ -33,6 +33,16 @@ impl TypeLookup for BodyResolver<'_> {
         .as_ref()
     }
 
+    fn type_alias(&self, name: &str) -> Option<ItemKey> {
+        *type_alias_key(
+            self.db,
+            self.package,
+            self.file,
+            self.implementation,
+            Name::new(name),
+        )
+    }
+
     fn builtin_alias(&self, name: &str) -> Option<&BuiltinTypeInfo> {
         builtin_alias(
             self.db,
@@ -158,6 +168,20 @@ fn builtin_alias(
         .scope(file, index)
         .builtin_alias(name.as_str())
         .cloned()
+}
+
+#[salsa::tracked]
+fn type_alias_key(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    implementation: Option<BodyKey>,
+    name: Name,
+) -> Option<ItemKey> {
+    let scoped = package_scope(db, package);
+    scoped.models.get(file)?;
+    let index = implementation.and_then(|key| scoped.scope.callable_position(key));
+    scoped.scope.scope(file, index).type_alias(name.as_str())
 }
 
 #[salsa::tracked(returns(ref))]

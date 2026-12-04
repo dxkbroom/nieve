@@ -414,19 +414,35 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                 Some(base)
             }
         }
-        "variant_shorthand" => Some(Expr::VariantShorthand {
-            span: node.byte_range(),
-            name: field(node, "name", source)?,
-            type_arguments: node.child_by_field_name("type_arguments").map(|list| {
-                children(list, "type_name", |node| type_name(node, source))
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }),
-            arguments: node
-                .child_by_field_name("arguments")
-                .map(|list| arguments(list, source)),
-        }),
+        "variant_shorthand" => {
+            let name_node = node.child_by_field_name("name");
+            let name = match name_node.and_then(|node| text(node, source)) {
+                Some(name) => name,
+                None => {
+                    // Recover a bare `.` so analysis can still record the expected enum.
+                    let start = name_node
+                        .map(|node| node.start_byte())
+                        .unwrap_or_else(|| node.start_byte().saturating_add(1));
+                    Text {
+                        text: Name::new(""),
+                        span: start..start,
+                    }
+                }
+            };
+            Some(Expr::VariantShorthand {
+                span: node.byte_range(),
+                name,
+                type_arguments: node.child_by_field_name("type_arguments").map(|list| {
+                    children(list, "type_name", |node| type_name(node, source))
+                        .into_iter()
+                        .flatten()
+                        .collect()
+                }),
+                arguments: node
+                    .child_by_field_name("arguments")
+                    .map(|list| arguments(list, source)),
+            })
+        }
         "field_construction" => Some(Expr::Construct {
             span: node.byte_range(),
             arguments: arguments(node, source),

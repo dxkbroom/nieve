@@ -16,9 +16,9 @@ use crate::{Diagnostic, FileId, ast};
 
 use super::CoreTypes;
 use super::model::{
-    BodyKey, CallableParameter, CallableSignature, Declaration, DefKey, FieldSymbol, FunctionInfo,
-    FunctionKey, ItemKey, ItemKind, Local, Parameter, Reference, ResolvedCall, SemanticModel,
-    SpannedName, SymbolKind,
+    BodyKey, CallableParameter, CallableSignature, Declaration, DefKey, EnumVariantSymbol,
+    FieldSymbol, FunctionInfo, FunctionKey, ItemKey, ItemKind, Local, Parameter, Reference,
+    ResolvedCall, SemanticModel, SpannedName, SymbolKind,
 };
 use super::{
     core,
@@ -89,6 +89,10 @@ impl PackageResolver<'_> {
 impl TypeLookup for PackageResolver<'_> {
     fn type_named(&self, name: &str) -> Option<&Type> {
         self.types().type_named(name)
+    }
+
+    fn type_alias(&self, name: &str) -> Option<ItemKey> {
+        self.types().type_alias(name)
     }
 
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo> {
@@ -906,7 +910,12 @@ pub(crate) fn analyze_scope(
             else {
                 continue;
             };
-            for variant in enumeration.shape().variants {
+            let shape = enumeration.shape();
+            model
+                .enum_variants
+                .entry(enumeration.key)
+                .or_insert_with(|| enum_variant_symbols(&shape));
+            for variant in shape.variants {
                 let Some(variant_name) = variant.name else {
                     continue;
                 };
@@ -1916,6 +1925,22 @@ impl SemanticModel {
             });
         }
         if let Some(found) = types.type_named(&normalized) {
+            if let Some(key) = types.type_alias(&normalized) {
+                if !arguments.is_empty() {
+                    self.report(
+                        "nv::semantic::type_argument_count",
+                        format!("`{}` does not accept type arguments", name.text),
+                        ty.span.clone(),
+                    );
+                    return None;
+                }
+                self.references.push(Reference {
+                    span: name.span.clone(),
+                    target: DefKey::Item(key),
+                    kind: SymbolKind::TypeAlias,
+                });
+                return Some(found.clone());
+            }
             return self.resolve_declared_type(ty, found, parameters, owner, types);
         }
         if !arguments.is_empty() {
@@ -3350,16 +3375,11 @@ impl SemanticModel {
             self.enum_shorthands.push((span.start, enumeration.key));
             self.enum_variants
                 .entry(enumeration.key)
-                .or_insert_with(|| {
-                    shape
-                        .variants
-                        .iter()
-                        .filter_map(|variant| {
-                            let name = variant.name?;
-                            Some((name, format!(".{}", name)))
-                        })
-                        .collect()
-                });
+                .or_insert_with(|| enum_variant_symbols(&shape));
+        }
+        // Bare `.` while typing — keep the expected enum for completion and stop.
+        if name.text.as_str().is_empty() {
+            return None;
         }
         let qualified = format!("{}::{}", enumeration.key.name, name.text);
         let callee = Text {
@@ -4363,6 +4383,46 @@ impl SemanticModel {
 
 fn is_constructor(function: &FunctionInfo) -> bool {
     function.owner.is_some() || function.definition.is_struct()
+}
+
+fn enum_variant_symbols(shape: &records::EnumShape) -> Vec<EnumVariantSymbol> {
+    shape
+        .variants
+        .iter()
+        .filter_map(|variant| {
+            let name = variant.name?;
+            let (signature, has_payload) = match &variant.payload {
+                records::VariantShapePayload::Unit => (format!(".{name}"), false),
+                records::VariantShapePayload::Positional(ty) => {
+                    let payload = ty
+                        .as_ref()
+                        .map_or_else(|| "?".into(), ToString::to_string);
+                    (format!(".{name}({payload})"), true)
+                }
+                records::VariantShapePayload::Named(fields) => {
+                    let params = fields
+                        .iter()
+                        .map(|(field, ty)| {
+                            let ty = ty
+                                .as_ref()
+                                .map_or_else(|| "?".into(), ToString::to_string);
+                            match field {
+                                Some(field) => format!("{field}: {ty}"),
+                                None => ty,
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    (format!(".{name}({params})"), true)
+                }
+            };
+            Some(EnumVariantSymbol {
+                name,
+                signature,
+                has_payload,
+            })
+        })
+        .collect()
 }
 
 fn named_variant_signature(

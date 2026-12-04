@@ -46,7 +46,7 @@ fn serve(connection: &Connection) -> Result<()> {
         selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
         references_provider: Some(OneOf::Left(true)),
         code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
-            code_action_kinds: Some(vec![CodeActionKind::QUICKFIX]),
+            code_action_kinds: Some(vec![CodeActionKind::QUICKFIX, CodeActionKind::REFACTOR]),
             ..CodeActionOptions::default()
         })),
         rename_provider: Some(OneOf::Right(RenameOptions {
@@ -375,8 +375,9 @@ fn completion_items(
                 SymbolKind::Reference => (CompletionItemKind::REFERENCE, 2),
                 SymbolKind::BuiltinType => (CompletionItemKind::CLASS, 2),
                 SymbolKind::TypeParameter => (CompletionItemKind::TYPE_PARAMETER, 1),
-                SymbolKind::Struct => (CompletionItemKind::STRUCT, 2),
-                SymbolKind::Enum => (CompletionItemKind::ENUM, 2),
+                SymbolKind::Struct => (CompletionItemKind::STRUCT, 1),
+                SymbolKind::Enum => (CompletionItemKind::ENUM, 0),
+                SymbolKind::TypeAlias => (CompletionItemKind::CLASS, 1),
                 SymbolKind::Field => (CompletionItemKind::FIELD, 1),
                 SymbolKind::Constant => (CompletionItemKind::CONSTANT, 1),
             };
