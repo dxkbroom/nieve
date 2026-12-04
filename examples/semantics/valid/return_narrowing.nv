@@ -1,0 +1,4 @@
+function read(_ input: Int | String) -> Int {
+    if not(is<Int>(input)) { return 0; };
+    input
+}

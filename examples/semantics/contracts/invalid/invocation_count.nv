@@ -8,3 +8,9 @@ function twice(_ action: function() -> Unit) -> Unit {
     action();
     action();
 }
+
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
+function skips(_ stopped: Bool, _ action: function() -> Unit) -> Unit {
+    if stopped { return; };
+    action()
+}

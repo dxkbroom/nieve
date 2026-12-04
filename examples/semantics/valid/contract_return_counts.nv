@@ -1,0 +1,8 @@
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
+function execute(_ early: Bool, _ action: function() -> Unit) -> Unit {
+    if early {
+        action();
+        return;
+    };
+    action()
+}

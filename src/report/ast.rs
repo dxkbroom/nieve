@@ -230,6 +230,18 @@ fn block(f: &mut fmt::Formatter<'_>, block: &Block, depth: usize) -> fmt::Result
     for statement in &block.statements {
         match statement {
             Statement::Binding(declaration) => binding(f, declaration, depth + 1)?,
+            Statement::While(loop_) => {
+                if let Some(label) = &loop_.label {
+                    writeln!(f, "{:indent$}While {}", "", text(Some(label)))?;
+                } else {
+                    writeln!(f, "{:indent$}While", "")?;
+                }
+                if let Some(value) = &loop_.pattern {
+                    pattern(f, Some(value), depth + 2)?;
+                }
+                expression(f, loop_.condition.as_ref(), depth + 2)?;
+                self::block(f, &loop_.body, depth + 2)?;
+            }
             Statement::Assignment { target, value, .. } => {
                 writeln!(f, "{:indent$}Assignment", "")?;
                 expression(f, target.as_ref(), depth + 2)?;
@@ -344,6 +356,19 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
         }) => {
             writeln!(f, "{:indent$}FieldConstruction {}", "", span(range))?;
             arguments(f, fields, depth + 1)
+        }
+        Some(Expr::Jump {
+            kind, label, value, ..
+        }) => {
+            if let Some(label) = label {
+                writeln!(f, "{:indent$}{kind:?} {}", "", text(Some(label)))?;
+            } else {
+                writeln!(f, "{:indent$}{kind:?}", "")?;
+            }
+            if let Some(value) = value {
+                expression(f, Some(value), depth + 1)?;
+            }
+            Ok(())
         }
         Some(Expr::Match {
             scrutinee, arms, ..

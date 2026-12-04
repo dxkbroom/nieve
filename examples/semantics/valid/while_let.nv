@@ -1,0 +1,9 @@
+function read(_ input: Option<Int>) -> Int {
+    var next = input;
+    var result = 0;
+    while let .Some(value) = next {
+        result = value;
+        next = .None;
+    }
+    result
+}

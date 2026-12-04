@@ -1,0 +1,5 @@
+function stray(_ ready: Bool) -> Unit {
+    outer: while ready {
+        break inner;
+    }
+}

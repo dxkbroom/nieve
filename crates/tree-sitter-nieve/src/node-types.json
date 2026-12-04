@@ -126,6 +126,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -260,6 +264,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -407,6 +415,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -515,6 +527,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -583,6 +599,10 @@
         },
         {
           "type": "let_statement",
+          "named": true
+        },
+        {
+          "type": "while_statement",
           "named": true
         }
       ]
@@ -731,6 +751,10 @@
           "named": true
         },
         {
+          "type": "jump_expression",
+          "named": true
+        },
+        {
           "type": "lambda_expression",
           "named": true
         },
@@ -876,6 +900,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -967,6 +995,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -1091,6 +1123,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -1369,6 +1405,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -1468,6 +1508,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -1687,6 +1731,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -1803,6 +1851,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -2012,6 +2064,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -2237,6 +2293,146 @@
     }
   },
   {
+    "type": "jump_expression",
+    "named": true,
+    "fields": {
+      "kind": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "break",
+            "named": false
+          },
+          {
+            "type": "continue",
+            "named": false
+          },
+          {
+            "type": "return",
+            "named": false
+          }
+        ]
+      },
+      "label": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "collection",
+            "named": true
+          },
+          {
+            "type": "composition_expression",
+            "named": true
+          },
+          {
+            "type": "field_construction",
+            "named": true
+          },
+          {
+            "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expression",
+            "named": true
+          },
+          {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
+            "named": true
+          },
+          {
+            "type": "match_expression",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
+            "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
+            "named": true
+          },
+          {
+            "type": "qualified_name",
+            "named": true
+          },
+          {
+            "type": "self",
+            "named": false
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "unit",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "lambda_expression",
     "named": true,
     "fields": {
@@ -2300,6 +2496,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -2371,6 +2571,10 @@
         },
         {
           "type": "let_statement",
+          "named": true
+        },
+        {
+          "type": "while_statement",
           "named": true
         }
       ]
@@ -2552,6 +2756,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -2700,6 +2908,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -2812,6 +3024,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -2917,6 +3133,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -3331,6 +3551,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -3636,6 +3860,10 @@
             "named": true
           },
           {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
             "type": "lambda_expression",
             "named": true
           },
@@ -3727,6 +3955,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -4010,6 +4242,10 @@
           },
           {
             "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
             "named": true
           },
           {
@@ -4335,6 +4571,142 @@
         "types": [
           {
             "type": "type_arguments",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "while_statement",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
+      "condition": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "binding_condition",
+            "named": true
+          },
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "collection",
+            "named": true
+          },
+          {
+            "type": "composition_expression",
+            "named": true
+          },
+          {
+            "type": "field_construction",
+            "named": true
+          },
+          {
+            "type": "field_expression",
+            "named": true
+          },
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expression",
+            "named": true
+          },
+          {
+            "type": "implicit_parameter",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "jump_expression",
+            "named": true
+          },
+          {
+            "type": "lambda_expression",
+            "named": true
+          },
+          {
+            "type": "match_expression",
+            "named": true
+          },
+          {
+            "type": "numeric_literal",
+            "named": true
+          },
+          {
+            "type": "partial_hole",
+            "named": true
+          },
+          {
+            "type": "pipeline_expression",
+            "named": true
+          },
+          {
+            "type": "pipeline_topic",
+            "named": true
+          },
+          {
+            "type": "qualified_name",
+            "named": true
+          },
+          {
+            "type": "self",
+            "named": false
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "typed_collection",
+            "named": true
+          },
+          {
+            "type": "unit",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
+          }
+        ]
+      },
+      "label": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
             "named": true
           }
         ]

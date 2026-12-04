@@ -1,5 +1,6 @@
 use nieve_base::Name;
 mod collections;
+mod control_flow;
 pub(super) mod narrowing;
 mod patterns;
 
@@ -227,6 +228,8 @@ struct Body<'s> {
     initializer_body: bool,
     pure: bool,
     unreachable: bool,
+    loop_frame: Option<&'s control_flow::LoopFrame<'s>>,
+    lambda_depth: usize,
 }
 
 fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
@@ -282,6 +285,8 @@ pub(crate) fn infer_callable(
         initializer_body: function.owner.is_some(),
         pure: false,
         unreachable: false,
+        loop_frame: None,
+        lambda_depth: 0,
     };
     let scope = Scope {
         resolver,
@@ -1012,6 +1017,8 @@ pub(crate) fn analyze_scope(
                 initializer_body: false,
                 pure: true,
                 unreachable: false,
+                loop_frame: None,
+                lambda_depth: 0,
             };
             let resolver = scope.scope(file, None);
             let binding_scope = Scope {
@@ -1671,10 +1678,13 @@ impl SemanticModel {
             return None;
         }
         let start = self.effects.len();
-        let success = argument
-            .value
-            .as_ref()
-            .and_then(|value| self.resolve_expression(value, body, scope));
+        let success = argument.value.as_ref().and_then(|value| {
+            let body = Body {
+                lambda_depth: body.lambda_depth + usize::from(matches!(value, Expr::Block(_))),
+                ..body
+            };
+            self.resolve_expression(value, body, scope)
+        });
         let captured: Vec<_> = self.effects.drain(start..).collect();
         let mut errors = EffectSet::default();
         for effect in &captured {
@@ -1727,6 +1737,8 @@ impl SemanticModel {
             initializer_body: false,
             pure: true,
             unreachable: false,
+            loop_frame: None,
+            lambda_depth: 0,
         };
         let target = &function.parameters[target_index];
         let actual = self.resolve_expected(expression, target.ty.as_ref(), body, scope);
@@ -2267,6 +2279,10 @@ impl SemanticModel {
             refinements: &refinements,
             ..scope
         };
+        let body = Body {
+            lambda_depth: body.lambda_depth + 1,
+            ..body
+        };
         let result = self.resolve_block(block, body, lambda_scope, Some(&function_ty.return_type));
         if let (Some(actual), expected_return) = (result.as_ref(), &function_ty.return_type)
             && differs(expected_return, actual)
@@ -2335,6 +2351,7 @@ impl SemanticModel {
             if diverges && !body.unreachable {
                 let span = match statement {
                     Statement::Binding(binding) => &binding.span,
+                    Statement::While(loop_) => &loop_.span,
                     Statement::Assignment { span, .. } | Statement::Expression { span, .. } => span,
                 };
                 self.unreachable(span.clone());
@@ -2344,6 +2361,7 @@ impl SemanticModel {
                 ..body
             };
             let result = match statement {
+                Statement::While(loop_) => self.resolve_while(loop_, body, scope),
                 Statement::Binding(binding) => {
                     let diagnostics_before = self.diagnostics.len();
                     let (ty, actual) = self.binding_type(binding, body, scope);
@@ -3092,6 +3110,7 @@ impl SemanticModel {
                 }
                 self.resolve_field(ty, name, scope).0
             }
+            Expr::Jump { .. } => self.resolve_jump(expression, body, scope),
             Expr::Match {
                 span,
                 scrutinee,
@@ -4804,6 +4823,7 @@ fn stage_uses_topic(expression: &Expr) -> bool {
 
 fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
     match expression {
+        Expr::Jump { value, .. } => value.as_deref().is_some_and(|value| topic_in(value, false)),
         Expr::Match {
             scrutinee, arms, ..
         } => {
@@ -4877,6 +4897,13 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
 
 fn block_uses_topic(block: &Block) -> bool {
     block.statements.iter().any(|statement| match statement {
+        Statement::While(loop_) => {
+            loop_
+                .condition
+                .as_ref()
+                .is_some_and(|condition| topic_in(condition, false))
+                || block_uses_topic(&loop_.body)
+        }
         Statement::Binding(binding) => {
             binding
                 .value
@@ -5314,6 +5341,12 @@ fn implicit_indices_in_block(block: &Block) -> BTreeSet<u32> {
     let mut indices = BTreeSet::new();
     for statement in &block.statements {
         match statement {
+            Statement::While(loop_) => {
+                if let Some(condition) = &loop_.condition {
+                    collect_implicit_indices(condition, &mut indices);
+                }
+                indices.extend(implicit_indices_in_block(&loop_.body));
+            }
             Statement::Binding(binding) => {
                 if let Some(value) = &binding.value {
                     collect_implicit_indices(value, &mut indices);
@@ -5356,6 +5389,12 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
             if implicit_indices_in_block(block).is_empty() {
                 for statement in &block.statements {
                     match statement {
+                        Statement::While(loop_) => {
+                            if let Some(condition) = &loop_.condition {
+                                collect_implicit_indices(condition, into);
+                            }
+                            into.extend(implicit_indices_in_block(&loop_.body));
+                        }
                         Statement::Binding(binding) => {
                             if let Some(value) = &binding.value {
                                 collect_implicit_indices(value, into);
@@ -5401,6 +5440,9 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
             }
         }
         Expr::Field { base, .. } => collect_implicit_indices(base, into),
+        Expr::Jump {
+            value: Some(value), ..
+        } => collect_implicit_indices(value, into),
         Expr::Match {
             scrutinee, arms, ..
         } => {
@@ -5491,6 +5533,7 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
+        | Expr::Jump { span, .. }
         | Expr::Match { span, .. }
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),
