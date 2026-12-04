@@ -1,11 +1,11 @@
 use tree_sitter::Node;
 
 use super::{
-    Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, DollarKind,
-    Enum, EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
-    MatchArm, ModuleImport, Name, Operation, OperationImpl, Parameter, ParameterLabel, Pattern,
-    PatternArgument, PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind,
-    TypeName,
+    Annotation, AnnotationContent, Argument, Binding, BindingKind, Block, CollectionImpl,
+    CollectionItem, DollarKind, Enum, EnumField, EnumPayload, EnumVariant, Expr, Field, Function,
+    InherentImpl, Item, Literal, MatchArm, ModuleImport, Name, Operation, OperationImpl, Parameter,
+    ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement, Struct, Text,
+    TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -127,14 +127,27 @@ fn module_import(node: Node<'_>, source: &str) -> Option<ModuleImport> {
 
 fn annotations(node: Node<'_>, source: &str) -> Vec<Annotation> {
     children(node, "annotation", |node| {
-        let content = node.child_by_field_name("content")?;
-        Some(Annotation {
-            markdown: content.kind() == "markdown_literal",
-            name: field(node, "name", source)?,
-            content: literal(
+        let content = if let Some(list) = node.child_by_field_name("contract_arguments") {
+            AnnotationContent::Arguments(children(list, "contract_argument", |node| Argument {
+                span: node.byte_range(),
+                label: field(node, "label", source),
+                value: expression_field(node, "value", source),
+            }))
+        } else {
+            let content = node.child_by_field_name("content")?;
+            let value = literal(
                 content.child_by_field_name("text").unwrap_or(content),
                 source,
-            )?,
+            )?;
+            if content.kind() == "markdown_literal" {
+                AnnotationContent::Markdown(value)
+            } else {
+                AnnotationContent::String(value)
+            }
+        };
+        Some(Annotation {
+            name: field(node, "name", source)?,
+            content,
         })
     })
     .into_iter()
@@ -780,6 +793,7 @@ fn type_name(node: Node<'_>, source: &str) -> Option<TypeName> {
         return Some(TypeName {
             span,
             kind: TypeKind::Function {
+                annotations: annotations(node, source),
                 parameters: node
                     .child_by_field_name("parameters")
                     .map(|list| children(list, "parameter", |child| parameter(child, source)))

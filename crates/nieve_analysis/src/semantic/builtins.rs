@@ -82,9 +82,7 @@ impl CoreTypes {
                     .unwrap_or_else(|| panic!("unknown compiler primitive `{hook}`"));
                 let info = BuiltinTypeInfo {
                     parameters: ty.parameters.iter().map(|name| name.text).collect(),
-                    description: core::annotation(&ty.annotations, "meta::doc")
-                        .unwrap_or_default()
-                        .to_owned(),
+                    description: core::documentation(&ty.annotations).unwrap_or_default(),
                     primitive,
                     module,
                     declaration,

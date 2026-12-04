@@ -1,6 +1,7 @@
 mod binding_fix;
 mod builtins;
 mod constant_name;
+pub(crate) mod contracts;
 pub(crate) mod core;
 mod def_key;
 mod effects;

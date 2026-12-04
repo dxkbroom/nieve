@@ -1,0 +1,2 @@
+#[contract::calls_in_place(callback, count: .ExactlyOnce)]
+function process(_ value: Int) -> Int { value }

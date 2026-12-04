@@ -7,7 +7,7 @@ use nieve_base::Name;
 
 use crate::semantic::{
     BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, DefKey, EnumShape, ItemKey, Resolver,
-    Type, TypeLookup, model::FunctionInfo,
+    Type, TypeLookup, contracts::Contracts, model::FunctionInfo,
 };
 
 use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
@@ -68,6 +68,20 @@ impl Resolver for BodyResolver<'_> {
         }
     }
 
+    fn contracts(&self, key: BodyKey) -> Contracts {
+        if self.function(key).contracts.is_empty() {
+            return Contracts::default();
+        }
+        let function = if key == self.owner {
+            Some(self.function)
+        } else {
+            super::effects::function_for_body(self.db, self.package, key)
+        };
+        function.map_or_else(Contracts::default, |function| {
+            verified_contracts(self.db, function).clone()
+        })
+    }
+
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]> {
         mutable_fields(self.db, self.package, key).as_deref()
     }
@@ -118,6 +132,11 @@ impl Resolver for BodyResolver<'_> {
     fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
         inherent_methods(self.db, self.package, self.file, owner, name).clone()
     }
+}
+
+#[salsa::tracked(returns(ref))]
+fn verified_contracts<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Contracts {
+    super::bodies::contract_proof(db, function).verified.clone()
 }
 
 #[salsa::tracked(returns(ref))]

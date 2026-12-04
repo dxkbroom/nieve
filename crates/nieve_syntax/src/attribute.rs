@@ -13,6 +13,9 @@ pub const TYPE_ATTRIBUTES: &[&str] = &["compiler::primitive", "compiler::display
 /// Compiler hooks a bodiless bundled function may use.
 pub const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
 
+/// Compiler-known control-flow contract attributes.
+pub const CONTRACT_ATTRIBUTES: &[&str] = &["contract::calls_in_place", "contract::implies"];
+
 /// Whether `name` spells the documentation attribute.
 pub fn is_doc_attribute(name: &str) -> bool {
     matches!(name, DOC_ATTRIBUTE | QUALIFIED_DOC_ATTRIBUTE)
@@ -30,13 +33,19 @@ pub(super) fn documentation(
         token.parent()?
     };
     let annotation = path.parent().filter(|node| node.kind() == "annotation")?;
-    if annotation.child_by_field_name("name")? != path
-        || !is_doc_attribute(source.get(path.byte_range())?)
-    {
+    if annotation.child_by_field_name("name")? != path {
         return None;
     }
+    let name = source.get(path.byte_range())?;
+    let id = if is_doc_attribute(name) {
+        DOC_ATTRIBUTE
+    } else if CONTRACT_ATTRIBUTES.contains(&name.strip_prefix("nv::").unwrap_or(name)) {
+        "nv::syntax::function"
+    } else {
+        return None;
+    };
     Some(KeywordDocumentation {
-        topic: documentation::find(DOC_ATTRIBUTE)?,
+        topic: documentation::find(id)?,
         span: path.byte_range(),
     })
 }
@@ -76,6 +85,19 @@ pub fn complete<'a>(
         .filter(|node| node.kind() == "annotation")
         .and_then(|node| node.parent());
     let mut names = vec![DOC_ATTRIBUTE, QUALIFIED_DOC_ATTRIBUTE];
+    if !prefix.is_empty()
+        && target.is_none_or(|node| {
+            matches!(
+                node.kind(),
+                "function_declaration"
+                    | "operation_function"
+                    | "initializer_declaration"
+                    | "type_name"
+            )
+        })
+    {
+        names.extend(CONTRACT_ATTRIBUTES);
+    }
     if bundled {
         match target {
             Some(node) if node.kind() == "type_declaration" => names.extend(TYPE_ATTRIBUTES),
@@ -100,6 +122,16 @@ pub fn complete<'a>(
             .map(|name| {
                 let (signature, arguments) = if is_doc_attribute(name) {
                     (format!("{name}(#:md(\"Description\"))"), "#:md(\"$1\")")
+                } else if name == "contract::calls_in_place" {
+                    (
+                        format!("{name}(action, count: .ExactlyOnce)"),
+                        "$1, count: .ExactlyOnce",
+                    )
+                } else if name == "contract::implies" {
+                    (
+                        format!("{name}(when: returned(true), condition: is<Type>(value))"),
+                        "when: returned(true), condition: is<$1>(value)",
+                    )
                 } else {
                     (format!("{name}(\"name\")"), "\"$1\"")
                 };
@@ -158,6 +190,7 @@ pub(super) fn missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
         };
         return node
             .child_by_field_name("content")
+            .or_else(|| node.child_by_field_name("contract_arguments"))
             .is_none()
             .then_some((arguments_close.start_byte(), expected_argument));
     }

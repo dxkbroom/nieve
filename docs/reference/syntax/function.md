@@ -58,3 +58,26 @@ Write `throws Never` to require that no typed error escapes.
 
 `throw(...)` is an ordinary call with type `Never`. See [errors and outcomes](errors.md). A
 function name used as a value, `$` holes, and `>>` are [composition](composition.md).
+
+## Contracts
+
+A calls-in-place contract identifies a callback parameter by its binding name and promises
+that the callable invokes it synchronously without letting it escape. Use `.ExactlyOnce`,
+`.AtMostOnce`, `.AtLeastOnce`, or `.Unknown` to state the count on normal completion.
+
+```nieve
+#[contract::calls_in_place(action, count: .AtMostOnce)]
+function when_ready(_ ready: Bool, _ action: function() -> Unit) -> Unit {
+    if ready { action(); };
+}
+```
+
+The checker reports `nv::contract::invocation_count` when a normal path violates the count
+and `nv::contract::escaping_callback` when the callback can escape. The same attribute can
+appear before a function type. A value used for that type must provide the promised guarantee,
+so an exactly-once callable can satisfy a type that requires at most one invocation.
+
+An implication describes a type guarantee on a normal return or on a particular boolean result.
+Write `when: returned_normally()`, `when: returned(true)`, or `when: returned(false)`.
+The condition names a parameter in the form `condition: is<T>(parameter)`. The checker reports
+`nv::contract::unverified` when it cannot prove the declared guarantee.
