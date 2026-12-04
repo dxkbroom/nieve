@@ -5,10 +5,10 @@ import { Heading } from 'fumadocs-ui/components/heading';
 import { SidebarItem } from 'fumadocs-ui/components/sidebar/base';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
-import { useId } from 'react';
 import { guides } from '../../../content/guides';
-import { domains, verbosityLevels, type Domain, type Verbosity } from '../../../content/guides/model';
+import { verbosityLevels, type Domain, type Verbosity } from '../../../content/guides/model';
 import { GuideProbe, GuideProse } from '@/components/guide-example';
+import { GuideSettings } from '@/components/guide-settings';
 import { baseOptions } from '@/lib/layout.shared';
 
 interface GuideSearch {
@@ -85,8 +85,6 @@ function GuideChapter() {
   const { domain = 'requests', verbosity = 'Guided' } = search;
   const walkthrough = guide.walkthroughs[domain];
   const navigate = Route.useNavigate();
-  const verbosityId = useId();
-  const domainId = useId();
 
   const toc = [
     { depth: 2, title: 'Walkthrough', url: '#walkthrough' },
@@ -115,39 +113,12 @@ function GuideChapter() {
         <DocsTitle>{guide.title}</DocsTitle>
         <DocsDescription className="mb-2">{guide.description}</DocsDescription>
 
-        <div className="grid items-start gap-4 rounded-xl border bg-fd-card p-4 sm:grid-cols-2">
-          <div>
-            <div className="flex items-baseline justify-between gap-2">
-              <label htmlFor={verbosityId} className="text-sm font-medium">Verbosity</label>
-              <output htmlFor={verbosityId} className="text-sm text-fd-muted-foreground">{verbosity}</output>
-            </div>
-            <input
-              id={verbosityId}
-              className="mt-2 min-h-6 w-full cursor-pointer accent-fd-primary"
-              type="range"
-              min={0}
-              max={verbosityLevels.length - 1}
-              step={1}
-              value={verbosityLevels.indexOf(verbosity)}
-              aria-valuetext={verbosity}
-              onChange={(event) => changeSearch({ verbosity: verbosityLevels[Number(event.currentTarget.value)] })}
-            />
-            <div aria-hidden className="flex justify-between text-xs text-fd-muted-foreground">
-              {verbosityLevels.map((level) => <span key={level}>{level}</span>)}
-            </div>
-          </div>
-          <div>
-            <label htmlFor={domainId} className="text-sm font-medium">Example domain</label>
-            <select
-              id={domainId}
-              className="mt-2 block w-full rounded-md border bg-fd-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-fd-ring"
-              value={domain}
-              onChange={(event) => changeSearch({ domain: event.currentTarget.value as Domain })}
-            >
-              {Object.entries(domains).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </div>
-        </div>
+        <GuideSettings
+          domain={domain}
+          verbosity={verbosity}
+          onDomainChange={(domain) => changeSearch({ domain })}
+          onVerbosityChange={(verbosity) => changeSearch({ verbosity })}
+        />
 
         <nav aria-labelledby="feature-index" className="my-4">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
