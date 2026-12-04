@@ -106,25 +106,30 @@ fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>
         );
     }
     if wants_refactor {
+        let refactor = |title: String, edits: Vec<(std::ops::Range<usize>, String)>| {
+            let edits = edits
+                .into_iter()
+                .map(|(range, text)| TextEdit::new(lsp_range(document.text, range), text))
+                .collect();
+            CodeAction {
+                title,
+                kind: Some(CodeActionKind::REFACTOR),
+                edit: Some(WorkspaceEdit {
+                    changes: Some([(uri.clone(), edits)].into_iter().collect()),
+                    ..WorkspaceEdit::default()
+                }),
+                ..CodeAction::default()
+            }
+        };
         actions.extend(
             unwind(snapshot.throws_fixes(package, file, start..end))
                 .into_iter()
-                .map(|fix| {
-                    let edits = fix
-                        .edits
-                        .into_iter()
-                        .map(|(range, text)| TextEdit::new(lsp_range(document.text, range), text))
-                        .collect();
-                    CodeAction {
-                        title: fix.title,
-                        kind: Some(CodeActionKind::REFACTOR),
-                        edit: Some(WorkspaceEdit {
-                            changes: Some([(uri.clone(), edits)].into_iter().collect()),
-                            ..WorkspaceEdit::default()
-                        }),
-                        ..CodeAction::default()
-                    }
-                }),
+                .map(|fix| refactor(fix.title, fix.edits)),
+        );
+        actions.extend(
+            unwind(snapshot.binding_fixes(package, file, start..end))
+                .into_iter()
+                .map(|fix| refactor(fix.title, fix.edits)),
         );
     }
     Some(actions)
@@ -273,6 +278,30 @@ function fail() -> Int {
         assert_eq!(
             omit["edit"]["changes"]["file:///constant_name.nv"][0]["newText"],
             ""
+        );
+    }
+
+    #[test]
+    fn toggles_inferred_and_explicit_let_types() {
+        let source = include_str!("../../../../examples/syntax/valid/lambda_implicit.nv");
+        let actions = actions_at(source, source.find("double").unwrap(), &[]);
+        assert!(
+            actions
+                .iter()
+                .any(|action| action["title"] == "Omit type function(_ x: Int) -> Int"),
+            "{actions:?}"
+        );
+
+        let inferred = "function sample() -> Int {
+    let count = 1;
+    count
+}";
+        let actions = actions_at(inferred, inferred.find("count").unwrap(), &["refactor"]);
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["title"], "Add type Int");
+        assert_eq!(
+            actions[0]["edit"]["changes"]["file:///constant_name.nv"][0]["newText"],
+            ": Int"
         );
     }
 }

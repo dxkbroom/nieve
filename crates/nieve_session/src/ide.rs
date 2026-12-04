@@ -8,9 +8,9 @@
 use std::{ops::Range, panic::AssertUnwindSafe};
 
 use nieve_analysis::{
-    BundledSource, CallFix, CallSignatureHelp, CallableDeclaration, Completion, ConstantNameFix,
-    FileId, ImportFix, InferredThrows, ModuleAnalysis, ParameterTypeHint, ParsedSource, Symbol,
-    ThrowsFix, db,
+    BindingFix, BundledSource, CallFix, CallSignatureHelp, CallableDeclaration, Completion,
+    ConstantNameFix, FileId, ImportFix, InferredThrows, ModuleAnalysis, ParameterTypeHint,
+    ParsedSource, Symbol, ThrowsFix, db,
 };
 
 use super::{Cancelled, PackageData, Snapshot, SourceFile};
@@ -248,6 +248,23 @@ impl Snapshot {
                     context
                         .analysis
                         .throws_fixes(&context.sources, context.file, range)
+                })
+        })
+    }
+
+    /// Explicit ↔ inferred type edits for `let` bindings overlapping `range`.
+    pub fn binding_fixes(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+        range: Range<usize>,
+    ) -> Result<Vec<BindingFix>, Cancelled> {
+        self.catch(|| {
+            self.context(package, file)
+                .map_or_else(Vec::new, |context| {
+                    context
+                        .analysis
+                        .binding_fixes(&context.sources, context.file, range)
                 })
         })
     }

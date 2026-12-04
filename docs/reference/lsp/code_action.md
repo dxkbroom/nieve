@@ -13,6 +13,7 @@ server binary, restart it with `:LspRestart` so new actions show up.
 | :--- | :--- | :--- |
 | Quick fix | A diagnostic with a known repair | Import a missing name, rename a constant, or qualify an ambiguous call |
 | Refactor | On a callable that throws | Add the inferred `throws` clause, or omit an explicit one so effects stay inferred |
+| Refactor | On a `let` binding | Add the inferred type annotation, or omit an explicit `: Type` so the type stays inferred |
 
 ## Throws annotation
 
@@ -36,3 +37,26 @@ function fail() -> Int throws Failed {
 ```
 
 See [errors and outcomes](../syntax/errors.md) for `throws`, `Never`, and ceilings.
+
+## Let type annotation
+
+Omitting `: Type` on a `let` still infers the binding's type when the initializer provides one; the
+language server shows that type as an inlay after the name. The refactor switches between that
+inferred form and a written annotation:
+
+```nieve title="inferred let type"
+function sample() -> Int {
+    let count = 1;
+    count
+}
+```
+
+```nieve title="explicit let type"
+function sample() -> Int {
+    let count: Int = 1;
+    count
+}
+```
+
+Some initializers, such as untyped lambdas, still need a written annotation to type-check. See
+[local bindings](../syntax/let.md).

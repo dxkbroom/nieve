@@ -1,3 +1,4 @@
+mod binding_fix;
 mod builtins;
 mod constant_name;
 pub(crate) mod core;
@@ -24,6 +25,7 @@ pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
+pub use binding_fix::BindingFix;
 pub use import_fix::ImportFix;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use throws_fix::ThrowsFix;
