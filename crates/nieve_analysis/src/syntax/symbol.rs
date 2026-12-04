@@ -76,6 +76,10 @@ pub(super) fn completions<'a>(
     {
         return items;
     }
+    // `throws ¦` is a type slot — offering callables here is noise, not help.
+    if in_throws_type_position(before, prefix_start) {
+        return throws_type_completions(root, source, prefix);
+    }
 
     let mut items = Vec::new();
     items.extend(expected_shorthand_completions(
@@ -141,6 +145,84 @@ pub(super) fn completions<'a>(
     items.retain(|item| {
         matches!(item.kind, SymbolKind::ArgumentLabel) || seen.insert(item.name.clone())
     });
+    items
+}
+
+fn in_throws_type_position(before: &str, prefix_start: usize) -> bool {
+    let Some(before) = before.get(..prefix_start).map(str::trim_end) else {
+        return false;
+    };
+    if after_throws_keyword(before) {
+        return true;
+    }
+    let line = before.rsplit('\n').next().unwrap_or(before);
+    let Some(throws_at) = find_throws_keyword(line) else {
+        return false;
+    };
+    line[throws_at + "throws".len()..].chars().all(|ch| {
+        ch.is_whitespace()
+            || ch.is_ascii_alphanumeric()
+            || matches!(ch, '_' | ':' | '|' | '<' | '>' | ',')
+    })
+}
+
+fn after_throws_keyword(before: &str) -> bool {
+    let Some(rest) = before.strip_suffix("throws") else {
+        return false;
+    };
+    rest.is_empty()
+        || rest
+            .as_bytes()
+            .last()
+            .is_some_and(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+}
+
+fn find_throws_keyword(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = line[start..].find("throws") {
+        let index = start + rel;
+        let before_ok = index == 0
+            || (!bytes[index - 1].is_ascii_alphanumeric() && bytes[index - 1] != b'_');
+        let end = index + "throws".len();
+        let after_ok = end == bytes.len()
+            || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'_');
+        if before_ok && after_ok {
+            return Some(index);
+        }
+        start = index + 1;
+    }
+    None
+}
+
+fn throws_type_completions<'a>(
+    root: Node<'_>,
+    source: &'a str,
+    prefix: &str,
+) -> Vec<Completion<'a>> {
+    let mut items = Vec::new();
+    let mut cursor = root.walk();
+    items.extend(
+        root.named_children(&mut cursor)
+            .filter(|node| node.kind() == "struct_declaration")
+            .filter_map(|node| struct_candidate(node, prefix, source)),
+    );
+    let mut cursor = root.walk();
+    items.extend(
+        root.named_children(&mut cursor)
+            .filter(|node| node.kind() == "enum_declaration")
+            .filter_map(|node| enum_candidate(node, prefix, source)),
+    );
+    if "Never".starts_with(prefix) {
+        items.push(Completion {
+            name: "Never".into(),
+            signature: "type Never".into(),
+            kind: SymbolKind::BuiltinType,
+            edit: None,
+        });
+    }
+    let mut seen = HashSet::new();
+    items.retain(|item| seen.insert(item.name.clone()));
     items
 }
 
@@ -637,4 +719,57 @@ function sample() -> Point {
             .collect();
         assert!(names.iter().any(|name| name == "Point"), "{names:?}");
     }
+
+    #[test]
+    fn throws_position_offers_only_types() {
+        let cases = [
+            (
+                "struct Failed {}\n\
+                 function fail() -> Int throws ¦ {\n\
+                     throw(Failed())\n\
+                 }\n",
+                &["Failed", "Never"][..],
+            ),
+            (
+                "struct Failed {}\n\
+                 function fail() -> Int throws F¦ {\n\
+                     throw(Failed())\n\
+                 }\n",
+                &["Failed"][..],
+            ),
+            (
+                "struct Failed {}\n\
+                 struct Other {}\n\
+                 function fail() -> Int throws Failed | ¦ {\n\
+                     throw(Failed())\n\
+                 }\n",
+                &["Failed", "Never", "Other"][..],
+            ),
+        ];
+        for (marked, expected) in cases {
+            let offset = marked.find('¦').unwrap();
+            let source = marked.replace('¦', "");
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let mut names: Vec<_> = analyzed
+                .completions(offset)
+                .into_iter()
+                .map(|item| item.name.to_string())
+                .collect();
+            names.sort_unstable();
+            let mut expected = expected.to_vec();
+            expected.sort_unstable();
+            assert_eq!(names, expected, "{marked}");
+            assert!(
+                analyzed
+                    .completions(offset)
+                    .iter()
+                    .all(|item| matches!(
+                        item.kind,
+                        SymbolKind::Struct | SymbolKind::Enum | SymbolKind::BuiltinType
+                    )),
+                "{marked}"
+            );
+        }
+    }
 }
+
