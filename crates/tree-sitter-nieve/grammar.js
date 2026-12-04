@@ -2,7 +2,7 @@ module.exports = grammar({
   name: 'nieve',
 
   extras: $ => [/\s/, $.comment],
-  word: $ => $._word,
+  word: $ => $.identifier,
   conflicts: $ => [[$.collection_impl, $.type_name]],
 
   rules: {
@@ -16,17 +16,17 @@ module.exports = grammar({
     module_import: $ => seq(
       '#![', 'scope', '::', 'import', '(',
       field('module', $.module_path), ',',
-      optional(choice(field('selector', $.import_members), seq('as', ':', field('alias', $.identifier)))),
+      optional(choice(field('selector', $.import_members), seq('as', ':', field('alias', $._identifier)))),
       field('close', ')'), ']',
     ),
 
     import_members: $ => seq(
       field('category', choice('members', 'types')), ':', '[',
-      optional(seq(field('member', $.identifier), repeat(seq(',', field('member', $.identifier))))),
+      optional(seq(field('member', $._identifier), repeat(seq(',', field('member', $._identifier))))),
       field('close', ']'),
     ),
 
-    module_path: $ => seq($.identifier, repeat(seq('::', $.identifier))),
+    module_path: $ => seq($._identifier, repeat(seq('::', $._identifier))),
 
     operation_activation: $ => seq(
       '#![', 'scope', '::', 'operations', '(', field('module', $.module_path), ',',
@@ -37,7 +37,7 @@ module.exports = grammar({
       '#![', 'scope', '::', field('directive', choice('export', 'literal_defaults')), '(',
       choice(
         seq(field('module', $.module_path), ',', field('selector', $.import_members)),
-        seq('integer', ':', field('integer', $.identifier), ',', 'fractional', ':', field('fractional', $.identifier)),
+        seq('integer', ':', field('integer', $._identifier), ',', 'fractional', ':', field('fractional', $._identifier)),
       ), ')', ']',
     ),
 
@@ -65,32 +65,32 @@ module.exports = grammar({
     markdown_literal: $ => seq('#:', 'md', '(', field('text', $.string), ')'),
 
     operation_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
-      'operation', field('name', $.identifier), ';'),
+      'operation', field('name', $._identifier), ';'),
     type_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
-      'type', field('name', $.identifier), optional(field('type_parameters', $.type_parameters)),
+      'type', field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       optional(seq('=', field('target', $.type_name))), ';'),
     operation_impl: $ => seq(optional(field('visibility', 'pub')), 'impl',
-      optional(field('type_parameters', $.type_parameters)), field('operation', choice($.identifier, $.qualified_name)),
+      optional(field('type_parameters', $.type_parameters)), field('operation', choice($._identifier, $.qualified_name)),
       'for', field('target', $.type_name), '{', repeat1($.operation_function), '}'),
     operation_function: $ => seq(repeat($.annotation), 'function',
-      field('name', $.identifier),
+      field('name', $._identifier),
       '(', field('receiver', 'self'), optional(seq(',', commaList1($.parameter))), ')',
       '->', field('return_type', $.type_name),
       optional(seq('throws', field('error_type', $.type_name))),
       choice(field('body', $.block), ';')),
-    qualified_name: $ => seq($.identifier, repeat1(seq('::', $.identifier))),
+    qualified_name: $ => seq($._identifier, repeat1(seq('::', $._identifier))),
 
     function_declaration: $ => seq(
       repeat($.annotation), optional(field('visibility', 'pub')), 'function',
-      field('name', $.identifier), optional(field('type_parameters', $.type_parameters)),
+      field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
       optional(seq('throws', field('error_type', $.type_name))),
       choice(field('body', $.block), ';'),
     ),
 
-    collection_impl: $ => seq('impl', field('trait', $.identifier), 'for',
-      field('target', $.identifier), '{',
+    collection_impl: $ => seq('impl', field('trait', $._identifier), 'for',
+      field('target', $._identifier), '{',
       repeat($.associated_type), field('constructor', $.function_declaration), '}'),
 
     inherent_impl: $ => seq(
@@ -99,23 +99,23 @@ module.exports = grammar({
       '{', repeat($.function_declaration), '}',
     ),
 
-    associated_type: $ => seq('type', field('name', $.identifier), '=', field('value', $.type_name), ';'),
+    associated_type: $ => seq('type', field('name', $._identifier), '=', field('value', $.type_name), ';'),
 
     struct_declaration: $ => seq(
-      optional(field('visibility', 'pub')), 'struct', field('name', $.identifier), '{',
+      optional(field('visibility', 'pub')), 'struct', field('name', $._identifier), '{',
       repeat(seq($.struct_field, ',')), optional($.struct_field),
       repeat($.initializer_declaration), '}',
     ),
 
     enum_declaration: $ => seq(
-      optional(field('visibility', 'pub')), 'enum', field('name', $.identifier),
+      optional(field('visibility', 'pub')), 'enum', field('name', $._identifier),
       optional(field('type_parameters', $.type_parameters)), '{',
       repeat(seq($.enum_variant, ',')), optional($.enum_variant),
       '}',
     ),
 
     enum_variant: $ => seq(
-      field('name', $.identifier),
+      field('name', $._identifier),
       optional(choice(
         seq('(', field('payload', $.type_name), ')'),
         seq('{', repeat(seq($.enum_field, ',')), optional($.enum_field), '}'),
@@ -123,12 +123,12 @@ module.exports = grammar({
     ),
 
     enum_field: $ => seq(
-      field('name', $.identifier), ':', field('type', $.type_name),
+      field('name', $._identifier), ':', field('type', $.type_name),
     ),
 
     struct_field: $ => seq(
       optional(field('mutability', choice('let', 'var'))),
-      field('name', $.identifier), ':', field('type', $.type_name),
+      field('name', $._identifier), ':', field('type', $.type_name),
       optional(seq('=', field('default', $._expression))),
     ),
 
@@ -141,14 +141,14 @@ module.exports = grammar({
 
     parameter_list: $ => seq('(', commaList($.parameter), ')'),
 
-    type_parameters: $ => seq('<', nonemptyCommaList($.identifier), '>'),
+    type_parameters: $ => seq('<', nonemptyCommaList($._identifier), '>'),
     type_arguments: $ => seq('<', nonemptyCommaList($.type_name), '>'),
 
     parameter: $ => choice(
       field('receiver', 'self'),
       seq(
-        optional(field('external_label', choice('_', $.identifier))),
-        field('binding', $.identifier), ':', field('type', $.type_name),
+        optional(field('external_label', choice('_', $._identifier))),
+        field('binding', $._identifier), ':', field('type', $.type_name),
         optional(seq('=', field('default', $._expression))),
       ),
     ),
@@ -166,7 +166,7 @@ module.exports = grammar({
         optional(seq('throws', field('error_type', $.type_name))),
       )),
       seq(
-        field('name', choice($.identifier, $.qualified_name)),
+        field('name', choice($._identifier, $.qualified_name)),
         optional(field('arguments', $.type_arguments)),
       ),
     ),
@@ -193,23 +193,23 @@ module.exports = grammar({
     ),
 
     lambda_parameter: $ => seq(
-      optional(field('external_label', choice('_', $.identifier))),
-      field('binding', $.identifier),
+      optional(field('external_label', choice('_', $._identifier))),
+      field('binding', $._identifier),
       optional(seq(':', field('type', $.type_name))),
     ),
 
     let_statement: $ => seq(
-      field('mutability', choice('let', 'var')), field('binding', $.identifier),
+      field('mutability', choice('let', 'var')), field('binding', $._identifier),
       optional(seq(':', field('type', $.type_name))),
       '=', field('value', $._expression), ';',
     ),
 
     const_declaration: $ => seq(
-      'const', field('binding', $.identifier), optional(seq(':', field('type', $.type_name))),
+      'const', field('binding', $._identifier), optional(seq(':', field('type', $.type_name))),
       '=', field('value', $._expression), ';',
     ),
 
-    assignment: $ => seq(field('target', choice($.identifier, $.field_expression)), '=', field('value', $._expression), ';'),
+    assignment: $ => seq(field('target', choice($._identifier, $.field_expression)), '=', field('value', $._expression), ';'),
 
     expression_statement: $ => seq(field('value', $._expression), ';'),
 
@@ -223,14 +223,14 @@ module.exports = grammar({
 
     _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
-      $.if_expression, $.identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
+      $.if_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
       $.numeric_literal, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
       $.implicit_parameter, $.pipeline_topic, $.partial_hole,
     ),
 
     variant_shorthand: $ => seq(
       '.',
-      field('name', $.identifier),
+      field('name', $._identifier),
       optional(field('type_arguments', $.type_arguments)),
       optional(field('arguments', $.argument_list)),
     ),
@@ -248,7 +248,7 @@ module.exports = grammar({
     ),
 
     field_expression: $ => prec.left(1, seq(
-      field('base', $._primary_expression), '.', field('name', $.identifier),
+      field('base', $._primary_expression), '.', field('name', $._identifier),
     )),
 
     field_construction: $ => seq('Self', '{', commaList($.argument), '}'),
@@ -259,13 +259,13 @@ module.exports = grammar({
     )),
 
     call_expression: $ => prec(2, seq(
-      field('callee', choice($.identifier, $.qualified_name, 'Self', $.field_expression)),
+      field('callee', choice($._identifier, $.qualified_name, 'Self', $.field_expression)),
       optional(field('type_arguments', $.type_arguments)),
       field('arguments', $.argument_list),
     )),
 
     trailing_call: $ => prec(3, seq(
-      field('callee', choice($.identifier, $.qualified_name, $.field_expression, $.call_expression)),
+      field('callee', choice($._identifier, $.qualified_name, $.field_expression, $.call_expression)),
       optional(field('type_arguments', $.type_arguments)),
       field('trailing_lambda', choice($.lambda_expression, $.block)),
     )),
@@ -273,7 +273,7 @@ module.exports = grammar({
     argument_list: $ => seq('(', commaList($.argument), ')'),
 
     argument: $ => seq(
-      optional(seq(field('label', $.identifier), ':')),
+      optional(seq(field('label', $._identifier), ':')),
       field('value', $._expression),
     ),
 
@@ -281,18 +281,18 @@ module.exports = grammar({
     pipeline_topic: _ => '$$',
     partial_hole: _ => '$',
 
-    identifier: $ => choice($._word, $.reserved_keyword),
+    _identifier: $ => choice($.identifier, alias($.reserved_keyword, $.identifier)),
     // Retain these tokens in recovered identifier positions so diagnostics can
     // name the invalid word without disturbing the surrounding declaration.
     reserved_keyword: _ => choice(
       'match', 'for', 'in', 'while', 'break', 'continue', 'return', 'give',
       'defer', 'trait', 'effect', 'effects', 'suspend', 'when', 'as',
     ),
-    _word: _ => /[a-zA-Z_][a-zA-Z_0-9]*/,
+    identifier: _ => /[a-zA-Z_][a-zA-Z_0-9]*/,
     integer: _ => /-?(0[xX][0-9a-fA-F](_?[0-9a-fA-F])*|0[bB][01](_?[01])*|0[oO][0-7](_?[0-7])*|[0-9](_?[0-9])*)/,
     float: _ => /-?[0-9](_?[0-9])*(\.[0-9](_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?|[eE][+-]?[0-9](_?[0-9])*)/,
     string: _ => token(seq('"', repeat(choice(/[^"\\\r\n]+/, /\\[^\r\n]/)), '"')),
-    numeric_literal: $ => seq('#:', field('type', $.identifier), '(',
+    numeric_literal: $ => seq('#:', field('type', $._identifier), '(',
       field('value', choice($.integer, $.float)), ')'),
 
     collection: $ => seq('[', optional(choice(

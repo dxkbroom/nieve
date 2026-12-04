@@ -99,8 +99,10 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
             message: "unexpected input".to_owned(),
             span: node.byte_range(),
         });
-    } else if node.kind() == "reserved_keyword" {
-        let keyword = node.child(0).expect("reserved keyword token");
+    } else if node.kind() == "identifier"
+        && let Some(keyword) = node.child(0)
+    {
+        // Ordinary identifiers are leaves. A recovered reserved word wraps its token.
         diagnostics.push(Diagnostic {
             code: "nv::syntax::reserved_keyword",
             message: format!(
