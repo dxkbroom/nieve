@@ -10,7 +10,7 @@ export const Route = createFileRoute('/guides/')({
   head: () => ({
     meta: [
       { title: 'Guides | Nieve' },
-      { name: 'description', content: 'Learn how functions, closures, and composition work in Nieve.' },
+      { name: 'description', content: 'Learn how Nieve works through interactive, checker-verified examples.' },
     ],
   }),
 });
@@ -21,7 +21,7 @@ function GuideIndex() {
       <div className="mx-auto w-full max-w-4xl px-6 py-12 sm:py-20">
         <h1 className="text-4xl font-semibold tracking-tight">Guides</h1>
         <p className="mb-8 mt-4 max-w-xl text-lg leading-relaxed text-fd-muted-foreground">
-          Learn how Nieve’s callables work through examples you can change and inspect.
+          Learn how Nieve works through examples you can change and inspect.
         </p>
         <Cards aria-label="Guide chapters" className="grid-cols-1 sm:grid-cols-3">
           {guides.map((guide) => (
