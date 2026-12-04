@@ -1,0 +1,6 @@
+struct Window { start: Int, end: Int }
+
+function start_of(_ window: Window) -> Int {
+    let Window(start:, ..) = window;
+    start
+}

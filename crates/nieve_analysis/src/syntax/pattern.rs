@@ -32,10 +32,10 @@ pub(super) fn completions<'a>(
                 .enum_variants
                 .get(key)?
                 .iter()
-                .filter(|(name, _)| variant.name.as_str().starts_with(prefix))
-                .map(|(name, _)| Completion {
-                    name: name.to_string().into(),
-                    signature: format!("{}::{name}", key.name).into(),
+                .filter(|variant| variant.name.as_str().starts_with(prefix))
+                .map(|variant| Completion {
+                    name: variant.name.to_string().into(),
+                    signature: format!("{}::{}", key.name, variant.signature.trim_start_matches('.')).into(),
                     kind: SymbolKind::Enum,
                     edit: None,
                 })
@@ -88,7 +88,7 @@ pub(super) fn completions<'a>(
             .get(first..last)
             .unwrap_or_default()
             .iter()
-            .filter(|(name, _)| variant.name.as_str().starts_with(prefix))
+            .filter(|variant| variant.name.as_str().starts_with(prefix))
             .map(|variant| Completion {
                 name: name.to_string().into(),
                 signature: signature.clone().into(),

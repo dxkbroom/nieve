@@ -59,3 +59,48 @@ See [struct declarations](struct.md) for field mutability.
 Collection initializers can use a binding annotation to determine their collection and element
 types, as in `let values: Set<Int> = [];`. A direct `#:` initializer already specifies its type. See
 [collection initializers](collection.md) and [numeric literals](numeric.md).
+
+## Destructuring and conditional binding
+
+Use a [pattern](patterns.md) on the left side of `let` to bind parts of a value. A
+destructuring binding takes its type from the initializer. It must match every possible
+initializer value unless it has an `else` block.
+
+```nieve
+struct Window { start: Int, end: Int }
+
+function start_of(_ window: Window) -> Int {
+    let Window(start:, ..) = window;
+    start
+}
+```
+
+A `let … else` keeps the pattern bindings in scope after the semicolon. If the pattern
+fails, the `else` block runs and must have type `Never`.
+
+```nieve
+struct MissingPort {}
+
+function require_port(_ port: Option<Int>) -> Int throws MissingPort {
+    let .Some(value) = port else {
+        throw(MissingPort())
+    };
+    value
+}
+```
+
+Use `if let` to keep bindings inside the branch that matched. A chain can include `else if`
+and `else if let`. If there is no `else`, the branch and the whole expression have type `Unit`.
+When using `if let` as a statement, add a semicolon after its closing brace.
+
+```nieve
+function label(_ configured: Option<Int>, _ defaults: Option<Int>) -> String {
+    if let .Some(80) = configured {
+        "http"
+    } else if let .Some(_) = defaults {
+        "fallback"
+    } else {
+        "unset"
+    }
+}
+```

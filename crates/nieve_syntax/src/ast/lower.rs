@@ -350,6 +350,12 @@ fn binding(node: Node<'_>, source: &str) -> Binding {
         name: field(node, "binding", source),
         ty: type_field(node, "type", source),
         value: expression_field(node, "value", source),
+        pattern: node
+            .child_by_field_name("pattern")
+            .and_then(|node| pattern(node, source)),
+        else_branch: node
+            .child_by_field_name("else")
+            .map(|node| Box::new(block(node, source))),
     }
 }
 
@@ -462,24 +468,38 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                 value: expression_field(arm, "value", source),
             }),
         }),
-        "if_expression" => Some(Expr::If {
-            span: node.byte_range(),
-            condition: Box::new(expression_field(node, "condition", source)?),
-            then_branch: Box::new(block(node.child_by_field_name("then")?, source)),
-            else_branch: node.child_by_field_name("else").map(|branch| {
-                // An else-if is the tail expression of an implicit else block.
-                Box::new(if branch.kind() == "if_expression" {
-                    Block {
-                        span: branch.byte_range(),
-                        statements: Vec::new(),
-                        tail: expression(branch, source),
-                        scope_end: branch.end_byte(),
-                    }
-                } else {
-                    block(branch, source)
-                })
-            }),
-        }),
+        "if_expression" => {
+            let condition = node.child_by_field_name("condition")?;
+            let (condition, pattern) = if condition.kind() == "binding_condition" {
+                (
+                    expression_field(condition, "value", source)?,
+                    condition
+                        .child_by_field_name("pattern")
+                        .and_then(|node| pattern(node, source)),
+                )
+            } else {
+                (expression(condition, source)?, None)
+            };
+            Some(Expr::If {
+                span: node.byte_range(),
+                condition: Box::new(condition),
+                pattern,
+                then_branch: Box::new(block(node.child_by_field_name("then")?, source)),
+                else_branch: node.child_by_field_name("else").map(|branch| {
+                    // An else-if is the tail expression of an implicit else block.
+                    Box::new(if branch.kind() == "if_expression" {
+                        Block {
+                            span: branch.byte_range(),
+                            statements: Vec::new(),
+                            tail: expression(branch, source),
+                            scope_end: branch.end_byte(),
+                        }
+                    } else {
+                        block(branch, source)
+                    })
+                }),
+            })
+        }
         "block" => Some(Expr::Block(Box::new(block(node, source)))),
         "lambda_expression" => Some(Expr::Lambda {
             span: node.byte_range(),
