@@ -91,6 +91,10 @@ impl TypeLookup for PackageResolver<'_> {
         self.types().type_named(name)
     }
 
+    fn type_alias(&self, name: &str) -> Option<ItemKey> {
+        self.types().type_alias(name)
+    }
+
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo> {
         self.types().builtin_alias(name)
     }
@@ -1921,6 +1925,22 @@ impl SemanticModel {
             });
         }
         if let Some(found) = types.type_named(&normalized) {
+            if let Some(key) = types.type_alias(&normalized) {
+                if !arguments.is_empty() {
+                    self.report(
+                        "nv::semantic::type_argument_count",
+                        format!("`{}` does not accept type arguments", name.text),
+                        ty.span.clone(),
+                    );
+                    return None;
+                }
+                self.references.push(Reference {
+                    span: name.span.clone(),
+                    target: DefKey::Item(key),
+                    kind: SymbolKind::TypeAlias,
+                });
+                return Some(found.clone());
+            }
             return self.resolve_declared_type(ty, found, parameters, owner, types);
         }
         if !arguments.is_empty() {

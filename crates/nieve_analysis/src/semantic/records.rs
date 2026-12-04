@@ -19,17 +19,24 @@ use crate::{
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct TypeScope {
     names: HashMap<String, Type>,
+    /// User `type` aliases kept by name so uses can point at the declaration after expansion.
+    pub(super) aliases: HashMap<String, ItemKey>,
     pub(super) builtin_aliases: HashMap<String, super::builtins::BuiltinTypeInfo>,
 }
 
 pub(crate) trait TypeLookup {
     fn type_named(&self, name: &str) -> Option<&Type>;
+    fn type_alias(&self, name: &str) -> Option<ItemKey>;
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo>;
 }
 
 impl TypeLookup for TypeScope {
     fn type_named(&self, name: &str) -> Option<&Type> {
         self.names.get(name)
+    }
+
+    fn type_alias(&self, name: &str) -> Option<ItemKey> {
+        self.aliases.get(name).copied()
     }
 
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo> {
@@ -277,7 +284,7 @@ pub(super) fn collect(
         }
     }
     let mut exports = scopes.clone();
-    for (file, (ast, _)) in files.iter().enumerate() {
+    for (file, (ast, source)) in files.iter().enumerate() {
         if modules.core_module(file).is_some() {
             continue;
         }
@@ -301,8 +308,27 @@ pub(super) fn collect(
             let Some(ty) = models[file].resolve_type(target, &[], None, &scopes[file]) else {
                 continue;
             };
+            let key = ItemKey::new(file, ItemKind::Type, declaration.name.text, 0);
+            let visibility = if declaration.public { "pub " } else { "" };
+            let header = source
+                .tail(declaration.name.span.start)
+                .unwrap_or_default();
+            let header = header
+                .split_once(';')
+                .map_or(header, |(header, _)| header)
+                .trim_end();
+            models[file].declarations.push(Declaration {
+                id: DefKey::Item(key),
+                span: declaration.name.span.clone(),
+                signature: format!("{visibility}type {header}").into(),
+                kind: SymbolKind::TypeAlias,
+            });
+            scopes[file].aliases.insert(declaration.name.text.to_string(), key);
             scopes[file].insert(declaration.name.text.to_string(), ty.clone());
             if declaration.public {
+                exports[file]
+                    .aliases
+                    .insert(declaration.name.text.to_string(), key);
                 exports[file].insert(declaration.name.text.to_string(), ty);
             }
         }
@@ -387,6 +413,14 @@ pub(super) fn collect(
                             target: DefKey::Item(key),
                             kind,
                         });
+                    } else if let Some(key) = exports[target].aliases.get(member.text.as_str()) {
+                        scopes[file].aliases.insert(member.text.to_string(), *key);
+                        scopes[file].insert(member.text.to_string(), imported);
+                        models[file].references.push(super::model::Reference {
+                            span: member.span.clone(),
+                            target: DefKey::Item(*key),
+                            kind: SymbolKind::TypeAlias,
+                        });
                     } else {
                         scopes[file].insert(member.text.to_string(), imported);
                     }
@@ -421,17 +455,28 @@ pub(super) fn collect(
                 {
                     continue;
                 }
+                let alias_key = types.aliases.get(name).copied();
                 for (alias, &index) in &modules.aliases[file] {
                     if index == target {
-                        scope.insert(format!("{alias}::{name}"), ty.clone());
+                        let qualified = format!("{alias}::{name}");
+                        if let Some(key) = alias_key {
+                            scope.aliases.insert(qualified.clone(), key);
+                        }
+                        scope.insert(qualified, ty.clone());
                     }
                 }
                 if let Some(path) = &modules.names[target] {
-                    scope.insert(format!("{path}::{name}"), ty.clone());
+                    let insert = |scope: &mut TypeScope, qualified: String| {
+                        if let Some(key) = alias_key {
+                            scope.aliases.insert(qualified.clone(), key);
+                        }
+                        scope.insert(qualified, ty.clone());
+                    };
+                    insert(scope, format!("{path}::{name}"));
                     for (offset, _) in path.match_indices("::") {
                         let local = &path[offset + 2..];
                         if modules.resolve(file, local) == Some(target) {
-                            scope.insert(format!("{local}::{name}"), ty.clone());
+                            insert(scope, format!("{local}::{name}"));
                         }
                     }
                 }

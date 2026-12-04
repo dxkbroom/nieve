@@ -241,6 +241,12 @@ fn type_slot_completions<'a>(
             .filter(|node| node.kind() == "enum_declaration")
             .filter_map(|node| enum_candidate(node, prefix, source)),
     );
+    let mut cursor = root.walk();
+    items.extend(
+        root.named_children(&mut cursor)
+            .filter(|node| node.kind() == "type_declaration")
+            .filter_map(|node| type_alias_candidate(node, prefix, source)),
+    );
     items.extend(semantic.prelude_type_names().filter_map(|name| {
         name.starts_with(prefix).then(|| Completion {
             name: name.to_string().into(),
@@ -551,6 +557,21 @@ fn enum_candidate<'a>(
         edit: None,
     })
 }
+
+fn type_alias_candidate<'a>(
+    declaration: Node<'_>,
+    prefix: &str,
+    source: &'a str,
+) -> Option<Completion<'a>> {
+    let name = source.get(declaration.child_by_field_name("name")?.byte_range())?;
+    (!name.is_empty() && name.starts_with(prefix)).then(|| Completion {
+        name: name.into(),
+        signature: format!("type {name}").into(),
+        kind: SymbolKind::TypeAlias,
+        edit: None,
+    })
+}
+
 fn candidate<'a>(symbol: Symbol, prefix: &str, source: &'a str) -> Option<Completion<'a>> {
     let name = source.get(symbol.definition)?;
     (!name.is_empty() && name.starts_with(prefix)).then_some(Completion {
@@ -778,7 +799,10 @@ function sample() -> Point {
             assert!(
                 items.iter().all(|item| matches!(
                     item.kind,
-                    SymbolKind::Struct | SymbolKind::Enum | SymbolKind::BuiltinType
+                    SymbolKind::Struct
+                        | SymbolKind::Enum
+                        | SymbolKind::TypeAlias
+                        | SymbolKind::BuiltinType
                 )),
                 "{marked} -> {names:?}"
             );
