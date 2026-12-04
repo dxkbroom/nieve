@@ -238,6 +238,8 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
                     .as_ref()
                     .is_some_and(|ty| ty.to_string() == "E");
         }
+        Some("control.is") if function.type_parameters.len() == 1 => (&[(None, "Any")], "Bool"),
+        Some("control.not") => (&[(None, "Bool")], "Bool"),
         Some("control.try") => {
             return types.as_slice() == [(None, Some("T".into()))]
                 && result.as_deref() == Some("Result<T, E>")

@@ -201,6 +201,8 @@ pub struct SemanticModel {
     pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
     pub(crate) enum_variants: HashMap<ItemKey, Vec<EnumVariantSymbol>>,
     pub(crate) pattern_fields: Vec<PatternFields>,
+    pub(super) refinement_calls: Vec<super::resolve::narrowing::RefinementCall>,
+    pub(super) place_writes: Vec<DefKey>,
     pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) methods: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,

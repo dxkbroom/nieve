@@ -20,6 +20,24 @@ pub(super) enum CheckedPattern {
 }
 
 impl CheckedPattern {
+    pub(super) fn member<'a>(&self, expected: Option<&'a Type>) -> Option<&'a Type> {
+        let expected = expected?;
+        let Self::Case(constructor, _) = self else {
+            return Some(expected);
+        };
+        expected
+            .members()
+            .iter()
+            .find(|member| match (constructor, member) {
+                (Constructor::Struct(left), Type::Struct(right)) => left == right,
+                (Constructor::Variant(left, _), Type::Enum(right)) => *left == right.key,
+                (Constructor::Unit, Type::Builtin(Primitive::Unit)) => true,
+                (Constructor::Bool(_), Type::Builtin(Primitive::Bool)) => true,
+                _ => false,
+            })
+            .or(Some(expected))
+    }
+
     pub(super) fn proves_coverage(&self) -> bool {
         match self {
             Self::Any => true,
@@ -190,6 +208,17 @@ impl Coverage<'_> {
                     })
                     .collect()
             }
+            Type::Union(members) => {
+                let mut constructors = Vec::new();
+                for member in members.iter() {
+                    for (constructor, fields) in self.constructors(Some(member))? {
+                        if !constructors.iter().any(|(seen, _)| *seen == constructor) {
+                            constructors.push((constructor, fields));
+                        }
+                    }
+                }
+                constructors
+            }
             _ => return None,
         })
     }
@@ -204,9 +233,16 @@ impl Coverage<'_> {
                 .iter()
                 .map(|field| field.ty.clone())
                 .collect(),
-            Constructor::Variant(key, name) => self
-                .variant(*key, *name)
-                .map_or_else(Vec::new, |variant| variant_fields(&variant.payload, ty)),
+            Constructor::Variant(key, name) => {
+                self.variant(*key, *name).map_or_else(Vec::new, |variant| {
+                    let ty = ty.and_then(|ty| {
+                        ty.members().iter().find(
+                            |member| matches!(member, Type::Enum(member) if member.key == *key),
+                        )
+                    });
+                    variant_fields(&variant.payload, ty)
+                })
+            }
             _ => Vec::new(),
         }
     }

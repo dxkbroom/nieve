@@ -341,6 +341,9 @@ fn implication(
         .position(|slot| slot.name == Some(name))
         .ok_or("the tested value is not a parameter of this callable")?;
     let target = resolve(ty).ok_or("cannot resolve the type tested by this contract")?;
+    if !target.runtime_testable() {
+        return Err("a contract must test a concrete runtime type without type arguments");
+    }
     Ok(Contract::Implies {
         outcome,
         slot,

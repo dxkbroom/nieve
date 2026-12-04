@@ -265,8 +265,14 @@ impl Type {
     /// another when labels, parameter types, and the return type agree and every thrown error is
     /// allowed. Any other type inhabits only itself.
     pub(super) fn inhabits(&self, expected: &Self) -> bool {
-        if self.is_never() || self == expected {
+        if self.is_never() || self == expected || *expected == Self::Builtin(Primitive::Any) {
             return true;
+        }
+        if let Self::Union(members) = self {
+            return members.iter().all(|member| member.inhabits(expected));
+        }
+        if let Self::Union(members) = expected {
+            return members.iter().any(|member| self.inhabits(member));
         }
         let (Self::Function(actual), Self::Function(wanted)) = (self, expected) else {
             return false;
@@ -278,6 +284,14 @@ impl Type {
                 .effects
                 .iter()
                 .all(|error| wanted.effects.iter().any(|allowed| allowed == error))
+    }
+
+    pub(super) fn runtime_testable(&self) -> bool {
+        match self {
+            Self::Builtin(_) | Self::Struct(_) => true,
+            Self::Enum(enumeration) => enumeration.arity == 0,
+            _ => false,
+        }
     }
 
     /// Errors this function type throws that `expected` does not allow, when labels, parameter
