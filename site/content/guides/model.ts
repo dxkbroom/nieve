@@ -8,15 +8,19 @@ export type Domain = keyof typeof domains;
 export const verbosityLevels = ['Quick', 'Guided', 'Detailed'] as const;
 export type Verbosity = (typeof verbosityLevels)[number];
 
-export interface Example {
+interface ExampleDetails {
   id: string;
   label: string;
-  code: string;
   explanation: string;
   diagnostics?: string[];
   focus?: string;
   flow?: string[];
 }
+
+export type Example = ExampleDetails & (
+  | { code: string }
+  | { project: { target: string; files: Record<string, string> } }
+);
 
 export interface Probe {
   title: string;
