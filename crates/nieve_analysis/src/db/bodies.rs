@@ -259,6 +259,7 @@ pub(super) fn contract_proof<'db>(
         ast.body.as_ref(),
         bundled,
         &body_resolver(db, function, key, file),
+        super::core_types(db),
     )
 }
 

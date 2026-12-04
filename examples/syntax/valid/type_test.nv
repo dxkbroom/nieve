@@ -1,0 +1,3 @@
+function present(_ value: Int | String) -> Bool {
+    not(is<Int>(value))
+}

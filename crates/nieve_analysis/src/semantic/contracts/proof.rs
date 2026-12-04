@@ -5,7 +5,7 @@ use nieve_base::{Diagnostic, Name};
 use crate::ast::{Annotation, Argument, Block, DollarKind, Expr, Pattern, PatternKind, Statement};
 
 use super::{Contract, Contracts, Outcome, Type};
-use crate::semantic::{Resolver, core, model::FunctionInfo};
+use crate::semantic::{CoreTypes, Resolver, core, model::FunctionInfo};
 
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct Proof {
@@ -19,6 +19,7 @@ pub(crate) fn declaration(
     block: Option<&Block>,
     bundled: bool,
     resolver: &dyn Resolver,
+    core_types: &CoreTypes,
 ) -> Proof {
     if block.is_none() {
         return Proof {
@@ -47,7 +48,15 @@ pub(crate) fn declaration(
             .parameters
             .get(slot)
             .and_then(|parameter| parameter.ty.as_ref());
-        match verify(&declared.contract, &names, ty, block, resolver, span) {
+        match verify(
+            &declared.contract,
+            &names,
+            ty,
+            block,
+            resolver,
+            core_types,
+            span,
+        ) {
             Some(diagnostic) => proof.diagnostics.push(diagnostic),
             None => proof.verified.push(declared.contract.clone()),
         }
@@ -67,15 +76,20 @@ pub(in crate::semantic) fn verify(
     slot_type: Option<&Type>,
     block: &Block,
     resolver: &dyn Resolver,
+    core_types: &CoreTypes,
     span: Range<usize>,
 ) -> Option<Diagnostic> {
     let name = names.get(slot_of(contract)).copied().flatten()?;
-    let checker = Checker { name, resolver };
+    let checker = Checker {
+        name,
+        resolver,
+        core_types,
+    };
     let scope = Bindings {
         shadowed: false,
         bound: names.iter().copied().flatten().collect(),
     };
-    let flow = checker.block(block, scope);
+    let flow = checker.block(block, scope.clone());
     match contract {
         Contract::CallsInPlace { .. } if flow.escapes => Some(Diagnostic {
             code: "nv::contract::escaping_callback",
@@ -100,7 +114,7 @@ pub(in crate::semantic) fn verify(
         } if flow.normal.is_some()
             && !slot_type
                 .is_some_and(|ty| ty.members().iter().all(|member| member.inhabits(target)))
-            && !incompatible_outcome(block.tail.as_ref(), *outcome) =>
+            && !checker.implies(block, scope, *outcome, target, false) =>
         {
             Some(Diagnostic {
                 code: "nv::contract::unverified",
@@ -236,9 +250,154 @@ impl Flow {
 struct Checker<'s> {
     name: Name,
     resolver: &'s dyn Resolver,
+    core_types: &'s CoreTypes,
 }
 
 impl Checker<'_> {
+    fn implies(
+        &self,
+        block: &Block,
+        mut scope: Bindings,
+        outcome: Outcome,
+        tested: &Type,
+        mut proved: bool,
+    ) -> bool {
+        for statement in &block.statements {
+            match statement {
+                Statement::Binding(binding) => {
+                    if self
+                        .optional(binding.value.as_ref(), &scope)
+                        .normal
+                        .is_none()
+                    {
+                        return true;
+                    }
+                    if let Some(name) = &binding.name {
+                        scope.bind(name.text, self.name);
+                    }
+                    if let Some(pattern) = &binding.pattern {
+                        scope.pattern(pattern, self.name);
+                    }
+                }
+                Statement::Expression {
+                    value:
+                        Some(
+                            expr @ Expr::If {
+                                condition,
+                                pattern: None,
+                                then_branch,
+                                else_branch,
+                                ..
+                            },
+                        ),
+                    ..
+                } => {
+                    if self.expression(expr, &scope).normal.is_none() {
+                        return true;
+                    }
+                    if self.block(then_branch, scope.clone()).normal.is_none() {
+                        proved |= self.test_when(condition, false, tested, &scope);
+                    }
+                    if let Some(branch) = else_branch
+                        && self.block(branch, scope.clone()).normal.is_none()
+                    {
+                        proved |= self.test_when(condition, true, tested, &scope);
+                    }
+                }
+                Statement::Expression { value, .. } => {
+                    if self.optional(value.as_ref(), &scope).normal.is_none() {
+                        return true;
+                    }
+                }
+                Statement::Assignment { .. } => {}
+            }
+        }
+
+        if proved || incompatible_outcome(block.tail.as_ref(), outcome) {
+            return true;
+        }
+        let Some(tail) = &block.tail else {
+            return false;
+        };
+        match tail {
+            Expr::If {
+                condition,
+                pattern: None,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                self.implies(
+                    then_branch,
+                    scope.clone(),
+                    outcome,
+                    tested,
+                    self.test_when(condition, true, tested, &scope),
+                ) && else_branch.as_deref().is_some_and(|branch| {
+                    self.implies(
+                        branch,
+                        scope.clone(),
+                        outcome,
+                        tested,
+                        self.test_when(condition, false, tested, &scope),
+                    )
+                })
+            }
+            _ if self.expression(tail, &scope).normal.is_none() => true,
+            _ => match outcome {
+                Outcome::Bool(wanted) => self.test_when(tail, wanted, tested, &scope),
+                Outcome::Normal => false,
+            },
+        }
+    }
+
+    fn test_when(&self, expr: &Expr, wanted: bool, tested: &Type, scope: &Bindings) -> bool {
+        let Expr::Call {
+            callee, arguments, ..
+        } = expr
+        else {
+            return false;
+        };
+        let Some(Expr::Name(callee)) = callee.as_deref() else {
+            return false;
+        };
+        let target = self.unique_callee(callee.text, scope);
+        match target.and_then(|target| target.intrinsic.as_deref()) {
+            Some("control.not") => {
+                let [argument] = arguments.as_slice() else {
+                    return false;
+                };
+                argument
+                    .value
+                    .as_ref()
+                    .is_some_and(|value| self.test_when(value, !wanted, tested, scope))
+            }
+            Some("control.is") if wanted && !scope.shadowed => {
+                let Some((name, ty)) = super::type_test(expr) else {
+                    return false;
+                };
+                let Some((target, arguments)) = ty.named() else {
+                    return false;
+                };
+                if name != self.name || !arguments.is_empty() {
+                    return false;
+                }
+                let path = super::super::module::normalize(target.text.as_str());
+                self.resolver
+                    .type_named(&path)
+                    .cloned()
+                    .or_else(|| {
+                        self.resolver
+                            .builtin_alias(&path)
+                            .map(|info| Type::Builtin(info.primitive))
+                    })
+                    .or_else(|| self.core_types.builtin_type(&path))
+                    .is_some_and(|actual| actual == *tested)
+            }
+            _ => false,
+        }
+    }
+
     fn block(&self, block: &Block, mut scope: Bindings) -> Flow {
         let mut flow = Flow::NORMAL;
         for statement in &block.statements {

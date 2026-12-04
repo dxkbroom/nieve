@@ -98,10 +98,21 @@ impl SemanticModel {
             });
             let guard_diverges = guard.as_ref().is_some_and(Type::is_never);
             arm_body.unreachable |= guard_diverges;
+            let facts = arm
+                .guard
+                .as_ref()
+                .map_or_else(super::narrowing::Facts::default, |guard| {
+                    self.facts_for(guard)
+                });
+            let refinements = super::narrowing::with_facts(scope.refinements, &facts.on_true);
+            let arm_scope = Scope {
+                refinements: &refinements,
+                ..scope
+            };
             let value = arm
                 .value
                 .as_ref()
-                .and_then(|value| self.resolve_expected(value, expected, arm_body, scope));
+                .and_then(|value| self.resolve_expected(value, expected, arm_body, arm_scope));
             let value = if guard_diverges { guard } else { value };
             result = match (result, value) {
                 (Some(earlier), next) if earlier.is_never() => next,
@@ -277,7 +288,7 @@ impl SemanticModel {
             }
         };
         if let Some(alias) = &pattern.alias {
-            self.bind_pattern_name(alias, expected, context);
+            self.bind_pattern_name(alias, checked.member(expected), context);
         }
         checked
     }
@@ -467,6 +478,32 @@ impl SemanticModel {
         let enum_variant = if shorthand {
             match expected {
                 Some(Type::Enum(ty)) => Some((ty, path.as_str())),
+                Some(Type::Union(members)) => {
+                    let mut candidates = members.iter().filter_map(|member| {
+                        let Type::Enum(ty) = member else { return None };
+                        let shape = context.scope.resolver.enum_shape(ty.key)?;
+                        (path.is_empty()
+                            || shape.variants.iter().any(|variant| {
+                                variant.name.is_some_and(|name| name.as_str() == path)
+                            }))
+                        .then_some(ty)
+                    });
+                    match (candidates.next(), candidates.next()) {
+                        (Some(ty), None) => Some((ty, path.as_str())),
+                        (Some(_), Some(_)) => {
+                            if !path.is_empty() {
+                                self.report(
+                                    "nv::semantic::cannot_infer_variant",
+                                    format!("more than one union member has variant `.{path}`; qualify its name"),
+                                    name.span.clone(),
+                                );
+                            }
+                            self.recover_pattern_fields(arguments, context);
+                            return CheckedPattern::Opaque;
+                        }
+                        _ => None,
+                    }
+                }
                 _ => None,
             }
         } else {
@@ -543,10 +580,14 @@ impl SemanticModel {
             },
             kind: SymbolKind::Enum,
         });
-        let instantiated = match expected {
-            Some(Type::Enum(ty)) if ty.key == enumeration.key => ty,
-            _ => enumeration,
-        };
+        let instantiated = expected
+            .and_then(|expected| {
+                expected.members().iter().find_map(|member| match member {
+                    Type::Enum(ty) if ty.key == enumeration.key => Some(ty),
+                    _ => None,
+                })
+            })
+            .unwrap_or(enumeration);
         let actual = Type::Enum(instantiated.clone());
         self.check_pattern_type(expected, Some(&actual), &name.span);
         let substitutions: Vec<_> = instantiated.arguments.iter().cloned().map(Some).collect();

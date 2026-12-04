@@ -120,7 +120,7 @@
 @3025 BuiltinType <bundled nv>/src/num.nv:684..689 pub type Int64;
   definition Some("<bundled nv>/src/num.nv:684..689") references <bundled nv>/src/num.nv:684..689 <bundled nv>/src/num.nv:2207..2212 <bundled nv>/src/num.nv:2344..2349 <bundled nv>/src/num.nv:2354..2359 <bundled nv>/src/num.nv:2394..2399 <bundled nv>/src/num.nv:2567..2572 <bundled nv>/src/num.nv:2577..2582 <bundled nv>/src/num.nv:2615..2620 <bundled nv>/src/num.nv:2780..2785 <bundled nv>/src/num.nv:2790..2795 <bundled nv>/src/num.nv:2831..2836 <bundled nv>/src/num.nv:3025..3030 <bundled nv>/src/num.nv:3074..3079 <bundled nv>/src/num.nv:3227..3232 <bundled nv>/src/num.nv:3237..3242 <bundled nv>/src/num.nv:3275..3280 <bundled nv>/src/num.nv:3447..3452
 @3035 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @3053 Operation <bundled nv>/src/op.nv:445..453 pub operation multiply;
   definition Some("<bundled nv>/src/op.nv:445..453") references <bundled nv>/src/op.nv:445..453 <bundled nv>/src/num.nv:3053..3069
 @3057 Operation <bundled nv>/src/op.nv:445..453 pub operation multiply;
@@ -156,10 +156,10 @@
 @3447 BuiltinType <bundled nv>/src/num.nv:684..689 pub type Int64;
   definition Some("<bundled nv>/src/num.nv:684..689") references <bundled nv>/src/num.nv:684..689 <bundled nv>/src/num.nv:2207..2212 <bundled nv>/src/num.nv:2344..2349 <bundled nv>/src/num.nv:2354..2359 <bundled nv>/src/num.nv:2394..2399 <bundled nv>/src/num.nv:2567..2572 <bundled nv>/src/num.nv:2577..2582 <bundled nv>/src/num.nv:2615..2620 <bundled nv>/src/num.nv:2780..2785 <bundled nv>/src/num.nv:2790..2795 <bundled nv>/src/num.nv:2831..2836 <bundled nv>/src/num.nv:3025..3030 <bundled nv>/src/num.nv:3074..3079 <bundled nv>/src/num.nv:3227..3232 <bundled nv>/src/num.nv:3237..3242 <bundled nv>/src/num.nv:3275..3280 <bundled nv>/src/num.nv:3447..3452
 @3457 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 -- <bundled nv>/src/core.nv
 @188 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @204 Operation <bundled nv>/src/op.nv:528..534 pub operation equals;
   definition Some("<bundled nv>/src/op.nv:528..534") references <bundled nv>/src/op.nv:528..534 <bundled nv>/src/num.nv:3256..3270 <bundled nv>/src/core.nv:204..218 <bundled nv>/src/text.nv:242..256
 @208 Operation <bundled nv>/src/op.nv:528..534 pub operation equals;
@@ -167,7 +167,7 @@
 @212 Operation <bundled nv>/src/op.nv:528..534 pub operation equals;
   definition Some("<bundled nv>/src/op.nv:528..534") references <bundled nv>/src/op.nv:528..534 <bundled nv>/src/num.nv:3256..3270 <bundled nv>/src/core.nv:204..218 <bundled nv>/src/text.nv:242..256
 @223 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @285 Function <bundled nv>/src/core.nv:285..291 function equals(self, _ rhs: Bool) -> Bool;
   definition Some("<bundled nv>/src/core.nv:285..291") references <bundled nv>/src/core.nv:285..291
 @292 Parameter <bundled nv>/src/core.nv:292..296 self
@@ -175,15 +175,15 @@
 @300 Parameter <bundled nv>/src/core.nv:300..303 _ rhs: Bool
   definition Some("<bundled nv>/src/core.nv:300..303") references <bundled nv>/src/core.nv:300..303
 @305 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @314 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @438 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references <bundled nv>/src/core.nv:438..442
 @604 BuiltinType <bundled nv>/src/core.nv:604..609 pub type Never;
   definition Some("<bundled nv>/src/core.nv:604..609") references <bundled nv>/src/core.nv:604..609 <bundled nv>/src/control.nv:147..152
 @719 BuiltinType <bundled nv>/src/core.nv:719..722 pub type Any;
-  definition Some("<bundled nv>/src/core.nv:719..722") references <bundled nv>/src/core.nv:719..722
+  definition Some("<bundled nv>/src/core.nv:719..722") references <bundled nv>/src/core.nv:719..722 <bundled nv>/src/control.nv:812..815
 -- <bundled nv>/src/text.nv
 @224 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
   definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1906..1912
@@ -204,7 +204,7 @@
 @347 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
   definition Some("<bundled nv>/src/text.nv:224..230") references <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1906..1912
 @358 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @376 Operation <bundled nv>/src/op.nv:596..602 pub operation concat;
   definition Some("<bundled nv>/src/op.nv:596..602") references <bundled nv>/src/op.nv:596..602 <bundled nv>/src/text.nv:376..390 <bundled nv>/src/collections.nv:231..245
 @380 Operation <bundled nv>/src/op.nv:596..602 pub operation concat;
@@ -315,13 +315,13 @@
 @235 Parameter <bundled nv>/src/outcome.nv:235..239 self
   definition Some("<bundled nv>/src/outcome.nv:235..239") references <bundled nv>/src/outcome.nv:235..239
 @244 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @313 Function <bundled nv>/src/outcome.nv:313..320 pub function is_none(self) -> Bool;
   definition Some("<bundled nv>/src/outcome.nv:313..320") references <bundled nv>/src/outcome.nv:313..320
 @321 Parameter <bundled nv>/src/outcome.nv:321..325 self
   definition Some("<bundled nv>/src/outcome.nv:321..325") references <bundled nv>/src/outcome.nv:321..325
 @330 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @401 Function <bundled nv>/src/outcome.nv:401..410 pub function unwrap_or(self, _ default: T) -> T;
   definition Some("<bundled nv>/src/outcome.nv:401..410") references <bundled nv>/src/outcome.nv:401..410
 @411 Parameter <bundled nv>/src/outcome.nv:411..415 self
@@ -592,6 +592,24 @@
   definition Some("<bundled nv>/src/outcome.nv:1605..1611") references <bundled nv>/src/outcome.nv:1605..1611 <bundled nv>/src/outcome.nv:1643..1649 <bundled nv>/src/outcome.nv:1732..1738 <bundled nv>/src/outcome.nv:1917..1923 <bundled nv>/src/outcome.nv:2035..2041 <bundled nv>/src/outcome.nv:2155..2161 <bundled nv>/src/control.nv:665..671
 @672 TypeParameter <bundled nv>/src/control.nv:636..637 type parameter E
   definition Some("<bundled nv>/src/control.nv:636..637") references <bundled nv>/src/control.nv:636..637 <bundled nv>/src/control.nv:672..673
+@797 Function <bundled nv>/src/control.nv:797..799 pub function is<T>(_ value: Any) -> Bool;
+  definition Some("<bundled nv>/src/control.nv:797..799") references <bundled nv>/src/control.nv:797..799
+@800 TypeParameter <bundled nv>/src/control.nv:800..801 type parameter T
+  definition Some("<bundled nv>/src/control.nv:800..801") references <bundled nv>/src/control.nv:800..801
+@805 Parameter <bundled nv>/src/control.nv:805..810 _ value: Any
+  definition Some("<bundled nv>/src/control.nv:805..810") references <bundled nv>/src/control.nv:805..810
+@812 BuiltinType <bundled nv>/src/core.nv:719..722 pub type Any;
+  definition Some("<bundled nv>/src/core.nv:719..722") references <bundled nv>/src/core.nv:719..722 <bundled nv>/src/control.nv:812..815
+@820 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
+@936 Function <bundled nv>/src/control.nv:936..939 pub function not(_ value: Bool) -> Bool;
+  definition Some("<bundled nv>/src/control.nv:936..939") references <bundled nv>/src/control.nv:936..939
+@942 Parameter <bundled nv>/src/control.nv:942..947 _ value: Bool
+  definition Some("<bundled nv>/src/control.nv:942..947") references <bundled nv>/src/control.nv:942..947
+@949 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
+@958 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
+  definition Some("<bundled nv>/src/core.nv:188..192") references <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 -- <bundled nv>/src/lang.nv
 -- <bundled nv>/src/prelude.nv
 == packages/basic
@@ -990,7 +1008,7 @@ hint 350 Int
 @454 complete add,divide,less_than,subtract,loading_temperature,seal_closed,prefer_verified
 @454 rename Some("packages/cold_chain/src/loading/trailer.nv:454..467 packages/cold_chain/src/loading/trailer.nv:542..555")
 @469 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references packages/cold_chain/src/loading/trailer.nv:469..473 packages/cold_chain/src/loading/trailer.nv:496..500 packages/cold_chain/src/loading/trailer.nv:505..509 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references packages/cold_chain/src/loading/trailer.nv:469..473 packages/cold_chain/src/loading/trailer.nv:496..500 packages/cold_chain/src/loading/trailer.nv:505..509 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @469 complete add,divide,less_than,subtract,loading_temperature,seal_closed,prefer_verified
 @469 rename None
 @475 Parameter packages/cold_chain/src/loading/trailer.nv:475..494 inspector_confirmed: Bool
@@ -998,11 +1016,11 @@ hint 350 Int
 @475 complete add,divide,less_than,subtract,sensor_closed,loading_temperature,seal_closed,prefer_verified
 @475 rename Some("packages/cold_chain/src/loading/trailer.nv:475..494 packages/cold_chain/src/loading/trailer.nv:567..586")
 @496 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references packages/cold_chain/src/loading/trailer.nv:469..473 packages/cold_chain/src/loading/trailer.nv:496..500 packages/cold_chain/src/loading/trailer.nv:505..509 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references packages/cold_chain/src/loading/trailer.nv:469..473 packages/cold_chain/src/loading/trailer.nv:496..500 packages/cold_chain/src/loading/trailer.nv:505..509 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @496 complete add,divide,less_than,subtract,sensor_closed,loading_temperature,seal_closed,prefer_verified
 @496 rename None
 @505 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references packages/cold_chain/src/loading/trailer.nv:469..473 packages/cold_chain/src/loading/trailer.nv:496..500 packages/cold_chain/src/loading/trailer.nv:505..509 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references packages/cold_chain/src/loading/trailer.nv:469..473 packages/cold_chain/src/loading/trailer.nv:496..500 packages/cold_chain/src/loading/trailer.nv:505..509 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @505 complete add,divide,less_than,subtract,loading_temperature,seal_closed,prefer_verified
 @505 rename None
 @516 Function packages/cold_chain/src/records/review.nv:152..167 pub function prefer_verified(reported _reported: Bool, verified: Bool) -> Bool
@@ -3362,6 +3380,18 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
 @65 Local syntax/valid/var_binding.nv:35..40 var value: Int
   definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+== syntax/valid
+-- syntax/valid/var_binding.nv
+@9 Function syntax/valid/var_binding.nv:9..15 function sample() -> Int
+  definition Some("syntax/valid/var_binding.nv:9..15") references syntax/valid/var_binding.nv:9..15
+@21 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references syntax/valid/var_binding.nv:21..24 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@35 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+@50 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+@65 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
 == semantics/contracts/invalid
 -- semantics/contracts/invalid/unverified.nv
 diag nv::contract::unverified 2..19
@@ -3372,9 +3402,9 @@ diag nv::contract::unverified 2..19
 @88 Parameter semantics/contracts/invalid/unverified.nv:88..93 _ value: Any
   definition Some("semantics/contracts/invalid/unverified.nv:88..93") references semantics/contracts/invalid/unverified.nv:88..93
 @95 BuiltinType <bundled nv>/src/core.nv:719..722 pub type Any;
-  definition Some("<bundled nv>/src/core.nv:719..722") references semantics/contracts/invalid/unverified.nv:95..98 <bundled nv>/src/core.nv:719..722
+  definition Some("<bundled nv>/src/core.nv:719..722") references semantics/contracts/invalid/unverified.nv:95..98 <bundled nv>/src/core.nv:719..722 <bundled nv>/src/control.nv:812..815
 @103 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references semantics/contracts/invalid/unverified.nv:103..107 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references semantics/contracts/invalid/unverified.nv:103..107 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 == semantics/contracts/invalid
 -- semantics/contracts/invalid/unverified.nv
 diag nv::contract::unverified 2..19
@@ -3385,9 +3415,9 @@ diag nv::contract::unverified 2..19
 @88 Parameter semantics/contracts/invalid/unverified.nv:88..93 _ value: Any
   definition Some("semantics/contracts/invalid/unverified.nv:88..93") references semantics/contracts/invalid/unverified.nv:88..93
 @95 BuiltinType <bundled nv>/src/core.nv:719..722 pub type Any;
-  definition Some("<bundled nv>/src/core.nv:719..722") references semantics/contracts/invalid/unverified.nv:95..98 <bundled nv>/src/core.nv:719..722
+  definition Some("<bundled nv>/src/core.nv:719..722") references semantics/contracts/invalid/unverified.nv:95..98 <bundled nv>/src/core.nv:719..722 <bundled nv>/src/control.nv:812..815
 @103 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references semantics/contracts/invalid/unverified.nv:103..107 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references semantics/contracts/invalid/unverified.nv:103..107 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 == semantics/contracts/invalid
 -- semantics/contracts/invalid/unverified.nv
 diag nv::contract::unverified 2..19
@@ -3398,9 +3428,9 @@ diag nv::contract::unverified 2..19
 @88 Parameter semantics/contracts/invalid/unverified.nv:88..93 _ value: Any
   definition Some("semantics/contracts/invalid/unverified.nv:88..93") references semantics/contracts/invalid/unverified.nv:88..93
 @95 BuiltinType <bundled nv>/src/core.nv:719..722 pub type Any;
-  definition Some("<bundled nv>/src/core.nv:719..722") references semantics/contracts/invalid/unverified.nv:95..98 <bundled nv>/src/core.nv:719..722
+  definition Some("<bundled nv>/src/core.nv:719..722") references semantics/contracts/invalid/unverified.nv:95..98 <bundled nv>/src/core.nv:719..722 <bundled nv>/src/control.nv:812..815
 @103 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references semantics/contracts/invalid/unverified.nv:103..107 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references semantics/contracts/invalid/unverified.nv:103..107 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 == semantics/contracts/invalid
 -- semantics/contracts/invalid/unverified.nv
 diag nv::contract::unverified 2..19
@@ -3411,9 +3441,9 @@ diag nv::contract::unverified 2..19
 @88 Parameter semantics/contracts/invalid/unverified.nv:88..93 _ value: Any
   definition Some("semantics/contracts/invalid/unverified.nv:88..93") references semantics/contracts/invalid/unverified.nv:88..93
 @95 BuiltinType <bundled nv>/src/core.nv:719..722 pub type Any;
-  definition Some("<bundled nv>/src/core.nv:719..722") references semantics/contracts/invalid/unverified.nv:95..98 <bundled nv>/src/core.nv:719..722
+  definition Some("<bundled nv>/src/core.nv:719..722") references semantics/contracts/invalid/unverified.nv:95..98 <bundled nv>/src/core.nv:719..722 <bundled nv>/src/control.nv:812..815
 @103 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
-  definition Some("<bundled nv>/src/core.nv:188..192") references semantics/contracts/invalid/unverified.nv:103..107 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334
+  definition Some("<bundled nv>/src/core.nv:188..192") references semantics/contracts/invalid/unverified.nv:103..107 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 == semantics/invalid
 -- semantics/invalid/untyped_lambda.nv
 diag nv::semantic::untyped_lambda 28..34
@@ -3918,6 +3948,103 @@ diag nv::semantic::untyped_lambda 28..34
   definition Some("semantics/invalid/untyped_lambda.nv:9..12") references semantics/invalid/untyped_lambda.nv:9..12
 @18 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
   definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/untyped_lambda.nv:18..21 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+== semantics/invalid
+-- semantics/invalid/untyped_lambda.nv
+diag nv::semantic::untyped_lambda 28..34
+@9 Function semantics/invalid/untyped_lambda.nv:9..12 function run() -> Int
+  definition Some("semantics/invalid/untyped_lambda.nv:9..12") references semantics/invalid/untyped_lambda.nv:9..12
+@18 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/untyped_lambda.nv:18..21 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+== semantics/valid
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1906..1912
+@55 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+== semantics/valid
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1906..1912
+@55 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+== semantics/valid
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1906..1912
+@55 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+== semantics/valid
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1906..1912
+@55 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+== semantics/valid
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1906..1912
+@55 Enum <bundled nv>/src/outcome.nv:835..841 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:835..841") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:835..841 <bundled nv>/src/outcome.nv:887..893 <bundled nv>/src/outcome.nv:1296..1302 <bundled nv>/src/outcome.nv:1518..1524 <bundled nv>/src/control.nv:392..398 <bundled nv>/src/control.nv:655..661
 == semantics/valid
 -- semantics/valid/unit_value.nv
 @9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
