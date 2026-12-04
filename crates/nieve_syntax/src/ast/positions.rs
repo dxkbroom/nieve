@@ -3,7 +3,7 @@
 //! Analysis moves items into position-independent coordinates so that an edit inside one item
 //! leaves the others equal. This visitor is the one place that knows where positions live.
 
-use super::WhileLoop;
+use super::{Defer, WhileLoop};
 use std::ops::Range;
 
 use super::{
@@ -101,6 +101,7 @@ fields! {
     Argument { span, label, value }
     CollectionItem { key, value }
     WhileLoop { span, label, condition, pattern, body }
+    Defer { span, exit, body }
     MatchArm { span, pattern, guard, value }
     Pattern { span, kind, alias }
     PatternArgument { span, label, pattern }
@@ -206,6 +207,7 @@ impl MapPositions for Statement {
         match self {
             Self::Binding(binding) => binding.map_positions(map),
             Self::While(loop_) => loop_.map_positions(map),
+            Self::Defer(defer) => defer.map_positions(map),
             Self::Assignment {
                 span,
                 target,

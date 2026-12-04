@@ -1,4 +1,4 @@
-use super::{JumpKind, WhileLoop};
+use super::{Defer, JumpKind, WhileLoop};
 use tree_sitter::Node;
 
 use super::{
@@ -313,6 +313,14 @@ fn block(node: Node<'_>, source: &str) -> Block {
         .filter_map(|child| match child.kind() {
             "let_statement" | "const_declaration" => {
                 Some(Statement::Binding(binding(child, source)))
+            }
+            "defer_statement" => {
+                let body = child.child_by_field_name("body")?;
+                Some(Statement::Defer(Defer {
+                    span: child.byte_range(),
+                    exit: field(body, "exit", source),
+                    body: Box::new(block(body, source)),
+                }))
             }
             "while_statement" => {
                 let (condition, pattern) = condition(child, source);

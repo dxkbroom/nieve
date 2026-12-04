@@ -1,0 +1,4 @@
+function close_later(_ first: function() -> Unit, _ second: function() -> Unit) -> Unit {
+    defer { second(); }
+    defer { first(); }
+}

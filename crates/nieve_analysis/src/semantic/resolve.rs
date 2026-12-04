@@ -1,6 +1,7 @@
 use nieve_base::Name;
 mod collections;
 mod control_flow;
+mod defer;
 pub(super) mod narrowing;
 mod patterns;
 
@@ -230,6 +231,7 @@ struct Body<'s> {
     unreachable: bool,
     loop_frame: Option<&'s control_flow::LoopFrame<'s>>,
     lambda: Option<&'s control_flow::LambdaFrame<'s>>,
+    defer_depth: usize,
 }
 
 fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
@@ -260,6 +262,7 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         place_writes: Vec::new(),
         lambda_gives: Vec::new(),
         crossed_lambdas: Vec::new(),
+        cleanup_scopes: Vec::new(),
         fields: Default::default(),
         methods: Default::default(),
         callable_signatures: HashMap::new(),
@@ -289,6 +292,7 @@ pub(crate) fn infer_callable(
         unreachable: false,
         loop_frame: None,
         lambda: None,
+        defer_depth: 0,
     };
     let scope = Scope {
         resolver,
@@ -428,6 +432,14 @@ fn deferred_handler(scope: Scope<'_>, name: Name) -> Option<BodyKey> {
         }
     }
     found
+}
+
+fn call_errors(target: &super::effects::CallTarget, scope: Scope<'_>) -> Vec<Type> {
+    let thrown = target
+        .value_errors
+        .clone()
+        .unwrap_or_else(|| super::effects::declared(scope.resolver.function(target.id)));
+    target.each_error(&thrown).collect()
 }
 
 fn report_payload(scope: Scope<'_>, ty: Option<&Type>) -> Option<Type> {
@@ -1023,6 +1035,7 @@ pub(crate) fn analyze_scope(
                 unreachable: false,
                 loop_frame: None,
                 lambda: None,
+                defer_depth: 0,
             };
             let resolver = scope.scope(file, None);
             let binding_scope = Scope {
@@ -1687,6 +1700,7 @@ impl SemanticModel {
             body.lambda,
             None,
             in_place,
+            body.defer_depth,
             argument
                 .value
                 .as_ref()
@@ -1710,10 +1724,7 @@ impl SemanticModel {
         let captured: Vec<_> = self.effects.drain(start..).collect();
         let mut errors = EffectSet::default();
         for effect in &captured {
-            let thrown = effect.target.value_errors.clone().unwrap_or_else(|| {
-                super::effects::declared(scope.resolver.function(effect.target.id))
-            });
-            errors.extend(effect.target.each_error(&thrown));
+            errors.extend(call_errors(&effect.target, scope));
         }
         let success = success?;
         let error = Type::union(errors.iter().cloned());
@@ -1768,6 +1779,7 @@ impl SemanticModel {
             unreachable: false,
             loop_frame: None,
             lambda: None,
+            defer_depth: 0,
         };
         let target = &function.parameters[target_index];
         let actual = self.resolve_expected(expression, target.ty.as_ref(), body, scope);
@@ -2350,6 +2362,7 @@ impl SemanticModel {
             body.lambda,
             Some(&function_ty.return_type),
             in_place,
+            body.defer_depth,
             block.span.start,
         );
         let body = Body {
@@ -2425,6 +2438,7 @@ impl SemanticModel {
         expected: Option<&Type>,
     ) -> Option<Type> {
         let mut declared = HashSet::new();
+        let mut defers = Vec::new();
         let mut diverges = false;
         let mut refinements = scope.refinements.to_vec();
         for statement in &block.statements {
@@ -2438,6 +2452,7 @@ impl SemanticModel {
                 let span = match statement {
                     Statement::Binding(binding) => &binding.span,
                     Statement::While(loop_) => &loop_.span,
+                    Statement::Defer(defer) => &defer.span,
                     Statement::Assignment { span, .. } | Statement::Expression { span, .. } => span,
                 };
                 self.unreachable(span.clone());
@@ -2448,6 +2463,20 @@ impl SemanticModel {
             };
             let result = match statement {
                 Statement::While(loop_) => self.resolve_while(loop_, body, scope),
+                Statement::Defer(defer) => {
+                    defers.push(defer::Registration {
+                        declaration: defer,
+                        effect_start: self.effects.len(),
+                        reached: !body.unreachable,
+                        refinements: scope
+                            .refinements
+                            .iter()
+                            .filter(|fact| !fact.can_change())
+                            .cloned()
+                            .collect(),
+                    });
+                    Some(Type::Builtin(Primitive::Unit))
+                }
                 Statement::Binding(binding) => {
                     let diagnostics_before = self.diagnostics.len();
                     let (ty, actual) = self.binding_type(binding, body, scope);
@@ -2613,6 +2642,7 @@ impl SemanticModel {
             }
             None => Some(Type::Builtin(Primitive::Unit)),
         };
+        self.finish_deferred_cleanups(&block.span, &defers, body, scope);
         if diverges {
             Some(Type::Builtin(Primitive::Never))
         } else {
@@ -5012,6 +5042,7 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
 
 fn block_uses_topic(block: &Block) -> bool {
     block.statements.iter().any(|statement| match statement {
+        Statement::Defer(defer) => block_uses_topic(&defer.body),
         Statement::While(loop_) => {
             loop_
                 .condition
@@ -5456,6 +5487,7 @@ fn implicit_indices_in_block(block: &Block) -> BTreeSet<u32> {
     let mut indices = BTreeSet::new();
     for statement in &block.statements {
         match statement {
+            Statement::Defer(defer) => indices.extend(implicit_indices_in_block(&defer.body)),
             Statement::While(loop_) => {
                 if let Some(condition) = &loop_.condition {
                     collect_implicit_indices(condition, &mut indices);
@@ -5504,6 +5536,9 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
             if implicit_indices_in_block(block).is_empty() {
                 for statement in &block.statements {
                     match statement {
+                        Statement::Defer(defer) => {
+                            into.extend(implicit_indices_in_block(&defer.body))
+                        }
                         Statement::While(loop_) => {
                             if let Some(condition) = &loop_.condition {
                                 collect_implicit_indices(condition, into);

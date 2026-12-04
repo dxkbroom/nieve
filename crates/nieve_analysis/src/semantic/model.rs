@@ -205,6 +205,7 @@ pub struct SemanticModel {
     pub(super) place_writes: Vec<DefKey>,
     pub(super) lambda_gives: Vec<(usize, Type, Range<usize>)>,
     pub(super) crossed_lambdas: Vec<usize>,
+    pub(super) cleanup_scopes: Vec<CleanupScope>,
     pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) methods: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
@@ -238,6 +239,12 @@ pub(crate) struct FieldSymbol {
     pub(crate) name: Name,
     pub(crate) signature: String,
 }
+#[derive(Clone)]
+pub(crate) struct CleanupScope {
+    pub(super) span: Range<usize>,
+    pub(super) last_in_first_out: Vec<Range<usize>>,
+}
+
 #[derive(Clone)]
 pub(crate) struct PatternFields {
     pub(crate) offset: usize,
@@ -283,6 +290,12 @@ impl SemanticModel {
         }
         for (offset, _) in &mut self.enum_shorthands {
             position(offset);
+        }
+        for cleanup in &mut self.cleanup_scopes {
+            range(&mut cleanup.span);
+            for registration in &mut cleanup.last_in_first_out {
+                range(registration);
+            }
         }
         for fields in &mut self.pattern_fields {
             position(&mut fields.offset);
@@ -335,6 +348,8 @@ impl SemanticModel {
                 .iter()
                 .map(|(key, variants)| (*key, variants.clone())),
         );
+        self.cleanup_scopes
+            .extend(body.cleanup_scopes.iter().cloned());
         self.pattern_fields
             .extend(body.pattern_fields.iter().cloned());
         self.call_fixes.extend(body.call_fixes.iter().cloned());

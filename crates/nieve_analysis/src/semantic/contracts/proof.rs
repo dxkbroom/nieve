@@ -257,6 +257,26 @@ impl Flow {
         join(self.returned, self.given)
     }
 
+    fn with_cleanup(self, cleanup: Self) -> Self {
+        let add = |before: Counts, after: Counts| {
+            let (a, b) = before?;
+            let (c, d) = after?;
+            Some(((a + c).min(2), (b + d).min(2)))
+        };
+        let exits = join(join(self.normal, self.stopped), self.local_exits());
+        Self {
+            normal: add(self.normal, cleanup.normal),
+            stopped: join(
+                add(self.stopped, cleanup.normal),
+                add(exits, cleanup.stopped),
+            ),
+            returned: add(self.returned, cleanup.normal),
+            given: add(self.given, cleanup.normal),
+            invokes: self.invokes || cleanup.invokes,
+            escapes: self.escapes || cleanup.escapes,
+        }
+    }
+
     fn catch(mut self) -> Self {
         self.normal = join(join(self.normal, self.stopped.take()), self.given.take());
         self
@@ -300,6 +320,7 @@ impl Checker<'_> {
     ) -> bool {
         for statement in &block.statements {
             match statement {
+                Statement::Defer(_) => {}
                 Statement::Binding(binding) => {
                     if self
                         .optional(binding.value.as_ref(), &scope)
@@ -509,8 +530,21 @@ impl Checker<'_> {
 
     fn block(&self, block: &Block, mut scope: Bindings) -> Flow {
         let mut flow = Flow::NORMAL;
+        let mut registered = Vec::new();
         for statement in &block.statements {
             let next = match statement {
+                Statement::Defer(defer) => {
+                    if flow.normal.is_none() {
+                        break;
+                    }
+                    let mut cleanup_scope = scope.clone();
+                    if let Some(exit) = &defer.exit {
+                        cleanup_scope.bind(exit.text, self.name);
+                    }
+                    registered.push((flow, self.block(&defer.body, cleanup_scope)));
+                    flow = Flow::NORMAL;
+                    continue;
+                }
                 Statement::While(loop_) => self.loop_flow(loop_, &scope),
                 Statement::Binding(binding) => {
                     let mut next = self.optional(binding.value.as_ref(), &scope);
@@ -533,7 +567,13 @@ impl Checker<'_> {
             };
             flow = flow.then(next);
         }
-        flow.then(self.optional(block.tail.as_ref(), &scope))
+        let suffix = flow.then(self.optional(block.tail.as_ref(), &scope));
+        registered
+            .into_iter()
+            .rev()
+            .fold(suffix, |suffix, (prefix, cleanup)| {
+                prefix.then(suffix.with_cleanup(cleanup))
+            })
     }
 
     fn loop_flow(&self, loop_: &WhileLoop, scope: &Bindings) -> Flow {
