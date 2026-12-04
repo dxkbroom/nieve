@@ -1,0 +1,12 @@
+function selected(_ input: Option<Int>) -> Int {
+    var pending = input;
+    outer: while let .Some(value) = pending {
+        pending = .None;
+        let result = try {
+            if less_than(value, 0) { continue outer; };
+            value
+        };
+        if let .Ok(number) = result { return number; };
+    }
+    0
+}

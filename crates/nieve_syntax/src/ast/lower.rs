@@ -500,6 +500,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                 "break" => JumpKind::Break,
                 "continue" => JumpKind::Continue,
                 "return" => JumpKind::Return,
+                "give" => JumpKind::Give,
                 _ => return None,
             };
             Some(Expr::Jump {

@@ -115,6 +115,7 @@ impl ParsedSource {
         let topic = match token.kind() {
             "function" | "return" => "nv::syntax::function",
             "while" | "break" | "continue" => "nv::syntax::loops",
+            "give" => "nv::syntax::lambda",
             "let" | "var" | "const" => "nv::syntax::let",
             "struct" | "init" => "nv::syntax::struct",
             "enum" => "nv::syntax::enum",

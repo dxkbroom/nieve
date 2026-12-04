@@ -333,6 +333,7 @@ pub enum JumpKind {
     Break,
     Continue,
     Return,
+    Give,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

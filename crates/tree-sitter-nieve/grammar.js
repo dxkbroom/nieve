@@ -299,7 +299,7 @@ module.exports = grammar({
     )),
 
     jump_expression: $ => prec.right(1, choice(
-      seq(field('kind', 'return'), optional(field('value', $._expression))),
+      seq(field('kind', choice('return', 'give')), optional(field('value', $._expression))),
       seq(field('kind', choice('break', 'continue')), optional(field('label', $._identifier))),
     )),
 

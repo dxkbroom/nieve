@@ -5,3 +5,14 @@ function sample(_ ready: Bool) -> Unit {
         save { break; };
     }
 }
+
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
+function execute(_ action: function() -> Unit) -> Unit { action() }
+
+function nested(_ ready: Bool) -> Unit {
+    outer: while ready {
+        save {
+            execute { break outer; };
+        };
+    }
+}
