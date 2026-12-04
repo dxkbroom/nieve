@@ -5,5 +5,5 @@
 #![scope::export(nv::collections, types: [List, Set, Map, IndexMap, Entry])]
 #![scope::export(nv::outcome, types: [Option, Result, Report])]
 #![scope::export(nv::op, members: [add, subtract, divide, less_than])]
-#![scope::export(nv::control, members: [throw, try, try_report])]
+#![scope::export(nv::control, members: [throw, try, try_report, is, not])]
 #![scope::literal_defaults(integer: Int, fractional: Float)]

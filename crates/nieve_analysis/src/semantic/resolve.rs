@@ -1,5 +1,6 @@
 use nieve_base::Name;
 mod collections;
+pub(super) mod narrowing;
 mod patterns;
 
 use std::sync::Arc;
@@ -198,6 +199,7 @@ impl Resolver for PackageResolver<'_> {
 struct Scope<'s> {
     resolver: &'s dyn Resolver,
     pipe: Option<&'s Option<Type>>,
+    refinements: &'s [narrowing::Refinement],
 }
 
 impl Scope<'_> {
@@ -251,6 +253,8 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         enum_shorthands: Vec::new(),
         enum_variants: HashMap::new(),
         pattern_fields: Vec::new(),
+        refinement_calls: Vec::new(),
+        place_writes: Vec::new(),
         fields: Default::default(),
         methods: Default::default(),
         callable_signatures: HashMap::new(),
@@ -282,6 +286,7 @@ pub(crate) fn infer_callable(
     let scope = Scope {
         resolver,
         pipe: None,
+        refinements: &[],
     };
     let actual = model.resolve_block(block, body, scope, function.return_type.as_ref());
     if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
@@ -297,6 +302,8 @@ pub(crate) fn infer_callable(
         );
     }
     model.locals.drain(..locals.len());
+    model.refinement_calls.clear();
+    model.place_writes.clear();
     model
 }
 
@@ -332,6 +339,7 @@ fn check_defaults<'s>(
         let scope = Scope {
             resolver: &resolver,
             pipe: None,
+            refinements: &[],
         };
         for (index, parameter) in declaration.parameters.iter().enumerate() {
             if let Some(default) = &parameter.default {
@@ -350,6 +358,7 @@ fn check_defaults<'s>(
         let scope = Scope {
             resolver: &resolver,
             pipe: None,
+            refinements: &[],
         };
         let builder = scope.resolver.function(BodyKey::Item(record.key));
         for (index, field) in record.declaration.fields.iter().enumerate() {
@@ -1008,6 +1017,7 @@ pub(crate) fn analyze_scope(
             let binding_scope = Scope {
                 resolver: &resolver,
                 pipe: None,
+                refinements: &[],
             };
             let (ty, _) = models[file].binding_type(binding, body, binding_scope);
             if let Some(name) = &binding.name {
@@ -2239,14 +2249,22 @@ impl SemanticModel {
                     ty,
                     block,
                     scope.resolver,
+                    &self.core,
                     block.span.clone(),
                 ) {
                     self.diagnostics.push(diagnostic);
                 }
             }
         }
+        let refinements: Vec<_> = scope
+            .refinements
+            .iter()
+            .filter(|fact| !fact.can_change())
+            .cloned()
+            .collect();
         let lambda_scope = Scope {
             pipe: None,
+            refinements: &refinements,
             ..scope
         };
         let result = self.resolve_block(block, body, lambda_scope, Some(&function_ty.return_type));
@@ -2306,7 +2324,14 @@ impl SemanticModel {
     ) -> Option<Type> {
         let mut declared = HashSet::new();
         let mut diverges = false;
+        let mut refinements = scope.refinements.to_vec();
         for statement in &block.statements {
+            let scope = Scope {
+                refinements: &refinements,
+                ..scope
+            };
+            let writes_before = self.place_writes.len();
+            let mut continuation = Vec::new();
             if diverges && !body.unreachable {
                 let span = match statement {
                     Statement::Binding(binding) => &binding.span,
@@ -2322,6 +2347,9 @@ impl SemanticModel {
                 Statement::Binding(binding) => {
                     let diagnostics_before = self.diagnostics.len();
                     let (ty, actual) = self.binding_type(binding, body, scope);
+                    if let Some(value) = &binding.value {
+                        continuation = self.facts_for(value).on_return;
+                    }
                     if let Some(branch) = &binding.else_branch {
                         let body = Body {
                             unreachable: body.unreachable
@@ -2395,6 +2423,9 @@ impl SemanticModel {
                     actual
                 }
                 Statement::Assignment { target, value, .. } => {
+                    if let Some(target) = target {
+                        self.track_write(target, body);
+                    }
                     let place = target
                         .as_ref()
                         .map(|target| self.place(target, body, scope));
@@ -2437,12 +2468,30 @@ impl SemanticModel {
                         actual
                     }
                 }
-                Statement::Expression { value, .. } => value
-                    .as_ref()
-                    .and_then(|value| self.resolve_expression(value, body, scope)),
+                Statement::Expression { value, .. } => match value {
+                    Some(value @ Expr::If { .. }) => {
+                        let (ty, facts) = self.resolve_conditional(value, None, body, scope);
+                        continuation = facts;
+                        ty
+                    }
+                    Some(value) => {
+                        let ty = self.resolve_expression(value, body, scope);
+                        continuation = self.facts_for(value).on_return;
+                        ty
+                    }
+                    None => None,
+                },
             };
             diverges |= result == Some(Type::Builtin(Primitive::Never));
+            if !continuation.is_empty() {
+                refinements = narrowing::with_facts(&refinements, &continuation);
+            }
+            refinements.retain(|fact| !fact.touches(&self.place_writes[writes_before..]));
         }
+        let scope = Scope {
+            refinements: &refinements,
+            ..scope
+        };
         let result = match &block.tail {
             Some(tail) => {
                 if diverges && !body.unreachable {
@@ -2608,10 +2657,18 @@ impl SemanticModel {
                     .visible_locals(name.span.start)
                     .find(|local| local.name == name.text)
                     .is_some_and(|local| local.kind == BindingKind::Var);
-                (self.resolve_expression(expression, body, scope), writable)
+                let declared = Scope {
+                    refinements: &[],
+                    ..scope
+                };
+                (
+                    self.resolve_expression(expression, body, declared),
+                    writable,
+                )
             }
             Expr::Field { base, name, .. } => {
                 let (ty, writable) = self.place(base, body, scope);
+                let ty = self.refined_type(base, body, scope).or(ty);
                 let (field, mutable) = self.resolve_field(ty, name, scope);
                 (field, writable && mutable)
             }
@@ -3024,7 +3081,8 @@ impl SemanticModel {
             Expr::Field { base, name, .. } => {
                 let ty = self.resolve_expression(base, body, scope);
                 if self.has_field(ty.as_ref(), name, scope) {
-                    return self.resolve_field(ty, name, scope).0;
+                    let ty = self.resolve_field(ty, name, scope).0;
+                    return self.refined_type(expression, body, scope).or(ty);
                 }
                 if let Some(key) = inherent_owner(ty.as_ref()) {
                     let methods = scope.resolver.inherent_methods(key, name.text);
@@ -3039,60 +3097,9 @@ impl SemanticModel {
                 scrutinee,
                 arms,
             } => self.resolve_match(span, scrutinee, arms, expected, body, scope),
-            Expr::If {
-                condition,
-                pattern,
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                let condition_type = self.resolve_expression(condition, body, scope);
-                if let Some(pattern) = pattern {
-                    self.resolve_binding_pattern(
-                        pattern,
-                        condition_type.as_ref(),
-                        PatternScope {
-                            body,
-                            scope,
-                            visible: then_branch.span.start..then_branch.scope_end,
-                            bindings: &mut HashSet::new(),
-                        },
-                        false,
-                    );
-                } else if let Some(actual) = condition_type.as_ref()
-                    && differs(&Type::Builtin(Primitive::Bool), actual)
-                {
-                    self.report(
-                        "nv::semantic::condition_type",
-                        format!("expected `Bool`, found `{actual}`"),
-                        expression_span(condition),
-                    );
-                }
-                let diverges = condition_type == Some(Type::Builtin(Primitive::Never));
-                let body = Body {
-                    unreachable: body.unreachable || diverges,
-                    ..body
-                };
-                let left = self.resolve_block(then_branch, body, scope, expected);
-                let right = match else_branch {
-                    Some(branch) => self.resolve_block(branch, body, scope, expected),
-                    None => Some(Type::Builtin(Primitive::Unit)),
-                };
-                match (left, right) {
-                    _ if diverges => condition_type,
-                    (Some(Type::Builtin(Primitive::Never)), right) => right,
-                    (left, Some(Type::Builtin(Primitive::Never))) => left,
-                    (Some(left), Some(right)) if left == right => Some(left),
-                    (Some(left), Some(right)) => {
-                        self.report(
-                            "nv::semantic::branch_type",
-                            format!("branches have different types `{left}` and `{right}`"),
-                            expression_span(expression),
-                        );
-                        None
-                    }
-                    _ => None,
-                }
+            Expr::If { .. } => {
+                self.resolve_conditional(expression, expected, body, scope)
+                    .0
             }
             Expr::VariantShorthand { .. } => {
                 self.resolve_variant_shorthand(expression, expected, body, scope)
@@ -3160,7 +3167,7 @@ impl SemanticModel {
             Expr::Dollar { span, kind } => self.resolve_dollar(*kind, span.clone(), body, scope),
             Expr::Name(name) => {
                 if let Some(ty) = self.resolve_local(name) {
-                    return ty;
+                    return self.refined_type(expression, body, scope).or(ty);
                 }
                 if let Some(parameter) = function.bindings.get(&name.text) {
                     let Some(parameter) = parameter else {
@@ -3185,7 +3192,9 @@ impl SemanticModel {
                             kind: SymbolKind::Parameter,
                         });
                     }
-                    return parameter.ty.clone();
+                    return self
+                        .refined_type(expression, body, scope)
+                        .or_else(|| parameter.ty.clone());
                 }
                 if let Some((id, ty)) = scope.resolver.constant(name.text) {
                     self.references.push(Reference {
@@ -3376,6 +3385,7 @@ impl SemanticModel {
         &mut self,
         call: CallSite<'_>,
         mut body: Body<'_>,
+        scope: Scope<'_>,
         ty: Option<&Type>,
         kind: &str,
     ) -> Option<Type> {
@@ -3511,6 +3521,16 @@ impl SemanticModel {
                 span: call.span.clone(),
                 delegation: false,
             });
+        }
+        if !function.contracts.is_empty() {
+            self.record_implications(
+                call.span,
+                call.arguments,
+                &slots,
+                &function.contracts,
+                body,
+                scope,
+            );
         }
         Some(function.return_type.clone())
     }
@@ -3841,7 +3861,7 @@ impl SemanticModel {
         let callee = call.callee;
         let function = body.function;
         if let Some(ty) = self.resolve_local(callee) {
-            return self.call_function_value(call, body, ty.as_ref(), "local binding");
+            return self.call_function_value(call, body, scope, ty.as_ref(), "local binding");
         }
         if let Some(parameter) = function.bindings.get(&callee.text) {
             let Some(parameter) = parameter else {
@@ -3866,7 +3886,7 @@ impl SemanticModel {
                     kind: SymbolKind::Parameter,
                 });
             }
-            return self.call_function_value(call, body, parameter.ty.as_ref(), "parameter");
+            return self.call_function_value(call, body, scope, parameter.ty.as_ref(), "parameter");
         }
         let operation = if scope.resolver.family(callee.text).is_some() {
             None
@@ -4402,13 +4422,39 @@ impl SemanticModel {
         {
             value_errors = Some(std::iter::once(payload).collect());
         }
+        let specialized = arguments.iter().any(Argument::is_partial_hole);
+        if !specialized {
+            let first = slots
+                .iter()
+                .position(|slot| *slot == 0)
+                .and_then(|index| arguments[index].value.as_ref());
+            match target.intrinsic.as_deref() {
+                Some("control.is") => self.record_type_test(
+                    call_span,
+                    first,
+                    substitutions.first().and_then(Option::as_ref),
+                    body,
+                    scope,
+                ),
+                Some("control.not") => self.record_negation(call_span, first),
+                _ if !target.contracts.is_empty() => {
+                    let contracts = scope.resolver.contracts(target.body);
+                    if let Some(contracts) = contracts.map_types(|ty| ty.substitute(&substitutions))
+                    {
+                        self.record_implications(
+                            call_span, arguments, slots, &contracts, body, scope,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
         let call_target = super::effects::CallTarget {
             id: target.body,
             substitutions,
             value_errors,
         };
         self.use_function(body, index);
-        let specialized = arguments.iter().any(Argument::is_partial_hole);
         if !body.unreachable && !specialized {
             self.effects.push(super::effects::Effect {
                 caller: (!body.pure).then_some(body.function.body),

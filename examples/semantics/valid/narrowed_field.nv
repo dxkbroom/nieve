@@ -1,0 +1,7 @@
+struct Pending {}
+struct Loaded { title: String }
+struct State { item: Pending | Loaded }
+
+function title(_ state: State) -> String {
+    if is<Loaded>(state.item) { state.item.title } else { "pending" }
+}

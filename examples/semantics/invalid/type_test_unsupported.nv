@@ -1,0 +1,3 @@
+function is_list(_ value: Any) -> Bool {
+    is<List<Int>>(value)
+}

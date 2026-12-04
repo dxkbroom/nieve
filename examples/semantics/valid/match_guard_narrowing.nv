@@ -1,0 +1,8 @@
+struct Arrival { gate: Int }
+
+function gate(_ event: Arrival | String) -> Int {
+    match event {
+        item if is<Arrival>(item) -> item.gate,
+        _ -> 0,
+    }
+}

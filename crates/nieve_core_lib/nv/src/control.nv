@@ -11,3 +11,11 @@ pub function try<T, E>(_ action: T) -> Result<T, E>;
 #[compiler::intrinsic("control.try_report")]
 #[contract::calls_in_place(action, count: .ExactlyOnce)]
 pub function try_report<T, E>(_ action: T) -> Result<T, Report<E>>;
+
+#[meta::doc(#:md("Tests whether the value's runtime type is `T`."))]
+#[compiler::intrinsic("control.is")]
+pub function is<T>(_ value: Any) -> Bool;
+
+#[meta::doc(#:md("Returns the opposite boolean value."))]
+#[compiler::intrinsic("control.not")]
+pub function not(_ value: Bool) -> Bool;

@@ -36,3 +36,7 @@ the result type. Write a semicolon after the closing brace to use a `match` as a
 
 As with an `if` condition, the scrutinee cannot end in a trailing lambda. Use an ordinary
 parenthesized call or bind the call result before matching it.
+
+A struct pattern can select a member of a union. An enum member is covered when all its variants
+are covered. In a union, a leading-dot name refers to a variant if exactly one enum member
+provides it. When several members provide the name, qualify it with the enum type.
