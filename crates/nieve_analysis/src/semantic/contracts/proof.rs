@@ -1,0 +1,442 @@
+use std::{collections::HashSet, ops::Range};
+
+use nieve_base::{Diagnostic, Name};
+
+use crate::ast::{Annotation, Argument, Block, DollarKind, Expr, Pattern, PatternKind, Statement};
+
+use super::{Contract, Contracts, Outcome, Type};
+use crate::semantic::{Resolver, core, model::FunctionInfo};
+
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct Proof {
+    pub(crate) verified: Contracts,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+}
+
+pub(crate) fn declaration(
+    function: &FunctionInfo,
+    annotations: &[Annotation],
+    block: Option<&Block>,
+    bundled: bool,
+    resolver: &dyn Resolver,
+) -> Proof {
+    if block.is_none() {
+        return Proof {
+            verified: if bundled && core::valid_hook(function.intrinsic.as_deref(), function) {
+                Contracts::from_declarations(&function.contracts)
+            } else {
+                Contracts::default()
+            },
+            diagnostics: Vec::new(),
+        };
+    }
+    let block = block.expect("a callable with a body");
+    let names: Vec<_> = function
+        .parameters
+        .iter()
+        .map(|parameter| parameter.binding.as_ref().map(|binding| binding.text))
+        .collect();
+    let mut proof = Proof::default();
+    for declared in &function.contracts {
+        let span = annotations.get(declared.annotation).map_or_else(
+            || block.span.start..block.span.start,
+            |annotation| annotation.name.span.clone(),
+        );
+        let slot = slot_of(&declared.contract);
+        let ty = function
+            .parameters
+            .get(slot)
+            .and_then(|parameter| parameter.ty.as_ref());
+        match verify(&declared.contract, &names, ty, block, resolver, span) {
+            Some(diagnostic) => proof.diagnostics.push(diagnostic),
+            None => proof.verified.push(declared.contract.clone()),
+        }
+    }
+    proof
+}
+
+pub(in crate::semantic) fn slot_of(contract: &Contract) -> usize {
+    match contract {
+        Contract::CallsInPlace { slot, .. } | Contract::Implies { slot, .. } => *slot,
+    }
+}
+
+pub(in crate::semantic) fn verify(
+    contract: &Contract,
+    names: &[Option<Name>],
+    slot_type: Option<&Type>,
+    block: &Block,
+    resolver: &dyn Resolver,
+    span: Range<usize>,
+) -> Option<Diagnostic> {
+    let name = names.get(slot_of(contract)).copied().flatten()?;
+    let checker = Checker { name, resolver };
+    let scope = Bindings {
+        shadowed: false,
+        bound: names.iter().copied().flatten().collect(),
+    };
+    let flow = checker.block(block, scope);
+    match contract {
+        Contract::CallsInPlace { .. } if flow.escapes => Some(Diagnostic {
+            code: "nv::contract::escaping_callback",
+            message: format!("callback `{name}` can escape the call"),
+            span,
+        }),
+        Contract::CallsInPlace { count, .. }
+            if flow
+                .normal
+                .is_some_and(|(min, max)| !count.allows(min, max)) =>
+        {
+            Some(Diagnostic {
+                code: "nv::contract::invocation_count",
+                message: format!(
+                    "callback `{name}` does not satisfy `.{count:?}` on every normal exit"
+                ),
+                span,
+            })
+        }
+        Contract::Implies {
+            outcome, target, ..
+        } if flow.normal.is_some()
+            && !slot_type
+                .is_some_and(|ty| ty.members().iter().all(|member| member.inhabits(target)))
+            && !incompatible_outcome(block.tail.as_ref(), *outcome) =>
+        {
+            Some(Diagnostic {
+                code: "nv::contract::unverified",
+                message: format!("cannot prove that `{name}` has type `{target}` for this outcome"),
+                span,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn incompatible_outcome(result: Option<&Expr>, outcome: Outcome) -> bool {
+    matches!((result, outcome), (Some(Expr::Boolean(value)), Outcome::Bool(wanted))
+        if (value.text == "true") != wanted)
+}
+
+#[derive(Clone)]
+struct Bindings {
+    shadowed: bool,
+    bound: HashSet<Name>,
+}
+
+impl Bindings {
+    fn bind(&mut self, name: Name, tracked: Name) {
+        self.shadowed |= name == tracked;
+        self.bound.insert(name);
+    }
+
+    fn pattern(&mut self, pattern: &Pattern, tracked: Name) {
+        match &pattern.kind {
+            PatternKind::Bind(name) => self.bind(name.text, tracked),
+            PatternKind::Constructor {
+                arguments: Some(arguments),
+                ..
+            } => {
+                for pattern in arguments.iter().filter_map(|arg| arg.pattern.as_ref()) {
+                    self.pattern(pattern, tracked);
+                }
+            }
+            _ => {}
+        }
+        if let Some(alias) = &pattern.alias {
+            self.bind(alias.text, tracked);
+        }
+    }
+}
+
+type Counts = Option<(u8, u8)>;
+
+#[derive(Clone, Copy)]
+struct Flow {
+    // Counts saturate at two, which represents two or more invocations.
+    normal: Counts,
+    stopped: Counts,
+    invokes: bool,
+    escapes: bool,
+}
+
+fn join(left: Counts, right: Counts) -> Counts {
+    match (left, right) {
+        (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
+        (left, right) => left.or(right),
+    }
+}
+
+impl Flow {
+    const NORMAL: Self = Self {
+        normal: Some((0, 0)),
+        stopped: None,
+        invokes: false,
+        escapes: false,
+    };
+    const EMPTY: Self = Self {
+        normal: None,
+        ..Self::NORMAL
+    };
+    const ESCAPE: Self = Self {
+        escapes: true,
+        ..Self::NORMAL
+    };
+    const INVOKE: Self = Self {
+        normal: Some((1, 1)),
+        invokes: true,
+        ..Self::NORMAL
+    };
+
+    fn then(self, next: Self) -> Self {
+        let Some((lo, hi)) = self.normal else {
+            return self;
+        };
+        let after = |count: Counts| count.map(|(min, max)| ((lo + min).min(2), (hi + max).min(2)));
+        Self {
+            normal: after(next.normal),
+            stopped: join(self.stopped, after(next.stopped)),
+            invokes: self.invokes || next.invokes,
+            escapes: self.escapes || next.escapes,
+        }
+    }
+
+    fn either(self, other: Self) -> Self {
+        Self {
+            normal: join(self.normal, other.normal),
+            stopped: join(self.stopped, other.stopped),
+            invokes: self.invokes || other.invokes,
+            escapes: self.escapes || other.escapes,
+        }
+    }
+
+    fn may_stop(mut self) -> Self {
+        self.stopped = join(self.stopped, self.normal);
+        self
+    }
+
+    fn stop(mut self) -> Self {
+        self.stopped = join(self.stopped, self.normal.take());
+        self
+    }
+
+    fn catch(mut self) -> Self {
+        self.normal = join(self.normal, self.stopped.take());
+        self
+    }
+
+    fn deferred(self) -> Self {
+        if self.escapes || self.invokes {
+            Self::ESCAPE
+        } else {
+            Self::NORMAL
+        }
+    }
+}
+
+struct Checker<'s> {
+    name: Name,
+    resolver: &'s dyn Resolver,
+}
+
+impl Checker<'_> {
+    fn block(&self, block: &Block, mut scope: Bindings) -> Flow {
+        let mut flow = Flow::NORMAL;
+        for statement in &block.statements {
+            let next = match statement {
+                Statement::Binding(binding) => {
+                    let mut next = self.optional(binding.value.as_ref(), &scope);
+                    if let Some(branch) = &binding.else_branch {
+                        let failure = self.block(branch, scope.clone());
+                        next = next.then(Flow::NORMAL.either(failure));
+                    }
+                    if let Some(name) = &binding.name {
+                        scope.bind(name.text, self.name);
+                    }
+                    if let Some(pattern) = &binding.pattern {
+                        scope.pattern(pattern, self.name);
+                    }
+                    next
+                }
+                Statement::Assignment { target, value, .. } => self
+                    .optional(target.as_ref(), &scope)
+                    .then(self.optional(value.as_ref(), &scope)),
+                Statement::Expression { value, .. } => self.optional(value.as_ref(), &scope),
+            };
+            flow = flow.then(next);
+        }
+        flow.then(self.optional(block.tail.as_ref(), &scope))
+    }
+
+    fn expression(&self, expr: &Expr, scope: &Bindings) -> Flow {
+        match expr {
+            Expr::Name(_) | Expr::Dollar { .. } if self.is_callback(expr, scope) => Flow::ESCAPE,
+            Expr::Block(block) => {
+                let flow = self.block(block, scope.clone());
+                // A bare block with a contextual function type can be an implicit lambda.
+                flow.either(flow.deferred())
+            }
+            Expr::Lambda {
+                parameters, body, ..
+            } => {
+                let mut scope = scope.clone();
+                for parameter in parameters {
+                    if let Some(binding) = &parameter.binding {
+                        scope.bind(binding.text, self.name);
+                    }
+                }
+                self.block(body, scope).deferred()
+            }
+            Expr::If {
+                condition,
+                pattern,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                let test = self.expression(condition, scope);
+                let mut then_scope = scope.clone();
+                if let Some(pattern) = pattern {
+                    then_scope.pattern(pattern, self.name);
+                }
+                let then = self.block(then_branch, then_scope);
+                let otherwise = else_branch
+                    .as_ref()
+                    .map_or(Flow::NORMAL, |block| self.block(block, scope.clone()));
+                let branches = match condition.as_ref() {
+                    Expr::Boolean(value) if pattern.is_none() && value.text == "true" => then,
+                    Expr::Boolean(_) if pattern.is_none() => otherwise,
+                    _ => then.either(otherwise),
+                };
+                test.then(branches)
+            }
+            Expr::Match {
+                scrutinee, arms, ..
+            } => {
+                let mut branches = Flow::EMPTY;
+                let mut prior = Flow::NORMAL;
+                for arm in arms {
+                    let mut scope = scope.clone();
+                    if let Some(pattern) = &arm.pattern {
+                        scope.pattern(pattern, self.name);
+                    }
+                    let guard = self.optional(arm.guard.as_ref(), &scope);
+                    let branch = guard.then(self.optional(arm.value.as_ref(), &scope));
+                    branches = branches.either(prior.then(branch));
+                    // A failed guard can invoke the callback before a later arm is selected.
+                    prior = prior.then(Flow::NORMAL.either(guard));
+                }
+                self.expression(scrutinee, scope).then(branches)
+            }
+            Expr::Call {
+                callee, arguments, ..
+            } => self.call(callee.as_deref(), arguments, scope),
+            Expr::PartialApply {
+                callee, arguments, ..
+            } => self
+                .optional(callee.as_deref(), scope)
+                .then(self.arguments(arguments, scope)),
+            Expr::Pipeline { left, stage, .. } => {
+                let stage = if self.is_callback(stage, scope) {
+                    Flow::INVOKE
+                } else {
+                    self.expression(stage, scope)
+                };
+                self.expression(left, scope).then(stage)
+            }
+            Expr::Compose { left, stage, .. } => self
+                .expression(left, scope)
+                .then(self.expression(stage, scope)),
+            Expr::Field { base, .. } => self.expression(base, scope),
+            Expr::Construct { arguments, .. }
+            | Expr::VariantShorthand {
+                arguments: Some(arguments),
+                ..
+            } => self.arguments(arguments, scope),
+            Expr::Collection { items, .. } => items.iter().fold(Flow::NORMAL, |flow, item| {
+                flow.then(self.optional(item.key.as_ref(), scope))
+                    .then(self.expression(&item.value, scope))
+            }),
+            _ => Flow::NORMAL,
+        }
+    }
+
+    fn call(&self, callee: Option<&Expr>, arguments: &[Argument], scope: &Bindings) -> Flow {
+        if callee.is_some_and(|callee| self.is_callback(callee, scope)) {
+            return self
+                .arguments(arguments, scope)
+                .then(Flow::INVOKE.may_stop());
+        }
+
+        let target = callee.and_then(|expr| match expr {
+            Expr::Name(name) => self.unique_callee(name.text, scope),
+            _ => None,
+        });
+        let mut flow = self.optional(callee, scope);
+        for (position, argument) in arguments.iter().enumerate() {
+            let Some(value) = &argument.value else {
+                continue;
+            };
+            // The bundled deferred handlers evaluate a block exactly once. Other contextual
+            // blocks may become escaping closures once overload resolution supplies a type.
+            let argument_flow = match (
+                value,
+                target.and_then(|target| target.intrinsic.as_deref()),
+                position,
+            ) {
+                (Expr::Block(block), Some("control.try" | "control.try_report"), 0) => {
+                    self.block(block, scope.clone()).catch()
+                }
+                (Expr::Block(block), _, _) => self.block(block, scope.clone()).deferred(),
+                _ => self.expression(value, scope),
+            };
+            flow = flow.then(argument_flow);
+        }
+        if target.is_some_and(|target| target.return_type.as_ref().is_some_and(Type::is_never)) {
+            flow.stop()
+        } else if target.is_none_or(|target| target.error_type.is_some()) {
+            flow.may_stop()
+        } else {
+            flow
+        }
+    }
+
+    fn unique_callee(&self, name: Name, scope: &Bindings) -> Option<&FunctionInfo> {
+        if scope.bound.contains(&name) {
+            return None;
+        }
+        let key = if let Some((module, member)) = name.as_str().rsplit_once("::") {
+            let family = self.resolver.qualified(module, member)?;
+            let [key] = family.as_slice() else {
+                return None;
+            };
+            *key
+        } else {
+            let family = self.resolver.family(name)?;
+            let [key] = family.as_ref() else { return None };
+            *key
+        };
+        Some(self.resolver.function(key))
+    }
+
+    fn arguments(&self, arguments: &[Argument], scope: &Bindings) -> Flow {
+        arguments.iter().fold(Flow::NORMAL, |flow, argument| {
+            flow.then(self.optional(argument.value.as_ref(), scope))
+        })
+    }
+
+    fn optional(&self, value: Option<&Expr>, scope: &Bindings) -> Flow {
+        value.map_or(Flow::NORMAL, |value| self.expression(value, scope))
+    }
+
+    fn is_callback(&self, expression: &Expr, scope: &Bindings) -> bool {
+        !scope.shadowed
+            && match expression {
+                Expr::Name(name) => name.text == self.name,
+                Expr::Dollar {
+                    kind: DollarKind::Implicit(slot),
+                    ..
+                } => self.name.as_str() == format!("${slot}"),
+                _ => false,
+            }
+    }
+}

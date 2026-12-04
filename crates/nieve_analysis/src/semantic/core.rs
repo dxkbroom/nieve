@@ -6,7 +6,7 @@ use nieve_core_lib::{DEVELOPMENT_PATHS, MANIFEST, RELATIVE_PATHS};
 
 use crate::{
     ParsedSource,
-    ast::{Annotation, SourceFile},
+    ast::{Annotation, AnnotationContent, SourceFile},
     parse,
 };
 
@@ -94,38 +94,37 @@ pub(super) fn literal_defaults(asts: &[SourceFile]) -> (Name, Name) {
 }
 
 pub(super) fn annotation<'t>(annotations: &'t [Annotation], name: &str) -> Option<&'t str> {
-    annotations
-        .iter()
-        .find(|item| item.name.text == name)
-        .map(|item| {
-            item.content
-                .text
-                .strip_prefix('"')
-                .and_then(|text| text.strip_suffix('"'))
-                .unwrap_or(&item.content.text)
-        })
+    let item = annotations.iter().find(|item| item.name.text == name)?;
+    let AnnotationContent::String(value) = &item.content else {
+        return None;
+    };
+    value.text.strip_prefix('"')?.strip_suffix('"')
 }
 
 pub(crate) use nieve_syntax::attribute::{INTRINSIC_ATTRIBUTES, TYPE_ATTRIBUTES, is_doc_attribute};
 
 pub(super) fn check_annotations(
     annotations: &[Annotation],
-    allowed_compiler_attributes: &[&str],
+    allowed: &[&str],
     model: &mut super::model::SemanticModel,
 ) {
     let mut doc_seen = false;
     for annotation in annotations {
-        let invalid = if is_doc_attribute(annotation.name.text.as_str()) {
+        let name = annotation.name.text.as_str();
+        let invalid = if is_doc_attribute(name) {
             if std::mem::replace(&mut doc_seen, true) {
                 Some("a declaration has at most one documentation attribute")
-            } else if !annotation.markdown {
+            } else if !matches!(annotation.content, AnnotationContent::Markdown(_)) {
                 Some("expected a Markdown literal such as `#:md(\"Description\")` for `meta::doc`")
             } else {
                 None
             }
-        } else if !allowed_compiler_attributes.contains(&annotation.name.text.as_str()) {
+        } else if !allowed.contains(&name) {
             Some("attribute is not supported on this declaration")
-        } else if annotation.markdown {
+        } else if super::contracts::is_contract(name) {
+            // The contract decoder checks its symbolic arguments and slots.
+            continue;
+        } else if !matches!(annotation.content, AnnotationContent::String(_)) {
             Some("a compiler hook name must be a string")
         } else {
             None
@@ -136,46 +135,28 @@ pub(super) fn check_annotations(
                 message: message.into(),
                 span: annotation.name.span.clone(),
             });
-        } else if let Some(span) = super::literals::string_escape_error(&annotation.content.text) {
+        } else if let AnnotationContent::String(value) | AnnotationContent::Markdown(value) =
+            &annotation.content
+            && let Some(span) = super::literals::string_escape_error(&value.text)
+        {
             model.diagnostics.push(crate::Diagnostic {
                 code: "nv::syntax::string_escape",
                 message: "invalid string escape".into(),
-                span: annotation.content.span.start + span.start
-                    ..annotation.content.span.start + span.end,
+                span: value.span.start + span.start..value.span.start + span.end,
             });
         }
     }
 }
 
 pub(super) fn documentation(annotations: &[Annotation]) -> Option<String> {
-    let annotation = annotations
-        .iter()
-        .find(|item| is_doc_attribute(item.name.text.as_str()) && item.markdown)?;
-    let text = annotation.content.text.as_str();
-    super::literals::string_escape_error(text)
-        .is_none()
-        .then_some(())?;
-    let mut chars = text.strip_prefix('"')?.strip_suffix('"')?.chars();
-    let mut decoded = String::new();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            decoded.push(ch);
-            continue;
-        }
-        decoded.push(match chars.next()? {
-            'n' => '\n',
-            'r' => '\r',
-            't' => '\t',
-            '0' => '\0',
-            'u' => {
-                chars.next()?;
-                let digits: String = chars.by_ref().take_while(|&ch| ch != '}').collect();
-                char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?
-            }
-            escaped => escaped,
-        });
-    }
-    Some(decoded)
+    annotations.iter().find_map(|annotation| {
+        let AnnotationContent::Markdown(value) = &annotation.content else {
+            return None;
+        };
+        is_doc_attribute(annotation.name.text.as_str())
+            .then(|| super::literals::string_value(&value.text))
+            .flatten()
+    })
 }
 
 /// The bundled module defined by a file at `path`, if `path` is a known copy of the bundle.

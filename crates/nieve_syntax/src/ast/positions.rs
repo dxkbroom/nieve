@@ -6,10 +6,11 @@
 use std::ops::Range;
 
 use super::{
-    Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum, EnumField,
-    EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, MatchArm,
-    ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, Pattern, PatternArgument,
-    PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind, TypeName,
+    Annotation, AnnotationContent, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum,
+    EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
+    MatchArm, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, Pattern,
+    PatternArgument, PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind,
+    TypeName,
 };
 
 /// Visit every byte position of a node, letting `map` replace it.
@@ -103,6 +104,15 @@ fields! {
     PatternArgument { span, label, pattern }
 }
 
+impl MapPositions for AnnotationContent {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::String(value) | Self::Markdown(value) => value.map_positions(map),
+            Self::Arguments(arguments) => arguments.map_positions(map),
+        }
+    }
+}
+
 impl MapPositions for PatternKind {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
@@ -165,10 +175,12 @@ impl MapPositions for TypeKind {
                 arguments.map_positions(map);
             }
             Self::Function {
+                annotations,
                 parameters,
                 return_type,
                 error_type,
             } => {
+                annotations.map_positions(map);
                 parameters.map_positions(map);
                 return_type.map_positions(map);
                 error_type.map_positions(map);

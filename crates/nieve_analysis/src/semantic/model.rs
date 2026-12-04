@@ -104,6 +104,7 @@ pub(crate) struct FunctionInfo {
     pub(super) body: BodyKey,
     pub(super) error_type: Option<Type>,
     pub(super) intrinsic: Option<String>,
+    pub(crate) contracts: Vec<super::contracts::DeclaredContract>,
 }
 
 impl FunctionInfo {
@@ -296,6 +297,10 @@ impl SemanticModel {
         {
             *offset = map(*owner, *offset);
         }
+    }
+
+    pub(crate) fn extend_diagnostics(&mut self, diagnostics: impl IntoIterator<Item = Diagnostic>) {
+        self.diagnostics.extend(diagnostics);
     }
 
     /// Replace the diagnostics with `diagnostics`, computed per file by the database.

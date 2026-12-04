@@ -1,6 +1,9 @@
 use nieve_base::Name;
 
-use super::def_key::{FunctionKey, ItemKey};
+use super::{
+    contracts::Contracts,
+    def_key::{FunctionKey, ItemKey},
+};
 use std::{
     fmt::{self, Display},
     hash::{Hash, Hasher},
@@ -166,6 +169,7 @@ pub(crate) struct FunctionType {
     pub(super) parameters: Vec<FunctionParam>,
     pub(super) return_type: Type,
     pub(super) effects: EffectSet,
+    pub(super) contracts: Contracts,
 }
 
 /// One slot of a function type. Defaults are not part of the type. Binding names are
@@ -240,7 +244,15 @@ impl Type {
             parameters,
             return_type,
             effects,
+            contracts: Contracts::default(),
         }))
+    }
+
+    pub(super) fn with_contracts(mut self, contracts: Contracts) -> Self {
+        if let Self::Function(function) = &mut self {
+            Arc::make_mut(function).contracts = contracts;
+        }
+        self
     }
 
     pub(super) fn is_never(&self) -> bool {
@@ -261,6 +273,7 @@ impl Type {
         };
         actual.parameters == wanted.parameters
             && actual.return_type == wanted.return_type
+            && actual.contracts.supplies(&wanted.contracts)
             && actual
                 .effects
                 .iter()
@@ -394,15 +407,18 @@ impl Type {
                     .map(|ty| ty.substitute(types))
                     .collect::<Option<_>>()?,
             )),
-            Self::Function(function) => Some(Self::function(
-                function
-                    .parameters
-                    .iter()
-                    .map(|parameter| parameter.substitute(types))
-                    .collect::<Option<_>>()?,
-                function.return_type.substitute(types)?,
-                function.effects.substitute(types),
-            )),
+            Self::Function(function) => Some(
+                Self::function(
+                    function
+                        .parameters
+                        .iter()
+                        .map(|parameter| parameter.substitute(types))
+                        .collect::<Option<_>>()?,
+                    function.return_type.substitute(types)?,
+                    function.effects.substitute(types),
+                )
+                .with_contracts(function.contracts.map_types(|ty| ty.substitute(types))?),
+            ),
             Self::Union(members) => members
                 .iter()
                 .map(|ty| ty.substitute(types))
@@ -444,6 +460,12 @@ impl Type {
                     .iter()
                     .map(|ty| ty.partially_substitute(types))
                     .collect(),
+            )
+            .with_contracts(
+                function
+                    .contracts
+                    .map_types(|ty| Some(ty.partially_substitute(types)))
+                    .expect("partial substitution always produces a type"),
             ),
             Self::Union(members) => {
                 Self::union(members.iter().map(|ty| ty.partially_substitute(types)))
@@ -496,6 +518,9 @@ impl Display for Type {
             return f.write_str(">");
         }
         if let Self::Function(function) = self {
+            function
+                .contracts
+                .render(f, |slot| function.parameters.get(slot)?.binding)?;
             f.write_str("function(")?;
             for (index, parameter) in function.parameters.iter().enumerate() {
                 if index > 0 {

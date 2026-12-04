@@ -551,6 +551,7 @@ fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
                     parameters,
                     return_type,
                     error_type,
+                    ..
                 } => {
                     f.write_str("function(")?;
                     for (index, parameter) in parameters.iter().enumerate() {

@@ -658,5 +658,6 @@ pub(super) fn builder(
         body: BodyKey::Item(record.key),
         error_type: None,
         intrinsic: None,
+        contracts: Vec::new(),
     }
 }

@@ -264,6 +264,7 @@ fn lsp_probes_query_a_stdio_server() {
 fn check_reports_semantic_diagnostics() {
     assert_valid_examples("examples/semantics/valid");
     assert_invalid_examples("examples/semantics/invalid", "nv::semantic::");
+    assert_invalid_examples("examples/semantics/contracts/invalid", "nv::contract::");
 
     let cases = [
         (
