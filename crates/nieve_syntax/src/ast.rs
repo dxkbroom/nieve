@@ -289,6 +289,7 @@ pub enum BindingKind {
 pub struct Binding {
     pub span: Range<usize>,
     pub kind: BindingKind,
+    pub public: bool,
     pub name: Option<Text>,
     pub ty: Option<TypeName>,
     pub value: Option<Expr>,
@@ -378,12 +379,55 @@ pub enum Expr {
         type_arguments: Option<Vec<TypeName>>,
         arguments: Option<Vec<Argument>>,
     },
+    Match {
+        span: Range<usize>,
+        scrutinee: Box<Expr>,
+        arms: Vec<MatchArm>,
+    },
     If {
         span: Range<usize>,
         condition: Box<Expr>,
         then_branch: Box<Block>,
         else_branch: Option<Box<Block>>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchArm {
+    pub span: Range<usize>,
+    pub pattern: Option<Pattern>,
+    pub value: Option<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pattern {
+    pub span: Range<usize>,
+    pub kind: PatternKind,
+    pub alias: Option<Text>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PatternKind {
+    Wildcard,
+    Bind(Text),
+    Path(Text),
+    Unit,
+    Boolean(bool),
+    Integer(Literal),
+    String(Literal),
+    Constructor {
+        name: Text,
+        shorthand: bool,
+        arguments: Option<Vec<PatternArgument>>,
+        rest: bool,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternArgument {
+    pub span: Range<usize>,
+    pub label: Option<Text>,
+    pub pattern: Option<Pattern>,
 }
 
 /// Tokens in the dollar-sign family: `$`, `$$`, and `$n`.

@@ -7,7 +7,8 @@ module.exports = grammar({
 
   rules: {
     source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive, $.project_directive)), repeat(choice(
-      $.function_declaration, $.struct_declaration, $.enum_declaration, $.const_declaration,
+      $.function_declaration, $.struct_declaration, $.enum_declaration,
+      alias($.module_constant, $.const_declaration),
       $.collection_impl, $.operation_declaration, $.operation_impl, $.inherent_impl,
       $.type_declaration,
     ))),
@@ -204,7 +205,11 @@ module.exports = grammar({
       '=', field('value', $._expression), ';',
     ),
 
-    const_declaration: $ => seq(
+    module_constant: $ => seq(optional(field('visibility', 'pub')), $._const_binding),
+
+    const_declaration: $ => $._const_binding,
+
+    _const_binding: $ => seq(
       'const', field('binding', $._identifier), optional(seq(':', field('type', $.type_name))),
       '=', field('value', $._expression), ';',
     ),
@@ -223,7 +228,7 @@ module.exports = grammar({
 
     _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
-      $.if_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
+      $.if_expression, $.match_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
       $.numeric_literal, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
       $.implicit_parameter, $.pipeline_topic, $.partial_hole,
     ),
@@ -257,6 +262,38 @@ module.exports = grammar({
       'if', field('condition', $._if_condition), field('then', $.block),
       optional(seq('else', field('else', choice($.block, $.if_expression)))),
     )),
+
+    match_expression: $ => prec(1, seq(
+      'match', field('scrutinee', $._if_condition), '{',
+      optional(seq(nonemptyCommaList($.match_arm), optional(','))), '}',
+    )),
+
+    match_arm: $ => seq(field('pattern', $.pattern), '->', field('value', $._expression)),
+
+    pattern: $ => seq(
+      field('value', choice(
+        '_', $._identifier, $.qualified_name, $.integer, $.string, $.boolean, $.unit,
+        $.constructor_pattern,
+      )),
+      optional(seq('as', field('binding', $._identifier))),
+    ),
+
+    constructor_pattern: $ => choice(
+      seq(field('dot', '.'), field('name', $._identifier),
+        optional(field('arguments', $.pattern_arguments))),
+      seq(field('name', choice($._identifier, $.qualified_name)),
+        field('arguments', $.pattern_arguments)),
+    ),
+
+    pattern_arguments: $ => seq('(', optional(choice(
+      field('rest', '..'),
+      seq(nonemptyCommaList($.pattern_argument), optional(seq(',', optional(field('rest', '..'))))),
+    )), ')'),
+
+    pattern_argument: $ => choice(
+      seq(field('label', $._identifier), ':', optional(field('pattern', $.pattern))),
+      field('pattern', $.pattern),
+    ),
 
     call_expression: $ => prec(2, seq(
       field('callee', choice($._identifier, $.qualified_name, 'Self', $.field_expression)),

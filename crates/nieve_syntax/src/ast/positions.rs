@@ -7,9 +7,9 @@ use std::ops::Range;
 
 use super::{
     Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum, EnumField,
-    EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, ModuleImport,
-    Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text,
-    TypeDeclaration, TypeKind, TypeName,
+    EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, MatchArm,
+    ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, Pattern, PatternArgument,
+    PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 /// Visit every byte position of a node, letting `map` replace it.
@@ -98,6 +98,25 @@ fields! {
     Binding { span, name, ty, value }
     Argument { span, label, value }
     CollectionItem { key, value }
+    MatchArm { span, pattern, value }
+    Pattern { span, kind, alias }
+    PatternArgument { span, label, pattern }
+}
+
+impl MapPositions for PatternKind {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Bind(name) | Self::Path(name) => name.map_positions(map),
+            Self::Integer(value) | Self::String(value) => value.map_positions(map),
+            Self::Constructor {
+                name, arguments, ..
+            } => {
+                name.map_positions(map);
+                arguments.map_positions(map);
+            }
+            Self::Wildcard | Self::Unit | Self::Boolean(_) => {}
+        }
+    }
 }
 
 impl MapPositions for Item {
@@ -266,6 +285,15 @@ impl MapPositions for Expr {
                 name.map_positions(map);
                 type_arguments.map_positions(map);
                 arguments.map_positions(map);
+            }
+            Self::Match {
+                span,
+                scrutinee,
+                arms,
+            } => {
+                span.map_positions(map);
+                scrutinee.map_positions(map);
+                arms.map_positions(map);
             }
             Self::If {
                 span,

@@ -3,8 +3,9 @@ use tree_sitter::Node;
 use super::{
     Annotation, Argument, Binding, BindingKind, Block, CollectionImpl, CollectionItem, DollarKind,
     Enum, EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
-    ModuleImport, Name, Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement,
-    Struct, Text, TypeDeclaration, TypeKind, TypeName,
+    MatchArm, ModuleImport, Name, Operation, OperationImpl, Parameter, ParameterLabel, Pattern,
+    PatternArgument, PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind,
+    TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -345,6 +346,7 @@ fn binding(node: Node<'_>, source: &str) -> Binding {
             _ if mutable(node) => BindingKind::Var,
             _ => BindingKind::Let,
         },
+        public: node.child_by_field_name("visibility").is_some(),
         name: field(node, "binding", source),
         ty: type_field(node, "type", source),
         value: expression_field(node, "value", source),
@@ -431,6 +433,17 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "field_construction" => Some(Expr::Construct {
             span: node.byte_range(),
             arguments: arguments(node, source),
+        }),
+        "match_expression" => Some(Expr::Match {
+            span: node.byte_range(),
+            scrutinee: Box::new(expression_field(node, "scrutinee", source)?),
+            arms: children(node, "match_arm", |arm| MatchArm {
+                span: arm.byte_range(),
+                pattern: arm
+                    .child_by_field_name("pattern")
+                    .and_then(|node| pattern(node, source)),
+                value: expression_field(arm, "value", source),
+            }),
         }),
         "if_expression" => Some(Expr::If {
             span: node.byte_range(),
@@ -618,9 +631,55 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
+        | Expr::Match { span, .. }
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),
     }
+}
+
+fn pattern(node: Node<'_>, source: &str) -> Option<Pattern> {
+    let value = node.child_by_field_name("value")?;
+    let kind = match value.kind() {
+        "_" => PatternKind::Wildcard,
+        "identifier" => PatternKind::Bind(text(value, source)?),
+        "qualified_name" => PatternKind::Path(text(value, source)?),
+        "unit" => PatternKind::Unit,
+        "boolean" => PatternKind::Boolean(source.get(value.byte_range())? == "true"),
+        "integer" => PatternKind::Integer(literal(value, source)?),
+        "string" => PatternKind::String(literal(value, source)?),
+        "constructor_pattern" => {
+            let arguments = value.child_by_field_name("arguments");
+            PatternKind::Constructor {
+                name: field(value, "name", source)?,
+                shorthand: value.child_by_field_name("dot").is_some(),
+                rest: arguments.is_some_and(|args| args.child_by_field_name("rest").is_some()),
+                arguments: arguments.map(|args| {
+                    children(args, "pattern_argument", |argument| {
+                        let label = field(argument, "label", source);
+                        let nested = match argument.child_by_field_name("pattern") {
+                            Some(node) => pattern(node, source),
+                            None => label.clone().map(|name| Pattern {
+                                span: name.span.clone(),
+                                kind: PatternKind::Bind(name),
+                                alias: None,
+                            }),
+                        };
+                        PatternArgument {
+                            span: argument.byte_range(),
+                            label,
+                            pattern: nested,
+                        }
+                    })
+                }),
+            }
+        }
+        _ => return None,
+    };
+    Some(Pattern {
+        span: node.byte_range(),
+        kind,
+        alias: field(node, "binding", source),
+    })
 }
 
 fn arguments(node: Node<'_>, source: &str) -> Vec<Argument> {

@@ -1,0 +1,11 @@
+enum Payload { Marker(Unit), Count(Int), Label(String), Pair { x: Int, y: Int } }
+
+function present(_ input: Option<Payload>) -> Bool {
+    match input {
+        .Some(.Marker(())) -> true,
+        .Some(Payload::Count(-1)) -> false,
+        .Some(.Label("ready")) -> true,
+        .Some(.Pair(x:, ..) as whole) -> true,
+        _ -> false,
+    }
+}
