@@ -3292,6 +3292,18 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
 @65 Local syntax/valid/var_binding.nv:35..40 var value: Int
   definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+== syntax/valid
+-- syntax/valid/var_binding.nv
+@9 Function syntax/valid/var_binding.nv:9..15 function sample() -> Int
+  definition Some("syntax/valid/var_binding.nv:9..15") references syntax/valid/var_binding.nv:9..15
+@21 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references syntax/valid/var_binding.nv:21..24 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@35 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+@50 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
+@65 Local syntax/valid/var_binding.nv:35..40 var value: Int
+  definition Some("syntax/valid/var_binding.nv:35..40") references syntax/valid/var_binding.nv:35..40 syntax/valid/var_binding.nv:50..55 syntax/valid/var_binding.nv:65..70
 == semantics/invalid
 -- semantics/invalid/untyped_lambda.nv
 diag nv::semantic::untyped_lambda 28..34
@@ -3747,6 +3759,45 @@ diag nv::semantic::untyped_lambda 28..34
   definition Some("semantics/invalid/untyped_lambda.nv:9..12") references semantics/invalid/untyped_lambda.nv:9..12
 @18 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
   definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/untyped_lambda.nv:18..21 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+== semantics/invalid
+-- semantics/invalid/untyped_lambda.nv
+diag nv::semantic::untyped_lambda 28..34
+@9 Function semantics/invalid/untyped_lambda.nv:9..12 function run() -> Int
+  definition Some("semantics/invalid/untyped_lambda.nv:9..12") references semantics/invalid/untyped_lambda.nv:9..12
+@18 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/untyped_lambda.nv:18..21 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+== semantics/invalid
+-- semantics/invalid/untyped_lambda.nv
+diag nv::semantic::untyped_lambda 28..34
+@9 Function semantics/invalid/untyped_lambda.nv:9..12 function run() -> Int
+  definition Some("semantics/invalid/untyped_lambda.nv:9..12") references semantics/invalid/untyped_lambda.nv:9..12
+@18 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/untyped_lambda.nv:18..21 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+== semantics/invalid
+-- semantics/invalid/untyped_lambda.nv
+diag nv::semantic::untyped_lambda 28..34
+@9 Function semantics/invalid/untyped_lambda.nv:9..12 function run() -> Int
+  definition Some("semantics/invalid/untyped_lambda.nv:9..12") references semantics/invalid/untyped_lambda.nv:9..12
+@18 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/untyped_lambda.nv:18..21 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+== semantics/valid
+-- semantics/valid/unit_value.nv
+@9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
+  definition Some("semantics/valid/unit_value.nv:9..21") references semantics/valid/unit_value.nv:9..21
+@27 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
+@34 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/unit_value.nv:34..38 <bundled nv>/src/core.nv:438..442
+@40 BuiltinType <bundled nv>/src/text.nv:224..230 pub type String;
+  definition Some("<bundled nv>/src/text.nv:224..230") references semantics/valid/unit_value.nv:40..46 <bundled nv>/src/text.nv:224..230 <bundled nv>/src/text.nv:261..267 <bundled nv>/src/text.nv:347..353 <bundled nv>/src/text.nv:395..401 <bundled nv>/src/text.nv:481..487 <bundled nv>/src/text.nv:492..498 <bundled nv>/src/outcome.nv:1717..1723
+@55 Enum <bundled nv>/src/outcome.nv:772..778 pub enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+  definition Some("<bundled nv>/src/outcome.nv:772..778") references semantics/valid/unit_value.nv:27..33 semantics/valid/unit_value.nv:55..57 <bundled nv>/src/outcome.nv:772..778 <bundled nv>/src/outcome.nv:824..830 <bundled nv>/src/outcome.nv:1170..1176 <bundled nv>/src/outcome.nv:1329..1335 <bundled nv>/src/control.nv:335..341 <bundled nv>/src/control.nv:541..547
 == semantics/valid
 -- semantics/valid/unit_value.nv
 @9 Function semantics/valid/unit_value.nv:9..21 function acknowledged() -> Result<Unit, String>
