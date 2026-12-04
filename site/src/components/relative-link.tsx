@@ -28,9 +28,8 @@ export function relativeMarkdownLink(slugs: string[]) {
     const splat = to.startsWith(`${docsRoute}/`)
       ? to.slice(docsRoute.length + 1)
       : to.replace(/^\//, '');
-    const { href: _href, ...rest } = props;
     return (
-      <Link to="/docs/$" params={{ _splat: splat }} {...rest}>
+      <Link to="/docs/$" params={{ _splat: splat }} {...props}>
         {children}
       </Link>
     );

@@ -94,3 +94,9 @@ pre code span.nv-parameter { color: var(--nv-parameter) !important; }
 .reference-alert-caution {
   --reference-alert: var(--nv-number);
 }
+
+.shiki .line.guide-code-diagnostic {
+  --fd-counter-color: var(--color-red-500);
+  box-shadow: inset 2px 0 var(--color-red-500);
+  background: color-mix(in srgb, var(--color-red-500) 9%, transparent);
+}
