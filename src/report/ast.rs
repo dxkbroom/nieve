@@ -230,6 +230,14 @@ fn block(f: &mut fmt::Formatter<'_>, block: &Block, depth: usize) -> fmt::Result
     for statement in &block.statements {
         match statement {
             Statement::Binding(declaration) => binding(f, declaration, depth + 1)?,
+            Statement::Defer(defer) => {
+                if let Some(exit) = &defer.exit {
+                    writeln!(f, "{:indent$}Defer {}", "", text(Some(exit)))?;
+                } else {
+                    writeln!(f, "{:indent$}Defer", "")?;
+                }
+                self::block(f, &defer.body, depth + 2)?;
+            }
             Statement::While(loop_) => {
                 if let Some(label) = &loop_.label {
                     writeln!(f, "{:indent$}While {}", "", text(Some(label)))?;
