@@ -1,6 +1,7 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Card, Cards } from 'fumadocs-ui/components/card';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
-import { ArrowRight } from 'lucide-react';
 import { guides } from '../../../content/guides';
 import { baseOptions } from '@/lib/layout.shared';
 
@@ -18,30 +19,18 @@ function GuideIndex() {
   return (
     <HomeLayout {...baseOptions()}>
       <div className="mx-auto w-full max-w-4xl px-6 py-12 sm:py-20">
-        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Guides</h1>
-        <p className="mt-4 max-w-xl text-lg leading-relaxed text-fd-muted-foreground">
+        <h1 className="text-4xl font-semibold tracking-tight">Guides</h1>
+        <p className="mb-8 mt-4 max-w-xl text-lg leading-relaxed text-fd-muted-foreground">
           Learn how Nieve’s callables work through examples you can change and inspect.
         </p>
-        <ul aria-label="Guide chapters" className="mt-10 divide-y border-y">
+        <Cards aria-label="Guide chapters" className="grid-cols-1 sm:grid-cols-3">
           {guides.map((guide) => (
-            <li key={guide.slug}>
-              <Link
-                to="/guides/$chapter"
-                params={{ chapter: guide.slug }}
-                className="group flex items-center justify-between gap-4 px-2 py-6 hover:bg-fd-accent/50 focus-visible:outline-2 focus-visible:outline-fd-ring"
-              >
-                <span>
-                  <span className="block text-xl font-semibold">{guide.title}</span>
-                  <span className="mt-1 block text-fd-muted-foreground">{guide.description}</span>
-                </span>
-                <ArrowRight aria-hidden className="size-5 shrink-0 text-fd-muted-foreground group-hover:text-fd-primary" />
-              </Link>
-            </li>
+            <Card key={guide.slug} href={`/guides/${guide.slug}`} title={guide.title} description={guide.description} />
           ))}
-        </ul>
-        <p className="mt-6 text-sm leading-relaxed text-fd-muted-foreground">
-          Examples are checked for syntax and types. Nieve currently checks programs without executing them.
-        </p>
+        </Cards>
+        <Callout title="Examples are checked">
+          Nieve checks the syntax and types of each example during the site build. You can inspect the checker output in the guides.
+        </Callout>
       </div>
     </HomeLayout>
   );

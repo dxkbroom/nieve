@@ -95,38 +95,8 @@ pre code span.nv-parameter { color: var(--nv-parameter) !important; }
   --reference-alert: var(--nv-number);
 }
 
-.guide-verbosity {
-  min-height: 1.5rem;
-}
-
-.guide-code {
-  display: block;
-  min-width: max-content;
-}
-
-.guide-code-line {
-  display: inline-block;
-  min-height: 1lh;
-  min-width: 100%;
-  padding-inline: 1rem;
-  border-inline-start: 2px solid transparent;
-}
-
-.guide-code-focus {
-  border-inline-start-color: var(--reference-alert);
-  background: color-mix(in srgb, var(--reference-alert) 8%, transparent);
-}
-
-.guide-code-diagnostic {
-  border-inline-start-color: var(--color-red-500);
+.shiki .line.guide-code-diagnostic {
+  --fd-counter-color: var(--color-red-500);
+  box-shadow: inset 2px 0 var(--color-red-500);
   background: color-mix(in srgb, var(--color-red-500) 9%, transparent);
-}
-
-.guide-line-number {
-  display: inline-block;
-  min-width: 2ch;
-  margin-inline-end: 1rem;
-  color: var(--color-fd-muted-foreground);
-  text-align: end;
-  user-select: none;
 }
