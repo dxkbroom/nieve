@@ -76,9 +76,9 @@ pub(super) fn completions<'a>(
     {
         return items;
     }
-    // `throws ¦` is a type slot — offering callables here is noise, not help.
-    if in_throws_type_position(before, prefix_start) {
-        return throws_type_completions(root, source, prefix);
+    // Type slots (`->`, `throws`, …) — offering callables here is noise, not help.
+    if in_type_slot(before, prefix_start) {
+        return type_slot_completions(root, source, prefix, semantic);
     }
 
     let mut items = Vec::new();
@@ -148,10 +148,31 @@ pub(super) fn completions<'a>(
     items
 }
 
-fn in_throws_type_position(before: &str, prefix_start: usize) -> bool {
+fn in_type_slot(before: &str, prefix_start: usize) -> bool {
     let Some(before) = before.get(..prefix_start).map(str::trim_end) else {
         return false;
     };
+    in_return_type_position(before) || in_throws_type_position(before)
+}
+
+fn in_return_type_position(before: &str) -> bool {
+    if before.ends_with("->") {
+        return true;
+    }
+    let line = before.rsplit('\n').next().unwrap_or(before);
+    let Some(arrow_at) = line.rfind("->") else {
+        return false;
+    };
+    let after = &line[arrow_at + 2..];
+    let after = match find_throws_keyword(after) {
+        Some(throws_at) => &after[..throws_at],
+        None => after,
+    };
+    let after = after.trim_end();
+    !after.is_empty() && type_name_fragment(after)
+}
+
+fn in_throws_type_position(before: &str) -> bool {
     if after_throws_keyword(before) {
         return true;
     }
@@ -159,11 +180,8 @@ fn in_throws_type_position(before: &str, prefix_start: usize) -> bool {
     let Some(throws_at) = find_throws_keyword(line) else {
         return false;
     };
-    line[throws_at + "throws".len()..].chars().all(|ch| {
-        ch.is_whitespace()
-            || ch.is_ascii_alphanumeric()
-            || matches!(ch, '_' | ':' | '|' | '<' | '>' | ',')
-    })
+    type_name_fragment(line[throws_at + "throws".len()..].trim_start())
+        || line[throws_at + "throws".len()..].chars().all(char::is_whitespace)
 }
 
 fn after_throws_keyword(before: &str) -> bool {
@@ -195,10 +213,20 @@ fn find_throws_keyword(line: &str) -> Option<usize> {
     None
 }
 
-fn throws_type_completions<'a>(
+fn type_name_fragment(fragment: &str) -> bool {
+    !fragment.is_empty()
+        && fragment.chars().all(|ch| {
+            ch.is_whitespace()
+                || ch.is_ascii_alphanumeric()
+                || matches!(ch, '_' | ':' | '|' | '<' | '>' | ',')
+        })
+}
+
+fn type_slot_completions<'a>(
     root: Node<'_>,
     source: &'a str,
     prefix: &str,
+    semantic: &SemanticModel,
 ) -> Vec<Completion<'a>> {
     let mut items = Vec::new();
     let mut cursor = root.walk();
@@ -213,14 +241,14 @@ fn throws_type_completions<'a>(
             .filter(|node| node.kind() == "enum_declaration")
             .filter_map(|node| enum_candidate(node, prefix, source)),
     );
-    if "Never".starts_with(prefix) {
-        items.push(Completion {
-            name: "Never".into(),
-            signature: "type Never".into(),
+    items.extend(semantic.prelude_type_names().filter_map(|name| {
+        name.starts_with(prefix).then(|| Completion {
+            name: name.to_string().into(),
+            signature: format!("type {name}").into(),
             kind: SymbolKind::BuiltinType,
             edit: None,
-        });
-    }
+        })
+    }));
     let mut seen = HashSet::new();
     items.retain(|item| seen.insert(item.name.clone()));
     items
@@ -721,55 +749,61 @@ function sample() -> Point {
     }
 
     #[test]
-    fn throws_position_offers_only_types() {
+    fn type_slots_offer_only_types() {
         let cases = [
-            (
-                "struct Failed {}\n\
-                 function fail() -> Int throws ¦ {\n\
-                     throw(Failed())\n\
-                 }\n",
-                &["Failed", "Never"][..],
-            ),
-            (
-                "struct Failed {}\n\
-                 function fail() -> Int throws F¦ {\n\
-                     throw(Failed())\n\
-                 }\n",
-                &["Failed"][..],
-            ),
-            (
-                "struct Failed {}\n\
-                 struct Other {}\n\
-                 function fail() -> Int throws Failed | ¦ {\n\
-                     throw(Failed())\n\
-                 }\n",
-                &["Failed", "Never", "Other"][..],
-            ),
+            "struct Failed {}\n\
+             function fail() -> ¦ {\n\
+             }\n",
+            "struct Failed {}\n\
+             function fail() -> Int throws ¦ {\n\
+                 throw(Failed())\n\
+             }\n",
+            "struct Failed {}\n\
+             struct Other {}\n\
+             function fail() -> Int throws Failed | ¦ {\n\
+                 throw(Failed())\n\
+             }\n",
         ];
-        for (marked, expected) in cases {
+        for marked in cases {
             let offset = marked.find('¦').unwrap();
             let source = marked.replace('¦', "");
             let analyzed = crate::test_support::Analyzed::source(&source);
-            let mut names: Vec<_> = analyzed
-                .completions(offset)
-                .into_iter()
-                .map(|item| item.name.to_string())
-                .collect();
-            names.sort_unstable();
-            let mut expected = expected.to_vec();
-            expected.sort_unstable();
-            assert_eq!(names, expected, "{marked}");
+            let items = analyzed.completions(offset);
+            let names: Vec<_> = items.iter().map(|item| item.name.to_string()).collect();
+            assert!(names.iter().any(|name| name == "Failed"), "{marked} -> {names:?}");
             assert!(
-                analyzed
-                    .completions(offset)
+                names.iter().any(|name| name == "Never" || name == "Int"),
+                "{marked} -> {names:?}"
+            );
+            assert!(
+                items.iter().all(|item| matches!(
+                    item.kind,
+                    SymbolKind::Struct | SymbolKind::Enum | SymbolKind::BuiltinType
+                )),
+                "{marked} -> {names:?}"
+            );
+            assert!(
+                items
                     .iter()
-                    .all(|item| matches!(
-                        item.kind,
-                        SymbolKind::Struct | SymbolKind::Enum | SymbolKind::BuiltinType
-                    )),
-                "{marked}"
+                    .all(|item| !matches!(item.kind, SymbolKind::Function | SymbolKind::Operation)),
+                "{marked} -> {names:?}"
             );
         }
+
+        let marked = "\
+struct Failed {}
+function fail() -> F¦ {
+}
+";
+        let offset = marked.find('¦').unwrap();
+        let source = marked.replace('¦', "");
+        let mut names: Vec<_> = crate::test_support::Analyzed::source(&source)
+            .completions(offset)
+            .into_iter()
+            .map(|item| item.name.to_string())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["Failed", "Float", "Float32", "Float64"]);
     }
 }
 

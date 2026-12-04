@@ -40,6 +40,44 @@ pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnost
     diagnostics.sort_by_key(|diagnostic| diagnostic.span.start);
 }
 
+fn missing_token_message(node: Node<'_>) -> String {
+    if node.kind() == "identifier"
+        && let Some(parent) = node.parent()
+        && parent.kind() == "type_name"
+    {
+        if under_field(parent, "return_type") {
+            return "expected a return type".into();
+        }
+        if under_field(parent, "error_type") {
+            return "expected an error type".into();
+        }
+        if under_field(parent, "type") {
+            return "expected a type".into();
+        }
+    }
+    format!("expected `{}`", node.kind())
+}
+
+fn under_field(node: Node<'_>, field: &str) -> bool {
+    let mut current = node;
+    while let Some(parent) = current.parent() {
+        if parent
+            .child_by_field_name(field)
+            .is_some_and(|child| child.id() == current.id() || contains(child, current))
+        {
+            return true;
+        }
+        current = parent;
+    }
+    false
+}
+
+fn contains(parent: Node<'_>, child: Node<'_>) -> bool {
+    let range = parent.byte_range();
+    let child = child.byte_range();
+    range.start <= child.start && child.end <= range.end
+}
+
 fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
     if let Some((offset, message)) =
         attribute::missing_part(node).or_else(|| project::missing_part(node))
@@ -52,7 +90,7 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
     } else if node.is_missing() {
         diagnostics.push(Diagnostic {
             code: "nv::syntax::missing_token",
-            message: format!("expected `{}`", node.kind()),
+            message: missing_token_message(node),
             span: node.byte_range(),
         });
     } else if node.is_error() {
@@ -119,6 +157,19 @@ mod tests {
         assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
         assert_eq!(diagnostics[0].code, "nv::syntax::missing_token");
         assert_eq!(diagnostics[0].message, "expected `identifier`");
+    }
+
+    #[test]
+    fn missing_return_type_names_the_slot() {
+        let source = indoc! {"
+            function fail() -> {
+            }
+        "};
+        let parsed = parse(source).unwrap();
+        let diagnostics = parsed.syntax_diagnostics();
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code, "nv::syntax::missing_token");
+        assert_eq!(diagnostics[0].message, "expected a return type");
     }
 
     #[test]

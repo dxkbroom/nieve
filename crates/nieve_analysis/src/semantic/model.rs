@@ -411,6 +411,11 @@ impl SemanticModel {
         self.visible_locals(offset).any(|local| local.name == name)
     }
 
+    /// Prelude type names available in type slots (`Int`, `Never`, `String`, …).
+    pub(crate) fn prelude_type_names(&self) -> impl Iterator<Item = &str> {
+        self.core.prelude_type_names()
+    }
+
     pub(crate) fn constant_symbols(&self) -> impl Iterator<Item = Symbol> {
         self.declarations
             .iter()
