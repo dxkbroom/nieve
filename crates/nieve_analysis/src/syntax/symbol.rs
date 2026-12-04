@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use tree_sitter::Node;
 
 use super::Completion;
-use super::{argument_label, call};
-use crate::semantic::{SemanticModel, Symbol, SymbolKind};
+use super::{CompletionEdit, argument_label, call};
+use crate::semantic::{ItemKey, SemanticModel, Symbol, SymbolKind};
 
 pub(super) fn completions<'a>(
     root: Node<'_>,
@@ -27,11 +27,9 @@ pub(super) fn completions<'a>(
         .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .next()
         .unwrap_or_default();
-    if let Some(base) = before[..before.len() - prefix.len()]
-        .trim_end()
-        .strip_suffix('.')
-    {
-        let end = before[..before.len() - prefix.len()]
+    let prefix_start = offset - prefix.len();
+    if let Some(base) = before[..prefix_start].trim_end().strip_suffix('.') {
+        let end = before[..prefix_start]
             .rfind('.')
             .unwrap_or_else(|| base.trim_end().len());
         let fields = semantic
@@ -71,29 +69,26 @@ pub(super) fn completions<'a>(
         if !fields.is_empty() {
             return fields;
         }
-        return semantic
-            .enum_shorthands
-            .iter()
-            .rev()
-            .find(|(offset, _)| *offset == end)
-            .map_or_else(Vec::new, |(_, key)| {
-                semantic
-                    .enum_variants
-                    .get(key)
-                    .into_iter()
-                    .flatten()
-                    .filter(|(name, _)| name.as_str().starts_with(prefix))
-                    .map(|(name, signature)| Completion {
-                        name: name.to_string().into(),
-                        signature: signature.clone().into(),
-                        kind: SymbolKind::Enum,
-                        edit: None,
-                    })
-                    .collect()
-            });
+        return enum_variant_completions(root, source, offset, end, prefix_start, prefix, semantic);
+    }
+    if let Some(items) =
+        qualified_enum_variants(before, source, offset, prefix_start, prefix, semantic)
+    {
+        return items;
     }
 
-    let mut items = argument_label::complete(root, source, offset, prefix, callables, semantic);
+    let mut items = Vec::new();
+    items.extend(expected_shorthand_completions(
+        root,
+        source,
+        offset,
+        prefix_start,
+        prefix,
+        semantic,
+    ));
+    items.extend(argument_label::complete(
+        root, source, offset, prefix, callables, semantic,
+    ));
     items.extend(
         semantic
             .operations
@@ -132,6 +127,12 @@ pub(super) fn completions<'a>(
             .filter(|node| node.kind() == "struct_declaration")
             .filter_map(|node| struct_candidate(node, prefix, source)),
     );
+    let mut cursor = root.walk();
+    items.extend(
+        root.named_children(&mut cursor)
+            .filter(|node| node.kind() == "enum_declaration")
+            .filter_map(|node| enum_candidate(node, prefix, source)),
+    );
     items.extend(callables.iter().filter_map(|function| {
         let symbol = function_symbol(function.node, function.source)?;
         candidate(symbol, prefix, function.source)
@@ -141,6 +142,261 @@ pub(super) fn completions<'a>(
         matches!(item.kind, SymbolKind::ArgumentLabel) || seen.insert(item.name.clone())
     });
     items
+}
+
+fn qualified_enum_variants<'a>(
+    before: &str,
+    source: &str,
+    offset: usize,
+    prefix_start: usize,
+    prefix: &str,
+    semantic: &SemanticModel,
+) -> Option<Vec<Completion<'a>>> {
+    let base = before[..prefix_start].trim_end().strip_suffix("::")?;
+    let type_name = base
+        .rsplit(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .next()
+        .filter(|name| !name.is_empty())?;
+    let key = enum_key_named(semantic, type_name)?;
+    let end = identifier_end(source, offset);
+    Some(
+        semantic
+            .enum_variants
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .filter(|variant| variant.name.as_str().starts_with(prefix))
+            .map(|variant| {
+                let (replacement, snippet) =
+                    variant_insert(variant.name.as_str(), false, variant.has_payload);
+                Completion {
+                    name: variant.name.to_string().into(),
+                    signature: format!("{type_name}::{}", variant.name).into(),
+                    kind: SymbolKind::Enum,
+                    edit: Some(CompletionEdit {
+                        range: prefix_start..end,
+                        replacement,
+                        snippet,
+                    }),
+                }
+            })
+            .collect(),
+    )
+}
+
+fn expected_shorthand_completions<'a>(
+    root: Node<'_>,
+    source: &str,
+    offset: usize,
+    prefix_start: usize,
+    prefix: &str,
+    semantic: &SemanticModel,
+) -> Vec<Completion<'a>> {
+    let Some(key) = expected_enum_in_expression(root, source, offset, prefix_start, semantic) else {
+        return Vec::new();
+    };
+    let end = identifier_end(source, offset);
+    semantic
+        .enum_variants
+        .get(&key)
+        .into_iter()
+        .flatten()
+        .filter(|variant| {
+            let label = format!(".{}", variant.name.as_str());
+            variant.name.as_str().starts_with(prefix) || label.starts_with(prefix)
+        })
+        .map(|variant| {
+            let label = format!(".{}", variant.name.as_str());
+            let (replacement, snippet) =
+                variant_insert(variant.name.as_str(), true, variant.has_payload);
+            Completion {
+                name: label.into(),
+                signature: variant.signature.clone().into(),
+                kind: SymbolKind::Enum,
+                edit: Some(CompletionEdit {
+                    range: prefix_start..end,
+                    replacement,
+                    snippet,
+                }),
+            }
+        })
+        .collect()
+}
+
+fn expected_enum_in_expression(
+    root: Node<'_>,
+    source: &str,
+    offset: usize,
+    prefix_start: usize,
+    semantic: &SemanticModel,
+) -> Option<ItemKey> {
+    let before = source.get(..prefix_start)?.trim_end();
+    if before.ends_with(':') && !before.ends_with("::") {
+        return None;
+    }
+    let expression_start = before.is_empty()
+        || before.ends_with('=')
+        || before.ends_with('(')
+        || before.ends_with(',')
+        || before.ends_with('{');
+    if !expression_start {
+        return None;
+    }
+    let name = expected_type_name(root, source, offset)?;
+    enum_key_named(semantic, name)
+}
+
+fn enum_variant_completions<'a>(
+    root: Node<'_>,
+    source: &str,
+    offset: usize,
+    dot: usize,
+    prefix_start: usize,
+    prefix: &str,
+    semantic: &SemanticModel,
+) -> Vec<Completion<'a>> {
+    let Some(key) = expected_enum_key(root, source, dot, semantic) else {
+        return Vec::new();
+    };
+    let end = identifier_end(source, offset);
+    semantic
+        .enum_variants
+        .get(&key)
+        .into_iter()
+        .flatten()
+        .filter(|variant| variant.name.as_str().starts_with(prefix))
+        .map(|variant| {
+            let (replacement, snippet) =
+                variant_insert(variant.name.as_str(), false, variant.has_payload);
+            Completion {
+                name: variant.name.to_string().into(),
+                signature: variant.signature.clone().into(),
+                kind: SymbolKind::Enum,
+                edit: Some(CompletionEdit {
+                    range: prefix_start..end,
+                    replacement,
+                    snippet,
+                }),
+            }
+        })
+        .collect()
+}
+
+fn variant_insert(name: &str, leading_dot: bool, has_payload: bool) -> (String, Option<String>) {
+    let base = if leading_dot {
+        format!(".{name}")
+    } else {
+        name.to_owned()
+    };
+    if has_payload {
+        (format!("{base}()"), Some(format!("{base}($0)")))
+    } else {
+        (base, None)
+    }
+}
+
+fn identifier_end(source: &str, offset: usize) -> usize {
+    offset
+        + source[offset..]
+            .bytes()
+            .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+            .count()
+}
+
+fn expected_enum_key(
+    root: Node<'_>,
+    source: &str,
+    dot: usize,
+    semantic: &SemanticModel,
+) -> Option<ItemKey> {
+    if let Some((_, key)) = semantic
+        .enum_shorthands
+        .iter()
+        .rev()
+        .find(|(offset, _)| *offset == dot)
+    {
+        return Some(*key);
+    }
+    if !is_shorthand_dot(source, dot) {
+        return None;
+    }
+    let name = expected_type_name(root, source, dot)?;
+    enum_key_named(semantic, name)
+}
+
+fn enum_key_named(semantic: &SemanticModel, name: &str) -> Option<ItemKey> {
+    semantic
+        .enum_variants
+        .keys()
+        .find(|key| key.name.as_str() == name)
+        .copied()
+}
+
+fn is_shorthand_dot(source: &str, dot: usize) -> bool {
+    if source.as_bytes().get(dot) != Some(&b'.') {
+        return false;
+    }
+    let Some(before) = source.get(..dot) else {
+        return false;
+    };
+    let before = before.trim_end();
+    before.is_empty()
+        || before.ends_with('=')
+        || before.ends_with('(')
+        || before.ends_with(',')
+        || before.ends_with('{')
+}
+
+fn expected_type_name<'a>(root: Node<'_>, source: &'a str, offset: usize) -> Option<&'a str> {
+    let mut node = node_at(root, offset)?;
+    loop {
+        match node.kind() {
+            "let_statement" => return type_annotation_name(node, source),
+            "function_declaration" | "initializer_declaration" => {
+                return node
+                    .child_by_field_name("return_type")
+                    .and_then(|ty| type_identifier(ty, source));
+            }
+            "ERROR" => {
+                if let Some(name) = error_type_name(node, source) {
+                    return Some(name);
+                }
+            }
+            _ => {}
+        }
+        node = node.parent()?;
+    }
+}
+
+fn node_at(root: Node<'_>, offset: usize) -> Option<Node<'_>> {
+    let end = root.end_byte();
+    if end == 0 {
+        return None;
+    }
+    if offset >= end {
+        return root.descendant_for_byte_range(end.saturating_sub(1), end);
+    }
+    root.descendant_for_byte_range(offset, offset + 1).or_else(|| {
+        offset
+            .checked_sub(1)
+            .and_then(|start| root.descendant_for_byte_range(start, offset))
+    })
+}
+
+fn type_annotation_name<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
+    node.child_by_field_name("type")
+        .and_then(|ty| type_identifier(ty, source))
+}
+
+fn type_identifier<'a>(ty: Node<'_>, source: &'a str) -> Option<&'a str> {
+    source.get(ty.child_by_field_name("name")?.byte_range())
+}
+
+fn error_type_name<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .find(|child| child.kind() == "type_name")
+        .and_then(|ty| type_identifier(ty, source))
 }
 
 fn parameter_scope(root: Node<'_>, offset: usize) -> Option<Node<'_>> {
@@ -168,6 +424,20 @@ pub(super) fn struct_candidate<'a>(
         name: name.into(),
         signature: format!("struct {name}").into(),
         kind: SymbolKind::Struct,
+        edit: None,
+    })
+}
+
+fn enum_candidate<'a>(
+    enumeration: Node<'_>,
+    prefix: &str,
+    source: &'a str,
+) -> Option<Completion<'a>> {
+    let name = source.get(enumeration.child_by_field_name("name")?.byte_range())?;
+    (!name.is_empty() && name.starts_with(prefix)).then(|| Completion {
+        name: name.into(),
+        signature: format!("enum {name}").into(),
+        kind: SymbolKind::Enum,
         edit: None,
     })
 }
@@ -200,4 +470,171 @@ fn parameter_symbol(parameter: Node<'_>, source: &str) -> Option<Symbol> {
         definition: parameter.child_by_field_name("binding")?.byte_range(),
         kind: SymbolKind::Parameter,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::SymbolKind;
+
+    #[test]
+    fn completes_enum_variant_shorthand() {
+        let cases = [
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let slot: Slot<Int> = .¦\n\
+                 }",
+                &["Empty", "Filled"][..],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let slot: Slot<Int> = .Em¦\n\
+                 }",
+                &["Empty"],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let slot: Slot = .¦\n\
+                 }",
+                &["Empty", "Filled"],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     .¦\n\
+                 }",
+                &["Empty", "Filled"],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let slot: Slot<Int> = .¦;\n\
+                     slot\n\
+                 }",
+                &["Empty", "Filled"],
+            ),
+        ];
+        for (marked, expected) in cases {
+            let offset = marked.find('¦').unwrap();
+            let source = marked.replace('¦', "");
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let mut names: Vec<_> = analyzed
+                .completions(offset)
+                .into_iter()
+                .filter(|item| matches!(item.kind, SymbolKind::Enum))
+                .filter(|item| !item.name.starts_with('.'))
+                .filter(|item| item.name != "Slot")
+                .map(|item| item.name.to_string())
+                .collect();
+            names.sort_unstable();
+            let mut expected = expected.to_vec();
+            expected.sort_unstable();
+            assert_eq!(names, expected, "{marked}");
+        }
+    }
+
+    #[test]
+    fn completes_expected_enum_variants_in_expressions() {
+        let cases = [
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let whoami: Slot = ¦\n\
+                 }",
+                &[".Empty", ".Filled", "Slot"][..],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let whoami: Slot<Int> = ¦\n\
+                 }",
+                &[".Empty", ".Filled", "Slot"][..],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     ¦\n\
+                 }",
+                &[".Empty", ".Filled", "Slot"][..],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let whoami: Slot<Int> = .Em¦\n\
+                 }",
+                &["Empty"][..],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let whoami: Slot<Int> = Slot::¦\n\
+                 }",
+                &["Empty", "Filled"][..],
+            ),
+            (
+                "enum Slot<T> { Empty, Filled(T), }\n\
+                 function sample() -> Slot<Int> {\n\
+                     let whoami: Slot<Int> = S¦\n\
+                 }",
+                &["Slot"][..],
+            ),
+        ];
+        for (marked, expected) in cases {
+            let offset = marked.find('¦').unwrap();
+            let source = marked.replace('¦', "");
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let mut names: Vec<_> = analyzed
+                .completions(offset)
+                .into_iter()
+                .filter(|item| matches!(item.kind, SymbolKind::Enum))
+                .map(|item| item.name.to_string())
+                .collect();
+            names.sort_unstable();
+            let mut expected = expected.to_vec();
+            expected.sort_unstable();
+            assert_eq!(names, expected, "{marked}");
+        }
+    }
+
+    #[test]
+    fn inserts_payload_parens_for_enum_variants() {
+        let marked = "\
+enum Slot<T> { Empty, Filled(T), }
+function sample() -> Slot<Int> {
+    let whoami: Slot<Int> = ¦
+}";
+        let offset = marked.find('¦').unwrap();
+        let source = marked.replace('¦', "");
+        let analyzed = crate::test_support::Analyzed::source(&source);
+        let items = analyzed.completions(offset);
+        let empty = items.iter().find(|item| item.name == ".Empty").unwrap();
+        let empty_edit = empty.edit.as_ref().unwrap();
+        assert_eq!(empty_edit.replacement, ".Empty");
+        assert_eq!(empty_edit.snippet, None);
+
+        let filled = items.iter().find(|item| item.name == ".Filled").unwrap();
+        let filled_edit = filled.edit.as_ref().unwrap();
+        assert_eq!(filled_edit.replacement, ".Filled()");
+        assert_eq!(filled_edit.snippet.as_deref(), Some(".Filled($0)"));
+    }
+
+    #[test]
+    fn still_completes_struct_names_in_expressions() {
+        let marked = "\
+struct Point { x: Int, y: Int }
+function sample() -> Point {
+    let point: Point = ¦
+}";
+        let offset = marked.find('¦').unwrap();
+        let source = marked.replace('¦', "");
+        let analyzed = crate::test_support::Analyzed::source(&source);
+        let names: Vec<_> = analyzed
+            .completions(offset)
+            .into_iter()
+            .map(|item| item.name.to_string())
+            .collect();
+        assert!(names.iter().any(|name| name == "Point"), "{names:?}");
+    }
 }

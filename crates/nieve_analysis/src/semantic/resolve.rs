@@ -16,9 +16,9 @@ use crate::{Diagnostic, FileId, ast};
 
 use super::CoreTypes;
 use super::model::{
-    BodyKey, CallableParameter, CallableSignature, Declaration, DefKey, FieldSymbol, FunctionInfo,
-    FunctionKey, ItemKey, ItemKind, Local, Parameter, Reference, ResolvedCall, SemanticModel,
-    SpannedName, SymbolKind,
+    BodyKey, CallableParameter, CallableSignature, Declaration, DefKey, EnumVariantSymbol,
+    FieldSymbol, FunctionInfo, FunctionKey, ItemKey, ItemKind, Local, Parameter, Reference,
+    ResolvedCall, SemanticModel, SpannedName, SymbolKind,
 };
 use super::{
     core,
@@ -906,7 +906,12 @@ pub(crate) fn analyze_scope(
             else {
                 continue;
             };
-            for variant in enumeration.shape().variants {
+            let shape = enumeration.shape();
+            model
+                .enum_variants
+                .entry(enumeration.key)
+                .or_insert_with(|| enum_variant_symbols(&shape));
+            for variant in shape.variants {
                 let Some(variant_name) = variant.name else {
                     continue;
                 };
@@ -3350,16 +3355,11 @@ impl SemanticModel {
             self.enum_shorthands.push((span.start, enumeration.key));
             self.enum_variants
                 .entry(enumeration.key)
-                .or_insert_with(|| {
-                    shape
-                        .variants
-                        .iter()
-                        .filter_map(|variant| {
-                            let name = variant.name?;
-                            Some((name, format!(".{}", name)))
-                        })
-                        .collect()
-                });
+                .or_insert_with(|| enum_variant_symbols(&shape));
+        }
+        // Bare `.` while typing — keep the expected enum for completion and stop.
+        if name.text.as_str().is_empty() {
+            return None;
         }
         let qualified = format!("{}::{}", enumeration.key.name, name.text);
         let callee = Text {
@@ -4363,6 +4363,46 @@ impl SemanticModel {
 
 fn is_constructor(function: &FunctionInfo) -> bool {
     function.owner.is_some() || function.definition.is_struct()
+}
+
+fn enum_variant_symbols(shape: &records::EnumShape) -> Vec<EnumVariantSymbol> {
+    shape
+        .variants
+        .iter()
+        .filter_map(|variant| {
+            let name = variant.name?;
+            let (signature, has_payload) = match &variant.payload {
+                records::VariantShapePayload::Unit => (format!(".{name}"), false),
+                records::VariantShapePayload::Positional(ty) => {
+                    let payload = ty
+                        .as_ref()
+                        .map_or_else(|| "?".into(), ToString::to_string);
+                    (format!(".{name}({payload})"), true)
+                }
+                records::VariantShapePayload::Named(fields) => {
+                    let params = fields
+                        .iter()
+                        .map(|(field, ty)| {
+                            let ty = ty
+                                .as_ref()
+                                .map_or_else(|| "?".into(), ToString::to_string);
+                            match field {
+                                Some(field) => format!("{field}: {ty}"),
+                                None => ty,
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    (format!(".{name}({params})"), true)
+                }
+            };
+            Some(EnumVariantSymbol {
+                name,
+                signature,
+                has_payload,
+            })
+        })
+        .collect()
 }
 
 fn named_variant_signature(
