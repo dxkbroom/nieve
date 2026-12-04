@@ -189,7 +189,7 @@ impl MapPositions for Expr {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
             Self::Name(text) => text.map_positions(map),
-            Self::DefaultArgument(span) => span.map_positions(map),
+            Self::DefaultArgument(span) | Self::Unit(span) => span.map_positions(map),
             Self::Pipeline { span, left, stage } | Self::Compose { span, left, stage } => {
                 span.map_positions(map);
                 left.map_positions(map);

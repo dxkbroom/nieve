@@ -338,6 +338,7 @@ pub enum Expr {
         items: Vec<CollectionItem>,
     },
     Boolean(Literal),
+    Unit(Range<usize>),
     Block(Box<Block>),
     Lambda {
         span: Range<usize>,

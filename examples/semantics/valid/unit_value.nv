@@ -1,0 +1,3 @@
+function acknowledged() -> Result<Unit, String> {
+    .Ok(())
+}

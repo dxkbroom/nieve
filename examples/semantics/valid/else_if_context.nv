@@ -1,0 +1,9 @@
+function choose(_ ready: Bool, _ waiting: Bool) -> Option<Int> {
+    if ready {
+        .Some(1)
+    } else if waiting {
+        .Some(0)
+    } else {
+        .None
+    }
+}

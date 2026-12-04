@@ -2,7 +2,7 @@ module.exports = grammar({
   name: 'nieve',
 
   extras: $ => [/\s/, $.comment],
-  word: $ => $.identifier,
+  word: $ => $._word,
   conflicts: $ => [[$.collection_impl, $.type_name]],
 
   rules: {
@@ -224,7 +224,7 @@ module.exports = grammar({
     _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
       $.if_expression, $.identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
-      $.numeric_literal, $.boolean, $.lambda_expression, $.block, $.collection, $.typed_collection,
+      $.numeric_literal, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
       $.implicit_parameter, $.pipeline_topic, $.partial_hole,
     ),
 
@@ -255,7 +255,7 @@ module.exports = grammar({
 
     if_expression: $ => prec.right(seq(
       'if', field('condition', $._if_condition), field('then', $.block),
-      optional(seq('else', field('else', $.block))),
+      optional(seq('else', field('else', choice($.block, $.if_expression)))),
     )),
 
     call_expression: $ => prec(2, seq(
@@ -281,7 +281,14 @@ module.exports = grammar({
     pipeline_topic: _ => '$$',
     partial_hole: _ => '$',
 
-    identifier: _ => /[a-zA-Z_][a-zA-Z_0-9]*/,
+    identifier: $ => choice($._word, $.reserved_keyword),
+    // Retain these tokens in recovered identifier positions so diagnostics can
+    // name the invalid word without disturbing the surrounding declaration.
+    reserved_keyword: _ => choice(
+      'match', 'for', 'in', 'while', 'break', 'continue', 'return', 'give',
+      'defer', 'trait', 'effect', 'effects', 'suspend', 'when', 'as',
+    ),
+    _word: _ => /[a-zA-Z_][a-zA-Z_0-9]*/,
     integer: _ => /-?(0[xX][0-9a-fA-F](_?[0-9a-fA-F])*|0[bB][01](_?[01])*|0[oO][0-7](_?[0-7])*|[0-9](_?[0-9])*)/,
     float: _ => /-?[0-9](_?[0-9])*(\.[0-9](_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?|[eE][+-]?[0-9](_?[0-9])*)/,
     string: _ => token(seq('"', repeat(choice(/[^"\\\r\n]+/, /\\[^\r\n]/)), '"')),
@@ -295,6 +302,7 @@ module.exports = grammar({
     )), ']'),
     entry: $ => seq(field('key', $._expression), ':', field('value', $._expression)),
     typed_collection: $ => seq(field('type', $.type_name), field('value', $.collection)),
+    unit: _ => seq('(', ')'),
     boolean: _ => choice('true', 'false'),
     comment: _ => token(seq('//', /[^\r\n]*/)),
   },
