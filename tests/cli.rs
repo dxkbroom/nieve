@@ -1192,6 +1192,26 @@ fn operation_providers_and_documentation_work_across_workspace_packages() {
 }
 
 #[test]
+fn check_matches_a_qualified_constant_from_another_module() {
+    let checked = nieve(&["check", "examples/packages/pattern_limits", "--format", "json"]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(checked.stdout, b"[]\n");
+
+    let definition = nieve(&[
+        "lsp",
+        "definition",
+        "examples/packages/pattern_limits/src/main.nv",
+        "5:17",
+    ]);
+    assert!(definition.status.success(), "{definition:?}");
+    let location: serde_json::Value = serde_json::from_slice(&definition.stdout).unwrap();
+    assert!(
+        location["uri"].as_str().unwrap().ends_with("/pattern_limits/src/limits.nv"),
+        "{location}"
+    );
+}
+
+#[test]
 fn check_resolves_imports_against_host_packages() {
     let script = "examples/host/scripts/joined.nv";
     let without = nieve(&["check", script, "--format", "json"]);

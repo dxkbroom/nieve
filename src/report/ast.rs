@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use nieve_analysis::ast::{
     Argument, Binding, BindingKind, Block, EnumPayload, Expr, Function, Literal, ParameterLabel,
-    SourceFile, Statement, Text, TypeKind, TypeName,
+    Pattern, PatternKind, SourceFile, Statement, Text, TypeKind, TypeName,
 };
 
 pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
@@ -335,6 +335,18 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             writeln!(f, "{:indent$}FieldConstruction {}", "", span(range))?;
             arguments(f, fields, depth + 1)
         }
+        Some(Expr::Match {
+            scrutinee, arms, ..
+        }) => {
+            writeln!(f, "{:indent$}Match", "")?;
+            expression(f, Some(scrutinee), depth + 1)?;
+            for arm in arms {
+                writeln!(f, "{:indent$}  Arm", "")?;
+                pattern(f, arm.pattern.as_ref(), depth + 2)?;
+                expression(f, arm.value.as_ref(), depth + 2)?;
+            }
+            Ok(())
+        }
         Some(Expr::If {
             condition,
             then_branch,
@@ -391,6 +403,53 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
         ),
         None => writeln!(f, "{:indent$}<missing expression>", ""),
     }
+}
+
+fn pattern(f: &mut fmt::Formatter<'_>, value: Option<&Pattern>, depth: usize) -> fmt::Result {
+    let indent = depth * 2;
+    let Some(value) = value else {
+        return writeln!(f, "{:indent$}<missing pattern>", "");
+    };
+    match &value.kind {
+        PatternKind::Wildcard => writeln!(f, "{:indent$}WildcardPattern", "")?,
+        PatternKind::Bind(name) => writeln!(f, "{:indent$}BindPattern {}", "", text(Some(name)))?,
+        PatternKind::Path(name) => writeln!(f, "{:indent$}PathPattern {}", "", text(Some(name)))?,
+        PatternKind::Unit => writeln!(f, "{:indent$}UnitPattern", "")?,
+        PatternKind::Boolean(value) => writeln!(f, "{:indent$}BooleanPattern {value}", "")?,
+        PatternKind::Integer(value) => {
+            writeln!(f, "{:indent$}IntegerPattern {}", "", literal(value))?
+        }
+        PatternKind::String(value) => {
+            writeln!(f, "{:indent$}StringPattern {}", "", literal(value))?
+        }
+        PatternKind::Constructor {
+            name,
+            shorthand,
+            arguments,
+            rest,
+        } => {
+            let prefix = if *shorthand { "." } else { "" };
+            writeln!(
+                f,
+                "{:indent$}ConstructorPattern {prefix}{}",
+                "",
+                text(Some(name))
+            )?;
+            for argument in arguments.iter().flatten() {
+                if let Some(label) = &argument.label {
+                    writeln!(f, "{:indent$}  Label {}", "", text(Some(label)))?;
+                }
+                pattern(f, argument.pattern.as_ref(), depth + 2)?;
+            }
+            if *rest {
+                writeln!(f, "{:indent$}  RestPattern", "")?;
+            }
+        }
+    }
+    if let Some(alias) = &value.alias {
+        writeln!(f, "{:indent$}As {}", "", text(Some(alias)))?;
+    }
+    Ok(())
 }
 
 fn call_like(

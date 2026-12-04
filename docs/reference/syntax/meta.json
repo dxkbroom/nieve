@@ -17,6 +17,7 @@
     "let",
     "struct",
     "enum",
+    "patterns",
     "methods",
     "numeric",
     "string",

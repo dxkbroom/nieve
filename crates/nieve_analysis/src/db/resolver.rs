@@ -66,6 +66,10 @@ impl Resolver for BodyResolver<'_> {
         constant(self.db, self.package, self.file, name).as_ref()
     }
 
+    fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)> {
+        pattern_constant(self.db, self.package, self.file, path).as_ref()
+    }
+
     fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
         collection(self.db, self.package, key, entries).as_ref()
     }
@@ -170,6 +174,20 @@ fn constant(
     let scoped = package_scope(db, package);
     scoped.models.get(file)?;
     scoped.scope.scope(file, None).constant(name).cloned()
+}
+
+#[salsa::tracked(returns(ref))]
+fn pattern_constant(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    path: Name,
+) -> Option<(DefKey, Option<Type>)> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .pattern_constant(path)
+        .cloned()
 }
 
 #[salsa::tracked(returns(ref))]

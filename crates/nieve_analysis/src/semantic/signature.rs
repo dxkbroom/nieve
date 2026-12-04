@@ -292,7 +292,12 @@ impl PackageScope {
                 .collect(),
             constants: self.constants[file]
                 .iter()
-                .map(|(name, (_, ty))| (name.to_string(), ty.as_ref().map(ToString::to_string)))
+                .map(|(name, constant)| {
+                    (
+                        name.to_string(),
+                        constant.definition.1.as_ref().map(ToString::to_string),
+                    )
+                })
                 .collect(),
         }
     }
