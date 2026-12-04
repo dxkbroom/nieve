@@ -3490,8 +3490,17 @@
                 "type": "FIELD",
                 "name": "kind",
                 "content": {
-                  "type": "STRING",
-                  "value": "return"
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": "return"
+                    },
+                    {
+                      "type": "STRING",
+                      "value": "give"
+                    }
+                  ]
                 }
               },
               {

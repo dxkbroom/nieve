@@ -100,7 +100,7 @@ pub(in crate::semantic) fn verify(
             span,
         }),
         Contract::CallsInPlace { count, .. }
-            if join(flow.normal, flow.returned)
+            if join(flow.normal, flow.local_exits())
                 .is_some_and(|(min, max)| !count.allows(min, max)) =>
         {
             Some(Diagnostic {
@@ -113,7 +113,7 @@ pub(in crate::semantic) fn verify(
         }
         Contract::Implies {
             outcome, target, ..
-        } if join(flow.normal, flow.returned).is_some()
+        } if join(flow.normal, flow.local_exits()).is_some()
             && !slot_type
                 .is_some_and(|ty| ty.members().iter().all(|member| member.inhabits(target)))
             && !checker.implies(block, scope, *outcome, target, false) =>
@@ -172,6 +172,7 @@ struct Flow {
     normal: Counts,
     stopped: Counts,
     returned: Counts,
+    given: Counts,
     invokes: bool,
     escapes: bool,
 }
@@ -188,6 +189,7 @@ impl Flow {
         normal: Some((0, 0)),
         stopped: None,
         returned: None,
+        given: None,
         invokes: false,
         escapes: false,
     };
@@ -214,6 +216,7 @@ impl Flow {
             normal: after(next.normal),
             stopped: join(self.stopped, after(next.stopped)),
             returned: join(self.returned, after(next.returned)),
+            given: join(self.given, after(next.given)),
             invokes: self.invokes || next.invokes,
             escapes: self.escapes || next.escapes,
         }
@@ -224,6 +227,7 @@ impl Flow {
             normal: join(self.normal, other.normal),
             stopped: join(self.stopped, other.stopped),
             returned: join(self.returned, other.returned),
+            given: join(self.given, other.given),
             invokes: self.invokes || other.invokes,
             escapes: self.escapes || other.escapes,
         }
@@ -244,8 +248,17 @@ impl Flow {
         self
     }
 
+    fn give_from_lambda(mut self) -> Self {
+        self.given = join(self.given, self.normal.take());
+        self
+    }
+
+    fn local_exits(&self) -> Counts {
+        join(self.returned, self.given)
+    }
+
     fn catch(mut self) -> Self {
-        self.normal = join(self.normal, self.stopped.take());
+        self.normal = join(join(self.normal, self.stopped.take()), self.given.take());
         self
     }
 
@@ -316,7 +329,7 @@ impl Checker<'_> {
                     ..
                 } => {
                     let flow = self.expression(expr, &scope);
-                    if !proved && flow.returned.is_some() {
+                    if !proved && flow.local_exits().is_some() {
                         let yes = self.test_when(condition, true, tested, &scope);
                         let no = self.test_when(condition, false, tested, &scope);
                         if !self.implies_in_block(
@@ -353,7 +366,7 @@ impl Checker<'_> {
                 }
                 Statement::Expression { value, .. } => {
                     let flow = self.optional(value.as_ref(), &scope);
-                    if flow.returned.is_some() && !proved {
+                    if flow.local_exits().is_some() && !proved {
                         return value
                             .as_ref()
                             .is_some_and(|expr| self.return_proves(expr, outcome, tested, &scope));
@@ -374,7 +387,7 @@ impl Checker<'_> {
                     }
                 }
                 Statement::While(loop_) => {
-                    if !proved && self.loop_flow(loop_, &scope).returned.is_some() {
+                    if !proved && self.loop_flow(loop_, &scope).local_exits().is_some() {
                         return false;
                     }
                 }
@@ -387,7 +400,7 @@ impl Checker<'_> {
         let Some(tail) = &block.tail else {
             return !tail_is_result;
         };
-        if self.expression(tail, &scope).returned.is_some() {
+        if self.expression(tail, &scope).local_exits().is_some() {
             return self.return_proves(tail, outcome, tested, &scope);
         }
         if !tail_is_result || incompatible_outcome(Some(tail), outcome) {
@@ -433,7 +446,7 @@ impl Checker<'_> {
         scope: &Bindings,
     ) -> bool {
         let Expr::Jump {
-            kind: JumpKind::Return,
+            kind: JumpKind::Return | JumpKind::Give,
             value,
             ..
         } = expression
@@ -540,6 +553,7 @@ impl Checker<'_> {
         Flow {
             normal: Some(widened),
             returned: join(condition.returned, body.returned).map(|_| widened),
+            given: join(condition.given, body.given).map(|_| widened),
             stopped: join(condition.stopped, body.stopped).map(|_| widened),
             invokes,
             escapes: condition.escapes || body.escapes,
@@ -553,6 +567,11 @@ impl Checker<'_> {
                 value,
                 ..
             } => self.optional(value.as_deref(), scope).return_from_body(),
+            Expr::Jump {
+                kind: JumpKind::Give,
+                value,
+                ..
+            } => self.optional(value.as_deref(), scope).give_from_lambda(),
             Expr::Jump { .. } => Flow::EMPTY,
             Expr::Name(_) | Expr::Dollar { .. } if self.is_callback(expr, scope) => Flow::ESCAPE,
             Expr::Block(block) => {
