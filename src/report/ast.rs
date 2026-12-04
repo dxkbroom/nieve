@@ -343,6 +343,10 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             for arm in arms {
                 writeln!(f, "{:indent$}  Arm", "")?;
                 pattern(f, arm.pattern.as_ref(), depth + 2)?;
+                if let Some(guard) = &arm.guard {
+                    writeln!(f, "{:indent$}    Guard", "")?;
+                    expression(f, Some(guard), depth + 3)?;
+                }
                 expression(f, arm.value.as_ref(), depth + 2)?;
             }
             Ok(())
@@ -427,6 +431,7 @@ fn pattern(f: &mut fmt::Formatter<'_>, value: Option<&Pattern>, depth: usize) ->
             shorthand,
             arguments,
             rest,
+            ..
         } => {
             let prefix = if *shorthand { "." } else { "" };
             writeln!(

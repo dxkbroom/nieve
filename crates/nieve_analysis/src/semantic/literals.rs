@@ -7,13 +7,7 @@ pub(super) fn number_type(
     fractional: bool,
 ) -> Result<(), String> {
     let digits = value.replace('_', "");
-    let unsigned_digits = digits.strip_prefix('-').unwrap_or(&digits);
-    let (radix, magnitude) = match unsigned_digits.as_bytes().get(..2) {
-        Some(b"0x" | b"0X") => (16, &unsigned_digits[2..]),
-        Some(b"0b" | b"0B") => (2, &unsigned_digits[2..]),
-        Some(b"0o" | b"0O") => (8, &unsigned_digits[2..]),
-        _ => (10, unsigned_digits),
-    };
+    let (negative, radix, magnitude) = integer_parts(&digits);
     let primitive = primitive.map(Primitive::hook).unwrap_or_default();
     let out_of_range = || format!("numeric literal is out of range for `{target}`");
     match primitive {
@@ -46,7 +40,6 @@ pub(super) fn number_type(
     if fractional {
         return Err(format!("`{target}` requires an integer literal"));
     }
-    let negative = digits.starts_with('-');
     let limit = match (signed, negative, width) {
         (false, true, _) => return Err(out_of_range()),
         (false, false, 128) => u128::MAX,
@@ -61,14 +54,47 @@ pub(super) fn number_type(
         .ok_or_else(out_of_range)
 }
 
+fn integer_parts(digits: &str) -> (bool, u32, &str) {
+    let unsigned = digits.strip_prefix('-').unwrap_or(digits);
+    let (radix, magnitude) = match unsigned.as_bytes().get(..2) {
+        Some(b"0x" | b"0X") => (16, &unsigned[2..]),
+        Some(b"0b" | b"0B") => (2, &unsigned[2..]),
+        Some(b"0o" | b"0O") => (8, &unsigned[2..]),
+        _ => (10, unsigned),
+    };
+    (digits.starts_with('-'), radix, magnitude)
+}
+
+pub(super) fn integer_value(source: &str) -> Option<(bool, u128)> {
+    let digits = source.replace('_', "");
+    let (negative, radix, value) = integer_parts(&digits);
+    let magnitude = u128::from_str_radix(value, radix).ok()?;
+    Some((negative && magnitude != 0, magnitude))
+}
+
+pub(super) fn string_value(source: &str) -> Option<String> {
+    let mut value = String::new();
+    decode_string(source, |character| value.push(character)).ok()?;
+    Some(value)
+}
+
 pub(super) fn string_escape_error(source: &str) -> Option<std::ops::Range<usize>> {
+    decode_string(source, |_| {}).err()
+}
+
+fn decode_string(source: &str, mut push: impl FnMut(char)) -> Result<(), std::ops::Range<usize>> {
     let mut characters = source[1..source.len() - 1].char_indices().peekable();
     while let Some((offset, character)) = characters.next() {
         if character != '\\' {
+            push(character);
             continue;
         }
         match characters.next() {
-            Some((_, '"' | '\\' | 'n' | 'r' | 't' | '0')) => {}
+            Some((_, ch @ ('"' | '\\'))) => push(ch),
+            Some((_, 'n')) => push('\n'),
+            Some((_, 'r')) => push('\r'),
+            Some((_, 't')) => push('\t'),
+            Some((_, '0')) => push('\0'),
             Some((_, 'u')) if characters.next_if(|&(_, ch)| ch == '{').is_some() => {
                 let mut scalar = 0;
                 let mut count = 0;
@@ -79,18 +105,22 @@ pub(super) fn string_escape_error(source: &str) -> Option<std::ops::Range<usize>
                     }
                 }
                 let close = characters.next_if(|&(_, ch)| ch == '}');
-                if (1..=6).contains(&count) && close.is_some() && char::from_u32(scalar).is_some() {
+                if (1..=6).contains(&count)
+                    && close.is_some()
+                    && let Some(character) = char::from_u32(scalar)
+                {
+                    push(character);
                     continue;
                 }
                 let end = close.map_or_else(
                     || characters.peek().map_or(source.len() - 2, |&(i, _)| i + 1),
                     |(i, _)| i + 2,
                 );
-                return Some(offset + 1..end);
+                return Err(offset + 1..end);
             }
-            Some((end, invalid)) => return Some(offset + 1..end + invalid.len_utf8() + 1),
-            None => return Some(offset + 1..offset + 2),
+            Some((end, invalid)) => return Err(offset + 1..end + invalid.len_utf8() + 1),
+            None => return Err(offset + 1..offset + 2),
         }
     }
-    None
+    Ok(())
 }

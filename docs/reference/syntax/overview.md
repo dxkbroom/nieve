@@ -18,7 +18,8 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 - [Generics](generics.md) covers angle-bracket type parameters and arguments.
 - [Local bindings](let.md) covers `let`, `var`, and `const`.
 - [Structs](struct.md) covers fields, initializers, `Self` construction, and field access.
-- [Patterns](patterns.md) covers bindings and destructuring in `match` arms.
+- [Matching](match.md) branches on values and their parts. [Patterns](patterns.md) covers
+  bindings and destructuring in an arm.
 - [Enums](enum.md) covers variants, qualified construction, and the leading-dot shorthand.
 - [Inherent methods](methods.md) covers `impl Type { ... }`, `self`, `value.method()`, and
   `Type::method(value)`. UFCS was considered and rejected.

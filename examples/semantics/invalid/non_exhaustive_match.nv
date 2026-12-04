@@ -1,0 +1,7 @@
+function enabled(_ status: Option<Bool>) -> Bool {
+    match status {
+        .Some(true) -> true,
+        .Some(false) if false -> false,
+        .None -> false,
+    }
+}

@@ -117,6 +117,7 @@ impl ParsedSource {
             "let" | "var" | "const" => "nv::syntax::let",
             "struct" | "init" => "nv::syntax::struct",
             "enum" => "nv::syntax::enum",
+            "match" => "nv::syntax::match",
             "impl" => "nv::syntax::methods",
             "throws" => "nv::syntax::errors",
             "type" => "nv::syntax::generics",
