@@ -1,0 +1,14 @@
+enum Alert {
+    Enabled,
+    Slot { primary: Bool, backup: Bool },
+}
+
+function level(_ alert: Option<Alert>) -> Int {
+    match alert {
+        .Some(.Enabled) -> 3,
+        .Some(.Slot(primary: true, ..)) -> 2,
+        .Some(.Slot(primary: false, backup: true)) -> 1,
+        .Some(.Slot(backup: false, ..)) -> 0,
+        .None -> 0,
+    }
+}

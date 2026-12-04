@@ -98,7 +98,7 @@ fields! {
     Binding { span, name, ty, value }
     Argument { span, label, value }
     CollectionItem { key, value }
-    MatchArm { span, pattern, value }
+    MatchArm { span, pattern, guard, value }
     Pattern { span, kind, alias }
     PatternArgument { span, label, pattern }
 }
@@ -109,10 +109,14 @@ impl MapPositions for PatternKind {
             Self::Bind(name) | Self::Path(name) => name.map_positions(map),
             Self::Integer(value) | Self::String(value) => value.map_positions(map),
             Self::Constructor {
-                name, arguments, ..
+                name,
+                arguments,
+                arguments_span,
+                ..
             } => {
                 name.map_positions(map);
                 arguments.map_positions(map);
+                arguments_span.map_positions(map);
             }
             Self::Wildcard | Self::Unit | Self::Boolean(_) => {}
         }

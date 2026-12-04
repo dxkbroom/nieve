@@ -1,0 +1,6 @@
+function read(_ input: Option<Int>) -> Int {
+    input |> match $$ {
+        .Some(value) -> { value },
+        .None -> 0,
+    }
+}

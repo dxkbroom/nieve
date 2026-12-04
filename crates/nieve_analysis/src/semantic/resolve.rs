@@ -114,7 +114,9 @@ impl Resolver for PackageResolver<'_> {
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
-        self.package.constants[self.file].get(&name).map(|constant| &constant.definition)
+        self.package.constants[self.file]
+            .get(&name)
+            .map(|constant| &constant.definition)
     }
 
     fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)> {
@@ -243,6 +245,7 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         record_expressions: Vec::new(),
         enum_shorthands: Vec::new(),
         enum_variants: HashMap::new(),
+        pattern_fields: Vec::new(),
         fields: Default::default(),
         methods: Default::default(),
         callable_signatures: HashMap::new(),
@@ -3376,6 +3379,13 @@ impl SemanticModel {
         Some(function.return_type.clone())
     }
 
+    fn record_enum_completion(&mut self, offset: usize, shape: &records::EnumShape) {
+        self.enum_shorthands.push((offset, shape.key));
+        self.enum_variants
+            .entry(shape.key)
+            .or_insert_with(|| enum_variant_symbols(shape));
+    }
+
     fn resolve_variant_shorthand(
         &mut self,
         expression: &Expr,
@@ -3404,10 +3414,7 @@ impl SemanticModel {
             return None;
         };
         if let Some(shape) = scope.resolver.enum_shape(enumeration.key) {
-            self.enum_shorthands.push((span.start, enumeration.key));
-            self.enum_variants
-                .entry(enumeration.key)
-                .or_insert_with(|| enum_variant_symbols(&shape));
+            self.record_enum_completion(span.start, &shape);
         }
         // Bare `.` while typing — keep the expected enum for completion and stop.
         if name.text.as_str().is_empty() {
@@ -4657,9 +4664,13 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
         } => {
             topic_in(scrutinee, false)
                 || arms.iter().any(|arm| {
-                    arm.value
+                    arm.guard
                         .as_ref()
-                        .is_some_and(|value| topic_in(value, at_stage_root))
+                        .is_some_and(|guard| topic_in(guard, false))
+                        || arm
+                            .value
+                            .as_ref()
+                            .is_some_and(|value| topic_in(value, at_stage_root))
                 })
         }
         Expr::Dollar {
@@ -5243,8 +5254,10 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
             scrutinee, arms, ..
         } => {
             collect_implicit_indices(scrutinee, into);
-            for value in arms.iter().filter_map(|arm| arm.value.as_ref()) {
-                collect_implicit_indices(value, into);
+            for arm in arms {
+                for expression in [&arm.guard, &arm.value].into_iter().flatten() {
+                    collect_implicit_indices(expression, into);
+                }
             }
         }
         Expr::If {

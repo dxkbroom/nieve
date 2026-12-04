@@ -5,9 +5,9 @@ title: Patterns
 description: Test a value, bind its parts, and destructure structs and enums.
 ---
 
-A pattern in a `match` arm checks the scrutinee. A bare name binds a new immutable value in
-that arm. The wildcard `_` accepts any value without binding it. Integer, string, boolean,
-and unit literals match their values. Use `as name` to bind the whole matched value.
+A pattern in a [`match`](match.md) arm checks the scrutinee. A bare name binds a new immutable value
+in that arm. The wildcard `_` accepts any value without binding it. Integer, string, boolean, and
+unit literals match their values. Use `as name` to bind the whole matched value.
 
 ```nieve
 enum Reading {

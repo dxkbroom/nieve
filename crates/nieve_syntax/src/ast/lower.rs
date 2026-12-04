@@ -458,6 +458,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                 pattern: arm
                     .child_by_field_name("pattern")
                     .and_then(|node| pattern(node, source)),
+                guard: expression_field(arm, "guard", source),
                 value: expression_field(arm, "value", source),
             }),
         }),
@@ -658,16 +659,27 @@ fn pattern(node: Node<'_>, source: &str) -> Option<Pattern> {
     let kind = match value.kind() {
         "_" => PatternKind::Wildcard,
         "identifier" => PatternKind::Bind(text(value, source)?),
-        "qualified_name" => PatternKind::Path(text(value, source)?),
+        "pattern_path" => PatternKind::Path(text(value, source)?),
         "unit" => PatternKind::Unit,
         "boolean" => PatternKind::Boolean(source.get(value.byte_range())? == "true"),
         "integer" => PatternKind::Integer(literal(value, source)?),
         "string" => PatternKind::String(literal(value, source)?),
         "constructor_pattern" => {
             let arguments = value.child_by_field_name("arguments");
+            let dot = value.child_by_field_name("dot");
+            let name = field(value, "name", source).or_else(|| {
+                let end = dot?.end_byte();
+                Some(Text {
+                    text: Name::new(""),
+                    span: end..end,
+                })
+            })?;
             PatternKind::Constructor {
-                name: field(value, "name", source)?,
-                shorthand: value.child_by_field_name("dot").is_some(),
+                name,
+                shorthand: dot.is_some(),
+                arguments_span: arguments.map(|node| node.byte_range()),
+                arguments_open: arguments
+                    .is_some_and(|node| node.child_by_field_name("close").is_none()),
                 rest: arguments.is_some_and(|args| args.child_by_field_name("rest").is_some()),
                 arguments: arguments.map(|args| {
                     children(args, "pattern_argument", |argument| {
