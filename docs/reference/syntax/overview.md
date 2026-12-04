@@ -30,8 +30,26 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
   corresponding literal and initializer forms. Boolean literals are `true` and `false`.
 - [Comments](comment.md) begin with `//`.
 
-Blocks use braces. A final expression supplies the result. `if condition { ... } else { ... }` uses
-a `Bool` condition.
+Blocks use braces. A final expression supplies the result. The literal `()` is the value of
+type `Unit`. A block without a final expression also produces `()`.
+
+An `if` expression takes a `Bool` condition. Use `else if` to test another condition when the
+previous one is false.
+
+```nieve
+function label(_ early: Bool, _ late: Bool) -> String {
+    if early {
+        "early"
+    } else if late {
+        "late"
+    } else {
+        "on time"
+    }
+}
+```
+
+The words `match`, `for`, `in`, `while`, `break`, `continue`, `return`, `give`, `defer`, `trait`,
+`effect`, `effects`, `suspend`, `when`, and `as` are reserved.
 
 Import package members or types using `#![scope::import(module::path, members: [name])]` or
 `#![scope::import(module::path, types: [Name])]`.

@@ -1,0 +1,9 @@
+function label(_ early: Bool, _ late: Bool) -> String {
+    if early {
+        "early"
+    } else if late {
+        "late"
+    } else {
+        "on time"
+    }
+}

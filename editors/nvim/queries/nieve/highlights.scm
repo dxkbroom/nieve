@@ -8,6 +8,9 @@
 "throws" @keyword
 "if" @keyword
 "else" @keyword
+["match" "in" "while" "break" "continue" "return" "give" "defer"
+ "trait" "effect" "effects" "suspend" "when"] @keyword
+(unit) @constant.builtin
 "Self" @type
 "pub" @keyword
 ["scope" "import" "members" "types"] @keyword

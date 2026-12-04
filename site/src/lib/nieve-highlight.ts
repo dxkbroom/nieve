@@ -5,6 +5,7 @@ import { Language, Parser, Query } from 'web-tree-sitter';
 const classes: Record<string, string> = {
   keyword: 'nv-keyword',
   'keyword.function': 'nv-keyword',
+  'constant.builtin': 'nv-keyword',
   comment: 'nv-comment',
   number: 'nv-number',
   string: 'nv-string',

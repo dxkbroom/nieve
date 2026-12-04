@@ -402,6 +402,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             })
         }
         "boolean" => literal(node, source).map(Expr::Boolean),
+        "unit" => Some(Expr::Unit(node.byte_range())),
         "field_expression" => {
             let base = expression_field(node, "base", source)?;
             if let Some(name) = field(node, "name", source) {
@@ -451,9 +452,19 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             span: node.byte_range(),
             condition: Box::new(expression_field(node, "condition", source)?),
             then_branch: Box::new(block(node.child_by_field_name("then")?, source)),
-            else_branch: node
-                .child_by_field_name("else")
-                .map(|node| Box::new(block(node, source))),
+            else_branch: node.child_by_field_name("else").map(|branch| {
+                // An else-if is the tail expression of an implicit else block.
+                Box::new(if branch.kind() == "if_expression" {
+                    Block {
+                        span: branch.byte_range(),
+                        statements: Vec::new(),
+                        tail: expression(branch, source),
+                        scope_end: branch.end_byte(),
+                    }
+                } else {
+                    block(branch, source)
+                })
+            }),
         }),
         "block" => Some(Expr::Block(Box::new(block(node, source)))),
         "lambda_expression" => Some(Expr::Lambda {
@@ -608,6 +619,7 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
         Expr::DefaultArgument(span)
+        | Expr::Unit(span)
         | Expr::Pipeline { span, .. }
         | Expr::Compose { span, .. }
         | Expr::Dollar { span, .. } => span.clone(),

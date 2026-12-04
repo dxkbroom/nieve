@@ -99,6 +99,16 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
             message: "unexpected input".to_owned(),
             span: node.byte_range(),
         });
+    } else if node.kind() == "reserved_keyword" {
+        let keyword = node.child(0).expect("reserved keyword token");
+        diagnostics.push(Diagnostic {
+            code: "nv::syntax::reserved_keyword",
+            message: format!(
+                "`{}` is reserved and cannot be used as an identifier",
+                keyword.kind()
+            ),
+            span: node.byte_range(),
+        });
     } else if node.child_count() != 0 {
         // The grammar also produces nodes for some incomplete constructs.
         let mut cursor = node.walk();
