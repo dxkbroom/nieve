@@ -95,7 +95,7 @@ fields! {
     }
     Parameter { span, external_label, binding, ty, default }
     Block { span, statements, tail, scope_end }
-    Binding { span, name, ty, value }
+    Binding { span, name, ty, value, pattern, else_branch }
     Argument { span, label, value }
     CollectionItem { key, value }
     MatchArm { span, pattern, guard, value }
@@ -302,11 +302,13 @@ impl MapPositions for Expr {
             Self::If {
                 span,
                 condition,
+                pattern,
                 then_branch,
                 else_branch,
             } => {
                 span.map_positions(map);
                 condition.map_positions(map);
+                pattern.map_positions(map);
                 then_branch.map_positions(map);
                 else_branch.map_positions(map);
             }

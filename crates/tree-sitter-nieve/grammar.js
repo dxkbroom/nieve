@@ -3,7 +3,7 @@ module.exports = grammar({
 
   extras: $ => [/\s/, $.comment],
   word: $ => $.identifier,
-  conflicts: $ => [[$.collection_impl, $.type_name]],
+  conflicts: $ => [[$.collection_impl, $.type_name], [$.parameter, $._binding_type_parameter]],
 
   rules: {
     source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive, $.project_directive)), repeat(choice(
@@ -173,7 +173,8 @@ module.exports = grammar({
     ),
     block: $ => seq(
       '{',
-      repeat(choice($.let_statement, $.const_declaration, $.assignment, $.expression_statement)),
+      repeat(choice($.let_statement, alias($.incomplete_callable_binding, $.let_statement),
+        $.const_declaration, $.assignment, $.expression_statement)),
       optional(field('tail', $._expression)),
       '}',
     ),
@@ -182,7 +183,8 @@ module.exports = grammar({
       '{',
       field('parameters', $.lambda_parameters),
       '->',
-      repeat(choice($.let_statement, $.const_declaration, $.assignment, $.expression_statement)),
+      repeat(choice($.let_statement, alias($.incomplete_callable_binding, $.let_statement),
+        $.const_declaration, $.assignment, $.expression_statement)),
       optional(field('tail', $._expression)),
       '}',
     ),
@@ -199,10 +201,28 @@ module.exports = grammar({
       optional(seq(':', field('type', $.type_name))),
     ),
 
-    let_statement: $ => seq(
-      field('mutability', choice('let', 'var')), field('binding', $._identifier),
-      optional(seq(':', field('type', $.type_name))),
-      '=', field('value', $._expression), ';',
+    let_statement: $ => seq(choice(
+      seq(field('mutability', 'var'), $._named_binding),
+      seq(field('mutability', 'let'), choice(
+        $._named_binding,
+        seq(field('pattern', alias($.destructuring_pattern, $.pattern)),
+          '=', field('value', $._if_condition)),
+      ), optional(seq('else', field('else', $.block)))),
+    ), ';'),
+
+    _named_binding: $ => seq(
+      field('binding', $._identifier), optional(seq(':', field('type', $.type_name))),
+      '=', field('value', $._expression),
+    ),
+
+    // Keep a partial callable type from consuming the next function declaration.
+    incomplete_callable_binding: $ => prec.right(seq(
+      field('mutability', choice('let', 'var')), field('binding', $._identifier), ':',
+      field('incomplete_type', 'function'), '(', commaList($._binding_type_parameter),
+    )),
+
+    _binding_type_parameter: $ => seq(
+      optional(choice('_', $._identifier)), $._identifier, ':', $.type_name,
     ),
 
     module_constant: $ => seq(optional(field('visibility', 'pub')), $._const_binding),
@@ -259,9 +279,13 @@ module.exports = grammar({
     field_construction: $ => seq('Self', '{', commaList($.argument), '}'),
 
     if_expression: $ => prec.right(seq(
-      'if', field('condition', $._if_condition), field('then', $.block),
+      'if', field('condition', choice($.binding_condition, $._if_condition)), field('then', $.block),
       optional(seq('else', field('else', choice($.block, $.if_expression)))),
     )),
+
+    binding_condition: $ => seq(
+      'let', field('pattern', $.pattern), '=', field('value', $._if_condition),
+    ),
 
     match_expression: $ => prec(1, seq(
       'match', field('scrutinee', $._if_condition), '{',
@@ -274,11 +298,13 @@ module.exports = grammar({
     ),
 
     pattern: $ => prec.right(seq(
-      field('value', choice(
-        '_', $._identifier, $.pattern_path, $.integer, $.string, $.boolean, $.unit,
-        $.constructor_pattern,
-      )),
-      optional(seq('as', field('binding', $._identifier))),
+      field('value', choice($._identifier, ...patternForms($))),
+      optional(patternAlias($)),
+    )),
+
+    destructuring_pattern: $ => prec.right(choice(
+      seq(field('value', choice(...patternForms($))), optional(patternAlias($))),
+      seq(field('value', $._identifier), patternAlias($)),
     )),
 
     // Keep unfinished paths and payloads attached to their arm while editing.
@@ -353,6 +379,14 @@ module.exports = grammar({
     comment: _ => token(seq('//', /[^\r\n]*/)),
   },
 });
+
+function patternForms($) {
+  return ['_', $.pattern_path, $.integer, $.string, $.boolean, $.unit, $.constructor_pattern];
+}
+
+function patternAlias($) {
+  return seq('as', field('binding', $._identifier));
+}
 
 function commaList(rule) {
   return optional(nonemptyCommaList(rule));

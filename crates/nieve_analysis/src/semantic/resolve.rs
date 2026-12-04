@@ -34,6 +34,7 @@ use super::types::{EffectSet, EnumType, FunctionParam, Primitive, Type};
 
 pub(crate) use collections::CollectionImpl;
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
+use patterns::PatternScope;
 
 #[derive(PartialEq, Eq, Hash)]
 enum ShapeType {
@@ -2209,13 +2210,45 @@ impl SemanticModel {
                 Statement::Binding(binding) => {
                     let diagnostics_before = self.diagnostics.len();
                     let (ty, actual) = self.binding_type(binding, body, scope);
+                    if let Some(branch) = &binding.else_branch {
+                        let body = Body {
+                            unreachable: body.unreachable
+                                || actual.as_ref().is_some_and(Type::is_never),
+                            ..body
+                        };
+                        let never = Type::Builtin(Primitive::Never);
+                        if let Some(ty) = self.resolve_block(branch, body, scope, Some(&never))
+                            && !ty.is_never()
+                        {
+                            self.report(
+                                "nv::semantic::let_else_must_diverge",
+                                format!("the `else` block must have type `Never`, found `{ty}`"),
+                                branch
+                                    .tail
+                                    .as_ref()
+                                    .map_or_else(|| branch.span.clone(), expression_span),
+                            );
+                        }
+                    }
                     let show_type_hint = binding.kind == BindingKind::Let
                         && binding.ty.is_none()
                         && actual
                             .as_ref()
                             .is_some_and(|ty| *ty != Type::Builtin(Primitive::Never))
                         && self.diagnostics.len() == diagnostics_before;
-                    if let Some(name) = &binding.name {
+                    if let Some(pattern) = &binding.pattern {
+                        self.resolve_binding_pattern(
+                            pattern,
+                            ty.as_ref(),
+                            PatternScope {
+                                body,
+                                scope,
+                                visible: binding.span.end..block.scope_end,
+                                bindings: &mut declared,
+                            },
+                            binding.else_branch.is_none(),
+                        );
+                    } else if let Some(name) = &binding.name {
                         if declared.insert(name.text) {
                             let owner = body.function.body;
                             let id = DefKey::Local {
@@ -2896,12 +2929,25 @@ impl SemanticModel {
             } => self.resolve_match(span, scrutinee, arms, expected, body, scope),
             Expr::If {
                 condition,
+                pattern,
                 then_branch,
                 else_branch,
                 ..
             } => {
                 let condition_type = self.resolve_expression(condition, body, scope);
-                if let Some(actual) = condition_type.as_ref()
+                if let Some(pattern) = pattern {
+                    self.resolve_binding_pattern(
+                        pattern,
+                        condition_type.as_ref(),
+                        PatternScope {
+                            body,
+                            scope,
+                            visible: then_branch.span.start..then_branch.scope_end,
+                            bindings: &mut HashSet::new(),
+                        },
+                        false,
+                    );
+                } else if let Some(actual) = condition_type.as_ref()
                     && differs(&Type::Builtin(Primitive::Bool), actual)
                 {
                     self.report(
@@ -4670,10 +4716,13 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
 
 fn block_uses_topic(block: &Block) -> bool {
     block.statements.iter().any(|statement| match statement {
-        Statement::Binding(binding) => binding
-            .value
-            .as_ref()
-            .is_some_and(|value| topic_in(value, false)),
+        Statement::Binding(binding) => {
+            binding
+                .value
+                .as_ref()
+                .is_some_and(|value| topic_in(value, false))
+                || binding.else_branch.as_deref().is_some_and(block_uses_topic)
+        }
         Statement::Assignment { target, value, .. } => {
             target
                 .as_ref()
@@ -5107,6 +5156,9 @@ fn implicit_indices_in_block(block: &Block) -> BTreeSet<u32> {
             Statement::Binding(binding) => {
                 if let Some(value) = &binding.value {
                     collect_implicit_indices(value, &mut indices);
+                }
+                if let Some(branch) = &binding.else_branch {
+                    indices.extend(implicit_indices_in_block(branch));
                 }
             }
             Statement::Assignment { target, value, .. } => {
