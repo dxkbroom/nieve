@@ -197,4 +197,37 @@ function main() -> Int {
         labels.sort_unstable();
         assert_eq!(labels, ["left", "right"]);
     }
+
+    #[test]
+    fn completes_labels_for_enum_record_variants() {
+        let cases = [
+            ("Event::Moved(¦)", &["x", "y"][..]),
+            ("Event::Moved(x¦)", &["x"]),
+            ("Event::Moved(x: 0, ¦)", &["y"]),
+            ("Event::Moved(y: 1, ¦)", &["x"]),
+            ("Event::Moved(x: 0, y: 1, ¦)", &[]),
+            (".Moved(¦)", &["x", "y"]),
+            (".Moved(x: 0, ¦)", &["y"]),
+        ];
+        for (body, expected) in cases {
+            let marked = format!(
+                "enum Event {{ Moved {{ x: Int, y: Int }}, }}\n\
+                 function sample() -> Event {{ {body} }}"
+            );
+            let offset = marked.find('¦').unwrap();
+            let source = marked.replace('¦', "");
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let mut labels: Vec<_> = analyzed
+                .completions(offset)
+                .into_iter()
+                .filter(|item| matches!(item.kind, SymbolKind::ArgumentLabel))
+                .map(|item| item.name.to_string())
+                .collect();
+            labels.sort_unstable();
+            let mut expected = expected.to_vec();
+            expected.sort_unstable();
+            assert_eq!(labels, expected, "{body}");
+        }
+    }
 }
+

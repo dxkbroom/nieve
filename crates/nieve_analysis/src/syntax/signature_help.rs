@@ -172,4 +172,23 @@ mod tests {
                 .collect::<Vec<_>>()
         );
     }
+
+    #[test]
+    fn helps_enum_record_variant_fields() {
+        let marked = indoc::indoc! {r#"
+            enum Event {
+                Moved { x: Int, y: Int },
+            }
+            function sample() -> Event {
+                Event::Moved(x: 0, ¦)
+            }
+        "#};
+        let offset = marked.find('¦').unwrap();
+        let source = marked.replace('¦', "");
+        let analyzed = crate::test_support::Analyzed::source(&source);
+        let help = analyzed.call_signature(offset).unwrap();
+        assert_eq!(help.signatures.len(), 1);
+        assert_eq!(help.signatures[0].label, "Event::Moved(x: Int, y: Int)");
+        assert_eq!(help.active_parameter, Some(1));
+    }
 }

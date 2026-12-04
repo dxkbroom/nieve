@@ -14,10 +14,29 @@ pub(super) fn candidates<'s>(
         }
         callee = callee.child_by_field_name("name")?;
     }
-    semantic
-        .callable_signatures
-        .get(source.get(callee.byte_range())?)
-        .map(Vec::as_slice)
+    let name = source.get(callee.byte_range())?;
+    if let Some(signatures) = semantic.callable_signatures.get(name) {
+        return Some(signatures.as_slice());
+    }
+    // `.Moved(...)` — resolve the expected enum from the leading-dot shorthand.
+    if callee.kind() == "identifier"
+        && let Some(shorthand) = callee
+            .parent()
+            .filter(|node| node.kind() == "variant_shorthand")
+    {
+        let key = semantic
+            .enum_shorthands
+            .iter()
+            .rev()
+            .find(|(offset, _)| *offset == shorthand.start_byte())
+            .map(|(_, key)| *key)?;
+        let qualified = Name::new(&format!("{}::{name}", key.name));
+        return semantic
+            .callable_signatures
+            .get(&qualified)
+            .map(Vec::as_slice);
+    }
+    None
 }
 
 pub(super) fn available_parameters(

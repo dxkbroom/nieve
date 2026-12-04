@@ -308,7 +308,7 @@ pub(super) fn argument_context<'tree, 'a>(
     offset: usize,
 ) -> Option<(Node<'tree>, usize, Vec<Option<&'a str>>)> {
     argument_context_for(tokens, source, offset, |callee| {
-        matches!(callee.kind(), "identifier" | "Self")
+        matches!(callee.kind(), "identifier" | "Self" | "qualified_name")
     })
 }
 
@@ -353,13 +353,21 @@ pub(super) fn argument_context_for<'tree, 'a>(
                     skip_type_arguments(&mut tokens)?;
                     callee = tokens.next()?;
                 }
-                if !accepts_callee(callee) {
-                    return None;
-                }
                 let mut previous = tokens.next();
                 if previous.is_some_and(|node| node.kind() == ">") {
                     skip_type_arguments(&mut tokens)?;
                     previous = tokens.next();
+                }
+                // `Event::Moved(...)` — promote the variant leaf to its qualified_name.
+                if previous.is_some_and(|node| node.kind() == "::")
+                    && let Some(parent) =
+                        callee.parent().filter(|node| node.kind() == "qualified_name")
+                {
+                    callee = parent;
+                    previous = tokens.next();
+                }
+                if !accepts_callee(callee) {
+                    return None;
                 }
                 if previous.is_some_and(|node| node.kind() == "function") {
                     return None;

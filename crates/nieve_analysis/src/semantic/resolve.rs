@@ -893,6 +893,39 @@ pub(crate) fn analyze_scope(
                     .insert(Name::new(name.as_str()), signatures);
             }
         }
+        for (local_name, ty) in types[file].iter() {
+            if local_name.contains("::") {
+                continue;
+            }
+            let Type::Enum(enumeration) = ty else {
+                continue;
+            };
+            let Some(enumeration) = enum_positions
+                .get(&enumeration.key)
+                .and_then(|&index| enumerations.get(index))
+            else {
+                continue;
+            };
+            for variant in enumeration.shape().variants {
+                let Some(variant_name) = variant.name else {
+                    continue;
+                };
+                let records::VariantShapePayload::Named(fields) = variant.payload else {
+                    continue;
+                };
+                if fields.is_empty() {
+                    continue;
+                }
+                let key = Name::new(&format!("{local_name}::{variant_name}"));
+                let signature =
+                    named_variant_signature(local_name, variant_name.as_str(), &fields);
+                model
+                    .callable_signatures
+                    .entry(key)
+                    .or_default()
+                    .push(signature);
+            }
+        }
     }
     let mut function_files: Vec<_> = declarations.iter().map(|(file, _, _)| *file).collect();
     function_files.extend(records.iter().map(|record| record.file));
@@ -4330,6 +4363,37 @@ impl SemanticModel {
 
 fn is_constructor(function: &FunctionInfo) -> bool {
     function.owner.is_some() || function.definition.is_struct()
+}
+
+fn named_variant_signature(
+    enum_name: &str,
+    variant_name: &str,
+    fields: &[(Option<Name>, Option<Type>)],
+) -> CallableSignature {
+    let parameters: Vec<_> = fields
+        .iter()
+        .map(|(name, ty)| {
+            let rendered = ty.as_ref().map_or_else(|| "?".into(), ToString::to_string);
+            CallableParameter {
+                label: *name,
+                has_default: false,
+                signature: match name {
+                    Some(name) => format!("{name}: {rendered}"),
+                    None => rendered,
+                },
+            }
+        })
+        .collect();
+    let params = parameters
+        .iter()
+        .map(|parameter| parameter.signature.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    CallableSignature {
+        label: format!("{enum_name}::{variant_name}({params})"),
+        parameters,
+        field_order: true,
+    }
 }
 
 fn callable_signature(
