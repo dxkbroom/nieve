@@ -40,13 +40,16 @@ pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnost
     diagnostics.sort_by_key(|diagnostic| diagnostic.span.start);
 }
 
-fn match_missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
+fn pattern_missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
     if node.kind() == "pattern_arguments"
         && let Some(comma) = node.child_by_field_name("missing_first")
     {
         return Some((comma.start_byte(), "expected a pattern before the comma"));
     }
     let message = match node.kind() {
+        "let_statement" if node.child_by_field_name("incomplete_type").is_some() => {
+            "expected `)` to close the function type parameters"
+        }
         "match_arm" if node.child_by_field_name("arrow").is_none() => {
             "expected `->` after the pattern"
         }
@@ -103,8 +106,20 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
         for child in node.children(&mut cursor) {
             collect_errors(child, diagnostics);
         }
+        if node.kind() == "let_statement"
+            && node.child_by_field_name("else").is_some()
+            && let Some(lambda) = node
+                .child_by_field_name("value")
+                .and_then(|value| value.child_by_field_name("trailing_lambda"))
+        {
+            diagnostics.push(Diagnostic {
+                code: "nv::syntax::unexpected_input",
+                message: "put the lambda inside the call's parentheses before `else`".into(),
+                span: lambda.byte_range(),
+            });
+        }
         if diagnostics.len() == start
-            && let Some((offset, message)) = match_missing_part(node)
+            && let Some((offset, message)) = pattern_missing_part(node)
         {
             diagnostics.push(Diagnostic {
                 code: "nv::syntax::missing_token",

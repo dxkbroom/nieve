@@ -1,0 +1,4 @@
+function first(_ input: Option<Int>) -> Int {
+    let .Some(value) = input;
+    value
+}

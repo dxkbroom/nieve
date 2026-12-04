@@ -200,17 +200,27 @@ fn binding(f: &mut fmt::Formatter<'_>, binding: &Binding, depth: usize) -> fmt::
         BindingKind::Var => "Var",
         BindingKind::Const => "Const",
     };
-    writeln!(
-        f,
-        "{:indent$}{keyword} {} {}",
-        "",
-        text(binding.name.as_ref()),
-        span(&binding.span)
-    )?;
+    if let Some(value) = &binding.pattern {
+        writeln!(f, "{:indent$}{keyword} {}", "", span(&binding.span))?;
+        pattern(f, Some(value), depth + 1)?;
+    } else {
+        writeln!(
+            f,
+            "{:indent$}{keyword} {} {}",
+            "",
+            text(binding.name.as_ref()),
+            span(&binding.span)
+        )?;
+    }
     if let Some(ty) = &binding.ty {
         writeln!(f, "{:indent$}  Type {}", "", type_name(Some(ty)))?;
     }
-    expression(f, binding.value.as_ref(), depth + 1)
+    expression(f, binding.value.as_ref(), depth + 1)?;
+    if let Some(branch) = &binding.else_branch {
+        writeln!(f, "{:indent$}  Else", "")?;
+        block(f, branch, depth + 2)?;
+    }
+    Ok(())
 }
 
 fn block(f: &mut fmt::Formatter<'_>, block: &Block, depth: usize) -> fmt::Result {
@@ -353,11 +363,15 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
         }
         Some(Expr::If {
             condition,
+            pattern: condition_pattern,
             then_branch,
             else_branch,
             ..
         }) => {
             writeln!(f, "{:indent$}If", "")?;
+            if let Some(value) = condition_pattern {
+                pattern(f, Some(value), depth + 1)?;
+            }
             expression(f, Some(condition), depth + 1)?;
             block(f, then_branch, depth + 1)?;
             if let Some(branch) = else_branch {

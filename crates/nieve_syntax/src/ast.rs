@@ -293,6 +293,8 @@ pub struct Binding {
     pub name: Option<Text>,
     pub ty: Option<TypeName>,
     pub value: Option<Expr>,
+    pub pattern: Option<Pattern>,
+    pub else_branch: Option<Box<Block>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -387,6 +389,7 @@ pub enum Expr {
     If {
         span: Range<usize>,
         condition: Box<Expr>,
+        pattern: Option<Pattern>,
         then_branch: Box<Block>,
         else_branch: Option<Box<Block>>,
     },

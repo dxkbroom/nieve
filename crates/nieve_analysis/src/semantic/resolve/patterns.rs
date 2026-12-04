@@ -9,11 +9,11 @@ use crate::semantic::literals::{integer_value, string_value};
 use coverage::{CheckedPattern, Constructor, Coverage};
 use std::collections::HashSet;
 
-struct PatternScope<'s> {
-    body: Body<'s>,
-    scope: Scope<'s>,
-    visible: Range<usize>,
-    bindings: HashSet<Name>,
+pub(super) struct PatternScope<'s, 'b> {
+    pub(super) body: Body<'s>,
+    pub(super) scope: Scope<'s>,
+    pub(super) visible: Range<usize>,
+    pub(super) bindings: &'b mut HashSet<Name>,
 }
 
 struct ConstructorInput<'a> {
@@ -57,7 +57,7 @@ impl SemanticModel {
                     body,
                     scope,
                     visible: pattern.span.end..arm.span.end,
-                    bindings: HashSet::new(),
+                    bindings: &mut HashSet::new(),
                 };
                 let before = self.diagnostics.len();
                 let effects_before = self.effects.len();
@@ -140,11 +140,46 @@ impl SemanticModel {
         if diverges { input } else { result }
     }
 
+    pub(super) fn resolve_binding_pattern(
+        &mut self,
+        pattern: &Pattern,
+        expected: Option<&Type>,
+        mut context: PatternScope<'_, '_>,
+        require_irrefutable: bool,
+    ) {
+        let before = self.diagnostics.len();
+        let checked = self.resolve_pattern(pattern, expected, &mut context);
+        if let Some(ty) = expected.filter(|_| {
+            require_irrefutable
+                && self.diagnostics[before..]
+                    .iter()
+                    .all(crate::Diagnostic::is_warning)
+        }) {
+            let coverage = Coverage {
+                scope: context.scope,
+            };
+            let mut covered = Vec::new();
+            if checked.proves_coverage() {
+                covered.push(checked);
+            }
+            if let Some(missing) = coverage.witness(&covered, &CheckedPattern::Any, ty) {
+                self.report(
+                    "nv::semantic::refutable_pattern",
+                    format!(
+                        "this pattern can miss `{}`; add `else {{ ... }}` or use `match`",
+                        coverage.describe(&missing)
+                    ),
+                    pattern.span.clone(),
+                );
+            }
+        }
+    }
+
     fn resolve_pattern(
         &mut self,
         pattern: &Pattern,
         expected: Option<&Type>,
-        context: &mut PatternScope<'_>,
+        context: &mut PatternScope<'_, '_>,
     ) -> CheckedPattern {
         let checked = match &pattern.kind {
             PatternKind::Wildcard => CheckedPattern::Any,
@@ -269,7 +304,7 @@ impl SemanticModel {
         &mut self,
         name: &Text,
         ty: Option<&Type>,
-        context: &mut PatternScope<'_>,
+        context: &mut PatternScope<'_, '_>,
     ) {
         if !context.bindings.insert(name.text) {
             self.report(
@@ -318,7 +353,7 @@ impl SemanticModel {
         &mut self,
         name: &Text,
         expected: Option<&Type>,
-        context: &PatternScope<'_>,
+        context: &PatternScope<'_, '_>,
     ) {
         let Some((target, actual)) = context.scope.resolver.pattern_constant(name.text) else {
             self.report(
@@ -390,7 +425,7 @@ impl SemanticModel {
         &mut self,
         input: ConstructorInput<'_>,
         expected: Option<&Type>,
-        context: &mut PatternScope<'_>,
+        context: &mut PatternScope<'_, '_>,
     ) -> CheckedPattern {
         let ConstructorInput {
             name,
@@ -596,7 +631,7 @@ impl SemanticModel {
         arguments: &[PatternArgument],
         rest: bool,
         fields: &[PatternField],
-        context: &mut PatternScope<'_>,
+        context: &mut PatternScope<'_, '_>,
     ) -> Vec<CheckedPattern> {
         let mut checked = vec![CheckedPattern::Any; fields.len()];
         let mut seen = vec![false; fields.len()];
@@ -691,7 +726,7 @@ impl SemanticModel {
     fn recover_pattern_fields(
         &mut self,
         arguments: Option<&[PatternArgument]>,
-        context: &mut PatternScope<'_>,
+        context: &mut PatternScope<'_, '_>,
     ) {
         for pattern in arguments
             .unwrap_or_default()
