@@ -4,8 +4,8 @@ import { CodeBlock, Pre } from 'fumadocs-ui/components/codeblock';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs';
 import { ArrowRight } from 'lucide-react';
 import { Fragment } from 'react';
-import { type Example, type Probe, type Verbosity } from '../../content/guides/model';
-import checkedExamples from '../../.generated/guide-results.json';
+import { type Example, type Probe, type Verbosity } from '~/guides/model';
+import checkedExamples from '@generated/guide-results.json';
 
 interface CheckResult {
   lines: {

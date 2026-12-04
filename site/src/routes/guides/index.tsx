@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Callout } from 'fumadocs-ui/components/callout';
 import { Card, Cards } from 'fumadocs-ui/components/card';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
-import { guides } from '../../../content/guides';
+import { guides } from '~/guides';
 import { baseOptions } from '@/lib/layout.shared';
 
 export const Route = createFileRoute('/guides/')({

@@ -2,7 +2,7 @@ import { Select } from '@base-ui/react/select';
 import { Slider } from '@base-ui/react/slider';
 import { buttonVariants } from 'fumadocs-ui/components/ui/button';
 import { Check, ChevronDown } from 'lucide-react';
-import { domains, verbosityLevels, type Domain, type Verbosity } from '../../content/guides/model';
+import { domains, verbosityLevels, type Domain, type Verbosity } from '~/guides/model';
 
 interface GuideSettingsProps {
   domain: Domain;

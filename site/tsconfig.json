@@ -16,7 +16,9 @@
     "allowJs": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "~/*": ["./content/*"],
+      "@generated/*": ["./.generated/*"]
     },
     "noEmit": true
   }
