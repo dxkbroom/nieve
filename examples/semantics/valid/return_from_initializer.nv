@@ -1,0 +1,7 @@
+struct Port {
+    number: Int,
+
+    init(_ number: Int) {
+        return Self { number: number };
+    }
+}

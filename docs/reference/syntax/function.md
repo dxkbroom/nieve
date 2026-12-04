@@ -81,3 +81,11 @@ An implication describes a type guarantee on a normal return or on a particular 
 Write `when: returned_normally()`, `when: returned(true)`, or `when: returned(false)`.
 The condition names a parameter in the form `condition: is<T>(parameter)`. The checker reports
 `nv::contract::unverified` when it cannot prove the declared guarantee.
+
+## Early returns
+
+`return value` exits the enclosing function or initializer. The value must fit its result
+type. In a function that returns `Unit`, write `return` to return `()`.
+
+A `return` expression has type `Never`, so it can appear in a `match` arm or in the `else`
+block of a destructuring binding.

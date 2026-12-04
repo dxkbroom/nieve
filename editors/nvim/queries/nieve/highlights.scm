@@ -58,3 +58,6 @@
 (variant_shorthand name: (identifier) @type)
 (constructor_pattern name: [(identifier) (pattern_path)] @type)
 (pattern_argument label: (identifier) @property)
+
+(while_statement label: (identifier) @label)
+(jump_expression label: (identifier) @label)

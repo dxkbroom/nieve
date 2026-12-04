@@ -19,6 +19,7 @@
     "enum",
     "patterns",
     "match",
+    "loops",
     "methods",
     "numeric",
     "string",

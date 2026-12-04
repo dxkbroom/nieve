@@ -1,0 +1,4 @@
+function port_or_default(_ input: Option<Int>) -> Int {
+    let .Some(value) = input else { return 443 };
+    value
+}
