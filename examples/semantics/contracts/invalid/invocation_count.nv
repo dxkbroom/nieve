@@ -1,0 +1,10 @@
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
+function occasionally(_ enabled: Bool, _ action: function() -> Unit) -> Unit {
+    if enabled { action(); };
+}
+
+#[contract::calls_in_place(action, count: .AtMostOnce)]
+function twice(_ action: function() -> Unit) -> Unit {
+    action();
+    action();
+}

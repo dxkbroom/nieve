@@ -42,6 +42,7 @@ pub enum TypeKind {
         arguments: Vec<TypeName>,
     },
     Function {
+        annotations: Vec<Annotation>,
         parameters: Vec<Parameter>,
         return_type: Option<Box<TypeName>>,
         error_type: Option<Box<TypeName>>,
@@ -136,9 +137,15 @@ impl SourceFile {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Annotation {
-    pub markdown: bool,
     pub name: Text,
-    pub content: Literal,
+    pub content: AnnotationContent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnnotationContent {
+    String(Literal),
+    Markdown(Literal),
+    Arguments(Vec<Argument>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -525,6 +532,7 @@ mod tests {
             parameters,
             return_type,
             error_type,
+            ..
         } = &action.ty.as_ref().unwrap().kind
         else {
             panic!("parameter type: {:?}", action.ty);

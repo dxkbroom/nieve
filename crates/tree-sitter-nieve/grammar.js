@@ -61,8 +61,17 @@ module.exports = grammar({
     annotation: $ => seq('#[', optional(seq(
       field('name', $.module_path),
       optional(seq('(',
-        optional(field('content', choice($.string, $.markdown_literal))), field('arguments_close', ')'))),
+        optional(choice(
+          field('content', choice($.string, $.markdown_literal)),
+          field('contract_arguments', $.contract_arguments),
+        )), field('arguments_close', ')'))),
     )), field('close', ']')),
+    contract_arguments: $ => seq(nonemptyCommaList($.contract_argument), optional(',')),
+    contract_argument: $ => prec(1, seq(
+      optional(seq(field('label', choice('when', $._identifier)), ':')),
+      field('value', choice($._identifier, $.call_expression, $.variant_shorthand, $.boolean)),
+    )),
+
     markdown_literal: $ => seq('#:', 'md', '(', field('text', $.string), ')'),
 
     operation_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
@@ -160,7 +169,7 @@ module.exports = grammar({
     type_name: $ => choice(
       prec.left(1, seq(field('left', $.type_name), '|', field('right', $.type_name))),
       prec.right(2, seq(
-        'function',
+        repeat($.annotation), 'function',
         field('parameters', $.parameter_list),
         '->',
         field('return_type', $.type_name),

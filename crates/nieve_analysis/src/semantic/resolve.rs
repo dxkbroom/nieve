@@ -15,11 +15,14 @@ use crate::syntax::ast::{
 };
 use crate::{Diagnostic, FileId, ast};
 
-use super::CoreTypes;
 use super::model::{
     BodyKey, CallableParameter, CallableSignature, Declaration, DefKey, FieldSymbol, FunctionInfo,
     FunctionKey, ItemKey, ItemKind, Local, Parameter, Reference, ResolvedCall, SemanticModel,
     SpannedName, SymbolKind,
+};
+use super::{
+    CoreTypes,
+    contracts::{self, Contracts},
 };
 use super::{
     core,
@@ -63,6 +66,7 @@ struct CallSite<'call> {
 
 pub(crate) trait Resolver: TypeLookup {
     fn function(&self, key: BodyKey) -> &FunctionInfo;
+    fn contracts(&self, key: BodyKey) -> Contracts;
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]>;
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)>;
     fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)>;
@@ -102,6 +106,10 @@ impl TypeLookup for PackageResolver<'_> {
 impl Resolver for PackageResolver<'_> {
     fn function(&self, key: BodyKey) -> &FunctionInfo {
         &self.package.functions[self.package.callable_positions[&key]]
+    }
+
+    fn contracts(&self, key: BodyKey) -> Contracts {
+        Contracts::from_declarations(&self.function(key).contracts)
     }
 
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]> {
@@ -309,6 +317,7 @@ fn empty_function(file: usize) -> FunctionInfo {
         body: BodyKey::File(file),
         error_type: None,
         intrinsic: None,
+        contracts: Vec::new(),
     }
 }
 
@@ -426,7 +435,7 @@ fn applied_enum(scope: Scope<'_>, name: &str, arguments: Vec<Type>) -> Option<Ty
     })))
 }
 
-fn declared_function_type(function: &FunctionInfo) -> Type {
+fn declared_function_type(function: &FunctionInfo, resolver: &dyn Resolver) -> Type {
     Type::function(
         function
             .parameters
@@ -441,6 +450,7 @@ fn declared_function_type(function: &FunctionInfo) -> Type {
         function.return_type.clone().unwrap_or(Type::Hole),
         super::effects::declared(function),
     )
+    .with_contracts(resolver.contracts(function.body))
 }
 
 fn escaping_function_message(error: &Type, expected: &Type) -> String {
@@ -723,12 +733,23 @@ pub(crate) fn analyze_scope(
     for (index, &(file, function, _)) in declarations.iter().enumerate() {
         let model = &mut models[file];
         let trusted = modules.core_module(file).is_some();
-        let allowed: &[_] = if trusted && function.body.is_none() {
-            core::INTRINSIC_ATTRIBUTES
-        } else {
-            &[]
-        };
-        core::check_annotations(&function.annotations, allowed, model);
+        let mut allowed = contracts::NAMES.to_vec();
+        if trusted && function.body.is_none() {
+            allowed.extend_from_slice(core::INTRINSIC_ATTRIBUTES);
+        }
+        core::check_annotations(&function.annotations, &allowed, model);
+        if function.body.is_none() && !trusted {
+            for declaration in &functions[index].contracts {
+                model.report(
+                    "nv::contract::unverified",
+                    "a callable needs a body to verify this contract".into(),
+                    function.annotations[declaration.annotation]
+                        .name
+                        .span
+                        .clone(),
+                );
+            }
+        }
         if let Some(implementation) = operation_functions.get(&index)
             && let Some(operation) = operations.register(
                 file,
@@ -1414,6 +1435,7 @@ fn build_function(
     owner: Option<(ItemKey, Type)>,
 ) -> FunctionInfo {
     let signature = header(function, source);
+    let declaration = model.declarations.len();
     if let Some(docs) = core::documentation(&function.annotations) {
         model.documentation.insert(DefKey::Function(key), docs);
     }
@@ -1560,6 +1582,31 @@ fn build_function(
         .error_type
         .as_ref()
         .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types));
+    let intrinsic =
+        core::annotation(&function.annotations, "compiler::intrinsic").map(str::to_owned);
+    let slots: Vec<_> = parameters
+        .iter()
+        .map(|parameter| contracts::Slot {
+            name: parameter.binding.as_ref().map(|binding| binding.text),
+            ty: parameter.ty.as_ref(),
+        })
+        .collect();
+    let (contracts, diagnostics) = contracts::decode(
+        &function.annotations,
+        &slots,
+        return_type.as_ref(),
+        matches!(
+            intrinsic.as_deref(),
+            Some("control.try" | "control.try_report")
+        ),
+        |ty| model.resolve_type(ty, &type_parameters, Some(key), types),
+    );
+    model.diagnostics.extend(diagnostics);
+    if function.name.is_some() && !contracts.is_empty() {
+        let metadata = Contracts::from_declarations(&contracts);
+        let attributes = std::fmt::from_fn(|f| metadata.render(f, |slot| slots.get(slot)?.name));
+        model.declarations[declaration].signature = format!("{attributes}{signature}").into();
+    }
     FunctionInfo {
         public: function.public,
         type_parameters,
@@ -1570,8 +1617,8 @@ fn build_function(
         definition: DefKey::Function(key),
         body: BodyKey::Function(key),
         error_type,
-        intrinsic: core::annotation(&function.annotations, "compiler::intrinsic")
-            .map(str::to_owned),
+        intrinsic,
+        contracts,
     }
 }
 
@@ -1833,11 +1880,12 @@ impl SemanticModel {
                 .collect::<Option<Vec<_>>>()
                 .map(Type::union),
             TypeKind::Function {
+                annotations,
                 parameters: slots,
                 return_type,
                 error_type,
             } => {
-                let parameter_types = slots
+                let parameter_types: Vec<_> = slots
                     .iter()
                     .map(|parameter| {
                         let ty = parameter
@@ -1870,7 +1918,32 @@ impl SemanticModel {
                         }
                     }
                 }
-                Some(Type::function(parameter_types, return_type, effects))
+                for annotation in annotations
+                    .iter()
+                    .filter(|item| !contracts::is_contract(item.name.text.as_str()))
+                {
+                    self.report(
+                        "nv::semantic::annotation",
+                        "only contract attributes are supported on function types".into(),
+                        annotation.name.span.clone(),
+                    );
+                }
+                let slots: Vec<_> = parameter_types
+                    .iter()
+                    .map(|parameter| contracts::Slot {
+                        name: parameter.binding,
+                        ty: Some(&parameter.ty),
+                    })
+                    .collect();
+                let (declarations, diagnostics) =
+                    contracts::decode(annotations, &slots, Some(&return_type), false, |ty| {
+                        self.resolve_type(ty, parameters, owner, types)
+                    });
+                self.diagnostics.extend(diagnostics);
+                Some(
+                    Type::function(parameter_types, return_type, effects)
+                        .with_contracts(Contracts::from_declarations(&declarations)),
+                )
             }
             TypeKind::Named { .. } => self.resolve_named_type(ty, parameters, owner, types),
         }
@@ -2131,6 +2204,45 @@ impl SemanticModel {
                     continue;
                 };
                 self.declare_scoped_binding(name, ty, block.span.start..block.scope_end, body);
+            }
+        }
+        if !function_ty.contracts.is_empty() {
+            let mut names: Vec<_> = function_ty
+                .parameters
+                .iter()
+                .enumerate()
+                .map(|(slot, _)| {
+                    if parameters.is_empty() {
+                        Some(implicit_parameter_name(slot as u32))
+                    } else {
+                        parameters
+                            .get(slot)
+                            .and_then(|parameter| parameter.binding.as_ref())
+                            .map(|binding| binding.text)
+                    }
+                })
+                .collect();
+            names.extend(body.function.bindings.keys().copied().map(Some));
+            names.extend(
+                self.visible_locals(block.span.start)
+                    .map(|local| Some(local.name)),
+            );
+            for guarantee in function_ty.contracts.iter() {
+                let slot = contracts::proof::slot_of(guarantee);
+                let ty = function_ty
+                    .parameters
+                    .get(slot)
+                    .map(|parameter| &parameter.ty);
+                if let Some(diagnostic) = contracts::proof::verify(
+                    guarantee,
+                    &names,
+                    ty,
+                    block,
+                    scope.resolver,
+                    block.span.clone(),
+                ) {
+                    self.diagnostics.push(diagnostic);
+                }
             }
         }
         let lambda_scope = Scope {
@@ -2600,7 +2712,7 @@ impl SemanticModel {
                 .iter()
                 .copied()
                 .filter_map(|key| {
-                    let ty = declared_function_type(scope.resolver.function(key));
+                    let ty = declared_function_type(scope.resolver.function(key), scope.resolver);
                     (ty.inhabits(wanted) || ty.throws_beyond(wanted).is_some()).then_some((key, ty))
                 })
                 .collect();
@@ -3092,14 +3204,17 @@ impl SemanticModel {
                             target: function.definition,
                             kind: SymbolKind::Function,
                         });
-                        return Some(declared_function_type(function));
+                        return Some(declared_function_type(function, scope.resolver));
                     }
                     if let Some(wanted @ Type::Function(_)) = expected {
                         let matches: Vec<_> = indices
                             .iter()
                             .copied()
                             .filter_map(|key| {
-                                let ty = declared_function_type(scope.resolver.function(key));
+                                let ty = declared_function_type(
+                                    scope.resolver.function(key),
+                                    scope.resolver,
+                                );
                                 (ty.inhabits(wanted) || ty.throws_beyond(wanted).is_some())
                                     .then_some((key, ty))
                             })

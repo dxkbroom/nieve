@@ -37,6 +37,16 @@
           }
         ]
       },
+      "contract_arguments": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "contract_arguments",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": false,
@@ -1183,6 +1193,63 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "contract_argument",
+    "named": true,
+    "fields": {
+      "label": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "when",
+            "named": false
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "variant_shorthand",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "contract_arguments",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "contract_argument",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -4180,6 +4247,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "annotation",
+          "named": true
+        }
+      ]
     }
   },
   {
