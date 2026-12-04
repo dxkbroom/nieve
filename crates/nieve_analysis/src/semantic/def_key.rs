@@ -66,18 +66,48 @@ pub(crate) enum BodyKey {
 pub(crate) enum DefKey {
     Item(ItemKey),
     Function(FunctionKey),
-    BuiltinType { module: usize, declaration: usize },
-    Parameter { owner: FunctionKey, index: usize },
-    Label { owner: FunctionKey, index: usize },
-    TypeParameter { owner: FunctionKey, index: usize },
-    Field { owner: ItemKey, index: usize },
-    Local { owner: BodyKey, index: usize },
+    BuiltinType {
+        module: usize,
+        declaration: usize,
+    },
+    Parameter {
+        owner: FunctionKey,
+        index: usize,
+    },
+    Label {
+        owner: FunctionKey,
+        index: usize,
+    },
+    TypeParameter {
+        owner: FunctionKey,
+        index: usize,
+    },
+    Field {
+        owner: ItemKey,
+        index: usize,
+    },
+    Variant {
+        owner: ItemKey,
+        name: Name,
+    },
+    VariantField {
+        owner: ItemKey,
+        variant: Name,
+        name: Name,
+    },
+    Local {
+        owner: BodyKey,
+        index: usize,
+    },
 }
 
 impl DefKey {
     pub(crate) fn defining_file(self, origins: &[super::ModuleOrigin]) -> Option<FileId> {
         match self {
-            Self::Item(item) | Self::Field { owner: item, .. } => Some(item.file),
+            Self::Item(item)
+            | Self::Field { owner: item, .. }
+            | Self::Variant { owner: item, .. }
+            | Self::VariantField { owner: item, .. } => Some(item.file),
             Self::Function(owner)
             | Self::Parameter { owner, .. }
             | Self::Label { owner, .. }

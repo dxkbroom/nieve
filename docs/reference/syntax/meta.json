@@ -18,6 +18,7 @@
     "struct",
     "enum",
     "patterns",
+    "match",
     "methods",
     "numeric",
     "string",

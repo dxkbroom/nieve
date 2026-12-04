@@ -14,6 +14,7 @@ impl Diagnostic {
             "nv::semantic::unreachable_code"
                 | "nv::semantic::shadows_prelude"
                 | "nv::semantic::pattern_shadows"
+                | "nv::semantic::unreachable_pattern"
         )
     }
 }

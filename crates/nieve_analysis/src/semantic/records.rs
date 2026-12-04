@@ -257,14 +257,47 @@ pub(super) fn collect(
             });
             let mut seen = HashSet::new();
             for variant in &declaration.variants {
-                if let Some(name) = &variant.name
-                    && !seen.insert(name.text)
-                {
+                let Some(variant_name) = &variant.name else {
+                    continue;
+                };
+                if !seen.insert(variant_name.text) {
                     models[file].diagnostics.push(Diagnostic {
                         code: "nv::semantic::duplicate_variant",
-                        message: format!("variant `{}` is already declared", name.text),
-                        span: name.span.clone(),
+                        message: format!("variant `{}` is already declared", variant_name.text),
+                        span: variant_name.span.clone(),
                     });
+                    continue;
+                }
+                if let Some(signature) = source.get(variant.span.clone()) {
+                    models[file].declarations.push(Declaration {
+                        id: DefKey::Variant {
+                            owner: key,
+                            name: variant_name.text,
+                        },
+                        span: variant_name.span.clone(),
+                        signature: format!("{}::{signature}", name.text).into(),
+                        kind: SymbolKind::Enum,
+                    });
+                }
+                if let crate::ast::EnumPayload::Named(fields) = &variant.payload {
+                    let mut labels = HashSet::new();
+                    for field in fields {
+                        let Some(label) = &field.name else { continue };
+                        if labels.insert(label.text)
+                            && let Some(signature) = source.get(field.span.clone())
+                        {
+                            models[file].declarations.push(Declaration {
+                                id: DefKey::VariantField {
+                                    owner: key,
+                                    variant: variant_name.text,
+                                    name: label.text,
+                                },
+                                span: label.span.clone(),
+                                signature: signature.to_owned().into(),
+                                kind: SymbolKind::Field,
+                            });
+                        }
+                    }
                 }
             }
             enumerations.push(Enumeration {

@@ -1,8 +1,12 @@
+mod coverage;
+
 use super::{
     Body, CallSite, DefKey, Name, Primitive, Range, Reference, Scope, SemanticModel, SymbolKind,
     Text, Type, differs, expression_span, normalize, records,
 };
 use crate::ast::{Argument, Expr, MatchArm, Pattern, PatternArgument, PatternKind};
+use crate::semantic::literals::{integer_value, string_value};
+use coverage::{CheckedPattern, Constructor, Coverage};
 use std::collections::HashSet;
 
 struct PatternScope<'s> {
@@ -10,6 +14,14 @@ struct PatternScope<'s> {
     scope: Scope<'s>,
     visible: Range<usize>,
     bindings: HashSet<Name>,
+}
+
+struct ConstructorInput<'a> {
+    name: &'a Text,
+    dot: Option<usize>,
+    arguments: Option<&'a [PatternArgument]>,
+    arguments_start: Option<usize>,
+    rest: bool,
 }
 
 struct PatternField {
@@ -29,29 +41,68 @@ impl SemanticModel {
         scope: Scope<'_>,
     ) -> Option<Type> {
         let input = self.resolve_expression(scrutinee, body, scope);
+        let diverges = input.as_ref().is_some_and(Type::is_never);
         let body = Body {
-            unreachable: body.unreachable || input.as_ref().is_some_and(Type::is_never),
+            unreachable: body.unreachable || diverges,
             ..body
         };
+        let coverage = Coverage { scope };
+        let mut covered = Vec::new();
+        let mut complete_patterns = true;
         let mut result = Some(Type::Builtin(Primitive::Never));
         for arm in arms {
+            let mut arm_body = body;
             if let Some(pattern) = &arm.pattern {
-                let start = arm
-                    .value
-                    .as_ref()
-                    .map_or(pattern.span.end, |value| expression_span(value).start);
                 let mut context = PatternScope {
                     body,
                     scope,
-                    visible: start..arm.span.end,
+                    visible: pattern.span.end..arm.span.end,
                     bindings: HashSet::new(),
                 };
-                self.resolve_pattern(pattern, input.as_ref(), &mut context);
+                let before = self.diagnostics.len();
+                let effects_before = self.effects.len();
+                let checked = self.resolve_pattern(pattern, input.as_ref(), &mut context);
+                let valid = self.diagnostics[before..]
+                    .iter()
+                    .all(crate::Diagnostic::is_warning);
+                complete_patterns &= valid && arm.value.is_some();
+                if let Some(ty) = input
+                    .as_ref()
+                    .filter(|_| valid && arm.value.is_some() && !diverges)
+                {
+                    if coverage.witness(&covered, &checked, ty).is_none() {
+                        self.report(
+                            "nv::semantic::unreachable_pattern",
+                            "this arm is unreachable".into(),
+                            pattern.span.clone(),
+                        );
+                        arm_body.unreachable = true;
+                        self.effects.truncate(effects_before);
+                    } else if arm.guard.is_none() && checked.proves_coverage() {
+                        covered.push(checked);
+                    }
+                }
+            } else {
+                complete_patterns = false;
             }
+            let guard = arm.guard.as_ref().and_then(|guard| {
+                let ty = self.resolve_expression(guard, arm_body, scope)?;
+                if differs(&Type::Builtin(Primitive::Bool), &ty) {
+                    self.report(
+                        "nv::semantic::condition_type",
+                        format!("expected `Bool`, found `{ty}`"),
+                        expression_span(guard),
+                    );
+                }
+                Some(ty)
+            });
+            let guard_diverges = guard.as_ref().is_some_and(Type::is_never);
+            arm_body.unreachable |= guard_diverges;
             let value = arm
                 .value
                 .as_ref()
-                .and_then(|value| self.resolve_expected(value, expected, body, scope));
+                .and_then(|value| self.resolve_expected(value, expected, arm_body, scope));
+            let value = if guard_diverges { guard } else { value };
             result = match (result, value) {
                 (Some(earlier), next) if earlier.is_never() => next,
                 (previous, Some(next)) if next.is_never() => previous,
@@ -69,11 +120,24 @@ impl SemanticModel {
                 _ => None,
             };
         }
-        if input.as_ref().is_some_and(Type::is_never) {
-            input
-        } else {
-            result
+        if let Some(ty) = input.as_ref().filter(|_| complete_patterns && !diverges) {
+            let mut missing = Vec::new();
+            while missing.len() < 5 {
+                let Some(witness) = coverage.witness(&covered, &CheckedPattern::Any, ty) else {
+                    break;
+                };
+                missing.push(format!("`{}`", coverage.describe(&witness)));
+                covered.push(witness);
+            }
+            if !missing.is_empty() {
+                self.report(
+                    "nv::semantic::non_exhaustive_match",
+                    format!("`match` is not exhaustive; missing {}", missing.join(", ")),
+                    span.clone(),
+                );
+            }
         }
+        if diverges { input } else { result }
     }
 
     fn resolve_pattern(
@@ -81,31 +145,51 @@ impl SemanticModel {
         pattern: &Pattern,
         expected: Option<&Type>,
         context: &mut PatternScope<'_>,
-    ) {
-        match &pattern.kind {
-            PatternKind::Wildcard => {}
-            PatternKind::Bind(name) => self.bind_pattern_name(name, expected, context),
+    ) -> CheckedPattern {
+        let checked = match &pattern.kind {
+            PatternKind::Wildcard => CheckedPattern::Any,
+            PatternKind::Bind(name) => {
+                self.bind_pattern_name(name, expected, context);
+                CheckedPattern::Any
+            }
             PatternKind::Unit => {
                 self.check_pattern_type(
                     expected,
                     Some(&Type::Builtin(Primitive::Unit)),
                     &pattern.span,
                 );
+                CheckedPattern::Case(Constructor::Unit, Vec::new())
             }
-            PatternKind::Boolean(_) => {
+            PatternKind::Boolean(value) => {
                 self.check_pattern_type(
                     expected,
                     Some(&Type::Builtin(Primitive::Bool)),
                     &pattern.span,
                 );
+                CheckedPattern::Case(Constructor::Bool(*value), Vec::new())
             }
             PatternKind::Integer(value) => {
                 let ty = self.number(self.core.literal_defaults.0, value, false);
                 self.check_pattern_type(expected, ty.as_ref(), &value.span);
+                integer_value(&value.text).map_or(
+                    CheckedPattern::Opaque,
+                    |(negative, magnitude)| {
+                        CheckedPattern::Case(
+                            Constructor::Integer {
+                                negative,
+                                magnitude,
+                            },
+                            Vec::new(),
+                        )
+                    },
+                )
             }
             PatternKind::String(value) => {
                 let ty = self.string(value);
                 self.check_pattern_type(expected, ty.as_ref(), &value.span);
+                string_value(&value.text).map_or(CheckedPattern::Opaque, |value| {
+                    CheckedPattern::Case(Constructor::String(value), Vec::new())
+                })
             }
             PatternKind::Path(name) => {
                 let path = normalize(name.text.as_str());
@@ -115,30 +199,52 @@ impl SemanticModel {
                         Some(Type::Enum(_))
                     )
                 {
-                    self.resolve_constructor_pattern(name, false, None, false, expected, context);
+                    self.resolve_constructor_pattern(
+                        ConstructorInput {
+                            name,
+                            dot: None,
+                            arguments: None,
+                            arguments_start: None,
+                            rest: false,
+                        },
+                        expected,
+                        context,
+                    )
                 } else {
                     self.resolve_value_pattern(name, expected, context);
+                    CheckedPattern::Opaque
                 }
             }
             PatternKind::Constructor {
                 name,
                 shorthand,
                 arguments,
+                arguments_span,
+                arguments_open,
                 rest,
             } => {
-                self.resolve_constructor_pattern(
-                    name,
-                    *shorthand,
-                    arguments.as_deref(),
-                    *rest,
+                let resolved = self.resolve_constructor_pattern(
+                    ConstructorInput {
+                        name,
+                        dot: shorthand.then_some(pattern.span.start),
+                        arguments: arguments.as_deref(),
+                        arguments_start: arguments_span.as_ref().map(|span| span.start),
+                        rest: *rest || *arguments_open,
+                    },
                     expected,
                     context,
                 );
+                if *arguments_open {
+                    CheckedPattern::Opaque
+                } else {
+                    resolved
+                }
             }
-        }
+        };
         if let Some(alias) = &pattern.alias {
             self.bind_pattern_name(alias, expected, context);
         }
+        checked
     }
 
     fn check_pattern_type(
@@ -282,13 +388,18 @@ impl SemanticModel {
 
     fn resolve_constructor_pattern(
         &mut self,
-        name: &Text,
-        shorthand: bool,
-        arguments: Option<&[PatternArgument]>,
-        rest: bool,
+        input: ConstructorInput<'_>,
         expected: Option<&Type>,
         context: &mut PatternScope<'_>,
-    ) {
+    ) -> CheckedPattern {
+        let ConstructorInput {
+            name,
+            dot,
+            arguments,
+            arguments_start,
+            rest,
+        } = input;
+        let shorthand = dot.is_some();
         let path = normalize(name.text.as_str());
         if !shorthand && let Some(Type::Struct(key)) = context.scope.resolver.type_named(&path) {
             self.check_pattern_type(expected, Some(&Type::Struct(*key)), &name.span);
@@ -308,14 +419,15 @@ impl SemanticModel {
                     definition: Some(DefKey::Field { owner: *key, index }),
                 })
                 .collect();
-            self.resolve_pattern_fields(
+            self.record_pattern_fields(arguments_start, &fields);
+            let fields = self.resolve_pattern_fields(
                 name,
                 arguments.unwrap_or_default(),
                 rest,
                 &fields,
                 context,
             );
-            return;
+            return CheckedPattern::Case(Constructor::Struct(*key), fields);
         }
         let enum_variant = if shorthand {
             match expected {
@@ -343,7 +455,7 @@ impl SemanticModel {
                 );
             }
             self.recover_pattern_fields(arguments, context);
-            return;
+            return CheckedPattern::Opaque;
         };
         if let Some(Type::Enum(report)) = context.scope.resolver.type_named("nv::outcome::Report")
             && report.key == enumeration.key
@@ -354,27 +466,46 @@ impl SemanticModel {
                 name.span.clone(),
             );
             self.recover_pattern_fields(arguments, context);
-            return;
+            return CheckedPattern::Opaque;
         }
         let Some(shape) = context.scope.resolver.enum_shape(enumeration.key) else {
-            return;
+            return CheckedPattern::Opaque;
         };
-        let Some(variant) = shape.variants.iter().find(|variant| {
-            variant
-                .name
-                .is_some_and(|name| name.as_str() == variant_name)
-        }) else {
+        let separator = name.text.as_str().rfind("::");
+        let completion_offset = dot.or_else(|| separator.map(|offset| name.span.start + offset));
+        if let Some(offset) = completion_offset {
+            self.record_enum_completion(offset, &shape);
+        }
+        if variant_name.is_empty() {
+            return CheckedPattern::Opaque;
+        }
+        let variant_key = Name::new(variant_name);
+        let Some(variant) = shape
+            .variants
+            .iter()
+            .find(|variant| variant.name.is_some_and(|name| name == variant_key))
+        else {
             self.report(
                 "nv::semantic::unknown_variant",
                 format!("unknown variant `{variant_name}`"),
                 name.span.clone(),
             );
             self.recover_pattern_fields(arguments, context);
-            return;
+            return CheckedPattern::Opaque;
         };
+        if let Some(separator) = separator {
+            self.references.push(Reference {
+                span: name.span.start..name.span.start + separator,
+                target: DefKey::Item(enumeration.key),
+                kind: SymbolKind::Enum,
+            });
+        }
         self.references.push(Reference {
-            span: name.span.clone(),
-            target: DefKey::Item(enumeration.key),
+            span: name.span.end - variant_name.len()..name.span.end,
+            target: DefKey::Variant {
+                owner: enumeration.key,
+                name: variant_key,
+            },
             kind: SymbolKind::Enum,
         });
         let instantiated = match expected {
@@ -386,8 +517,8 @@ impl SemanticModel {
         let substitutions: Vec<_> = instantiated.arguments.iter().cloned().map(Some).collect();
         let substitute =
             |ty: &Option<Type>| ty.as_ref().and_then(|ty| ty.substitute(&substitutions));
-        match &variant.payload {
-            records::VariantShapePayload::Unit if arguments.is_none() => {}
+        let fields = match &variant.payload {
+            records::VariantShapePayload::Unit if arguments.is_none() => Vec::new(),
             records::VariantShapePayload::Unit => {
                 self.report(
                     "nv::semantic::argument_count",
@@ -395,16 +526,22 @@ impl SemanticModel {
                     name.span.clone(),
                 );
                 self.recover_pattern_fields(arguments, context);
+                return CheckedPattern::Opaque;
             }
             records::VariantShapePayload::Positional(payload) => {
                 let arguments = arguments.unwrap_or_default();
                 match arguments {
-                    [] if rest => {}
+                    [] if rest => vec![CheckedPattern::Any],
                     [argument] if argument.label.is_none() => {
                         let ty = substitute(payload);
-                        if let Some(pattern) = &argument.pattern {
-                            self.resolve_pattern(pattern, ty.as_ref(), context);
-                        }
+                        vec![
+                            argument
+                                .pattern
+                                .as_ref()
+                                .map_or(CheckedPattern::Opaque, |pattern| {
+                                    self.resolve_pattern(pattern, ty.as_ref(), context)
+                                }),
+                        ]
                     }
                     [argument] => {
                         self.report(
@@ -413,6 +550,7 @@ impl SemanticModel {
                             argument.span.clone(),
                         );
                         self.recover_pattern_fields(Some(arguments), context);
+                        return CheckedPattern::Opaque;
                     }
                     _ => {
                         self.report(
@@ -421,6 +559,7 @@ impl SemanticModel {
                             name.span.clone(),
                         );
                         self.recover_pattern_fields(Some(arguments), context);
+                        return CheckedPattern::Opaque;
                     }
                 }
             }
@@ -430,18 +569,25 @@ impl SemanticModel {
                     .map(|(name, ty)| PatternField {
                         name: *name,
                         ty: substitute(ty),
-                        definition: None,
+                        definition: name.map(|name| DefKey::VariantField {
+                            owner: enumeration.key,
+                            variant: variant_key,
+                            name,
+                        }),
                     })
                     .collect();
+                self.record_pattern_fields(arguments_start, &fields);
                 self.resolve_pattern_fields(
                     name,
                     arguments.unwrap_or_default(),
                     rest,
                     &fields,
                     context,
-                );
+                )
             }
-        }
+        };
+        let constructor = Constructor::Variant(enumeration.key, variant_key);
+        CheckedPattern::Case(constructor, fields)
     }
 
     fn resolve_pattern_fields(
@@ -451,7 +597,8 @@ impl SemanticModel {
         rest: bool,
         fields: &[PatternField],
         context: &mut PatternScope<'_>,
-    ) {
+    ) -> Vec<CheckedPattern> {
+        let mut checked = vec![CheckedPattern::Any; fields.len()];
         let mut seen = vec![false; fields.len()];
         let mut next = 0;
         let mut invalid = false;
@@ -485,7 +632,7 @@ impl SemanticModel {
                         kind: SymbolKind::Field,
                     });
                 }
-                Some(&fields[index])
+                Some(index)
             });
             if argument.label.is_none() {
                 self.report(
@@ -496,11 +643,11 @@ impl SemanticModel {
             }
             invalid |= resolved.is_none();
             if let Some(pattern) = &argument.pattern {
-                self.resolve_pattern(
-                    pattern,
-                    resolved.and_then(|field| field.ty.as_ref()),
-                    context,
-                );
+                let ty = resolved.and_then(|index| fields[index].ty.as_ref());
+                let pattern = self.resolve_pattern(pattern, ty, context);
+                if let Some(index) = resolved {
+                    checked[index] = pattern;
+                }
             }
         }
         if !rest && !invalid {
@@ -521,6 +668,24 @@ impl SemanticModel {
                 );
             }
         }
+        checked
+    }
+
+    fn record_pattern_fields(&mut self, offset: Option<usize>, fields: &[PatternField]) {
+        let Some(offset) = offset else { return };
+        let labels = fields
+            .iter()
+            .filter_map(|field| {
+                let name = field.name?;
+                let signature = field
+                    .ty
+                    .as_ref()
+                    .map_or_else(|| format!("{name}:"), |ty| format!("{name}: {ty}"));
+                Some((name, signature))
+            })
+            .collect();
+        self.pattern_fields
+            .push(crate::semantic::model::PatternFields { offset, labels });
     }
 
     fn recover_pattern_fields(

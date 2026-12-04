@@ -199,6 +199,7 @@ pub struct SemanticModel {
     /// Byte offset of `.` in a contextual variant shorthand, with the expected enum.
     pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
     pub(crate) enum_variants: HashMap<ItemKey, Vec<(Name, String)>>,
+    pub(crate) pattern_fields: Vec<PatternFields>,
     pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) methods: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
@@ -232,6 +233,12 @@ pub(crate) struct FieldSymbol {
     pub(crate) name: Name,
     pub(crate) signature: String,
 }
+#[derive(Clone)]
+pub(crate) struct PatternFields {
+    pub(crate) offset: usize,
+    pub(crate) labels: Vec<(Name, String)>,
+}
+
 impl SemanticModel {
     pub(crate) fn effect_targets(
         &self,
@@ -271,6 +278,9 @@ impl SemanticModel {
         }
         for (offset, _) in &mut self.enum_shorthands {
             position(offset);
+        }
+        for fields in &mut self.pattern_fields {
+            position(&mut fields.offset);
         }
         for throws in &mut self.inferred_throws {
             position(&mut throws.offset);
@@ -316,6 +326,8 @@ impl SemanticModel {
                 .iter()
                 .map(|(key, variants)| (*key, variants.clone())),
         );
+        self.pattern_fields
+            .extend(body.pattern_fields.iter().cloned());
         self.call_fixes.extend(body.call_fixes.iter().cloned());
         self.inferred_throws
             .extend(body.inferred_throws.iter().cloned());

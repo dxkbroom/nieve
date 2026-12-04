@@ -396,6 +396,7 @@ pub enum Expr {
 pub struct MatchArm {
     pub span: Range<usize>,
     pub pattern: Option<Pattern>,
+    pub guard: Option<Expr>,
     pub value: Option<Expr>,
 }
 
@@ -419,6 +420,8 @@ pub enum PatternKind {
         name: Text,
         shorthand: bool,
         arguments: Option<Vec<PatternArgument>>,
+        arguments_span: Option<Range<usize>>,
+        arguments_open: bool,
         rest: bool,
     },
 }

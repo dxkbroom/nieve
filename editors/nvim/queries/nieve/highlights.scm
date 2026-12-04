@@ -56,5 +56,5 @@
 (workspace_source "source" @property "workspace" @function.call)
 (call_expression callee: (qualified_name) @function.call)
 (variant_shorthand name: (identifier) @type)
-(constructor_pattern name: [(identifier) (qualified_name)] @type)
+(constructor_pattern name: [(identifier) (pattern_path)] @type)
 (pattern_argument label: (identifier) @property)

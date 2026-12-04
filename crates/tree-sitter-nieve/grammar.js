@@ -268,32 +268,41 @@ module.exports = grammar({
       optional(seq(nonemptyCommaList($.match_arm), optional(','))), '}',
     )),
 
-    match_arm: $ => seq(field('pattern', $.pattern), '->', field('value', $._expression)),
+    match_arm: $ => seq(
+      field('pattern', $.pattern), optional(seq('if', field('guard', $._if_condition))),
+      optional(seq(field('arrow', '->'), optional(field('value', $._expression)))),
+    ),
 
-    pattern: $ => seq(
+    pattern: $ => prec.right(seq(
       field('value', choice(
-        '_', $._identifier, $.qualified_name, $.integer, $.string, $.boolean, $.unit,
+        '_', $._identifier, $.pattern_path, $.integer, $.string, $.boolean, $.unit,
         $.constructor_pattern,
       )),
       optional(seq('as', field('binding', $._identifier))),
-    ),
+    )),
 
-    constructor_pattern: $ => choice(
-      seq(field('dot', '.'), field('name', $._identifier),
+    // Keep unfinished paths and payloads attached to their arm while editing.
+    pattern_path: $ => prec.right(seq(
+      $._identifier, repeat(seq('::', $._identifier)), '::', optional(field('member', $._identifier)),
+    )),
+
+    constructor_pattern: $ => prec.right(choice(
+      seq(field('dot', '.'), optional(field('name', $._identifier)),
         optional(field('arguments', $.pattern_arguments))),
-      seq(field('name', choice($._identifier, $.qualified_name)),
+      seq(field('name', choice($._identifier, $.pattern_path)),
         field('arguments', $.pattern_arguments)),
-    ),
+    )),
 
-    pattern_arguments: $ => seq('(', optional(choice(
+    pattern_arguments: $ => prec.right(seq('(', optional(choice(
       field('rest', '..'),
-      seq(nonemptyCommaList($.pattern_argument), optional(seq(',', optional(field('rest', '..'))))),
-    )), ')'),
+      seq(optional(field('missing_first', ',')), nonemptyCommaList($.pattern_argument),
+        optional(seq(',', optional(field('rest', '..'))))),
+    )), optional(field('close', ')')))),
 
-    pattern_argument: $ => choice(
+    pattern_argument: $ => prec.right(choice(
       seq(field('label', $._identifier), ':', optional(field('pattern', $.pattern))),
       field('pattern', $.pattern),
-    ),
+    )),
 
     call_expression: $ => prec(2, seq(
       field('callee', choice($._identifier, $.qualified_name, 'Self', $.field_expression)),

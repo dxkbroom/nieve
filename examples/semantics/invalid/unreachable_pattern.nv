@@ -1,0 +1,16 @@
+function startup(_ status: Option<Bool>) -> Int {
+    match status {
+        .Some(true) -> 1,
+        .Some(false) -> 2,
+        .Some(_) -> 3,
+        .None -> 4,
+    }
+}
+
+function switches(_ count: Int) -> Bool {
+    match count {
+        16 -> true,
+        0x10 -> false,
+        _ -> false,
+    }
+}
