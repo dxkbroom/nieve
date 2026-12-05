@@ -176,6 +176,7 @@ pub(crate) struct FunctionType {
 /// rendered but not compared.
 #[derive(Clone, Debug)]
 pub(crate) struct FunctionParam {
+    pub(super) mutable: bool,
     /// `None` is a positional slot (`_`).
     pub(super) label: Option<Name>,
     pub(super) binding: Option<Name>,
@@ -187,7 +188,7 @@ pub(crate) struct FunctionParam {
 
 impl PartialEq for FunctionParam {
     fn eq(&self, other: &Self) -> bool {
-        self.label == other.label && self.ty == other.ty
+        self.mutable == other.mutable && self.label == other.label && self.ty == other.ty
     }
 }
 
@@ -195,6 +196,7 @@ impl Eq for FunctionParam {}
 
 impl Hash for FunctionParam {
     fn hash<H: Hasher>(&self, state: &mut H) {
+        self.mutable.hash(state);
         self.label.hash(state);
         self.ty.hash(state);
     }
@@ -203,6 +205,7 @@ impl Hash for FunctionParam {
 impl FunctionParam {
     fn substitute(&self, types: &[Option<Type>]) -> Option<Self> {
         Some(Self {
+            mutable: self.mutable,
             label: self.label,
             binding: self.binding,
             ty: self.ty.substitute(types)?,
@@ -212,6 +215,7 @@ impl FunctionParam {
 
     fn partially_substitute(&self, types: &[Option<Type>]) -> Self {
         Self {
+            mutable: self.mutable,
             label: self.label,
             binding: self.binding,
             ty: self.ty.partially_substitute(types),
@@ -222,14 +226,15 @@ impl FunctionParam {
 
 impl Display for FunctionParam {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mode = if self.mutable { "var " } else { "" };
         match (self.label, self.binding) {
-            (None, None) => write!(f, "{}", self.ty),
-            (None, Some(binding)) => write!(f, "_ {binding}: {}", self.ty),
-            (Some(label), None) => write!(f, "{label}: {}", self.ty),
+            (None, None) => write!(f, "{mode}{}", self.ty),
+            (None, Some(binding)) => write!(f, "_ {mode}{binding}: {}", self.ty),
+            (Some(label), None) => write!(f, "{mode}{label}: {}", self.ty),
             (Some(label), Some(binding)) if label == binding => {
-                write!(f, "{label}: {}", self.ty)
+                write!(f, "{mode}{label}: {}", self.ty)
             }
-            (Some(label), Some(binding)) => write!(f, "{label} {binding}: {}", self.ty),
+            (Some(label), Some(binding)) => write!(f, "{label} {mode}{binding}: {}", self.ty),
         }
     }
 }
@@ -577,6 +582,7 @@ mod tests {
 
     fn unlabeled(ty: Type) -> FunctionParam {
         FunctionParam {
+            mutable: false,
             label: None,
             binding: None,
             ty,

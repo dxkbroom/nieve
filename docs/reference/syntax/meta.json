@@ -22,6 +22,7 @@
     "loops",
     "defer",
     "methods",
+    "mutation",
     "numeric",
     "string",
     "collection",
