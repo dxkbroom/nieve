@@ -3,6 +3,6 @@ const STATUS = "She said \"ready\".\n";
 const SNOWFLAKE = "\u{2744}";
 const REPORT_PATH = "reports\\cold.tsv";
 
-function report_heading() -> List<String> {
+function report_heading() -> Vec<String> {
     [ZONE, SNOWFLAKE, STATUS]
 }

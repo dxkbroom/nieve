@@ -131,8 +131,11 @@ providers. [Function calls](call.md) explains explicit defaults.
   `Int64` providers live in `nv::num`, the `Bool` provider in `nv::core`, and the `String` providers
   in `nv::text`.
 - `concat` joins two strings or two lists of the same element type.
-- `get(list, at: index)` returns `Option<T>` for a `List<T>`. List indices start at zero. Negative
-  and out-of-range indices produce an empty option.
+- `get(list, at: index)` returns `Option<T>` for a `List<T>` or its storage types. List indices
+  start at zero. Negative and out-of-range indices produce an empty option.
 
 The frontend checks these signatures. See [numeric literals](numeric.md) for the built-in numeric
 types and aliases.
+
+Use `hash(value)` from `nv::op` to obtain a hash that agrees with `equals`. Hash-based
+[collections](collection.md) require both operations on keys or elements.

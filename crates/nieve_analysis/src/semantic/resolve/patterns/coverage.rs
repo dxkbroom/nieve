@@ -8,6 +8,7 @@ pub(super) enum Constructor {
     Integer { negative: bool, magnitude: u128 },
     String(String),
     Struct(ItemKey),
+    Entry,
     Variant(ItemKey, Name),
 }
 
@@ -30,6 +31,7 @@ impl CheckedPattern {
             .iter()
             .find(|member| match (constructor, member) {
                 (Constructor::Struct(left), Type::Struct(right)) => left == right,
+                (Constructor::Entry, Type::Applied(Primitive::Entry, _)) => true,
                 (Constructor::Variant(left, _), Type::Enum(right)) => *left == right.key,
                 (Constructor::Unit, Type::Builtin(Primitive::Unit)) => true,
                 (Constructor::Bool(_), Type::Builtin(Primitive::Bool)) => true,
@@ -179,6 +181,15 @@ impl Coverage<'_> {
                 (Constructor::Bool(true), Vec::new()),
             ],
             Type::Builtin(Primitive::Unit) => vec![(Constructor::Unit, Vec::new())],
+            Type::Applied(Primitive::Entry, arguments) => {
+                let fields: Vec<_> = arguments.iter().cloned().map(Some).collect();
+                if has_never_field(&fields) {
+                    Vec::new()
+                } else {
+                    vec![(Constructor::Entry, fields)]
+                }
+            }
+
             Type::Struct(key) => {
                 let constructor = Constructor::Struct(*key);
                 let fields = self.fields(&constructor, ty);
@@ -225,6 +236,16 @@ impl Coverage<'_> {
 
     fn fields(&self, constructor: &Constructor, ty: Option<&Type>) -> Vec<Option<Type>> {
         match constructor {
+            Constructor::Entry => ty
+                .and_then(|ty| {
+                    ty.members().iter().find_map(|member| match member {
+                        Type::Applied(Primitive::Entry, args) => {
+                            Some(args.iter().cloned().map(Some).collect())
+                        }
+                        _ => None,
+                    })
+                })
+                .unwrap_or_else(|| vec![None, None]),
             Constructor::Struct(key) => self
                 .scope
                 .resolver
@@ -271,6 +292,10 @@ impl Coverage<'_> {
                 return format!("{sign}{magnitude}");
             }
             Constructor::String(value) => return format!("{value:?}"),
+            Constructor::Entry => (
+                "Entry".into(),
+                vec![Some(Name::new("key")), Some(Name::new("value"))],
+            ),
             Constructor::Struct(key) => (
                 key.name.to_string(),
                 self.scope

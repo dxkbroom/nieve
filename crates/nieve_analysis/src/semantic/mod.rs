@@ -36,7 +36,7 @@ pub(crate) use operations::Candidates;
 pub(crate) use records::{EnumShape, TypeLookup};
 pub(crate) use resolve::traits::Conformance;
 pub(crate) use resolve::{
-    CollectionImpl, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
+    CollectionImpl, MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
 };
 pub(crate) use signature::ScopeKeys;
 pub use signature::{

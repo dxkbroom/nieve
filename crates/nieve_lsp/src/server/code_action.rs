@@ -216,6 +216,31 @@ mod tests {
     }
 
     #[test]
+    fn replaces_a_collection_trait_annotation_for_a_storage_method() {
+        let source = indoc::indoc! {r#"
+            function sample() -> Unit {
+                var values: List<Int> = [1, 2];
+                values.push(3);
+            }
+        "#};
+        let offset = source.find("push").unwrap();
+        let fixes = fixes_at(source, offset);
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0]["title"], "Use Vec<Int>");
+        let edit = &fixes[0]["edit"]["changes"]["file:///constant_name.nv"][0];
+        let annotation = source.find("List<Int>").unwrap();
+        assert_eq!(
+            edit["range"],
+            json!({
+                "start": position(source, annotation),
+                "end": position(source, annotation + "List<Int>".len()),
+            })
+        );
+        assert_eq!(edit["newText"], "Vec<Int>");
+        assert!(diagnostics(&source.replacen("List<Int>", "Vec<Int>", 1)).is_empty());
+    }
+
+    #[test]
     fn qualifies_ambiguous_collection_initializers() {
         let source = "function publish(_ value: List<Int>) -> Int { 1 }
 function publish(_ value: Set<Int>) -> Int { 2 }

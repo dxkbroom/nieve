@@ -4,7 +4,8 @@
 //! leaves the others equal. This visitor is the one place that knows where positions live.
 
 use super::{
-    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, Trait, TraitImpl, WhileLoop,
+    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, LiteralDefaults, Trait, TraitImpl,
+    WhileLoop,
 };
 use std::ops::Range;
 
@@ -99,7 +100,8 @@ fields! {
     }
     EffectSpec { span, errors, projection }
     Constraint { subject, bound }
-    Trait { span, name, type_parameters, associated_types, associated_effects, methods, annotations }
+    LiteralDefaults { integer, fractional, elements, entries }
+    Trait { span, name, type_parameters, parents, associated_types, associated_effects, methods, annotations }
     TraitImpl {
         span, type_parameters, target, trait_type, constraints, associated_types, associated_effects, functions
     }

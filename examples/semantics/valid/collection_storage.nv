@@ -1,0 +1,78 @@
+#![scope::import(nv::op, members: [get, hash])]
+
+function samples() -> Unit {
+    let delays = [100, 250, 250];
+    let counts = ["timeout": 2, "retry": 1];
+    let unique = Set [100, 250, 250];
+    let empty_counts: IndexMap<String, Int> = [:];
+    let queue: Deque<Int> = [1, 2, 3];
+    let sorted = TreeSet [3, 1, 2];
+    let lookup: HashMap<String, Int> = ["cold": 2, "warm": 1];
+    let chain = LinkedList [1, 2];
+    let set: HashSet<Int> = [1, 2];
+    let tree: TreeMap<String, Int> = ["cold": 2];
+}
+
+function total(_ values: Collection<Int>) -> Int {
+    var sum = 0;
+    for value in values {
+        sum = add(sum, value);
+    }
+    sum
+}
+
+function first_or_zero(_ values: List<Int>) -> Int {
+    values.get(at: 0).unwrap_or(0)
+}
+
+function pipeline(_ values: List<Int>) -> Option<Int> {
+    values |> get(at: 0)
+}
+
+function knows(_ seen: Set<String>, _ name: String) -> Bool {
+    seen.contains(name)
+}
+
+function retry_count(_ counts: Map<String, Int>) -> Int {
+    counts.get("retry").unwrap_or(0)
+}
+
+function total_static<C>(_ values: C) -> Int when C: Collection<Int> {
+    var sum = 0;
+    for value in values {
+        sum = add(sum, value);
+    }
+    sum
+}
+
+function busiest(_ counts: Map<String, Int>) -> String {
+    var best = "";
+    var most = 0;
+    for Entry(key:, value:) in counts {
+        if less_than(most, value) {
+            best = key;
+            most = value;
+        };
+    }
+    best
+}
+
+function run() -> Int {
+    var delays = [100, 250];
+    delays.push(500);
+    let ordered = Deque [5, 6];
+    let dynamic: List<Int> = delays;
+    add(add(total(delays), total_static(ordered)), first_or_zero(ordered))
+}
+
+function fingerprint(_ key: String) -> UInt {
+    hash(key)
+}
+
+function concrete_iteration(_ values: Vec<Int>) -> Int {
+    var count = 0;
+    for _ in values {
+        count = add(count, 1);
+    }
+    count
+}

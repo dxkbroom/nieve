@@ -7,7 +7,8 @@ use nieve_base::Name;
 
 use crate::semantic::{
     BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance, DefKey, EffectSet,
-    EnumShape, ItemKey, Resolver, Type, TypeLookup, contracts::Contracts, model::FunctionInfo,
+    EnumShape, ItemKey, MethodOwner, Resolver, Type, TypeLookup, contracts::Contracts,
+    model::FunctionInfo,
 };
 
 use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
@@ -133,12 +134,16 @@ impl Resolver for BodyResolver<'_> {
         enumeration(self.db, self.package, key).clone()
     }
 
-    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+    fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey> {
         inherent_methods(self.db, self.package, self.file, owner, name).clone()
     }
 
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
         trait_methods(self.db, self.package, self.file, owner, name).clone()
+    }
+
+    fn trait_parents(&self, owner: ItemKey) -> Vec<Type> {
+        trait_parents(self.db, self.package, self.file, owner).clone()
     }
 
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type> {
@@ -175,6 +180,14 @@ fn trait_methods(
         .scope
         .scope(file, None)
         .trait_methods(owner, name)
+}
+
+#[salsa::tracked(returns(ref))]
+fn trait_parents(db: &dyn Db, package: PackageData, file: usize, owner: ItemKey) -> Vec<Type> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .trait_parents(owner)
 }
 
 #[salsa::tracked(returns(ref))]
@@ -377,7 +390,7 @@ fn inherent_methods(
     db: &dyn Db,
     package: PackageData,
     file: usize,
-    owner: ItemKey,
+    owner: MethodOwner,
     name: Name,
 ) -> Vec<BodyKey> {
     let scoped = package_scope(db, package);

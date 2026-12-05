@@ -5,8 +5,7 @@ module.exports = grammar({
   word: $ => $.identifier,
   conflicts: $ => [
     [$.collection_impl, $.type_name], [$.parameter, $._binding_type_parameter],
-    [$.trait_impl, $.operation_impl], [$.trait_impl, $.collection_impl],
-    [$.operation_impl, $.type_name], [$.operation_impl, $.collection_impl, $.type_name], [$.function_declaration, $.operation_function],
+    [$.operation_impl, $.type_name], [$.operation_impl, $.collection_impl, $.type_name],
     [$.type_arguments, $.trait_arguments],
   ],
 
@@ -43,7 +42,9 @@ module.exports = grammar({
       '#![', 'scope', '::', field('directive', choice('export', 'literal_defaults')), '(',
       choice(
         seq(field('module', $.module_path), ',', field('selector', $.import_members)),
-        seq('integer', ':', field('integer', $._identifier), ',', 'fractional', ':', field('fractional', $._identifier)),
+        seq('integer', ':', field('integer', $._identifier), ',', 'fractional', ':', field('fractional', $._identifier),
+          optional(seq(',', 'elements', ':', field('elements', $._identifier), ',', 'entries', ':', field('entries', $._identifier))),
+        ),
       ), ')', ']',
     ),
 
@@ -116,8 +117,11 @@ module.exports = grammar({
     trait_declaration: $ => seq(
       repeat($.annotation), optional(field('visibility', 'pub')), 'trait',
       field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
+      optional(seq(':', field('parents', $.trait_parents))),
       '{', repeat(choice($.trait_method, $.associated_type_declaration, $.associated_effect_declaration)), '}',
     ),
+
+    trait_parents: $ => nonemptyCommaList($.type_name),
 
     trait_method: $ => seq(
       repeat($.annotation), 'function', field('name', $._identifier),

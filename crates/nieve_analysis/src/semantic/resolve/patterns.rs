@@ -459,6 +459,57 @@ impl SemanticModel {
         } = input;
         let shorthand = dot.is_some();
         let path = normalize(name.text.as_str());
+        if !shorthand
+            && let Some(info) = context
+                .scope
+                .resolver
+                .builtin_alias(&path)
+                .or_else(|| self.core.info(&path))
+            && info.primitive == Primitive::Entry
+        {
+            self.references.push(Reference {
+                span: name.span.clone(),
+                target: DefKey::BuiltinType {
+                    module: info.module,
+                    declaration: info.declaration,
+                },
+                kind: SymbolKind::BuiltinType,
+            });
+            let matching = expected.and_then(|ty| {
+                ty.members().iter().find_map(|member| match member {
+                    Type::Applied(Primitive::Entry, arguments) => Some(arguments),
+                    _ => None,
+                })
+            });
+            if matching.is_none() && expected.is_some_and(|ty| !ty.is_never()) {
+                self.report(
+                    "nv::semantic::pattern_type",
+                    format!(
+                        "`Entry` cannot match a value of type `{}`",
+                        expected.unwrap()
+                    ),
+                    name.span.clone(),
+                );
+            }
+            let fields: Vec<_> = ["key", "value"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, field)| PatternField {
+                    name: Some(Name::new(field)),
+                    ty: matching.and_then(|arguments| arguments.get(index)).cloned(),
+                    definition: None,
+                })
+                .collect();
+            self.record_pattern_fields(arguments_start, &fields);
+            let fields = self.resolve_pattern_fields(
+                name,
+                arguments.unwrap_or_default(),
+                rest,
+                &fields,
+                context,
+            );
+            return CheckedPattern::Case(Constructor::Entry, fields);
+        }
         if !shorthand && let Some(Type::Struct(key)) = context.scope.resolver.type_named(&path) {
             self.check_pattern_type(expected, Some(&Type::Struct(*key)), &name.span);
             self.references.push(Reference {

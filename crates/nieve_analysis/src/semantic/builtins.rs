@@ -23,6 +23,7 @@ pub(crate) struct CoreTypes {
     types: HashMap<String, BuiltinTypeInfo>,
     prelude_types: HashMap<String, String>,
     pub(super) literal_defaults: (Name, Name),
+    pub(super) collection_defaults: (Name, Name),
 }
 
 impl CoreTypes {
@@ -97,10 +98,23 @@ impl CoreTypes {
                 }
             }
         }
+        let defaults = core::literal_defaults(asts);
         Self {
             types,
             prelude_types,
-            literal_defaults: core::literal_defaults(asts),
+            literal_defaults: (defaults.integer.text, defaults.fractional.text),
+            collection_defaults: (
+                defaults
+                    .elements
+                    .as_ref()
+                    .expect("bundled element default")
+                    .text,
+                defaults
+                    .entries
+                    .as_ref()
+                    .expect("bundled entry default")
+                    .text,
+            ),
         }
     }
 
