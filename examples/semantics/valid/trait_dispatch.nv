@@ -1,0 +1,28 @@
+trait Source<T> {
+    effect Read;
+    function read(var self) -> T effects Read;
+}
+
+struct Counter { var value: Int }
+
+impl Source<Int> for Counter {
+    effect Read = ;
+    function read(var self) -> Int {
+        self.value = add(self.value, 1);
+        self.value
+    }
+}
+
+function generic<S>(_ var source: S) -> Int effects S::Read when S: Source<Int> {
+    source.read()
+}
+
+function dynamic(_ var source: Source<Int>) -> Int {
+    source.read()
+}
+
+function run() -> Int {
+    var counter = Counter(value: 1);
+    var view: Source<Int> = counter;
+    add(generic(&counter), dynamic(&view))
+}

@@ -258,6 +258,8 @@ impl SemanticModel {
                         id: implementation.function,
                         substitutions: Vec::new(),
                         value_errors: None,
+                        effect_arguments: Vec::new(),
+                        handles_errors: false,
                     },
                     span: span.clone(),
                     delegation: false,

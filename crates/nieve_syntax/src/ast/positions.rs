@@ -3,7 +3,7 @@
 //! Analysis moves items into position-independent coordinates so that an edit inside one item
 //! leaves the others equal. This visitor is the one place that knows where positions live.
 
-use super::{Defer, WhileLoop};
+use super::{AssociatedArgument, Constraint, Defer, EffectSpec, Trait, TraitImpl, WhileLoop};
 use std::ops::Range;
 
 use super::{
@@ -77,7 +77,7 @@ fields! {
     TypeName { span, kind }
     SourceFile {
         imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
-        inherent_impls, activations, exports, literal_defaults, types
+        inherent_impls, traits, trait_impls, activations, exports, literal_defaults, types
     }
     Annotation { name, content }
     Operation { name, annotations }
@@ -93,7 +93,13 @@ fields! {
     Field { span, name, ty, default }
     Function {
         header_start, annotations, span, name, type_parameters, parameters, return_type,
-        error_type, body
+        error_type, effects, constraints, body
+    }
+    EffectSpec { span, errors, projection }
+    Constraint { subject, bound }
+    Trait { span, name, type_parameters, associated_types, associated_effects, methods, annotations }
+    TraitImpl {
+        span, type_parameters, target, trait_type, constraints, associated_types, associated_effects, functions
     }
     Parameter { span, external_label, binding, ty, default }
     Block { span, statements, tail, scope_end }
@@ -148,6 +154,8 @@ impl MapPositions for Item {
             Self::Operation(item) => item.map_positions(map),
             Self::OperationImpl(item) => item.map_positions(map),
             Self::InherentImpl(item) => item.map_positions(map),
+            Self::Trait(item) => item.map_positions(map),
+            Self::TraitImpl(item) => item.map_positions(map),
             Self::CoreDirective {
                 export,
                 literal_defaults,
@@ -173,22 +181,38 @@ impl MapPositions for EnumPayload {
 impl MapPositions for TypeKind {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
-            Self::Named { name, arguments } => {
+            Self::Named {
+                name,
+                arguments,
+                associated,
+            } => {
                 name.map_positions(map);
                 arguments.map_positions(map);
+                associated.map_positions(map);
             }
             Self::Function {
                 annotations,
                 parameters,
                 return_type,
                 error_type,
+                effects,
             } => {
                 annotations.map_positions(map);
                 parameters.map_positions(map);
                 return_type.map_positions(map);
                 error_type.map_positions(map);
+                effects.map_positions(map);
             }
             Self::Union { members } => members.map_positions(map),
+        }
+    }
+}
+
+impl MapPositions for AssociatedArgument {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Type(ty) => ty.map_positions(map),
+            Self::Effect(effects) => effects.map_positions(map),
         }
     }
 }

@@ -221,7 +221,9 @@ impl PackageScope {
                                 CallableKind::CollectionConstructor
                             }
                             NodePath::OperationFunction { .. } => CallableKind::OperationFunction,
-                            NodePath::InherentFunction { .. } => {
+                            NodePath::InherentFunction { .. }
+                            | NodePath::TraitMethod { .. }
+                            | NodePath::TraitFunction { .. } => {
                                 if is_self_receiver(declaration) {
                                     CallableKind::Method
                                 } else {

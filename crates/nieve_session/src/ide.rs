@@ -83,6 +83,15 @@ impl Snapshot {
         self.catch(|| db::symbol_at(&self.db, at.package, at.file, at.offset))
     }
 
+    /// Interface references and declarations in one file.
+    pub fn trait_occurrences(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+    ) -> Result<Vec<(Range<usize>, bool)>, Cancelled> {
+        self.catch(|| db::trait_occurrences(&self.db, package, file))
+    }
+
     /// Where the symbol at a position is defined.
     pub fn definition(&self, at: FilePosition) -> Result<Option<Location>, Cancelled> {
         self.symbol_at(at).map(|result| {

@@ -6,8 +6,8 @@ use std::borrow::Cow;
 use nieve_base::Name;
 
 use crate::semantic::{
-    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, DefKey, EnumShape, ItemKey, Resolver,
-    Type, TypeLookup, contracts::Contracts, model::FunctionInfo,
+    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance, DefKey, EffectSet,
+    EnumShape, ItemKey, Resolver, Type, TypeLookup, contracts::Contracts, model::FunctionInfo,
 };
 
 use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
@@ -22,6 +22,10 @@ pub(super) struct BodyResolver<'db> {
 }
 
 impl TypeLookup for BodyResolver<'_> {
+    fn effect_named(&self, name: Name) -> Option<&EffectSet> {
+        named_effect(self.db, self.package, self.file, self.implementation, name).as_ref()
+    }
+
     fn type_named(&self, name: &str) -> Option<&Type> {
         named_type(
             self.db,
@@ -122,6 +126,54 @@ impl Resolver for BodyResolver<'_> {
     fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
         inherent_methods(self.db, self.package, self.file, owner, name).clone()
     }
+
+    fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+        trait_methods(self.db, self.package, self.file, owner, name).clone()
+    }
+
+    fn trait_implementations(&self, receiver: &Type) -> Vec<Conformance> {
+        trait_implementations(self.db, self.package, self.file, receiver.clone()).clone()
+    }
+}
+
+#[salsa::tracked(returns(ref))]
+fn named_effect(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    implementation: Option<BodyKey>,
+    name: Name,
+) -> Option<EffectSet> {
+    let scoped = package_scope(db, package);
+    let index = implementation.and_then(|key| scoped.scope.callable_position(key));
+    scoped.scope.scope(file, index).effect_named(name).cloned()
+}
+
+#[salsa::tracked(returns(ref))]
+fn trait_methods(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    owner: ItemKey,
+    name: Name,
+) -> Vec<BodyKey> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .trait_methods(owner, name)
+}
+
+#[salsa::tracked(returns(ref))]
+fn trait_implementations(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    receiver: Type,
+) -> Vec<Conformance> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .trait_implementations(&receiver)
 }
 
 #[salsa::tracked(returns(ref))]

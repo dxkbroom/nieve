@@ -33,26 +33,57 @@ pub(crate) struct CallTarget {
     /// When set, the call is through a function value and these errors are thrown instead of
     /// looking up a callee.
     pub value_errors: Option<EffectSet>,
+    pub(crate) effect_arguments: Vec<(nieve_base::Name, EffectSet)>,
+    pub(crate) handles_errors: bool,
 }
 
 impl CallTarget {
     /// The errors a call may throw, given what each callable throws.
     pub(super) fn errors_with(&self, escaping: &dyn Fn(BodyKey) -> EffectSet) -> EffectSet {
-        self.each_error(&escaping(self.id)).collect()
+        let effects = self
+            .value_errors
+            .clone()
+            .unwrap_or_else(|| escaping(self.id));
+        self.apply_effects(&effects)
+    }
+
+    pub(crate) fn apply_effects(&self, effects: &EffectSet) -> EffectSet {
+        let mut result = effects.clone().with_errors(self.each_error(effects));
+        if !effects.projections.is_empty() {
+            result.clear_projections();
+            for &projection in &effects.projections {
+                if let Some((_, effect)) = self
+                    .effect_arguments
+                    .iter()
+                    .find(|(name, _)| *name == projection)
+                {
+                    result.merge(effect);
+                } else {
+                    result.copy_projection(effects, projection);
+                }
+            }
+        }
+        if self.handles_errors {
+            result = result.without_errors();
+        }
+        result
     }
 
     /// The callee's errors with this call's type arguments substituted, one per callee error,
     /// so two errors that substitute to the same type appear twice.
-    pub(crate) fn each_error<'a>(
-        &'a self,
-        callee: &'a EffectSet,
-    ) -> impl Iterator<Item = Type> + 'a {
-        callee.iter().cloned().filter_map(|ty| match ty {
-            Type::Parameter { ref function, .. } if BodyKey::Function(**function) == self.id => {
-                ty.substitute(&self.substitutions)
-            }
-            _ => Some(ty),
-        })
+    fn each_error<'a>(&'a self, callee: &'a EffectSet) -> impl Iterator<Item = Type> + 'a {
+        callee
+            .iter()
+            .filter(|_| !self.handles_errors)
+            .cloned()
+            .filter_map(|ty| match ty {
+                Type::Parameter { ref function, .. }
+                    if BodyKey::Function(**function) == self.id =>
+                {
+                    ty.substitute(&self.substitutions)
+                }
+                _ => Some(ty),
+            })
     }
 }
 
@@ -66,6 +97,9 @@ pub(crate) struct Effect {
 
 /// The errors each callable declares with `throws`, ignoring `Never`.
 pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
+    if let Some(effects) = &function.effect_clause {
+        return effects.clone();
+    }
     function
         .error_type
         .iter()
@@ -88,11 +122,14 @@ pub(super) fn label(
     // The label of declared callable `index`, unless it declares its own `throws` type.
     let label = |key: BodyKey| {
         let (_, declaration, _) = declarations.get(*positions.get(&key)?)?;
-        if declaration.error_type.is_some() {
-            None
-        } else {
-            escaping(key).label()
+        if declaration.effects.is_some() {
+            return None;
         }
+        let mut effects = escaping(key);
+        if declaration.error_type.is_some() {
+            effects = effects.without_errors();
+        }
+        effects.label()
     };
 
     for (index, (owner, declaration, _)) in declarations.iter().enumerate() {
@@ -163,32 +200,55 @@ pub(super) fn check<'a>(
                 span: effect.span.clone(),
             });
         }
-        let allowed = match effect.caller {
-            Some(caller) => {
-                let Some(allowed) = functions[positions[&caller]].error_type.as_ref() else {
-                    continue;
-                };
-                Some(allowed)
-            }
-            None => None,
-        };
-        let thrown = effect
-            .target
-            .value_errors
-            .clone()
-            .unwrap_or_else(|| escaping(effect.target.id));
-        let errors = effect.target.each_error(&thrown);
+        let caller = effect.caller.map(|caller| &functions[positions[&caller]]);
+        let thrown = effect.target.errors_with(escaping);
+        let full_bound = caller.and_then(|caller| caller.effect_clause.as_ref());
+        let trait_bound = caller.and_then(|caller| caller.trait_effect_bound.as_ref());
+        if let Some(bound) = trait_bound
+            && !thrown.within(bound)
+        {
+            diagnostics.push(Diagnostic {
+                code: "nv::semantic::effect_exceeds_bound",
+                message: format!(
+                    "the implementation exceeds its trait method's effect bound ({})",
+                    bound.label().as_deref().unwrap_or("empty")
+                ),
+                span: effect.span.clone(),
+            });
+        }
+        if thrown.may_suspend()
+            && (caller.is_none()
+                || full_bound.is_some_and(|allowed| !thrown.without_errors().within(allowed)))
+        {
+            diagnostics.push(Diagnostic {
+                code: "nv::semantic::suspend_not_allowed",
+                message: "this expression may suspend where suspension is forbidden".into(),
+                span: effect.span.clone(),
+            });
+        }
+        let allowed = caller.and_then(|caller| caller.error_type.as_ref());
+        if allowed.is_none() && caller.is_some() && full_bound.is_none() {
+            continue;
+        }
+        let errors = thrown.iter();
         let mut messages: Vec<_> = errors
             .filter_map(|ty| match allowed {
-                None => Some(format!(
+                None if caller.is_none() => Some(format!(
                     "default or constant expressions cannot throw `{ty}`"
                 )),
-                Some(allowed) if !allowed.members().iter().any(|member| member == &ty) => {
+                None if full_bound
+                    .is_some_and(|allowed| !allowed.iter().any(|member| member == ty)) =>
+                {
+                    Some(format!(
+                        "this expression throws `{ty}` beyond the declared effect set"
+                    ))
+                }
+                Some(allowed) if !allowed.members().iter().any(|member| member == ty) => {
                     Some(format!(
                         "this expression throws `{ty}`, but the declaration allows `{allowed}`"
                     ))
                 }
-                Some(_) => None,
+                _ => None,
             })
             .collect();
         messages.sort();

@@ -1,4 +1,6 @@
-use super::{Defer, JumpKind, WhileLoop};
+use super::{
+    AssociatedArgument, Constraint, Defer, EffectSpec, JumpKind, Trait, TraitImpl, WhileLoop,
+};
 use tree_sitter::Node;
 
 use super::{
@@ -26,7 +28,26 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             public: node.child_by_field_name("visibility").is_some(),
             annotations: annotations(node, source),
         }),
-        "operation_impl" => Item::OperationImpl(operation_impl(node, source)?),
+        "operation_impl" => {
+            let implementation = operation_impl(node, source)?;
+            if trait_name(implementation.name.text) {
+                Item::TraitImpl(TraitImpl {
+                    span: node.byte_range(),
+                    public: node.child_by_field_name("visibility").is_some(),
+                    type_parameters: type_parameters(node, source),
+                    trait_type: named_type(implementation.name),
+                    target: implementation.target,
+                    constraints: Vec::new(),
+                    associated_types: Vec::new(),
+                    associated_effects: Vec::new(),
+                    functions: implementation.functions,
+                })
+            } else {
+                Item::OperationImpl(implementation)
+            }
+        }
+        "trait_declaration" => Item::Trait(trait_declaration(node, source)?),
+        "trait_impl" => Item::TraitImpl(trait_impl(node, source)?),
         "inherent_impl" => Item::InherentImpl(inherent_impl(node, source)?),
         "type_declaration" => Item::Type(TypeDeclaration {
             name: field(node, "name", source)?,
@@ -66,20 +87,37 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
                 enum_variant(variant, source)
             }),
         }),
-        "collection_impl" => Item::CollectionImpl(CollectionImpl {
-            trait_name: field(node, "trait", source)?,
-            target: field(node, "target", source)?,
-            associated_types: children(node, "associated_type", |item| {
-                Some((
-                    field(item, "name", source)?,
-                    type_field(item, "value", source)?,
-                ))
-            })
-            .into_iter()
-            .flatten()
-            .collect(),
-            constructor: function(node.child_by_field_name("constructor")?, source),
-        }),
+        "collection_impl" => {
+            let name = field(node, "trait", source)?;
+            let target = field(node, "target", source)?;
+            let constructor = node.child_by_field_name("constructor")?;
+            if matches!(name.text.as_str(), "FromElements" | "FromEntries")
+                || field(constructor, "name", source).is_some_and(|name| {
+                    matches!(name.text.as_str(), "from_elements" | "from_entries")
+                })
+            {
+                Item::CollectionImpl(CollectionImpl {
+                    trait_name: name,
+                    target,
+                    associated_types: associated_types(node, source),
+                    constructor: function(constructor, source),
+                })
+            } else {
+                let target = named_type(target);
+                let method = method_function(constructor, source, &target, &[]);
+                Item::TraitImpl(TraitImpl {
+                    span: node.byte_range(),
+                    public: false,
+                    type_parameters: Vec::new(),
+                    target,
+                    trait_type: named_type(name),
+                    constraints: Vec::new(),
+                    associated_types: associated_types(node, source),
+                    associated_effects: Vec::new(),
+                    functions: vec![method],
+                })
+            }
+        }
         "const_declaration" => Item::Constant(binding(node, source)),
         _ => return None,
     })
@@ -201,6 +239,130 @@ fn inherent_impl(node: Node<'_>, source: &str) -> Option<InherentImpl> {
     })
 }
 
+fn trait_name(name: Name) -> bool {
+    name.as_str()
+        .rsplit("::")
+        .next()
+        .is_some_and(|last| last.starts_with(|character: char| character.is_ascii_uppercase()))
+}
+
+fn named_type(name: Text) -> TypeName {
+    TypeName {
+        span: name.span.clone(),
+        kind: TypeKind::Named {
+            name,
+            arguments: Vec::new(),
+            associated: Vec::new(),
+        },
+    }
+}
+
+fn trait_declaration(node: Node<'_>, source: &str) -> Option<Trait> {
+    let name = field(node, "name", source)?;
+    let self_type = named_type(Text {
+        text: Name::new("Self"),
+        span: name.span.clone(),
+    });
+    let parameters = type_parameters(node, source);
+    Some(Trait {
+        span: node.byte_range(),
+        name,
+        public: node.child_by_field_name("visibility").is_some(),
+        associated_types: children(node, "associated_type_declaration", |item| {
+            Some((
+                field(item, "name", source)?,
+                type_field(item, "bound", source),
+            ))
+        })
+        .into_iter()
+        .flatten()
+        .collect(),
+        associated_effects: children(node, "associated_effect_declaration", |item| {
+            field(item, "name", source)
+        })
+        .into_iter()
+        .flatten()
+        .collect(),
+        methods: children(node, "trait_method", |item| {
+            method_function(item, source, &self_type, &parameters)
+        }),
+        type_parameters: parameters,
+        annotations: annotations(node, source),
+    })
+}
+
+fn trait_impl(node: Node<'_>, source: &str) -> Option<TraitImpl> {
+    let target = type_field(node, "target", source)?;
+    let parameters = type_parameters(node, source);
+    let constraints = constraints(node, source);
+    Some(TraitImpl {
+        span: node.byte_range(),
+        public: node.child_by_field_name("visibility").is_some(),
+        associated_types: associated_types(node, source),
+        associated_effects: children(node, "associated_effect", |item| {
+            Some((
+                field(item, "name", source)?,
+                item.child_by_field_name("value")
+                    .map(|value| effect_spec(value, source)),
+            ))
+        })
+        .into_iter()
+        .flatten()
+        .collect(),
+        functions: children(node, "function_declaration", |item| {
+            let mut method = method_function(item, source, &target, &parameters);
+            method.constraints.splice(0..0, constraints.iter().cloned());
+            method
+        }),
+        type_parameters: parameters,
+        target,
+        trait_type: type_field(node, "trait", source)?,
+        constraints,
+    })
+}
+
+fn associated_types(node: Node<'_>, source: &str) -> Vec<(Text, TypeName)> {
+    children(node, "associated_type", |item| {
+        Some((
+            field(item, "name", source)?,
+            type_field(item, "value", source)?,
+        ))
+    })
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn effect_spec(node: Node<'_>, source: &str) -> EffectSpec {
+    let mut cursor = node.walk();
+    let set = node
+        .named_children(&mut cursor)
+        .find(|child| child.kind() == "effect_set")
+        .unwrap_or(node);
+    EffectSpec {
+        span: node.byte_range(),
+        suspends: set.child_by_field_name("suspends").is_some(),
+        errors: type_field(set, "errors", source),
+        projection: field(node, "projection", source),
+    }
+}
+
+fn constraints(node: Node<'_>, source: &str) -> Vec<Constraint> {
+    node.child_by_field_name("constraints")
+        .map(|list| {
+            children(list, "constraint", |item| {
+                Some(Constraint {
+                    subject: field(item, "subject", source)?,
+                    bound: type_field(item, "bound", source)?,
+                })
+            })
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn method_function(
     node: Node<'_>,
     source: &str,
@@ -277,6 +439,10 @@ fn function(node: Node<'_>, source: &str) -> Function {
             .unwrap_or_default(),
         return_type: type_field(node, "return_type", source),
         error_type: type_field(node, "error_type", source),
+        effects: node
+            .child_by_field_name("effects")
+            .map(|spec| effect_spec(spec, source)),
+        constraints: constraints(node, source),
         body: node
             .child_by_field_name("body")
             .map(|body| block(body, source)),
@@ -832,24 +998,46 @@ fn type_name(node: Node<'_>, source: &str) -> Option<TypeName> {
                     .unwrap_or_default(),
                 return_type: type_field(node, "return_type", source).map(Box::new),
                 error_type: type_field(node, "error_type", source).map(Box::new),
+                effects: node
+                    .child_by_field_name("effects")
+                    .map(|spec| Box::new(effect_spec(spec, source))),
             },
         });
     }
-    Some(TypeName {
-        span,
-        kind: TypeKind::Named {
-            name: field(node, "name", source)?,
-            arguments: node
-                .child_by_field_name("arguments")
-                .map(|list| {
-                    children(list, "type_name", |child| type_name(child, source))
-                        .into_iter()
-                        .flatten()
-                        .collect()
-                })
-                .unwrap_or_default(),
-        },
-    })
+    let name = field(node, "name", source)?;
+    let list = node.child_by_field_name("arguments");
+    let mut ty = named_type(name);
+    ty.span = span;
+    let TypeKind::Named {
+        arguments,
+        associated,
+        ..
+    } = &mut ty.kind
+    else {
+        unreachable!();
+    };
+    if let Some(list) = list {
+        arguments.extend(
+            children(list, "type_name", |child| type_name(child, source))
+                .into_iter()
+                .flatten(),
+        );
+        associated.extend(
+            children(list, "trait_argument", |argument| {
+                let name = field(argument, "name", source)?;
+                let value = argument.child_by_field_name("value")?;
+                let value = if value.kind() == "effect_set" {
+                    AssociatedArgument::Effect(effect_spec(value, source))
+                } else {
+                    AssociatedArgument::Type(type_name(value, source)?)
+                };
+                Some((name, value))
+            })
+            .into_iter()
+            .flatten(),
+        );
+    }
+    Some(ty)
 }
 
 fn flatten_union(ty: TypeName, members: &mut Vec<TypeName>) {

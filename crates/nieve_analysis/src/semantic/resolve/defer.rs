@@ -85,7 +85,7 @@ impl SemanticModel {
                 let types: Vec<_> = errors.iter().map(ToString::to_string).collect();
                 illegal.push((effect.span.clone(), types.join(" | ")));
                 // This is already diagnosed at its cleanup boundary.
-                effect.target.value_errors = Some(EffectSet::default());
+                effect.target.handles_errors = true;
             }
         }
         for (span, label) in illegal {

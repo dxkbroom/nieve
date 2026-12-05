@@ -16,6 +16,7 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 - [Errors and outcomes](errors.md) covers `throw`, `Never`, `try`, `try_report`, `Option`,
   `Result`, and `Report`.
 - [Generics](generics.md) covers angle-bracket type parameters and arguments.
+- [Traits and effects](traits.md) covers trait bounds, associated items, and suspension.
 - [Mutation](mutation.md) covers writable receivers and arguments.
 - [Local bindings](let.md) covers `let`, `var`, and `const`.
 - [Structs](struct.md) covers fields, initializers, `Self` construction, and field access.

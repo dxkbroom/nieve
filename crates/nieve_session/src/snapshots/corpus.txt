@@ -3866,6 +3866,24 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+== syntax/valid
+-- syntax/valid/while_loops.nv
+@9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
+  definition Some("syntax/valid/while_loops.nv:9..13") references syntax/valid/while_loops.nv:9..13
+@16 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
+  definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
+@29 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
+  definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
+@37 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
+  definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@50 BuiltinType <bundled nv>/src/core.nv:188..192 pub type Bool;
+  definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
+@59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442
+@83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
+  definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
+@111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
+  definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
 == semantics/contracts/invalid
 -- semantics/contracts/invalid/unverified.nv
 diag nv::contract::unverified 2..19
@@ -5647,6 +5665,318 @@ diag nv::semantic::var_parameter_default 36..37
   definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
 @66 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
 @74 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+== semantics/invalid
+-- semantics/invalid/var_parameter_default.nv
+diag nv::semantic::var_parameter_default 36..37
+@9 Function semantics/invalid/var_parameter_default.nv:9..15 function update(_ var amount: Int = 0) -> Unit
+  definition Some("semantics/invalid/var_parameter_default.nv:9..15") references semantics/invalid/var_parameter_default.nv:9..15
+@22 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@30 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/var_parameter_default.nv:30..33 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@42 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/invalid/var_parameter_default.nv:42..46 <bundled nv>/src/core.nv:438..442
+@53 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@62 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/invalid/var_parameter_default.nv:62..65 <bundled nv>/src/num.nv:2327..2330
+@66 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@66 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@74 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+== semantics/invalid
+-- semantics/invalid/var_parameter_default.nv
+diag nv::semantic::var_parameter_default 36..37
+@9 Function semantics/invalid/var_parameter_default.nv:9..15 function update(_ var amount: Int = 0) -> Unit
+  definition Some("semantics/invalid/var_parameter_default.nv:9..15") references semantics/invalid/var_parameter_default.nv:9..15
+@22 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@30 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/var_parameter_default.nv:30..33 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@42 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/invalid/var_parameter_default.nv:42..46 <bundled nv>/src/core.nv:438..442
+@53 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@62 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/invalid/var_parameter_default.nv:62..65 <bundled nv>/src/num.nv:2327..2330
+@66 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@66 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@74 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+== semantics/invalid
+-- semantics/invalid/var_parameter_default.nv
+diag nv::semantic::var_parameter_default 36..37
+@9 Function semantics/invalid/var_parameter_default.nv:9..15 function update(_ var amount: Int = 0) -> Unit
+  definition Some("semantics/invalid/var_parameter_default.nv:9..15") references semantics/invalid/var_parameter_default.nv:9..15
+@22 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@30 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/var_parameter_default.nv:30..33 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@42 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/invalid/var_parameter_default.nv:42..46 <bundled nv>/src/core.nv:438..442
+@53 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@62 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/invalid/var_parameter_default.nv:62..65 <bundled nv>/src/num.nv:2327..2330
+@66 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@66 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@74 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+== semantics/invalid
+-- semantics/invalid/var_parameter_default.nv
+diag nv::semantic::var_parameter_default 36..37
+@9 Function semantics/invalid/var_parameter_default.nv:9..15 function update(_ var amount: Int = 0) -> Unit
+  definition Some("semantics/invalid/var_parameter_default.nv:9..15") references semantics/invalid/var_parameter_default.nv:9..15
+@22 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@30 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/var_parameter_default.nv:30..33 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@42 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/invalid/var_parameter_default.nv:42..46 <bundled nv>/src/core.nv:438..442
+@53 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@62 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/invalid/var_parameter_default.nv:62..65 <bundled nv>/src/num.nv:2327..2330
+@66 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@66 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@74 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+== semantics/invalid
+-- semantics/invalid/var_parameter_default.nv
+diag nv::semantic::var_parameter_default 36..37
+@9 Function semantics/invalid/var_parameter_default.nv:9..15 function update(_ var amount: Int = 0) -> Unit
+  definition Some("semantics/invalid/var_parameter_default.nv:9..15") references semantics/invalid/var_parameter_default.nv:9..15
+@22 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@30 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/var_parameter_default.nv:30..33 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@42 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/invalid/var_parameter_default.nv:42..46 <bundled nv>/src/core.nv:438..442
+@53 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@62 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/invalid/var_parameter_default.nv:62..65 <bundled nv>/src/num.nv:2327..2330
+@66 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@66 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@74 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+== semantics/invalid
+-- semantics/invalid/var_parameter_default.nv
+diag nv::semantic::var_parameter_default 36..37
+@9 Function semantics/invalid/var_parameter_default.nv:9..15 function update(_ var amount: Int = 0) -> Unit
+  definition Some("semantics/invalid/var_parameter_default.nv:9..15") references semantics/invalid/var_parameter_default.nv:9..15
+@22 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@30 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/invalid/var_parameter_default.nv:30..33 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@42 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/invalid/var_parameter_default.nv:42..46 <bundled nv>/src/core.nv:438..442
+@53 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@62 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/invalid/var_parameter_default.nv:62..65 <bundled nv>/src/num.nv:2327..2330
+@66 Parameter semantics/invalid/var_parameter_default.nv:22..28 _ var amount: Int = 0
+  definition Some("semantics/invalid/var_parameter_default.nv:22..28") references semantics/invalid/var_parameter_default.nv:22..28 semantics/invalid/var_parameter_default.nv:53..59 semantics/invalid/var_parameter_default.nv:66..72
+@66 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@74 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+== semantics/valid
+-- semantics/valid/writable_receivers.nv
+@11 Struct semantics/valid/writable_receivers.nv:11..18 pub struct Counter {
+    var count: Int = 0,
+}
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@29 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@36 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/writable_receivers.nv:36..39 semantics/valid/writable_receivers.nv:293..296 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@53 Struct semantics/valid/writable_receivers.nv:11..18 pub struct Counter {
+    var count: Int = 0,
+}
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@76 Function semantics/valid/writable_receivers.nv:76..85 function increment(var self) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@90 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@99 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/writable_receivers.nv:99..103 semantics/valid/writable_receivers.nv:196..200 <bundled nv>/src/core.nv:438..442
+@114 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@119 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@127 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/valid/writable_receivers.nv:127..130 <bundled nv>/src/num.nv:2327..2330
+@131 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@131 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@136 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@136 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@143 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@167 Function semantics/valid/writable_receivers.nv:167..182 function increment_twice(var self) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:167..182") references semantics/valid/writable_receivers.nv:167..182 semantics/valid/writable_receivers.nv:340..355
+@187 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@196 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/writable_receivers.nv:99..103 semantics/valid/writable_receivers.nv:196..200 <bundled nv>/src/core.nv:438..442
+@211 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@216 Function semantics/valid/writable_receivers.nv:76..85 function increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@237 Function semantics/valid/writable_receivers.nv:76..85 function Counter::increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@246 Function semantics/valid/writable_receivers.nv:76..85 function Counter::increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@257 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@257 help Some(0) function Counter::increment(_ var self: Counter) -> Unit/1
+@282 Function semantics/valid/writable_receivers.nv:282..287 function count() -> Int
+  definition Some("semantics/valid/writable_receivers.nv:282..287") references semantics/valid/writable_receivers.nv:282..287
+@293 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/writable_receivers.nv:36..39 semantics/valid/writable_receivers.nv:293..296 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@307 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@317 Struct semantics/valid/writable_receivers.nv:11..18 Counter(count: Int = 0)
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@332 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@340 Function semantics/valid/writable_receivers.nv:167..182 function increment_twice(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:167..182") references semantics/valid/writable_receivers.nv:167..182 semantics/valid/writable_receivers.nv:340..355
+@363 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@371 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+== semantics/valid
+-- semantics/valid/writable_receivers.nv
+@11 Struct semantics/valid/writable_receivers.nv:11..18 pub struct Counter {
+    var count: Int = 0,
+}
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@29 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@36 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/writable_receivers.nv:36..39 semantics/valid/writable_receivers.nv:293..296 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@53 Struct semantics/valid/writable_receivers.nv:11..18 pub struct Counter {
+    var count: Int = 0,
+}
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@76 Function semantics/valid/writable_receivers.nv:76..85 function increment(var self) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@90 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@99 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/writable_receivers.nv:99..103 semantics/valid/writable_receivers.nv:196..200 <bundled nv>/src/core.nv:438..442
+@114 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@119 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@127 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/valid/writable_receivers.nv:127..130 <bundled nv>/src/num.nv:2327..2330
+@131 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@131 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@136 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@136 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@143 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@167 Function semantics/valid/writable_receivers.nv:167..182 function increment_twice(var self) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:167..182") references semantics/valid/writable_receivers.nv:167..182 semantics/valid/writable_receivers.nv:340..355
+@187 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@196 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/writable_receivers.nv:99..103 semantics/valid/writable_receivers.nv:196..200 <bundled nv>/src/core.nv:438..442
+@211 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@216 Function semantics/valid/writable_receivers.nv:76..85 function increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@237 Function semantics/valid/writable_receivers.nv:76..85 function Counter::increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@246 Function semantics/valid/writable_receivers.nv:76..85 function Counter::increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@257 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@257 help Some(0) function Counter::increment(_ var self: Counter) -> Unit/1
+@282 Function semantics/valid/writable_receivers.nv:282..287 function count() -> Int
+  definition Some("semantics/valid/writable_receivers.nv:282..287") references semantics/valid/writable_receivers.nv:282..287
+@293 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/writable_receivers.nv:36..39 semantics/valid/writable_receivers.nv:293..296 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@307 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@317 Struct semantics/valid/writable_receivers.nv:11..18 Counter(count: Int = 0)
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@332 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@340 Function semantics/valid/writable_receivers.nv:167..182 function increment_twice(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:167..182") references semantics/valid/writable_receivers.nv:167..182 semantics/valid/writable_receivers.nv:340..355
+@363 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@371 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+== semantics/valid
+-- semantics/valid/writable_receivers.nv
+@11 Struct semantics/valid/writable_receivers.nv:11..18 pub struct Counter {
+    var count: Int = 0,
+}
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@29 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@36 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/writable_receivers.nv:36..39 semantics/valid/writable_receivers.nv:293..296 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@53 Struct semantics/valid/writable_receivers.nv:11..18 pub struct Counter {
+    var count: Int = 0,
+}
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@76 Function semantics/valid/writable_receivers.nv:76..85 function increment(var self) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@90 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@99 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/writable_receivers.nv:99..103 semantics/valid/writable_receivers.nv:196..200 <bundled nv>/src/core.nv:438..442
+@114 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@119 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@127 Function <bundled nv>/src/num.nv:2327..2330 pub function add(_ self: Int, _ rhs: Int) -> Int
+  definition Some("<bundled nv>/src/num.nv:2327..2330") references semantics/valid/writable_receivers.nv:127..130 <bundled nv>/src/num.nv:2327..2330
+@131 Parameter semantics/valid/writable_receivers.nv:90..94 var self
+  definition Some("semantics/valid/writable_receivers.nv:90..94") references semantics/valid/writable_receivers.nv:90..94 semantics/valid/writable_receivers.nv:114..118 semantics/valid/writable_receivers.nv:131..135
+@131 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@136 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
+@136 help Some(0) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@143 help Some(1) pub function add(_ self: Int, _ rhs: Int) -> Int/2
+@167 Function semantics/valid/writable_receivers.nv:167..182 function increment_twice(var self) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:167..182") references semantics/valid/writable_receivers.nv:167..182 semantics/valid/writable_receivers.nv:340..355
+@187 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@196 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
+  definition Some("<bundled nv>/src/core.nv:438..442") references semantics/valid/writable_receivers.nv:99..103 semantics/valid/writable_receivers.nv:196..200 <bundled nv>/src/core.nv:438..442
+@211 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@216 Function semantics/valid/writable_receivers.nv:76..85 function increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@237 Function semantics/valid/writable_receivers.nv:76..85 function Counter::increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@246 Function semantics/valid/writable_receivers.nv:76..85 function Counter::increment(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:76..85") references semantics/valid/writable_receivers.nv:76..85 semantics/valid/writable_receivers.nv:216..225 semantics/valid/writable_receivers.nv:237..255
+@257 Parameter semantics/valid/writable_receivers.nv:187..191 var self
+  definition Some("semantics/valid/writable_receivers.nv:187..191") references semantics/valid/writable_receivers.nv:187..191 semantics/valid/writable_receivers.nv:211..215 semantics/valid/writable_receivers.nv:257..261
+@257 help Some(0) function Counter::increment(_ var self: Counter) -> Unit/1
+@282 Function semantics/valid/writable_receivers.nv:282..287 function count() -> Int
+  definition Some("semantics/valid/writable_receivers.nv:282..287") references semantics/valid/writable_receivers.nv:282..287
+@293 BuiltinType <bundled nv>/src/num.nv:1897..1900 pub type Int = Int64;
+  definition Some("<bundled nv>/src/num.nv:1897..1900") references semantics/valid/writable_receivers.nv:36..39 semantics/valid/writable_receivers.nv:293..296 <bundled nv>/src/num.nv:1897..1900 <bundled nv>/src/collections.nv:562..565
+@307 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@317 Struct semantics/valid/writable_receivers.nv:11..18 Counter(count: Int = 0)
+  definition Some("semantics/valid/writable_receivers.nv:11..18") references semantics/valid/writable_receivers.nv:11..18 semantics/valid/writable_receivers.nv:53..60 semantics/valid/writable_receivers.nv:317..324
+@332 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@340 Function semantics/valid/writable_receivers.nv:167..182 function increment_twice(_ var self: Counter) -> Unit
+  definition Some("semantics/valid/writable_receivers.nv:167..182") references semantics/valid/writable_receivers.nv:167..182 semantics/valid/writable_receivers.nv:340..355
+@363 Local semantics/valid/writable_receivers.nv:307..314 var counter: Counter
+  definition Some("semantics/valid/writable_receivers.nv:307..314") references semantics/valid/writable_receivers.nv:307..314 semantics/valid/writable_receivers.nv:332..339 semantics/valid/writable_receivers.nv:363..370
+@371 Field semantics/valid/writable_receivers.nv:29..34 var count: Int
+  definition Some("semantics/valid/writable_receivers.nv:29..34") references semantics/valid/writable_receivers.nv:29..34 semantics/valid/writable_receivers.nv:119..124 semantics/valid/writable_receivers.nv:136..141 semantics/valid/writable_receivers.nv:371..376
 == semantics/valid
 -- semantics/valid/writable_receivers.nv
 @11 Struct semantics/valid/writable_receivers.nv:11..18 pub struct Counter {

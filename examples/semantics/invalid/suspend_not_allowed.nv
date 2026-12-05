@@ -1,0 +1,25 @@
+struct Sleeper {}
+
+trait Clock {
+    effect Wait;
+    function wait(self) -> Unit effects Wait;
+}
+
+impl Clock for Sleeper {
+    effect Wait = suspend;
+    function wait(self) -> Unit effects Wait { () }
+}
+
+function wait_now<C>(_ clock: C) -> Unit when C: Clock, C::Wait: NonSuspending {
+    clock.wait()
+}
+
+function bad_wait() -> Unit {
+    wait_now(Sleeper())
+}
+
+function bad_default(_ value: Unit = Sleeper().wait()) -> Unit { () }
+
+function bad_effects() -> Unit effects throws Never {
+    Sleeper().wait()
+}
