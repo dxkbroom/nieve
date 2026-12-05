@@ -84,7 +84,7 @@ module.exports = grammar({
       'for', field('target', $.type_name), '{', repeat1($.operation_function), '}'),
     operation_function: $ => seq(repeat($.annotation), 'function',
       field('name', $._identifier),
-      '(', field('receiver', 'self'), optional(seq(',', commaList1($.parameter))), ')',
+      '(', optional(field('mode', 'var')), field('receiver', 'self'), optional(seq(',', commaList1($.parameter))), ')',
       '->', field('return_type', $.type_name),
       optional(seq('throws', field('error_type', $.type_name))),
       choice(field('body', $.block), ';')),
@@ -155,9 +155,10 @@ module.exports = grammar({
     type_arguments: $ => seq('<', nonemptyCommaList($.type_name), '>'),
 
     parameter: $ => choice(
-      field('receiver', 'self'),
+      seq(optional(field('mode', 'var')), field('receiver', 'self')),
       seq(
         optional(field('external_label', choice('_', $._identifier))),
+        optional(field('mode', 'var')),
         field('binding', $._identifier), ':', field('type', $.type_name),
         optional(seq('=', field('default', $._expression))),
       ),
@@ -209,6 +210,7 @@ module.exports = grammar({
 
     lambda_parameter: $ => seq(
       optional(field('external_label', choice('_', $._identifier))),
+      optional(field('mode', 'var')),
       field('binding', $._identifier),
       optional(seq(':', field('type', $.type_name))),
     ),
@@ -246,7 +248,7 @@ module.exports = grammar({
       '=', field('value', $._expression), ';',
     ),
 
-    assignment: $ => seq(field('target', choice($._identifier, $.field_expression)), '=', field('value', $._expression), ';'),
+    assignment: $ => seq(field('target', choice($._identifier, $.implicit_parameter, $.field_expression)), '=', field('value', $._expression), ';'),
 
     expression_statement: $ => seq(field('value', $._expression), ';'),
 
@@ -376,8 +378,10 @@ module.exports = grammar({
 
     argument: $ => seq(
       optional(seq(field('label', $._identifier), ':')),
-      field('value', $._expression),
+      field('value', choice($._expression, $.reference_argument)),
     ),
+
+    reference_argument: $ => seq('&', field('target', $._expression)),
 
     implicit_parameter: _ => /\$[0-9]+/,
     pipeline_topic: _ => '$$',

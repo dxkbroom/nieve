@@ -194,7 +194,7 @@ fn match_argument(
                 .parameters
                 .iter()
                 .zip(&got.parameters)
-                .any(|(wanted, got)| wanted.label != got.label)
+                .any(|(wanted, got)| wanted.label != got.label || wanted.mutable != got.mutable)
         {
             return Err(Mismatch::Argument {
                 index,

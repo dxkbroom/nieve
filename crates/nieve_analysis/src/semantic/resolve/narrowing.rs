@@ -79,8 +79,16 @@ fn exclude(value: &Type, tested: &Type) -> Type {
 
 impl SemanticModel {
     fn root_place(&self, expression: &Expr, body: Body<'_>) -> Option<(Place, Type)> {
-        let Expr::Name(name) = expression else {
-            return None;
+        let name = match expression {
+            Expr::Name(name) => name.clone(),
+            Expr::Dollar {
+                kind: crate::ast::DollarKind::Implicit(index),
+                span,
+            } => crate::ast::Text {
+                text: super::implicit_parameter_name(*index),
+                span: span.clone(),
+            },
+            _ => return None,
         };
         let (root, ty, mutable) = if let Some(local) = self
             .visible_locals(name.span.start)
@@ -93,7 +101,11 @@ impl SemanticModel {
                 return None;
             }
             let parameter = body.function.parameters.get(index)?;
-            (parameter.binding_id?, parameter.ty.clone()?, false)
+            (
+                parameter.binding_id?,
+                parameter.ty.clone()?,
+                parameter.mutable,
+            )
         };
         Some((
             Place {

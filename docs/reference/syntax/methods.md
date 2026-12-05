@@ -40,6 +40,9 @@ associated function. Effects and `throws` attach the same way they do for a free
 A type's own package may declare any number of inherent `impl` blocks, in any module of that
 package. A script or another package cannot add methods to a type it does not own.
 
+Use [`var self`](mutation.md#writable-receivers) for a method that writes through the receiver.
+Call it as `value.method()` with a writable receiver, or as `Type::method(&value)`.
+
 ## Call a method
 
 Write `value.method(args)` for an instance method. The name after the dot is a method, not a stored

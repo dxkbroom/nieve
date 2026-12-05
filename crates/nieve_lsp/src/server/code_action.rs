@@ -147,6 +147,30 @@ mod tests {
     }
 
     #[test]
+    fn changes_the_local_binding_for_a_writable_receiver() {
+        let source = include_str!("../../../../examples/semantics/invalid/immutable_receiver.nv");
+        let offset = source.find("counter.increment").unwrap();
+        let fixes = fixes_at(source, offset);
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0]["title"], "Use `var counter`");
+        assert_eq!(
+            fixes[0]["diagnostics"][0]["code"],
+            "nv::semantic::immutable_receiver"
+        );
+        let edit = &fixes[0]["edit"]["changes"]["file:///constant_name.nv"][0];
+        let let_start = source.find("let counter").unwrap();
+        assert_eq!(
+            edit["range"],
+            json!({
+                "start": position(source, let_start),
+                "end": position(source, let_start + "let".len()),
+            })
+        );
+        assert_eq!(edit["newText"], "var");
+        assert!(diagnostics(&source.replacen("let counter", "var counter", 1)).is_empty());
+    }
+
+    #[test]
     fn qualifies_ambiguous_collection_initializers() {
         let source = "function publish(_ value: List<Int>) -> Int { 1 }
 function publish(_ value: Set<Int>) -> Int { 2 }

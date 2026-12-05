@@ -30,6 +30,7 @@ fn parameter(label: Option<&str>, binding: &str, ty: &str) -> ParameterSignature
         binding: Some(binding.to_owned()),
         ty: Some(ty.to_owned()),
         has_default: false,
+        mutable: false,
     }
 }
 

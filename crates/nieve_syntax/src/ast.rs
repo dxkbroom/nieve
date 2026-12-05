@@ -264,6 +264,7 @@ pub struct Function {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parameter {
     pub span: Range<usize>,
+    pub mutable: bool,
     pub external_label: ParameterLabel,
     pub binding: Option<Text>,
     pub ty: Option<TypeName>,
@@ -414,6 +415,10 @@ pub enum Expr {
         type_arguments: Option<Vec<TypeName>>,
         arguments: Option<Vec<Argument>>,
     },
+    Borrow {
+        span: Range<usize>,
+        target: Box<Expr>,
+    },
     Jump {
         span: Range<usize>,
         kind: JumpKind,
@@ -504,13 +509,14 @@ pub struct CollectionItem {
 
 impl Expr {
     pub fn is_partial_hole(&self) -> bool {
-        matches!(
-            self,
+        match self {
+            Self::Borrow { target, .. } => target.is_partial_hole(),
             Self::Dollar {
                 kind: DollarKind::Hole,
                 ..
-            }
-        )
+            } => true,
+            _ => false,
+        }
     }
 }
 

@@ -624,6 +624,7 @@ pub(super) fn builder(
                 });
             }
             Parameter {
+                mutable: false,
                 binding: None,
                 binding_id: None,
                 label,

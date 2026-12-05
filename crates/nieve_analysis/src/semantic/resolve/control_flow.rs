@@ -31,6 +31,10 @@ impl<'s> LambdaFrame<'s> {
         }
     }
 
+    pub(super) fn escapes_between(frame: Option<&'s Self>, depth: usize) -> bool {
+        Self::between(frame, depth).any(|frame| !frame.in_place)
+    }
+
     fn between(frame: Option<&'s Self>, depth: usize) -> impl Iterator<Item = &'s Self> {
         std::iter::successors(frame, |frame| frame.parent)
             .take_while(move |frame| frame.depth > depth)
@@ -239,7 +243,7 @@ impl SemanticModel {
     }
 
     fn cross_lambdas(&mut self, keyword: &str, span: &Range<usize>, body: Body<'_>, depth: usize) {
-        if LambdaFrame::between(body.lambda, depth).any(|frame| !frame.in_place) {
+        if LambdaFrame::escapes_between(body.lambda, depth) {
             self.report(
                 "nv::semantic::jump_out_of_lambda",
                 format!("`{keyword}` cannot leave a lambda without a calls-in-place guarantee"),

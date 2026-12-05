@@ -1,0 +1,21 @@
+struct Counter {
+    var count: Int = 0,
+}
+
+impl Counter {
+    function next(var self) -> Unit {
+        self.count = add(self.count, 1);
+    }
+}
+
+type Setter = function(to var amount: Int, _ value: Int) -> Unit;
+
+function assign(to var amount: Int, _ value: Int) -> Unit {
+    amount = value;
+}
+
+function update(_ var counter: Counter) -> Unit {
+    let set_to_one: function(to var amount: Int) -> Unit = assign(to: &$, 1);
+    set_to_one(to: &counter.count);
+    counter.next();
+}
