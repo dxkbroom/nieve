@@ -1279,6 +1279,20 @@ fn check_resolves_for_over_a_suspending_host_iterator() {
 }
 
 #[test]
+fn check_type_checks_the_complete_control_flow_example() {
+    let checked = nieve(&[
+        "check",
+        "examples/host/scripts/routes.nv",
+        "--host",
+        "examples/host/net",
+        "--format",
+        "json",
+    ]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(checked.stdout, b"[]\n");
+}
+
+#[test]
 fn check_type_checks_host_config_load_with_try_report() {
     let checked = nieve(&[
         "check",

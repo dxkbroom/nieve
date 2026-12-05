@@ -48,3 +48,5 @@ the method form. Pipelines do not look up methods on their own.
 
 See the design note [value flow](../../value_flow.md). Methods remain available without a pipeline;
 see [inherent methods](methods.md).
+
+A pipeline passes values. A [writable-place parameter](mutation.md) uses a direct call with `&`.
