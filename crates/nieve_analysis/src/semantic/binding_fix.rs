@@ -2,9 +2,7 @@ use std::{collections::HashMap, ops::Range};
 
 use crate::{
     ModuleAnalysis, ParsedSource,
-    ast::{
-        Binding, BindingKind, Block, Expr, Function, SourceFile, Statement, TypeName,
-    },
+    ast::{Binding, BindingKind, Block, Expr, Function, SourceFile, Statement, TypeName},
 };
 
 /// An edit that writes or omits a `let` binding's type annotation.
@@ -81,6 +79,9 @@ fn callables(ast: &SourceFile) -> Vec<&Function> {
     for item in &ast.operation_impls {
         functions.extend(item.functions.iter());
     }
+    for item in &ast.trait_impls {
+        functions.extend(item.functions.iter());
+    }
     functions
 }
 
@@ -94,7 +95,23 @@ fn collect_block<'a>(block: &'a Block, bindings: &mut Vec<&'a Binding>) {
                 if let Some(value) = &binding.value {
                     collect_expr(value, bindings);
                 }
+                if let Some(branch) = &binding.else_branch {
+                    collect_block(branch, bindings);
+                }
             }
+            Statement::While(loop_) => {
+                if let Some(condition) = &loop_.condition {
+                    collect_expr(condition, bindings);
+                }
+                collect_block(&loop_.body, bindings);
+            }
+            Statement::For(loop_) => {
+                if let Some(iterable) = &loop_.iterable {
+                    collect_expr(iterable, bindings);
+                }
+                collect_block(&loop_.body, bindings);
+            }
+            Statement::Defer(defer) => collect_block(&defer.body, bindings),
             Statement::Assignment { target, value, .. } => {
                 if let Some(target) = target {
                     collect_expr(target, bindings);
@@ -123,14 +140,10 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
             collect_expr(stage, bindings);
         }
         Expr::Call {
-            callee,
-            arguments,
-            ..
+            callee, arguments, ..
         }
         | Expr::PartialApply {
-            callee,
-            arguments,
-            ..
+            callee, arguments, ..
         } => {
             if let Some(callee) = callee {
                 collect_expr(callee, bindings);
@@ -141,8 +154,29 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
                 }
             }
         }
-        Expr::Field { base, .. } => collect_expr(base, bindings),
-        Expr::Construct { arguments, .. } | Expr::VariantShorthand { arguments: Some(arguments), .. } => {
+        Expr::Field { base, .. } | Expr::Borrow { target: base, .. } => {
+            collect_expr(base, bindings)
+        }
+        Expr::Jump { value, .. } => {
+            if let Some(value) = value {
+                collect_expr(value, bindings);
+            }
+        }
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            collect_expr(scrutinee, bindings);
+            for arm in arms {
+                for expr in arm.guard.iter().chain(&arm.value) {
+                    collect_expr(expr, bindings);
+                }
+            }
+        }
+        Expr::Construct { arguments, .. }
+        | Expr::VariantShorthand {
+            arguments: Some(arguments),
+            ..
+        } => {
             for argument in arguments {
                 if let Some(value) = &argument.value {
                     collect_expr(value, bindings);
@@ -175,9 +209,12 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
         | Expr::Float(_)
         | Expr::String(_)
         | Expr::NumericLiteral { .. }
+        | Expr::Unit(_)
         | Expr::Boolean(_)
         | Expr::Dollar { .. }
-        | Expr::VariantShorthand { arguments: None, .. } => {}
+        | Expr::VariantShorthand {
+            arguments: None, ..
+        } => {}
     }
 }
 
@@ -216,9 +253,10 @@ mod tests {
         let offset = source.find(needle).unwrap();
         let analyzed = Analyzed::source(source);
         let sources = analyzed.sources();
-        let fixes = analyzed
-            .analysis()
-            .binding_fixes(&sources, crate::FileId::new(0), offset..offset);
+        let fixes =
+            analyzed
+                .analysis()
+                .binding_fixes(&sources, crate::FileId::new(0), offset..offset);
         assert_eq!(fixes.len(), 1, "{fixes:?}");
         let mut updated = source.to_owned();
         for (range, text) in fixes[0].edits.iter().rev() {

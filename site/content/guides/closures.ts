@@ -185,7 +185,7 @@ function policy() -> Policy {
             code: `type Policy = function(at value: Int) -> Int;
 
 function policy() -> Policy {
-    { for timeout: String -> add(timeout, 1) }
+    { using timeout: String -> add(timeout, 1) }
 }
 
 function request_timeout() -> Int {
@@ -193,7 +193,7 @@ function request_timeout() -> Int {
     apply(at: 250)
 }`,
             explanation: 'This passes today. The annotation in the lambda header says `String`, but the checker types `timeout` as `Int` from `Policy`. The call uses `at:` from the same expected signature.',
-            focus: '    { for timeout: String -> add(timeout, 1) }',
+            focus: '    { using timeout: String -> add(timeout, 1) }',
           },
         ],
       },

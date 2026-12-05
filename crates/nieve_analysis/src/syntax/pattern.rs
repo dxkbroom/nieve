@@ -35,7 +35,12 @@ pub(super) fn completions<'a>(
                 .filter(|variant| variant.name.as_str().starts_with(prefix))
                 .map(|variant| Completion {
                     name: variant.name.to_string().into(),
-                    signature: format!("{}::{}", key.name, variant.signature.trim_start_matches('.')).into(),
+                    signature: format!(
+                        "{}::{}",
+                        key.name,
+                        variant.signature.trim_start_matches('.')
+                    )
+                    .into(),
                     kind: SymbolKind::Enum,
                     edit: None,
                 })
@@ -89,7 +94,7 @@ pub(super) fn completions<'a>(
             .unwrap_or_default()
             .iter()
             .filter(|(name, _)| name.as_str().starts_with(prefix))
-            .map(|variant| Completion {
+            .map(|(name, signature)| Completion {
                 name: name.to_string().into(),
                 signature: signature.clone().into(),
                 kind: SymbolKind::ArgumentLabel,

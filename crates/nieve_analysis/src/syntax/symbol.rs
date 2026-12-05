@@ -827,7 +827,10 @@ function fail() -> F¦ {
             .map(|item| item.name.to_string())
             .collect();
         names.sort_unstable();
-        assert_eq!(names, ["Failed", "Float", "Float32", "Float64"]);
+        assert_eq!(
+            names,
+            ["Failed", "Float", "Float32", "Float64", "FromElements", "FromEntries"]
+        );
     }
 }
 
