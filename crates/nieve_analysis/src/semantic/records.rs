@@ -332,6 +332,20 @@ pub(super) fn collect(
             let ty = Type::Trait(Arc::new(TraitType {
                 key,
                 public: declaration.public,
+                default_storage: declaration.annotations.iter().find_map(|annotation| {
+                    use crate::ast::{AnnotationContent, Expr};
+                    if annotation.name.text != "collection::default_storage" {
+                        return None;
+                    }
+                    let AnnotationContent::Arguments(args) = &annotation.content else {
+                        return None;
+                    };
+                    let [arg] = args.as_slice() else { return None };
+                    let Some(Expr::Name(name)) = &arg.value else {
+                        return None;
+                    };
+                    Some(name.text)
+                }),
                 arity: declaration.type_parameters.len(),
                 arguments: Vec::new(),
                 type_slots: declaration

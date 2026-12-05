@@ -62,7 +62,10 @@ async function createHighlighter() {
         const end = node.endIndex - prefix.length;
         const className = classes[name];
         return className && start >= 0 && end <= code.length ? [{ start, end, className }] : [];
-      }).sort((a, b) => a.start - b.start || a.end - b.end);
+      }).sort((a, b) =>
+        a.start - b.start || a.end - b.end ||
+        Number(b.className === 'nv-type-interface') - Number(a.className === 'nv-type-interface'),
+      );
     } finally {
       if (tree !== parsed) tree?.delete();
       parsed.delete();

@@ -67,3 +67,7 @@
 (trait_impl trait: (type_name name: [(identifier) (qualified_name)] @type.interface))
 (trait_method name: (identifier) @function)
 (associated_type_declaration name: (identifier) @type)
+
+((type_name name: (identifier) @type.interface)
+  (#any-of? @type.interface "Collection" "List" "Set" "Map" "Iterable" "Iterator" "FromElements" "FromEntries")
+  (#set! priority 105))

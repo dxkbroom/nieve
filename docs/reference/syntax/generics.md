@@ -13,24 +13,24 @@ function keep<T>(_ value: T) -> T {
     value
 }
 
-function example() -> List<Int> {
+function example() -> Vec<Int> {
     let inferred = keep([1, 2]);
-    keep<List<Int>>(inferred)
+    keep<Vec<Int>>(inferred)
 }
 ```
 
-Built-in applied types include `List<T>`, `Set<T>`, `Map<K, V>`, `IndexMap<K, V>`, `Entry<K, V>`,
+Built-in applied types include `Vec<T>`, `IndexSet<T>`, `IndexMap<K, V>`, `Entry<K, V>`,
 `Option<T>`, and `Result<T, E>`. Type arguments can be nested. See
 [errors and outcomes](errors.md) for `Option`, `Result`, and `Report`.
 
 ```nieve
-function empty_by_zone() -> Map<String, List<Int>> {
+function empty_by_zone() -> IndexMap<String, Vec<Int>> {
     [:]
 }
 ```
 
 Repeated uses of a type parameter must agree. Supply an explicit type argument when the call
-provides too little evidence. For example, `keep<List<Int>>([])` gives the empty initializer its
+provides too little evidence. For example, `keep<Vec<Int>>([])` gives the empty initializer its
 element type.
 
 See [collection initializers](collection.md) for contextual typing of brackets.
@@ -46,7 +46,7 @@ type Mapper = function(_ id: Int) -> Int throws Errors;
 ## Runtime type tests
 
 `is<T>(value)` tests whether a value has the runtime type `T`. Structs, non-generic enums,
-and primitives without type arguments can be tested. A test such as `is<List<Int>>(value)`
+and primitives without type arguments can be tested. A test such as `is<Vec<Int>>(value)`
 produces `nv::semantic::type_test_unsupported`.
 
 ```nieve

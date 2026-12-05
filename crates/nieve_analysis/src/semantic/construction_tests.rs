@@ -294,19 +294,19 @@ function default_float() -> Float64 { 1e5 }
 #[test]
 fn checks_contextual_explicit_and_custom_collection_construction() {
     let source = r#"
-struct Readings { values: List<Int> }
+struct Readings { values: Vec<Int> }
 impl FromElements for Readings {
     type Element = Int;
-    function from_elements(_ values: List<Element>) -> Self {
-        let checked: List<Element> = values;
+    function from_elements(_ values: Vec<Element>) -> Self {
+        let checked: Vec<Element> = values;
         Readings(values: checked)
     }
 }
-struct Chart { values: List<Entry<String, Int>> }
+struct Chart { values: Vec<Entry<String, Int>> }
 impl FromEntries for Chart {
     type Key = String;
     type Value = Int;
-    function from_entries(_ values: List<Entry<Key, Value>>) -> Self {
+    function from_entries(_ values: Vec<Entry<Key, Value>>) -> Self {
         Chart(values: values)
     }
 }
@@ -417,7 +417,7 @@ function text(_ left: String, _ right: String) -> Bool {
 function first(_ values: List<Int>) -> Option<Int> {
     values |> get(at: 0)
 }
-function combined(_ values: List<Int>) -> List<Int> {
+function combined(_ values: Vec<Int>) -> Vec<Int> {
     concat(values, values)
 }
 ";

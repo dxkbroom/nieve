@@ -20,3 +20,8 @@ pub type Never;
 #[meta::doc(#:md("A type intended to accept values of any type."))]
 #[compiler::primitive("any")]
 pub type Any;
+
+pub impl nv::op::hash for Bool {
+    #[compiler::intrinsic("bool.hash")]
+    function hash(self) -> UInt;
+}

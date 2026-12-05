@@ -18,7 +18,7 @@ function join(_ left: String, _ right: String) -> String {
     left |> concat(right)
 }
 
-function first(_ values: List<Int>) -> Option<Int> {
+function first(_ values: Vec<Int>) -> Option<Int> {
     values |> get(at: 0)
 }
 ```

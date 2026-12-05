@@ -17,6 +17,7 @@ pub(crate) struct Bounds {
     traits: Vec<(usize, Arc<TraitType>)>,
     effects: Vec<(usize, Name, EffectBound)>,
     operations: Vec<(usize, Name)>,
+    fixed_operations: Vec<(Type, Name)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -152,6 +153,7 @@ pub(super) struct PendingTrait {
     key: ItemKey,
     methods: Vec<usize>,
     associated_bounds: Vec<(Name, Type)>,
+    parents: Vec<Type>,
 }
 
 pub(super) struct PendingImpl<'a> {
@@ -166,6 +168,7 @@ pub(super) struct PendingImpl<'a> {
 pub(super) struct Traits {
     methods: Vec<(ItemKey, Name, BodyKey)>,
     associated_bounds: Vec<(ItemKey, Name, Type)>,
+    parents: Vec<(ItemKey, Vec<Type>)>,
     implementations: Vec<Implementation>,
 }
 
@@ -178,6 +181,40 @@ struct Implementation {
 }
 
 impl Traits {
+    pub(super) fn register_collection(
+        &mut self,
+        owner: ItemKey,
+        entries: bool,
+        implementation: &super::CollectionImpl,
+        types: &TypeScope,
+    ) {
+        let (name, method) = if entries {
+            ("FromEntries", "from_entries")
+        } else {
+            ("FromElements", "from_elements")
+        };
+        let Some(Type::Trait(shape)) = types.type_named(&format!("nv::collections::{name}")) else {
+            return;
+        };
+        let mut trait_type = (**shape).clone();
+        trait_type.associated_types = shape
+            .type_slots
+            .iter()
+            .copied()
+            .zip(implementation.inputs.iter().cloned())
+            .collect();
+        self.implementations.push(Implementation {
+            file: owner.file.index(),
+            public: false,
+            receiver: Type::Struct(owner),
+            parameters: 0,
+            conformance: Conformance {
+                trait_type: Arc::new(trait_type),
+                methods: vec![(Name::new(method), implementation.function)],
+            },
+        });
+    }
+
     pub(super) fn is_method_signature(&self, method: BodyKey) -> bool {
         self.methods.iter().any(|(_, _, body)| *body == method)
     }
@@ -187,6 +224,14 @@ impl Traits {
             .iter()
             .filter_map(|(key, method, body)| (*key == owner && *method == name).then_some(*body))
             .collect()
+    }
+
+    pub(super) fn parents(&self, key: ItemKey) -> Vec<Type> {
+        self.parents
+            .iter()
+            .find(|(owner, _)| *owner == key)
+            .map(|(_, parents)| parents.clone())
+            .unwrap_or_default()
     }
 
     pub(super) fn associated_bound(&self, key: ItemKey, name: Name) -> Option<Type> {
@@ -344,10 +389,28 @@ pub(super) fn collect<'a>(
                     Some((name.text, bound))
                 })
                 .collect();
+            let parents = declaration
+                .parents
+                .iter()
+                .filter_map(|parent| {
+                    let parent_type =
+                        models[file].resolve_type(parent, &binders, Some(owner), &scope)?;
+                    if !matches!(&parent_type, Type::Trait(parent) if parent.key != ty.key) {
+                        models[file].report(
+                            "nv::semantic::trait_bound",
+                            "a parent must be a different trait".into(),
+                            parent.span.clone(),
+                        );
+                        return None;
+                    }
+                    Some(parent_type)
+                })
+                .collect();
             definitions.push(PendingTrait {
                 key: ty.key,
                 methods,
                 associated_bounds,
+                parents,
             });
         }
         for (ordinal, declaration) in ast.trait_impls.iter().enumerate() {
@@ -472,6 +535,9 @@ pub(super) fn finish(
 ) -> Traits {
     let mut traits = Traits::default();
     for definition in &definitions {
+        traits
+            .parents
+            .push((definition.key, definition.parents.clone()));
         traits.associated_bounds.extend(
             definition
                 .associated_bounds
@@ -584,6 +650,25 @@ pub(super) fn finish(
             .cloned()
             .map(Some)
             .collect();
+        for parent in &definition.parents {
+            let Some(Type::Trait(parent)) = parent.substitute(&arguments) else {
+                continue;
+            };
+            if !traits
+                .implementations(&implementation.receiver, implementation.file, modules)
+                .iter()
+                .any(|candidate| satisfies(&candidate.trait_type, &parent, false))
+            {
+                models[implementation.file].report(
+                    "nv::semantic::trait_bound",
+                    format!(
+                        "`{}` also needs a conformance to `{parent}`",
+                        implementation.receiver
+                    ),
+                    implementation.declaration.span.clone(),
+                );
+            }
+        }
         for (name, bound) in &definition.associated_bounds {
             let Some(ty) = implementation.trait_type.associated_type(*name) else {
                 continue;
@@ -653,6 +738,20 @@ fn specialize_method(
                 }),
         )
         .collect();
+    let (fixed, free): (Vec<_>, Vec<_>) = method
+        .bounds
+        .operations
+        .drain(..)
+        .partition(|(slot, _)| *slot < arity);
+    method.bounds.fixed_operations.extend(
+        fixed
+            .into_iter()
+            .map(|(slot, operation)| (trait_type.arguments[slot].clone(), operation)),
+    );
+    method.bounds.operations.extend(
+        free.into_iter()
+            .map(|(slot, operation)| (slot - arity, operation)),
+    );
     method.type_parameters.drain(..arity);
     let substitute = |ty: &Type| -> Option<Type> {
         replace_associated(&ty.substitute(&substitutions)?, receiver, trait_type)
@@ -793,7 +892,27 @@ impl Scope<'_> {
                 .map(|implementation| implementation.trait_type)
                 .collect(),
         };
-        instances.into_iter()
+        if !matches!(receiver, Type::Trait(_) | Type::Parameter { .. }) {
+            return instances.into_iter();
+        }
+        let mut expanded = instances;
+        let mut visited = std::collections::HashSet::new();
+        let mut index = 0;
+        while let Some(instance) = expanded.get(index) {
+            index += 1;
+            if !visited.insert(instance.key) {
+                continue;
+            }
+            let args: Vec<_> = instance.arguments.iter().cloned().map(Some).collect();
+            for parent in self.resolver.trait_parents(instance.key) {
+                if let Some(Type::Trait(parent)) = parent.substitute(&args)
+                    && !expanded.contains(&parent)
+                {
+                    expanded.push(parent);
+                }
+            }
+        }
+        return expanded.into_iter();
     }
 
     pub(super) fn trait_dispatch(
@@ -870,15 +989,20 @@ impl Scope<'_> {
                 ));
             }
         }
-        for &(slot, operation) in &target.bounds.operations {
-            let actual = substitutions.get(slot)?.as_ref()?;
-            let supported = match actual {
-                Type::Parameter { index, .. } => caller.bounds.operation(*index, operation),
-                _ => self
-                    .operation(operation.as_str(), Some(actual))
-                    .is_some_and(|operation| !operation.functions.is_empty()),
-            };
-            if !supported {
+        let operations = target
+            .bounds
+            .operations
+            .iter()
+            .filter_map(|&(slot, operation)| Some((substitutions.get(slot)?.as_ref()?, operation)))
+            .chain(
+                target
+                    .bounds
+                    .fixed_operations
+                    .iter()
+                    .map(|(ty, operation)| (ty, *operation)),
+            );
+        for (actual, operation) in operations {
+            if !self.supports_operation(actual, operation, caller) {
                 return Some((
                     "nv::semantic::trait_bound",
                     format!("`{actual}` does not provide operation `{operation}`"),
@@ -886,6 +1010,20 @@ impl Scope<'_> {
             }
         }
         None
+    }
+
+    pub(super) fn supports_operation(
+        self,
+        actual: &Type,
+        operation: Name,
+        caller: &FunctionInfo,
+    ) -> bool {
+        if let Type::Parameter { index, .. } = actual {
+            return caller.bounds.operation(*index, operation);
+        }
+        self.operation(operation.as_str(), Some(actual))
+            .or_else(|| self.operation(&format!("nv::op::{operation}"), Some(actual)))
+            .is_some_and(|operation| !operation.functions.is_empty())
     }
 
     fn projected_effect(

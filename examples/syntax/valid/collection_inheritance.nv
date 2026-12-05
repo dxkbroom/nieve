@@ -1,0 +1,13 @@
+trait Source<T> {
+    function read(self) -> T;
+}
+
+trait SizedSource<T>: Source<T> {
+    function size(self) -> Int;
+}
+
+function samples() -> Unit {
+    let packed: Vec<Int> = [1, 2];
+    let ordered = Set [1, 2];
+    let by_name = ["first": 1, "second": 2];
+}

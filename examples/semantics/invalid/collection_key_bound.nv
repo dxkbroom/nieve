@@ -1,0 +1,6 @@
+struct Token {}
+
+function store() -> Unit {
+    let hashed = HashSet [Token()];
+    let sorted = TreeMap [Token(): 1];
+}

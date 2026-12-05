@@ -63,3 +63,6 @@ parameter receiving that lambda is guaranteed to call it in place.
 
 Assignments and ordinary arguments copy values. A writable argument grants access to a place
 for the duration of that call.
+
+Collection storage has value semantics. Copying storage can share its backing data until a write
+needs a separate copy.

@@ -90,8 +90,8 @@ mod tests {
     #[test]
     fn shows_inferred_binding_types_after_unannotated_let_names() {
         let uri = "file:///binding_hints.nv";
-        let source = "function first_batch<T>(_ batch: List<T>) -> List<T> { batch }
-function readings() -> List<Int> {
+        let source = "function first_batch<T>(_ batch: Vec<T>) -> Vec<T> { batch }
+function readings() -> Vec<Int> {
     let first = first_batch<Int>([10, 12]);
     let next = first_batch([14]);
     let stated: List<Int> = [16];
@@ -135,12 +135,12 @@ function readings() -> List<Int> {
             [
                 (
                     Position::new(2, 13),
-                    ": List<Int>".into(),
+                    ": Vec<Int>".into(),
                     Some(InlayHintKind::TYPE)
                 ),
                 (
                     Position::new(3, 12),
-                    ": List<Int>".into(),
+                    ": Vec<Int>".into(),
                     Some(InlayHintKind::TYPE)
                 ),
             ]

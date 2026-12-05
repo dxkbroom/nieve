@@ -91,6 +91,7 @@ pub struct Trait {
     pub name: Text,
     pub public: bool,
     pub type_parameters: Vec<Text>,
+    pub parents: Vec<TypeName>,
     pub associated_types: Vec<(Text, Option<TypeName>)>,
     pub associated_effects: Vec<Text>,
     pub methods: Vec<Function>,
@@ -110,6 +111,14 @@ pub struct TraitImpl {
     pub functions: Vec<Function>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiteralDefaults {
+    pub integer: Text,
+    pub fractional: Text,
+    pub elements: Option<Text>,
+    pub entries: Option<Text>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceFile {
     pub imports: Vec<ModuleImport>,
@@ -125,7 +134,7 @@ pub struct SourceFile {
     pub trait_impls: Vec<TraitImpl>,
     pub activations: Vec<ModuleImport>,
     pub exports: Vec<ModuleImport>,
-    pub literal_defaults: Option<(Text, Text)>,
+    pub literal_defaults: Option<LiteralDefaults>,
     pub types: Vec<TypeDeclaration>,
 }
 
@@ -146,7 +155,7 @@ pub enum Item {
     Activation(ModuleImport),
     CoreDirective {
         export: Option<ModuleImport>,
-        literal_defaults: Option<(Text, Text)>,
+        literal_defaults: Option<LiteralDefaults>,
     },
     Type(TypeDeclaration),
 }

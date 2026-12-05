@@ -157,6 +157,7 @@ pub(crate) struct Local {
     pub(super) kind: BindingKind,
     pub(super) var_parameter_depth: Option<usize>,
     pub(super) let_keyword: Option<Range<usize>>,
+    pub(super) type_annotation: Option<Range<usize>>,
     pub(super) show_type_hint: bool,
 }
 
@@ -165,6 +166,7 @@ impl Local {
         let span = self.visible.clone();
         self.visible = map(span);
         self.let_keyword = self.let_keyword.take().map(map);
+        self.type_annotation = self.type_annotation.take().map(map);
     }
 }
 
@@ -291,6 +293,9 @@ impl SemanticModel {
             range(&mut item.visible);
             if let Some(keyword) = &mut item.let_keyword {
                 range(keyword);
+            }
+            if let Some(annotation) = &mut item.type_annotation {
+                range(annotation);
             }
         });
         self.calls.iter_mut().for_each(|item| range(&mut item.span));

@@ -46,7 +46,7 @@ use collections::{CollectionImpls, collection_contract, validate_collection_impl
 use patterns::{PatternRequirement, PatternScope};
 
 #[derive(PartialEq, Eq, Hash)]
-enum ShapeType {
+pub(super) enum ShapeType {
     Builtin(Primitive),
     Parameter(usize),
     Struct(ItemKey),
@@ -83,8 +83,9 @@ pub(crate) trait Resolver: TypeLookup {
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>>;
     fn operation(&self, name: &str) -> Option<Candidates>;
     fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape>;
-    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
+    fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey>;
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
+    fn trait_parents(&self, owner: ItemKey) -> Vec<Type>;
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type>;
     fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance>;
 }
@@ -203,12 +204,16 @@ impl Resolver for PackageResolver<'_> {
             .map(records::Enumeration::shape)
     }
 
-    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+    fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey> {
         self.package.inherent_methods(self.file, owner, name)
     }
 
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
         self.package.traits.methods(owner, name)
+    }
+
+    fn trait_parents(&self, owner: ItemKey) -> Vec<Type> {
+        self.package.traits.parents(owner)
     }
 
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type> {
@@ -263,6 +268,21 @@ struct Body<'s> {
     loop_frame: Option<&'s control_flow::LoopFrame<'s>>,
     lambda: Option<&'s control_flow::LambdaFrame<'s>>,
     defer_depth: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum MethodOwner {
+    Item(ItemKey),
+    Builtin(Primitive),
+}
+
+fn method_owner(ty: Option<&Type>) -> Option<MethodOwner> {
+    match ty? {
+        Type::Builtin(primitive) | Type::Applied(primitive, _) => {
+            Some(MethodOwner::Builtin(*primitive))
+        }
+        nominal => inherent_owner(Some(nominal)).map(MethodOwner::Item),
+    }
 }
 
 fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
@@ -670,22 +690,45 @@ pub(crate) fn analyze_scope(
                 );
                 continue;
             };
-            let Some(target) = types[file].get(&normalize(name.text.as_str())) else {
-                models[file].report(
-                    "nv::semantic::inherent_impl",
-                    "inherent methods can only be added to a type defined in this package".into(),
-                    name.span.clone(),
-                );
-                continue;
-            };
-            let (key, ty, type_file) = match target {
-                Type::Struct(key) => {
+            let normalized = normalize(name.text.as_str());
+            let nominal = types[file].get(&normalized);
+            let primitive = modules
+                .core_module(file)
+                .and_then(|_| core.info(&normalized))
+                .map(|info| info.primitive);
+            let (owner, ty, type_file) = match (nominal, primitive) {
+                (Some(Type::Struct(key)), _) => {
                     let record = &records[record_positions[key]];
-                    (*key, record.ty.clone(), record.file)
+                    (MethodOwner::Item(*key), record.ty.clone(), record.file)
                 }
-                Type::Enum(enumeration) => {
+                (Some(Type::Enum(enumeration)), _) => {
                     let enumeration = &enumerations[enum_positions[&enumeration.key]];
-                    (enumeration.key, enumeration.ty.clone(), enumeration.file)
+                    (
+                        MethodOwner::Item(enumeration.key),
+                        enumeration.ty.clone(),
+                        enumeration.file,
+                    )
+                }
+                (_, Some(primitive)) => {
+                    let parameters = implementation
+                        .type_parameters
+                        .iter()
+                        .map(|param| param.text)
+                        .collect::<Vec<_>>();
+                    let binder = FunctionKey {
+                        file: FileId::new(file),
+                        name: name.text,
+                        overload: usize::MAX,
+                    };
+                    let Some(ty) = models[file].resolve_type(
+                        &implementation.target,
+                        &parameters,
+                        Some(binder),
+                        &types[file],
+                    ) else {
+                        continue;
+                    };
+                    (MethodOwner::Builtin(primitive), ty, file)
                 }
                 _ => {
                     models[file].report(
@@ -709,7 +752,7 @@ pub(crate) fn analyze_scope(
             scope.insert("Self".into(), ty);
             for function in &implementation.functions {
                 let index = declarations.len();
-                inherent_functions.insert(index, key);
+                inherent_functions.insert(index, owner);
                 implementation_scopes.insert(index, scope.clone());
                 declarations.push((file, function, None));
             }
@@ -759,7 +802,7 @@ pub(crate) fn analyze_scope(
             )
         })
         .collect();
-    let traits = traits::finish(
+    let mut traits = traits::finish(
         trait_definitions,
         trait_impls,
         &declarations,
@@ -780,6 +823,9 @@ pub(crate) fn analyze_scope(
                 &mut collection_impls,
             );
         }
+    }
+    for (&(owner, entries), implementation) in &collection_impls {
+        traits.register_collection(owner, entries, implementation, &types[owner.file.index()]);
     }
     let mut families: Vec<_> = names
         .iter()
@@ -937,7 +983,7 @@ pub(crate) fn analyze_scope(
         .collect::<HashMap<_, _>>()
         .into();
     let mut methods_by_type = HashMap::<ItemKey, Vec<FieldSymbol>>::new();
-    let mut inherent_named = HashMap::<(ItemKey, Name), Vec<usize>>::new();
+    let mut inherent_named = HashMap::<(MethodOwner, Name), Vec<usize>>::new();
     for (&index, &owner) in &inherent_functions {
         let function = declarations[index].1;
         let Some(name) = function.name.as_ref() else {
@@ -947,10 +993,12 @@ pub(crate) fn analyze_scope(
             .entry((owner, name.text))
             .or_default()
             .push(index);
-        methods_by_type.entry(owner).or_default().push(FieldSymbol {
-            name: name.text,
-            signature: callable_signature(name.text.as_str(), &functions[index], None).label,
-        });
+        if let MethodOwner::Item(owner) = owner {
+            methods_by_type.entry(owner).or_default().push(FieldSymbol {
+                name: name.text,
+                signature: callable_signature(name.text.as_str(), &functions[index], None).label,
+            });
+        }
     }
     let methods: Arc<HashMap<_, _>> = methods_by_type.into();
     let callable_positions: HashMap<_, _> = functions
@@ -1244,7 +1292,7 @@ pub(crate) struct PackageScope {
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
-    inherent_named: HashMap<(ItemKey, Name), Vec<usize>>,
+    inherent_named: HashMap<(MethodOwner, Name), Vec<usize>>,
     traits: traits::Traits,
     pub(super) constants: Vec<HashMap<Name, ModuleConstant>>,
 }
@@ -1316,7 +1364,12 @@ impl PackageScope {
             .map(records::Enumeration::shape)
     }
 
-    pub(crate) fn inherent_methods(&self, file: usize, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+    pub(crate) fn inherent_methods(
+        &self,
+        file: usize,
+        owner: MethodOwner,
+        name: Name,
+    ) -> Vec<BodyKey> {
         self.inherent_named
             .get(&(owner, name))
             .into_iter()
@@ -1330,7 +1383,7 @@ impl PackageScope {
     pub(crate) fn inherent_indices(&self, owner: ItemKey) -> impl Iterator<Item = usize> + '_ {
         self.inherent_named
             .iter()
-            .filter(move |((key, _), _)| *key == owner)
+            .filter(move |((key, _), _)| *key == MethodOwner::Item(owner))
             .flat_map(|(_, indices)| indices.iter().copied())
     }
 
@@ -1518,7 +1571,7 @@ fn call_shape(function: &FunctionInfo) -> CallShape {
     (function.type_parameters.len(), parameters)
 }
 
-fn shape_type(ty: &Type) -> ShapeType {
+pub(super) fn shape_type(ty: &Type) -> ShapeType {
     match ty {
         Type::Builtin(primitive) => ShapeType::Builtin(*primitive),
         Type::Hole => unreachable!(),
@@ -2331,6 +2384,9 @@ impl SemanticModel {
         };
         match found {
             Type::Trait(shape) => {
+                if arguments.is_empty() && associated.is_empty() && !shape.arguments.is_empty() {
+                    return Some(found.clone());
+                }
                 if arguments.len() != shape.arity {
                     self.report(
                         "nv::semantic::type_argument_count",
@@ -2391,6 +2447,9 @@ impl SemanticModel {
                 Some(Type::Trait(Arc::new(trait_type)))
             }
             Type::Enum(enumeration) => {
+                if arguments.is_empty() && !enumeration.arguments.is_empty() {
+                    return Some(found.clone());
+                }
                 if arguments.len() != enumeration.arity {
                     self.report(
                         "nv::semantic::type_argument_count",
@@ -2727,6 +2786,7 @@ impl SemanticModel {
             kind,
             var_parameter_depth,
             let_keyword: None,
+            type_annotation: None,
             show_type_hint: false,
         });
     }
@@ -2853,6 +2913,7 @@ impl SemanticModel {
                                 var_parameter_depth: None,
                                 let_keyword: (binding.kind == BindingKind::Let)
                                     .then_some(binding.span.start..binding.span.start + 3),
+                                type_annotation: binding.ty.as_ref().map(|ty| ty.span.clone()),
                                 show_type_hint,
                             });
                         } else {
@@ -2893,7 +2954,7 @@ impl SemanticModel {
                         }
                         if let (Some(expected), Some(actual), Some(value)) =
                             (expected.as_ref(), actual.as_ref(), value)
-                            && differs(expected, actual)
+                            && !scope.accepts(actual, expected, body.function)
                         {
                             self.report(
                                 "nv::semantic::assignment_type",
@@ -3279,7 +3340,7 @@ impl SemanticModel {
         if receiver == Some(Type::Builtin(Primitive::Never)) {
             return receiver;
         }
-        let (methods, specialized) = match inherent_owner(receiver.as_ref()) {
+        let (methods, specialized) = match method_owner(receiver.as_ref()) {
             Some(key) => (scope.resolver.inherent_methods(key, name.text), Vec::new()),
             None => (Vec::new(), Vec::new()),
         };
@@ -3302,11 +3363,15 @@ impl SemanticModel {
                 let ty = receiver
                     .as_ref()
                     .map_or_else(|| "?".to_owned(), ToString::to_string);
-                self.report(
-                    "nv::semantic::unknown_method",
-                    format!("no method `{}` on `{ty}`", name.text),
-                    name.span.clone(),
-                );
+                let diagnostic = Diagnostic {
+                    code: "nv::semantic::unknown_method",
+                    message: format!("no method `{}` on `{ty}`", name.text),
+                    span: name.span.clone(),
+                };
+                if let (Some(Type::Trait(trait_type)), Expr::Name(binding)) = (&receiver, base) {
+                    self.collection_storage_fix(trait_type, binding, name.text, scope, &diagnostic);
+                }
+                self.diagnostics.push(diagnostic);
             }
             return None;
         }
@@ -3544,7 +3609,7 @@ impl SemanticModel {
                     let ty = self.resolve_field(ty, name, scope).0;
                     return self.refined_type(expression, body, scope).or(ty);
                 }
-                if let Some(key) = inherent_owner(ty.as_ref()) {
+                if let Some(key) = method_owner(ty.as_ref()) {
                     let methods = scope.resolver.inherent_methods(key, name.text);
                     if !methods.is_empty() {
                         return self.method_value(name, &methods, expected, body, scope);
@@ -4295,7 +4360,7 @@ impl SemanticModel {
             if inherent_owner(scope.resolver.type_named(owner_name)).is_some_and(|key| {
                 !scope
                     .resolver
-                    .inherent_methods(key, Name::new(variant_name))
+                    .inherent_methods(MethodOwner::Item(key), Name::new(variant_name))
                     .is_empty()
             }) {
                 return None;
@@ -4451,7 +4516,14 @@ impl SemanticModel {
                 .collect::<Vec<_>>();
             Some(Cow::Owned(delegated))
         } else if let Some((module, member)) = normalize(callee.text.as_str()).rsplit_once("::") {
-            if let Some(key) = inherent_owner(scope.resolver.type_named(module)) {
+            let owner = method_owner(scope.resolver.type_named(module)).or_else(|| {
+                scope
+                    .resolver
+                    .builtin_alias(module)
+                    .or_else(|| self.core.info(module))
+                    .map(|info| MethodOwner::Builtin(info.primitive))
+            });
+            if let Some(key) = owner {
                 let methods = scope.resolver.inherent_methods(key, Name::new(member));
                 if methods.is_empty() {
                     scope.resolver.qualified(module, member).map(Cow::Owned)
@@ -4746,13 +4818,10 @@ impl SemanticModel {
                                 .as_ref()?
                                 .substitute(substitutions)?;
                             match &ty {
-                                Type::Applied(
-                                    Primitive::List
-                                    | Primitive::Set
-                                    | Primitive::Map
-                                    | Primitive::IndexMap,
-                                    _,
-                                ) => {}
+                                Type::Applied(primitive, _)
+                                    if primitive.collection_arity().is_some() => {}
+                                Type::Trait(trait_type) if trait_type.default_storage.is_some() => {
+                                }
                                 Type::Struct(key)
                                     if scope.resolver.type_named(key.name.as_str())
                                         == Some(&ty) => {}

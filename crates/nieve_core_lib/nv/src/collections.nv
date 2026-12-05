@@ -1,32 +1,381 @@
-// Built-in collections and their element and entry types.
+// Collection behavior is independent of storage.
 
-#[meta::doc(#:md("An ordered collection of elements of type `T`. Construct it with `[element, element]`."))]
-#[compiler::primitive("list")]
-pub type List<T>;
-
-pub impl<T> nv::op::concat for List<T> {
-    #[compiler::intrinsic("list.concat")]
-    function concat(self, _ rhs: List<T>) -> List<T>;
+#[collection::default_storage(Vec)]
+pub trait Collection<T>: Iterable<T> {
+    function size(self) -> Int;
+    function contains(self, _ value: T) -> Bool when T: equals;
 }
 
-pub impl<T> nv::op::get for List<T> {
-    #[meta::doc(#:md("Looks up a zero-based index. Returns None when it is out of range."))]
-    #[compiler::intrinsic("list.get")]
+#[collection::default_storage(Vec)]
+pub trait List<T>: Collection<T> {
     function get(self, at index: Int) -> Option<T>;
 }
 
-#[meta::doc(#:md("A collection of distinct elements of type `T`. Construct it with `Set [element, element]`."))]
+pub impl<T> nv::op::get for List<T> {
+    function get(self, at index: Int) -> Option<T> {
+        self.get(at: index)
+    }
+}
+
+#[collection::default_storage(IndexSet)]
+pub trait Set<T>: Collection<T> {}
+
+#[collection::default_storage(IndexMap)]
+pub trait Map<K, V>: Collection<Entry<K, V>> {
+    function get(self, _ key: K) -> Option<V>;
+}
+
+pub impl<K, V> nv::op::get for Map<K, V> {
+    function get(self, _ key: K) -> Option<V> {
+        self.get(key)
+    }
+}
+
+pub trait FromElements {
+    type Element;
+    function from_elements(_ input: Vec<Element>) -> Self;
+}
+
+pub trait FromEntries {
+    type Key;
+    type Value;
+    function from_entries(_ input: Vec<Entry<Key, Value>>) -> Self;
+}
+
+#[meta::doc(#:md("A key-value pair with fields `key: K` and `value: V`. Maps iterate over entries."))]
+#[compiler::primitive("entry")]
+pub type Entry<K, V>;
+
+enum CollectionIterator<T> {
+    End,
+}
+
+pub impl<T> Iterator<T> for CollectionIterator<T> {
+    effect Next = ;
+
+    #[compiler::intrinsic("collection.next")]
+    function next(var self) -> Option<T>;
+}
+
+#[meta::doc(#:md("A contiguous list and the default storage for element literals."))]
+#[compiler::primitive("list")]
+pub type Vec<T>;
+
+pub impl<T> Iterable<T> for Vec<T> {
+    type Iter = CollectionIterator<T>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<T> Collection<T> for Vec<T> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: T) -> Bool when T: equals;
+}
+
+pub impl<T> List<T> for Vec<T> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, at index: Int) -> Option<T>;
+}
+
+pub impl<T> nv::op::get for Vec<T> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, at index: Int) -> Option<T>;
+}
+
+pub impl<T> FromElements for Vec<T> {
+    type Element = T;
+
+    #[compiler::intrinsic("collection.from_elements")]
+    function from_elements(_ input: Vec<T>) -> Self;
+}
+
+pub impl<T> nv::op::concat for Vec<T> {
+    #[compiler::intrinsic("collection.concat")]
+    function concat(self, _ rhs: Vec<T>) -> Vec<T>;
+}
+
+#[meta::doc(#:md("An ordered list with efficient updates at both ends."))]
+#[compiler::primitive("deque")]
+pub type Deque<T>;
+
+pub impl<T> Iterable<T> for Deque<T> {
+    type Iter = CollectionIterator<T>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<T> Collection<T> for Deque<T> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: T) -> Bool when T: equals;
+}
+
+pub impl<T> List<T> for Deque<T> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, at index: Int) -> Option<T>;
+}
+
+pub impl<T> nv::op::get for Deque<T> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, at index: Int) -> Option<T>;
+}
+
+pub impl<T> FromElements for Deque<T> {
+    type Element = T;
+
+    #[compiler::intrinsic("collection.from_elements")]
+    function from_elements(_ input: Vec<T>) -> Self;
+}
+
+pub impl<T> nv::op::concat for Deque<T> {
+    #[compiler::intrinsic("collection.concat")]
+    function concat(self, _ rhs: Deque<T>) -> Deque<T>;
+}
+
+#[meta::doc(#:md("A node-based list."))]
+#[compiler::primitive("linked_list")]
+pub type LinkedList<T>;
+
+pub impl<T> Iterable<T> for LinkedList<T> {
+    type Iter = CollectionIterator<T>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<T> Collection<T> for LinkedList<T> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: T) -> Bool when T: equals;
+}
+
+pub impl<T> List<T> for LinkedList<T> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, at index: Int) -> Option<T>;
+}
+
+pub impl<T> nv::op::get for LinkedList<T> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, at index: Int) -> Option<T>;
+}
+
+pub impl<T> FromElements for LinkedList<T> {
+    type Element = T;
+
+    #[compiler::intrinsic("collection.from_elements")]
+    function from_elements(_ input: Vec<T>) -> Self;
+}
+
+pub impl<T> nv::op::concat for LinkedList<T> {
+    #[compiler::intrinsic("collection.concat")]
+    function concat(self, _ rhs: LinkedList<T>) -> LinkedList<T>;
+}
+
+#[meta::doc(#:md("An unordered hash-based set."))]
 #[compiler::primitive("set")]
-pub type Set<T>;
+pub type HashSet<T>;
 
-#[meta::doc(#:md("A mapping from keys of type `K` to values of type `V`. Construct it with `[key: value]`."))]
+pub impl<T> Iterable<T> for HashSet<T> {
+    type Iter = CollectionIterator<T>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<T> Collection<T> for HashSet<T> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: T) -> Bool when T: equals;
+}
+
+pub impl<T> Set<T> for HashSet<T> {}
+
+pub impl<T> FromElements for HashSet<T> {
+    type Element = T;
+
+    #[compiler::intrinsic("collection.from_elements")]
+    function from_elements(_ input: Vec<T>) -> Self;
+}
+
+#[meta::doc(#:md("A hash-based set in insertion order."))]
+#[compiler::primitive("index_set")]
+pub type IndexSet<T>;
+
+pub impl<T> Iterable<T> for IndexSet<T> {
+    type Iter = CollectionIterator<T>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<T> Collection<T> for IndexSet<T> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: T) -> Bool when T: equals;
+}
+
+pub impl<T> Set<T> for IndexSet<T> {}
+
+pub impl<T> FromElements for IndexSet<T> {
+    type Element = T;
+
+    #[compiler::intrinsic("collection.from_elements")]
+    function from_elements(_ input: Vec<T>) -> Self;
+}
+
+#[meta::doc(#:md("A set ordered by its elements."))]
+#[compiler::primitive("tree_set")]
+pub type TreeSet<T>;
+
+pub impl<T> Iterable<T> for TreeSet<T> {
+    type Iter = CollectionIterator<T>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<T> Collection<T> for TreeSet<T> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: T) -> Bool when T: equals;
+}
+
+pub impl<T> Set<T> for TreeSet<T> {}
+
+pub impl<T> FromElements for TreeSet<T> {
+    type Element = T;
+
+    #[compiler::intrinsic("collection.from_elements")]
+    function from_elements(_ input: Vec<T>) -> Self;
+}
+
+#[meta::doc(#:md("An unordered hash-based map."))]
 #[compiler::primitive("map")]
-pub type Map<K, V>;
+pub type HashMap<K, V>;
 
-#[meta::doc(#:md("An insertion-ordered mapping from keys of type `K` to values of type `V`. Construct it with `IndexMap [key: value]`."))]
+pub impl<K, V> Iterable<Entry<K, V>> for HashMap<K, V> {
+    type Iter = CollectionIterator<Entry<K, V>>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<K, V> Collection<Entry<K, V>> for HashMap<K, V> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: Entry<K, V>) -> Bool;
+}
+
+pub impl<K, V> Map<K, V> for HashMap<K, V> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, _ key: K) -> Option<V>;
+}
+
+pub impl<K, V> nv::op::get for HashMap<K, V> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, _ key: K) -> Option<V>;
+}
+
+pub impl<K, V> FromEntries for HashMap<K, V> {
+    type Key = K;
+    type Value = V;
+
+    #[compiler::intrinsic("collection.from_entries")]
+    function from_entries(_ input: Vec<Entry<K, V>>) -> Self;
+}
+
+#[meta::doc(#:md("A hash-based map in insertion order and the default for entry literals."))]
 #[compiler::primitive("index_map")]
 pub type IndexMap<K, V>;
 
-#[meta::doc(#:md("A key-value pair with fields `key: K` and `value: V`. Used as input to `FromEntries` implementations."))]
-#[compiler::primitive("entry")]
-pub type Entry<K, V>;
+pub impl<K, V> Iterable<Entry<K, V>> for IndexMap<K, V> {
+    type Iter = CollectionIterator<Entry<K, V>>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<K, V> Collection<Entry<K, V>> for IndexMap<K, V> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: Entry<K, V>) -> Bool;
+}
+
+pub impl<K, V> Map<K, V> for IndexMap<K, V> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, _ key: K) -> Option<V>;
+}
+
+pub impl<K, V> nv::op::get for IndexMap<K, V> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, _ key: K) -> Option<V>;
+}
+
+pub impl<K, V> FromEntries for IndexMap<K, V> {
+    type Key = K;
+    type Value = V;
+
+    #[compiler::intrinsic("collection.from_entries")]
+    function from_entries(_ input: Vec<Entry<K, V>>) -> Self;
+}
+
+#[meta::doc(#:md("A map ordered by key."))]
+#[compiler::primitive("tree_map")]
+pub type TreeMap<K, V>;
+
+pub impl<K, V> Iterable<Entry<K, V>> for TreeMap<K, V> {
+    type Iter = CollectionIterator<Entry<K, V>>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl<K, V> Collection<Entry<K, V>> for TreeMap<K, V> {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: Entry<K, V>) -> Bool;
+}
+
+pub impl<K, V> Map<K, V> for TreeMap<K, V> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, _ key: K) -> Option<V>;
+}
+
+pub impl<K, V> nv::op::get for TreeMap<K, V> {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, _ key: K) -> Option<V>;
+}
+
+pub impl<K, V> FromEntries for TreeMap<K, V> {
+    type Key = K;
+    type Value = V;
+
+    #[compiler::intrinsic("collection.from_entries")]
+    function from_entries(_ input: Vec<Entry<K, V>>) -> Self;
+}
+
+impl<T> Vec<T> {
+    #[compiler::intrinsic("collection.push")]
+    pub function push(var self, _ item: T) -> Unit;
+}

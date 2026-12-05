@@ -28,10 +28,15 @@ pub(crate) enum Primitive {
     UInt128,
     Float32,
     Float64,
-    List,
-    Set,
-    Map,
+    Vec,
+    LinkedList,
+    Deque,
+    HashSet,
+    TreeSet,
+    IndexSet,
+    HashMap,
     IndexMap,
+    TreeMap,
     Entry,
     Any,
     Bool,
@@ -56,10 +61,15 @@ impl Primitive {
         Self::UInt128,
         Self::Float32,
         Self::Float64,
-        Self::List,
-        Self::Set,
-        Self::Map,
+        Self::Vec,
+        Self::LinkedList,
+        Self::Deque,
+        Self::HashSet,
+        Self::TreeSet,
+        Self::IndexSet,
+        Self::HashMap,
         Self::IndexMap,
+        Self::TreeMap,
         Self::Entry,
         Self::Any,
         Self::Bool,
@@ -92,9 +102,9 @@ impl Primitive {
             Self::UInt128 => "uint128",
             Self::Float32 => "float32",
             Self::Float64 => "float64",
-            Self::List => "list",
-            Self::Set => "set",
-            Self::Map => "map",
+            Self::Vec => "list",
+            Self::HashSet => "set",
+            Self::HashMap => "map",
             Self::IndexMap => "index_map",
             Self::Entry => "entry",
             Self::Any => "any",
@@ -104,6 +114,24 @@ impl Primitive {
             Self::String => "string",
             Self::Text => "text",
             Self::Unit => "unit",
+            Self::Deque => "deque",
+            Self::LinkedList => "linked_list",
+            Self::TreeMap => "tree_map",
+            Self::IndexSet => "index_set",
+            Self::TreeSet => "tree_set",
+        }
+    }
+
+    pub(super) fn collection_arity(self) -> Option<usize> {
+        match self {
+            Self::Vec
+            | Self::Deque
+            | Self::LinkedList
+            | Self::HashSet
+            | Self::IndexSet
+            | Self::TreeSet => Some(1),
+            Self::HashMap | Self::IndexMap | Self::TreeMap => Some(2),
+            _ => None,
         }
     }
 
@@ -122,10 +150,15 @@ impl Primitive {
             Self::UInt128 => "UInt128",
             Self::Float32 => "Float32",
             Self::Float64 => "Float",
-            Self::List => "List",
-            Self::Set => "Set",
-            Self::Map => "Map",
+            Self::Vec => "Vec",
+            Self::LinkedList => "LinkedList",
+            Self::Deque => "Deque",
+            Self::HashSet => "HashSet",
+            Self::TreeSet => "TreeSet",
+            Self::IndexSet => "IndexSet",
+            Self::HashMap => "HashMap",
             Self::IndexMap => "IndexMap",
+            Self::TreeMap => "TreeMap",
             Self::Entry => "Entry",
             Self::Any => "Any",
             Self::Bool => "Bool",
@@ -173,6 +206,7 @@ pub(crate) struct EnumType {
 pub(crate) struct TraitType {
     pub(crate) key: ItemKey,
     pub(super) public: bool,
+    pub(super) default_storage: Option<Name>,
     pub(super) arity: usize,
     pub(super) arguments: Vec<Type>,
     pub(super) type_slots: Vec<Name>,
