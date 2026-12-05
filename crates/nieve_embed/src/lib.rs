@@ -51,8 +51,8 @@
 use std::{collections::BTreeMap, fmt, ops::Range, sync::Arc};
 
 use nieve_session::{
-    CallableKind, HostModuleSource, HostPackageSource, PackageData, PackageKind, Session, Snapshot,
-    SourceFile, VfsPath,
+    HostModuleSource, HostPackageSource, PackageData, PackageKind, Session, Snapshot, SourceFile,
+    VfsPath,
 };
 
 /// A package the host provides: the name scripts import it by and its modules.
@@ -230,7 +230,6 @@ impl Engine {
             .unwrap_or_else(|_| unreachable!("the engine is the only writer"));
         let mut calls: Vec<_> = calls
             .into_iter()
-            .filter(|call| call.kind == CallableKind::Function)
             .filter_map(|call| {
                 let (package, module) = call.module.split_once("::")?;
                 Some(HostCall {
@@ -240,6 +239,7 @@ impl Engine {
                 })
             })
             .collect();
+        calls.sort_unstable();
         calls.dedup();
         Ok(calls)
     }
