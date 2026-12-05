@@ -690,7 +690,9 @@ impl Checker<'_> {
             Expr::Compose { left, stage, .. } => self
                 .expression(left, scope)
                 .then(self.expression(stage, scope)),
-            Expr::Field { base, .. } => self.expression(base, scope),
+            Expr::Field { base, .. } | Expr::Borrow { target: base, .. } => {
+                self.expression(base, scope)
+            }
             Expr::Construct { arguments, .. }
             | Expr::VariantShorthand {
                 arguments: Some(arguments),

@@ -1,0 +1,29 @@
+type Shifter = function(by var amount: Int, _ step: Int) -> Unit;
+
+function shift(by var amount: Int, _ step: Int) -> Unit {
+    amount = add(amount, step);
+}
+
+function apply(_ action: Shifter) -> Int {
+    var offset = 0;
+    action(by: &offset, 2);
+    offset
+}
+
+function shifts() -> Int {
+    let by_two: function(by var amount: Int) -> Unit = shift(by: &$, 2);
+    var offset = 1;
+    by_two(by: &offset);
+    add(apply(shift), offset)
+}
+
+function lambda_shifts() -> Int {
+    let named: function(_ var amount: Int) -> Unit = { _ var amount ->
+        shift(by: &amount, 1);
+    };
+    let implicit: function(_ var amount: Int) -> Unit = { $0 = add($0, 1); };
+    var offset = 1;
+    named(&offset);
+    implicit(&offset);
+    offset
+}

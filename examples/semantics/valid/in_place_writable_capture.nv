@@ -1,0 +1,3 @@
+function update(_ var count: Int) -> Unit {
+    let outcome: Result<Unit, Never> = try { count = add(count, 1); };
+}

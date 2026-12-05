@@ -307,6 +307,10 @@ impl MapPositions for Expr {
                 type_arguments.map_positions(map);
                 arguments.map_positions(map);
             }
+            Self::Borrow { span, target } => {
+                span.map_positions(map);
+                target.map_positions(map);
+            }
             Self::Jump {
                 span, label, value, ..
             } => {

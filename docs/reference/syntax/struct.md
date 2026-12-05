@@ -6,7 +6,8 @@ description: Define fields, field defaults, and initializers.
 ---
 
 A struct declares a named type with stored fields. A bare field and a `let` field are immutable
-after construction. A `var` field can be assigned through a writable place, such as a local `var`.
+after construction. A `var` field can be assigned through a writable place, such as a local
+`var`, a [writable parameter](mutation.md), or `var self`.
 Use a dot to read a field.
 
 ```nieve

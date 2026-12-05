@@ -165,11 +165,12 @@ fn callable(
         let label = label.map_or("_", |label| label.text.as_str());
         writeln!(
             f,
-            "{:indent$}Parameter label={label} binding={} type={} {}",
+            "{:indent$}Parameter label={label} binding={} type={} {}{}",
             "",
             text(param.binding.as_ref()),
             type_name(param.ty.as_ref()),
-            span(&param.span)
+            span(&param.span),
+            if param.mutable { " var" } else { "" }
         )?;
         if let Some(default) = &param.default {
             writeln!(f, "{:indent$}  Default", "")?;
@@ -364,6 +365,10 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
         }) => {
             writeln!(f, "{:indent$}FieldConstruction {}", "", span(range))?;
             arguments(f, fields, depth + 1)
+        }
+        Some(Expr::Borrow { target, .. }) => {
+            writeln!(f, "{:indent$}Borrow", "")?;
+            expression(f, Some(target), depth + 1)
         }
         Some(Expr::Jump {
             kind, label, value, ..
@@ -595,6 +600,9 @@ fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
                             ParameterLabel::Named(label) => write!(f, "{} ", label.text)?,
                             ParameterLabel::Positional(_) => f.write_str("_ ")?,
                             ParameterLabel::Implicit => {}
+                        }
+                        if parameter.mutable {
+                            f.write_str("var ")?;
                         }
                         if let Some(binding) = &parameter.binding {
                             write!(f, "{}", binding.text)?;

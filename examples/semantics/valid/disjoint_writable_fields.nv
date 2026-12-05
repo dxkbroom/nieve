@@ -1,0 +1,16 @@
+struct Pair {
+    var first: Int,
+    var second: Int,
+}
+
+function swap<T>(_ var first: T, _ var second: T) -> Unit {
+    let previous = first;
+    first = second;
+    second = previous;
+}
+
+function rearrange() -> Int {
+    var pair = Pair(first: 1, second: 2);
+    swap(&pair.first, &pair.second);
+    pair.first
+}

@@ -1,0 +1,3 @@
+function bad_lambda() -> function(_ var amount: Int) -> Unit {
+    { _ amount -> () }
+}

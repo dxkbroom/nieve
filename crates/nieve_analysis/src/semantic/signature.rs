@@ -101,6 +101,7 @@ pub struct ParameterSignature {
     pub binding: Option<String>,
     pub ty: Option<String>,
     pub has_default: bool,
+    pub mutable: bool,
 }
 
 /// An enum's name and variants, in declaration order.
@@ -330,6 +331,7 @@ impl PackageScope {
                         .map(|binding| binding.text.to_string()),
                     ty: parameter.ty.as_ref().map(ToString::to_string),
                     has_default: parameter.has_default,
+                    mutable: parameter.mutable,
                 })
                 .collect(),
             return_type: function.return_type.as_ref().map(ToString::to_string),

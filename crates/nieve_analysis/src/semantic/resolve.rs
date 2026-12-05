@@ -2,6 +2,7 @@ use nieve_base::Name;
 mod collections;
 mod control_flow;
 mod defer;
+mod mutation;
 pub(super) mod narrowing;
 mod patterns;
 
@@ -51,11 +52,11 @@ enum ShapeType {
     Applied(Primitive, Vec<ShapeType>),
     /// Two function types have the same shape when their parameters and results do; the
     /// errors they throw do not distinguish overloads.
-    Function(Vec<ShapeType>, Box<ShapeType>),
+    Function(Vec<(bool, ShapeType)>, Box<ShapeType>),
     Union(Vec<ShapeType>),
 }
 
-type CallShape = (usize, Vec<(Option<Name>, Option<ShapeType>)>);
+type CallShape = (usize, Vec<(Option<Name>, bool, Option<ShapeType>)>);
 
 #[derive(Clone, Copy)]
 struct CallSite<'call> {
@@ -475,6 +476,7 @@ fn declared_function_type(function: &FunctionInfo, resolver: &dyn Resolver) -> T
             .parameters
             .iter()
             .map(|parameter| FunctionParam {
+                mutable: parameter.mutable,
                 label: parameter.label,
                 binding: parameter.binding.as_ref().map(|binding| binding.text),
                 ty: parameter.ty.clone().unwrap_or(Type::Hole),
@@ -1378,6 +1380,7 @@ impl PackageScope {
                 .parameters
                 .iter()
                 .map(|parameter| FunctionParam {
+                    mutable: parameter.mutable,
                     label: parameter.label,
                     binding: parameter.binding.as_ref().map(|binding| binding.text),
                     ty: parameter.ty.clone().unwrap_or(Type::Hole),
@@ -1438,7 +1441,7 @@ fn call_shape(function: &FunctionInfo) -> CallShape {
         .iter()
         .map(|parameter| {
             let ty = parameter.ty.as_ref().map(shape_type);
-            (parameter.label, ty)
+            (parameter.label, parameter.mutable, ty)
         })
         .collect();
     (function.type_parameters.len(), parameters)
@@ -1461,7 +1464,7 @@ fn shape_type(ty: &Type) -> ShapeType {
             function
                 .parameters
                 .iter()
-                .map(|parameter| shape_type(&parameter.ty))
+                .map(|parameter| (parameter.mutable, shape_type(&parameter.ty)))
                 .collect(),
             Box::new(shape_type(&function.return_type)),
         ),
@@ -1553,7 +1556,17 @@ fn build_function(
         };
 
         let receiver = matches!(&parameter.external_label, ParameterLabel::Positional(label) if label.text == "self");
+        if parameter.mutable
+            && let Some(default) = &parameter.default
+        {
+            model.report(
+                "nv::semantic::var_parameter_default",
+                "a writable-place parameter cannot have a default value".into(),
+                expression_span(default),
+            );
+        }
         parameters.push(Parameter {
+            mutable: parameter.mutable,
             binding,
             binding_id,
             label,
@@ -1563,7 +1576,12 @@ fn build_function(
                 .as_ref()
                 .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types)),
             signature_prefix: if receiver {
-                "_ self: ".to_owned()
+                if parameter.mutable {
+                    "_ var self: "
+                } else {
+                    "_ self: "
+                }
+                .to_owned()
             } else {
                 parameter
                     .ty
@@ -1703,6 +1721,7 @@ impl SemanticModel {
             );
             return None;
         }
+        self.reject_borrows(arguments);
         let start = self.effects.len();
         let in_place = scope.resolver.contracts(handler).invocation(0).is_some();
         let lambda = control_flow::LambdaFrame::new(
@@ -1827,6 +1846,9 @@ impl SemanticModel {
         let types = arguments
             .iter()
             .map(|argument| {
+                if argument.is_partial_hole() {
+                    return None;
+                }
                 let value = argument
                     .value
                     .as_ref()
@@ -1982,6 +2004,7 @@ impl SemanticModel {
                             ParameterLabel::Implicit => binding,
                         };
                         Some(FunctionParam {
+                            mutable: parameter.mutable,
                             label,
                             binding,
                             ty,
@@ -2198,7 +2221,7 @@ impl SemanticModel {
         &mut self,
         kind: DollarKind,
         span: Range<usize>,
-        _body: Body<'_>,
+        body: Body<'_>,
         scope: Scope<'_>,
     ) -> Option<Type> {
         match kind {
@@ -2207,6 +2230,7 @@ impl SemanticModel {
                     text: implicit_parameter_name(index),
                     span: span.clone(),
                 };
+                self.check_var_capture(&name, body);
                 if let Some(ty) = self.resolve_local(&name) {
                     return ty;
                 }
@@ -2307,29 +2331,43 @@ impl SemanticModel {
                 block.span.clone(),
             );
         }
+        let parameter_depth = body.lambda.map_or(1, |frame| frame.depth + 1);
+        let visible = block.span.start..block.scope_end;
         if parameters.is_empty() {
             for (index, parameter) in function_ty.parameters.iter().enumerate() {
-                let name = implicit_parameter_name(index as u32);
-                self.declare_scoped_binding(
+                self.declare_scoped_parameter(
                     Text {
-                        text: name,
+                        text: implicit_parameter_name(index as u32),
                         span: block.span.start..block.span.start,
                     },
                     Some(parameter.ty.clone()),
-                    block.span.start..block.scope_end,
+                    visible.clone(),
                     body,
+                    parameter.mutable.then_some(parameter_depth),
                 );
             }
         } else {
             for (index, parameter) in parameters.iter().enumerate() {
-                let ty = function_ty
-                    .parameters
-                    .get(index)
-                    .map(|param| param.ty.clone());
+                let expected = function_ty.parameters.get(index);
                 let Some(name) = parameter.binding.clone() else {
                     continue;
                 };
-                self.declare_scoped_binding(name, ty, block.span.start..block.scope_end, body);
+                if expected.is_some_and(|expected| expected.mutable != parameter.mutable) {
+                    self.report(
+                        "nv::semantic::lambda_parameter_mode",
+                        "the lambda parameter must have the same writable mode as its expected parameter".into(),
+                        parameter.span.clone(),
+                    );
+                }
+                self.declare_scoped_parameter(
+                    name,
+                    expected.map(|parameter| parameter.ty.clone()),
+                    visible.clone(),
+                    body,
+                    expected
+                        .filter(|parameter| parameter.mutable)
+                        .map(|_| parameter_depth),
+                );
             }
         }
         if !function_ty.contracts.is_empty() {
@@ -2431,6 +2469,22 @@ impl SemanticModel {
         visible: Range<usize>,
         body: Body<'_>,
     ) {
+        self.declare_scoped_parameter(name, ty, visible, body, None);
+    }
+
+    fn declare_scoped_parameter(
+        &mut self,
+        name: Text,
+        ty: Option<Type>,
+        visible: Range<usize>,
+        body: Body<'_>,
+        var_parameter_depth: Option<usize>,
+    ) {
+        let kind = if var_parameter_depth.is_some() {
+            BindingKind::Var
+        } else {
+            BindingKind::Let
+        };
         let owner = body.function.body;
         let id = DefKey::Local {
             owner,
@@ -2443,14 +2497,16 @@ impl SemanticModel {
                 .count(),
         };
         let declaration = self.declarations.len();
-        self.declare_binding(&name, ty.clone(), BindingKind::Let, id);
+        self.declare_binding(&name, ty.clone(), kind, id);
         self.locals.push(Local {
             key: id,
             name: name.text,
             visible,
             declaration,
             ty,
-            kind: BindingKind::Let,
+            kind,
+            var_parameter_depth,
+            let_keyword: None,
             show_type_hint: false,
         });
     }
@@ -2568,6 +2624,9 @@ impl SemanticModel {
                                 declaration,
                                 ty,
                                 kind: binding.kind,
+                                var_parameter_depth: None,
+                                let_keyword: (binding.kind == BindingKind::Let)
+                                    .then_some(binding.span.start..binding.span.start + 3),
                                 show_type_hint,
                             });
                         } else {
@@ -2812,10 +2871,7 @@ impl SemanticModel {
     ) -> (Option<Type>, bool) {
         match expression {
             Expr::Name(name) => {
-                let writable = self
-                    .visible_locals(name.span.start)
-                    .find(|local| local.name == name.text)
-                    .is_some_and(|local| local.kind == BindingKind::Var);
+                let writable = self.is_writable_binding(name, body);
                 let declared = Scope {
                     refinements: &[],
                     ..scope
@@ -2824,6 +2880,16 @@ impl SemanticModel {
                     self.resolve_expression(expression, body, declared),
                     writable,
                 )
+            }
+            Expr::Dollar {
+                kind: DollarKind::Implicit(index),
+                span,
+            } => {
+                let name = Text {
+                    text: implicit_parameter_name(*index),
+                    span: span.clone(),
+                };
+                self.place(&Expr::Name(name), body, scope)
             }
             Expr::Field { base, name, .. } => {
                 let (ty, writable) = self.place(base, body, scope);
@@ -3252,6 +3318,7 @@ impl SemanticModel {
                 self.resolve_field(ty, name, scope).0
             }
             Expr::Jump { .. } => self.resolve_jump(expression, body, scope),
+            Expr::Borrow { target, .. } => self.resolve_borrow(target, body, scope),
             Expr::Match {
                 span,
                 scrutinee,
@@ -3326,6 +3393,7 @@ impl SemanticModel {
             }
             Expr::Dollar { span, kind } => self.resolve_dollar(*kind, span.clone(), body, scope),
             Expr::Name(name) => {
+                self.check_var_capture(name, body);
                 if let Some(ty) = self.resolve_local(name) {
                     return self.refined_type(expression, body, scope).or(ty);
                 }
@@ -3562,38 +3630,13 @@ impl SemanticModel {
         };
         if let Some((code, message)) = pipeline_insertion_error(
             call.arguments,
-            std::iter::once(
-                function
-                    .parameters
-                    .first()
-                    .and_then(|parameter| parameter.label),
-            ),
+            function
+                .parameters
+                .first()
+                .map(|parameter| (parameter.label, parameter.mutable)),
         ) {
             self.report(code, message, callee.span.clone());
             return None;
-        }
-        if call.arguments.iter().any(Argument::is_partial_hole) {
-            if call.contextual
-                && let Some(slots) = function_value_slots(call.arguments, function)
-            {
-                for (argument, slot) in call.arguments.iter().zip(slots) {
-                    if let Some(value) = &argument.value
-                        && !argument.is_partial_hole()
-                    {
-                        self.resolve_expected(
-                            value,
-                            Some(&function.parameters[slot].ty),
-                            body,
-                            scope,
-                        );
-                    }
-                }
-            }
-            return Some(partial_function_value(
-                function,
-                call.arguments,
-                call.argument_types,
-            ));
         }
         let Some(slots) = function_value_slots(call.arguments, function) else {
             let required = function
@@ -3619,6 +3662,43 @@ impl SemanticModel {
             });
             return None;
         };
+        self.check_call_places(
+            call,
+            &slots,
+            |slot| {
+                let parameter = &function.parameters[slot];
+                mutation::Slot {
+                    label: parameter.label,
+                    mutable: parameter.mutable,
+                    ty: Some(parameter.ty.clone()),
+                }
+            },
+            body,
+            scope,
+        );
+        if call.arguments.iter().any(Argument::is_partial_hole) {
+            if call.contextual {
+                for (argument, &slot) in call.arguments.iter().zip(&slots) {
+                    if let Some(value) = &argument.value
+                        && !argument.is_partial_hole()
+                    {
+                        self.resolve_expected(
+                            value,
+                            Some(&function.parameters[slot].ty),
+                            body,
+                            scope,
+                        );
+                    }
+                }
+            }
+            return Some(partial_function_value(
+                function,
+                call.arguments,
+                call.argument_types,
+                &slots,
+            ));
+        }
+
         for (index, argument) in call.arguments.iter().enumerate() {
             let parameter = &function.parameters[slots[index]];
             match (
@@ -3853,6 +3933,7 @@ impl SemanticModel {
         let Some((shape, variant)) = found else {
             return Some(None);
         };
+        self.reject_borrows(call.arguments);
         let name = variant
             .name
             .map_or_else(|| "?".to_owned(), |name| name.to_string());
@@ -4046,6 +4127,7 @@ impl SemanticModel {
         }
         let callee = call.callee;
         let function = body.function;
+        self.check_var_capture(callee, body);
         if let Some(ty) = self.resolve_local(callee) {
             return self.call_function_value(call, body, scope, ty.as_ref(), "local binding");
         }
@@ -4235,7 +4317,7 @@ impl SemanticModel {
             return None;
         }
 
-        let by_labels: Vec<_> = by_arity
+        let mut by_labels: Vec<_> = by_arity
             .iter()
             .copied()
             .filter_map(|index| {
@@ -4245,11 +4327,11 @@ impl SemanticModel {
         if by_labels.is_empty() {
             if let Some((code, message)) = pipeline_insertion_error(
                 arguments,
-                by_arity.iter().map(|&index| {
+                by_arity.iter().filter_map(|&index| {
                     functions[index]
                         .parameters
                         .first()
-                        .and_then(|parameter| parameter.label)
+                        .map(|parameter| (parameter.label, parameter.mutable))
                 }),
             ) {
                 self.report(code, message, callee.span.clone());
@@ -4280,6 +4362,17 @@ impl SemanticModel {
             return None;
         }
 
+        if by_labels.iter().any(|(index, slots)| {
+            mutation::matches_modes(call, slots, |slot| {
+                functions[*index].parameters[slot].mutable
+            })
+        }) {
+            by_labels.retain(|(index, slots)| {
+                mutation::matches_modes(call, slots, |slot| {
+                    functions[*index].parameters[slot].mutable
+                })
+            });
+        }
         let mut by_types = Vec::new();
         let mut failure = None;
         let mut contextual_errors = Vec::new();
@@ -4595,6 +4688,23 @@ impl SemanticModel {
         if contextual || needs_function_expected {
             self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
         }
+        self.check_call_places(
+            call,
+            &slots,
+            |slot| {
+                let parameter = &target.parameters[slot];
+                mutation::Slot {
+                    label: parameter.label,
+                    mutable: parameter.mutable,
+                    ty: parameter
+                        .ty
+                        .as_ref()
+                        .and_then(|ty| ty.substitute(&substitutions)),
+                }
+            },
+            body,
+            scope,
+        );
         let mut value_errors = callback_throws(target, &substitutions, argument_types, slots);
         if target.intrinsic.as_deref() == Some("control.throw")
             && let Some(payload) =
@@ -4998,22 +5108,26 @@ fn is_inserted_pipe_topic(argument: &Argument) -> bool {
 
 fn pipeline_insertion_error(
     arguments: &[Argument],
-    first_labels: impl IntoIterator<Item = Option<Name>>,
+    first_slots: impl IntoIterator<Item = (Option<Name>, bool)>,
 ) -> Option<(&'static str, String)> {
     if !arguments.first().is_some_and(is_inserted_pipe_topic) {
         return None;
     }
-    let mut seen = false;
+    let mut slots = first_slots.into_iter().peekable();
+    slots.peek()?;
+    let slots: Vec<_> = slots.collect();
+    if slots.iter().all(|(_, mutable)| *mutable) {
+        return Some((
+            "nv::semantic::pipeline_var_slot",
+            "a pipeline passes values; the first slot needs a writable place".into(),
+        ));
+    }
     let mut labeled = None;
-    for label in first_labels {
-        seen = true;
+    for (label, _) in slots {
         let name = label?;
         if labeled.is_none() {
             labeled = Some(name);
         }
-    }
-    if !seen {
-        return None;
     }
     let message = match labeled {
         Some(name) => {
@@ -5070,7 +5184,7 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
                         .is_some_and(|value| topic_in(value, false))
                 })
         }
-        Expr::Field { base, .. } => topic_in(base, false),
+        Expr::Field { base, .. } | Expr::Borrow { target: base, .. } => topic_in(base, false),
         Expr::If {
             condition,
             then_branch,
@@ -5152,6 +5266,7 @@ fn partial_application_type(
                     parameter.binding.as_ref().map(|binding| binding.text),
                     parameter.ty.clone().unwrap_or(Type::Hole),
                     parameter.has_default,
+                    parameter.mutable,
                 )
             }),
         arguments,
@@ -5167,7 +5282,7 @@ fn partial_application_type(
 }
 
 fn remaining_parameters(
-    parameters: impl IntoIterator<Item = (usize, Option<Name>, Option<Name>, Type, bool)>,
+    parameters: impl IntoIterator<Item = (usize, Option<Name>, Option<Name>, Type, bool, bool)>,
     arguments: &[Argument],
     slots: &[usize],
     substitutions: &[Option<Type>],
@@ -5176,13 +5291,14 @@ fn remaining_parameters(
 ) -> Type {
     let remaining = parameters
         .into_iter()
-        .filter_map(|(index, label, binding, ty, has_default)| {
+        .filter_map(|(index, label, binding, ty, has_default, mutable)| {
             let supplied = slots.iter().position(|&slot| slot == index);
             let keep = match supplied {
                 Some(argument) => arguments[argument].is_partial_hole(),
                 None => true,
             };
             keep.then(|| FunctionParam {
+                mutable,
                 label,
                 binding,
                 ty: ty.substitute(substitutions).unwrap_or(ty),
@@ -5197,6 +5313,7 @@ fn partial_function_value(
     function: &super::types::FunctionType,
     arguments: &[Argument],
     argument_types: &[Option<Type>],
+    slots: &[usize],
 ) -> Type {
     if argument_types
         .iter()
@@ -5204,7 +5321,6 @@ fn partial_function_value(
     {
         return Type::Builtin(Primitive::Never);
     }
-    let slots: Vec<usize> = (0..arguments.len()).collect();
     remaining_parameters(
         function
             .parameters
@@ -5217,10 +5333,11 @@ fn partial_function_value(
                     parameter.binding,
                     parameter.ty.clone(),
                     parameter.has_default,
+                    parameter.mutable,
                 )
             }),
         arguments,
-        &slots,
+        slots,
         &[],
         function.effects.iter().cloned(),
         function.return_type.clone(),
@@ -5238,6 +5355,7 @@ fn compose_adapter_expected(
     };
     Some(Type::function(
         vec![FunctionParam {
+            mutable: false,
             label: None,
             binding: None,
             ty: left.return_type.clone(),
@@ -5255,6 +5373,9 @@ fn composition_mismatch(
     let [first, rest @ ..] = right.parameters.as_slice() else {
         return Some("this composition stage cannot accept the previous result".into());
     };
+    if first.mutable {
+        return Some("this composition stage needs a value parameter".into());
+    }
     if first.label.is_some() {
         return Some(
             "this composition stage needs a labeled argument; use a lambda adapter".into(),
@@ -5651,7 +5772,9 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
                 }
             }
         }
-        Expr::Field { base, .. } => collect_implicit_indices(base, into),
+        Expr::Field { base, .. } | Expr::Borrow { target: base, .. } => {
+            collect_implicit_indices(base, into)
+        }
         Expr::Jump {
             value: Some(value), ..
         } => collect_implicit_indices(value, into),
@@ -5745,6 +5868,7 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
+        | Expr::Borrow { span, .. }
         | Expr::Jump { span, .. }
         | Expr::Match { span, .. }
         | Expr::If { span, .. }

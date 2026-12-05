@@ -42,6 +42,7 @@ pub(super) struct Reference {
 }
 
 pub(super) struct Parameter {
+    pub(super) mutable: bool,
     pub(super) binding: Option<SpannedName>,
     pub(super) binding_id: Option<DefKey>,
     pub(super) label: Option<Name>,
@@ -56,6 +57,7 @@ pub(super) struct Parameter {
 impl Clone for Parameter {
     fn clone(&self) -> Self {
         Self {
+            mutable: self.mutable,
             binding: self.binding.clone(),
             binding_id: self.binding_id,
             label: self.label,
@@ -77,7 +79,8 @@ impl Parameter {
 
 impl PartialEq for Parameter {
     fn eq(&self, other: &Self) -> bool {
-        self.binding == other.binding
+        self.mutable == other.mutable
+            && self.binding == other.binding
             && self.binding_id == other.binding_id
             && self.label == other.label
             && self.label_id == other.label_id
@@ -149,6 +152,8 @@ pub(crate) struct Local {
     pub(super) declaration: usize,
     pub(super) ty: Option<Type>,
     pub(super) kind: BindingKind,
+    pub(super) var_parameter_depth: Option<usize>,
+    pub(super) let_keyword: Option<Range<usize>>,
     pub(super) show_type_hint: bool,
 }
 
@@ -156,6 +161,7 @@ impl Local {
     pub(crate) fn map_visible(&mut self, map: &dyn Fn(Range<usize>) -> Range<usize>) {
         let span = self.visible.clone();
         self.visible = map(span);
+        self.let_keyword = self.let_keyword.take().map(map);
     }
 }
 
@@ -286,9 +292,12 @@ impl SemanticModel {
         self.diagnostics
             .iter_mut()
             .for_each(|item| range(&mut item.span));
-        self.locals
-            .iter_mut()
-            .for_each(|item| range(&mut item.visible));
+        self.locals.iter_mut().for_each(|item| {
+            range(&mut item.visible);
+            if let Some(keyword) = &mut item.let_keyword {
+                range(keyword);
+            }
+        });
         self.calls.iter_mut().for_each(|item| range(&mut item.span));
         self.effects
             .iter_mut()

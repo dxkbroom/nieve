@@ -244,6 +244,7 @@ fn operation_impl(node: Node<'_>, source: &str) -> Option<OperationImpl> {
                     0,
                     Parameter {
                         span: receiver.span.clone(),
+                        mutable: item.child_by_field_name("mode").is_some(),
                         external_label: ParameterLabel::Positional(receiver.clone()),
                         binding: Some(receiver),
                         ty: Some(target.clone()),
@@ -286,6 +287,7 @@ fn parameter(node: Node<'_>, source: &str) -> Parameter {
     if let Some(receiver) = field(node, "receiver", source) {
         return Parameter {
             span: node.byte_range(),
+            mutable: node.child_by_field_name("mode").is_some(),
             external_label: ParameterLabel::Positional(receiver.clone()),
             binding: Some(receiver),
             ty: None,
@@ -299,6 +301,7 @@ fn parameter(node: Node<'_>, source: &str) -> Parameter {
     };
     Parameter {
         span: node.byte_range(),
+        mutable: node.child_by_field_name("mode").is_some(),
         external_label,
         binding: field(node, "binding", source),
         ty: type_field(node, "type", source),
@@ -502,6 +505,10 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "field_construction" => Some(Expr::Construct {
             span: node.byte_range(),
             arguments: arguments(node, source),
+        }),
+        "reference_argument" => Some(Expr::Borrow {
+            span: node.byte_range(),
+            target: Box::new(expression_field(node, "target", source)?),
         }),
         "jump_expression" => {
             let kind = match node.child_by_field_name("kind")?.kind() {
@@ -720,6 +727,7 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
+        | Expr::Borrow { span, .. }
         | Expr::Jump { span, .. }
         | Expr::Match { span, .. }
         | Expr::If { span, .. }
