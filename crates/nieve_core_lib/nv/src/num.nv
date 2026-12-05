@@ -99,3 +99,8 @@ pub impl nv::op::equals for Int64 {
     #[compiler::intrinsic("int64.equals")]
     function equals(self, _ rhs: Int64) -> Bool;
 }
+
+pub impl nv::op::hash for Int64 {
+    #[compiler::intrinsic("int64.hash")]
+    function hash(self) -> UInt;
+}

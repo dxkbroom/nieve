@@ -58,6 +58,9 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
             for parameter in &trait_.type_parameters {
                 writeln!(f, "    TypeParameter {}", text(Some(parameter)))?;
             }
+            for parent in &trait_.parents {
+                writeln!(f, "    Parent {}", type_name(Some(parent)))?;
+            }
             for (name, bound) in &trait_.associated_types {
                 writeln!(
                     f,

@@ -276,14 +276,12 @@ assert(vim.fn.filereadable(path) == 0, "the smoke test should exercise unsaved t
 
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
     "const PORT = #:UInt16(8080);",
-    "function sample() -> IndexMap<String, List<Int>> {",
+    "function sample() -> IndexMap<String, Vec<Int>> {",
     '    IndexMap ["cold": [1, 2]]',
     "}",
 })
-local map_hover = "An insertion-ordered mapping from keys of type `K` to values of type `V`."
-    .. " Construct it with `IndexMap [key: value]`."
-local list_hover = "An ordered collection of elements of type `T`."
-    .. " Construct it with `[element, element]`."
+local map_hover = "A hash-based map in insertion order and the default for entry literals."
+local list_hover = "A contiguous list and the default storage for element literals."
 local unsigned_hover = "An unsigned integer with the width given in bits by its type name."
 assert_hover({ 2, 21 }, map_hover, " Built-in type ", "@type.nieve", true, true)
 assert_hover({ 2, 38 }, list_hover, " Built-in type ", "@type.nieve", true, true)
@@ -489,10 +487,18 @@ assert(vim.wait(3000, function()
     core_client = vim.lsp.get_clients({ name = "nieve", bufnr = core_buf })[1]
     return core_client ~= nil
 end), "bundled type file language server did not attach")
-vim.api.nvim_buf_set_lines(core_buf, 0, 0, false, { "#[]" })
+local primitive_line
+for row, line in ipairs(vim.api.nvim_buf_get_lines(core_buf, 0, -1, false)) do
+    if line == "pub type Vec<T>;" then
+        primitive_line = row - 1
+        break
+    end
+end
+assert(primitive_line, "the bundled Vec declaration should be present")
+vim.api.nvim_buf_set_lines(core_buf, primitive_line, primitive_line, false, { "#[]" })
 local core_attributes = assert(core_client:request_sync("textDocument/completion", {
     textDocument = { uri = vim.uri_from_bufnr(core_buf) },
-    position = { line = 0, character = 2 },
+    position = { line = primitive_line, character = 2 },
 }, 3000, core_buf)).result
 assert(vim.deep_equal(vim.tbl_map(function(item) return item.label end, core_attributes), {
     "meta::doc", "compiler::primitive", "compiler::display",

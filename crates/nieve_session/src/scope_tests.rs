@@ -106,6 +106,21 @@ fn assert_executions(ran: &[String], expected: &[(&str, usize)]) {
 }
 
 #[test]
+fn bundled_collection_and_iteration_conformances_check() {
+    let session = Session::new();
+    let package = session.core();
+    let snapshot = session.snapshot();
+    for &file in snapshot.package_files(package) {
+        let diagnostics = snapshot.diagnostics(package, file).unwrap().unwrap();
+        assert!(
+            diagnostics.is_empty(),
+            "{:?}: {diagnostics:?}",
+            snapshot.path(file)
+        );
+    }
+}
+
+#[test]
 fn editing_a_body_does_not_recompute_the_package_scope() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());

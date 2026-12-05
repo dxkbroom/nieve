@@ -124,11 +124,13 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
     })
 }
 
-fn literal_defaults(node: Node<'_>, source: &str) -> Option<(Text, Text)> {
-    Some((
-        field(node, "integer", source)?,
-        field(node, "fractional", source)?,
-    ))
+fn literal_defaults(node: Node<'_>, source: &str) -> Option<super::LiteralDefaults> {
+    Some(super::LiteralDefaults {
+        integer: field(node, "integer", source)?,
+        fractional: field(node, "fractional", source)?,
+        elements: field(node, "elements", source),
+        entries: field(node, "entries", source),
+    })
 }
 
 fn module_import(node: Node<'_>, source: &str) -> Option<ModuleImport> {
@@ -269,6 +271,15 @@ fn trait_declaration(node: Node<'_>, source: &str) -> Option<Trait> {
         span: node.byte_range(),
         name,
         public: node.child_by_field_name("visibility").is_some(),
+        parents: node
+            .child_by_field_name("parents")
+            .map(|list| {
+                children(list, "type_name", |node| type_name(node, source))
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            })
+            .unwrap_or_default(),
         associated_types: children(node, "associated_type_declaration", |item| {
             Some((
                 field(item, "name", source)?,

@@ -1,24 +1,24 @@
 struct Readings {
-    values: List<Int>
+    values: Vec<Int>
 }
 
 impl FromElements for Readings {
     type Element = Int;
 
-    function from_elements(_ values: List<Element>) -> Self {
+    function from_elements(_ values: Vec<Element>) -> Self {
         Readings(values: values)
     }
 }
 
 struct ZoneReport {
-    entries: List<Entry<Int, String>>
+    entries: Vec<Entry<Int, String>>
 }
 
 impl FromEntries for ZoneReport {
     type Key = Int;
     type Value = String;
 
-    function from_entries(_ entries: List<Entry<Key, Value>>) -> Self {
+    function from_entries(_ entries: Vec<Entry<Key, Value>>) -> Self {
         ZoneReport(entries: entries)
     }
 }

@@ -17,3 +17,13 @@ pub impl nv::op::concat for String {
 #[meta::doc(#:md("A built-in name reserved for text. Quoted literals have type `String`."))]
 #[compiler::primitive("text")]
 pub type Text;
+
+pub impl nv::op::hash for String {
+    #[compiler::intrinsic("string.hash")]
+    function hash(self) -> UInt;
+}
+
+pub impl nv::op::less_than for String {
+    #[compiler::intrinsic("string.less_than")]
+    function less_than(self, _ rhs: String) -> Bool;
+}
