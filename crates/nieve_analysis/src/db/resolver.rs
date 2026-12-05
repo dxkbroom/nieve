@@ -141,6 +141,10 @@ impl Resolver for BodyResolver<'_> {
         trait_methods(self.db, self.package, self.file, owner, name).clone()
     }
 
+    fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type> {
+        associated_bound(self.db, self.package, self.file, owner, name).clone()
+    }
+
     fn trait_implementations(&self, receiver: &Type) -> Vec<Conformance> {
         trait_implementations(self.db, self.package, self.file, receiver.clone()).clone()
     }
@@ -171,6 +175,20 @@ fn trait_methods(
         .scope
         .scope(file, None)
         .trait_methods(owner, name)
+}
+
+#[salsa::tracked(returns(ref))]
+fn associated_bound(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    owner: ItemKey,
+    name: Name,
+) -> Option<Type> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .associated_bound(owner, name)
 }
 
 #[salsa::tracked(returns(ref))]

@@ -1,8 +1,8 @@
 ---
 id: nv::syntax::loops
-aliases: [loop, loops, while]
+aliases: [loop, loops, while, for]
 title: Loops and jumps
-description: Repeat a block with while and direct control with break and continue.
+description: Repeat a block with while or for, and direct control with break and continue.
 ---
 
 A `while` statement repeats its block while the condition is true. The condition has type
@@ -29,3 +29,25 @@ or `continue outer`. An enclosing loop label must be unique. Both jumps have typ
 so they can appear wherever an expression is expected, including an arm of a `match`.
 
 Use `while true { ... }` for a loop that ends through a jump.
+
+## Iterate with `for`
+
+A `for` loop evaluates its source once. An `Iterable<T>` supplies an iterator through
+`iterator()`. An `Iterator<T>` can be used directly. The loop advances its own writable
+iterator with `next(var self)` until it sees `.None`.
+
+```nieve
+function total(_ items: Iterator<Int>) -> Int {
+    var sum = 0;
+    for value in items {
+        sum = add(sum, value);
+    }
+    sum
+}
+```
+
+The item pattern must match every item. To skip some items, bind the item and use a
+[`match`](match.md) or a [`let ... else`](let.md) inside the loop.
+
+The loop has the [effects](traits.md#suspension) of obtaining and advancing the iterator. A
+suspending iterator can be used wherever suspension is allowed, with the same `for` syntax.

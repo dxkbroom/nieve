@@ -22,7 +22,7 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 - [Structs](struct.md) covers fields, initializers, `Self` construction, and field access.
 - [Matching](match.md) branches on values and their parts. [Patterns](patterns.md) covers
   bindings and destructuring in an arm.
-- [Loops](loops.md) covers `while`, `while let`, and looping jumps.
+- [Loops](loops.md) covers `while`, `while let`, `for`, and looping jumps.
 - [Deferred cleanup](defer.md) covers cleanup at block exits.
 - [Enums](enum.md) covers variants, qualified construction, and the leading-dot shorthand.
 - [Inherent methods](methods.md) covers `impl Type { ... }`, `self`, `value.method()`, and

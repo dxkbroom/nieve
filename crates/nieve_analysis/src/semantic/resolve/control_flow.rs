@@ -56,14 +56,9 @@ impl LoopFrame<'_> {
 }
 
 impl SemanticModel {
-    pub(super) fn resolve_while(
-        &mut self,
-        loop_: &WhileLoop,
-        body: Body<'_>,
-        scope: Scope<'_>,
-    ) -> Option<Type> {
-        let label = loop_.label.as_ref().map(|label| label.text);
-        if let Some(label) = &loop_.label
+    pub(super) fn loop_frame<'s>(&mut self, label: Option<&Text>, body: Body<'s>) -> LoopFrame<'s> {
+        let name = label.map(|label| label.text);
+        if let Some(label) = label
             && LoopFrame::enclosing(body.loop_frame).any(|outer| outer.label == Some(label.text))
         {
             self.report(
@@ -72,12 +67,21 @@ impl SemanticModel {
                 label.span.clone(),
             );
         }
-        let frame = LoopFrame {
+        LoopFrame {
             parent: body.loop_frame,
-            label,
+            label: name,
             lambda_depth: body.lambda.map_or(0, |lambda| lambda.depth),
             defer_depth: body.defer_depth,
-        };
+        }
+    }
+
+    pub(super) fn resolve_while(
+        &mut self,
+        loop_: &WhileLoop,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let frame = self.loop_frame(loop_.label.as_ref(), body);
         let body = Body {
             loop_frame: Some(&frame),
             ..body
@@ -96,7 +100,7 @@ impl SemanticModel {
                     visible: loop_.body.span.start..loop_.body.scope_end,
                     bindings: &mut HashSet::new(),
                 },
-                false,
+                super::PatternRequirement::Conditional,
             );
             Vec::new()
         } else if let Some(expr) = &loop_.condition {
@@ -270,7 +274,7 @@ impl SemanticModel {
         };
         if let (Some(expected), Some(actual)) = (expected, &actual)
             && !expected.contains_hole()
-            && differs(expected, actual)
+            && !scope.accepts(actual, expected, body.function)
         {
             self.report(
                 "nv::semantic::return_type",

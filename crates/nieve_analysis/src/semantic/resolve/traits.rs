@@ -145,7 +145,7 @@ impl Bounds {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Conformance {
     pub(super) trait_type: Arc<TraitType>,
-    methods: Vec<(Name, BodyKey)>,
+    pub(super) methods: Vec<(Name, BodyKey)>,
 }
 
 pub(super) struct PendingTrait {
@@ -165,6 +165,7 @@ pub(super) struct PendingImpl<'a> {
 #[derive(Default)]
 pub(super) struct Traits {
     methods: Vec<(ItemKey, Name, BodyKey)>,
+    associated_bounds: Vec<(ItemKey, Name, Type)>,
     implementations: Vec<Implementation>,
 }
 
@@ -186,6 +187,13 @@ impl Traits {
             .iter()
             .filter_map(|(key, method, body)| (*key == owner && *method == name).then_some(*body))
             .collect()
+    }
+
+    pub(super) fn associated_bound(&self, key: ItemKey, name: Name) -> Option<Type> {
+        self.associated_bounds
+            .iter()
+            .find(|(owner, slot, _)| *owner == key && *slot == name)
+            .map(|(_, _, bound)| bound.clone())
     }
 
     pub(super) fn implementations(
@@ -464,6 +472,12 @@ pub(super) fn finish(
 ) -> Traits {
     let mut traits = Traits::default();
     for definition in &definitions {
+        traits.associated_bounds.extend(
+            definition
+                .associated_bounds
+                .iter()
+                .map(|(name, bound)| (definition.key, *name, bound.clone())),
+        );
         for &index in &definition.methods {
             let Some(name) = declarations[index].1.name.as_ref() else {
                 continue;
@@ -743,7 +757,7 @@ impl Scope<'_> {
             .map(Type::Trait)
     }
 
-    fn instances(
+    pub(super) fn instances(
         self,
         receiver: &Type,
         caller: &FunctionInfo,

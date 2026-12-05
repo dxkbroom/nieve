@@ -2,3 +2,7 @@ function first(_ input: Option<Int>) -> Int {
     let .Some(value) = input;
     value
 }
+
+function skip(_ items: Iterator<Option<Int>>) -> Unit {
+    for .Some(_) in items {}
+}

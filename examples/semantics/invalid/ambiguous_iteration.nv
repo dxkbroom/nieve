@@ -1,0 +1,15 @@
+struct Reader {}
+
+impl Iterator<Int> for Reader {
+    effect Next = ;
+    function next(var self) -> Option<Int> { .None }
+}
+
+impl Iterator<String> for Reader {
+    effect Next = ;
+    function next(var self) -> Option<String> { .None }
+}
+
+function sample() -> Unit {
+    for _ in Reader() {}
+}
