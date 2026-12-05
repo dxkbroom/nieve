@@ -435,6 +435,12 @@ impl SemanticModel {
                     }
                     self.block_accesses(&loop_.body, body, scope, accesses);
                 }
+                Statement::For(loop_) => {
+                    if let Some(iterable) = &loop_.iterable {
+                        self.argument_accesses(iterable, body, scope, accesses);
+                    }
+                    self.block_accesses(&loop_.body, body, scope, accesses);
+                }
                 Statement::Defer(defer) => self.block_accesses(&defer.body, body, scope, accesses),
                 Statement::Expression { value: None, .. } => {}
             }

@@ -300,6 +300,18 @@ fn block(f: &mut fmt::Formatter<'_>, block: &Block, depth: usize) -> fmt::Result
                 }
                 self::block(f, &defer.body, depth + 2)?;
             }
+            Statement::For(loop_) => {
+                writeln!(
+                    f,
+                    "{:indent$}For label={} {}",
+                    "",
+                    text(loop_.label.as_ref()),
+                    span(&loop_.span)
+                )?;
+                pattern(f, loop_.pattern.as_ref(), depth + 2)?;
+                expression(f, loop_.iterable.as_ref(), depth + 2)?;
+                self::block(f, &loop_.body, depth + 2)?;
+            }
             Statement::While(loop_) => {
                 if let Some(label) = &loop_.label {
                     writeln!(f, "{:indent$}While {}", "", text(Some(label)))?;

@@ -59,6 +59,7 @@
 (constructor_pattern name: [(identifier) (pattern_path)] @type)
 (pattern_argument label: (identifier) @property)
 
+(for_statement label: (identifier) @label)
 (while_statement label: (identifier) @label)
 (jump_expression label: (identifier) @label)
 

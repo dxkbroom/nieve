@@ -1,0 +1,15 @@
+#![scope::import(nv::outcome, types: [Option])]
+
+#[meta::doc(#:md("Produces an item on each successful call to `next`. A `.None` result does not constrain future calls."))]
+pub trait Iterator<T> {
+    effect Next;
+
+    function next(var self) -> Option<T> effects Next;
+}
+
+#[meta::doc(#:md("Supplies a fresh iterator over values of type `T`."))]
+pub trait Iterable<T> {
+    type Iter: Iterator<T>;
+
+    function iterator(self) -> Iter;
+}

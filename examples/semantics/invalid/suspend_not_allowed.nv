@@ -23,3 +23,14 @@ function bad_default(_ value: Unit = Sleeper().wait()) -> Unit { () }
 function bad_effects() -> Unit effects throws Never {
     Sleeper().wait()
 }
+
+struct Stream {}
+
+impl Iterator<Int> for Stream {
+    effect Next = suspend;
+    function next(var self) -> Option<Int> effects Next { .None }
+}
+
+function bad_iteration() -> Unit effects throws Never {
+    for _ in Stream() {}
+}

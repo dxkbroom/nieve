@@ -16,6 +16,13 @@ pub(super) struct PatternScope<'s, 'b> {
     pub(super) bindings: &'b mut HashSet<Name>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum PatternRequirement {
+    Conditional,
+    Binding,
+    Iteration,
+}
+
 struct ConstructorInput<'a> {
     name: &'a Text,
     dot: Option<usize>,
@@ -156,12 +163,12 @@ impl SemanticModel {
         pattern: &Pattern,
         expected: Option<&Type>,
         mut context: PatternScope<'_, '_>,
-        require_irrefutable: bool,
+        requirement: PatternRequirement,
     ) {
         let before = self.diagnostics.len();
         let checked = self.resolve_pattern(pattern, expected, &mut context);
         if let Some(ty) = expected.filter(|_| {
-            require_irrefutable
+            !matches!(requirement, PatternRequirement::Conditional)
                 && self.diagnostics[before..]
                     .iter()
                     .all(crate::Diagnostic::is_warning)
@@ -174,10 +181,14 @@ impl SemanticModel {
                 covered.push(checked);
             }
             if let Some(missing) = coverage.witness(&covered, &CheckedPattern::Any, ty) {
+                let help = match requirement {
+                    PatternRequirement::Binding => "add `else { ... }` or use `match`",
+                    _ => "match the item inside the loop to handle missing cases",
+                };
                 self.report(
                     "nv::semantic::refutable_pattern",
                     format!(
-                        "this pattern can miss `{}`; add `else {{ ... }}` or use `match`",
+                        "this pattern can miss `{}`; {help}",
                         coverage.describe(&missing)
                     ),
                     pattern.span.clone(),

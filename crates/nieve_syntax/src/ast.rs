@@ -366,6 +366,7 @@ pub struct Binding {
 pub enum Statement {
     Binding(Binding),
     While(WhileLoop),
+    For(ForLoop),
     Defer(Defer),
     Assignment {
         span: Range<usize>,
@@ -391,6 +392,15 @@ pub struct WhileLoop {
     pub label: Option<Text>,
     pub condition: Option<Expr>,
     pub pattern: Option<Pattern>,
+    pub body: Box<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForLoop {
+    pub span: Range<usize>,
+    pub label: Option<Text>,
+    pub pattern: Option<Pattern>,
+    pub iterable: Option<Expr>,
     pub body: Box<Block>,
 }
 
