@@ -2,13 +2,32 @@ type Errors = Int | String;
 
 type Mapper = function(_ id: Int) -> Int throws Errors;
 
-function apply(
-    _ action: function(_ id: Int) -> Int,
-    _ id: Int
-) -> Int {
-    1
+function apply(_ action: Mapper, _ id: Int) -> Int throws Errors {
+    action(id)
 }
 
 function greet(_ to: function(to name: String) -> String) -> String {
-    "ok"
+    to(to: "ok")
+}
+
+function report(
+    _ action: Mapper,
+    _ label: function(to name: String) -> String,
+    _ id: Int
+) -> String throws Errors {
+    let mapped = action(id);
+    label(to: "ok")
+}
+
+function double(_ id: Int) -> Int throws Errors {
+    id
+}
+
+function title(to name: String) -> String {
+    name
+}
+
+function sample() -> String throws Errors {
+    let mapped = apply(double, 1);
+    greet(title)
 }

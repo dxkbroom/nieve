@@ -1104,3 +1104,29 @@ fn inherent_methods_are_called_on_enums() {
         .is_empty()
     );
 }
+
+#[test]
+fn type_aliases_have_declaration_and_use_symbols() {
+    let source = indoc! {"
+        type Errors = Int | String;
+
+        function fail() -> Int throws Errors {
+            1
+        }
+    "};
+    let analyzed = crate::test_support::Analyzed::source(source);
+    let file = crate::FileId::new(0);
+    let declaration = analyzed
+        .analysis()
+        .symbol_at(file, source.find("Errors").unwrap())
+        .expect("declaration");
+    assert_eq!(declaration.1.kind, crate::SymbolKind::TypeAlias);
+    assert_eq!(declaration.1.signature, "type Errors = Int | String");
+    let use_site = analyzed
+        .analysis()
+        .symbol_at(file, source.rfind("Errors").unwrap())
+        .expect("use");
+    assert_eq!(use_site.1.kind, crate::SymbolKind::TypeAlias);
+    assert_eq!(use_site.1.signature, "type Errors = Int | String");
+    assert_eq!(use_site.1.definition, declaration.1.definition);
+}

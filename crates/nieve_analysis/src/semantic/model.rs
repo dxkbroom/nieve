@@ -198,7 +198,7 @@ pub struct SemanticModel {
     pub(crate) record_expressions: Vec<(usize, ItemKey)>,
     /// Byte offset of `.` in a contextual variant shorthand, with the expected enum.
     pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
-    pub(crate) enum_variants: HashMap<ItemKey, Vec<(Name, String)>>,
+    pub(crate) enum_variants: HashMap<ItemKey, Vec<EnumVariantSymbol>>,
     pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) methods: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
@@ -231,6 +231,14 @@ pub struct InferredThrows {
 pub(crate) struct FieldSymbol {
     pub(crate) name: Name,
     pub(crate) signature: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct EnumVariantSymbol {
+    pub(crate) name: Name,
+    pub(crate) signature: String,
+    /// Positional or named payloads insert `()` so the value can be typed immediately.
+    pub(crate) has_payload: bool,
 }
 impl SemanticModel {
     pub(crate) fn effect_targets(
@@ -401,6 +409,11 @@ impl SemanticModel {
 
     pub(crate) fn has_local(&self, name: &str, offset: usize) -> bool {
         self.visible_locals(offset).any(|local| local.name == name)
+    }
+
+    /// Prelude type names available in type slots (`Int`, `Never`, `String`, …).
+    pub(crate) fn prelude_type_names(&self) -> impl Iterator<Item = &str> {
+        self.core.prelude_type_names()
     }
 
     pub(crate) fn constant_symbols(&self) -> impl Iterator<Item = Symbol> {

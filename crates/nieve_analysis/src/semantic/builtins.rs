@@ -131,6 +131,11 @@ impl CoreTypes {
             .is_some_and(|info| info.parameters.is_empty())
     }
 
+    /// Short names the prelude exports for type positions (`Int`, `Never`, …).
+    pub(crate) fn prelude_type_names(&self) -> impl Iterator<Item = &str> {
+        self.prelude_types.keys().map(String::as_str)
+    }
+
     pub(super) fn check_type(&self, diagnostics: &mut Vec<Diagnostic>, ty: &Text) {
         if !self.is_builtin_type(ty.text.as_str()) {
             diagnostics.push(Diagnostic {
