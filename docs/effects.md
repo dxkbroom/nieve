@@ -1,80 +1,47 @@
 # Computational effects and effect polymorphism
 
-Status: preferred semantic direction and candidate signature notation, not finalized type-system
-grammar. Distinguish computational effects here from materialized attribute/scope effects in
-[attributes](attributes.md).
+The frontend checks typed errors, suspension, and associated effects. Contextual requirements
+and effect transformations remain design topics. Computational effects are distinct from
+materialized attribute effects in [attributes](attributes.md).
 
-## Effect vocabulary
+## Effect declarations
 
-A computational effect is behavior in a callable contract beyond its successful return value.
-Initial dimensions: typed expected errors (`throws`), mandatory/optional contextual requirements
-(`requires`), and potential suspension (`suspend`). `throws A | B` is writable, including on a
-function type and on a function declaration, and a `type` alias may name that union. On a
-declaration, that clause is a ceiling: the body may throw a subset, and an error outside it is
-`nv::semantic::escaping_error`. These are not a purity system: mutation, allocation, determinism and
-memory/thread safety are not yet modeled by an empty effect set.
-Semantic contracts such as calls-in-place and type traits describe guarantees, not effects. Runtime
-defects and cancellation remain separate from expected errors. No mandatory await at each suspending
-call; analyzer inference and public callable descriptors retain suspension.
+`throws A | B` limits the errors that may propagate from a callable. Suspension remains
+inferred when a declaration has only `throws`. Use `effects suspend` to permit suspension
+with no thrown error, or `effects suspend throws A | B` to set both ceilings. A declaration
+with no effect clause infers effects from its calls. The frontend rejects suspension in a
+parameter default and in a context with a nonsuspending ceiling.
 
-```text
-function load_user(_ id: Int) -> User {
-    database().find_user(id)
+```nieve
+function sum<I>(_ items: I) -> Int effects I::Next when I: Iterator<Int> {
+    var total = 0;
+    for value in items {
+        total = add(total, value);
+    }
+    total
 }
 
-// Inferred:
-// suspend function load_user(_ id: Int) -> User
-// throws DatabaseError
-// requires database;
-```
-
-Effects are upper bounds on behavior, combined conservatively across possible paths. Mandatory
-requirements dominate optional uses of the same identity. Effects of argument evaluation are
-distinct from invoking the callee. Bound arguments of `$` partial application run at construction;
-the original callable's `throws` stay on the derived function type. `>>` unions the `throws` sets of
-its stages as ordinary error unions. See [callables](callables.md). Deferred/lazy expressions carry
-latent effects; merely constructing a callable is not invoking it. The analyzer must distinguish
-when effects occur.
-Default parameters, recursion, overload selection, and public effect compatibility require
-specification.
-
-## Generic kinds and constraints
-
-Preferred candidate notation:
-
-```text
-function benchmark<T, effect E>(
-    _ action: function() -> T effects E,
-) -> T
-effects E
-requires clock, logger {
-    let start = clock().now();
-    let value = action();
-    logger().info("Completed", duration: elapsed_since(start));
-    value
+function sum_now<I>(_ items: I) -> Int when I: Iterator<Int>, I::Next: NonSuspending {
+    sum(items)
 }
 ```
 
-Assuming clock/logging are infallible and nonsuspending:
+`effects I::Next` uses the associated effect of the iterator's implementation. An implementation
+chooses the effect with `effect Next = suspend throws E;` or chooses an empty set with
+`effect Next = ;`. A trait method declares the ceiling that all implementations must respect.
+`NonSuspending` and `Infallible` restrict an associated effect in a `when` clause.
+See [traits and effects](reference/syntax/traits.md).
 
-```text
-function load_report() {
-    benchmark { repository().generate_report() }
-}
+Calls use ordinary syntax even when a callee can suspend. Effects of argument evaluation and
+invocation are tracked separately. In partial application, bound arguments evaluate at
+construction and callee effects belong to the derived callable. Virtual-machine cancellation and
+runtime defects are outside the typed error set.
 
-// Inferred:
-// suspend function load_report() -> Report
-// throws RepositoryError
-// requires repository, clock, logger;
-```
+## Proposed general effect parameters
 
-`T` ranges over types, `effect E` over effect sets, `requirements R` over requirement-identity sets.
-These are compile-time semantic kinds, not necessarily runtime types. `when` constrains them (e.g.
-`when T: Send, E: NonSuspending`), rather than introducing implicit generic variables.
-Send/Sync-like traits are research candidates pending memory design;
-NonSuspending/Infallible/ContextFree are candidate compiler-verifiable constraints, not established
-interfaces. Explicit generic binders preferred over implicit declarations; kind grammar remains
-open.
+The current generic projection is a trait's associated effect. A future `effect E` binder could
+describe effects of arbitrary callbacks. Contextual requirements need their own kind and evidence.
+Representation, syntax, and constraints for those binders remain open.
 
 ## Small verified transformations
 
@@ -114,8 +81,9 @@ function try_report<T, effect E>(
 effects without_errors(E);
 ```
 
-These are semantic contracts, not ordinary implementations. Until `effect E` exists, `try` takes a
-deferred `T throws E` internally and returns `Result<T, E>`, leaving later effects alone.
+These signatures sketch future effect-polymorphic notation. The frontend recognizes `try` and
+`try_report` by their bundled identities. A handler captures typed errors in its result and
+propagates suspension.
 `try { ... }` is the same function with a trailing lambda. `deferred T` is not user-facing syntax.
 Error types must be constrained to valid expected-error types; disambiguation of Report overloads
 remains necessary. `throw`, `try`, `try_report`, `provide` use ordinary callable invocation syntax,

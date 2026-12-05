@@ -179,40 +179,23 @@ Whether satisfaction is explicit, inferred, or mixed is open. A trait can requir
 and relationships between multiple operations. This differs from ordinary traits that merely declare
 a same-named method without linking a specific operation identity.
 
-## 6. Uniform operations and syntax-backed contracts
+## 6. Traits and syntax-backed contracts
 
-Not all operations must be signature-free. Explore operation declarations with optional enforceable
-contracts:
+`for` uses the bundled traits in `nv::iter`. `Iterable<T>.iterator()` obtains a fresh
+iterator through its associated type `Iter: Iterator<T>`. The loop advances the iterator
+by calling `Iterator<T>.next(var self)`, which returns `Option<T>` and carries the
+iterator's associated `Next` effect. A value that already implements `Iterator<T>` can be
+used directly. See [loops](reference/syntax/loops.md#iterate-with-for) and
+[traits and effects](reference/syntax/traits.md).
 
-```nieve
-operation reverse;
-operation iterate(self) -> Iterator<Self::Item>;
-```
+Operations select overloads by verb and provider. Traits supply named signatures and
+associated items. A `when T: equals` bound asks for the `equals` operation on the type
+parameter. Hash-based storage requires `equals` and `hash`; tree storage uses `less_than`.
+See [operation calls](reference/syntax/operations.md) and
+[collection initializers](reference/syntax/collection.md).
 
-The second spelling is schematic: an associated item type needs a declared source of evidence. A
-more explicit alternative uses `Iterable`:
-
-```nieve
-trait Iterable {
-    type Item;
-    operation nv::op::iterate(self) -> Iterator<Item>;
-}
-```
-
-`List<User>` yields `Iterator<User>` and `Buffer` could yield `Iterator<Byte>`. These share the same
-type constructor, not necessarily the same concrete type. A `for` loop needs a reliable
-iterator/next contract (including item type, exhaustion and effects). If Iterator is an interface
-rather than a concrete wrapper, associated concrete iterator types may avoid allocation and virtual
-dispatch. This choice is open.
-
-Other uniform operations might include `equals` returning Bool, `hash` with a stable hashing
-contract, or a constrained finalization protocol. A uniform operation return does not necessarily
-require identical input labels; syntax-backed use cases must specify exactly which shape the
-compiler invokes. Additional overloads can exist if they cannot change the meaning of the privileged
-shape.
-
-Only recognized core identities have language lowering privileges. User-defined `iterate` does not
-change loop semantics by matching the spelling.
+The compiler resolves loop lowering through the identities of the two bundled traits. A
+same-named user declaration or a user operation named `iterate` has ordinary lookup rules.
 
 ## 7. Callable objects
 

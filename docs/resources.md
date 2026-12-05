@@ -97,10 +97,10 @@ argument-bearing autoclosure syntax is required.
 ```text
 let file = using(filesystem().open(path));
 let custom = using(filesystem().open(path)) { it.close(); };
-let tx = using(database().begin_transaction()) { |transaction, exit|
+let tx = using(database().begin_transaction()) { transaction, exit ->
     match exit {
-        .Success => transaction.commit(),
-        .Failure(_) => transaction.rollback(),
+        .Success -> transaction.commit(),
+        .Failure(_) -> transaction.rollback(),
     };
 };
 ```
@@ -110,20 +110,24 @@ the generic Exit<T,E> containing the body result. Decide whether cleanup sees or
 exit, accumulated prior cleanup failures, or both; transaction policy must be explicit. No automatic
 success conversion or failure suppression by a finalizer.
 
+The frontend's [`defer` statement](reference/syntax/defer.md) registers block cleanup.
+Its exit binding describes normal exits and typed errors through `Result<Unit, E>`.
+`ScopeExit` above models a possible runtime resource scope with cancellation.
+
 ## Standardized finalize operation
 
 ```text
 pub operation finalize;
 
 trait Finalizable {
-    operation nv::op::finalize(self, _ exit: ScopeExit) -> Unit;
+    function finalize(self, _ exit: ScopeExit) -> Unit;
 }
 
 impl nv::op::finalize for Transaction {
-    function finalize(self, _ exit: ScopeExit) {
+    function finalize(self, _ exit: ScopeExit) -> Unit {
         match exit {
-            .Success => self.commit(),
-            .Failure(_) => self.rollback(),
+            .Success -> self.commit(),
+            .Failure(_) -> self.rollback(),
         };
     }
 }

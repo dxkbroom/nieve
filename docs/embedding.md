@@ -185,6 +185,17 @@ it finishes or is safely abandoned. No promise of undoing external effects. Snap
 exploratory: live native resources cannot be blindly serialized; restoration requires compatible
 program/ABI, authority revalidation and explicit resource policy.
 
+## Checking a host iterator
+
+A bodyless method in a host `Iterator<T>` implementation can declare its associated `Next`
+effect. A script that loops over that iterator inherits the effect, and the embedding checker
+includes the host method in the script's reachable calls. The complete route-loading fixture
+checks by passing the host directory alongside the script.
+
+```sh
+nieve check examples/host/scripts/routes.nv --host examples/host/net
+```
+
 ## Integration shapes
 
 ### Ratatui: host owns terminal
@@ -194,22 +205,20 @@ Ratatui and reads events, returns encoded values. The guest retains logical stat
 continuation.
 
 ```text
-function main() {
+function main() -> Unit {
     var count = 0;
-    loop {
+    while true {
         terminal().draw(counter_view(count));
         match terminal().next_event() {
-            .Key(.Up) => { count = add(count, 1); },
-            .Key(.Char('q')) => break,
-            _ => {},
+            .Key(.Up) -> { count = add(count, 1); },
+            .Key(.Text("q")) -> break,
+            _ -> {},
         };
     }
 }
 
-// Inferred:
-// suspend function main() -> Unit
-// throws TerminalError
-// requires terminal;
+// With a suspending terminal descriptor, main infers effects suspend throws TerminalError.
+// A contextual terminal requirement is part of the proposed requirements system.
 ```
 
 Host-driven alternative: Rust owns event loop and invokes guest init/update/view pure functions with

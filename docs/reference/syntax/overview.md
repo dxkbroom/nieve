@@ -11,7 +11,7 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
   selection.
 - [Declaration documentation](documentation.md) covers attaching Markdown for hover.
 - [Function declarations](function.md), [parameters](parameter.md), and [calls](call.md) cover
-  labels, defaults, result types, typed `throws`, and `function(...)` types. A `type` alias may
+  labels, defaults, result types, effect declarations, and `function(...)` types. A `type` alias may
   name a union or a function type.
 - [Errors and outcomes](errors.md) covers `throw`, `Never`, `try`, `try_report`, `Option`,
   `Result`, and `Report`.
