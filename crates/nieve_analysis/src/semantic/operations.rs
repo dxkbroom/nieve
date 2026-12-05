@@ -228,7 +228,11 @@ impl Operations {
                 });
                 return None;
             }
-            Type::Hole | Type::Function(_) | Type::Union(_) => return None,
+            Type::Hole
+            | Type::Function(_)
+            | Type::Union(_)
+            | Type::Trait(_)
+            | Type::Associated { .. } => return None,
         };
         operation.functions.push(Contribution {
             function: index,

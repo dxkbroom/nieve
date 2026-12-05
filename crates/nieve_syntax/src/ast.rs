@@ -40,12 +40,14 @@ pub enum TypeKind {
     Named {
         name: Text,
         arguments: Vec<TypeName>,
+        associated: Vec<(Text, AssociatedArgument)>,
     },
     Function {
         annotations: Vec<Annotation>,
         parameters: Vec<Parameter>,
         return_type: Option<Box<TypeName>>,
         error_type: Option<Box<TypeName>>,
+        effects: Option<Box<EffectSpec>>,
     },
     Union {
         members: Vec<TypeName>,
@@ -55,10 +57,57 @@ pub enum TypeKind {
 impl TypeName {
     pub fn named(&self) -> Option<(&Text, &[TypeName])> {
         match &self.kind {
-            TypeKind::Named { name, arguments } => Some((name, arguments)),
+            TypeKind::Named {
+                name, arguments, ..
+            } => Some((name, arguments)),
             TypeKind::Function { .. } | TypeKind::Union { .. } => None,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AssociatedArgument {
+    Type(TypeName),
+    Effect(EffectSpec),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectSpec {
+    pub span: Range<usize>,
+    pub suspends: bool,
+    pub errors: Option<TypeName>,
+    pub projection: Option<Text>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Constraint {
+    pub subject: Text,
+    pub bound: TypeName,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trait {
+    pub span: Range<usize>,
+    pub name: Text,
+    pub public: bool,
+    pub type_parameters: Vec<Text>,
+    pub associated_types: Vec<(Text, Option<TypeName>)>,
+    pub associated_effects: Vec<Text>,
+    pub methods: Vec<Function>,
+    pub annotations: Vec<Annotation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraitImpl {
+    pub span: Range<usize>,
+    pub public: bool,
+    pub type_parameters: Vec<Text>,
+    pub target: TypeName,
+    pub trait_type: TypeName,
+    pub constraints: Vec<Constraint>,
+    pub associated_types: Vec<(Text, TypeName)>,
+    pub associated_effects: Vec<(Text, Option<EffectSpec>)>,
+    pub functions: Vec<Function>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -72,6 +121,8 @@ pub struct SourceFile {
     pub operations: Vec<Operation>,
     pub operation_impls: Vec<OperationImpl>,
     pub inherent_impls: Vec<InherentImpl>,
+    pub traits: Vec<Trait>,
+    pub trait_impls: Vec<TraitImpl>,
     pub activations: Vec<ModuleImport>,
     pub exports: Vec<ModuleImport>,
     pub literal_defaults: Option<(Text, Text)>,
@@ -90,6 +141,8 @@ pub enum Item {
     Operation(Operation),
     OperationImpl(OperationImpl),
     InherentImpl(InherentImpl),
+    Trait(Trait),
+    TraitImpl(TraitImpl),
     Activation(ModuleImport),
     CoreDirective {
         export: Option<ModuleImport>,
@@ -120,6 +173,8 @@ impl SourceFile {
             Item::Operation(item) => self.operations.push(item),
             Item::OperationImpl(item) => self.operation_impls.push(item),
             Item::InherentImpl(item) => self.inherent_impls.push(item),
+            Item::Trait(item) => self.traits.push(item),
+            Item::TraitImpl(item) => self.trait_impls.push(item),
             Item::Activation(item) => self.activations.push(item),
             Item::CoreDirective {
                 export,
@@ -258,6 +313,8 @@ pub struct Function {
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,
     pub error_type: Option<TypeName>,
+    pub effects: Option<EffectSpec>,
+    pub constraints: Vec<Constraint>,
     pub body: Option<Block>,
 }
 

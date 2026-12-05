@@ -65,3 +65,5 @@ narrowing of captured `var` bindings.
 
 A verified `#[contract::implies]` can narrow an argument when a user predicate succeeds.
 An implication about `returned(true)` only provides information in the true branch.
+
+Use `when` to constrain type parameters with [traits](traits.md#generic-bounds).

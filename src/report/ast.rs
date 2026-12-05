@@ -2,8 +2,9 @@ use std::fmt::{self, Display};
 use std::ops::Range;
 
 use nieve_analysis::ast::{
-    Argument, Binding, BindingKind, Block, EnumPayload, Expr, Function, Literal, ParameterLabel,
-    Pattern, PatternKind, SourceFile, Statement, Text, TypeKind, TypeName,
+    Argument, AssociatedArgument, Binding, BindingKind, Block, EffectSpec, EnumPayload, Expr,
+    Function, Literal, ParameterLabel, Pattern, PatternKind, SourceFile, Statement, Text, TypeKind,
+    TypeName,
 };
 
 pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
@@ -47,6 +48,54 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
             )?;
             for parameter in &implementation.type_parameters {
                 writeln!(f, "    TypeParameter {}", text(Some(parameter)))?;
+            }
+            for function in &implementation.functions {
+                callable(f, function, "Function", 2)?;
+            }
+        }
+        for trait_ in &ast.traits {
+            writeln!(f, "  Trait {} {}", trait_.name.text, span(&trait_.span))?;
+            for parameter in &trait_.type_parameters {
+                writeln!(f, "    TypeParameter {}", text(Some(parameter)))?;
+            }
+            for (name, bound) in &trait_.associated_types {
+                writeln!(
+                    f,
+                    "    AssociatedType {} bound={}",
+                    name.text,
+                    type_name(bound.as_ref())
+                )?;
+            }
+            for name in &trait_.associated_effects {
+                writeln!(f, "    AssociatedEffect {}", name.text)?;
+            }
+            for function in &trait_.methods {
+                callable(f, function, "Function", 2)?;
+            }
+        }
+        for implementation in &ast.trait_impls {
+            writeln!(
+                f,
+                "  TraitImpl {} for {} {}",
+                type_name(Some(&implementation.trait_type)),
+                type_name(Some(&implementation.target)),
+                span(&implementation.span)
+            )?;
+            for (name, ty) in &implementation.associated_types {
+                writeln!(
+                    f,
+                    "    AssociatedType {} = {}",
+                    name.text,
+                    type_name(Some(ty))
+                )?;
+            }
+            for (name, effects) in &implementation.associated_effects {
+                writeln!(
+                    f,
+                    "    AssociatedEffect {} = {}",
+                    name.text,
+                    effect_spec(effects.as_ref())
+                )?;
             }
             for function in &implementation.functions {
                 callable(f, function, "Function", 2)?;
@@ -187,6 +236,18 @@ fn callable(
     }
     if let Some(error) = &function.error_type {
         writeln!(f, "{:indent$}Throws {}", "", type_name(Some(error)))?;
+    }
+    if let Some(effects) = &function.effects {
+        writeln!(f, "{:indent$}Effects {}", "", effect_spec(Some(effects)))?;
+    }
+    for constraint in &function.constraints {
+        writeln!(
+            f,
+            "{:indent$}When {}: {}",
+            "",
+            constraint.subject.text,
+            type_name(Some(&constraint.bound))
+        )?;
     }
     match &function.body {
         Some(body) => block(f, body, depth + 1),
@@ -568,19 +629,56 @@ fn literal(value: &Literal) -> impl Display + '_ {
     fmt::from_fn(move |f| write!(f, "{} {}", value.text, span(&value.span)))
 }
 
+fn effect_spec(spec: Option<&EffectSpec>) -> impl Display + '_ {
+    fmt::from_fn(move |f| {
+        let Some(spec) = spec else { return Ok(()) };
+        if let Some(projection) = &spec.projection {
+            return write!(f, "{}", projection.text);
+        }
+        if spec.suspends {
+            write!(f, "suspend")?;
+        }
+        if let Some(errors) = &spec.errors {
+            if spec.suspends {
+                write!(f, " ")?;
+            }
+            write!(f, "throws {}", type_name(Some(errors)))?;
+        }
+        Ok(())
+    })
+}
+
 fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
     fmt::from_fn(move |f| match ty {
         Some(ty) => {
             match &ty.kind {
-                TypeKind::Named { name, arguments } => {
+                TypeKind::Named {
+                    name,
+                    arguments,
+                    associated,
+                } => {
                     write!(f, "{}", name.text)?;
-                    if !arguments.is_empty() {
+                    if !arguments.is_empty() || !associated.is_empty() {
                         f.write_str("<")?;
                         for (index, arg) in arguments.iter().enumerate() {
                             if index > 0 {
                                 f.write_str(", ")?;
                             }
                             write!(f, "{}", type_name(Some(arg)))?;
+                        }
+                        for (index, (name, value)) in associated.iter().enumerate() {
+                            if index > 0 || !arguments.is_empty() {
+                                f.write_str(", ")?;
+                            }
+                            write!(f, "{}: ", name.text)?;
+                            match value {
+                                AssociatedArgument::Type(ty) => {
+                                    write!(f, "{}", type_name(Some(ty)))?
+                                }
+                                AssociatedArgument::Effect(effects) => {
+                                    write!(f, "{}", effect_spec(Some(effects)))?
+                                }
+                            }
                         }
                         f.write_str(">")?;
                     }
@@ -589,6 +687,7 @@ fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
                     parameters,
                     return_type,
                     error_type,
+                    effects,
                     ..
                 } => {
                     f.write_str("function(")?;
@@ -610,7 +709,9 @@ fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
                         write!(f, ": {}", type_name(parameter.ty.as_ref()))?;
                     }
                     write!(f, ") -> {}", type_name(return_type.as_deref()))?;
-                    if let Some(error) = error_type {
+                    if let Some(effects) = effects {
+                        write!(f, " effects {}", effect_spec(Some(effects)))?;
+                    } else if let Some(error) = error_type {
                         write!(f, " throws {}", type_name(Some(error)))?;
                     }
                 }

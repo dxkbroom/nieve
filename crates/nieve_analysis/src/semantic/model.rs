@@ -106,6 +106,9 @@ pub(crate) struct FunctionInfo {
     /// Owner of the locals declared in this callable's bodies.
     pub(super) body: BodyKey,
     pub(super) error_type: Option<Type>,
+    pub(super) effect_clause: Option<super::types::EffectSet>,
+    pub(super) bounds: super::resolve::traits::Bounds,
+    pub(super) trait_effect_bound: Option<super::types::EffectSet>,
     pub(super) intrinsic: Option<String>,
     pub(crate) contracts: Vec<super::contracts::DeclaredContract>,
 }
@@ -466,6 +469,24 @@ impl SemanticModel {
             .iter()
             .rev()
             .filter(move |local| contains(&local.visible, offset))
+    }
+
+    pub(crate) fn trait_occurrences(&self) -> Vec<(Range<usize>, bool)> {
+        let mut occurrences: Vec<_> = self
+            .declarations
+            .iter()
+            .filter(|entry| entry.kind == SymbolKind::Trait)
+            .map(|entry| (entry.span.clone(), true))
+            .chain(
+                self.references
+                    .iter()
+                    .filter(|entry| entry.kind == SymbolKind::Trait)
+                    .map(|entry| (entry.span.clone(), false)),
+            )
+            .collect();
+        occurrences.sort_by_key(|(span, declaration)| (span.start, span.end, !declaration));
+        occurrences.dedup_by(|(span, _), (previous, _)| span == previous);
+        occurrences
     }
 
     /// Spans that denote the same declaration as the occurrence at `offset`.

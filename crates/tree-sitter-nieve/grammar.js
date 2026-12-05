@@ -3,14 +3,19 @@ module.exports = grammar({
 
   extras: $ => [/\s/, $.comment],
   word: $ => $.identifier,
-  conflicts: $ => [[$.collection_impl, $.type_name], [$.parameter, $._binding_type_parameter]],
+  conflicts: $ => [
+    [$.collection_impl, $.type_name], [$.parameter, $._binding_type_parameter],
+    [$.trait_impl, $.operation_impl], [$.trait_impl, $.collection_impl],
+    [$.operation_impl, $.type_name], [$.operation_impl, $.collection_impl, $.type_name], [$.function_declaration, $.operation_function],
+    [$.type_arguments, $.trait_arguments],
+  ],
 
   rules: {
     source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive, $.project_directive)), repeat(choice(
       $.function_declaration, $.struct_declaration, $.enum_declaration,
       alias($.module_constant, $.const_declaration),
       $.collection_impl, $.operation_declaration, $.operation_impl, $.inherent_impl,
-      $.type_declaration,
+      $.type_declaration, $.trait_declaration, $.trait_impl,
     ))),
 
     // Keep incomplete selectors in the import so recovery can continue at the next declaration.
@@ -86,8 +91,57 @@ module.exports = grammar({
       field('name', $._identifier),
       '(', optional(field('mode', 'var')), field('receiver', 'self'), optional(seq(',', commaList1($.parameter))), ')',
       '->', field('return_type', $.type_name),
-      optional(seq('throws', field('error_type', $.type_name))),
+      optional($._effect_clause),
       choice(field('body', $.block), ';')),
+    _effect_clause: $ => choice(
+      seq('throws', field('error_type', $.type_name)),
+      seq('effects', field('effects', $.effect_specification)),
+    ),
+
+    effect_specification: $ => choice(
+      $.effect_set,
+      field('projection', choice($._identifier, $.qualified_name)),
+    ),
+
+    effect_set: $ => prec.right(1, choice(
+      seq(field('suspends', 'suspend'), optional(seq('throws', field('errors', $.type_name)))),
+      seq('throws', field('errors', $.type_name)),
+    )),
+
+    constraints: $ => seq('when', nonemptyCommaList($.constraint)),
+    constraint: $ => seq(
+      field('subject', choice($._identifier, $.qualified_name)), ':', field('bound', $.type_name),
+    ),
+
+    trait_declaration: $ => seq(
+      repeat($.annotation), optional(field('visibility', 'pub')), 'trait',
+      field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
+      '{', repeat(choice($.trait_method, $.associated_type_declaration, $.associated_effect_declaration)), '}',
+    ),
+
+    trait_method: $ => seq(
+      repeat($.annotation), 'function', field('name', $._identifier),
+      optional(field('type_parameters', $.type_parameters)),
+      field('parameters', $.parameter_list), '->', field('return_type', $.type_name),
+      optional($._effect_clause), optional(field('constraints', $.constraints)), ';',
+    ),
+
+    associated_type_declaration: $ => seq(
+      'type', field('name', $._identifier), optional(seq(':', field('bound', $.type_name))), ';',
+    ),
+    associated_effect_declaration: $ => seq('effect', field('name', $._identifier), ';'),
+    associated_effect: $ => seq(
+      'effect', field('name', $._identifier), '=', optional(field('value', $.effect_set)), ';',
+    ),
+
+    trait_impl: $ => prec.dynamic(-1, seq(
+      optional(field('visibility', 'pub')), 'impl',
+      optional(field('type_parameters', $.type_parameters)),
+      field('trait', $.type_name), 'for', field('target', $.type_name),
+      optional(field('constraints', $.constraints)),
+      '{', repeat(choice($.function_declaration, $.associated_type, $.associated_effect)), '}',
+    )),
+
     qualified_name: $ => seq($._identifier, repeat1(seq('::', $._identifier))),
 
     function_declaration: $ => seq(
@@ -95,7 +149,7 @@ module.exports = grammar({
       field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
-      optional(seq('throws', field('error_type', $.type_name))),
+      optional($._effect_clause), optional(field('constraints', $.constraints)),
       choice(field('body', $.block), ';'),
     ),
 
@@ -145,7 +199,7 @@ module.exports = grammar({
     initializer_declaration: $ => seq(
       optional(field('visibility', 'pub')), field('name', 'init'),
       field('parameters', $.parameter_list),
-      optional(seq('throws', field('error_type', $.type_name))),
+      optional($._effect_clause),
       field('body', $.block),
     ),
 
@@ -153,6 +207,12 @@ module.exports = grammar({
 
     type_parameters: $ => seq('<', nonemptyCommaList($._identifier), '>'),
     type_arguments: $ => seq('<', nonemptyCommaList($.type_name), '>'),
+
+    trait_arguments: $ => seq('<',
+      repeat(seq($.type_name, ',')), nonemptyCommaList($.trait_argument), '>'),
+    trait_argument: $ => seq(
+      field('name', $._identifier), ':', field('value', choice($.type_name, $.effect_set)),
+    ),
 
     parameter: $ => choice(
       seq(optional(field('mode', 'var')), field('receiver', 'self')),
@@ -174,11 +234,11 @@ module.exports = grammar({
         field('parameters', $.parameter_list),
         '->',
         field('return_type', $.type_name),
-        optional(seq('throws', field('error_type', $.type_name))),
+        optional($._effect_clause),
       )),
       seq(
         field('name', choice($._identifier, $.qualified_name)),
-        optional(field('arguments', $.type_arguments)),
+        optional(field('arguments', choice($.type_arguments, $.trait_arguments))),
       ),
     ),
     _statement: $ => choice(

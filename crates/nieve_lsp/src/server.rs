@@ -8,6 +8,7 @@ mod inlay;
 mod references;
 mod rename;
 mod selection_range;
+mod semantic_tokens;
 mod signature_help;
 
 use lsp_server::{Connection, ErrorCode, Message, Request, Response};
@@ -43,6 +44,11 @@ fn serve(connection: &Connection) -> Result<()> {
         document_highlight_provider: Some(OneOf::Left(true)),
         document_symbol_provider: Some(OneOf::Left(true)),
         folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
+        semantic_tokens_provider: Some(
+            lsp_types::SemanticTokensServerCapabilities::SemanticTokensOptions(
+                semantic_tokens::options(),
+            ),
+        ),
         selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
         references_provider: Some(OneOf::Left(true)),
         code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
@@ -194,6 +200,9 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
     }
     if method == "textDocument/foldingRange" {
         return folding_range::respond(request, documents);
+    }
+    if method == "textDocument/semanticTokens/full" {
+        return semantic_tokens::respond(request, documents);
     }
     if method == "textDocument/selectionRange" {
         return selection_range::respond(request, documents);
@@ -377,6 +386,7 @@ fn completion_items(
                 SymbolKind::TypeParameter => (CompletionItemKind::TYPE_PARAMETER, 1),
                 SymbolKind::Struct => (CompletionItemKind::STRUCT, 2),
                 SymbolKind::Enum => (CompletionItemKind::ENUM, 2),
+                SymbolKind::Trait => (CompletionItemKind::INTERFACE, 2),
                 SymbolKind::Field => (CompletionItemKind::FIELD, 1),
                 SymbolKind::Constant => (CompletionItemKind::CONSTANT, 1),
             };

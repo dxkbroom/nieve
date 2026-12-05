@@ -5,7 +5,11 @@ use crate::{
     ast::{Argument, Expr},
 };
 
-use super::{model::FunctionInfo, resolve::expression_span, types::Type};
+use super::{
+    model::FunctionInfo,
+    resolve::expression_span,
+    types::{TraitType, Type},
+};
 
 pub(super) enum Mismatch {
     TypeArgumentCount(usize),
@@ -36,14 +40,17 @@ pub(super) enum Mismatch {
     },
 }
 
+type TraitCoercion<'a> = dyn Fn(&Type, &TraitType) -> Option<Type> + 'a;
+
 pub(super) fn match_call(
     target: &FunctionInfo,
     explicit: Option<&[Type]>,
     arguments: &[Option<Type>],
     slots: &[usize],
     syntax: &[Argument],
+    coerce: &TraitCoercion<'_>,
 ) -> Result<Vec<Option<Type>>, Mismatch> {
-    let substitutions = infer_arguments(target, explicit, arguments, slots)?;
+    let substitutions = infer_arguments(target, explicit, arguments, slots, coerce)?;
     if let Some(slot) = substitutions.iter().position(Option::is_none) {
         if slots.iter().any(|&parameter| {
             matches!(target.parameters[parameter].ty, Some(Type::Parameter { index, .. }) if index == slot)
@@ -82,6 +89,7 @@ pub(super) fn infer_arguments(
     explicit: Option<&[Type]>,
     arguments: &[Option<Type>],
     slots: &[usize],
+    coerce: &TraitCoercion<'_>,
 ) -> Result<Vec<Option<Type>>, Mismatch> {
     let mut substitutions = vec![None; target.type_parameters.len()];
     if let Some(explicit) = explicit {
@@ -106,6 +114,7 @@ pub(super) fn infer_arguments(
             index,
             expected,
             actual,
+            coerce,
         )?;
     }
     Ok(substitutions)
@@ -121,12 +130,20 @@ fn match_argument(
     index: usize,
     expected: &Type,
     actual: &Type,
+    coerce: &TraitCoercion<'_>,
 ) -> Result<(), Mismatch> {
     if actual.is_never() {
         return Ok(());
     }
-    if let Type::Parameter { index: slot, .. } = *expected {
-        if let Some(previous) = &substitutions[slot] {
+    if let Type::Parameter {
+        index: slot,
+        ref function,
+        ..
+    } = *expected
+        && target.key() == Some(**function)
+        && let Some(variable) = substitutions.get(slot)
+    {
+        if let Some(previous) = variable {
             if previous != actual {
                 let inferred_from = explicit
                     .is_none()
@@ -154,6 +171,24 @@ fn match_argument(
         }
         return Ok(());
     }
+    if let Type::Trait(wanted) = expected
+        && let Some(Type::Trait(got)) = coerce(actual, wanted)
+    {
+        for (expected, actual) in wanted.arguments.iter().zip(&got.arguments) {
+            match_argument(
+                target,
+                explicit,
+                arguments,
+                slots,
+                substitutions,
+                index,
+                expected,
+                actual,
+                coerce,
+            )?;
+        }
+        return Ok(());
+    }
     if let (Type::Enum(left), Type::Enum(right)) = (expected, actual)
         && left.key == right.key
     {
@@ -167,6 +202,7 @@ fn match_argument(
                 index,
                 expected,
                 actual,
+                coerce,
             )?;
         }
         return Ok(());
@@ -184,6 +220,7 @@ fn match_argument(
                 index,
                 expected,
                 actual,
+                coerce,
             )?;
         }
         return Ok(());
@@ -212,6 +249,7 @@ fn match_argument(
                 index,
                 &wanted.ty,
                 &got.ty,
+                coerce,
             )?;
         }
         match_argument(
@@ -223,6 +261,7 @@ fn match_argument(
             index,
             &wanted.return_type,
             &got.return_type,
+            coerce,
         )?;
         if let Some(errors) = actual.throws_beyond(expected) {
             if target.propagates_callback_throws() {
@@ -232,6 +271,15 @@ fn match_argument(
                 index,
                 error: errors[0].clone(),
                 expected: expected.clone(),
+            });
+        }
+        if !got.effects.without_errors().within(&wanted.effects)
+            && !target.propagates_callback_throws()
+        {
+            return Err(Mismatch::Argument {
+                index,
+                expected: expected.clone(),
+                actual: actual.clone(),
             });
         }
         return Ok(());

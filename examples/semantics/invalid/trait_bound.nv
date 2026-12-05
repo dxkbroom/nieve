@@ -1,0 +1,8 @@
+struct Empty {}
+trait Source {}
+
+function read<S>(_ source: S) -> Unit when S: Source { () }
+
+function read_empty() -> Unit {
+    read(Empty())
+}

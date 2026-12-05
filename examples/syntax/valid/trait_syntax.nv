@@ -1,0 +1,20 @@
+pub trait Source<T> {
+    type Entry;
+    effect Read;
+    function read(var self) -> T effects Read;
+}
+
+struct SourceError {}
+struct Constant {}
+
+impl Source<Int> for Constant {
+    type Entry = Int;
+    effect Read = ;
+    function read(var self) -> Int { 1 }
+}
+
+function read<S>(_ var source: S) -> Int effects S::Read when S: Source<Int> {
+    source.read()
+}
+
+type Stream = Source<Int, Entry: Int, Read: suspend throws SourceError>;

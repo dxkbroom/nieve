@@ -15,6 +15,7 @@ use nieve_base::{FileId, Name};
 pub(crate) enum ItemKind {
     Struct,
     Enum,
+    Trait,
     Constant,
     Operation,
 }

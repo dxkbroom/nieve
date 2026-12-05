@@ -357,6 +357,18 @@ pub(crate) fn file_model(
     Some(Arc::new(model))
 }
 
+/// Interface occurrences in the requesting file, with declaration flags.
+pub fn trait_occurrences(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+) -> Vec<(std::ops::Range<usize>, bool)> {
+    let Some(model) = file_model(db, package, file) else {
+        return Vec::new();
+    };
+    model.trait_occurrences()
+}
+
 /// Whole-package analysis: every file's [`file_model`]. Positions are absolute.
 ///
 /// The result is not compared across revisions; any change to an input recomputes it, but the
