@@ -1,0 +1,3 @@
+function update(_ var amount: Int = 0) -> Unit {
+    amount = add(amount, 1);
+}

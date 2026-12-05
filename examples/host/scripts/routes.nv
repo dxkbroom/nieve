@@ -1,0 +1,92 @@
+#![scope::import(net::lines, members: [open_lines, parse_line, record])]
+#![scope::import(net::lines, types: [IoError, ParseError, Blank, Route])]
+#![scope::import(nv::op, members: [concat])]
+
+pub struct Stats {
+    var parsed: Int = 0,
+    var skipped: Int = 0,
+}
+
+impl Stats {
+    function count(var self, _ outcome: Result<Route, ParseError | Blank>) -> Unit {
+        match outcome {
+            .Ok(_) -> { self.parsed = add(self.parsed, 1); },
+            .Err(Blank()) -> { self.skipped = add(self.skipped, 1); },
+            .Err(ParseError(line:, ..)) if less_than(line, 1) -> {},
+            .Err(ParseError(..)) -> { self.skipped = add(self.skipped, 1); },
+        };
+    }
+}
+
+function load_routes(_ address: String) -> Vec<Route> throws IoError {
+    defer { exit ->
+        match exit {
+            .Ok(()) -> record("routes loaded"),
+            .Err(IoError(message:)) -> record(message),
+        };
+    }
+    var routes: Vec<Route> = [];
+    var stats = Stats();
+    var number = 0;
+    for line in open_lines(address) {
+        number = add(number, 1);
+        let outcome = try { parse_line(line, at: number) };
+        stats.count(outcome);
+        let .Ok(route) = outcome else {
+            continue;
+        };
+        routes.push(route);
+    }
+    routes
+}
+
+function first_proxy_port(_ routes: List<Route>, avoiding blocked: Set<Int>) -> Option<Int> {
+    var found: Option<Int> = .None;
+    search: for route in routes {
+        let .Proxy(port:, ..) = route else {
+            continue search;
+        };
+        if blocked.contains(port) {
+            continue search;
+        };
+        found = .Some(port);
+        break search;
+    }
+    found
+}
+
+function label(_ route: Option<Route>) -> String {
+    route.map({ inner ->
+        match inner {
+            .Static(path) -> path,
+            .Proxy(host:, port: 80) -> host,
+            .Proxy(host:, ..) -> {
+                give concat(host, ":custom");
+            },
+        }
+    }).unwrap_or("none")
+}
+
+function bump_port(on var route: Route, by step: Int) -> Unit {
+    if let .Proxy(host:, port:) = route {
+        route = .Proxy(host: host, port: add(port, step));
+    };
+}
+
+function exit_code(_ error: IoError | ParseError) -> Int {
+    if is<IoError>(error) { 74 } else { 65 }
+}
+
+function start(_ address: String) -> Int throws IoError {
+    let routes = load_routes(address);
+    let blocked = Set [22, 23];
+    let .Some(port) = first_proxy_port(routes, avoiding: blocked) else {
+        return 0;
+    };
+    var first = Route::Proxy(host: "edge", port: port);
+    bump_port(on: &first, by: 1);
+    let Route::Proxy(port: bumped, ..) = first else {
+        return port;
+    };
+    bumped
+}

@@ -1,0 +1,29 @@
+pub struct IoError {
+    message: String,
+}
+
+pub struct ParseError {
+    line: Int,
+    message: String,
+}
+
+pub struct Blank {}
+
+pub enum Route {
+    Static(String),
+    Proxy { host: String, port: Int },
+}
+
+pub struct LineReader {}
+
+pub impl Iterator<String> for LineReader {
+    effect Next = suspend throws IoError;
+
+    function next(var self) -> Option<String> effects Next;
+}
+
+pub function open_lines(_ address: String) -> LineReader;
+
+pub function parse_line(_ line: String, at number: Int) -> Route throws ParseError | Blank;
+
+pub function record(_ message: String) -> Unit;

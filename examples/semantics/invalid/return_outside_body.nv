@@ -1,0 +1,1 @@
+function sample(port: Int = return 1) -> Int { port }

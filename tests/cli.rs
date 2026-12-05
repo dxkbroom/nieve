@@ -39,9 +39,12 @@ fn assert_invalid_examples(dir: &str, prefix: &str) {
         let stem = path.file_stem().unwrap().to_str().unwrap();
         let expected = format!("{prefix}{stem}");
         let output = nieve(&["check", file, "--format", "json"]);
-        assert!(output.status.success() || output.status.code() == Some(1), "{file}: {output:?}");
-        let diagnostics: Vec<serde_json::Value> =
-            serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        assert!(
+            output.status.success() || output.status.code() == Some(1),
+            "{file}: {output:?}"
+        );
+        let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| {
                 panic!(
                     "{file}: invalid json {}",
                     String::from_utf8_lossy(&output.stdout)
@@ -128,7 +131,11 @@ fn syntax_examples_report_errors_and_keep_the_parse_tree() {
         .filter(|diagnostic| !syntax.contains(diagnostic))
         .map(|diagnostic| diagnostic["code"].as_str().unwrap())
         .collect();
-    assert_eq!(semantic, ["nv::semantic::unknown_function"], "{missing_token}");
+    assert_eq!(
+        semantic,
+        ["nv::semantic::unknown_function"],
+        "{missing_token}"
+    );
 
     let tree = nieve(&["tree", missing_token]);
     assert!(tree.status.success(), "{tree:?}");
@@ -264,6 +271,7 @@ fn lsp_probes_query_a_stdio_server() {
 fn check_reports_semantic_diagnostics() {
     assert_valid_examples("examples/semantics/valid");
     assert_invalid_examples("examples/semantics/invalid", "nv::semantic::");
+    assert_invalid_examples("examples/semantics/contracts/invalid", "nv::contract::");
 
     let cases = [
         (
@@ -1192,6 +1200,34 @@ fn operation_providers_and_documentation_work_across_workspace_packages() {
 }
 
 #[test]
+fn check_matches_a_qualified_constant_from_another_module() {
+    let checked = nieve(&[
+        "check",
+        "examples/packages/pattern_limits",
+        "--format",
+        "json",
+    ]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(checked.stdout, b"[]\n");
+
+    let definition = nieve(&[
+        "lsp",
+        "definition",
+        "examples/packages/pattern_limits/src/main.nv",
+        "5:17",
+    ]);
+    assert!(definition.status.success(), "{definition:?}");
+    let location: serde_json::Value = serde_json::from_slice(&definition.stdout).unwrap();
+    assert!(
+        location["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/pattern_limits/src/limits.nv"),
+        "{location}"
+    );
+}
+
+#[test]
 fn check_resolves_imports_against_host_packages() {
     let script = "examples/host/scripts/joined.nv";
     let without = nieve(&["check", script, "--format", "json"]);
@@ -1226,6 +1262,34 @@ fn check_resolves_imports_against_host_packages() {
         String::from_utf8(twice.stderr).unwrap().trim(),
         "error: two host packages are named `engine`"
     );
+}
+
+#[test]
+fn check_resolves_for_over_a_suspending_host_iterator() {
+    let checked = nieve(&[
+        "check",
+        "examples/host/scripts/count_lines.nv",
+        "--host",
+        "examples/host/net",
+        "--format",
+        "json",
+    ]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(checked.stdout, b"[]\n");
+}
+
+#[test]
+fn check_type_checks_the_complete_control_flow_example() {
+    let checked = nieve(&[
+        "check",
+        "examples/host/scripts/routes.nv",
+        "--host",
+        "examples/host/net",
+        "--format",
+        "json",
+    ]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(checked.stdout, b"[]\n");
 }
 
 #[test]

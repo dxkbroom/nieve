@@ -1,0 +1,6 @@
+struct Missing {}
+
+function require_input(_ input: Option<Int>) -> Int throws Missing {
+    let .Some(value) = input else { throw(Missing()) };
+    value
+}

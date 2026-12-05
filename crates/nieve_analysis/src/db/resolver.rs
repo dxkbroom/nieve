@@ -6,8 +6,9 @@ use std::borrow::Cow;
 use nieve_base::Name;
 
 use crate::semantic::{
-    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, DefKey, EnumShape, ItemKey, Resolver,
-    Type, TypeLookup, model::FunctionInfo,
+    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance, DefKey, EffectSet,
+    EnumShape, ItemKey, MethodOwner, Resolver, Type, TypeLookup, contracts::Contracts,
+    model::FunctionInfo,
 };
 
 use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
@@ -22,6 +23,10 @@ pub(super) struct BodyResolver<'db> {
 }
 
 impl TypeLookup for BodyResolver<'_> {
+    fn effect_named(&self, name: Name) -> Option<&EffectSet> {
+        named_effect(self.db, self.package, self.file, self.implementation, name).as_ref()
+    }
+
     fn type_named(&self, name: &str) -> Option<&Type> {
         named_type(
             self.db,
@@ -68,12 +73,30 @@ impl Resolver for BodyResolver<'_> {
         }
     }
 
+    fn contracts(&self, key: BodyKey) -> Contracts {
+        if self.function(key).contracts.is_empty() {
+            return Contracts::default();
+        }
+        let function = if key == self.owner {
+            Some(self.function)
+        } else {
+            super::effects::function_for_body(self.db, self.package, key)
+        };
+        function.map_or_else(Contracts::default, |function| {
+            verified_contracts(self.db, function).clone()
+        })
+    }
+
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]> {
         mutable_fields(self.db, self.package, key).as_deref()
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
         constant(self.db, self.package, self.file, name).as_ref()
+    }
+
+    fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)> {
+        pattern_constant(self.db, self.package, self.file, path).as_ref()
     }
 
     fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
@@ -111,9 +134,92 @@ impl Resolver for BodyResolver<'_> {
         enumeration(self.db, self.package, key).clone()
     }
 
-    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+    fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey> {
         inherent_methods(self.db, self.package, self.file, owner, name).clone()
     }
+
+    fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+        trait_methods(self.db, self.package, self.file, owner, name).clone()
+    }
+
+    fn trait_parents(&self, owner: ItemKey) -> Vec<Type> {
+        trait_parents(self.db, self.package, self.file, owner).clone()
+    }
+
+    fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type> {
+        associated_bound(self.db, self.package, self.file, owner, name).clone()
+    }
+
+    fn trait_implementations(&self, receiver: &Type) -> Vec<Conformance> {
+        trait_implementations(self.db, self.package, self.file, receiver.clone()).clone()
+    }
+}
+
+#[salsa::tracked(returns(ref))]
+fn named_effect(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    implementation: Option<BodyKey>,
+    name: Name,
+) -> Option<EffectSet> {
+    let scoped = package_scope(db, package);
+    let index = implementation.and_then(|key| scoped.scope.callable_position(key));
+    scoped.scope.scope(file, index).effect_named(name).cloned()
+}
+
+#[salsa::tracked(returns(ref))]
+fn trait_methods(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    owner: ItemKey,
+    name: Name,
+) -> Vec<BodyKey> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .trait_methods(owner, name)
+}
+
+#[salsa::tracked(returns(ref))]
+fn trait_parents(db: &dyn Db, package: PackageData, file: usize, owner: ItemKey) -> Vec<Type> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .trait_parents(owner)
+}
+
+#[salsa::tracked(returns(ref))]
+fn associated_bound(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    owner: ItemKey,
+    name: Name,
+) -> Option<Type> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .associated_bound(owner, name)
+}
+
+#[salsa::tracked(returns(ref))]
+fn trait_implementations(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    receiver: Type,
+) -> Vec<Conformance> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .trait_implementations(&receiver)
+}
+
+#[salsa::tracked(returns(ref))]
+fn verified_contracts<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Contracts {
+    super::bodies::contract_proof(db, function).verified.clone()
 }
 
 #[salsa::tracked(returns(ref))]
@@ -197,6 +303,20 @@ fn constant(
 }
 
 #[salsa::tracked(returns(ref))]
+fn pattern_constant(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    path: Name,
+) -> Option<(DefKey, Option<Type>)> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .pattern_constant(path)
+        .cloned()
+}
+
+#[salsa::tracked(returns(ref))]
 fn collection(
     db: &dyn Db,
     package: PackageData,
@@ -270,7 +390,7 @@ fn inherent_methods(
     db: &dyn Db,
     package: PackageData,
     file: usize,
-    owner: ItemKey,
+    owner: MethodOwner,
     name: Name,
 ) -> Vec<BodyKey> {
     let scoped = package_scope(db, package);

@@ -21,3 +21,6 @@ pub operation concat;
 
 #[meta::doc(#:md("Retrieves a value by index or key."))]
 pub operation get;
+
+#[meta::doc(#:md("Computes a hash compatible with equality for a value."))]
+pub operation hash;

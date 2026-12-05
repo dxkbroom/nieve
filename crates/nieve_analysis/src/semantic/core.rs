@@ -6,7 +6,7 @@ use nieve_core_lib::{DEVELOPMENT_PATHS, MANIFEST, RELATIVE_PATHS};
 
 use crate::{
     ParsedSource,
-    ast::{Annotation, SourceFile},
+    ast::{Annotation, AnnotationContent, SourceFile},
     parse,
 };
 
@@ -84,48 +84,45 @@ impl CoreLibrary {
     }
 }
 
-/// The default integer and fractional literal types declared by the bundled prelude.
-pub(super) fn literal_defaults(asts: &[SourceFile]) -> (Name, Name) {
-    let (integer, fraction) = asts
-        .iter()
+/// The literal types declared as defaults by the bundled prelude.
+pub(super) fn literal_defaults(asts: &[SourceFile]) -> &crate::ast::LiteralDefaults {
+    asts.iter()
         .find_map(|ast| ast.literal_defaults.as_ref())
-        .expect("nv prelude declares literal defaults");
-    (integer.text, fraction.text)
+        .expect("nv prelude declares literal defaults")
 }
 
 pub(super) fn annotation<'t>(annotations: &'t [Annotation], name: &str) -> Option<&'t str> {
-    annotations
-        .iter()
-        .find(|item| item.name.text == name)
-        .map(|item| {
-            item.content
-                .text
-                .strip_prefix('"')
-                .and_then(|text| text.strip_suffix('"'))
-                .unwrap_or(&item.content.text)
-        })
+    let item = annotations.iter().find(|item| item.name.text == name)?;
+    let AnnotationContent::String(value) = &item.content else {
+        return None;
+    };
+    value.text.strip_prefix('"')?.strip_suffix('"')
 }
 
 pub(crate) use nieve_syntax::attribute::{INTRINSIC_ATTRIBUTES, TYPE_ATTRIBUTES, is_doc_attribute};
 
 pub(super) fn check_annotations(
     annotations: &[Annotation],
-    allowed_compiler_attributes: &[&str],
+    allowed: &[&str],
     model: &mut super::model::SemanticModel,
 ) {
     let mut doc_seen = false;
     for annotation in annotations {
-        let invalid = if is_doc_attribute(annotation.name.text.as_str()) {
+        let name = annotation.name.text.as_str();
+        let invalid = if is_doc_attribute(name) {
             if std::mem::replace(&mut doc_seen, true) {
                 Some("a declaration has at most one documentation attribute")
-            } else if !annotation.markdown {
+            } else if !matches!(annotation.content, AnnotationContent::Markdown(_)) {
                 Some("expected a Markdown literal such as `#:md(\"Description\")` for `meta::doc`")
             } else {
                 None
             }
-        } else if !allowed_compiler_attributes.contains(&annotation.name.text.as_str()) {
+        } else if !allowed.contains(&name) {
             Some("attribute is not supported on this declaration")
-        } else if annotation.markdown {
+        } else if super::contracts::is_contract(name) {
+            // The contract decoder checks its symbolic arguments and slots.
+            continue;
+        } else if !matches!(annotation.content, AnnotationContent::String(_)) {
             Some("a compiler hook name must be a string")
         } else {
             None
@@ -136,46 +133,28 @@ pub(super) fn check_annotations(
                 message: message.into(),
                 span: annotation.name.span.clone(),
             });
-        } else if let Some(span) = super::literals::string_escape_error(&annotation.content.text) {
+        } else if let AnnotationContent::String(value) | AnnotationContent::Markdown(value) =
+            &annotation.content
+            && let Some(span) = super::literals::string_escape_error(&value.text)
+        {
             model.diagnostics.push(crate::Diagnostic {
                 code: "nv::syntax::string_escape",
                 message: "invalid string escape".into(),
-                span: annotation.content.span.start + span.start
-                    ..annotation.content.span.start + span.end,
+                span: value.span.start + span.start..value.span.start + span.end,
             });
         }
     }
 }
 
 pub(super) fn documentation(annotations: &[Annotation]) -> Option<String> {
-    let annotation = annotations
-        .iter()
-        .find(|item| is_doc_attribute(item.name.text.as_str()) && item.markdown)?;
-    let text = annotation.content.text.as_str();
-    super::literals::string_escape_error(text)
-        .is_none()
-        .then_some(())?;
-    let mut chars = text.strip_prefix('"')?.strip_suffix('"')?.chars();
-    let mut decoded = String::new();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            decoded.push(ch);
-            continue;
-        }
-        decoded.push(match chars.next()? {
-            'n' => '\n',
-            'r' => '\r',
-            't' => '\t',
-            '0' => '\0',
-            'u' => {
-                chars.next()?;
-                let digits: String = chars.by_ref().take_while(|&ch| ch != '}').collect();
-                char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?
-            }
-            escaped => escaped,
-        });
-    }
-    Some(decoded)
+    annotations.iter().find_map(|annotation| {
+        let AnnotationContent::Markdown(value) = &annotation.content else {
+            return None;
+        };
+        is_doc_attribute(annotation.name.text.as_str())
+            .then(|| super::literals::string_value(&value.text))
+            .flatten()
+    })
 }
 
 /// The bundled module defined by a file at `path`, if `path` is a known copy of the bundle.
@@ -204,6 +183,9 @@ fn cached_module(path: &Path) -> Option<usize> {
 }
 
 pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionInfo) -> bool {
+    if let Some(hook) = hook.and_then(|hook| hook.strip_prefix("collection.")) {
+        return valid_collection_hook(hook, function);
+    }
     let types: Vec<_> = function
         .parameters
         .iter()
@@ -223,8 +205,10 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
         Some("bool.equals") => (&[(None, "Bool"), (None, "Bool")], "Bool"),
         Some("string.equals") => (&[(None, "String"), (None, "String")], "Bool"),
         Some("string.concat") => (&[(None, "String"), (None, "String")], "String"),
-        Some("list.concat") => (&[(None, "List<T>"), (None, "List<T>")], "List<T>"),
-        Some("list.get") => (&[(None, "List<T>"), (Some("at"), "Int")], "Option<T>"),
+        Some("int64.hash") => (&[(None, "Int")], "UInt"),
+        Some("string.hash") => (&[(None, "String")], "UInt"),
+        Some("bool.hash") => (&[(None, "Bool")], "UInt"),
+        Some("string.less_than") => (&[(None, "String"), (None, "String")], "Bool"),
         Some("option.is_some" | "option.is_none") => (&[(None, "Option<T>")], "Bool"),
         Some("option.unwrap_or") => (&[(None, "Option<T>"), (None, "T")], "T"),
         Some("result.unwrap_or") => (&[(None, "Result<T, E>"), (None, "T")], "T"),
@@ -257,6 +241,8 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
                     .as_ref()
                     .is_some_and(|ty| ty.to_string() == "E");
         }
+        Some("control.is") if function.type_parameters.len() == 1 => (&[(None, "Any")], "Bool"),
+        Some("control.not") => (&[(None, "Bool")], "Bool"),
         Some("control.try") => {
             return types.as_slice() == [(None, Some("T".into()))]
                 && result.as_deref() == Some("Result<T, E>")
@@ -291,6 +277,102 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
             })
         && result.as_deref() == Some(required.1)
         && function.error_type.is_none()
+}
+
+fn valid_collection_hook(hook: &str, callable: &super::model::FunctionInfo) -> bool {
+    use super::types::{Primitive, Type};
+
+    if !super::effects::declared(callable).is_empty() {
+        return false;
+    }
+    let [first, rest @ ..] = callable.parameters.as_slice() else {
+        return false;
+    };
+    let (Some(receiver), Some(result)) = (&first.ty, &callable.return_type) else {
+        return false;
+    };
+    if first.label.is_some() {
+        return false;
+    }
+    let same_shape = |actual: &Type, expected: &Type| {
+        super::resolve::shape_type(actual) == super::resolve::shape_type(expected)
+    };
+    let enum_item = |ty: &Type, name: &str, arguments: &[Type]| {
+        matches!(ty, Type::Enum(shape) if shape.key.name == name
+            && shape.arguments.len() == arguments.len()
+            && shape.arguments.iter().zip(arguments).all(|(actual, expected)| same_shape(actual, expected)))
+    };
+    if hook == "next" {
+        return first.mutable
+            && rest.is_empty()
+            && matches!(receiver, Type::Enum(shape) if shape.key.name == "CollectionIterator" && enum_item(result, "Option", &shape.arguments));
+    }
+    if matches!(hook, "from_elements" | "from_entries") {
+        let Type::Applied(storage, arguments) = result else {
+            return false;
+        };
+        let item = match (hook, storage.collection_arity(), arguments.as_ref()) {
+            ("from_elements", Some(1), [element]) => element.clone(),
+            ("from_entries", Some(2), [key, value]) => {
+                Type::Applied(Primitive::Entry, [key.clone(), value.clone()].into())
+            }
+            _ => return false,
+        };
+        return !first.mutable
+            && rest.is_empty()
+            && same_shape(receiver, &Type::Applied(Primitive::Vec, [item].into()));
+    }
+    let Type::Applied(storage, arguments) = receiver else {
+        return false;
+    };
+    let item = match (storage.collection_arity(), arguments.as_ref()) {
+        (Some(1), [element]) => element.clone(),
+        (Some(2), [key, value]) => {
+            Type::Applied(Primitive::Entry, [key.clone(), value.clone()].into())
+        }
+        _ => return false,
+    };
+    if hook == "push" {
+        return *storage == Primitive::Vec
+            && first.mutable
+            && matches!(rest, [value] if value.label.is_none() && value.ty.as_ref() == Some(&item))
+            && result == &Type::Builtin(Primitive::Unit);
+    }
+    if first.mutable {
+        return false;
+    }
+    match hook {
+        "iterator" => rest.is_empty() && enum_item(result, "CollectionIterator", &[item]),
+        "size" => rest.is_empty() && result == &Type::Builtin(Primitive::Int64),
+        "contains" => {
+            matches!(rest, [value] if value.label.is_none() && value.ty.as_ref() == Some(&item))
+                && result == &Type::Builtin(Primitive::Bool)
+        }
+        "concat" => {
+            matches!(
+                storage,
+                Primitive::Vec | Primitive::Deque | Primitive::LinkedList
+            ) && matches!(rest, [rhs] if rhs.label.is_none() && rhs.ty.as_ref() == Some(receiver))
+                && result == receiver
+        }
+        "get" => match arguments.as_ref() {
+            [element]
+                if matches!(
+                    storage,
+                    Primitive::Vec | Primitive::Deque | Primitive::LinkedList
+                ) =>
+            {
+                matches!(rest, [index] if index.label == Some(Name::new("at")) && index.ty == Some(Type::Builtin(Primitive::Int64)))
+                    && enum_item(result, "Option", std::slice::from_ref(element))
+            }
+            [key, value] => {
+                matches!(rest, [index] if index.label.is_none() && index.ty.as_ref() == Some(key))
+                    && enum_item(result, "Option", std::slice::from_ref(value))
+            }
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 #[cfg(test)]

@@ -5,10 +5,12 @@ import { Language, Parser, Query } from 'web-tree-sitter';
 const classes: Record<string, string> = {
   keyword: 'nv-keyword',
   'keyword.function': 'nv-keyword',
+  'constant.builtin': 'nv-keyword',
   comment: 'nv-comment',
   number: 'nv-number',
   string: 'nv-string',
   type: 'nv-type',
+  'type.interface': 'nv-type-interface',
   function: 'nv-function',
   'function.call': 'nv-function',
   'variable.parameter': 'nv-parameter',
@@ -28,6 +30,8 @@ const topLevelItems = new Set([
   'operation_impl',
   'inherent_impl',
   'type_declaration',
+  'trait_declaration',
+  'trait_impl',
 ]);
 
 let highlighter: ReturnType<typeof createHighlighter> | undefined;
@@ -58,7 +62,10 @@ async function createHighlighter() {
         const end = node.endIndex - prefix.length;
         const className = classes[name];
         return className && start >= 0 && end <= code.length ? [{ start, end, className }] : [];
-      }).sort((a, b) => a.start - b.start || a.end - b.end);
+      }).sort((a, b) =>
+        a.start - b.start || a.end - b.end ||
+        Number(b.className === 'nv-type-interface') - Number(a.className === 'nv-type-interface'),
+      );
     } finally {
       if (tree !== parsed) tree?.delete();
       parsed.delete();

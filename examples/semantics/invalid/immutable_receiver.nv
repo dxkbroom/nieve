@@ -1,0 +1,14 @@
+struct Counter {
+    var count: Int = 0,
+}
+
+impl Counter {
+    function increment(var self) -> Unit {
+        self.count = add(self.count, 1);
+    }
+}
+
+function frozen() -> Unit {
+    let counter = Counter();
+    counter.increment();
+}

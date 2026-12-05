@@ -1,0 +1,7 @@
+function cleanup(_ close: function() -> Unit) -> Unit {
+    defer { exit ->
+        match exit {
+            .Ok(()) -> close(),
+        };
+    }
+}

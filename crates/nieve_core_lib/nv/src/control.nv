@@ -4,8 +4,18 @@ pub function throw<E>(_ error: E) -> Never throws E;
 
 #[meta::doc(#:md("Runs a deferred action and materializes a `Result` instead of throwing."))]
 #[compiler::intrinsic("control.try")]
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
 pub function try<T, E>(_ action: T) -> Result<T, E>;
 
 #[meta::doc(#:md("Runs a deferred action and materializes a `Result` whose error is a `Report`."))]
 #[compiler::intrinsic("control.try_report")]
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
 pub function try_report<T, E>(_ action: T) -> Result<T, Report<E>>;
+
+#[meta::doc(#:md("Tests whether the value's runtime type is `T`."))]
+#[compiler::intrinsic("control.is")]
+pub function is<T>(_ value: Any) -> Bool;
+
+#[meta::doc(#:md("Returns the opposite boolean value."))]
+#[compiler::intrinsic("control.not")]
+pub function not(_ value: Bool) -> Bool;

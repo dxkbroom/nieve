@@ -1,0 +1,9 @@
+struct Constant {}
+
+trait Source<T> {
+    function read(self) -> T;
+}
+
+impl Source<Int> for Constant {
+    function read(self) -> Bool { true }
+}

@@ -101,6 +101,7 @@ pub struct ParameterSignature {
     pub binding: Option<String>,
     pub ty: Option<String>,
     pub has_default: bool,
+    pub mutable: bool,
 }
 
 /// An enum's name and variants, in declaration order.
@@ -220,7 +221,9 @@ impl PackageScope {
                                 CallableKind::CollectionConstructor
                             }
                             NodePath::OperationFunction { .. } => CallableKind::OperationFunction,
-                            NodePath::InherentFunction { .. } => {
+                            NodePath::InherentFunction { .. }
+                            | NodePath::TraitMethod { .. }
+                            | NodePath::TraitFunction { .. } => {
                                 if is_self_receiver(declaration) {
                                     CallableKind::Method
                                 } else {
@@ -292,7 +295,12 @@ impl PackageScope {
                 .collect(),
             constants: self.constants[file]
                 .iter()
-                .map(|(name, (_, ty))| (name.to_string(), ty.as_ref().map(ToString::to_string)))
+                .map(|(name, constant)| {
+                    (
+                        name.to_string(),
+                        constant.definition.1.as_ref().map(ToString::to_string),
+                    )
+                })
                 .collect(),
         }
     }
@@ -325,6 +333,7 @@ impl PackageScope {
                         .map(|binding| binding.text.to_string()),
                     ty: parameter.ty.as_ref().map(ToString::to_string),
                     has_default: parameter.has_default,
+                    mutable: parameter.mutable,
                 })
                 .collect(),
             return_type: function.return_type.as_ref().map(ToString::to_string),

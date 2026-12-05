@@ -1,0 +1,12 @@
+struct Timeout {}
+struct Invalid { reason: String }
+enum Missing { File { path: String }, Configuration }
+
+function describe(_ issue: Missing | Timeout | Invalid) -> String {
+    match issue {
+        .File(path:) -> path,
+        Missing::Configuration -> "configuration",
+        Timeout() -> "timed out",
+        Invalid(reason:) -> reason,
+    }
+}

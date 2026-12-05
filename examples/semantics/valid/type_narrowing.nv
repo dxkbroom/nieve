@@ -1,0 +1,10 @@
+function number_or_zero(_ value: Int | String) -> Int {
+    if is<Int>(value) { value } else { 0 }
+}
+
+function number_after_exit(_ value: Int | String) -> Int throws NotNumber {
+    if not(is<Int>(value)) { throw(NotNumber()) };
+    value
+}
+
+struct NotNumber {}

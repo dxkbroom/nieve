@@ -9,43 +9,64 @@ Use `[element, element]` for elements and `[key: value]` for entries. Keys, valu
 expressions. A trailing comma is allowed.
 
 ```nieve
-let readings = [10, 20, 10];
-let counts = ["cold": 2, "warm": 1];
-let unique = Set [10, 20, 10];
-let ordered = IndexMap ["cold": 2, "warm": 1];
-```
-
-With no target type, an element initializer produces a `List<T>` and an entry initializer produces a
-`Map<K, V>`. Inference checks all elements against a single element type, or all keys and all values
-against their respective types.
-
-A binding annotation, parameter, or return type can select a different collection. An explicit
-prefix selects the collection directly. Use `[]` for an empty element initializer and `[:]` for an
-empty entry initializer. An empty initializer needs concrete type arguments from its prefix or
-context.
-
-```nieve
-function empty_counts() -> Map<String, Int> {
-    [:]
-}
-
-function selected() -> Set<Int> {
-    let values = Set<Int> [];
-    values
+function samples() -> Unit {
+    let readings = [10, 20, 10];
+    let counts = ["cold": 2, "warm": 1];
+    let unique = Set [10, 20, 10];
+    let queue: Deque<Int> = [10, 20];
+    let ordered: IndexMap<String, Int> = [:];
 }
 ```
 
-When distinct overloads can accept the same bare initializer, the call is ambiguous. Add a target
-prefix to select an overload. The language server offers quick fixes for viable targets.
+Bare element literals construct `Vec<T>`. Bare entry literals construct `IndexMap<K, V>`.
+The prefix `Set [values]` constructs an `IndexSet<T>`.
+
+## Select storage
+
+A binding annotation, parameter, return type, or explicit prefix can select storage. Empty
+initializers `[]` and `[:]` need type arguments from a prefix or their context.
+
+| Storage | Behavior | Order |
+| :--- | :--- | :--- |
+| `Vec<T>` | `List<T>` | Contiguous sequence |
+| `Deque<T>` | `List<T>` | Sequence with updates at both ends |
+| `LinkedList<T>` | `List<T>` | Node-based sequence |
+| `HashSet<T>` | `Set<T>` | Unordered |
+| `IndexSet<T>` | `Set<T>` | Insertion order |
+| `TreeSet<T>` | `Set<T>` | By element |
+| `HashMap<K, V>` | `Map<K, V>` | Unordered |
+| `IndexMap<K, V>` | `Map<K, V>` | Insertion order |
+| `TreeMap<K, V>` | `Map<K, V>` | By key |
+
+Hash-based storage requires the `equals` and `hash` operations on its keys or elements. Tree
+storage requires `less_than`. The operations compare the key or element values.
+
+`Collection`, `List`, `Set`, and `Map` are [traits](traits.md). A trait annotation keeps the trait
+as the type of the binding and selects the trait's default storage for a literal. For example,
+`List<Int>` selects `Vec<Int>`, and `Map<String, Int>` selects `IndexMap<String, Int>`. Choose
+`Vec<T>` where you need storage-specific methods such as `push`.
 
 ```nieve
-publish(Set [1, 2]);
-publish(List [1, 2]);
+function first(_ readings: List<Int>) -> Option<Int> {
+    readings.get(at: 0)
+}
+
+function store() -> Option<Int> {
+    var readings: Vec<Int> = [10];
+    readings.push(20);
+    first(readings)
+}
 ```
+
+When distinct overloads can accept the same bare initializer, the call is ambiguous. An explicit
+prefix such as `HashSet [1, 2]` can select one. The language server offers fixes for viable targets.
+
+Use [`for`](loops.md#iterate-with-for) to iterate over a collection. A map yields pairs of type
+`Entry<K, V>`, which you can destructure with `Entry(key:, value:)`.
 
 ## Custom collections
 
-A struct can implement the built-in `FromElements` or `FromEntries` trait in the file that declares
+A struct can implement the `FromElements` or `FromEntries` trait in the file that declares
 it. Each trait permits one conformance per struct. The associated types specify what the checker
 accepts inside the brackets. Use their names in the construction method’s signature. The checker
 resolves them to the types assigned in that `impl`.
@@ -54,13 +75,13 @@ resolves them to the types assigned in that `impl`.
 
 ```nieve
 struct Readings {
-    values: List<Int>
+    values: Vec<Int>
 }
 
 impl FromElements for Readings {
     type Element = Int;
 
-    function from_elements(_ values: List<Element>) -> Self {
+    function from_elements(_ values: Vec<Element>) -> Self {
         Readings(values: values)
     }
 }
@@ -78,14 +99,14 @@ both entries for the same zone.
 
 ```nieve
 struct ZoneReport {
-    entries: List<Entry<Int, String>>
+    entries: Vec<Entry<Int, String>>
 }
 
 impl FromEntries for ZoneReport {
     type Key = Int;
     type Value = String;
 
-    function from_entries(_ entries: List<Entry<Key, Value>>) -> Self {
+    function from_entries(_ entries: Vec<Entry<Key, Value>>) -> Self {
         ZoneReport(entries: entries)
     }
 }
@@ -97,6 +118,3 @@ function zone_report() -> ZoneReport {
 
 Read an entry’s fields with `entry.key` and `entry.value`. The collection determines what to do with
 equal elements or keys. A custom construction function can declare a typed error.
-
-The checker supports these two built-in construction traits for concrete structs. General trait
-declarations, generic structs, and user-defined trait bounds are design work.

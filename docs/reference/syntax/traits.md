@@ -1,0 +1,67 @@
+---
+id: nv::syntax::traits
+aliases: [trait, traits, effects, suspend, when]
+title: Traits and effects
+description: Share callable signatures across types and describe their effects.
+---
+
+A trait names methods, associated types, and associated effects. An `impl Trait for Type`
+provides the method bodies and chooses the associated items.
+
+```nieve
+trait Source<T> {
+    effect Read;
+    function read(var self) -> T effects Read;
+}
+
+struct Counter {
+    var value: Int,
+}
+
+impl Source<Int> for Counter {
+    effect Read = ;
+
+    function read(var self) -> Int {
+        self.value = add(self.value, 1);
+        self.value
+    }
+}
+```
+
+A method in an implementation can have fewer effects than its trait method allows. The clause
+`effect Read = ;` chooses the empty effect set. A trait method with no effect clause allows
+neither errors nor suspension.
+
+Use `type Name: Bound;` to declare an associated type with a trait bound. In the implementation,
+choose its type with `type Name = Type;`. An associated type can also be declared without a bound.
+
+## Generic bounds
+
+A `when` clause can require a trait on a type parameter. Use `T::Item` for an associated type
+and `effects T::Read` to propagate an associated effect.
+
+```nieve
+function read<S>(_ var source: S) -> Int effects S::Read when S: Source<Int> {
+    source.read()
+}
+```
+
+For an associated effect, `NonSuspending` requires that it cannot suspend, and `Infallible`
+requires that it cannot throw.
+
+## Trait-typed values
+
+A trait can describe a value whose concrete type is chosen by the caller. A call through that
+type uses the selected implementation. The associated effects of a trait-typed value default
+to the empty set. Use labeled arguments to select associated items, for example
+`Source<String, Read: suspend throws Offline>`.
+
+## Suspension
+
+Use `effects suspend` to allow suspension, or `effects suspend throws Offline` to allow both
+suspension and the named error. Calls to suspending functions use ordinary call syntax. A plain
+`throws` clause limits which errors a function can throw and leaves suspension to inference.
+An `effects` clause limits both. Constants and parameter defaults cannot suspend.
+
+The prelude exposes `Iterator<T>` and `Iterable<T>` from `nv::iter`. Both work with
+[`for`](loops.md#iterate-with-for).

@@ -70,7 +70,7 @@ type Sender = function(_ body: String) -> String;`;
 
 const stageDefaults = `${requestFunction}
 
-function base(for route: String) -> Int { 250 }
+function base(using route: String) -> Int { 250 }
 
 function with_slack(_ timeout: Int, extra: Int = 50) -> Int {
     extend(timeout, by: extra)
@@ -199,17 +199,17 @@ function connect_to() -> Int {
             id: 'stage-default', label: 'Preserve a default with $',
             code: `${stageDefaults}
 
-function policy() -> function(for route: String) -> Int {
+function policy() -> function(using route: String) -> Int {
     base >> with_slack($, extra: $)
 }`,
-            explanation: '`with_slack` accepts the previous result and defaults its second slot. The composed policy keeps `for:` from `base`.',
+            explanation: '`with_slack` accepts the previous result and defaults its second slot. The composed policy keeps `using:` from `base`.',
             focus: '    base >> with_slack($, extra: $)',
           },
           {
             id: 'stage-required', label: 'Use a bare function value',
             code: `${stageDefaults}
 
-function policy() -> function(for route: String) -> Int {
+function policy() -> function(using route: String) -> Int {
     base >> with_slack
 }`,
             explanation: 'The bare function value has two required arguments. The preceding stage supplies only the timeout. Bind the second slot with `with_slack($, extra: 50)` or write an adapter.',
@@ -223,10 +223,10 @@ function has_timeout(_ timeout: Int) -> Bool {
     less_than(0, timeout)
 }
 
-function policy() -> function(for route: String) -> Bool {
+function policy() -> function(using route: String) -> Bool {
     base >> with_slack($, extra: 50) >> has_timeout
 }`,
-            explanation: 'The intermediate stages pass an `Int`. The callable still takes `for:` and now returns `Bool`.',
+            explanation: 'The intermediate stages pass an `Int`. The callable still takes `using:` and now returns `Bool`.',
             focus: '    base >> with_slack($, extra: 50) >> has_timeout',
           },
         ],

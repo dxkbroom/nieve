@@ -40,11 +40,14 @@ pub enum TypeKind {
     Named {
         name: Text,
         arguments: Vec<TypeName>,
+        associated: Vec<(Text, AssociatedArgument)>,
     },
     Function {
+        annotations: Vec<Annotation>,
         parameters: Vec<Parameter>,
         return_type: Option<Box<TypeName>>,
         error_type: Option<Box<TypeName>>,
+        effects: Option<Box<EffectSpec>>,
     },
     Union {
         members: Vec<TypeName>,
@@ -54,10 +57,66 @@ pub enum TypeKind {
 impl TypeName {
     pub fn named(&self) -> Option<(&Text, &[TypeName])> {
         match &self.kind {
-            TypeKind::Named { name, arguments } => Some((name, arguments)),
+            TypeKind::Named {
+                name, arguments, ..
+            } => Some((name, arguments)),
             TypeKind::Function { .. } | TypeKind::Union { .. } => None,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AssociatedArgument {
+    Type(TypeName),
+    Effect(EffectSpec),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectSpec {
+    pub span: Range<usize>,
+    pub suspends: bool,
+    pub errors: Option<TypeName>,
+    pub projection: Option<Text>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Constraint {
+    pub subject: Text,
+    pub bound: TypeName,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trait {
+    pub span: Range<usize>,
+    pub name: Text,
+    pub public: bool,
+    pub type_parameters: Vec<Text>,
+    pub parents: Vec<TypeName>,
+    pub associated_types: Vec<(Text, Option<TypeName>)>,
+    pub associated_effects: Vec<Text>,
+    pub methods: Vec<Function>,
+    pub annotations: Vec<Annotation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraitImpl {
+    pub span: Range<usize>,
+    pub public: bool,
+    pub type_parameters: Vec<Text>,
+    pub target: TypeName,
+    pub trait_type: TypeName,
+    pub constraints: Vec<Constraint>,
+    pub associated_types: Vec<(Text, TypeName)>,
+    pub associated_effects: Vec<(Text, Option<EffectSpec>)>,
+    pub functions: Vec<Function>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiteralDefaults {
+    pub integer: Text,
+    pub fractional: Text,
+    pub elements: Option<Text>,
+    pub entries: Option<Text>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -71,9 +130,11 @@ pub struct SourceFile {
     pub operations: Vec<Operation>,
     pub operation_impls: Vec<OperationImpl>,
     pub inherent_impls: Vec<InherentImpl>,
+    pub traits: Vec<Trait>,
+    pub trait_impls: Vec<TraitImpl>,
     pub activations: Vec<ModuleImport>,
     pub exports: Vec<ModuleImport>,
-    pub literal_defaults: Option<(Text, Text)>,
+    pub literal_defaults: Option<LiteralDefaults>,
     pub types: Vec<TypeDeclaration>,
 }
 
@@ -89,10 +150,12 @@ pub enum Item {
     Operation(Operation),
     OperationImpl(OperationImpl),
     InherentImpl(InherentImpl),
+    Trait(Trait),
+    TraitImpl(TraitImpl),
     Activation(ModuleImport),
     CoreDirective {
         export: Option<ModuleImport>,
-        literal_defaults: Option<(Text, Text)>,
+        literal_defaults: Option<LiteralDefaults>,
     },
     Type(TypeDeclaration),
 }
@@ -119,6 +182,8 @@ impl SourceFile {
             Item::Operation(item) => self.operations.push(item),
             Item::OperationImpl(item) => self.operation_impls.push(item),
             Item::InherentImpl(item) => self.inherent_impls.push(item),
+            Item::Trait(item) => self.traits.push(item),
+            Item::TraitImpl(item) => self.trait_impls.push(item),
             Item::Activation(item) => self.activations.push(item),
             Item::CoreDirective {
                 export,
@@ -136,9 +201,15 @@ impl SourceFile {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Annotation {
-    pub markdown: bool,
     pub name: Text,
-    pub content: Literal,
+    pub content: AnnotationContent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnnotationContent {
+    String(Literal),
+    Markdown(Literal),
+    Arguments(Vec<Argument>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -251,12 +322,15 @@ pub struct Function {
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,
     pub error_type: Option<TypeName>,
+    pub effects: Option<EffectSpec>,
+    pub constraints: Vec<Constraint>,
     pub body: Option<Block>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parameter {
     pub span: Range<usize>,
+    pub mutable: bool,
     pub external_label: ParameterLabel,
     pub binding: Option<Text>,
     pub ty: Option<TypeName>,
@@ -289,14 +363,20 @@ pub enum BindingKind {
 pub struct Binding {
     pub span: Range<usize>,
     pub kind: BindingKind,
+    pub public: bool,
     pub name: Option<Text>,
     pub ty: Option<TypeName>,
     pub value: Option<Expr>,
+    pub pattern: Option<Pattern>,
+    pub else_branch: Option<Box<Block>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Statement {
     Binding(Binding),
+    While(WhileLoop),
+    For(ForLoop),
+    Defer(Defer),
     Assignment {
         span: Range<usize>,
         target: Option<Expr>,
@@ -306,6 +386,39 @@ pub enum Statement {
         span: Range<usize>,
         value: Option<Expr>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Defer {
+    pub span: Range<usize>,
+    pub exit: Option<Text>,
+    pub body: Box<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhileLoop {
+    pub span: Range<usize>,
+    pub label: Option<Text>,
+    pub condition: Option<Expr>,
+    pub pattern: Option<Pattern>,
+    pub body: Box<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForLoop {
+    pub span: Range<usize>,
+    pub label: Option<Text>,
+    pub pattern: Option<Pattern>,
+    pub iterable: Option<Expr>,
+    pub body: Box<Block>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JumpKind {
+    Break,
+    Continue,
+    Return,
+    Give,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -338,6 +451,7 @@ pub enum Expr {
         items: Vec<CollectionItem>,
     },
     Boolean(Literal),
+    Unit(Range<usize>),
     Block(Box<Block>),
     Lambda {
         span: Range<usize>,
@@ -377,12 +491,69 @@ pub enum Expr {
         type_arguments: Option<Vec<TypeName>>,
         arguments: Option<Vec<Argument>>,
     },
+    Borrow {
+        span: Range<usize>,
+        target: Box<Expr>,
+    },
+    Jump {
+        span: Range<usize>,
+        kind: JumpKind,
+        label: Option<Text>,
+        value: Option<Box<Expr>>,
+    },
+    Match {
+        span: Range<usize>,
+        scrutinee: Box<Expr>,
+        arms: Vec<MatchArm>,
+    },
     If {
         span: Range<usize>,
         condition: Box<Expr>,
+        pattern: Option<Pattern>,
         then_branch: Box<Block>,
         else_branch: Option<Box<Block>>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchArm {
+    pub span: Range<usize>,
+    pub pattern: Option<Pattern>,
+    pub guard: Option<Expr>,
+    pub value: Option<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pattern {
+    pub span: Range<usize>,
+    pub kind: PatternKind,
+    pub alias: Option<Text>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PatternKind {
+    Wildcard,
+    Bind(Text),
+    Path(Text),
+    Unit,
+    Boolean(bool),
+    Integer(Literal),
+    String(Literal),
+    Constructor {
+        name: Text,
+        shorthand: bool,
+        arguments: Option<Vec<PatternArgument>>,
+        arguments_span: Option<Range<usize>>,
+        arguments_open: bool,
+        rest: bool,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternArgument {
+    pub span: Range<usize>,
+    pub label: Option<Text>,
+    pub pattern: Option<Pattern>,
 }
 
 /// Tokens in the dollar-sign family: `$`, `$$`, and `$n`.
@@ -414,13 +585,14 @@ pub struct CollectionItem {
 
 impl Expr {
     pub fn is_partial_hole(&self) -> bool {
-        matches!(
-            self,
+        match self {
+            Self::Borrow { target, .. } => target.is_partial_hole(),
             Self::Dollar {
                 kind: DollarKind::Hole,
                 ..
-            }
-        )
+            } => true,
+            _ => false,
+        }
     }
 }
 
@@ -474,6 +646,7 @@ mod tests {
             parameters,
             return_type,
             error_type,
+            ..
         } = &action.ty.as_ref().unwrap().kind
         else {
             panic!("parameter type: {:?}", action.ty);

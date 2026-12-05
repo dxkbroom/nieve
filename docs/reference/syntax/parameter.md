@@ -5,11 +5,16 @@ title: Function parameters
 description: A parameter has a local binding and can have an external label.
 ---
 
-| Declaration | At the call site | In the body |
-| :--- | :--- | :--- |
-| `first: Int` | `first:` | `first` |
-| `second input: Int` | `second:` | `input` |
-| `_ fallback: Int` | Positional | `fallback` |
+| Declaration | At the call site | In the body | Mode |
+| :--- | :--- | :--- | :--- |
+| `first: Int` | `first: value` | `first` | Value |
+| `second input: Int` | `second: value` | `input` | Value |
+| `_ fallback: Int` | `value` | `fallback` | Value |
+| `to var amount: Int` | `to: &place` | `amount` | Writable |
+| `_ var amount: Int` | `&place` | `amount` | Writable |
+
+Use `var amount: Int` when the label and binding have the same name.
+[Writable parameters](mutation.md) require `&` and cannot take a default.
 
 ## Example
 

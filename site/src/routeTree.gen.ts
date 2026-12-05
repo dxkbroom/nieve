@@ -19,6 +19,7 @@ import { Route as DocsChar123Char125DotmdRouteImport } from './routes/docs/{$}[.
 import { Route as DocsChar123Char125DottxtRouteImport } from './routes/docs/{$}[.]txt'
 import { Route as GuidesIndexRouteImport } from './routes/guides/index'
 import { Route as GuidesChapterRouteImport } from './routes/guides/$chapter'
+import { Route as GuidesControlFlowSplatRouteImport } from './routes/guides/control-flow/$'
 import { Route as OgDocsSplatRouteImport } from './routes/og/docs/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -72,6 +73,11 @@ const GuidesChapterRoute = GuidesChapterRouteImport.update({
   path: '/guides/$chapter',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GuidesControlFlowSplatRoute = GuidesControlFlowSplatRouteImport.update({
+  id: '/guides/control-flow/$',
+  path: '/guides/control-flow/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OgDocsSplatRoute = OgDocsSplatRouteImport.update({
   id: '/og/docs/$',
   path: '/og/docs/$',
@@ -89,6 +95,7 @@ export interface FileRoutesByFullPath {
   '/docs/{$}.txt': typeof DocsChar123Char125DottxtRoute
   '/guides/$chapter': typeof GuidesChapterRoute
   '/guides/': typeof GuidesIndexRoute
+  '/guides/control-flow/$': typeof GuidesControlFlowSplatRoute
   '/og/docs/$': typeof OgDocsSplatRoute
 }
 export interface FileRoutesByTo {
@@ -102,6 +109,7 @@ export interface FileRoutesByTo {
   '/docs/{$}.txt': typeof DocsChar123Char125DottxtRoute
   '/guides/$chapter': typeof GuidesChapterRoute
   '/guides': typeof GuidesIndexRoute
+  '/guides/control-flow/$': typeof GuidesControlFlowSplatRoute
   '/og/docs/$': typeof OgDocsSplatRoute
 }
 export interface FileRoutesById {
@@ -116,6 +124,7 @@ export interface FileRoutesById {
   '/docs/{$}.txt': typeof DocsChar123Char125DottxtRoute
   '/guides/$chapter': typeof GuidesChapterRoute
   '/guides/': typeof GuidesIndexRoute
+  '/guides/control-flow/$': typeof GuidesControlFlowSplatRoute
   '/og/docs/$': typeof OgDocsSplatRoute
 }
 export interface FileRouteTypes {
@@ -131,6 +140,7 @@ export interface FileRouteTypes {
     | '/docs/{$}.txt'
     | '/guides/$chapter'
     | '/guides/'
+    | '/guides/control-flow/$'
     | '/og/docs/$'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -144,6 +154,7 @@ export interface FileRouteTypes {
     | '/docs/{$}.txt'
     | '/guides/$chapter'
     | '/guides'
+    | '/guides/control-flow/$'
     | '/og/docs/$'
   id:
     | '__root__'
@@ -157,6 +168,7 @@ export interface FileRouteTypes {
     | '/docs/{$}.txt'
     | '/guides/$chapter'
     | '/guides/'
+    | '/guides/control-flow/$'
     | '/og/docs/$'
   fileRoutesById: FileRoutesById
 }
@@ -171,6 +183,7 @@ export interface RootRouteChildren {
   DocsChar123Char125DottxtRoute: typeof DocsChar123Char125DottxtRoute
   GuidesChapterRoute: typeof GuidesChapterRoute
   GuidesIndexRoute: typeof GuidesIndexRoute
+  GuidesControlFlowSplatRoute: typeof GuidesControlFlowSplatRoute
   OgDocsSplatRoute: typeof OgDocsSplatRoute
 }
 
@@ -246,6 +259,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GuidesChapterRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/guides/control-flow/$': {
+      id: '/guides/control-flow/$'
+      path: '/guides/control-flow/$'
+      fullPath: '/guides/control-flow/$'
+      preLoaderRoute: typeof GuidesControlFlowSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/og/docs/$': {
       id: '/og/docs/$'
       path: '/og/docs/$'
@@ -267,6 +287,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsChar123Char125DottxtRoute: DocsChar123Char125DottxtRoute,
   GuidesChapterRoute: GuidesChapterRoute,
   GuidesIndexRoute: GuidesIndexRoute,
+  GuidesControlFlowSplatRoute: GuidesControlFlowSplatRoute,
   OgDocsSplatRoute: OgDocsSplatRoute,
 }
 export const routeTree = rootRouteImport

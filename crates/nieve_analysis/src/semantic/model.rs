@@ -42,6 +42,7 @@ pub(super) struct Reference {
 }
 
 pub(super) struct Parameter {
+    pub(super) mutable: bool,
     pub(super) binding: Option<SpannedName>,
     pub(super) binding_id: Option<DefKey>,
     pub(super) label: Option<Name>,
@@ -56,6 +57,7 @@ pub(super) struct Parameter {
 impl Clone for Parameter {
     fn clone(&self) -> Self {
         Self {
+            mutable: self.mutable,
             binding: self.binding.clone(),
             binding_id: self.binding_id,
             label: self.label,
@@ -77,7 +79,8 @@ impl Parameter {
 
 impl PartialEq for Parameter {
     fn eq(&self, other: &Self) -> bool {
-        self.binding == other.binding
+        self.mutable == other.mutable
+            && self.binding == other.binding
             && self.binding_id == other.binding_id
             && self.label == other.label
             && self.label_id == other.label_id
@@ -103,7 +106,11 @@ pub(crate) struct FunctionInfo {
     /// Owner of the locals declared in this callable's bodies.
     pub(super) body: BodyKey,
     pub(super) error_type: Option<Type>,
+    pub(super) effect_clause: Option<super::types::EffectSet>,
+    pub(super) bounds: super::resolve::traits::Bounds,
+    pub(super) trait_effect_bound: Option<super::types::EffectSet>,
     pub(super) intrinsic: Option<String>,
+    pub(crate) contracts: Vec<super::contracts::DeclaredContract>,
 }
 
 impl FunctionInfo {
@@ -148,6 +155,9 @@ pub(crate) struct Local {
     pub(super) declaration: usize,
     pub(super) ty: Option<Type>,
     pub(super) kind: BindingKind,
+    pub(super) var_parameter_depth: Option<usize>,
+    pub(super) let_keyword: Option<Range<usize>>,
+    pub(super) type_annotation: Option<Range<usize>>,
     pub(super) show_type_hint: bool,
 }
 
@@ -155,6 +165,8 @@ impl Local {
     pub(crate) fn map_visible(&mut self, map: &dyn Fn(Range<usize>) -> Range<usize>) {
         let span = self.visible.clone();
         self.visible = map(span);
+        self.let_keyword = self.let_keyword.take().map(map);
+        self.type_annotation = self.type_annotation.take().map(map);
     }
 }
 
@@ -199,6 +211,12 @@ pub struct SemanticModel {
     /// Byte offset of `.` in a contextual variant shorthand, with the expected enum.
     pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
     pub(crate) enum_variants: HashMap<ItemKey, Vec<EnumVariantSymbol>>,
+    pub(crate) pattern_fields: Vec<PatternFields>,
+    pub(super) refinement_calls: Vec<super::resolve::narrowing::RefinementCall>,
+    pub(super) place_writes: Vec<DefKey>,
+    pub(super) lambda_gives: Vec<(usize, Type, Range<usize>)>,
+    pub(super) crossed_lambdas: Vec<usize>,
+    pub(super) cleanup_scopes: Vec<CleanupScope>,
     pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) methods: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
@@ -240,6 +258,18 @@ pub(crate) struct EnumVariantSymbol {
     /// Positional or named payloads insert `()` so the value can be typed immediately.
     pub(crate) has_payload: bool,
 }
+#[derive(Clone)]
+pub(crate) struct CleanupScope {
+    pub(super) span: Range<usize>,
+    pub(super) last_in_first_out: Vec<Range<usize>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct PatternFields {
+    pub(crate) offset: usize,
+    pub(crate) labels: Vec<(Name, String)>,
+}
+
 impl SemanticModel {
     pub(crate) fn effect_targets(
         &self,
@@ -267,9 +297,15 @@ impl SemanticModel {
         self.diagnostics
             .iter_mut()
             .for_each(|item| range(&mut item.span));
-        self.locals
-            .iter_mut()
-            .for_each(|item| range(&mut item.visible));
+        self.locals.iter_mut().for_each(|item| {
+            range(&mut item.visible);
+            if let Some(keyword) = &mut item.let_keyword {
+                range(keyword);
+            }
+            if let Some(annotation) = &mut item.type_annotation {
+                range(annotation);
+            }
+        });
         self.calls.iter_mut().for_each(|item| range(&mut item.span));
         self.effects
             .iter_mut()
@@ -279,6 +315,15 @@ impl SemanticModel {
         }
         for (offset, _) in &mut self.enum_shorthands {
             position(offset);
+        }
+        for cleanup in &mut self.cleanup_scopes {
+            range(&mut cleanup.span);
+            for registration in &mut cleanup.last_in_first_out {
+                range(registration);
+            }
+        }
+        for fields in &mut self.pattern_fields {
+            position(&mut fields.offset);
         }
         for throws in &mut self.inferred_throws {
             position(&mut throws.offset);
@@ -294,6 +339,10 @@ impl SemanticModel {
         {
             *offset = map(*owner, *offset);
         }
+    }
+
+    pub(crate) fn extend_diagnostics(&mut self, diagnostics: impl IntoIterator<Item = Diagnostic>) {
+        self.diagnostics.extend(diagnostics);
     }
 
     /// Replace the diagnostics with `diagnostics`, computed per file by the database.
@@ -324,6 +373,10 @@ impl SemanticModel {
                 .iter()
                 .map(|(key, variants)| (*key, variants.clone())),
         );
+        self.cleanup_scopes
+            .extend(body.cleanup_scopes.iter().cloned());
+        self.pattern_fields
+            .extend(body.pattern_fields.iter().cloned());
         self.call_fixes.extend(body.call_fixes.iter().cloned());
         self.inferred_throws
             .extend(body.inferred_throws.iter().cloned());
@@ -434,6 +487,24 @@ impl SemanticModel {
             .iter()
             .rev()
             .filter(move |local| contains(&local.visible, offset))
+    }
+
+    pub(crate) fn trait_occurrences(&self) -> Vec<(Range<usize>, bool)> {
+        let mut occurrences: Vec<_> = self
+            .declarations
+            .iter()
+            .filter(|entry| entry.kind == SymbolKind::Trait)
+            .map(|entry| (entry.span.clone(), true))
+            .chain(
+                self.references
+                    .iter()
+                    .filter(|entry| entry.kind == SymbolKind::Trait)
+                    .map(|entry| (entry.span.clone(), false)),
+            )
+            .collect();
+        occurrences.sort_by_key(|(span, declaration)| (span.start, span.end, !declaration));
+        occurrences.dedup_by(|(span, _), (previous, _)| span == previous);
+        occurrences
     }
 
     /// Spans that denote the same declaration as the occurrence at `offset`.

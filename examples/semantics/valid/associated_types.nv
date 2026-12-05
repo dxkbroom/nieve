@@ -1,0 +1,32 @@
+trait Reader<T> {
+    function read(self) -> T;
+}
+
+trait Factory<T> {
+    type ReaderType: Reader<T>;
+    function reader(self) -> ReaderType;
+}
+
+struct Constant {}
+struct ConstantFactory {}
+
+impl Reader<Int> for Constant {
+    function read(self) -> Int { 1 }
+}
+
+impl Factory<Int> for ConstantFactory {
+    type ReaderType = Constant;
+    function reader(self) -> ReaderType { Constant() }
+}
+
+function reader<F>(_ factory: F) -> F::ReaderType when F: Factory<Int> {
+    factory.reader()
+}
+
+function read_factory(_ factory: Factory<Int, ReaderType: Constant>) -> Int {
+    factory.reader().read()
+}
+
+function read_constant() -> Int {
+    reader(ConstantFactory()).read()
+}

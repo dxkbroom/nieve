@@ -1,0 +1,4 @@
+#[contract::calls_in_place(action, count: .Unknown)]
+function save(_ action: function() -> Unit) -> function() -> Unit {
+    action
+}

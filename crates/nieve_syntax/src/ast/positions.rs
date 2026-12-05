@@ -3,13 +3,18 @@
 //! Analysis moves items into position-independent coordinates so that an edit inside one item
 //! leaves the others equal. This visitor is the one place that knows where positions live.
 
+use super::{
+    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, LiteralDefaults, Trait, TraitImpl,
+    WhileLoop,
+};
 use std::ops::Range;
 
 use super::{
-    Annotation, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum, EnumField,
-    EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, ModuleImport,
-    Operation, OperationImpl, Parameter, ParameterLabel, SourceFile, Statement, Struct, Text,
-    TypeDeclaration, TypeKind, TypeName,
+    Annotation, AnnotationContent, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum,
+    EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
+    MatchArm, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, Pattern,
+    PatternArgument, PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind,
+    TypeName,
 };
 
 /// Visit every byte position of a node, letting `map` replace it.
@@ -75,7 +80,7 @@ fields! {
     TypeName { span, kind }
     SourceFile {
         imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
-        inherent_impls, activations, exports, literal_defaults, types
+        inherent_impls, traits, trait_impls, activations, exports, literal_defaults, types
     }
     Annotation { name, content }
     Operation { name, annotations }
@@ -91,13 +96,55 @@ fields! {
     Field { span, name, ty, default }
     Function {
         header_start, annotations, span, name, type_parameters, parameters, return_type,
-        error_type, body
+        error_type, effects, constraints, body
+    }
+    EffectSpec { span, errors, projection }
+    Constraint { subject, bound }
+    LiteralDefaults { integer, fractional, elements, entries }
+    Trait { span, name, type_parameters, parents, associated_types, associated_effects, methods, annotations }
+    TraitImpl {
+        span, type_parameters, target, trait_type, constraints, associated_types, associated_effects, functions
     }
     Parameter { span, external_label, binding, ty, default }
     Block { span, statements, tail, scope_end }
-    Binding { span, name, ty, value }
+    Binding { span, name, ty, value, pattern, else_branch }
     Argument { span, label, value }
     CollectionItem { key, value }
+    WhileLoop { span, label, condition, pattern, body }
+    ForLoop { span, label, pattern, iterable, body }
+    Defer { span, exit, body }
+    MatchArm { span, pattern, guard, value }
+    Pattern { span, kind, alias }
+    PatternArgument { span, label, pattern }
+}
+
+impl MapPositions for AnnotationContent {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::String(value) | Self::Markdown(value) => value.map_positions(map),
+            Self::Arguments(arguments) => arguments.map_positions(map),
+        }
+    }
+}
+
+impl MapPositions for PatternKind {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Bind(name) | Self::Path(name) => name.map_positions(map),
+            Self::Integer(value) | Self::String(value) => value.map_positions(map),
+            Self::Constructor {
+                name,
+                arguments,
+                arguments_span,
+                ..
+            } => {
+                name.map_positions(map);
+                arguments.map_positions(map);
+                arguments_span.map_positions(map);
+            }
+            Self::Wildcard | Self::Unit | Self::Boolean(_) => {}
+        }
+    }
 }
 
 impl MapPositions for Item {
@@ -112,6 +159,8 @@ impl MapPositions for Item {
             Self::Operation(item) => item.map_positions(map),
             Self::OperationImpl(item) => item.map_positions(map),
             Self::InherentImpl(item) => item.map_positions(map),
+            Self::Trait(item) => item.map_positions(map),
+            Self::TraitImpl(item) => item.map_positions(map),
             Self::CoreDirective {
                 export,
                 literal_defaults,
@@ -137,20 +186,38 @@ impl MapPositions for EnumPayload {
 impl MapPositions for TypeKind {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
-            Self::Named { name, arguments } => {
+            Self::Named {
+                name,
+                arguments,
+                associated,
+            } => {
                 name.map_positions(map);
                 arguments.map_positions(map);
+                associated.map_positions(map);
             }
             Self::Function {
+                annotations,
                 parameters,
                 return_type,
                 error_type,
+                effects,
             } => {
+                annotations.map_positions(map);
                 parameters.map_positions(map);
                 return_type.map_positions(map);
                 error_type.map_positions(map);
+                effects.map_positions(map);
             }
             Self::Union { members } => members.map_positions(map),
+        }
+    }
+}
+
+impl MapPositions for AssociatedArgument {
+    fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
+        match self {
+            Self::Type(ty) => ty.map_positions(map),
+            Self::Effect(effects) => effects.map_positions(map),
         }
     }
 }
@@ -168,6 +235,9 @@ impl MapPositions for Statement {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
             Self::Binding(binding) => binding.map_positions(map),
+            Self::While(loop_) => loop_.map_positions(map),
+            Self::For(loop_) => loop_.map_positions(map),
+            Self::Defer(defer) => defer.map_positions(map),
             Self::Assignment {
                 span,
                 target,
@@ -189,7 +259,7 @@ impl MapPositions for Expr {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
             Self::Name(text) => text.map_positions(map),
-            Self::DefaultArgument(span) => span.map_positions(map),
+            Self::DefaultArgument(span) | Self::Unit(span) => span.map_positions(map),
             Self::Pipeline { span, left, stage } | Self::Compose { span, left, stage } => {
                 span.map_positions(map);
                 left.map_positions(map);
@@ -267,14 +337,36 @@ impl MapPositions for Expr {
                 type_arguments.map_positions(map);
                 arguments.map_positions(map);
             }
+            Self::Borrow { span, target } => {
+                span.map_positions(map);
+                target.map_positions(map);
+            }
+            Self::Jump {
+                span, label, value, ..
+            } => {
+                span.map_positions(map);
+                label.map_positions(map);
+                value.map_positions(map);
+            }
+            Self::Match {
+                span,
+                scrutinee,
+                arms,
+            } => {
+                span.map_positions(map);
+                scrutinee.map_positions(map);
+                arms.map_positions(map);
+            }
             Self::If {
                 span,
                 condition,
+                pattern,
                 then_branch,
                 else_branch,
             } => {
                 span.map_positions(map);
                 condition.map_positions(map);
+                pattern.map_positions(map);
                 then_branch.map_positions(map);
                 else_branch.map_positions(map);
             }

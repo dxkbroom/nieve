@@ -11,7 +11,7 @@ export const collections: Guide = {
     requests: {
       summary: 'Collect retry delays and store named defaults in a map.',
       explanation: 'An element initializer collects successive values. An entry initializer pairs names with values. The same element syntax can build a list or a set when context selects the target.',
-      detail: 'A bare initializer infers `List<T>` or `Map<K, V>`. The expected type can supply a different target, including a nested collection type.',
+      detail: 'A bare initializer infers `Vec<T>` or `IndexMap<K, V>`. The expected type can supply a different target, including a nested collection type.',
       probe: {
         title: 'Change the collection shape',
         prompt: 'Which part of the declaration tells Nieve what to build?',
@@ -22,7 +22,7 @@ export const collections: Guide = {
     let delays = [100, 250, 250];
     delays
 }`,
-            explanation: 'With no expected type at the binding, the elements infer a `List<Int>`.',
+            explanation: 'With no expected type at the binding, the elements infer a `Vec<Int>`.',
           },
           {
             id: 'collection-retry-set', label: 'Choose a set',
@@ -63,7 +63,7 @@ export const collections: Guide = {
     let observed = Set ["timeout", "retry", "timeout"];
     observed
 }`,
-            explanation: 'The prefix chooses `Set`. The elements supply `String`.',
+            explanation: 'The prefix chooses `IndexSet`. The elements supply `String`.',
           },
           {
             id: 'collection-log-indexmap', label: 'Use an ordered map',
@@ -83,7 +83,7 @@ export const collections: Guide = {
       title: 'Element and entry initializers',
       index: 'Identify the default collection, element type, key type, and value type.',
       summary: '`[a, b]` contains elements. `[key: value]` contains entries. Trailing commas are allowed, and every item position accepts an expression.',
-      explanation: 'With no context, elements infer a `List` and entries infer a `Map`. Elements share one type. Keys share one type and values share one type independently.',
+      explanation: 'With no context, elements infer a `Vec` and entries infer an `IndexMap`. Elements share one type. Keys share one type and values share one type independently.',
       probe: {
         title: 'Read the inferred types',
         prompt: 'Which positions must use the same type?',
@@ -176,7 +176,7 @@ function send() -> Int { publish(Set [100, 250]) }`,
       title: 'Construct a custom collection',
       index: 'Use FromElements or FromEntries to give brackets a concrete target.',
       summary: 'A concrete struct can implement the built-in `FromElements` or `FromEntries` construction trait in its declaring file. Each trait allows one implementation for that struct.',
-      explanation: '`FromElements` declares `Element` and takes a `List<Element>`. `FromEntries` declares `Key` and `Value` and takes a `List<Entry<Key, Value>>`. Both return `Self`.',
+      explanation: '`FromElements` declares `Element` and takes a `Vec<Element>`. `FromEntries` declares `Key` and `Value` and takes a `Vec<Entry<Key, Value>>`. Both return `Self`.',
       detail: 'Entry constructors receive entries in source order, including repeats. Read an entry with `entry.key` and `entry.value`. The constructor can declare a typed error.',
       probe: {
         title: 'Pass bracket data to your own constructor',
@@ -184,12 +184,12 @@ function send() -> Int { publish(Set [100, 250]) }`,
         examples: [
           {
             id: 'collection-custom-elements', label: 'FromElements',
-            code: `struct Schedule { delays: List<Int> }
+            code: `struct Schedule { delays: Vec<Int> }
 
 impl FromElements for Schedule {
     type Element = Int;
 
-    function from_elements(_ values: List<Element>) -> Self {
+    function from_elements(_ values: Vec<Element>) -> Self {
         Schedule(delays: values)
     }
 }
@@ -199,13 +199,13 @@ function schedule() -> Schedule { Schedule [100, 250] }`,
           },
           {
             id: 'collection-custom-entries', label: 'FromEntries',
-            code: `struct Log { entries: List<Entry<String, String>> }
+            code: `struct Log { entries: Vec<Entry<String, String>> }
 
 impl FromEntries for Log {
     type Key = String;
     type Value = String;
 
-    function from_entries(_ entries: List<Entry<Key, Value>>) -> Self {
+    function from_entries(_ entries: Vec<Entry<Key, Value>>) -> Self {
         Log(entries: entries)
     }
 }

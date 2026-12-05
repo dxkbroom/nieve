@@ -1,0 +1,6 @@
+function non_negative(_ input: Option<Int>) -> Option<Int> {
+    input.map({ value ->
+        if less_than(value, 0) { give 0; };
+        value
+    })
+}

@@ -8,6 +8,9 @@
 "throws" @keyword
 "if" @keyword
 "else" @keyword
+["match" "in" "while" "break" "continue" "return" "give" "defer"
+ "trait" "effect" "effects" "suspend" "when"] @keyword
+(unit) @constant.builtin
 "Self" @type
 "pub" @keyword
 ["scope" "import" "members" "types"] @keyword
@@ -32,7 +35,7 @@
 (call_expression callee: (field_expression name: (identifier) @function.call))
 (parameter binding: (identifier) @variable.parameter)
 ["operation" "operations" "export" "as" "literal_defaults"] @keyword
-["|>" ">>" "|" "->"] @operator
+["|>" ">>" "|" "->" "&"] @operator
 (implicit_parameter) @variable.parameter
 (partial_hole) @operator
 (pipeline_topic) @operator
@@ -53,3 +56,18 @@
 (workspace_source "source" @property "workspace" @function.call)
 (call_expression callee: (qualified_name) @function.call)
 (variant_shorthand name: (identifier) @type)
+(constructor_pattern name: [(identifier) (pattern_path)] @type)
+(pattern_argument label: (identifier) @property)
+
+(for_statement label: (identifier) @label)
+(while_statement label: (identifier) @label)
+(jump_expression label: (identifier) @label)
+
+(trait_declaration name: (identifier) @type.interface)
+(trait_impl trait: (type_name name: [(identifier) (qualified_name)] @type.interface))
+(trait_method name: (identifier) @function)
+(associated_type_declaration name: (identifier) @type)
+
+((type_name name: (identifier) @type.interface)
+  (#any-of? @type.interface "Collection" "List" "Set" "Map" "Iterable" "Iterator" "FromElements" "FromEntries")
+  (#set! priority 105))

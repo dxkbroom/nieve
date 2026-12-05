@@ -20,6 +20,7 @@ impl<T> Option<T> {
     pub function or_throw<E>(self, _ error: E) -> T throws E;
 
     #[compiler::intrinsic("option.map")]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
     pub function map<U>(
         self,
         _ transform: function(_ value: T) -> U
@@ -40,12 +41,14 @@ impl<T, E> Result<T, E> {
     pub function or_throw(self) -> T throws E;
 
     #[compiler::intrinsic("result.map")]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
     pub function map<U>(
         self,
         _ transform: function(_ value: T) -> U
     ) -> Result<U, E>;
 
     #[compiler::intrinsic("result.map_err")]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
     pub function map_err<F>(
         self,
         _ transform: function(_ error: E) -> F

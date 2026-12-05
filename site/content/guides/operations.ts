@@ -94,12 +94,12 @@ export const operations: Guide = {
       },
     },
     text: {
-      summary: 'Use the bundled `concat` verb for both a pair of strings and a pair of lists.',
+      summary: 'Use the bundled `concat` verb for both a pair of strings and a pair of vectors.',
       explanation: 'A verb defines a lookup identity. The type of the first argument determines which receiver’s implementation participates.',
       detail: 'An imported operation can be called normally or used as a pipeline stage that receives the value as its first unlabeled argument.',
       probe: {
         title: 'Use the same operation on different receivers',
-        prompt: 'What changes when the input is a list instead of a string?',
+        prompt: 'What changes when the input is a vector instead of a string?',
         examples: [
           {
             id: 'operation-text-string', label: 'Join two strings',
@@ -111,13 +111,13 @@ function joined(_ namespace: String, _ label: String) -> String {
             explanation: 'The first argument selects the string receiver. The selected signature returns a string.',
           },
           {
-            id: 'operation-text-list', label: 'Join two lists',
+            id: 'operation-text-list', label: 'Join two vectors',
             code: `#![scope::import(nv::op, members: [concat])]
 
-function joined(_ old: List<String>, _ new: List<String>) -> List<String> {
+function joined(_ old: Vec<String>, _ new: Vec<String>) -> Vec<String> {
     old |> concat(new)
 }`,
-            explanation: 'The pipeline supplies the list receiver. The implementation expects the same element type on both lists.',
+            explanation: 'The pipeline supplies the vector receiver. The implementation expects the same element type on both vectors.',
           },
         ],
       },
@@ -164,8 +164,8 @@ function display(_ value: LogLabel) -> String {
 function display(_ value: LogLabel) -> String {
     value |> caption
 }`,
-            explanation: 'The current parser reads this receiver-only, unqualified `impl` as a collection implementation. The `pub impl` in the first variant selects the operation form.',
-            diagnostics: ['nv::semantic::collection_impl', 'nv::semantic::no_match'],
+            explanation: 'The current parser reads this receiver-only, unqualified `impl` as a trait implementation. The `pub impl` in the first variant selects the operation form.',
+            diagnostics: ['nv::semantic::unknown_type', 'nv::semantic::trait_impl', 'nv::semantic::no_match'],
           },
         ],
       },
@@ -232,10 +232,10 @@ function display(_ value: LogLabel) -> String {
         title: 'Look up a label by index',
         prompt: 'What result type makes a missing element visible to callers?',
         examples: [{
-          id: 'operation-core-get', label: 'Use the list receiver',
+          id: 'operation-core-get', label: 'Use the vector receiver',
           code: `#![scope::import(nv::op, members: [get])]
 
-function next_label(_ labels: List<String>, _ offset: Int) -> Option<String> {
+function next_label(_ labels: Vec<String>, _ offset: Int) -> Option<String> {
     labels |> get(at: add(offset, 1))
 }`,
           explanation: 'The list receiver supplies the element type. Prelude `add` computes the index and imported `get` returns the option.',

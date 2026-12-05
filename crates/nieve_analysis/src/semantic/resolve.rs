@@ -1,5 +1,12 @@
 use nieve_base::Name;
 mod collections;
+mod control_flow;
+mod defer;
+mod iteration;
+mod mutation;
+pub(super) mod narrowing;
+mod patterns;
+pub(crate) mod traits;
 
 use std::sync::Arc;
 use std::{borrow::Cow, ops::Range};
@@ -14,11 +21,14 @@ use crate::syntax::ast::{
 };
 use crate::{Diagnostic, FileId, ast};
 
-use super::CoreTypes;
 use super::model::{
     BodyKey, CallableParameter, CallableSignature, Declaration, DefKey, EnumVariantSymbol,
     FieldSymbol, FunctionInfo, FunctionKey, ItemKey, ItemKind, Local, Parameter, Reference,
     ResolvedCall, SemanticModel, SpannedName, SymbolKind,
+};
+use super::{
+    CoreTypes,
+    contracts::{self, Contracts},
 };
 use super::{
     core,
@@ -33,21 +43,23 @@ use super::types::{EffectSet, EnumType, FunctionParam, Primitive, Type};
 
 pub(crate) use collections::CollectionImpl;
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
+use patterns::{PatternRequirement, PatternScope};
 
 #[derive(PartialEq, Eq, Hash)]
-enum ShapeType {
+pub(super) enum ShapeType {
     Builtin(Primitive),
     Parameter(usize),
     Struct(ItemKey),
     Enum(ItemKey, Vec<ShapeType>),
+    Other(Type),
     Applied(Primitive, Vec<ShapeType>),
     /// Two function types have the same shape when their parameters and results do; the
     /// errors they throw do not distinguish overloads.
-    Function(Vec<ShapeType>, Box<ShapeType>),
+    Function(Vec<(bool, ShapeType)>, Box<ShapeType>),
     Union(Vec<ShapeType>),
 }
 
-type CallShape = (usize, Vec<(Option<Name>, Option<ShapeType>)>);
+type CallShape = (usize, Vec<(Option<Name>, bool, Option<ShapeType>)>);
 
 #[derive(Clone, Copy)]
 struct CallSite<'call> {
@@ -61,15 +73,21 @@ struct CallSite<'call> {
 
 pub(crate) trait Resolver: TypeLookup {
     fn function(&self, key: BodyKey) -> &FunctionInfo;
+    fn contracts(&self, key: BodyKey) -> Contracts;
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]>;
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)>;
+    fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)>;
     fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl>;
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>>;
     fn operation(&self, name: &str) -> Option<Candidates>;
     fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape>;
-    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
+    fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey>;
+    fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
+    fn trait_parents(&self, owner: ItemKey) -> Vec<Type>;
+    fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type>;
+    fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance>;
 }
 
 pub(crate) struct PackageResolver<'s> {
@@ -87,6 +105,10 @@ impl PackageResolver<'_> {
 }
 
 impl TypeLookup for PackageResolver<'_> {
+    fn effect_named(&self, name: Name) -> Option<&EffectSet> {
+        self.types().effect_named(name)
+    }
+
     fn type_named(&self, name: &str) -> Option<&Type> {
         self.types().type_named(name)
     }
@@ -105,6 +127,10 @@ impl Resolver for PackageResolver<'_> {
         &self.package.functions[self.package.callable_positions[&key]]
     }
 
+    fn contracts(&self, key: BodyKey) -> Contracts {
+        Contracts::from_declarations(&self.function(key).contracts)
+    }
+
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]> {
         self.package
             .record_by_key(key)
@@ -112,7 +138,17 @@ impl Resolver for PackageResolver<'_> {
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
-        self.package.constants[self.file].get(&name)
+        self.package.constants[self.file]
+            .get(&name)
+            .map(|constant| &constant.definition)
+    }
+
+    fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)> {
+        let qualified = normalize(path.as_str());
+        let (module, member) = qualified.rsplit_once("::")?;
+        let target = self.package.modules.resolve(self.file, module)?;
+        let constant = self.package.constants[target].get(member)?;
+        (target == self.file || constant.public).then_some(&constant.definition)
     }
 
     fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
@@ -172,8 +208,26 @@ impl Resolver for PackageResolver<'_> {
             .map(records::Enumeration::shape)
     }
 
-    fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+    fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey> {
         self.package.inherent_methods(self.file, owner, name)
+    }
+
+    fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+        self.package.traits.methods(owner, name)
+    }
+
+    fn trait_parents(&self, owner: ItemKey) -> Vec<Type> {
+        self.package.traits.parents(owner)
+    }
+
+    fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type> {
+        self.package.traits.associated_bound(owner, name)
+    }
+
+    fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance> {
+        self.package
+            .traits
+            .implementations(receiver, self.file, &self.package.modules)
     }
 }
 
@@ -181,6 +235,7 @@ impl Resolver for PackageResolver<'_> {
 struct Scope<'s> {
     resolver: &'s dyn Resolver,
     pipe: Option<&'s Option<Type>>,
+    refinements: &'s [narrowing::Refinement],
 }
 
 impl Scope<'_> {
@@ -191,13 +246,19 @@ impl Scope<'_> {
     }
 }
 
-struct Functions<'s>(&'s dyn Resolver);
+struct Functions<'s> {
+    resolver: &'s dyn Resolver,
+    specialized: &'s [FunctionInfo],
+}
 
 impl std::ops::Index<BodyKey> for Functions<'_> {
     type Output = FunctionInfo;
 
     fn index(&self, key: BodyKey) -> &Self::Output {
-        self.0.function(key)
+        self.specialized
+            .iter()
+            .find(|method| method.body == key)
+            .unwrap_or_else(|| self.resolver.function(key))
     }
 }
 
@@ -208,6 +269,24 @@ struct Body<'s> {
     initializer_body: bool,
     pure: bool,
     unreachable: bool,
+    loop_frame: Option<&'s control_flow::LoopFrame<'s>>,
+    lambda: Option<&'s control_flow::LambdaFrame<'s>>,
+    defer_depth: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum MethodOwner {
+    Item(ItemKey),
+    Builtin(Primitive),
+}
+
+fn method_owner(ty: Option<&Type>) -> Option<MethodOwner> {
+    match ty? {
+        Type::Builtin(primitive) | Type::Applied(primitive, _) => {
+            Some(MethodOwner::Builtin(*primitive))
+        }
+        nominal => inherent_owner(Some(nominal)).map(MethodOwner::Item),
+    }
 }
 
 fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
@@ -233,6 +312,12 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         record_expressions: Vec::new(),
         enum_shorthands: Vec::new(),
         enum_variants: HashMap::new(),
+        pattern_fields: Vec::new(),
+        refinement_calls: Vec::new(),
+        place_writes: Vec::new(),
+        lambda_gives: Vec::new(),
+        crossed_lambdas: Vec::new(),
+        cleanup_scopes: Vec::new(),
         fields: Default::default(),
         methods: Default::default(),
         callable_signatures: HashMap::new(),
@@ -260,14 +345,18 @@ pub(crate) fn infer_callable(
         initializer_body: function.owner.is_some(),
         pure: false,
         unreachable: false,
+        loop_frame: None,
+        lambda: None,
+        defer_depth: 0,
     };
     let scope = Scope {
         resolver,
         pipe: None,
+        refinements: &[],
     };
     let actual = model.resolve_block(block, body, scope, function.return_type.as_ref());
     if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
-        && differs(expected, &actual)
+        && !scope.accepts(&actual, expected, function)
     {
         model.report(
             "nv::semantic::return_type",
@@ -279,6 +368,10 @@ pub(crate) fn infer_callable(
         );
     }
     model.locals.drain(..locals.len());
+    model.refinement_calls.clear();
+    model.place_writes.clear();
+    model.lambda_gives.clear();
+    model.crossed_lambdas.clear();
     model
 }
 
@@ -298,7 +391,11 @@ fn empty_function(file: usize) -> FunctionInfo {
         }),
         body: BodyKey::File(file),
         error_type: None,
+        effect_clause: None,
+        trait_effect_bound: None,
+        bounds: traits::Bounds::default(),
         intrinsic: None,
+        contracts: Vec::new(),
     }
 }
 
@@ -313,6 +410,7 @@ fn check_defaults<'s>(
         let scope = Scope {
             resolver: &resolver,
             pipe: None,
+            refinements: &[],
         };
         for (index, parameter) in declaration.parameters.iter().enumerate() {
             if let Some(default) = &parameter.default {
@@ -331,6 +429,7 @@ fn check_defaults<'s>(
         let scope = Scope {
             resolver: &resolver,
             pipe: None,
+            refinements: &[],
         };
         let builder = scope.resolver.function(BodyKey::Item(record.key));
         for (index, field) in record.declaration.fields.iter().enumerate() {
@@ -368,6 +467,9 @@ fn callback_throws(
             continue;
         };
         extra.extend(actual.throws_beyond(&expected).into_iter().flatten());
+        if let Type::Function(function) = actual {
+            extra.merge(&function.effects.without_errors());
+        }
     }
     (!extra.is_empty()).then_some(extra)
 }
@@ -393,6 +495,14 @@ fn deferred_handler(scope: Scope<'_>, name: Name) -> Option<BodyKey> {
     found
 }
 
+fn call_errors(target: &super::effects::CallTarget, scope: Scope<'_>) -> Vec<Type> {
+    let thrown = target
+        .value_errors
+        .clone()
+        .unwrap_or_else(|| super::effects::declared(scope.resolver.function(target.id)));
+    target.apply_effects(&thrown).iter().cloned().collect()
+}
+
 fn report_payload(scope: Scope<'_>, ty: Option<&Type>) -> Option<Type> {
     let Type::Enum(actual) = ty? else {
         return None;
@@ -416,12 +526,13 @@ fn applied_enum(scope: Scope<'_>, name: &str, arguments: Vec<Type>) -> Option<Ty
     })))
 }
 
-fn declared_function_type(function: &FunctionInfo) -> Type {
+fn declared_function_type(function: &FunctionInfo, resolver: &dyn Resolver) -> Type {
     Type::function(
         function
             .parameters
             .iter()
             .map(|parameter| FunctionParam {
+                mutable: parameter.mutable,
                 label: parameter.label,
                 binding: parameter.binding.as_ref().map(|binding| binding.text),
                 ty: parameter.ty.clone().unwrap_or(Type::Hole),
@@ -431,6 +542,7 @@ fn declared_function_type(function: &FunctionInfo) -> Type {
         function.return_type.clone().unwrap_or(Type::Hole),
         super::effects::declared(function),
     )
+    .with_contracts(resolver.contracts(function.body))
 }
 
 fn escaping_function_message(error: &Type, expected: &Type) -> String {
@@ -582,22 +694,45 @@ pub(crate) fn analyze_scope(
                 );
                 continue;
             };
-            let Some(target) = types[file].get(&normalize(name.text.as_str())) else {
-                models[file].report(
-                    "nv::semantic::inherent_impl",
-                    "inherent methods can only be added to a type defined in this package".into(),
-                    name.span.clone(),
-                );
-                continue;
-            };
-            let (key, ty, type_file) = match target {
-                Type::Struct(key) => {
+            let normalized = normalize(name.text.as_str());
+            let nominal = types[file].get(&normalized);
+            let primitive = modules
+                .core_module(file)
+                .and_then(|_| core.info(&normalized))
+                .map(|info| info.primitive);
+            let (owner, ty, type_file) = match (nominal, primitive) {
+                (Some(Type::Struct(key)), _) => {
                     let record = &records[record_positions[key]];
-                    (*key, record.ty.clone(), record.file)
+                    (MethodOwner::Item(*key), record.ty.clone(), record.file)
                 }
-                Type::Enum(enumeration) => {
+                (Some(Type::Enum(enumeration)), _) => {
                     let enumeration = &enumerations[enum_positions[&enumeration.key]];
-                    (enumeration.key, enumeration.ty.clone(), enumeration.file)
+                    (
+                        MethodOwner::Item(enumeration.key),
+                        enumeration.ty.clone(),
+                        enumeration.file,
+                    )
+                }
+                (_, Some(primitive)) => {
+                    let parameters = implementation
+                        .type_parameters
+                        .iter()
+                        .map(|param| param.text)
+                        .collect::<Vec<_>>();
+                    let binder = FunctionKey {
+                        file: FileId::new(file),
+                        name: name.text,
+                        overload: usize::MAX,
+                    };
+                    let Some(ty) = models[file].resolve_type(
+                        &implementation.target,
+                        &parameters,
+                        Some(binder),
+                        &types[file],
+                    ) else {
+                        continue;
+                    };
+                    (MethodOwner::Builtin(primitive), ty, file)
                 }
                 _ => {
                     models[file].report(
@@ -621,12 +756,20 @@ pub(crate) fn analyze_scope(
             scope.insert("Self".into(), ty);
             for function in &implementation.functions {
                 let index = declarations.len();
-                inherent_functions.insert(index, key);
+                inherent_functions.insert(index, owner);
                 implementation_scopes.insert(index, scope.clone());
                 declarations.push((file, function, None));
             }
         }
     }
+    let (trait_definitions, trait_impls, trait_functions) = traits::collect(
+        files,
+        &types,
+        &modules,
+        &mut models,
+        &mut declarations,
+        &mut implementation_scopes,
+    );
     let mut names = vec![Families::new(); files.len()];
     // Initializers take their struct's name; unnamed callables share the empty name.
     let function_keys =
@@ -648,6 +791,7 @@ pub(crate) fn analyze_scope(
                 !implementations.contains_key(&index)
                     && !operation_functions.contains_key(&index)
                     && !inherent_functions.contains_key(&index)
+                    && !trait_functions.contains(&index)
             }) {
                 names[file].entry(name.text).or_default().push(index);
             }
@@ -662,6 +806,14 @@ pub(crate) fn analyze_scope(
             )
         })
         .collect();
+    let mut traits = traits::finish(
+        trait_definitions,
+        trait_impls,
+        &declarations,
+        &mut functions,
+        &mut models,
+        &modules,
+    );
     let mut collection_impls = CollectionImpls::new();
     for (index, &(file, _, _)) in declarations.iter().enumerate() {
         if let Some((owner, implementation, Some(contract))) = implementations.get(&index) {
@@ -675,6 +827,9 @@ pub(crate) fn analyze_scope(
                 &mut collection_impls,
             );
         }
+    }
+    for (&(owner, entries), implementation) in &collection_impls {
+        traits.register_collection(owner, entries, implementation, &types[owner.file.index()]);
     }
     let mut families: Vec<_> = names
         .iter()
@@ -713,12 +868,23 @@ pub(crate) fn analyze_scope(
     for (index, &(file, function, _)) in declarations.iter().enumerate() {
         let model = &mut models[file];
         let trusted = modules.core_module(file).is_some();
-        let allowed: &[_] = if trusted && function.body.is_none() {
-            core::INTRINSIC_ATTRIBUTES
-        } else {
-            &[]
-        };
-        core::check_annotations(&function.annotations, allowed, model);
+        let mut allowed = contracts::NAMES.to_vec();
+        if trusted && function.body.is_none() {
+            allowed.extend_from_slice(core::INTRINSIC_ATTRIBUTES);
+        }
+        core::check_annotations(&function.annotations, &allowed, model);
+        if function.body.is_none() && !trusted {
+            for declaration in &functions[index].contracts {
+                model.report(
+                    "nv::contract::unverified",
+                    "a callable needs a body to verify this contract".into(),
+                    function.annotations[declaration.annotation]
+                        .name
+                        .span
+                        .clone(),
+                );
+            }
+        }
         if let Some(implementation) = operation_functions.get(&index)
             && let Some(operation) = operations.register(
                 file,
@@ -740,6 +906,7 @@ pub(crate) fn analyze_scope(
             );
         }
         if function.body.is_none()
+            && !traits.is_method_signature(functions[index].body)
             && !modules.host_module(file)
             && (!trusted
                 || !core::valid_hook(
@@ -820,7 +987,7 @@ pub(crate) fn analyze_scope(
         .collect::<HashMap<_, _>>()
         .into();
     let mut methods_by_type = HashMap::<ItemKey, Vec<FieldSymbol>>::new();
-    let mut inherent_named = HashMap::<(ItemKey, Name), Vec<usize>>::new();
+    let mut inherent_named = HashMap::<(MethodOwner, Name), Vec<usize>>::new();
     for (&index, &owner) in &inherent_functions {
         let function = declarations[index].1;
         let Some(name) = function.name.as_ref() else {
@@ -830,10 +997,12 @@ pub(crate) fn analyze_scope(
             .entry((owner, name.text))
             .or_default()
             .push(index);
-        methods_by_type.entry(owner).or_default().push(FieldSymbol {
-            name: name.text,
-            signature: callable_signature(name.text.as_str(), &functions[index], None).label,
-        });
+        if let MethodOwner::Item(owner) = owner {
+            methods_by_type.entry(owner).or_default().push(FieldSymbol {
+                name: name.text,
+                signature: callable_signature(name.text.as_str(), &functions[index], None).label,
+            });
+        }
     }
     let methods: Arc<HashMap<_, _>> = methods_by_type.into();
     let callable_positions: HashMap<_, _> = functions
@@ -965,6 +1134,7 @@ pub(crate) fn analyze_scope(
         implementation_scopes,
         function_files,
         inherent_named,
+        traits,
         constants: vec![HashMap::new(); files.len()],
     };
     for (file, (ast, _)) in files.iter().enumerate() {
@@ -977,11 +1147,15 @@ pub(crate) fn analyze_scope(
                 initializer_body: false,
                 pure: true,
                 unreachable: false,
+                loop_frame: None,
+                lambda: None,
+                defer_depth: 0,
             };
             let resolver = scope.scope(file, None);
             let binding_scope = Scope {
                 resolver: &resolver,
                 pipe: None,
+                refinements: &[],
             };
             let (ty, _) = models[file].binding_type(binding, body, binding_scope);
             if let Some(name) = &binding.name {
@@ -989,7 +1163,16 @@ pub(crate) fn analyze_scope(
                 let id = DefKey::Item(ItemKey::new(file, ItemKind::Constant, name.text, *ordinal));
                 *ordinal += 1;
                 models[file].declare_binding(name, ty.clone(), BindingKind::Const, id);
-                if scope.constants[file].insert(name.text, (id, ty)).is_some() {
+                if scope.constants[file]
+                    .insert(
+                        name.text,
+                        ModuleConstant {
+                            public: binding.public,
+                            definition: (id, ty),
+                        },
+                    )
+                    .is_some()
+                {
                     models[file].report(
                         "nv::semantic::duplicate_binding",
                         format!("constant `{}` is already declared", name.text),
@@ -1016,6 +1199,8 @@ pub(crate) enum NodePath {
     CollectionConstructor(usize),
     OperationFunction { implementation: usize, index: usize },
     InherentFunction { implementation: usize, index: usize },
+    TraitMethod { declaration: usize, index: usize },
+    TraitFunction { implementation: usize, index: usize },
 }
 
 impl NodePath {
@@ -1052,6 +1237,19 @@ impl NodePath {
                 });
             }
         }
+        for (declaration, trait_) in ast.traits.iter().enumerate() {
+            if let Some(index) = trait_.methods.iter().position(same) {
+                return Some(Self::TraitMethod { declaration, index });
+            }
+        }
+        for (implementation, trait_impl) in ast.trait_impls.iter().enumerate() {
+            if let Some(index) = trait_impl.functions.iter().position(same) {
+                return Some(Self::TraitFunction {
+                    implementation,
+                    index,
+                });
+            }
+        }
         None
     }
 
@@ -1068,6 +1266,10 @@ impl NodePath {
                 item.functions.get(index)
             }
             (Self::InherentFunction { index, .. }, ast::Item::InherentImpl(item)) => {
+                item.functions.get(index)
+            }
+            (Self::TraitMethod { index, .. }, ast::Item::Trait(item)) => item.methods.get(index),
+            (Self::TraitFunction { index, .. }, ast::Item::TraitImpl(item)) => {
                 item.functions.get(index)
             }
             _ => None,
@@ -1099,8 +1301,15 @@ pub(crate) struct PackageScope {
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
-    inherent_named: HashMap<(ItemKey, Name), Vec<usize>>,
-    pub(super) constants: Vec<HashMap<Name, (DefKey, Option<Type>)>>,
+    inherent_named: HashMap<(MethodOwner, Name), Vec<usize>>,
+    traits: traits::Traits,
+    pub(super) constants: Vec<HashMap<Name, ModuleConstant>>,
+}
+
+#[derive(Clone)]
+pub(super) struct ModuleConstant {
+    public: bool,
+    pub(super) definition: (DefKey, Option<Type>),
 }
 
 impl PackageScope {
@@ -1164,7 +1373,12 @@ impl PackageScope {
             .map(records::Enumeration::shape)
     }
 
-    pub(crate) fn inherent_methods(&self, file: usize, owner: ItemKey, name: Name) -> Vec<BodyKey> {
+    pub(crate) fn inherent_methods(
+        &self,
+        file: usize,
+        owner: MethodOwner,
+        name: Name,
+    ) -> Vec<BodyKey> {
         self.inherent_named
             .get(&(owner, name))
             .into_iter()
@@ -1178,7 +1392,7 @@ impl PackageScope {
     pub(crate) fn inherent_indices(&self, owner: ItemKey) -> impl Iterator<Item = usize> + '_ {
         self.inherent_named
             .iter()
-            .filter(move |((key, _), _)| *key == owner)
+            .filter(move |((key, _), _)| *key == MethodOwner::Item(owner))
             .flat_map(|(_, indices)| indices.iter().copied())
     }
 
@@ -1255,6 +1469,11 @@ impl PackageScope {
     /// The explicit `throws` clause, including an empty set when it names `Never`.
     pub(crate) fn effect_ceiling(&self, index: usize) -> Option<EffectSet> {
         let function = self.functions.get(index)?;
+        function.effect_clause.clone()
+    }
+
+    pub(crate) fn throws_ceiling(&self, index: usize) -> Option<EffectSet> {
+        let function = self.functions.get(index)?;
         function.error_type.as_ref()?;
         Some(super::effects::declared(function))
     }
@@ -1265,7 +1484,9 @@ impl PackageScope {
         self.declarations
             .get(index)
             .is_some_and(|(file, function, _)| {
-                function.body.is_none() && self.modules.host_module(*file)
+                function.body.is_none()
+                    && self.modules.host_module(*file)
+                    && !self.traits.is_method_signature(self.functions[index].body)
             })
     }
 
@@ -1294,6 +1515,7 @@ impl PackageScope {
                 .parameters
                 .iter()
                 .map(|parameter| FunctionParam {
+                    mutable: parameter.mutable,
                     label: parameter.label,
                     binding: parameter.binding.as_ref().map(|binding| binding.text),
                     ty: parameter.ty.clone().unwrap_or(Type::Hole),
@@ -1354,13 +1576,13 @@ fn call_shape(function: &FunctionInfo) -> CallShape {
         .iter()
         .map(|parameter| {
             let ty = parameter.ty.as_ref().map(shape_type);
-            (parameter.label, ty)
+            (parameter.label, parameter.mutable, ty)
         })
         .collect();
     (function.type_parameters.len(), parameters)
 }
 
-fn shape_type(ty: &Type) -> ShapeType {
+pub(super) fn shape_type(ty: &Type) -> ShapeType {
     match ty {
         Type::Builtin(primitive) => ShapeType::Builtin(*primitive),
         Type::Hole => unreachable!(),
@@ -1377,11 +1599,12 @@ fn shape_type(ty: &Type) -> ShapeType {
             function
                 .parameters
                 .iter()
-                .map(|parameter| shape_type(&parameter.ty))
+                .map(|parameter| (parameter.mutable, shape_type(&parameter.ty)))
                 .collect(),
             Box::new(shape_type(&function.return_type)),
         ),
         Type::Union(members) => ShapeType::Union(members.iter().map(shape_type).collect()),
+        Type::Trait(_) | Type::Associated { .. } => ShapeType::Other(ty.clone()),
     }
 }
 
@@ -1394,6 +1617,7 @@ fn build_function(
     owner: Option<(ItemKey, Type)>,
 ) -> FunctionInfo {
     let signature = header(function, source);
+    let declaration = model.declarations.len();
     if let Some(docs) = core::documentation(&function.annotations) {
         model.documentation.insert(DefKey::Function(key), docs);
     }
@@ -1432,6 +1656,8 @@ fn build_function(
         })
         .collect();
 
+    let bounds =
+        traits::Bounds::resolve(&function.constraints, &type_parameters, key, model, types);
     let mut parameters = Vec::new();
     for (parameter_index, parameter) in function.parameters.iter().enumerate() {
         let binding = parameter.binding.as_ref().map(name);
@@ -1468,7 +1694,17 @@ fn build_function(
         };
 
         let receiver = matches!(&parameter.external_label, ParameterLabel::Positional(label) if label.text == "self");
+        if parameter.mutable
+            && let Some(default) = &parameter.default
+        {
+            model.report(
+                "nv::semantic::var_parameter_default",
+                "a writable-place parameter cannot have a default value".into(),
+                expression_span(default),
+            );
+        }
         parameters.push(Parameter {
+            mutable: parameter.mutable,
             binding,
             binding_id,
             label,
@@ -1478,7 +1714,12 @@ fn build_function(
                 .as_ref()
                 .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types)),
             signature_prefix: if receiver {
-                "_ self: ".to_owned()
+                if parameter.mutable {
+                    "_ var self: "
+                } else {
+                    "_ self: "
+                }
+                .to_owned()
             } else {
                 parameter
                     .ty
@@ -1540,6 +1781,51 @@ fn build_function(
         .error_type
         .as_ref()
         .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types));
+    let intrinsic =
+        core::annotation(&function.annotations, "compiler::intrinsic").map(str::to_owned);
+    let slots: Vec<_> = parameters
+        .iter()
+        .map(|parameter| contracts::Slot {
+            name: parameter.binding.as_ref().map(|binding| binding.text),
+            ty: parameter.ty.as_ref(),
+        })
+        .collect();
+    let (contracts, diagnostics) = contracts::decode(
+        &function.annotations,
+        &slots,
+        return_type.as_ref(),
+        matches!(
+            intrinsic.as_deref(),
+            Some("control.try" | "control.try_report")
+        ),
+        |ty| model.resolve_type(ty, &type_parameters, Some(key), types),
+    );
+    model.diagnostics.extend(diagnostics);
+    if function.name.is_some() && !contracts.is_empty() {
+        let metadata = Contracts::from_declarations(&contracts);
+        let attributes = std::fmt::from_fn(|f| metadata.render(f, |slot| slots.get(slot)?.name));
+        model.declarations[declaration].signature = format!("{attributes}{signature}").into();
+    }
+    let effect_clause = function
+        .effects
+        .as_ref()
+        .map(|effects| model.resolve_effects(effects, &type_parameters, Some(key), types));
+    if let Some(projection) = function
+        .effects
+        .as_ref()
+        .and_then(|spec| spec.projection.as_ref())
+        && projection.text.as_str().contains("::")
+        && !bounds.effect_exists(projection.text, &type_parameters)
+    {
+        model.report(
+            "nv::semantic::unknown_effect",
+            format!(
+                "unknown associated effect `{}` in the function bounds",
+                projection.text
+            ),
+            projection.span.clone(),
+        );
+    }
     FunctionInfo {
         public: function.public,
         type_parameters,
@@ -1550,8 +1836,11 @@ fn build_function(
         definition: DefKey::Function(key),
         body: BodyKey::Function(key),
         error_type,
-        intrinsic: core::annotation(&function.annotations, "compiler::intrinsic")
-            .map(str::to_owned),
+        effect_clause,
+        trait_effect_bound: None,
+        bounds,
+        intrinsic,
+        contracts,
     }
 }
 
@@ -1593,18 +1882,41 @@ impl SemanticModel {
             );
             return None;
         }
+        self.reject_borrows(arguments);
         let start = self.effects.len();
-        let success = argument
-            .value
-            .as_ref()
-            .and_then(|value| self.resolve_expression(value, body, scope));
-        let captured: Vec<_> = self.effects.drain(start..).collect();
+        let in_place = scope.resolver.contracts(handler).invocation(0).is_some();
+        let lambda = control_flow::LambdaFrame::new(
+            body.lambda,
+            None,
+            in_place,
+            body.defer_depth,
+            argument
+                .value
+                .as_ref()
+                .map_or(span.start, |value| expression_span(value).start),
+        );
+        let success = argument.value.as_ref().and_then(|value| {
+            if matches!(value, Expr::Block(_)) {
+                let value = self.resolve_expression(
+                    value,
+                    Body {
+                        lambda: Some(&lambda),
+                        ..body
+                    },
+                    scope,
+                );
+                self.join_lambda_gives(&lambda, value)
+            } else {
+                self.resolve_expression(value, body, scope)
+            }
+        });
+        let captured = &self.effects[start..];
         let mut errors = EffectSet::default();
-        for effect in &captured {
-            let thrown = effect.target.value_errors.clone().unwrap_or_else(|| {
-                super::effects::declared(scope.resolver.function(effect.target.id))
-            });
-            errors.extend(effect.target.each_error(&thrown));
+        for effect in captured {
+            errors.extend(call_errors(&effect.target, scope));
+        }
+        for effect in &mut self.effects[start..] {
+            effect.target.handles_errors = true;
         }
         let success = success?;
         let error = Type::union(errors.iter().cloned());
@@ -1613,7 +1925,14 @@ impl SemanticModel {
         } else {
             error.clone()
         };
-        let result = applied_enum(scope, "Result", vec![success.clone(), payload])?;
+        let result = if success.is_never()
+            && errors.iter().next().is_none()
+            && self.crossed_lambdas.contains(&lambda.anchor)
+        {
+            success.clone()
+        } else {
+            applied_enum(scope, "Result", vec![success.clone(), payload])?
+        };
         let substitutions = vec![Some(success), Some(error)];
         self.use_function(body, handler);
         if !body.unreachable {
@@ -1623,6 +1942,8 @@ impl SemanticModel {
                     id: handler,
                     substitutions,
                     value_errors: Some(EffectSet::default()),
+                    effect_arguments: Vec::new(),
+                    handles_errors: false,
                 },
                 span: span.clone(),
                 delegation: false,
@@ -1650,6 +1971,9 @@ impl SemanticModel {
             initializer_body: false,
             pure: true,
             unreachable: false,
+            loop_frame: None,
+            lambda: None,
+            defer_depth: 0,
         };
         let target = &function.parameters[target_index];
         let actual = self.resolve_expected(expression, target.ty.as_ref(), body, scope);
@@ -1660,7 +1984,7 @@ impl SemanticModel {
         }
         if let (Some(expected), Some(actual)) = (target.ty.as_ref(), actual)
             && !matches!(expected, Type::Parameter { .. })
-            && differs(expected, &actual)
+            && !scope.accepts(&actual, expected, function)
         {
             self.report(
                 "nv::semantic::default_type",
@@ -1688,6 +2012,9 @@ impl SemanticModel {
         let types = arguments
             .iter()
             .map(|argument| {
+                if argument.is_partial_hole() {
+                    return None;
+                }
                 let value = argument
                     .value
                     .as_ref()
@@ -1729,6 +2056,12 @@ impl SemanticModel {
         slots: &[usize],
         substitutions: &[Option<Type>],
     ) -> Vec<Option<Type>> {
+        let contracts =
+            if target.contracts.is_empty() || arguments.iter().any(Argument::is_partial_hole) {
+                Contracts::default()
+            } else {
+                scope.resolver.contracts(target.body)
+            };
         arguments
             .iter()
             .zip(slots)
@@ -1740,10 +2073,15 @@ impl SemanticModel {
                 if argument.is_partial_hole() {
                     return None;
                 }
-                let resolved = argument
-                    .value
-                    .as_ref()
-                    .and_then(|value| self.resolve_expected(value, expected.as_ref(), body, scope));
+                let resolved = argument.value.as_ref().and_then(|value| {
+                    self.resolve_argument(
+                        value,
+                        expected.as_ref(),
+                        body,
+                        scope,
+                        contracts.invocation(slot).is_some(),
+                    )
+                });
                 body.unreachable |= resolved == Some(Type::Builtin(Primitive::Never));
                 resolved
             })
@@ -1758,11 +2096,13 @@ impl SemanticModel {
         target: &FunctionInfo,
         slots: &[usize],
     ) -> Result<(Vec<Option<Type>>, Vec<Diagnostic>), super::inference::Mismatch> {
+        let coerce = |actual: &Type, expected: &_| scope.coercion(actual, expected, body.function);
         let mut substitutions = super::inference::infer_arguments(
             target,
             call.explicit_types,
             call.argument_types,
             slots,
+            &coerce,
         )?;
         loop {
             let mut probe = empty_model(&self.core);
@@ -1780,8 +2120,13 @@ impl SemanticModel {
                 .iter()
                 .any(|d| d.code == "nv::semantic::collection_inference")
             {
-                let more =
-                    super::inference::infer_arguments(target, call.explicit_types, &types, slots)?;
+                let more = super::inference::infer_arguments(
+                    target,
+                    call.explicit_types,
+                    &types,
+                    slots,
+                    &coerce,
+                )?;
                 if more
                     .iter()
                     .zip(&substitutions)
@@ -1799,6 +2144,46 @@ impl SemanticModel {
         }
     }
 
+    pub(super) fn resolve_effects(
+        &mut self,
+        spec: &ast::EffectSpec,
+        parameters: &[Name],
+        owner: Option<FunctionKey>,
+        types: &dyn TypeLookup,
+    ) -> EffectSet {
+        if let Some(projection) = &spec.projection {
+            if let Some(effect) = types.effect_named(projection.text) {
+                return effect.clone();
+            }
+            let mut effects = EffectSet::default();
+            if projection
+                .text
+                .as_str()
+                .split_once("::")
+                .is_some_and(|(subject, _)| parameters.iter().any(|name| name.as_str() == subject))
+            {
+                effects.insert_projection(projection.text);
+            } else {
+                self.report(
+                    "nv::semantic::unknown_effect",
+                    format!("unknown effect `{}`", projection.text),
+                    projection.span.clone(),
+                );
+            }
+            return effects;
+        }
+        let mut effects = EffectSet::default();
+        effects.suspends = spec.suspends;
+        if let Some(ty) = spec
+            .errors
+            .as_ref()
+            .and_then(|errors| self.resolve_type(errors, parameters, owner, types))
+        {
+            effects.extend(ty.members().iter().filter(|ty| !ty.is_never()).cloned());
+        }
+        effects
+    }
+
     pub(super) fn resolve_type(
         &mut self,
         ty: &TypeName,
@@ -1813,11 +2198,13 @@ impl SemanticModel {
                 .collect::<Option<Vec<_>>>()
                 .map(Type::union),
             TypeKind::Function {
+                annotations,
                 parameters: slots,
                 return_type,
                 error_type,
+                effects: effect_clause,
             } => {
-                let parameter_types = slots
+                let parameter_types: Vec<_> = slots
                     .iter()
                     .map(|parameter| {
                         let ty = parameter
@@ -1831,6 +2218,7 @@ impl SemanticModel {
                             ParameterLabel::Implicit => binding,
                         };
                         Some(FunctionParam {
+                            mutable: parameter.mutable,
                             label,
                             binding,
                             ty,
@@ -1841,7 +2229,11 @@ impl SemanticModel {
                 let return_type = return_type
                     .as_deref()
                     .and_then(|ty| self.resolve_type(ty, parameters, owner, types))?;
-                let mut effects = EffectSet::default();
+                let mut effects = effect_clause
+                    .as_deref()
+                    .map_or_else(EffectSet::default, |spec| {
+                        self.resolve_effects(spec, parameters, owner, types)
+                    });
                 if let Some(error) = error_type.as_deref() {
                     let ty = self.resolve_type(error, parameters, owner, types)?;
                     for member in ty.members() {
@@ -1850,7 +2242,32 @@ impl SemanticModel {
                         }
                     }
                 }
-                Some(Type::function(parameter_types, return_type, effects))
+                for annotation in annotations
+                    .iter()
+                    .filter(|item| !contracts::is_contract(item.name.text.as_str()))
+                {
+                    self.report(
+                        "nv::semantic::annotation",
+                        "only contract attributes are supported on function types".into(),
+                        annotation.name.span.clone(),
+                    );
+                }
+                let slots: Vec<_> = parameter_types
+                    .iter()
+                    .map(|parameter| contracts::Slot {
+                        name: parameter.binding,
+                        ty: Some(&parameter.ty),
+                    })
+                    .collect();
+                let (declarations, diagnostics) =
+                    contracts::decode(annotations, &slots, Some(&return_type), false, |ty| {
+                        self.resolve_type(ty, parameters, owner, types)
+                    });
+                self.diagnostics.extend(diagnostics);
+                Some(
+                    Type::function(parameter_types, return_type, effects)
+                        .with_contracts(Contracts::from_declarations(&declarations)),
+                )
             }
             TypeKind::Named { .. } => self.resolve_named_type(ty, parameters, owner, types),
         }
@@ -1863,7 +2280,10 @@ impl SemanticModel {
         owner: Option<FunctionKey>,
         types: &dyn TypeLookup,
     ) -> Option<Type> {
-        let TypeKind::Named { name, arguments } = &ty.kind else {
+        let TypeKind::Named {
+            name, arguments, ..
+        } = &ty.kind
+        else {
             return None;
         };
         let normalized = normalize(name.text.as_str());
@@ -1924,6 +2344,20 @@ impl SemanticModel {
                 name: name.text,
             });
         }
+        if arguments.is_empty()
+            && let Some((subject, name)) = normalized.split_once("::")
+            && let Some(index) = parameters.iter().position(|item| item.as_str() == subject)
+            && let Some(owner) = owner
+        {
+            return Some(Type::Associated {
+                subject: Some(Box::new(Type::Parameter {
+                    function: Arc::new(owner),
+                    index,
+                    name: parameters[index],
+                })),
+                name: Name::new(name),
+            });
+        }
         if let Some(found) = types.type_named(&normalized) {
             if let Some(key) = types.type_alias(&normalized) {
                 if !arguments.is_empty() {
@@ -1967,11 +2401,82 @@ impl SemanticModel {
         owner: Option<FunctionKey>,
         types: &dyn TypeLookup,
     ) -> Option<Type> {
-        let TypeKind::Named { name, arguments } = &ty.kind else {
+        let TypeKind::Named {
+            name,
+            arguments,
+            associated,
+        } = &ty.kind
+        else {
             return Some(found.clone());
         };
         match found {
+            Type::Trait(shape) => {
+                if arguments.is_empty() && associated.is_empty() && !shape.arguments.is_empty() {
+                    return Some(found.clone());
+                }
+                if arguments.len() != shape.arity {
+                    self.report(
+                        "nv::semantic::type_argument_count",
+                        format!("`{}` expects {} type arguments", name.text, shape.arity),
+                        ty.span.clone(),
+                    );
+                    return None;
+                }
+                self.references.push(Reference {
+                    span: name.span.clone(),
+                    target: DefKey::Item(shape.key),
+                    kind: SymbolKind::Trait,
+                });
+                let mut trait_type = (**shape).clone();
+                trait_type.arguments = arguments
+                    .iter()
+                    .map(|arg| self.resolve_type(arg, parameters, owner, types))
+                    .collect::<Option<_>>()?;
+                let mut seen = HashSet::new();
+                for (label, actual) in associated {
+                    let slot = label.text;
+                    if !seen.insert(slot) {
+                        self.report(
+                            "nv::semantic::trait_associated_argument",
+                            format!("duplicate associated argument `{slot}`"),
+                            label.span.clone(),
+                        );
+                        continue;
+                    }
+                    match actual {
+                        ast::AssociatedArgument::Type(value)
+                            if shape.type_slots.contains(&slot) =>
+                        {
+                            let value = self.resolve_type(value, parameters, owner, types)?;
+                            trait_type.associated_types.push((slot, value));
+                        }
+                        ast::AssociatedArgument::Effect(spec)
+                            if shape.effect_slots.contains(&slot) =>
+                        {
+                            let effects = self.resolve_effects(spec, parameters, owner, types);
+                            if !effects.is_empty() {
+                                trait_type.associated_effects.push((slot, effects));
+                            }
+                        }
+                        _ => self.report(
+                            "nv::semantic::trait_associated_argument",
+                            format!("`{slot}` is not an associated item of this kind"),
+                            label.span.clone(),
+                        ),
+                    }
+                }
+                trait_type
+                    .associated_types
+                    .sort_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()));
+                trait_type
+                    .associated_effects
+                    .sort_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()));
+                Some(Type::Trait(Arc::new(trait_type)))
+            }
             Type::Enum(enumeration) => {
+                if arguments.is_empty() && !enumeration.arguments.is_empty() {
+                    return Some(found.clone());
+                }
                 if arguments.len() != enumeration.arity {
                     self.report(
                         "nv::semantic::type_argument_count",
@@ -2022,7 +2527,7 @@ impl SemanticModel {
         &mut self,
         kind: DollarKind,
         span: Range<usize>,
-        _body: Body<'_>,
+        body: Body<'_>,
         scope: Scope<'_>,
     ) -> Option<Type> {
         match kind {
@@ -2031,6 +2536,7 @@ impl SemanticModel {
                     text: implicit_parameter_name(index),
                     span: span.clone(),
                 };
+                self.check_var_capture(&name, body);
                 if let Some(ty) = self.resolve_local(&name) {
                     return ty;
                 }
@@ -2063,6 +2569,32 @@ impl SemanticModel {
         }
     }
 
+    fn resolve_argument(
+        &mut self,
+        value: &Expr,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+        in_place: bool,
+    ) -> Option<Type> {
+        if in_place && matches!(expected, Some(Type::Function(_))) {
+            match value {
+                Expr::Block(block) => {
+                    return self.resolve_lambda(&[], block, expected, body, scope, true);
+                }
+                Expr::Lambda {
+                    parameters,
+                    body: lambda,
+                    ..
+                } => {
+                    return self.resolve_lambda(parameters, lambda, expected, body, scope, true);
+                }
+                _ => {}
+            }
+        }
+        self.resolve_expected(value, expected, body, scope)
+    }
+
     fn resolve_lambda(
         &mut self,
         parameters: &[crate::syntax::ast::Parameter],
@@ -2070,6 +2602,7 @@ impl SemanticModel {
         expected: Option<&Type>,
         body: Body<'_>,
         scope: Scope<'_>,
+        in_place: bool,
     ) -> Option<Type> {
         let Some(Type::Function(function_ty)) = expected else {
             self.report(
@@ -2104,38 +2637,123 @@ impl SemanticModel {
                 block.span.clone(),
             );
         }
+        let parameter_depth = body.lambda.map_or(1, |frame| frame.depth + 1);
+        let visible = block.span.start..block.scope_end;
         if parameters.is_empty() {
             for (index, parameter) in function_ty.parameters.iter().enumerate() {
-                let name = implicit_parameter_name(index as u32);
-                self.declare_lambda_binding(
+                self.declare_scoped_parameter(
                     Text {
-                        text: name,
+                        text: implicit_parameter_name(index as u32),
                         span: block.span.start..block.span.start,
                     },
                     Some(parameter.ty.clone()),
-                    block,
+                    visible.clone(),
                     body,
+                    parameter.mutable.then_some(parameter_depth),
                 );
             }
         } else {
             for (index, parameter) in parameters.iter().enumerate() {
-                let ty = function_ty
-                    .parameters
-                    .get(index)
-                    .map(|param| param.ty.clone());
+                let expected = function_ty.parameters.get(index);
                 let Some(name) = parameter.binding.clone() else {
                     continue;
                 };
-                self.declare_lambda_binding(name, ty, block, body);
+                if expected.is_some_and(|expected| expected.mutable != parameter.mutable) {
+                    self.report(
+                        "nv::semantic::lambda_parameter_mode",
+                        "the lambda parameter must have the same writable mode as its expected parameter".into(),
+                        parameter.span.clone(),
+                    );
+                }
+                self.declare_scoped_parameter(
+                    name,
+                    expected.map(|parameter| parameter.ty.clone()),
+                    visible.clone(),
+                    body,
+                    expected
+                        .filter(|parameter| parameter.mutable)
+                        .map(|_| parameter_depth),
+                );
             }
         }
+        if !function_ty.contracts.is_empty() {
+            let mut names: Vec<_> = function_ty
+                .parameters
+                .iter()
+                .enumerate()
+                .map(|(slot, _)| {
+                    if parameters.is_empty() {
+                        Some(implicit_parameter_name(slot as u32))
+                    } else {
+                        parameters
+                            .get(slot)
+                            .and_then(|parameter| parameter.binding.as_ref())
+                            .map(|binding| binding.text)
+                    }
+                })
+                .collect();
+            names.extend(body.function.bindings.keys().copied().map(Some));
+            names.extend(
+                self.visible_locals(block.span.start)
+                    .map(|local| Some(local.name)),
+            );
+            for guarantee in function_ty.contracts.iter() {
+                let slot = contracts::proof::slot_of(guarantee);
+                let ty = function_ty
+                    .parameters
+                    .get(slot)
+                    .map(|parameter| &parameter.ty);
+                if let Some(diagnostic) = contracts::proof::verify(
+                    guarantee,
+                    &names,
+                    ty,
+                    block,
+                    scope.resolver,
+                    &self.core,
+                    block.span.clone(),
+                ) {
+                    self.diagnostics.push(diagnostic);
+                }
+            }
+        }
+        let refinements: Vec<_> = scope
+            .refinements
+            .iter()
+            .filter(|fact| in_place || !fact.can_change())
+            .cloned()
+            .collect();
         let lambda_scope = Scope {
             pipe: None,
+            refinements: &refinements,
             ..scope
         };
+        let lambda = control_flow::LambdaFrame::new(
+            body.lambda,
+            Some(&function_ty.return_type),
+            in_place,
+            body.defer_depth,
+            block.span.start,
+        );
+        let body = Body {
+            lambda: Some(&lambda),
+            ..body
+        };
         let result = self.resolve_block(block, body, lambda_scope, Some(&function_ty.return_type));
+        if function_ty.return_type.contains_hole() {
+            if let Some(actual) = self.join_lambda_gives(&lambda, result) {
+                return Some(
+                    Type::function(
+                        function_ty.parameters.clone(),
+                        actual,
+                        function_ty.effects.clone(),
+                    )
+                    .with_contracts(function_ty.contracts.clone()),
+                );
+            }
+            return expected.cloned();
+        }
         if let (Some(actual), expected_return) = (result.as_ref(), &function_ty.return_type)
-            && differs(expected_return, actual)
+            && !scope.accepts(actual, expected_return, body.function)
         {
             self.report(
                 "nv::semantic::return_type",
@@ -2150,13 +2768,29 @@ impl SemanticModel {
         expected.cloned()
     }
 
-    fn declare_lambda_binding(
+    fn declare_scoped_binding(
         &mut self,
         name: Text,
         ty: Option<Type>,
-        block: &Block,
+        visible: Range<usize>,
         body: Body<'_>,
     ) {
+        self.declare_scoped_parameter(name, ty, visible, body, None);
+    }
+
+    fn declare_scoped_parameter(
+        &mut self,
+        name: Text,
+        ty: Option<Type>,
+        visible: Range<usize>,
+        body: Body<'_>,
+        var_parameter_depth: Option<usize>,
+    ) {
+        let kind = if var_parameter_depth.is_some() {
+            BindingKind::Var
+        } else {
+            BindingKind::Let
+        };
         let owner = body.function.body;
         let id = DefKey::Local {
             owner,
@@ -2169,14 +2803,17 @@ impl SemanticModel {
                 .count(),
         };
         let declaration = self.declarations.len();
-        self.declare_binding(&name, ty.clone(), BindingKind::Let, id);
+        self.declare_binding(&name, ty.clone(), kind, id);
         self.locals.push(Local {
             key: id,
             name: name.text,
-            visible: block.span.start..block.scope_end,
+            visible,
             declaration,
             ty,
-            kind: BindingKind::Let,
+            kind,
+            var_parameter_depth,
+            let_keyword: None,
+            type_annotation: None,
             show_type_hint: false,
         });
     }
@@ -2189,11 +2826,22 @@ impl SemanticModel {
         expected: Option<&Type>,
     ) -> Option<Type> {
         let mut declared = HashSet::new();
+        let mut defers = Vec::new();
         let mut diverges = false;
+        let mut refinements = scope.refinements.to_vec();
         for statement in &block.statements {
+            let scope = Scope {
+                refinements: &refinements,
+                ..scope
+            };
+            let writes_before = self.place_writes.len();
+            let mut continuation = Vec::new();
             if diverges && !body.unreachable {
                 let span = match statement {
                     Statement::Binding(binding) => &binding.span,
+                    Statement::While(loop_) => &loop_.span,
+                    Statement::For(loop_) => &loop_.span,
+                    Statement::Defer(defer) => &defer.span,
                     Statement::Assignment { span, .. } | Statement::Expression { span, .. } => span,
                 };
                 self.unreachable(span.clone());
@@ -2203,16 +2851,71 @@ impl SemanticModel {
                 ..body
             };
             let result = match statement {
+                Statement::While(loop_) => self.resolve_while(loop_, body, scope),
+                Statement::For(loop_) => self.resolve_for(loop_, body, scope),
+                Statement::Defer(defer) => {
+                    defers.push(defer::Registration {
+                        declaration: defer,
+                        effect_start: self.effects.len(),
+                        reached: !body.unreachable,
+                        refinements: scope
+                            .refinements
+                            .iter()
+                            .filter(|fact| !fact.can_change())
+                            .cloned()
+                            .collect(),
+                    });
+                    Some(Type::Builtin(Primitive::Unit))
+                }
                 Statement::Binding(binding) => {
                     let diagnostics_before = self.diagnostics.len();
                     let (ty, actual) = self.binding_type(binding, body, scope);
+                    if let Some(value) = &binding.value {
+                        continuation = self.facts_for(value).on_return;
+                    }
+                    if let Some(branch) = &binding.else_branch {
+                        let body = Body {
+                            unreachable: body.unreachable
+                                || actual.as_ref().is_some_and(Type::is_never),
+                            ..body
+                        };
+                        let never = Type::Builtin(Primitive::Never);
+                        if let Some(ty) = self.resolve_block(branch, body, scope, Some(&never))
+                            && !ty.is_never()
+                        {
+                            self.report(
+                                "nv::semantic::let_else_must_diverge",
+                                format!("the `else` block must have type `Never`, found `{ty}`"),
+                                branch
+                                    .tail
+                                    .as_ref()
+                                    .map_or_else(|| branch.span.clone(), expression_span),
+                            );
+                        }
+                    }
                     let show_type_hint = binding.kind == BindingKind::Let
                         && binding.ty.is_none()
                         && actual
                             .as_ref()
                             .is_some_and(|ty| *ty != Type::Builtin(Primitive::Never))
                         && self.diagnostics.len() == diagnostics_before;
-                    if let Some(name) = &binding.name {
+                    if let Some(pattern) = &binding.pattern {
+                        self.resolve_binding_pattern(
+                            pattern,
+                            ty.as_ref(),
+                            PatternScope {
+                                body,
+                                scope,
+                                visible: binding.span.end..block.scope_end,
+                                bindings: &mut declared,
+                            },
+                            if binding.else_branch.is_none() {
+                                PatternRequirement::Binding
+                            } else {
+                                PatternRequirement::Conditional
+                            },
+                        );
+                    } else if let Some(name) = &binding.name {
                         if declared.insert(name.text) {
                             let owner = body.function.body;
                             let id = DefKey::Local {
@@ -2234,6 +2937,10 @@ impl SemanticModel {
                                 declaration,
                                 ty,
                                 kind: binding.kind,
+                                var_parameter_depth: None,
+                                let_keyword: (binding.kind == BindingKind::Let)
+                                    .then_some(binding.span.start..binding.span.start + 3),
+                                type_annotation: binding.ty.as_ref().map(|ty| ty.span.clone()),
                                 show_type_hint,
                             });
                         } else {
@@ -2247,6 +2954,9 @@ impl SemanticModel {
                     actual
                 }
                 Statement::Assignment { target, value, .. } => {
+                    if let Some(target) = target {
+                        self.track_write(target, body);
+                    }
                     let place = target
                         .as_ref()
                         .map(|target| self.place(target, body, scope));
@@ -2271,7 +2981,7 @@ impl SemanticModel {
                         }
                         if let (Some(expected), Some(actual), Some(value)) =
                             (expected.as_ref(), actual.as_ref(), value)
-                            && differs(expected, actual)
+                            && !scope.accepts(actual, expected, body.function)
                         {
                             self.report(
                                 "nv::semantic::assignment_type",
@@ -2289,12 +2999,30 @@ impl SemanticModel {
                         actual
                     }
                 }
-                Statement::Expression { value, .. } => value
-                    .as_ref()
-                    .and_then(|value| self.resolve_expression(value, body, scope)),
+                Statement::Expression { value, .. } => match value {
+                    Some(value @ Expr::If { .. }) => {
+                        let (ty, facts) = self.resolve_conditional(value, None, body, scope);
+                        continuation = facts;
+                        ty
+                    }
+                    Some(value) => {
+                        let ty = self.resolve_expression(value, body, scope);
+                        continuation = self.facts_for(value).on_return;
+                        ty
+                    }
+                    None => None,
+                },
             };
             diverges |= result == Some(Type::Builtin(Primitive::Never));
+            if !continuation.is_empty() {
+                refinements = narrowing::with_facts(&refinements, &continuation);
+            }
+            refinements.retain(|fact| !fact.touches(&self.place_writes[writes_before..]));
         }
+        let scope = Scope {
+            refinements: &refinements,
+            ..scope
+        };
         let result = match &block.tail {
             Some(tail) => {
                 if diverges && !body.unreachable {
@@ -2312,6 +3040,7 @@ impl SemanticModel {
             }
             None => Some(Type::Builtin(Primitive::Unit)),
         };
+        self.finish_deferred_cleanups(&block.span, &defers, body, scope);
         if diverges {
             Some(Type::Builtin(Primitive::Never))
         } else {
@@ -2349,6 +3078,20 @@ impl SemanticModel {
                     "const requires a literal or an earlier constant".into(),
                     expression_span(value),
                 );
+                let mut probe = empty_model(&self.core);
+                probe.locals.clone_from(&self.locals);
+                probe.resolve_expected(
+                    value,
+                    expected.as_ref(),
+                    Body { pure: true, ..body },
+                    scope,
+                );
+                // The nonconstant error already rejects this initializer. Retain its suspension
+                // information so the caller can also diagnose calls that may suspend here.
+                for mut effect in probe.effects {
+                    effect.target.handles_errors = true;
+                    self.effects.push(effect);
+                }
             } else {
                 if binding.ty.is_some() && matches!(value, Expr::NumericLiteral { .. }) {
                     self.report("nv::semantic::typed_literal_annotation", "a binding initialized directly by a typed literal cannot have a type annotation".into(), expression_span(value));
@@ -2380,7 +3123,7 @@ impl SemanticModel {
                             expression_span(value),
                         );
                     }
-                } else if differs(expected, actual) {
+                } else if !scope.accepts(actual, expected, body.function) {
                     self.report(
                         "nv::semantic::binding_type",
                         format!("expected `{expected}`, found `{actual}`"),
@@ -2398,7 +3141,8 @@ impl SemanticModel {
             | Expr::Float(_)
             | Expr::String(_)
             | Expr::NumericLiteral { .. }
-            | Expr::Boolean(_) => true,
+            | Expr::Boolean(_)
+            | Expr::Unit(_) => true,
             Expr::Name(name) => self
                 .visible_locals(name.span.start)
                 .find(|local| local.name == name.text)
@@ -2455,14 +3199,29 @@ impl SemanticModel {
     ) -> (Option<Type>, bool) {
         match expression {
             Expr::Name(name) => {
-                let writable = self
-                    .visible_locals(name.span.start)
-                    .find(|local| local.name == name.text)
-                    .is_some_and(|local| local.kind == BindingKind::Var);
-                (self.resolve_expression(expression, body, scope), writable)
+                let writable = self.is_writable_binding(name, body);
+                let declared = Scope {
+                    refinements: &[],
+                    ..scope
+                };
+                (
+                    self.resolve_expression(expression, body, declared),
+                    writable,
+                )
+            }
+            Expr::Dollar {
+                kind: DollarKind::Implicit(index),
+                span,
+            } => {
+                let name = Text {
+                    text: implicit_parameter_name(*index),
+                    span: span.clone(),
+                };
+                self.place(&Expr::Name(name), body, scope)
             }
             Expr::Field { base, name, .. } => {
                 let (ty, writable) = self.place(base, body, scope);
+                let ty = self.refined_type(base, body, scope).or(ty);
                 let (field, mutable) = self.resolve_field(ty, name, scope);
                 (field, writable && mutable)
             }
@@ -2563,7 +3322,7 @@ impl SemanticModel {
                 .iter()
                 .copied()
                 .filter_map(|key| {
-                    let ty = declared_function_type(scope.resolver.function(key));
+                    let ty = declared_function_type(scope.resolver.function(key), scope.resolver);
                     (ty.inhabits(wanted) || ty.throws_beyond(wanted).is_some()).then_some((key, ty))
                 })
                 .collect();
@@ -2622,9 +3381,17 @@ impl SemanticModel {
         if receiver == Some(Type::Builtin(Primitive::Never)) {
             return receiver;
         }
-        let methods = match inherent_owner(receiver.as_ref()) {
-            Some(key) => scope.resolver.inherent_methods(key, name.text),
-            None => Vec::new(),
+        let (methods, specialized) = match method_owner(receiver.as_ref()) {
+            Some(key) => (scope.resolver.inherent_methods(key, name.text), Vec::new()),
+            None => (Vec::new(), Vec::new()),
+        };
+        let (methods, specialized) = if methods.is_empty() {
+            receiver.as_ref().map_or_else(
+                || (methods, specialized),
+                |receiver| scope.trait_dispatch(receiver, name.text, body.function),
+            )
+        } else {
+            (methods, specialized)
         };
         if methods.is_empty() {
             if self.has_field(receiver.as_ref(), name, scope) {
@@ -2637,11 +3404,15 @@ impl SemanticModel {
                 let ty = receiver
                     .as_ref()
                     .map_or_else(|| "?".to_owned(), ToString::to_string);
-                self.report(
-                    "nv::semantic::unknown_method",
-                    format!("no method `{}` on `{ty}`", name.text),
-                    name.span.clone(),
-                );
+                let diagnostic = Diagnostic {
+                    code: "nv::semantic::unknown_method",
+                    message: format!("no method `{}` on `{ty}`", name.text),
+                    span: name.span.clone(),
+                };
+                if let (Some(Type::Trait(trait_type)), Expr::Name(binding)) = (&receiver, base) {
+                    self.collection_storage_fix(trait_type, binding, name.text, scope, &diagnostic);
+                }
+                self.diagnostics.push(diagnostic);
             }
             return None;
         }
@@ -2669,10 +3440,11 @@ impl SemanticModel {
             &methods,
             false,
             None,
+            &specialized,
         )
     }
 
-    fn report(&mut self, code: &'static str, message: String, span: Range<usize>) {
+    pub(super) fn report(&mut self, code: &'static str, message: String, span: Range<usize>) {
         self.diagnostics.push(Diagnostic {
             code,
             message,
@@ -2822,7 +3594,7 @@ impl SemanticModel {
             return None;
         }
         let mut effects = left_fn.effects.clone();
-        effects.extend(right_fn.effects.iter().cloned());
+        effects.merge(&right_fn.effects);
         Some(Type::function(
             left_fn.parameters.clone(),
             right_fn.return_type.clone(),
@@ -2871,12 +3643,14 @@ impl SemanticModel {
             Expr::String(value) => self.string(value),
             Expr::Collection { .. } => self.collection(expression, expected, body, scope),
             Expr::Boolean(_) => Some(Type::Builtin(Primitive::Bool)),
+            Expr::Unit(_) => Some(Type::Builtin(Primitive::Unit)),
             Expr::Field { base, name, .. } => {
                 let ty = self.resolve_expression(base, body, scope);
                 if self.has_field(ty.as_ref(), name, scope) {
-                    return self.resolve_field(ty, name, scope).0;
+                    let ty = self.resolve_field(ty, name, scope).0;
+                    return self.refined_type(expression, body, scope).or(ty);
                 }
-                if let Some(key) = inherent_owner(ty.as_ref()) {
+                if let Some(key) = method_owner(ty.as_ref()) {
                     let methods = scope.resolver.inherent_methods(key, name.text);
                     if !methods.is_empty() {
                         return self.method_value(name, &methods, expected, body, scope);
@@ -2884,47 +3658,16 @@ impl SemanticModel {
                 }
                 self.resolve_field(ty, name, scope).0
             }
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                let condition_type = self.resolve_expression(condition, body, scope);
-                if let Some(actual) = condition_type.as_ref()
-                    && differs(&Type::Builtin(Primitive::Bool), actual)
-                {
-                    self.report(
-                        "nv::semantic::condition_type",
-                        format!("expected `Bool`, found `{actual}`"),
-                        expression_span(condition),
-                    );
-                }
-                let diverges = condition_type == Some(Type::Builtin(Primitive::Never));
-                let body = Body {
-                    unreachable: body.unreachable || diverges,
-                    ..body
-                };
-                let left = self.resolve_block(then_branch, body, scope, expected);
-                let right = match else_branch {
-                    Some(branch) => self.resolve_block(branch, body, scope, expected),
-                    None => Some(Type::Builtin(Primitive::Unit)),
-                };
-                match (left, right) {
-                    _ if diverges => condition_type,
-                    (Some(Type::Builtin(Primitive::Never)), right) => right,
-                    (left, Some(Type::Builtin(Primitive::Never))) => left,
-                    (Some(left), Some(right)) if left == right => Some(left),
-                    (Some(left), Some(right)) => {
-                        self.report(
-                            "nv::semantic::branch_type",
-                            format!("branches have different types `{left}` and `{right}`"),
-                            expression_span(expression),
-                        );
-                        None
-                    }
-                    _ => None,
-                }
+            Expr::Jump { .. } => self.resolve_jump(expression, body, scope),
+            Expr::Borrow { target, .. } => self.resolve_borrow(target, body, scope),
+            Expr::Match {
+                span,
+                scrutinee,
+                arms,
+            } => self.resolve_match(span, scrutinee, arms, expected, body, scope),
+            Expr::If { .. } => {
+                self.resolve_conditional(expression, expected, body, scope)
+                    .0
             }
             Expr::VariantShorthand { .. } => {
                 self.resolve_variant_shorthand(expression, expected, body, scope)
@@ -2957,11 +3700,12 @@ impl SemanticModel {
                     &[BodyKey::Item(owner)],
                     false,
                     None,
+                    &[],
                 )
             }
             Expr::Block(block) => {
                 if matches!(expected, Some(Type::Function(_))) {
-                    self.resolve_lambda(&[], block, expected, body, scope)
+                    self.resolve_lambda(&[], block, expected, body, scope, false)
                 } else if !implicit_indices_in_block(block).is_empty() {
                     self.report(
                         "nv::semantic::untyped_lambda",
@@ -2979,7 +3723,7 @@ impl SemanticModel {
                 span,
             } => {
                 if matches!(expected, Some(Type::Function(_))) {
-                    self.resolve_lambda(parameters, lambda_body, expected, body, scope)
+                    self.resolve_lambda(parameters, lambda_body, expected, body, scope, false)
                 } else {
                     self.report(
                         "nv::semantic::untyped_lambda",
@@ -2991,8 +3735,9 @@ impl SemanticModel {
             }
             Expr::Dollar { span, kind } => self.resolve_dollar(*kind, span.clone(), body, scope),
             Expr::Name(name) => {
+                self.check_var_capture(name, body);
                 if let Some(ty) = self.resolve_local(name) {
-                    return ty;
+                    return self.refined_type(expression, body, scope).or(ty);
                 }
                 if let Some(parameter) = function.bindings.get(&name.text) {
                     let Some(parameter) = parameter else {
@@ -3017,7 +3762,9 @@ impl SemanticModel {
                             kind: SymbolKind::Parameter,
                         });
                     }
-                    return parameter.ty.clone();
+                    return self
+                        .refined_type(expression, body, scope)
+                        .or_else(|| parameter.ty.clone());
                 }
                 if let Some((id, ty)) = scope.resolver.constant(name.text) {
                     self.references.push(Reference {
@@ -3036,14 +3783,17 @@ impl SemanticModel {
                             target: function.definition,
                             kind: SymbolKind::Function,
                         });
-                        return Some(declared_function_type(function));
+                        return Some(declared_function_type(function, scope.resolver));
                     }
                     if let Some(wanted @ Type::Function(_)) = expected {
                         let matches: Vec<_> = indices
                             .iter()
                             .copied()
                             .filter_map(|key| {
-                                let ty = declared_function_type(scope.resolver.function(key));
+                                let ty = declared_function_type(
+                                    scope.resolver.function(key),
+                                    scope.resolver,
+                                );
                                 (ty.inhabits(wanted) || ty.throws_beyond(wanted).is_some())
                                     .then_some((key, ty))
                             })
@@ -3109,6 +3859,8 @@ impl SemanticModel {
                 arguments,
             } => {
                 if let Some(Expr::Name(name)) = callee.as_deref()
+                    && !self.has_local(name.text.as_str(), name.span.start)
+                    && !body.function.bindings.contains_key(&name.text)
                     && let Some(handler) = deferred_handler(scope, name.text)
                 {
                     return self.call_deferred(handler, name, span.clone(), arguments, body, scope);
@@ -3205,6 +3957,7 @@ impl SemanticModel {
         &mut self,
         call: CallSite<'_>,
         mut body: Body<'_>,
+        scope: Scope<'_>,
         ty: Option<&Type>,
         kind: &str,
     ) -> Option<Type> {
@@ -3219,22 +3972,13 @@ impl SemanticModel {
         };
         if let Some((code, message)) = pipeline_insertion_error(
             call.arguments,
-            std::iter::once(
-                function
-                    .parameters
-                    .first()
-                    .and_then(|parameter| parameter.label),
-            ),
+            function
+                .parameters
+                .first()
+                .map(|parameter| (parameter.label, parameter.mutable)),
         ) {
             self.report(code, message, callee.span.clone());
             return None;
-        }
-        if call.arguments.iter().any(Argument::is_partial_hole) {
-            return Some(partial_function_value(
-                function,
-                call.arguments,
-                call.argument_types,
-            ));
         }
         let Some(slots) = function_value_slots(call.arguments, function) else {
             let required = function
@@ -3260,6 +4004,43 @@ impl SemanticModel {
             });
             return None;
         };
+        self.check_call_places(
+            call,
+            &slots,
+            |slot| {
+                let parameter = &function.parameters[slot];
+                mutation::Slot {
+                    label: parameter.label,
+                    mutable: parameter.mutable,
+                    ty: Some(parameter.ty.clone()),
+                }
+            },
+            body,
+            scope,
+        );
+        if call.arguments.iter().any(Argument::is_partial_hole) {
+            if call.contextual {
+                for (argument, &slot) in call.arguments.iter().zip(&slots) {
+                    if let Some(value) = &argument.value
+                        && !argument.is_partial_hole()
+                    {
+                        self.resolve_expected(
+                            value,
+                            Some(&function.parameters[slot].ty),
+                            body,
+                            scope,
+                        );
+                    }
+                }
+            }
+            return Some(partial_function_value(
+                function,
+                call.arguments,
+                call.argument_types,
+                &slots,
+            ));
+        }
+
         for (index, argument) in call.arguments.iter().enumerate() {
             let parameter = &function.parameters[slots[index]];
             match (
@@ -3299,10 +4080,21 @@ impl SemanticModel {
                 }
                 (None, None) => {}
             }
-            if let (Some(expected), Some(actual)) = (
-                Some(&parameter.ty),
-                call.argument_types.get(index).and_then(Option::as_ref),
-            ) {
+            let actual = if call.contextual {
+                argument.value.as_ref().and_then(|value| {
+                    self.resolve_argument(
+                        value,
+                        Some(&parameter.ty),
+                        body,
+                        scope,
+                        function.contracts.invocation(slots[index]).is_some(),
+                    )
+                })
+            } else {
+                call.argument_types.get(index).cloned().flatten()
+            };
+            if let Some(actual) = actual.as_ref() {
+                let expected = &parameter.ty;
                 if let Some(errors) = actual.throws_beyond(expected) {
                     for error in errors {
                         self.report(
@@ -3314,7 +4106,7 @@ impl SemanticModel {
                                 .map_or_else(|| argument.span.clone(), expression_span),
                         );
                     }
-                } else if differs(expected, actual) {
+                } else if !scope.accepts(actual, expected, body.function) {
                     self.report(
                         "nv::semantic::argument_type",
                         format!("expected `{expected}`, found `{actual}`"),
@@ -3325,7 +4117,7 @@ impl SemanticModel {
                     );
                 }
             }
-            if call.argument_types.get(index) == Some(&Some(Type::Builtin(Primitive::Never))) {
+            if actual.as_ref().is_some_and(Type::is_never) {
                 body.unreachable = true;
             }
         }
@@ -3336,12 +4128,31 @@ impl SemanticModel {
                     id: body.function.body,
                     substitutions: Vec::new(),
                     value_errors: Some(function.effects.clone()),
+                    effect_arguments: Vec::new(),
+                    handles_errors: false,
                 },
                 span: call.span.clone(),
                 delegation: false,
             });
         }
+        if !function.contracts.is_empty() {
+            self.record_implications(
+                call.span,
+                call.arguments,
+                &slots,
+                &function.contracts,
+                body,
+                scope,
+            );
+        }
         Some(function.return_type.clone())
+    }
+
+    fn record_enum_completion(&mut self, offset: usize, shape: &records::EnumShape) {
+        self.enum_shorthands.push((offset, shape.key));
+        self.enum_variants
+            .entry(shape.key)
+            .or_insert_with(|| enum_variant_symbols(shape));
     }
 
     fn resolve_variant_shorthand(
@@ -3372,10 +4183,7 @@ impl SemanticModel {
             return None;
         };
         if let Some(shape) = scope.resolver.enum_shape(enumeration.key) {
-            self.enum_shorthands.push((span.start, enumeration.key));
-            self.enum_variants
-                .entry(enumeration.key)
-                .or_insert_with(|| enum_variant_symbols(&shape));
+            self.record_enum_completion(span.start, &shape);
         }
         // Bare `.` while typing — keep the expected enum for completion and stop.
         if name.text.as_str().is_empty() {
@@ -3469,6 +4277,7 @@ impl SemanticModel {
         let Some((shape, variant)) = found else {
             return Some(None);
         };
+        self.reject_borrows(call.arguments);
         let name = variant
             .name
             .map_or_else(|| "?".to_owned(), |name| name.to_string());
@@ -3589,7 +4398,7 @@ impl SemanticModel {
             if inherent_owner(scope.resolver.type_named(owner_name)).is_some_and(|key| {
                 !scope
                     .resolver
-                    .inherent_methods(key, Name::new(variant_name))
+                    .inherent_methods(MethodOwner::Item(key), Name::new(variant_name))
                     .is_empty()
             }) {
                 return None;
@@ -3662,8 +4471,9 @@ impl SemanticModel {
         }
         let callee = call.callee;
         let function = body.function;
+        self.check_var_capture(callee, body);
         if let Some(ty) = self.resolve_local(callee) {
-            return self.call_function_value(call, body, ty.as_ref(), "local binding");
+            return self.call_function_value(call, body, scope, ty.as_ref(), "local binding");
         }
         if let Some(parameter) = function.bindings.get(&callee.text) {
             let Some(parameter) = parameter else {
@@ -3688,7 +4498,7 @@ impl SemanticModel {
                     kind: SymbolKind::Parameter,
                 });
             }
-            return self.call_function_value(call, body, parameter.ty.as_ref(), "parameter");
+            return self.call_function_value(call, body, scope, parameter.ty.as_ref(), "parameter");
         }
         let operation = if scope.resolver.family(callee.text).is_some() {
             None
@@ -3722,6 +4532,7 @@ impl SemanticModel {
                 &operation.functions,
                 false,
                 Some(operation),
+                &[],
             );
         }
         let family = if callee.text == "Self" {
@@ -3743,7 +4554,14 @@ impl SemanticModel {
                 .collect::<Vec<_>>();
             Some(Cow::Owned(delegated))
         } else if let Some((module, member)) = normalize(callee.text.as_str()).rsplit_once("::") {
-            if let Some(key) = inherent_owner(scope.resolver.type_named(module)) {
+            let owner = method_owner(scope.resolver.type_named(module)).or_else(|| {
+                scope
+                    .resolver
+                    .builtin_alias(module)
+                    .or_else(|| self.core.info(module))
+                    .map(|info| MethodOwner::Builtin(info.primitive))
+            });
+            if let Some(key) = owner {
                 let methods = scope.resolver.inherent_methods(key, Name::new(member));
                 if methods.is_empty() {
                     scope.resolver.qualified(module, member).map(Cow::Owned)
@@ -3773,7 +4591,7 @@ impl SemanticModel {
             return None;
         };
 
-        self.resolve_candidates(call, body, scope, &family, callee.text == "Self", None)
+        self.resolve_candidates(call, body, scope, &family, callee.text == "Self", None, &[])
     }
 
     fn resolve_candidates(
@@ -3784,6 +4602,7 @@ impl SemanticModel {
         family: &[BodyKey],
         delegation: bool,
         operation: Option<&Candidates>,
+        method_overrides: &[FunctionInfo],
     ) -> Option<Type> {
         let CallSite {
             callee,
@@ -3793,7 +4612,10 @@ impl SemanticModel {
             contextual,
             explicit_types,
         } = call;
-        let functions = Functions(scope.resolver);
+        let functions = Functions {
+            resolver: scope.resolver,
+            specialized: method_overrides,
+        };
         if let [index] = family
             && functions[*index].definition.is_struct()
             && let Err(error) = field_slots(arguments, &functions[*index])
@@ -3851,7 +4673,7 @@ impl SemanticModel {
             return None;
         }
 
-        let by_labels: Vec<_> = by_arity
+        let mut by_labels: Vec<_> = by_arity
             .iter()
             .copied()
             .filter_map(|index| {
@@ -3861,11 +4683,11 @@ impl SemanticModel {
         if by_labels.is_empty() {
             if let Some((code, message)) = pipeline_insertion_error(
                 arguments,
-                by_arity.iter().map(|&index| {
+                by_arity.iter().filter_map(|&index| {
                     functions[index]
                         .parameters
                         .first()
-                        .and_then(|parameter| parameter.label)
+                        .map(|parameter| (parameter.label, parameter.mutable))
                 }),
             ) {
                 self.report(code, message, callee.span.clone());
@@ -3896,9 +4718,22 @@ impl SemanticModel {
             return None;
         }
 
+        if by_labels.iter().any(|(index, slots)| {
+            mutation::matches_modes(call, slots, |slot| {
+                functions[*index].parameters[slot].mutable
+            })
+        }) {
+            by_labels.retain(|(index, slots)| {
+                mutation::matches_modes(call, slots, |slot| {
+                    functions[*index].parameters[slot].mutable
+                })
+            });
+        }
         let mut by_types = Vec::new();
         let mut failure = None;
         let mut contextual_errors = Vec::new();
+        let mut bound_failure = None;
+        let coerce = |actual: &Type, expected: &_| scope.coercion(actual, expected, body.function);
         for (index, slots) in &by_labels {
             let target = &functions[*index];
             let resolved;
@@ -3926,12 +4761,25 @@ impl SemanticModel {
                 argument_types,
                 slots,
                 arguments,
+                &coerce,
             ) {
-                Ok(substitutions) => by_types.push((*index, substitutions, slots)),
+                Ok(substitutions) => {
+                    if let Some(failure) =
+                        scope.bound_failure(target, &substitutions, body.function)
+                    {
+                        bound_failure = Some(failure);
+                    } else {
+                        by_types.push((*index, substitutions, slots));
+                    }
+                }
                 Err(error) => failure = Some(error),
             }
         }
         if by_types.is_empty() {
+            if let Some((code, message)) = bound_failure {
+                self.report(code, message, call_span.clone());
+                return None;
+            }
             if by_labels.len() == 1 && !contextual_errors.is_empty() {
                 self.diagnostics.extend(contextual_errors);
                 return None;
@@ -4008,13 +4856,10 @@ impl SemanticModel {
                                 .as_ref()?
                                 .substitute(substitutions)?;
                             match &ty {
-                                Type::Applied(
-                                    Primitive::List
-                                    | Primitive::Set
-                                    | Primitive::Map
-                                    | Primitive::IndexMap,
-                                    _,
-                                ) => {}
+                                Type::Applied(primitive, _)
+                                    if primitive.collection_arity().is_some() => {}
+                                Type::Trait(trait_type) if trait_type.default_storage.is_some() => {
+                                }
                                 Type::Struct(key)
                                     if scope.resolver.type_named(key.name.as_str())
                                         == Some(&ty) => {}
@@ -4211,7 +5056,41 @@ impl SemanticModel {
         if contextual || needs_function_expected {
             self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
         }
-        let mut value_errors = callback_throws(target, &substitutions, argument_types, slots);
+        self.check_call_places(
+            call,
+            &slots,
+            |slot| {
+                let parameter = &target.parameters[slot];
+                mutation::Slot {
+                    label: parameter.label,
+                    mutable: parameter.mutable,
+                    ty: parameter
+                        .ty
+                        .as_ref()
+                        .and_then(|ty| ty.substitute(&substitutions)),
+                }
+            },
+            body,
+            scope,
+        );
+        let mut value_errors = if method_overrides
+            .iter()
+            .any(|method| method.body == target.body)
+        {
+            target
+                .effect_clause
+                .as_ref()
+                .map(|effects| effects.substitute(&substitutions))
+        } else {
+            None
+        };
+        if let Some(callback_effects) =
+            callback_throws(target, &substitutions, argument_types, slots)
+        {
+            value_errors
+                .get_or_insert_with(EffectSet::default)
+                .merge(&callback_effects);
+        }
         if target.intrinsic.as_deref() == Some("control.throw")
             && let Some(payload) =
                 report_payload(scope, argument_types.first().and_then(Option::as_ref))
@@ -4224,13 +5103,42 @@ impl SemanticModel {
         {
             value_errors = Some(std::iter::once(payload).collect());
         }
+        let specialized = arguments.iter().any(Argument::is_partial_hole);
+        if !specialized {
+            let first = slots
+                .iter()
+                .position(|slot| *slot == 0)
+                .and_then(|index| arguments[index].value.as_ref());
+            match target.intrinsic.as_deref() {
+                Some("control.is") => self.record_type_test(
+                    call_span,
+                    first,
+                    substitutions.first().and_then(Option::as_ref),
+                    body,
+                    scope,
+                ),
+                Some("control.not") => self.record_negation(call_span, first),
+                _ if !target.contracts.is_empty() => {
+                    let contracts = scope.resolver.contracts(target.body);
+                    if let Some(contracts) = contracts.map_types(|ty| ty.substitute(&substitutions))
+                    {
+                        self.record_implications(
+                            call_span, arguments, slots, &contracts, body, scope,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        let effect_arguments = scope.effect_arguments(target, &substitutions, body.function);
         let call_target = super::effects::CallTarget {
             id: target.body,
             substitutions,
             value_errors,
+            effect_arguments,
+            handles_errors: false,
         };
         self.use_function(body, index);
-        let specialized = arguments.iter().any(Argument::is_partial_hole);
         if !body.unreachable && !specialized {
             self.effects.push(super::effects::Effect {
                 caller: (!body.pure).then_some(body.function.body),
@@ -4268,6 +5176,7 @@ impl SemanticModel {
                 .return_type
                 .as_ref()
                 .and_then(|ty| ty.substitute(&call_target.substitutions))
+                .map(|ty| scope.materialize(ty, body.function))
         };
         if operation.is_some()
             || !target.type_parameters.is_empty()
@@ -4500,7 +5409,14 @@ fn callable_signature(
             render_type(target.return_type.as_ref())
         )
     };
-    if let Some(error) = &target.error_type {
+    if let Some(effects) = &target.effect_clause {
+        let effects =
+            substitutions.map_or_else(|| effects.clone(), |types| effects.substitute(types));
+        if let Some(effect_label) = effects.label() {
+            label.push(' ');
+            label.push_str(&effect_label);
+        }
+    } else if let Some(error) = &target.error_type {
         let displayed = substitutions.and_then(|substitutions| error.substitute(substitutions));
         let name = displayed.as_ref().unwrap_or(error);
         label.push_str(&format!(" throws {name}"));
@@ -4588,22 +5504,26 @@ fn is_inserted_pipe_topic(argument: &Argument) -> bool {
 
 fn pipeline_insertion_error(
     arguments: &[Argument],
-    first_labels: impl IntoIterator<Item = Option<Name>>,
+    first_slots: impl IntoIterator<Item = (Option<Name>, bool)>,
 ) -> Option<(&'static str, String)> {
     if !arguments.first().is_some_and(is_inserted_pipe_topic) {
         return None;
     }
-    let mut seen = false;
+    let mut slots = first_slots.into_iter().peekable();
+    slots.peek()?;
+    let slots: Vec<_> = slots.collect();
+    if slots.iter().all(|(_, mutable)| *mutable) {
+        return Some((
+            "nv::semantic::pipeline_var_slot",
+            "a pipeline passes values; the first slot needs a writable place".into(),
+        ));
+    }
     let mut labeled = None;
-    for label in first_labels {
-        seen = true;
+    for (label, _) in slots {
         let name = label?;
         if labeled.is_none() {
             labeled = Some(name);
         }
-    }
-    if !seen {
-        return None;
     }
     let message = match labeled {
         Some(name) => {
@@ -4620,6 +5540,21 @@ fn stage_uses_topic(expression: &Expr) -> bool {
 
 fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
     match expression {
+        Expr::Jump { value, .. } => value.as_deref().is_some_and(|value| topic_in(value, false)),
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            topic_in(scrutinee, false)
+                || arms.iter().any(|arm| {
+                    arm.guard
+                        .as_ref()
+                        .is_some_and(|guard| topic_in(guard, false))
+                        || arm
+                            .value
+                            .as_ref()
+                            .is_some_and(|value| topic_in(value, at_stage_root))
+                })
+        }
         Expr::Dollar {
             kind: DollarKind::Topic,
             ..
@@ -4645,7 +5580,7 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
                         .is_some_and(|value| topic_in(value, false))
                 })
         }
-        Expr::Field { base, .. } => topic_in(base, false),
+        Expr::Field { base, .. } | Expr::Borrow { target: base, .. } => topic_in(base, false),
         Expr::If {
             condition,
             then_branch,
@@ -4679,10 +5614,28 @@ fn topic_in(expression: &Expr, at_stage_root: bool) -> bool {
 
 fn block_uses_topic(block: &Block) -> bool {
     block.statements.iter().any(|statement| match statement {
-        Statement::Binding(binding) => binding
-            .value
-            .as_ref()
-            .is_some_and(|value| topic_in(value, false)),
+        Statement::Defer(defer) => block_uses_topic(&defer.body),
+        Statement::While(loop_) => {
+            loop_
+                .condition
+                .as_ref()
+                .is_some_and(|condition| topic_in(condition, false))
+                || block_uses_topic(&loop_.body)
+        }
+        Statement::For(loop_) => {
+            loop_
+                .iterable
+                .as_ref()
+                .is_some_and(|iterable| topic_in(iterable, false))
+                || block_uses_topic(&loop_.body)
+        }
+        Statement::Binding(binding) => {
+            binding
+                .value
+                .as_ref()
+                .is_some_and(|value| topic_in(value, false))
+                || binding.else_branch.as_deref().is_some_and(block_uses_topic)
+        }
         Statement::Assignment { target, value, .. } => {
             target
                 .as_ref()
@@ -4716,12 +5669,13 @@ fn partial_application_type(
                     parameter.binding.as_ref().map(|binding| binding.text),
                     parameter.ty.clone().unwrap_or(Type::Hole),
                     parameter.has_default,
+                    parameter.mutable,
                 )
             }),
         arguments,
         slots,
         substitutions,
-        super::effects::declared(target).iter().cloned(),
+        super::effects::declared(target).substitute(substitutions),
         target
             .return_type
             .as_ref()
@@ -4731,22 +5685,23 @@ fn partial_application_type(
 }
 
 fn remaining_parameters(
-    parameters: impl IntoIterator<Item = (usize, Option<Name>, Option<Name>, Type, bool)>,
+    parameters: impl IntoIterator<Item = (usize, Option<Name>, Option<Name>, Type, bool, bool)>,
     arguments: &[Argument],
     slots: &[usize],
     substitutions: &[Option<Type>],
-    effects: impl IntoIterator<Item = Type>,
+    effects: EffectSet,
     return_type: Type,
 ) -> Type {
     let remaining = parameters
         .into_iter()
-        .filter_map(|(index, label, binding, ty, has_default)| {
+        .filter_map(|(index, label, binding, ty, has_default, mutable)| {
             let supplied = slots.iter().position(|&slot| slot == index);
             let keep = match supplied {
                 Some(argument) => arguments[argument].is_partial_hole(),
                 None => true,
             };
             keep.then(|| FunctionParam {
+                mutable,
                 label,
                 binding,
                 ty: ty.substitute(substitutions).unwrap_or(ty),
@@ -4754,13 +5709,14 @@ fn remaining_parameters(
             })
         })
         .collect();
-    Type::function(remaining, return_type, effects.into_iter().collect())
+    Type::function(remaining, return_type, effects)
 }
 
 fn partial_function_value(
     function: &super::types::FunctionType,
     arguments: &[Argument],
     argument_types: &[Option<Type>],
+    slots: &[usize],
 ) -> Type {
     if argument_types
         .iter()
@@ -4768,7 +5724,6 @@ fn partial_function_value(
     {
         return Type::Builtin(Primitive::Never);
     }
-    let slots: Vec<usize> = (0..arguments.len()).collect();
     remaining_parameters(
         function
             .parameters
@@ -4781,12 +5736,13 @@ fn partial_function_value(
                     parameter.binding,
                     parameter.ty.clone(),
                     parameter.has_default,
+                    parameter.mutable,
                 )
             }),
         arguments,
-        &slots,
+        slots,
         &[],
-        function.effects.iter().cloned(),
+        function.effects.clone(),
         function.return_type.clone(),
     )
 }
@@ -4802,6 +5758,7 @@ fn compose_adapter_expected(
     };
     Some(Type::function(
         vec![FunctionParam {
+            mutable: false,
             label: None,
             binding: None,
             ty: left.return_type.clone(),
@@ -4819,6 +5776,9 @@ fn composition_mismatch(
     let [first, rest @ ..] = right.parameters.as_slice() else {
         return Some("this composition stage cannot accept the previous result".into());
     };
+    if first.mutable {
+        return Some("this composition stage needs a value parameter".into());
+    }
     if first.label.is_some() {
         return Some(
             "this composition stage needs a labeled argument; use a lambda adapter".into(),
@@ -5113,9 +6073,25 @@ fn implicit_indices_in_block(block: &Block) -> BTreeSet<u32> {
     let mut indices = BTreeSet::new();
     for statement in &block.statements {
         match statement {
+            Statement::Defer(defer) => indices.extend(implicit_indices_in_block(&defer.body)),
+            Statement::While(loop_) => {
+                if let Some(condition) = &loop_.condition {
+                    collect_implicit_indices(condition, &mut indices);
+                }
+                indices.extend(implicit_indices_in_block(&loop_.body));
+            }
+            Statement::For(loop_) => {
+                if let Some(iterable) = &loop_.iterable {
+                    collect_implicit_indices(iterable, &mut indices);
+                }
+                indices.extend(implicit_indices_in_block(&loop_.body));
+            }
             Statement::Binding(binding) => {
                 if let Some(value) = &binding.value {
                     collect_implicit_indices(value, &mut indices);
+                }
+                if let Some(branch) = &binding.else_branch {
+                    indices.extend(implicit_indices_in_block(branch));
                 }
             }
             Statement::Assignment { target, value, .. } => {
@@ -5152,6 +6128,21 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
             if implicit_indices_in_block(block).is_empty() {
                 for statement in &block.statements {
                     match statement {
+                        Statement::Defer(defer) => {
+                            into.extend(implicit_indices_in_block(&defer.body))
+                        }
+                        Statement::While(loop_) => {
+                            if let Some(condition) = &loop_.condition {
+                                collect_implicit_indices(condition, into);
+                            }
+                            into.extend(implicit_indices_in_block(&loop_.body));
+                        }
+                        Statement::For(loop_) => {
+                            if let Some(iterable) = &loop_.iterable {
+                                collect_implicit_indices(iterable, into);
+                            }
+                            into.extend(implicit_indices_in_block(&loop_.body));
+                        }
                         Statement::Binding(binding) => {
                             if let Some(value) = &binding.value {
                                 collect_implicit_indices(value, into);
@@ -5196,7 +6187,22 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
                 }
             }
         }
-        Expr::Field { base, .. } => collect_implicit_indices(base, into),
+        Expr::Field { base, .. } | Expr::Borrow { target: base, .. } => {
+            collect_implicit_indices(base, into)
+        }
+        Expr::Jump {
+            value: Some(value), ..
+        } => collect_implicit_indices(value, into),
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            collect_implicit_indices(scrutinee, into);
+            for arm in arms {
+                for expression in [&arm.guard, &arm.value].into_iter().flatten() {
+                    collect_implicit_indices(expression, into);
+                }
+            }
+        }
         Expr::If {
             condition,
             then_branch,
@@ -5236,6 +6242,10 @@ fn needs_collection_context(expression: &Expr) -> bool {
     match expression {
         Expr::Collection { .. } | Expr::VariantShorthand { .. } | Expr::Lambda { .. } => true,
         Expr::Block(_) => true,
+        Expr::Match { arms, .. } => arms
+            .iter()
+            .filter_map(|arm| arm.value.as_ref())
+            .any(needs_collection_context),
         Expr::If {
             then_branch,
             else_branch,
@@ -5257,9 +6267,10 @@ fn needs_collection_context(expression: &Expr) -> bool {
 pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
-        Expr::DefaultArgument(span) | Expr::Pipeline { span, .. } | Expr::Compose { span, .. } => {
-            span.clone()
-        }
+        Expr::DefaultArgument(span)
+        | Expr::Unit(span)
+        | Expr::Pipeline { span, .. }
+        | Expr::Compose { span, .. } => span.clone(),
         Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
             value.span.clone()
         }
@@ -5272,6 +6283,9 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
         | Expr::Construct { span, .. }
+        | Expr::Borrow { span, .. }
+        | Expr::Jump { span, .. }
+        | Expr::Match { span, .. }
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),
     }

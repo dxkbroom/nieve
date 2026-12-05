@@ -184,29 +184,83 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
         return BodyInference(None);
     };
     BodyInference(function_body(db, function).as_ref().map(|block| {
-        let resolver = super::resolver::BodyResolver {
-            db,
-            package: function.package(db),
-            file,
-            function,
-            owner: key,
-            implementation: matches!(
-                function.key(db).kind,
-                super::CallableKind::CollectionConstructor
-                    | super::CallableKind::OperationFunction
-                    | super::CallableKind::Method
-                    | super::CallableKind::AssociatedFunction
-            )
-            .then_some(key),
-        };
-        infer_callable(
+        let resolver = body_resolver(db, function, key, file);
+        let mut model = infer_callable(
             super::core_types(db),
             body_locals(db, function),
             key,
             block,
             &resolver,
-        )
+        );
+        if body_callable(db, function)
+            .as_ref()
+            .is_some_and(|info| !info.contracts.is_empty())
+        {
+            model.extend_diagnostics(contract_proof(db, function).diagnostics.iter().cloned());
+        }
+        model
     }))
+}
+
+fn body_resolver<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+    key: BodyKey,
+    file: usize,
+) -> super::resolver::BodyResolver<'db> {
+    super::resolver::BodyResolver {
+        db,
+        package: function.package(db),
+        file,
+        function,
+        owner: key,
+        implementation: matches!(
+            function.key(db).kind,
+            super::CallableKind::CollectionConstructor
+                | super::CallableKind::OperationFunction
+                | super::CallableKind::Method
+                | super::CallableKind::AssociatedFunction
+        )
+        .then_some(key),
+    }
+}
+
+#[salsa::tracked(returns(ref))]
+pub(super) fn contract_proof<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> crate::semantic::contracts::proof::Proof {
+    use crate::semantic::{ModuleOrigin, contracts::proof};
+    let Some((key, file)) = body_identity(db, function) else {
+        return proof::Proof::default();
+    };
+    let Some(info) = body_callable(db, function)
+        .as_ref()
+        .filter(|info| !info.contracts.is_empty())
+    else {
+        return proof::Proof::default();
+    };
+    let Some(source) = body_source(db, function) else {
+        return proof::Proof::default();
+    };
+    let Some(ast) = item_ast(db, source.item)
+        .as_deref()
+        .and_then(|item| source.path.item_function(item))
+    else {
+        return proof::Proof::default();
+    };
+    let bundled = matches!(
+        package_inputs(db, function.package(db)).origins[file],
+        ModuleOrigin::Bundled(_)
+    );
+    proof::declaration(
+        info,
+        &ast.annotations,
+        ast.body.as_ref(),
+        bundled,
+        &body_resolver(db, function, key, file),
+        super::core_types(db),
+    )
 }
 
 /// One callable body in segmented file coordinates, for appending into [`super::file_model`].

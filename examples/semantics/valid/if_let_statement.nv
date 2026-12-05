@@ -1,0 +1,7 @@
+function with_extra(_ base: Int, _ extra: Option<Int>) -> Int {
+    var sum = base;
+    if let .Some(amount) = extra {
+        sum = add(base, amount);
+    };
+    sum
+}

@@ -1,6 +1,9 @@
 use nieve_base::Name;
 
-use super::def_key::{FunctionKey, ItemKey};
+use super::{
+    contracts::Contracts,
+    def_key::{FunctionKey, ItemKey},
+};
 use std::{
     fmt::{self, Display},
     hash::{Hash, Hasher},
@@ -25,10 +28,15 @@ pub(crate) enum Primitive {
     UInt128,
     Float32,
     Float64,
-    List,
-    Set,
-    Map,
+    Vec,
+    LinkedList,
+    Deque,
+    HashSet,
+    TreeSet,
+    IndexSet,
+    HashMap,
     IndexMap,
+    TreeMap,
     Entry,
     Any,
     Bool,
@@ -53,10 +61,15 @@ impl Primitive {
         Self::UInt128,
         Self::Float32,
         Self::Float64,
-        Self::List,
-        Self::Set,
-        Self::Map,
+        Self::Vec,
+        Self::LinkedList,
+        Self::Deque,
+        Self::HashSet,
+        Self::TreeSet,
+        Self::IndexSet,
+        Self::HashMap,
         Self::IndexMap,
+        Self::TreeMap,
         Self::Entry,
         Self::Any,
         Self::Bool,
@@ -89,9 +102,9 @@ impl Primitive {
             Self::UInt128 => "uint128",
             Self::Float32 => "float32",
             Self::Float64 => "float64",
-            Self::List => "list",
-            Self::Set => "set",
-            Self::Map => "map",
+            Self::Vec => "list",
+            Self::HashSet => "set",
+            Self::HashMap => "map",
             Self::IndexMap => "index_map",
             Self::Entry => "entry",
             Self::Any => "any",
@@ -101,6 +114,24 @@ impl Primitive {
             Self::String => "string",
             Self::Text => "text",
             Self::Unit => "unit",
+            Self::Deque => "deque",
+            Self::LinkedList => "linked_list",
+            Self::TreeMap => "tree_map",
+            Self::IndexSet => "index_set",
+            Self::TreeSet => "tree_set",
+        }
+    }
+
+    pub(super) fn collection_arity(self) -> Option<usize> {
+        match self {
+            Self::Vec
+            | Self::Deque
+            | Self::LinkedList
+            | Self::HashSet
+            | Self::IndexSet
+            | Self::TreeSet => Some(1),
+            Self::HashMap | Self::IndexMap | Self::TreeMap => Some(2),
+            _ => None,
         }
     }
 
@@ -119,10 +150,15 @@ impl Primitive {
             Self::UInt128 => "UInt128",
             Self::Float32 => "Float32",
             Self::Float64 => "Float",
-            Self::List => "List",
-            Self::Set => "Set",
-            Self::Map => "Map",
+            Self::Vec => "Vec",
+            Self::LinkedList => "LinkedList",
+            Self::Deque => "Deque",
+            Self::HashSet => "HashSet",
+            Self::TreeSet => "TreeSet",
+            Self::IndexSet => "IndexSet",
+            Self::HashMap => "HashMap",
             Self::IndexMap => "IndexMap",
+            Self::TreeMap => "TreeMap",
             Self::Entry => "Entry",
             Self::Any => "Any",
             Self::Bool => "Bool",
@@ -142,6 +178,11 @@ pub(crate) enum Type {
     Applied(Primitive, Arc<[Type]>),
     Struct(ItemKey),
     Enum(Arc<EnumType>),
+    Trait(Arc<TraitType>),
+    Associated {
+        subject: Option<Box<Type>>,
+        name: Name,
+    },
     Parameter {
         function: Arc<FunctionKey>,
         index: usize,
@@ -160,18 +201,95 @@ pub(crate) struct EnumType {
     pub arguments: Arc<[Type]>,
 }
 
+/// A trait applied to its ordinary and associated arguments.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TraitType {
+    pub(crate) key: ItemKey,
+    pub(super) public: bool,
+    pub(super) default_storage: Option<Name>,
+    pub(super) arity: usize,
+    pub(super) arguments: Vec<Type>,
+    pub(super) type_slots: Vec<Name>,
+    pub(super) effect_slots: Vec<Name>,
+    pub(super) associated_types: Vec<(Name, Type)>,
+    pub(super) associated_effects: Vec<(Name, EffectSet)>,
+}
+
+impl TraitType {
+    pub(super) fn associated_type(&self, name: Name) -> Option<&Type> {
+        self.associated_types
+            .iter()
+            .find(|(slot, _)| *slot == name)
+            .map(|(_, ty)| ty)
+    }
+
+    pub(super) fn associated_effect(&self, name: Name) -> Option<EffectSet> {
+        self.effect_slots.contains(&name).then(|| {
+            self.associated_effects
+                .iter()
+                .find(|(slot, _)| *slot == name)
+                .map(|(_, effects)| effects.clone())
+                .unwrap_or_default()
+        })
+    }
+
+    fn map_types(&self, map: impl Fn(&Type) -> Option<Type>) -> Option<Self> {
+        let mut result = Self {
+            arguments: self.arguments.iter().map(&map).collect::<Option<_>>()?,
+            associated_types: self
+                .associated_types
+                .iter()
+                .map(|(name, ty)| Some((*name, map(ty)?)))
+                .collect::<Option<_>>()?,
+            ..self.clone()
+        };
+        for (_, effects) in &mut result.associated_effects {
+            *effects = effects.clone().with_errors(effects.iter().filter_map(&map));
+        }
+        Some(result)
+    }
+}
+
+impl Display for TraitType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.key.name)?;
+        let arguments = self
+            .arguments
+            .iter()
+            .map(ToString::to_string)
+            .chain(
+                self.associated_types
+                    .iter()
+                    .map(|(name, ty)| format!("{name}: {ty}")),
+            )
+            .chain(
+                self.associated_effects
+                    .iter()
+                    .filter(|(_, effects)| !effects.is_empty())
+                    .map(|(name, effects)| format!("{name}: {}", effects.label_parts().join(" "))),
+            )
+            .collect::<Vec<_>>();
+        if !arguments.is_empty() {
+            write!(f, "<{}>", arguments.join(", "))?;
+        }
+        Ok(())
+    }
+}
+
 /// A callable's parameter types, return type and the errors it may throw.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FunctionType {
     pub(super) parameters: Vec<FunctionParam>,
     pub(super) return_type: Type,
     pub(super) effects: EffectSet,
+    pub(super) contracts: Contracts,
 }
 
 /// One slot of a function type. Defaults are not part of the type. Binding names are
 /// rendered but not compared.
 #[derive(Clone, Debug)]
 pub(crate) struct FunctionParam {
+    pub(super) mutable: bool,
     /// `None` is a positional slot (`_`).
     pub(super) label: Option<Name>,
     pub(super) binding: Option<Name>,
@@ -183,7 +301,7 @@ pub(crate) struct FunctionParam {
 
 impl PartialEq for FunctionParam {
     fn eq(&self, other: &Self) -> bool {
-        self.label == other.label && self.ty == other.ty
+        self.mutable == other.mutable && self.label == other.label && self.ty == other.ty
     }
 }
 
@@ -191,6 +309,7 @@ impl Eq for FunctionParam {}
 
 impl Hash for FunctionParam {
     fn hash<H: Hasher>(&self, state: &mut H) {
+        self.mutable.hash(state);
         self.label.hash(state);
         self.ty.hash(state);
     }
@@ -199,6 +318,7 @@ impl Hash for FunctionParam {
 impl FunctionParam {
     fn substitute(&self, types: &[Option<Type>]) -> Option<Self> {
         Some(Self {
+            mutable: self.mutable,
             label: self.label,
             binding: self.binding,
             ty: self.ty.substitute(types)?,
@@ -208,6 +328,7 @@ impl FunctionParam {
 
     fn partially_substitute(&self, types: &[Option<Type>]) -> Self {
         Self {
+            mutable: self.mutable,
             label: self.label,
             binding: self.binding,
             ty: self.ty.partially_substitute(types),
@@ -218,14 +339,15 @@ impl FunctionParam {
 
 impl Display for FunctionParam {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mode = if self.mutable { "var " } else { "" };
         match (self.label, self.binding) {
-            (None, None) => write!(f, "{}", self.ty),
-            (None, Some(binding)) => write!(f, "_ {binding}: {}", self.ty),
-            (Some(label), None) => write!(f, "{label}: {}", self.ty),
+            (None, None) => write!(f, "{mode}{}", self.ty),
+            (None, Some(binding)) => write!(f, "_ {mode}{binding}: {}", self.ty),
+            (Some(label), None) => write!(f, "{mode}{label}: {}", self.ty),
             (Some(label), Some(binding)) if label == binding => {
-                write!(f, "{label}: {}", self.ty)
+                write!(f, "{mode}{label}: {}", self.ty)
             }
-            (Some(label), Some(binding)) => write!(f, "{label} {binding}: {}", self.ty),
+            (Some(label), Some(binding)) => write!(f, "{label} {mode}{binding}: {}", self.ty),
         }
     }
 }
@@ -240,7 +362,15 @@ impl Type {
             parameters,
             return_type,
             effects,
+            contracts: Contracts::default(),
         }))
+    }
+
+    pub(super) fn with_contracts(mut self, contracts: Contracts) -> Self {
+        if let Self::Function(function) = &mut self {
+            Arc::make_mut(function).contracts = contracts;
+        }
+        self
     }
 
     pub(super) fn is_never(&self) -> bool {
@@ -253,18 +383,30 @@ impl Type {
     /// another when labels, parameter types, and the return type agree and every thrown error is
     /// allowed. Any other type inhabits only itself.
     pub(super) fn inhabits(&self, expected: &Self) -> bool {
-        if self.is_never() || self == expected {
+        if self.is_never() || self == expected || *expected == Self::Builtin(Primitive::Any) {
             return true;
+        }
+        if let Self::Union(members) = self {
+            return members.iter().all(|member| member.inhabits(expected));
+        }
+        if let Self::Union(members) = expected {
+            return members.iter().any(|member| self.inhabits(member));
         }
         let (Self::Function(actual), Self::Function(wanted)) = (self, expected) else {
             return false;
         };
         actual.parameters == wanted.parameters
             && actual.return_type == wanted.return_type
-            && actual
-                .effects
-                .iter()
-                .all(|error| wanted.effects.iter().any(|allowed| allowed == error))
+            && actual.contracts.supplies(&wanted.contracts)
+            && actual.effects.within(&wanted.effects)
+    }
+
+    pub(super) fn runtime_testable(&self) -> bool {
+        match self {
+            Self::Builtin(_) | Self::Struct(_) => true,
+            Self::Enum(enumeration) => enumeration.arity == 0,
+            _ => false,
+        }
     }
 
     /// Errors this function type throws that `expected` does not allow, when labels, parameter
@@ -310,16 +452,112 @@ impl Type {
     }
 }
 
-/// The errors a computation may throw, as a set of types.
+/// The suspension, errors, and associated effects a computation may have.
 ///
 /// The order is canonical (by rendered name, then insertion), so two sets with the same members
 /// compare equal however they were built.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct EffectSet {
+    pub(crate) suspends: bool,
+    pub(super) projections: Vec<Name>,
+    non_suspending: Vec<Name>,
+    infallible: Vec<Name>,
     errors: Vec<Type>,
 }
 
 impl EffectSet {
+    pub(crate) fn merge(&mut self, other: &Self) {
+        self.suspends |= other.suspends;
+        for &projection in &other.projections {
+            self.copy_projection(other, projection);
+        }
+        self.extend(other.iter().cloned());
+    }
+
+    pub(super) fn insert_projection(&mut self, projection: Name) {
+        match self
+            .projections
+            .binary_search_by_key(&projection.as_str(), |name| name.as_str())
+        {
+            Ok(_) => {}
+            Err(index) => self.projections.insert(index, projection),
+        }
+    }
+
+    pub(super) fn insert_projection_with_bounds(
+        &mut self,
+        projection: Name,
+        non_suspending: bool,
+        infallible: bool,
+    ) {
+        self.insert_projection(projection);
+        if non_suspending && !self.non_suspending.contains(&projection) {
+            self.non_suspending.push(projection);
+        }
+        if infallible && !self.infallible.contains(&projection) {
+            self.infallible.push(projection);
+        }
+    }
+
+    pub(super) fn copy_projection(&mut self, source: &Self, projection: Name) {
+        self.insert_projection_with_bounds(
+            projection,
+            source.non_suspending.contains(&projection),
+            source.infallible.contains(&projection),
+        );
+    }
+
+    pub(super) fn clear_projections(&mut self) {
+        self.projections.clear();
+        self.non_suspending.clear();
+        self.infallible.clear();
+    }
+
+    pub(super) fn may_suspend(&self) -> bool {
+        self.suspends
+            || self
+                .projections
+                .iter()
+                .any(|name| !self.non_suspending.contains(name))
+    }
+
+    pub(super) fn may_throw(&self) -> bool {
+        !self.errors.is_empty()
+            || self
+                .projections
+                .iter()
+                .any(|name| !self.infallible.contains(name))
+    }
+
+    pub(super) fn within(&self, allowed: &Self) -> bool {
+        (!self.suspends || allowed.suspends)
+            && self
+                .projections
+                .iter()
+                .all(|projection| allowed.projections.contains(projection))
+            && self
+                .errors
+                .iter()
+                .all(|error| allowed.errors.contains(error))
+    }
+
+    pub(crate) fn without_errors(&self) -> Self {
+        let mut result = self.clone();
+        result.errors.clear();
+        result
+            .projections
+            .retain(|name| !result.non_suspending.contains(name));
+        result.non_suspending.clear();
+        result.infallible.clone_from(&result.projections);
+        result
+    }
+
+    pub(crate) fn with_errors(mut self, errors: impl IntoIterator<Item = Type>) -> Self {
+        self.errors.clear();
+        self.extend(errors);
+        self
+    }
+
     /// Add `error`; returns whether it was new.
     pub(super) fn insert(&mut self, error: Type) -> bool {
         if self.errors.contains(&error) {
@@ -333,26 +571,49 @@ impl EffectSet {
         true
     }
 
-    pub(super) fn iter(&self) -> impl Iterator<Item = &Type> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Type> {
         self.errors.iter()
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.errors.is_empty()
+        self.errors.is_empty() && !self.suspends && self.projections.is_empty()
     }
 
     /// Replace type parameters in every member; a member that cannot be substituted is dropped.
     pub(super) fn substitute(&self, types: &[Option<Type>]) -> Self {
-        self.iter()
-            .filter_map(|error| error.substitute(types))
-            .collect()
+        self.clone()
+            .with_errors(self.iter().filter_map(|error| error.substitute(types)))
     }
 
-    /// `throws A | B`, with names sorted and repeated names shown once; `None` when empty.
-    pub(crate) fn label(&self) -> Option<String> {
+    pub(super) fn label_parts(&self) -> Vec<String> {
+        let mut parts = Vec::new();
+        if self.suspends {
+            parts.push("suspend".into());
+        }
         let mut names: Vec<_> = self.iter().map(ToString::to_string).collect();
         names.dedup();
-        (!names.is_empty()).then(|| format!("throws {}", names.join(" | ")))
+        if !names.is_empty() {
+            parts.push(format!("throws {}", names.join(" | ")));
+        }
+        parts
+    }
+
+    pub(crate) fn label(&self) -> Option<String> {
+        if !self.projections.is_empty() {
+            return Some(format!(
+                "effects {}",
+                self.projections
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        let parts = self.label_parts();
+        (!parts.is_empty()).then(|| {
+            let prefix = if self.suspends { "effects " } else { "" };
+            format!("{prefix}{}", parts.join(" "))
+        })
     }
 }
 
@@ -378,6 +639,16 @@ impl Type {
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
             Self::Builtin(_) | Self::Hole | Self::Struct(_) => Some(self.clone()),
+            Self::Trait(trait_type) => trait_type
+                .map_types(|ty| ty.substitute(types))
+                .map(|ty| Self::Trait(Arc::new(ty))),
+            Self::Associated { subject, name } => Some(Self::Associated {
+                subject: match subject {
+                    Some(subject) => Some(Box::new(subject.substitute(types)?)),
+                    None => None,
+                },
+                name: *name,
+            }),
             Self::Enum(enumeration) => Some(Self::Enum(Arc::new(EnumType {
                 key: enumeration.key,
                 arity: enumeration.arity,
@@ -387,22 +658,28 @@ impl Type {
                     .map(|ty| ty.substitute(types))
                     .collect::<Option<_>>()?,
             }))),
-            Self::Parameter { index, .. } => types[*index].clone(),
+            Self::Parameter { index, .. } => types
+                .get(*index)
+                .cloned()
+                .unwrap_or_else(|| Some(self.clone())),
             Self::Applied(name, args) => Some(Self::Applied(
                 *name,
                 args.iter()
                     .map(|ty| ty.substitute(types))
                     .collect::<Option<_>>()?,
             )),
-            Self::Function(function) => Some(Self::function(
-                function
-                    .parameters
-                    .iter()
-                    .map(|parameter| parameter.substitute(types))
-                    .collect::<Option<_>>()?,
-                function.return_type.substitute(types)?,
-                function.effects.substitute(types),
-            )),
+            Self::Function(function) => Some(
+                Self::function(
+                    function
+                        .parameters
+                        .iter()
+                        .map(|parameter| parameter.substitute(types))
+                        .collect::<Option<_>>()?,
+                    function.return_type.substitute(types)?,
+                    function.effects.substitute(types),
+                )
+                .with_contracts(function.contracts.map_types(|ty| ty.substitute(types))?),
+            ),
             Self::Union(members) => members
                 .iter()
                 .map(|ty| ty.substitute(types))
@@ -415,7 +692,20 @@ impl Type {
 impl Type {
     pub(super) fn partially_substitute(&self, types: &[Option<Self>]) -> Self {
         match self {
-            Self::Parameter { index, .. } => types[*index].clone().unwrap_or(Self::Hole),
+            Self::Parameter { index, .. } => {
+                types.get(*index).cloned().flatten().unwrap_or(Self::Hole)
+            }
+            Self::Trait(trait_type) => Self::Trait(Arc::new(
+                trait_type
+                    .map_types(|ty| Some(ty.partially_substitute(types)))
+                    .unwrap(),
+            )),
+            Self::Associated { subject, name } => Self::Associated {
+                subject: subject
+                    .as_deref()
+                    .map(|ty| Box::new(ty.partially_substitute(types))),
+                name: *name,
+            },
             Self::Enum(enumeration) => Self::Enum(Arc::new(EnumType {
                 key: enumeration.key,
                 arity: enumeration.arity,
@@ -439,11 +729,18 @@ impl Type {
                     .map(|parameter| parameter.partially_substitute(types))
                     .collect(),
                 function.return_type.partially_substitute(types),
+                function.effects.clone().with_errors(
+                    function
+                        .effects
+                        .iter()
+                        .map(|ty| ty.partially_substitute(types)),
+                ),
+            )
+            .with_contracts(
                 function
-                    .effects
-                    .iter()
-                    .map(|ty| ty.partially_substitute(types))
-                    .collect(),
+                    .contracts
+                    .map_types(|ty| Some(ty.partially_substitute(types)))
+                    .expect("partial substitution always produces a type"),
             ),
             Self::Union(members) => {
                 Self::union(members.iter().map(|ty| ty.partially_substitute(types)))
@@ -455,6 +752,8 @@ impl Type {
     pub(super) fn contains_hole(&self) -> bool {
         match self {
             Self::Hole => true,
+            Self::Trait(trait_type) => trait_type.arguments.iter().any(Self::contains_hole),
+            Self::Associated { subject, .. } => subject.as_deref().is_some_and(Self::contains_hole),
             Self::Enum(enumeration) => enumeration.arguments.iter().any(Self::contains_hole),
             Self::Applied(_, args) => args.iter().any(Self::contains_hole),
             Self::Function(function) => {
@@ -496,6 +795,9 @@ impl Display for Type {
             return f.write_str(">");
         }
         if let Self::Function(function) = self {
+            function
+                .contracts
+                .render(f, |slot| function.parameters.get(slot)?.binding)?;
             f.write_str("function(")?;
             for (index, parameter) in function.parameters.iter().enumerate() {
                 if index > 0 {
@@ -518,13 +820,26 @@ impl Display for Type {
             }
             return Ok(());
         }
+        if let Self::Trait(trait_type) = self {
+            return trait_type.fmt(f);
+        }
+        if let Self::Associated { subject, name } = self {
+            if let Some(subject) = subject {
+                write!(f, "{subject}::")?;
+            }
+            return name.fmt(f);
+        }
         f.write_str(match self {
             Self::Builtin(primitive) => primitive.display(),
             Self::Struct(key) => key.name.as_str(),
             Self::Enum(enumeration) => enumeration.key.name.as_str(),
             Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",
-            Self::Applied(..) | Self::Function(_) | Self::Union(_) => unreachable!(),
+            Self::Applied(..)
+            | Self::Function(_)
+            | Self::Union(_)
+            | Self::Trait(_)
+            | Self::Associated { .. } => unreachable!(),
         })
     }
 }
@@ -538,6 +853,7 @@ mod tests {
 
     fn unlabeled(ty: Type) -> FunctionParam {
         FunctionParam {
+            mutable: false,
             label: None,
             binding: None,
             ty,

@@ -1,0 +1,6 @@
+function examine(_ value: Option<Int>) -> Int {
+    match value {
+        .Some(value) -> value,
+        .None -> 0,
+    }
+}

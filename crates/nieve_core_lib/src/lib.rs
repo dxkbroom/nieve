@@ -14,6 +14,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("fs", include_str!("../nv/src/fs.nv")),
     ("control", include_str!("../nv/src/control.nv")),
     ("lang", include_str!("../nv/src/lang.nv")),
+    ("iter", include_str!("../nv/src/iter.nv")),
     ("prelude", include_str!("../nv/src/prelude.nv")),
 ];
 
@@ -34,6 +35,7 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/fs.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/control.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/iter.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/prelude.nv"),
 ];
 
@@ -48,5 +50,6 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/fs.nv",
     "src/control.nv",
     "src/lang.nv",
+    "src/iter.nv",
     "src/prelude.nv",
 ];

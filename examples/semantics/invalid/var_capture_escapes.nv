@@ -1,0 +1,3 @@
+function capture(_ var count: Int) -> function() -> Unit {
+    { count = add(count, 1); }
+}

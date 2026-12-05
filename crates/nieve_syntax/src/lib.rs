@@ -113,10 +113,14 @@ impl ParsedSource {
             .root_node()
             .descendant_for_byte_range(offset, offset + 1)?;
         let topic = match token.kind() {
-            "function" => "nv::syntax::function",
+            "function" | "return" => "nv::syntax::function",
+            "while" | "break" | "continue" => "nv::syntax::loops",
+            "give" => "nv::syntax::lambda",
+            "defer" => "nv::syntax::defer",
             "let" | "var" | "const" => "nv::syntax::let",
             "struct" | "init" => "nv::syntax::struct",
             "enum" => "nv::syntax::enum",
+            "match" => "nv::syntax::match",
             "impl" => "nv::syntax::methods",
             "throws" => "nv::syntax::errors",
             "type" => "nv::syntax::generics",

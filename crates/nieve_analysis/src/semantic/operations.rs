@@ -219,6 +219,7 @@ impl Operations {
         let owner = match receiver {
             Type::Struct(key) => key.file.index(),
             Type::Enum(enumeration) => enumeration.key.file.index(),
+            Type::Trait(trait_type) => trait_type.key.file.index(),
             Type::Builtin(_) | Type::Applied(..) => modules.core_file(),
             Type::Parameter { .. } => {
                 model.diagnostics.push(Diagnostic {
@@ -228,7 +229,9 @@ impl Operations {
                 });
                 return None;
             }
-            Type::Hole | Type::Function(_) | Type::Union(_) => return None,
+            Type::Hole | Type::Function(_) | Type::Union(_) | Type::Associated { .. } => {
+                return None;
+            }
         };
         operation.functions.push(Contribution {
             function: index,
@@ -415,6 +418,15 @@ fn receiver_matches(pattern: &Type, actual: &Type) -> bool {
                 && lhs
                     .iter()
                     .zip(rhs.iter())
+                    .all(|(left, right)| receiver_matches(left, right))
+        }
+        (Type::Trait(left), Type::Trait(right)) => {
+            left.key == right.key
+                && left.arguments.len() == right.arguments.len()
+                && left
+                    .arguments
+                    .iter()
+                    .zip(&right.arguments)
                     .all(|(left, right)| receiver_matches(left, right))
         }
         _ => pattern == actual,

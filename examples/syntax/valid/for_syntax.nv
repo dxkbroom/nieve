@@ -1,0 +1,8 @@
+function stop_at_zero(_ items: Iterator<Int>) -> Unit {
+    scan: for value in items {
+        match value {
+            0 -> break scan,
+            _ -> continue scan,
+        };
+    }
+}

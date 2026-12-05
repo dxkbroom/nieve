@@ -254,13 +254,20 @@ effects of `database()`. Diagnostics should label the declaration and the path t
 initialize a value. Host descriptors should describe whether a native value is callable and whether
 it carries a memoized computation, without granting ambient capability access.
 
-## 9. Open decisions
+## 9. Writable places and destructuring
 
-Deep mutation and reference passing, the const/compile-time relationship, late-field reads,
-typestate, lazy failure and cancellation, concurrency and reentrancy, lazy and deferred bindings,
-escaping closures, resource ownership, and destructuring remain open. See the
-[collection initializer reference](reference/syntax/collection.md) for the forms supported by the
-checker.
+A writable place is a `var` local, a `var` parameter, `var self`, or a `var` field reached
+through a writable place. Calls pass a writable place with `&` and require exclusive access
+for that call. An escaping lambda can capture a local value by value. A `var` parameter can
+only be captured by a lambda called in place. Collection storage has value semantics with
+copy-on-write storage. See [mutation](reference/syntax/mutation.md).
+
+An irrefutable `let` pattern can bind several parts of a value. A refutable pattern uses
+`let ... else` with a diverging alternative. The names enter scope after that statement
+succeeds. See [local bindings](reference/syntax/let.md#destructuring-and-conditional-binding).
+
+The const/compile-time relationship, late-field reads, typestate, lazy failure and cancellation,
+concurrency and reentrancy, lazy and deferred bindings, and resource ownership remain open.
 
 ## References
 

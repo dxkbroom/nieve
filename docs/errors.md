@@ -35,29 +35,26 @@ outcomes from runtime infrastructure failures.
 ## 2. Absence without universal null (preferred)
 
 ```nieve
-enum Option<T> {
-    Some(T),
-    None,
+function display_name(_ nickname: Option<String>) -> String {
+    match nickname {
+        .Some(value) -> value,
+        .None -> "Anonymous",
+    }
 }
-let name: Option<String> = .Some("snow");
-let nickname: Option<String> = .None;
-let display = match nickname {
-    .Some(value) => value,
-    .None => "Anonymous",
-};
 ```
 
-`Option` and `Result` in `nv::outcome` (and the prelude) are these enums, not opaque primitives.
-Construction uses `.Some(x)` / `.None` and `.Ok(value)` / `.Err(error)` when the expected type is
-known, and `Option::Some(x)` / `Option::None` otherwise. Inherent methods live in `impl` blocks:
-`is_some`, `is_none`, `unwrap_or`, `or_throw`, and `map` on `Option`; `unwrap_or`, `or_throw`,
-`map`, and `map_err` on `Result`. Call them as `nickname.unwrap_or("Anonymous")` or
-`Option::unwrap_or(nickname, "Anonymous")`. User-defined enums use the same commas,
-payloads, and construction: `Color::Blue`, `Slot::Filled(7)`, and `.None` when the expected type is
-known. Pattern matching is still out of scope. Prefer explicit `Option<T>` over implicit nullable
-references. Use PascalCase variants and snake_case ordinary members. `T?` shorthand remains open;
-initially evaluate the explicit form without adding optional operators. No universal `null` or
-`undefined` is preferred, although existing sources still illustrate them. A missing structural
+The prelude exports `Option` and `Result` from `nv::outcome`. Construction uses `.Some(x)`,
+`.None`, `.Ok(value)`, and `.Err(error)` with an expected type. Qualified forms such as
+`Option::Some(x)` also identify the enum.
+
+Use [`match`](reference/syntax/match.md) to handle every variant, or
+[`if let` and `let ... else`](reference/syntax/let.md) to handle a particular variant.
+`Option` and `Result` also provide `unwrap_or`, `or_throw`, and `map`. `Option` has
+`is_some` and `is_none`, and `Result` has `map_err`.
+
+User-defined enums follow the same construction and pattern rules. Use PascalCase variants
+and snake_case ordinary members. Explicit `Option<T>` is the current spelling for absence.
+The `T?` shorthand and optional operators remain design questions. A missing structural
 property may need separate presence metadata when exchanging data with a host.
 
 ```nieve
@@ -489,18 +486,16 @@ applies.
 ```text
 function initialize() -> Config {
     match try_report(read_config()) {
-        .Ok(config) => config,
-        .Err(report) => throw(
+        .Ok(config) -> config,
+        .Err(report) -> throw(
             report.change_context(StartupError::InvalidConfig)
                 .attach("During application startup"),
         ),
     }
 }
 
-// Inferred (assuming read_config needs filesystem and may suspend):
-// suspend function initialize() -> Config
-// throws StartupError
-// requires filesystem;
+// If read_config may suspend, initialize infers effects suspend throws StartupError.
+// A contextual filesystem requirement is part of the proposed requirements system.
 ```
 
 A userland helper can implement contextual translation with try_report/throw and lazy replacement

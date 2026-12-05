@@ -6,6 +6,7 @@ mod contextual_call;
 mod field_construction;
 mod import_completion;
 mod inlay;
+mod pattern;
 mod signature_help;
 mod symbol;
 
@@ -184,6 +185,9 @@ pub(crate) fn file_completions<'a, 'm>(
         return items;
     }
     let model = model();
+    if let Some(items) = pattern::completions(root, source, offset, model) {
+        return items;
+    }
     let functions = module_callables(files, file, model);
     let mut items = symbol::completions(root, source, offset, model, &functions);
     let Some(before) = source.get(..offset) else {

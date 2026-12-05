@@ -78,6 +78,32 @@ fn contains(parent: Node<'_>, child: Node<'_>) -> bool {
     range.start <= child.start && child.end <= range.end
 }
 
+fn pattern_missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
+    if node.kind() == "pattern_arguments"
+        && let Some(comma) = node.child_by_field_name("missing_first")
+    {
+        return Some((comma.start_byte(), "expected a pattern before the comma"));
+    }
+    let message = match node.kind() {
+        "let_statement" if node.child_by_field_name("incomplete_type").is_some() => {
+            "expected `)` to close the function type parameters"
+        }
+        "match_arm" if node.child_by_field_name("arrow").is_none() => {
+            "expected `->` after the pattern"
+        }
+        "match_arm" if node.child_by_field_name("value").is_none() => {
+            "expected a match arm expression"
+        }
+        "constructor_pattern" if node.child_by_field_name("name").is_none() => {
+            "expected a variant name"
+        }
+        "pattern_path" if node.child_by_field_name("member").is_none() => "expected a path member",
+        "pattern_arguments" if node.child_by_field_name("close").is_none() => "expected `)`",
+        _ => return None,
+    };
+    Some((node.end_byte(), message))
+}
+
 fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
     if let Some((offset, message)) =
         attribute::missing_part(node).or_else(|| project::missing_part(node))
@@ -99,11 +125,45 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
             message: "unexpected input".to_owned(),
             span: node.byte_range(),
         });
+    } else if node.kind() == "identifier"
+        && let Some(keyword) = node.child(0)
+    {
+        // Ordinary identifiers are leaves. A recovered reserved word wraps its token.
+        diagnostics.push(Diagnostic {
+            code: "nv::syntax::reserved_keyword",
+            message: format!(
+                "`{}` is reserved and cannot be used as an identifier",
+                keyword.kind()
+            ),
+            span: node.byte_range(),
+        });
     } else if node.child_count() != 0 {
         // The grammar also produces nodes for some incomplete constructs.
+        let start = diagnostics.len();
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
             collect_errors(child, diagnostics);
+        }
+        if node.kind() == "let_statement"
+            && node.child_by_field_name("else").is_some()
+            && let Some(lambda) = node
+                .child_by_field_name("value")
+                .and_then(|value| value.child_by_field_name("trailing_lambda"))
+        {
+            diagnostics.push(Diagnostic {
+                code: "nv::syntax::unexpected_input",
+                message: "put the lambda inside the call's parentheses before `else`".into(),
+                span: lambda.byte_range(),
+            });
+        }
+        if diagnostics.len() == start
+            && let Some((offset, message)) = pattern_missing_part(node)
+        {
+            diagnostics.push(Diagnostic {
+                code: "nv::syntax::missing_token",
+                message: message.to_owned(),
+                span: offset..offset,
+            });
         }
     }
 }

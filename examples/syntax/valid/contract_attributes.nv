@@ -1,0 +1,4 @@
+#[contract::calls_in_place(action, count: .AtMostOnce)]
+function when_ready(_ ready: Bool, _ action: function() -> Unit) -> Unit {
+    if ready { action(); };
+}

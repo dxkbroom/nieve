@@ -1,0 +1,14 @@
+function shift(by var amount: Int, _ step: Int) -> Unit {
+    amount = add(amount, step);
+}
+
+function increment(_ var amount: Int) -> Unit {
+    amount = add(amount, 1);
+}
+
+function bad_flow(_ step: Int) -> Unit {
+    var offset = 0;
+    offset |> shift(by: $$, step);
+    offset |> increment;
+    offset |> shift(step);
+}

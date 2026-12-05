@@ -182,7 +182,7 @@ fn several_host_packages_and_nested_modules() {
         .register_host(
             HostPackage::new("audio")
                 .module("mixer", "pub function play(_ sound: String) -> Int;")
-                .module("mixer::effects", "pub function echo(_ times: Int) -> Int;"),
+                .module("mixer::filters", "pub function echo(_ times: Int) -> Int;"),
         )
         .unwrap();
     engine.load(
@@ -190,7 +190,7 @@ fn several_host_packages_and_nested_modules() {
         indoc! {r#"
             #![scope::import(engine::world, members: [spawn])]
             #![scope::import(audio::mixer, members: [play])]
-            #![scope::import(audio::mixer::effects, members: [echo])]
+            #![scope::import(audio::mixer::filters, members: [echo])]
 
             function show() -> Int { spawn("ada") }
 
@@ -210,7 +210,7 @@ fn several_host_packages_and_nested_modules() {
         calls,
         [
             "audio::mixer::play",
-            "audio::mixer::effects::echo",
+            "audio::mixer::filters::echo",
             "engine::world::spawn"
         ]
     );
@@ -335,4 +335,31 @@ fn an_overloaded_host_function_used_as_a_value_reaches_every_overload() {
     );
     // Both overloads are reached; the engine lists the name once.
     assert_eq!(reached(&engine, "show.nv"), ["audio::mixer::play"]);
+}
+
+#[test]
+fn checks_the_complete_route_script_and_reports_the_host_iterator_method() {
+    let host = include_str!("../../../examples/host/net/lines.nv");
+    let script = include_str!("../../../examples/host/scripts/routes.nv");
+    let mut engine = Engine::new();
+    engine
+        .register_host(HostPackage::new("net").module("lines", host))
+        .unwrap();
+    engine.load("routes.nv", script);
+    assert_eq!(engine.check("routes.nv").unwrap(), []);
+    let calls: Vec<_> = engine
+        .host_calls("routes.nv")
+        .unwrap()
+        .into_iter()
+        .map(|call| call.to_string())
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            "net::lines::next",
+            "net::lines::open_lines",
+            "net::lines::parse_line",
+            "net::lines::record",
+        ]
+    );
 }

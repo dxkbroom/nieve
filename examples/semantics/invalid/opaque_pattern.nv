@@ -1,0 +1,8 @@
+struct Failed {}
+
+function examine(_ value: Result<Int, Report<Failed>>) -> Int {
+    match value {
+        .Ok(number) -> number,
+        .Err(.Issued(issue)) -> 0,
+    }
+}
