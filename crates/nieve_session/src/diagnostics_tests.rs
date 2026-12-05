@@ -535,3 +535,29 @@ fn map_selects_trim_from_the_expected_function_type() {
         .unwrap();
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
+
+#[test]
+fn constant_initializers_report_suspension() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+            function pause() -> Unit effects suspend { () }
+
+            const PAUSE = pause();
+        "#},
+    );
+    let snapshot = session.snapshot();
+    let file = session.file(&path).unwrap();
+    let diagnostics = file_diagnostics(&snapshot.db, package, file)
+        .as_ref()
+        .unwrap();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "nv::semantic::suspend_not_allowed"),
+        "{diagnostics:?}",
+    );
+}

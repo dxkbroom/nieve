@@ -1484,7 +1484,9 @@ impl PackageScope {
         self.declarations
             .get(index)
             .is_some_and(|(file, function, _)| {
-                function.body.is_none() && self.modules.host_module(*file)
+                function.body.is_none()
+                    && self.modules.host_module(*file)
+                    && !self.traits.is_method_signature(self.functions[index].body)
             })
     }
 
@@ -3076,6 +3078,20 @@ impl SemanticModel {
                     "const requires a literal or an earlier constant".into(),
                     expression_span(value),
                 );
+                let mut probe = empty_model(&self.core);
+                probe.locals.clone_from(&self.locals);
+                probe.resolve_expected(
+                    value,
+                    expected.as_ref(),
+                    Body { pure: true, ..body },
+                    scope,
+                );
+                // The nonconstant error already rejects this initializer. Retain its suspension
+                // information so the caller can also diagnose calls that may suspend here.
+                for mut effect in probe.effects {
+                    effect.target.handles_errors = true;
+                    self.effects.push(effect);
+                }
             } else {
                 if binding.ty.is_some() && matches!(value, Expr::NumericLiteral { .. }) {
                     self.report("nv::semantic::typed_literal_annotation", "a binding initialized directly by a typed literal cannot have a type annotation".into(), expression_span(value));
