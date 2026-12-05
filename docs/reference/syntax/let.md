@@ -54,7 +54,7 @@ const STANDARD_RETRY_DELAY_MS = 250;
 An expression followed by a semicolon discards its result. The final expression without a semicolon
 supplies the block's value. A block without a final expression has type `Unit`.
 
-See [struct declarations](struct.md) for field mutability.
+See [mutation](mutation.md) for writable fields, receivers, and parameters.
 
 Collection initializers can use a binding annotation to determine their collection and element
 types, as in `let values: Set<Int> = [];`. A direct `#:` initializer already specifies its type. See

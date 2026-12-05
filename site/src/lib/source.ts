@@ -23,6 +23,16 @@ export const source = loader({
   baseUrl: docsRoute,
 });
 
+export const guides = defineDocs({
+  dir: 'content/guides',
+  docs: { async: true },
+});
+
+export const guideSource = loader({
+  source: guides.toFumadocsSource(),
+  baseUrl: '/guides/control-flow',
+});
+
 export const docsLlms = llms(source, {
   renderPage: async (page) => `# ${page.data.title} (${page.url})
 

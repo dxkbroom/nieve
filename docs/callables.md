@@ -161,7 +161,7 @@ the callee name.
 | UFCS | Considered and rejected |
 | Extension methods | Future work |
 | Requirements in function types | Open; leave unspecified |
-| Pattern matching, `match`, destructuring | Out of scope |
+| Pattern matching, `match`, destructuring | Implemented in the [pattern frontend](reference/syntax/patterns.md) |
 
 Overload families, operations, and inherent methods stay in [signatures](signatures.md),
 [operations](operations.md), and [methods](reference/syntax/methods.md).
