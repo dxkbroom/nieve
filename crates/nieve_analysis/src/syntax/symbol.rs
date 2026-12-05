@@ -181,7 +181,9 @@ fn in_throws_type_position(before: &str) -> bool {
         return false;
     };
     type_name_fragment(line[throws_at + "throws".len()..].trim_start())
-        || line[throws_at + "throws".len()..].chars().all(char::is_whitespace)
+        || line[throws_at + "throws".len()..]
+            .chars()
+            .all(char::is_whitespace)
 }
 
 fn after_throws_keyword(before: &str) -> bool {
@@ -200,11 +202,11 @@ fn find_throws_keyword(line: &str) -> Option<usize> {
     let mut start = 0;
     while let Some(rel) = line[start..].find("throws") {
         let index = start + rel;
-        let before_ok = index == 0
-            || (!bytes[index - 1].is_ascii_alphanumeric() && bytes[index - 1] != b'_');
+        let before_ok =
+            index == 0 || (!bytes[index - 1].is_ascii_alphanumeric() && bytes[index - 1] != b'_');
         let end = index + "throws".len();
-        let after_ok = end == bytes.len()
-            || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'_');
+        let after_ok =
+            end == bytes.len() || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'_');
         if before_ok && after_ok {
             return Some(index);
         }
@@ -257,6 +259,7 @@ fn type_slot_completions<'a>(
     }));
     let mut seen = HashSet::new();
     items.retain(|item| seen.insert(item.name.clone()));
+    items.sort_by(|left, right| left.name.cmp(&right.name));
     items
 }
 
@@ -308,7 +311,8 @@ fn expected_shorthand_completions<'a>(
     prefix: &str,
     semantic: &SemanticModel,
 ) -> Vec<Completion<'a>> {
-    let Some(key) = expected_enum_in_expression(root, source, offset, prefix_start, semantic) else {
+    let Some(key) = expected_enum_in_expression(root, source, offset, prefix_start, semantic)
+    else {
         return Vec::new();
     };
     let end = identifier_end(source, offset);
@@ -492,11 +496,12 @@ fn node_at(root: Node<'_>, offset: usize) -> Option<Node<'_>> {
     if offset >= end {
         return root.descendant_for_byte_range(end.saturating_sub(1), end);
     }
-    root.descendant_for_byte_range(offset, offset + 1).or_else(|| {
-        offset
-            .checked_sub(1)
-            .and_then(|start| root.descendant_for_byte_range(start, offset))
-    })
+    root.descendant_for_byte_range(offset, offset + 1)
+        .or_else(|| {
+            offset
+                .checked_sub(1)
+                .and_then(|start| root.descendant_for_byte_range(start, offset))
+        })
 }
 
 fn type_annotation_name<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
@@ -791,7 +796,10 @@ function sample() -> Point {
             let analyzed = crate::test_support::Analyzed::source(&source);
             let items = analyzed.completions(offset);
             let names: Vec<_> = items.iter().map(|item| item.name.to_string()).collect();
-            assert!(names.iter().any(|name| name == "Failed"), "{marked} -> {names:?}");
+            assert!(
+                names.iter().any(|name| name == "Failed"),
+                "{marked} -> {names:?}"
+            );
             assert!(
                 names.iter().any(|name| name == "Never" || name == "Int"),
                 "{marked} -> {names:?}"
@@ -829,8 +837,14 @@ function fail() -> F¦ {
         names.sort_unstable();
         assert_eq!(
             names,
-            ["Failed", "Float", "Float32", "Float64", "FromElements", "FromEntries"]
+            [
+                "Failed",
+                "Float",
+                "Float32",
+                "Float64",
+                "FromElements",
+                "FromEntries"
+            ]
         );
     }
 }
-
