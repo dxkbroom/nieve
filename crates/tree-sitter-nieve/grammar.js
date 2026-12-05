@@ -243,7 +243,7 @@ module.exports = grammar({
     ),
     _statement: $ => choice(
       $.let_statement, alias($.incomplete_callable_binding, $.let_statement),
-      $.const_declaration, $.assignment, $.while_statement, $.defer_statement, $.expression_statement,
+      $.const_declaration, $.assignment, $.while_statement, $.for_statement, $.defer_statement, $.expression_statement,
     ),
 
     block: $ => seq(
@@ -355,6 +355,12 @@ module.exports = grammar({
     if_expression: $ => prec.right(seq(
       'if', field('condition', choice($.binding_condition, $._if_condition)), field('then', $.block),
       optional(seq('else', field('else', choice($.block, $.if_expression)))),
+    )),
+
+    for_statement: $ => prec(1, seq(
+      optional(seq(field('label', $._identifier), ':')),
+      'for', field('pattern', $.pattern), 'in', field('iterable', $._if_condition),
+      field('body', $.block),
     )),
 
     while_statement: $ => prec(1, seq(

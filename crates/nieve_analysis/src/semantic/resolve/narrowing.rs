@@ -333,7 +333,7 @@ impl SemanticModel {
                     visible: then_branch.span.start..then_branch.scope_end,
                     bindings: &mut std::collections::HashSet::new(),
                 },
-                false,
+                super::PatternRequirement::Conditional,
             );
         } else if let Some(actual) = condition_type.as_ref()
             && differs(&Type::Builtin(Primitive::Bool), actual)

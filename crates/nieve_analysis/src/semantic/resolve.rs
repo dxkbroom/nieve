@@ -2,6 +2,7 @@ use nieve_base::Name;
 mod collections;
 mod control_flow;
 mod defer;
+mod iteration;
 mod mutation;
 pub(super) mod narrowing;
 mod patterns;
@@ -42,7 +43,7 @@ use super::types::{EffectSet, EnumType, FunctionParam, Primitive, Type};
 
 pub(crate) use collections::CollectionImpl;
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
-use patterns::PatternScope;
+use patterns::{PatternRequirement, PatternScope};
 
 #[derive(PartialEq, Eq, Hash)]
 enum ShapeType {
@@ -84,6 +85,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape>;
     fn inherent_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
+    fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type>;
     fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance>;
 }
 
@@ -207,6 +209,10 @@ impl Resolver for PackageResolver<'_> {
 
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
         self.package.traits.methods(owner, name)
+    }
+
+    fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type> {
+        self.package.traits.associated_bound(owner, name)
     }
 
     fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance> {
@@ -2747,6 +2753,7 @@ impl SemanticModel {
                 let span = match statement {
                     Statement::Binding(binding) => &binding.span,
                     Statement::While(loop_) => &loop_.span,
+                    Statement::For(loop_) => &loop_.span,
                     Statement::Defer(defer) => &defer.span,
                     Statement::Assignment { span, .. } | Statement::Expression { span, .. } => span,
                 };
@@ -2758,6 +2765,7 @@ impl SemanticModel {
             };
             let result = match statement {
                 Statement::While(loop_) => self.resolve_while(loop_, body, scope),
+                Statement::For(loop_) => self.resolve_for(loop_, body, scope),
                 Statement::Defer(defer) => {
                     defers.push(defer::Registration {
                         declaration: defer,
@@ -2814,7 +2822,11 @@ impl SemanticModel {
                                 visible: binding.span.end..block.scope_end,
                                 bindings: &mut declared,
                             },
-                            binding.else_branch.is_none(),
+                            if binding.else_branch.is_none() {
+                                PatternRequirement::Binding
+                            } else {
+                                PatternRequirement::Conditional
+                            },
                         );
                     } else if let Some(name) = &binding.name {
                         if declared.insert(name.text) {
@@ -5463,6 +5475,13 @@ fn block_uses_topic(block: &Block) -> bool {
                 .is_some_and(|condition| topic_in(condition, false))
                 || block_uses_topic(&loop_.body)
         }
+        Statement::For(loop_) => {
+            loop_
+                .iterable
+                .as_ref()
+                .is_some_and(|iterable| topic_in(iterable, false))
+                || block_uses_topic(&loop_.body)
+        }
         Statement::Binding(binding) => {
             binding
                 .value
@@ -5914,6 +5933,12 @@ fn implicit_indices_in_block(block: &Block) -> BTreeSet<u32> {
                 }
                 indices.extend(implicit_indices_in_block(&loop_.body));
             }
+            Statement::For(loop_) => {
+                if let Some(iterable) = &loop_.iterable {
+                    collect_implicit_indices(iterable, &mut indices);
+                }
+                indices.extend(implicit_indices_in_block(&loop_.body));
+            }
             Statement::Binding(binding) => {
                 if let Some(value) = &binding.value {
                     collect_implicit_indices(value, &mut indices);
@@ -5962,6 +5987,12 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
                         Statement::While(loop_) => {
                             if let Some(condition) = &loop_.condition {
                                 collect_implicit_indices(condition, into);
+                            }
+                            into.extend(implicit_indices_in_block(&loop_.body));
+                        }
+                        Statement::For(loop_) => {
+                            if let Some(iterable) = &loop_.iterable {
+                                collect_implicit_indices(iterable, into);
                             }
                             into.extend(implicit_indices_in_block(&loop_.body));
                         }

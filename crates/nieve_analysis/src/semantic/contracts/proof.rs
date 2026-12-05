@@ -3,8 +3,8 @@ use std::{collections::HashSet, ops::Range};
 use nieve_base::{Diagnostic, Name};
 
 use crate::ast::{
-    Annotation, Argument, Block, DollarKind, Expr, JumpKind, Pattern, PatternKind, Statement,
-    WhileLoop,
+    Annotation, Argument, Block, DollarKind, Expr, ForLoop, JumpKind, Pattern, PatternKind,
+    Statement, WhileLoop,
 };
 
 use super::{Contract, Contracts, Outcome, Type};
@@ -412,6 +412,11 @@ impl Checker<'_> {
                         return false;
                     }
                 }
+                Statement::For(loop_) => {
+                    if !proved && self.for_flow(loop_, &scope).local_exits().is_some() {
+                        return false;
+                    }
+                }
             }
         }
 
@@ -546,6 +551,7 @@ impl Checker<'_> {
                     continue;
                 }
                 Statement::While(loop_) => self.loop_flow(loop_, &scope),
+                Statement::For(loop_) => self.for_flow(loop_, &scope),
                 Statement::Binding(binding) => {
                     let mut next = self.optional(binding.value.as_ref(), &scope);
                     if let Some(branch) = &binding.else_branch {
@@ -588,6 +594,22 @@ impl Checker<'_> {
             inner.pattern(pattern, self.name);
         }
         let body = self.block(&loop_.body, inner);
+        Self::repeated_flow(condition, body)
+    }
+
+    fn for_flow(&self, loop_: &ForLoop, scope: &Bindings) -> Flow {
+        let iterable = self.optional(loop_.iterable.as_ref(), scope);
+        let mut inner = scope.clone();
+        if let Some(pattern) = &loop_.pattern {
+            inner.pattern(pattern, self.name);
+        }
+        iterable.then(Self::repeated_flow(
+            Flow::NORMAL,
+            self.block(&loop_.body, inner),
+        ))
+    }
+
+    fn repeated_flow(condition: Flow, body: Flow) -> Flow {
         let invokes = condition.invokes || body.invokes;
         let widened = if invokes { (0, 2) } else { (0, 0) };
         Flow {

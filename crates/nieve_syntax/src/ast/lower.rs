@@ -1,5 +1,6 @@
 use super::{
-    AssociatedArgument, Constraint, Defer, EffectSpec, JumpKind, Trait, TraitImpl, WhileLoop,
+    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, JumpKind, Trait, TraitImpl,
+    WhileLoop,
 };
 use tree_sitter::Node;
 
@@ -501,6 +502,13 @@ fn block(node: Node<'_>, source: &str) -> Block {
                     body: Box::new(block(child.child_by_field_name("body")?, source)),
                 }))
             }
+            "for_statement" => Some(Statement::For(ForLoop {
+                span: child.byte_range(),
+                label: field(child, "label", source),
+                pattern: pattern(child.child_by_field_name("pattern")?, source),
+                iterable: expression_field(child, "iterable", source),
+                body: Box::new(block(child.child_by_field_name("body")?, source)),
+            })),
             "assignment" => Some(Statement::Assignment {
                 span: child.byte_range(),
                 target: expression_field(child, "target", source),

@@ -62,3 +62,6 @@ Use `effects suspend` to allow suspension, or `effects suspend throws Offline` t
 suspension and the named error. Calls to suspending functions use ordinary call syntax. A plain
 `throws` clause limits which errors a function can throw and leaves suspension to inference.
 An `effects` clause limits both. Constants and parameter defaults cannot suspend.
+
+The prelude exposes `Iterator<T>` and `Iterable<T>` from `nv::iter`. Both work with
+[`for`](loops.md#iterate-with-for).

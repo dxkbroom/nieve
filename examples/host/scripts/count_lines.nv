@@ -1,0 +1,10 @@
+#![scope::import(net::lines, members: [open_lines])]
+#![scope::import(net::lines, types: [IoError])]
+
+function count_lines(_ address: String) -> Int throws IoError {
+    var count = 0;
+    for line in open_lines(address) {
+        count = add(count, 1);
+    }
+    count
+}
