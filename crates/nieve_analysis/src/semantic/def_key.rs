@@ -16,6 +16,7 @@ pub(crate) enum ItemKind {
     Struct,
     Enum,
     Type,
+    Trait,
     Constant,
     Operation,
 }

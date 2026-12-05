@@ -10,6 +10,7 @@ const classes: Record<string, string> = {
   number: 'nv-number',
   string: 'nv-string',
   type: 'nv-type',
+  'type.interface': 'nv-type-interface',
   function: 'nv-function',
   'function.call': 'nv-function',
   'variable.parameter': 'nv-parameter',
@@ -29,6 +30,8 @@ const topLevelItems = new Set([
   'operation_impl',
   'inherent_impl',
   'type_declaration',
+  'trait_declaration',
+  'trait_impl',
 ]);
 
 let highlighter: ReturnType<typeof createHighlighter> | undefined;

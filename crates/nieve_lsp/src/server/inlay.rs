@@ -66,7 +66,7 @@ pub(super) fn respond(request: Request, documents: &View) -> Response {
                     kind: None,
                     text_edits: None,
                     tooltip: Some(lsp_types::InlayHintTooltip::String(
-                        "Inferred from errors that can escape this body.".into(),
+                        "Inferred from effects that can escape this body.".into(),
                     )),
                     padding_left: None,
                     padding_right: Some(true),

@@ -1,0 +1,33 @@
+struct Offline {}
+struct Reader {}
+
+trait Source<T> {
+    effect Read;
+    function read(var self) -> T effects Read;
+}
+
+impl Source<Int> for Reader {
+    effect Read = suspend throws Offline;
+    function read(var self) -> Int effects Read {
+        throw(Offline())
+    }
+}
+
+function read<S>(_ var source: S) -> Int effects S::Read when S: Source<Int> {
+    source.read()
+}
+
+function read_one() -> Int throws Offline {
+    var source = Reader();
+    read(&source)
+}
+
+function read_dynamically(_ var stream: Source<Int, Read: suspend throws Offline>) -> Int
+    effects suspend throws Offline {
+    stream.read()
+}
+
+function catch_errors() -> Result<Int, Offline> effects suspend {
+    var source = Reader();
+    try { read(&source) }
+}

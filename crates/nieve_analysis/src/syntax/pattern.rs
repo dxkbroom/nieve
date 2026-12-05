@@ -88,7 +88,7 @@ pub(super) fn completions<'a>(
             .get(first..last)
             .unwrap_or_default()
             .iter()
-            .filter(|variant| variant.name.as_str().starts_with(prefix))
+            .filter(|(name, _)| name.as_str().starts_with(prefix))
             .map(|variant| Completion {
                 name: name.to_string().into(),
                 signature: signature.clone().into(),

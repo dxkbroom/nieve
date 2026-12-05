@@ -15,6 +15,7 @@ pub enum SymbolKind {
     Struct,
     Enum,
     TypeAlias,
+    Trait,
     BuiltinType,
     Field,
     Constant,

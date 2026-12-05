@@ -9,7 +9,7 @@ use super::{
     model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
     module::{Modules, path_name},
     source_text::{Input, SourceText},
-    types::{EnumType, Type},
+    types::{EnumType, TraitType, Type},
 };
 use crate::{
     Diagnostic,
@@ -21,6 +21,7 @@ pub(crate) struct TypeScope {
     names: HashMap<String, Type>,
     /// User `type` aliases kept by name so uses can point at the declaration after expansion.
     pub(super) aliases: HashMap<String, ItemKey>,
+    pub(super) effects: HashMap<nieve_base::Name, super::types::EffectSet>,
     pub(super) builtin_aliases: HashMap<String, super::builtins::BuiltinTypeInfo>,
 }
 
@@ -28,9 +29,16 @@ pub(crate) trait TypeLookup {
     fn type_named(&self, name: &str) -> Option<&Type>;
     fn type_alias(&self, name: &str) -> Option<ItemKey>;
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo>;
+    fn effect_named(&self, _name: nieve_base::Name) -> Option<&super::types::EffectSet> {
+        None
+    }
 }
 
 impl TypeLookup for TypeScope {
+    fn effect_named(&self, name: nieve_base::Name) -> Option<&super::types::EffectSet> {
+        self.effects.get(&name)
+    }
+
     fn type_named(&self, name: &str) -> Option<&Type> {
         self.names.get(name)
     }
@@ -316,6 +324,46 @@ pub(super) fn collect(
             });
         }
     }
+    for (file, (ast, source)) in files.iter().enumerate() {
+        for declaration in &ast.traits {
+            let name = declaration.name.text;
+            if scopes[file].contains_key(name.as_str()) {
+                models[file].report(
+                    "nv::semantic::duplicate_type",
+                    format!("type `{name}` is already declared"),
+                    declaration.name.span.clone(),
+                );
+                continue;
+            }
+            let key = ItemKey::new(file, ItemKind::Trait, name, 0);
+            let ty = Type::Trait(Arc::new(TraitType {
+                key,
+                public: declaration.public,
+                arity: declaration.type_parameters.len(),
+                arguments: Vec::new(),
+                type_slots: declaration
+                    .associated_types
+                    .iter()
+                    .map(|(name, _)| name.text)
+                    .collect(),
+                effect_slots: declaration
+                    .associated_effects
+                    .iter()
+                    .map(|effect| effect.text)
+                    .collect(),
+                associated_types: Vec::new(),
+                associated_effects: Vec::new(),
+            }));
+            scopes[file].insert(name.to_string(), ty);
+            let signature = source.get(declaration.span.clone()).unwrap_or_default();
+            models[file].declarations.push(Declaration {
+                id: DefKey::Item(key),
+                span: declaration.name.span.clone(),
+                signature: signature.to_owned().into(),
+                kind: SymbolKind::Trait,
+            });
+        }
+    }
     let mut exports = scopes.clone();
     for (file, (ast, source)) in files.iter().enumerate() {
         if modules.core_module(file).is_some() {
@@ -563,6 +611,7 @@ fn nominal_item(ty: &Type) -> Option<(ItemKey, SymbolKind)> {
     match ty {
         Type::Struct(key) => Some((*key, SymbolKind::Struct)),
         Type::Enum(enumeration) => Some((enumeration.key, SymbolKind::Enum)),
+        Type::Trait(trait_type) => Some((trait_type.key, SymbolKind::Trait)),
         _ => None,
     }
 }
@@ -581,6 +630,7 @@ fn nominal_is_public(
                 .declaration
                 .public
         }
+        Type::Trait(trait_type) => trait_type.public,
         _ => false,
     }
 }
@@ -703,6 +753,9 @@ pub(super) fn builder(
         definition: DefKey::Item(record.key),
         body: BodyKey::Item(record.key),
         error_type: None,
+        effect_clause: None,
+        trait_effect_bound: None,
+        bounds: Default::default(),
         intrinsic: None,
         contracts: Vec::new(),
     }

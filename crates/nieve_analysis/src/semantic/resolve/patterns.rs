@@ -424,6 +424,7 @@ impl SemanticModel {
             &operation.functions,
             false,
             Some(&operation),
+            &[],
         );
         self.check_pattern_type(
             Some(&Type::Builtin(Primitive::Bool)),

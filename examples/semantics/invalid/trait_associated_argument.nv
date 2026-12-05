@@ -1,0 +1,6 @@
+trait Source<T> {
+    effect Read;
+    function read(self) -> T effects Read;
+}
+
+type BadSource = Source<Int, Write: suspend>;
