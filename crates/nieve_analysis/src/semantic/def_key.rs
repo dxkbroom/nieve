@@ -13,6 +13,7 @@ use nieve_base::{FileId, Name};
 /// The kind of a named file-level item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ItemKind {
+    Attribute,
     Struct,
     Enum,
     Type,

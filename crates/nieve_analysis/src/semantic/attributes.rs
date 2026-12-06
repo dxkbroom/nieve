@@ -1,0 +1,274 @@
+use std::sync::Arc;
+
+use crate::ast::{Annotation, AnnotationContent, AttributeDeclaration, Literal, ParameterLabel};
+
+use super::{
+    DefKey, ItemKey, SemanticModel, SymbolKind, Type, core, def_key::ItemKind,
+    literals::string_value, model::Declaration, module::Modules, records::TypeScope,
+    source_text::Input, types::Primitive,
+};
+
+const DOCUMENTATION_ROLE: &str = "documentation";
+
+/// The two literal forms understood by the annotation bootstrap.
+#[derive(Clone, Copy)]
+enum TextArgument {
+    Markdown,
+    String,
+}
+
+impl TextArgument {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Markdown => "Markdown",
+            Self::String => "String",
+        }
+    }
+
+    fn example(self, contents: &str) -> String {
+        match self {
+            Self::Markdown => format!("#:md(\"{contents}\")"),
+            Self::String => format!("\"{contents}\""),
+        }
+    }
+}
+
+/// The signature, annotation spellings, and supported argument from the bundled declaration.
+pub(crate) struct DocumentationSignature {
+    names: [String; 3],
+    parameter: String,
+    argument: TextArgument,
+}
+
+impl DocumentationSignature {
+    pub(super) fn declared(module: &str, item: &AttributeDeclaration) -> Option<Self> {
+        let namespace = module.strip_prefix("lang::")?;
+        let [parameter] = item.parameters.as_slice() else {
+            return None;
+        };
+        if !item.public
+            || !matches!(parameter.external_label, ParameterLabel::Positional(_))
+            || parameter.mutable
+            || parameter.default.is_some()
+        {
+            return None;
+        }
+        let binding = parameter.binding.as_ref()?;
+        let (ty, []) = parameter.ty.as_ref()?.named()? else {
+            return None;
+        };
+        let argument = match ty.text.as_str() {
+            "Markdown" => TextArgument::Markdown,
+            "String" => TextArgument::String,
+            _ => return None,
+        };
+        let name = item.name.text;
+        let short = format!("{namespace}::{name}");
+        let legacy = format!("nv::{short}");
+        let qualified = format!("nv::{module}::{name}");
+        Some(Self {
+            names: [short, legacy, qualified],
+            parameter: format!("_ {}: {}", binding.text, argument.name()),
+            argument,
+        })
+    }
+
+    pub(crate) fn names(&self, qualified: bool) -> impl Iterator<Item = &str> {
+        self.names
+            .iter()
+            .take(if qualified { self.names.len() } else { 1 })
+            .map(String::as_str)
+    }
+
+    pub(crate) fn signature(&self, name: &str) -> String {
+        format!("attribute {name}({})", self.parameter)
+    }
+
+    pub(crate) fn snippet(&self) -> String {
+        self.argument.example("$1")
+    }
+
+    pub(super) fn matches(&self, item: &Annotation) -> bool {
+        self.names
+            .iter()
+            .any(|name| name == item.name.text.as_str())
+    }
+
+    pub(super) fn literal<'a>(&self, item: &'a Annotation) -> Option<&'a Literal> {
+        match (self.argument, &item.content) {
+            (TextArgument::Markdown, AnnotationContent::Markdown(literal))
+            | (TextArgument::String, AnnotationContent::String(literal)) => Some(literal),
+            _ => None,
+        }
+    }
+
+    pub(super) fn argument_error(&self) -> String {
+        format!(
+            "expected a {} literal such as `{}` for `{}`",
+            self.argument.name(),
+            self.argument.example("Description"),
+            self.names[0],
+        )
+    }
+
+    pub(super) fn documentation(&self, annotations: &[Annotation]) -> Option<String> {
+        annotations
+            .iter()
+            .filter(|item| self.matches(item))
+            .find_map(|item| string_value(&self.literal(item)?.text))
+    }
+}
+
+pub(super) struct DocumentationAttribute {
+    pub(super) key: ItemKey,
+    pub(super) signature: DocumentationSignature,
+}
+
+pub(super) fn is_documentation_role(item: &AttributeDeclaration) -> bool {
+    core::annotation(&item.annotations, super::lang::ATTRIBUTE) == Some(DOCUMENTATION_ROLE)
+}
+
+pub(super) fn collect(
+    files: &[Input<'_>],
+    modules: &Modules,
+    types: &[TypeScope],
+    models: &mut [SemanticModel],
+) {
+    let mut documentation = None;
+    for (file, (ast, _)) in files.iter().enumerate() {
+        let model = &mut models[file];
+        for item in &ast.attributes {
+            let diagnostic = match (modules.core_module(file), is_documentation_role(item)) {
+                (Some(module), true) => {
+                    if let Some(signature) =
+                        DocumentationSignature::declared(core::SOURCES[module].0, item)
+                        && documentation.is_none()
+                        && let Some(ty) = item.parameters[0].ty.as_ref()
+                        && argument_type_matches(
+                            signature.argument,
+                            model.resolve_type(ty, &[], None, &types[file]),
+                        )
+                    {
+                        let key = ItemKey::new(file, ItemKind::Attribute, item.name.text, 0);
+                        model.declarations.push(Declaration {
+                            id: DefKey::Item(key),
+                            span: item.name.span.clone(),
+                            signature: format!(
+                                "pub {};",
+                                signature.signature(item.name.text.as_str())
+                            )
+                            .into(),
+                            kind: SymbolKind::Attribute,
+                        });
+                        documentation =
+                            Some((Arc::new(DocumentationAttribute { key, signature }), item));
+                        continue;
+                    }
+                    "the documentation role requires exactly one public attribute with a positional text parameter"
+                }
+                (None, true) => "only the bundled package can declare lang items",
+                (_, false) => "only the bundled documentation attribute declaration is supported",
+            };
+            model.report(
+                "nv::semantic::attribute_declaration",
+                diagnostic.into(),
+                item.name.span.clone(),
+            );
+        }
+    }
+    let Some((documentation, declaration)) = documentation else {
+        return;
+    };
+    for (file, (ast, _)) in files.iter().enumerate() {
+        let model = &mut models[file];
+        model.doc_attribute = Some(Arc::clone(&documentation));
+        for (name, kind, annotations) in ast
+            .enums
+            .iter()
+            .map(|item| (item.name.as_ref(), ItemKind::Enum, &item.annotations))
+            .chain(
+                ast.structs
+                    .iter()
+                    .map(|item| (item.name.as_ref(), ItemKind::Struct, &item.annotations)),
+            )
+            .chain(
+                ast.traits
+                    .iter()
+                    .map(|item| (Some(&item.name), ItemKind::Trait, &item.annotations)),
+            )
+        {
+            core::check_documentation(annotations, model);
+            if let Some(name) = name
+                && let Some(text) = model.annotation_documentation(annotations)
+            {
+                let key = DefKey::Item(ItemKey::new(file, kind, name.text, 0));
+                model.documentation.entry(key).or_insert(text);
+            }
+        }
+    }
+    let model = &mut models[documentation.key.file.index()];
+    core::check_annotations(&declaration.annotations, &[super::lang::ATTRIBUTE], model);
+    if let Some(text) = model.annotation_documentation(&declaration.annotations) {
+        model
+            .documentation
+            .insert(DefKey::Item(documentation.key), text);
+    }
+}
+
+fn argument_type_matches(argument: TextArgument, ty: Option<Type>) -> bool {
+    matches!(
+        (argument, ty),
+        (TextArgument::Markdown, Some(Type::Struct(_)))
+            | (TextArgument::String, Some(Type::Builtin(Primitive::String)))
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use indoc::indoc;
+
+    use crate::{FileId, SymbolKind, test_support::Analyzed};
+
+    #[test]
+    fn documentation_check_hover_and_completion_follow_the_declaration() {
+        let source = indoc! {r#"
+            #[nv::lang::meta::doc("Files to scan.")]
+            function count() -> Int { 1 }
+        "#};
+        let mut analyzed = Analyzed::source(source);
+        assert_eq!(analyzed.diagnostics()[0].code, "nv::semantic::annotation");
+
+        analyzed.edit_bundled(|source| {
+            source.replace(
+                "attribute doc(_ text: Markdown)",
+                "attribute doc(_ prose: String)",
+            )
+        });
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let offset = source.find("::doc").unwrap() + 2;
+        let (file, declaration) = analyzed
+            .analysis()
+            .symbol_at(FileId::new(0), offset)
+            .unwrap();
+        assert_eq!(file, analyzed.file("src/lang/meta.nv"));
+        assert_eq!(declaration.kind, SymbolKind::Attribute);
+        assert_eq!(declaration.signature, "pub attribute doc(_ prose: String);");
+        let completions = analyzed.completions(offset + "doc".len());
+        assert_eq!(
+            completions[0].signature,
+            "attribute nv::lang::meta::doc(_ prose: String)"
+        );
+        assert_eq!(
+            analyzed
+                .symbol_at(source.find("count").unwrap())
+                .unwrap()
+                .documentation
+                .as_deref(),
+            Some("Files to scan."),
+        );
+    }
+}

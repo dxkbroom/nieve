@@ -86,10 +86,11 @@ Attributes use the dedicated `attribute` keyword and share the callable signatur
 functions, loaders and searchers. They can themselves have meta-attributes. Compiler-known bootstrap
 facilities establish the primitive contract without circular self-definition.
 
-The foundational namespaces belong to the `nv::lang` module of the bundled `nv` package, and the
-prelude makes their short names such as `meta` and `scope` available everywhere. Today the frontend
-still recognizes `scope`, `compiler`, `meta` and `project` attributes directly; declaring them in
-`nv::lang` source is follow-up work. The exact inventory is not finalized.
+The foundational namespaces belong to the bundled `nv::lang` hierarchy. The frontend reads the
+[documentation attribute](reference/syntax/documentation.md) from `nv::lang::meta` and recognizes
+the other built-in attributes directly. The implemented `attribute` form is a bodyless bundled
+declaration with one positional text parameter. The remaining namespaces and user-defined
+attributes are part of the design below.
 
 | Namespace | Proposed core facilities |
 | --- | --- |

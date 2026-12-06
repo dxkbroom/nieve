@@ -4,7 +4,8 @@
 //! leaves the others equal. This visitor is the one place that knows where positions live.
 
 use super::{
-    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, Trait, TraitImpl, WhileLoop,
+    AssociatedArgument, AttributeDeclaration, Constraint, Defer, EffectSpec, ForLoop, Trait,
+    TraitImpl, WhileLoop,
 };
 use std::ops::Range;
 
@@ -79,9 +80,10 @@ fields! {
     TypeName { span, kind }
     SourceFile {
         imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
-        inherent_impls, traits, trait_impls, activations, exports, types
+        inherent_impls, traits, trait_impls, activations, exports, types, attributes
     }
     Annotation { name, content }
+    AttributeDeclaration { name, parameters, annotations }
     Operation { name, annotations }
     OperationImpl { name, target, functions }
     InherentImpl { span, type_parameters, target, functions, annotations }
@@ -161,6 +163,7 @@ impl MapPositions for Item {
             Self::TraitImpl(item) => item.map_positions(map),
             Self::Export(item) => item.map_positions(map),
             Self::Type(item) => item.map_positions(map),
+            Self::Attribute(item) => item.map_positions(map),
         }
     }
 }

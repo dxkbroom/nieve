@@ -4,6 +4,7 @@ use std::{borrow::Cow, ops::Range};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SymbolKind {
     ArgumentLabel,
+    Attribute,
     Function,
     Operation,
     Parameter,

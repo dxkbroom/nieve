@@ -209,6 +209,7 @@ pub(crate) type EffectCompletions = (Range<usize>, Vec<(Name, Name)>);
 /// Resolved declarations, references and semantic diagnostics for one source file.
 #[derive(Clone)]
 pub struct SemanticModel {
+    pub(super) doc_attribute: Option<Arc<super::attributes::DocumentationAttribute>>,
     pub(super) declarations: Vec<Declaration>,
     pub(super) documentation: HashMap<DefKey, String>,
     pub(super) provenance: HashMap<DefKey, String>,
@@ -309,6 +310,16 @@ pub(crate) struct PatternFields {
 }
 
 impl SemanticModel {
+    pub(crate) fn documentation_signature(&self) -> Option<&super::DocumentationSignature> {
+        Some(&self.doc_attribute.as_ref()?.signature)
+    }
+
+    pub(super) fn annotation_documentation(
+        &self,
+        annotations: &[crate::ast::Annotation],
+    ) -> Option<String> {
+        self.documentation_signature()?.documentation(annotations)
+    }
     pub(crate) fn effect_targets(
         &self,
         caller: BodyKey,

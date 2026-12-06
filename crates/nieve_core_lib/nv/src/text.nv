@@ -28,3 +28,8 @@ pub impl nv::op::less_than for String {
     #[compiler::intrinsic("string.less_than")]
     function less_than(self, _ rhs: String) -> Bool;
 }
+
+// Markdown text for declaration documentation.
+pub struct Markdown {
+    source: String,
+}

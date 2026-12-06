@@ -159,6 +159,7 @@ impl<'a> ModuleAnalysis {
             offset,
             self.is_bundled(file.index()),
             self.package_layout(),
+            || self.model(file.index()).documentation_signature(),
             || self.model(file.index()),
         )
     }
@@ -179,11 +180,31 @@ pub(crate) fn file_completions<'a, 'm>(
     offset: usize,
     bundled: bool,
     layout: Option<(&[std::path::PathBuf], &std::path::Path)>,
+    doc_signature: impl FnOnce() -> Option<&'m semantic::DocumentationSignature>,
     model: impl FnOnce() -> &'m semantic::SemanticModel,
 ) -> Vec<Completion<'a>> {
     let (parsed, source) = files[file];
     let root = parsed.root();
-    if let Some(items) = attribute::complete(root, source, offset, bundled) {
+    if let Some(items) = attribute::complete(root, source, offset, bundled, |prefix, range| {
+        doc_signature().map_or_else(Vec::new, |signature| {
+            let snippet = signature.snippet();
+            signature
+                .names(!prefix.is_empty())
+                .filter(|name| name.starts_with(prefix))
+                .map(|name| {
+                    let mut item = attribute::call_completion(
+                        name.to_owned(),
+                        signature.signature(name),
+                        &snippet,
+                        source,
+                        range.clone(),
+                    );
+                    item.kind = SymbolKind::Attribute;
+                    item
+                })
+                .collect()
+        })
+    }) {
         return items;
     }
     if let Some(items) = import_completion::at(files, file, offset, layout) {

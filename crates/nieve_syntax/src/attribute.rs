@@ -4,10 +4,6 @@ use tree_sitter::Node;
 
 use crate::{Completion, CompletionEdit, KeywordDocumentation, SymbolKind, documentation};
 
-/// The documentation attribute, in its short form.
-pub const DOC_ATTRIBUTE: &str = "meta::doc";
-/// The documentation attribute under its full `nv` path.
-pub const QUALIFIED_DOC_ATTRIBUTE: &str = "nv::meta::doc";
 /// Compiler hooks a bundled type declaration may use.
 pub const TYPE_ATTRIBUTES: &[&str] =
     &["compiler::primitive", "compiler::lang"];
@@ -16,11 +12,6 @@ pub const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
 
 /// Compiler-known control-flow contract attributes.
 pub const CONTRACT_ATTRIBUTES: &[&str] = &["contract::calls_in_place", "contract::implies"];
-
-/// Whether `name` spells the documentation attribute.
-pub fn is_doc_attribute(name: &str) -> bool {
-    matches!(name, DOC_ATTRIBUTE | QUALIFIED_DOC_ATTRIBUTE)
-}
 
 pub(super) fn documentation(
     root: Node<'_>,
@@ -38,15 +29,11 @@ pub(super) fn documentation(
         return None;
     }
     let name = source.get(path.byte_range())?;
-    let id = if is_doc_attribute(name) {
-        DOC_ATTRIBUTE
-    } else if CONTRACT_ATTRIBUTES.contains(&name.strip_prefix("nv::").unwrap_or(name)) {
-        "nv::syntax::function"
-    } else {
+    if !CONTRACT_ATTRIBUTES.contains(&name.strip_prefix("nv::").unwrap_or(name)) {
         return None;
-    };
+    }
     Some(KeywordDocumentation {
-        topic: documentation::find(id)?,
+        topic: documentation::find("nv::syntax::function")?,
         span: path.byte_range(),
     })
 }
@@ -79,13 +66,14 @@ pub fn complete<'a>(
     source: &str,
     offset: usize,
     bundled: bool,
+    declared: impl FnOnce(&str, Range<usize>) -> Vec<Completion<'a>>,
 ) -> Option<Vec<Completion<'a>>> {
     let (opener, range, prefix) = name_edit(root, source, offset, "#[")?;
     let target = opener
         .parent()
         .filter(|node| node.kind() == "annotation")
         .and_then(|node| node.parent());
-    let mut names = vec![DOC_ATTRIBUTE, QUALIFIED_DOC_ATTRIBUTE];
+    let mut names: Vec<&str> = Vec::new();
     if !prefix.is_empty()
         && target.is_none_or(|node| {
             matches!(
@@ -115,15 +103,13 @@ pub fn complete<'a>(
             _ => {}
         }
     }
-    Some(
+    let mut items = declared(prefix, range.clone());
+    items.extend(
         names
             .into_iter()
             .filter(|name| name.starts_with(prefix))
-            .filter(|&name| !prefix.is_empty() || name != QUALIFIED_DOC_ATTRIBUTE)
             .map(|name| {
-                let (signature, arguments) = if is_doc_attribute(name) {
-                    (format!("{name}(#:md(\"Description\"))"), "#:md(\"$1\")")
-                } else if name == "contract::calls_in_place" {
+                let (signature, arguments) = if name == "contract::calls_in_place" {
                     (
                         format!("{name}(action, count: .ExactlyOnce)"),
                         "$1, count: .ExactlyOnce",
@@ -137,21 +123,22 @@ pub fn complete<'a>(
                     (format!("{name}(\"name\")"), "\"$1\"")
                 };
                 call_completion(name, signature, arguments, source, range.clone())
-            })
-            .collect(),
-    )
+            }),
+    );
+    Some(items)
 }
 
 pub fn call_completion<'a>(
-    name: &'a str,
+    name: impl Into<std::borrow::Cow<'a, str>>,
     signature: impl Into<std::borrow::Cow<'a, str>>,
     arguments: &str,
     source: &str,
     range: Range<usize>,
 ) -> Completion<'a> {
+    let name = name.into();
     let after_name = source[range.end..].trim_start();
     let (replacement, snippet) = if after_name.starts_with('(') {
-        (name.to_owned(), None)
+        (name.to_string(), None)
     } else {
         let close = if after_name.starts_with(']') { "" } else { "]" };
         (
@@ -160,7 +147,7 @@ pub fn call_completion<'a>(
         )
     };
     Completion {
-        name: name.into(),
+        name,
         signature: signature.into(),
         kind: SymbolKind::Function,
         edit: Some(CompletionEdit {

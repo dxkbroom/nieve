@@ -32,6 +32,7 @@ const topLevelItems = new Set([
   'type_declaration',
   'trait_declaration',
   'trait_impl',
+  'attribute_declaration',
 ]);
 
 let highlighter: ReturnType<typeof createHighlighter> | undefined;

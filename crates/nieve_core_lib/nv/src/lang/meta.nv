@@ -1,0 +1,5 @@
+#![scope::import(nv::text, types: [Markdown])]
+
+#[compiler::lang("documentation")]
+#[meta::doc(#:md("Attaches Markdown documentation to a declaration."))]
+pub attribute doc(_ text: Markdown);

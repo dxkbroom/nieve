@@ -16,6 +16,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("lang", include_str!("../nv/src/lang.nv")),
     ("iter", include_str!("../nv/src/iter.nv")),
     ("prelude", include_str!("../nv/src/prelude.nv")),
+    ("lang::meta", include_str!("../nv/src/lang/meta.nv")),
 ];
 
 /// The `package.nv` manifest of the bundled package.
@@ -37,6 +38,7 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/iter.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/prelude.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/meta.nv"),
 ];
 
 /// Paths of the bundled sources relative to the package root, in the order of [`SOURCES`].
@@ -52,4 +54,5 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/lang.nv",
     "src/iter.nv",
     "src/prelude.nv",
+    "src/lang/meta.nv",
 ];

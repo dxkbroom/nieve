@@ -1,5 +1,4 @@
 // The declarations of Nieve itself: the attribute namespaces `scope`, `compiler`, `meta`,
 // `contract`, `lint`, `diagnostic`, `project` and `tooling` (see docs/attributes.md).
 //
-// The frontend still recognizes these attributes directly. This module is their future home;
-// it gains declarations once attributes can be declared in Nieve source.
+// The documentation attribute is declared in lang/meta.nv.

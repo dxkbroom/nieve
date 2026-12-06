@@ -1,4 +1,5 @@
 "function" @keyword.function
+"attribute" @keyword.function
 "let" @keyword
 "var" @keyword
 "const" @keyword
@@ -64,6 +65,7 @@
 (jump_expression label: (identifier) @label)
 
 (trait_declaration name: (identifier) @type.interface)
+(attribute_declaration name: (identifier) @function)
 (trait_impl trait: (type_name name: [(identifier) (qualified_name)] @type.interface))
 (trait_method name: (identifier) @function)
 (associated_type_declaration name: (identifier) @type)

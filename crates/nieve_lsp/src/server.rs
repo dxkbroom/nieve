@@ -384,6 +384,7 @@ fn completion_items(
                 SymbolKind::ArgumentLabel => (CompletionItemKind::FIELD, 0),
                 SymbolKind::Parameter | SymbolKind::Local => (CompletionItemKind::VARIABLE, 1),
                 SymbolKind::Function | SymbolKind::Operation => (CompletionItemKind::FUNCTION, 2),
+                SymbolKind::Attribute => (CompletionItemKind::FUNCTION, 2),
                 SymbolKind::Module => (CompletionItemKind::MODULE, 2),
                 SymbolKind::Keyword => (CompletionItemKind::KEYWORD, 2),
                 SymbolKind::Reference => (CompletionItemKind::REFERENCE, 2),

@@ -319,10 +319,10 @@ end
 assert_markdown_capture(10, "markup.strong")
 assert_markdown_capture(23, "markup.raw")
 vim.api.nvim_win_close(doc_win, true)
-assert_hover({ 1, 4 }, "Attach Markdown documentation to a Nieve declaration.",
-    " Syntax reference ", "@attribute.nieve", true, true)
-assert_hover({ 1, 8 }, "Attach Markdown documentation to a Nieve declaration.",
-    " Syntax reference ", "@attribute.nieve", true, true)
+assert_hover({ 1, 4 }, "Attaches Markdown documentation to a declaration.",
+    " Declaration ", "@function.nieve", true, true)
+assert_hover({ 1, 8 }, "Attaches Markdown documentation to a declaration.",
+    " Declaration ", "@function.nieve", true, true)
 
 local function attribute_items(line, character)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { line, "function one() -> Int { 1 }" })
@@ -333,7 +333,7 @@ local function attribute_items(line, character)
 end
 local attributes = attribute_items("#[]", 2)
 assert(#attributes == 1 and attributes[1].label == "meta::doc", vim.inspect(attributes))
-assert(attributes[1].detail == 'meta::doc(#:md("Description"))', vim.inspect(attributes))
+assert(attributes[1].detail == "attribute meta::doc(_ text: Markdown)", vim.inspect(attributes))
 assert(attributes[1].kind == 3 and attributes[1].insertTextFormat == 2, vim.inspect(attributes))
 assert(attributes[1].textEdit.newText == 'meta::doc(#:md("$1"))$0', vim.inspect(attributes))
 assert(vim.wait(3000, function()

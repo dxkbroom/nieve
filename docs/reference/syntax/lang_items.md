@@ -4,6 +4,7 @@ aliases: [lang_items, compiler::lang]
 title: Bundled language roles
 description: How bundled declarations identify the types used by control flow.
 ---
+| `documentation` | The attribute that supplies declaration documentation |
 
 The bundled `nv` package uses `#[compiler::lang("role")]` to identify types the checker needs.
 The role follows the declaration if its name changes. User packages cannot supply language roles.

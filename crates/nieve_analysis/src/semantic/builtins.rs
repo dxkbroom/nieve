@@ -59,6 +59,16 @@ impl CoreTypes {
     /// Panics when the bundled package declares an unknown primitive or a duplicate name, which
     /// is a build defect.
     pub(crate) fn new(asts: &[SourceFile]) -> Self {
+        let documentation = core::SOURCES
+            .iter()
+            .zip(asts)
+            .find_map(|((module, _), ast)| {
+                let item = ast
+                    .attributes
+                    .iter()
+                    .find(|item| super::attributes::is_documentation_role(item))?;
+                super::DocumentationSignature::declared(module, item)
+            });
         let prelude = core::SOURCES
             .iter()
             .position(|(name, _)| *name == "prelude")
@@ -116,7 +126,10 @@ impl CoreTypes {
                     .unwrap_or_else(|| panic!("unknown compiler primitive `{hook}`"));
                 let info = BuiltinTypeInfo {
                     parameters: ty.parameters.iter().map(|name| name.text).collect(),
-                    description: core::documentation(&ty.annotations).unwrap_or_default(),
+                    description: documentation
+                        .as_ref()
+                        .and_then(|doc| doc.documentation(&ty.annotations))
+                        .unwrap_or_default(),
                     primitive,
                     module,
                     declaration,

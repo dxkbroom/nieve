@@ -16,7 +16,7 @@ module.exports = grammar({
       $.function_declaration, $.struct_declaration, $.enum_declaration,
       alias($.module_constant, $.const_declaration),
       $.collection_impl, $.operation_declaration, $.operation_impl, $.inherent_impl,
-      $.type_declaration, $.trait_declaration, $.trait_impl,
+      $.type_declaration, $.trait_declaration, $.trait_impl, $.attribute_declaration,
     ))),
 
     // Keep incomplete selectors in the import so recovery can continue at the next declaration.
@@ -76,6 +76,11 @@ module.exports = grammar({
     )),
 
     markdown_literal: $ => seq('#:', 'md', '(', field('text', $.string), ')'),
+
+    attribute_declaration: $ => seq(
+      repeat($.annotation), optional(field('visibility', 'pub')), 'attribute',
+      field('name', $._identifier), field('parameters', $.parameter_list), ';',
+    ),
 
     operation_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
       'operation', field('name', $._identifier), ';'),

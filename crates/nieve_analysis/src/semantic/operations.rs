@@ -128,7 +128,7 @@ impl Operations {
                     Operation {
                         name: operation.name.text,
                         public: operation.public,
-                        documentation: core::documentation(&operation.annotations),
+                        documentation: model.annotation_documentation(&operation.annotations),
                         functions: Vec::new(),
                     },
                 );
@@ -143,7 +143,7 @@ impl Operations {
                     .into(),
                     kind: SymbolKind::Operation,
                 });
-                if let Some(docs) = core::documentation(&operation.annotations) {
+                if let Some(docs) = model.annotation_documentation(&operation.annotations) {
                     model.documentation.insert(declaration(id), docs);
                 }
             }

@@ -5,11 +5,11 @@ use super::{
 use tree_sitter::Node;
 
 use super::{
-    Annotation, AnnotationContent, Argument, Binding, BindingKind, Block, CollectionImpl,
-    CollectionItem, DollarKind, Enum, EnumField, EnumPayload, EnumVariant, Expr, Field, Function,
-    InherentImpl, Item, Literal, MatchArm, ModuleImport, Name, Operation, OperationImpl, Parameter,
-    ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement, Struct, Text,
-    TypeDeclaration, TypeKind, TypeName,
+    Annotation, AnnotationContent, Argument, AttributeDeclaration, Binding, BindingKind, Block,
+    CollectionImpl, CollectionItem, DollarKind, Enum, EnumField, EnumPayload, EnumVariant, Expr,
+    Field, Function, InherentImpl, Item, Literal, MatchArm, ModuleImport, Name, Operation,
+    OperationImpl, Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile,
+    Statement, Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -55,6 +55,16 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             public: node.child_by_field_name("visibility").is_some(),
             parameters: type_parameters(node, source),
             target: type_field(node, "target", source),
+            annotations: annotations(node, source),
+        }),
+        "attribute_declaration" => Item::Attribute(AttributeDeclaration {
+            name: field(node, "name", source)?,
+            public: node.child_by_field_name("visibility").is_some(),
+            parameters: children(
+                node.child_by_field_name("parameters")?,
+                "parameter",
+                |node| parameter(node, source),
+            ),
             annotations: annotations(node, source),
         }),
         "operation_activation" => Item::Activation(module_import(node, source)?),

@@ -189,9 +189,6 @@ pub(super) fn collect(
                 continue;
             }
             let key = ItemKey::new(file, ItemKind::Struct, name.text, 0);
-            if let Some(text) = super::core::documentation(&declaration.annotations) {
-                models[file].documentation.insert(DefKey::Item(key), text);
-            }
             positions.insert(key, records.len());
             let ty = Type::record(key, declaration.type_parameters.len());
             scopes[file].insert(name.text.to_string(), ty.clone());

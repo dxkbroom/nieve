@@ -91,25 +91,25 @@ pub(super) fn annotation<'t>(annotations: &'t [Annotation], name: &str) -> Optio
     value.text.strip_prefix('"')?.strip_suffix('"')
 }
 
-pub(crate) use nieve_syntax::attribute::{INTRINSIC_ATTRIBUTES, TYPE_ATTRIBUTES, is_doc_attribute};
+use super::model::{DefKey, Reference, SemanticModel, SymbolKind};
+pub(crate) use nieve_syntax::attribute::{INTRINSIC_ATTRIBUTES, TYPE_ATTRIBUTES};
 
 pub(super) fn check_annotations(
     annotations: &[Annotation],
     allowed: &[&str],
-    model: &mut super::model::SemanticModel,
+    model: &mut SemanticModel,
 ) {
-    let mut doc_seen = false;
+    check_documentation(annotations, model);
     for annotation in annotations {
         let name = annotation.name.text.as_str();
-        let invalid = if is_doc_attribute(name) {
-            if std::mem::replace(&mut doc_seen, true) {
-                Some("a declaration has at most one documentation attribute")
-            } else if !matches!(annotation.content, AnnotationContent::Markdown(_)) {
-                Some("expected a Markdown literal such as `#:md(\"Description\")` for `meta::doc`")
-            } else {
-                None
-            }
-        } else if !allowed.contains(&name) {
+        if model
+            .doc_attribute
+            .as_ref()
+            .is_some_and(|doc| doc.signature.matches(annotation))
+        {
+            continue;
+        }
+        let invalid = if !allowed.contains(&name) {
             Some("attribute is not supported on this declaration")
         } else if super::contracts::is_contract(name) {
             // The contract decoder checks its symbolic arguments and slots.
@@ -125,28 +125,53 @@ pub(super) fn check_annotations(
                 message: message.into(),
                 span: annotation.name.span.clone(),
             });
-        } else if let AnnotationContent::String(value) | AnnotationContent::Markdown(value) =
-            &annotation.content
-            && let Some(span) = super::literals::string_escape_error(&value.text)
-        {
-            model.diagnostics.push(crate::Diagnostic {
-                code: "nv::syntax::string_escape",
-                message: "invalid string escape".into(),
-                span: value.span.start + span.start..value.span.start + span.end,
-            });
+        } else if let AnnotationContent::String(value) = &annotation.content {
+            check_annotation_escape(value, model);
         }
     }
 }
 
-pub(super) fn documentation(annotations: &[Annotation]) -> Option<String> {
-    annotations.iter().find_map(|annotation| {
-        let AnnotationContent::Markdown(value) = &annotation.content else {
-            return None;
+pub(super) fn check_documentation(annotations: &[Annotation], model: &mut SemanticModel) {
+    if annotations.is_empty() {
+        return;
+    }
+    let Some(doc) = model.doc_attribute.clone() else {
+        return;
+    };
+    for (index, annotation) in annotations
+        .iter()
+        .filter(|item| doc.signature.matches(item))
+        .enumerate()
+    {
+        model.references.push(Reference {
+            span: annotation.name.span.clone(),
+            target: DefKey::Item(doc.key),
+            kind: SymbolKind::Attribute,
+        });
+        let message = if index > 0 {
+            "a declaration has at most one documentation attribute".to_owned()
+        } else if let Some(value) = doc.signature.literal(annotation) {
+            check_annotation_escape(value, model);
+            continue;
+        } else {
+            doc.signature.argument_error()
         };
-        is_doc_attribute(annotation.name.text.as_str())
-            .then(|| super::literals::string_value(&value.text))
-            .flatten()
-    })
+        model.report(
+            "nv::semantic::annotation",
+            message,
+            annotation.name.span.clone(),
+        );
+    }
+}
+
+fn check_annotation_escape(value: &crate::ast::Literal, model: &mut SemanticModel) {
+    if let Some(span) = super::literals::string_escape_error(&value.text) {
+        model.report(
+            "nv::syntax::string_escape",
+            "invalid string escape".into(),
+            value.span.start + span.start..value.span.start + span.end,
+        );
+    }
 }
 
 /// The bundled module defined by a file at `path`, if `path` is a known copy of the bundle.
@@ -162,16 +187,16 @@ pub(crate) fn module_at_path(path: &Path) -> Option<usize> {
 }
 
 fn cached_module(path: &Path) -> Option<usize> {
-    let mut components = path.iter().rev();
-    let file = components.next()?.to_str()?;
-    let module = RELATIVE_PATHS
-        .iter()
-        .position(|relative| relative.strip_prefix("src/") == Some(file))?;
-    let src = components.next()?;
-    let _build = components.next()?;
-    let core = components.next()?;
-    let nieve = components.next()?;
-    (src == "src" && core == "core" && nieve == "nieve").then_some(module)
+    RELATIVE_PATHS.iter().position(|relative| {
+        let suffix = Path::new(relative);
+        if !path.ends_with(suffix) {
+            return false;
+        }
+        path.ancestors()
+            .nth(suffix.components().count())
+            .and_then(Path::parent)
+            .is_some_and(|parent| parent.ends_with("nieve/core"))
+    })
 }
 
 const INTRINSIC_NAMES: &[&str] = &[

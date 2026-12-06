@@ -1,3 +1,4 @@
+mod attributes;
 mod binding_fix;
 mod builtins;
 mod constant_name;
@@ -21,6 +22,7 @@ mod source_text;
 mod throws_fix;
 mod types;
 
+pub(crate) use attributes::DocumentationSignature;
 pub use binding_fix::BindingFix;
 pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
 pub use constant_name::ConstantNameFix;

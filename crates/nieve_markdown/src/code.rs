@@ -120,6 +120,7 @@ fn has_top_level_item(parsed: &nieve_syntax::ParsedSource) -> bool {
                 | "type_declaration"
                 | "trait_declaration"
                 | "trait_impl"
+                | "attribute_declaration"
         )
     })
 }

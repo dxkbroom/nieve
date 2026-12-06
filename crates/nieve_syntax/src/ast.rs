@@ -127,6 +127,7 @@ pub struct SourceFile {
     pub activations: Vec<ModuleImport>,
     pub exports: Vec<ModuleImport>,
     pub types: Vec<TypeDeclaration>,
+    pub attributes: Vec<AttributeDeclaration>,
 }
 
 /// One top-level syntax item, with spans in the caller's coordinate system.
@@ -146,6 +147,7 @@ pub enum Item {
     Activation(ModuleImport),
     Export(ModuleImport),
     Type(TypeDeclaration),
+    Attribute(AttributeDeclaration),
 }
 
 impl Item {
@@ -175,6 +177,7 @@ impl SourceFile {
             Item::Activation(item) => self.activations.push(item),
             Item::Export(item) => self.exports.push(item),
             Item::Type(item) => self.types.push(item),
+            Item::Attribute(item) => self.attributes.push(item),
         }
     }
 }
@@ -183,6 +186,14 @@ impl SourceFile {
 pub struct Annotation {
     pub name: Text,
     pub content: AnnotationContent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttributeDeclaration {
+    pub name: Text,
+    pub public: bool,
+    pub parameters: Vec<Parameter>,
+    pub annotations: Vec<Annotation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

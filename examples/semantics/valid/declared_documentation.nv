@@ -1,0 +1,4 @@
+#[meta::doc(#:md("Returns the default port."))]
+function port() -> Int {
+    8080
+}

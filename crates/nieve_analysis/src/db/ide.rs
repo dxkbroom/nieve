@@ -11,7 +11,9 @@ use crate::{
     syntax::{file_call_signature, file_completions},
 };
 
-use super::{Db, PackageData, SourceFile, analysis_paths, file_model, package_inputs};
+use super::{
+    Db, PackageData, SourceFile, analysis_paths, file_model, package_inputs, package_scope,
+};
 
 pub fn builtin_type_documentation(
     db: &dyn Db,
@@ -122,6 +124,7 @@ pub fn completions(
         paths
             .as_ref()
             .map(|(paths, root)| (paths.as_slice(), root.as_path())),
+        || package_scope(db, package).models[index].documentation_signature(),
         || {
             file_model(db, package, file)
                 .as_ref()

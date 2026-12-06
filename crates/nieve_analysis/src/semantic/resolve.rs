@@ -330,6 +330,7 @@ fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
 
 fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
+        doc_attribute: None,
         declarations: Vec::new(),
         documentation: HashMap::new(),
         provenance: HashMap::new(),
@@ -616,6 +617,9 @@ pub(crate) fn analyze_scope(
 ) -> (PackageScope, Vec<SemanticModel>) {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
     let modules = Modules::new(files, origins);
+    let collected = records::collect(files, &modules, &mut models);
+    let types = collected.scopes;
+    super::attributes::collect(files, &modules, &types, &mut models);
     for (file, (ast, source)) in files.iter().enumerate() {
         for (declaration, ty) in ast.types.iter().enumerate() {
             let Some(module) = modules.core_module(file) else {
@@ -634,7 +638,7 @@ pub(crate) fn analyze_scope(
                 signature: format!("pub type {header};").into(),
                 kind: SymbolKind::BuiltinType,
             });
-            if let Some(docs) = core::documentation(&ty.annotations) {
+            if let Some(docs) = models[file].annotation_documentation(&ty.annotations) {
                 models[file].documentation.insert(id, docs);
             }
             if let Some(path) = &modules.names[file] {
@@ -646,10 +650,8 @@ pub(crate) fn analyze_scope(
     }
     super::prelude::check(files, &modules, &mut models);
     let mut operations = Operations::collect(files, &modules, &mut models);
-    let collected = records::collect(files, &modules, &mut models);
     let mut records = collected.records;
     let mut enumerations = collected.enumerations;
-    let types = collected.scopes;
     let record_positions = collected.positions;
     let enum_positions = collected.enum_positions;
     records::resolve_payloads(&mut enumerations, &types, &mut models);
@@ -1700,7 +1702,7 @@ fn build_function(
     } = source;
     let signature = header(function, source);
     let declaration = model.declarations.len();
-    if let Some(docs) = core::documentation(&function.annotations) {
+    if let Some(docs) = model.annotation_documentation(&function.annotations) {
         model.documentation.insert(DefKey::Function(key), docs);
     }
     if let Some(name) = &function.name {
