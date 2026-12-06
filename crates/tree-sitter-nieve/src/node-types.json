@@ -1542,42 +1542,6 @@
     }
   },
   {
-    "type": "core_directive",
-    "named": true,
-    "fields": {
-      "directive": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "export",
-            "named": false
-          }
-        ]
-      },
-      "module": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "module_path",
-            "named": true
-          }
-        ]
-      },
-      "selector": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "import_members",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "defer_block",
     "named": true,
     "fields": {
@@ -2784,46 +2748,6 @@
     }
   },
   {
-    "type": "import_members",
-    "named": true,
-    "fields": {
-      "category": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "members",
-            "named": false
-          },
-          {
-            "type": "types",
-            "named": false
-          }
-        ]
-      },
-      "close": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "]",
-            "named": false
-          }
-        ]
-      },
-      "member": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "incomplete_effect_projection",
     "named": true,
     "fields": {},
@@ -2959,6 +2883,52 @@
           {
             "type": "pub",
             "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "inner_annotation",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "annotation_arguments",
+            "named": true
+          }
+        ]
+      },
+      "arguments_close": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "close": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "]",
+            "named": false
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "module_path",
+            "named": true
           }
         ]
       }
@@ -3896,52 +3866,6 @@
     }
   },
   {
-    "type": "module_import",
-    "named": true,
-    "fields": {
-      "alias": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "close": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": ")",
-            "named": false
-          }
-        ]
-      },
-      "module": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "module_path",
-            "named": true
-          }
-        ]
-      },
-      "selector": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "import_members",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "module_path",
     "named": true,
     "fields": {},
@@ -3980,32 +3904,6 @@
           },
           {
             "type": "integer",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "operation_activation",
-    "named": true,
-    "fields": {
-      "module": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "module_path",
-            "named": true
-          }
-        ]
-      },
-      "selector": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "import_members",
             "named": true
           }
         ]
@@ -4952,10 +4850,6 @@
           "named": true
         },
         {
-          "type": "core_directive",
-          "named": true
-        },
-        {
           "type": "enum_declaration",
           "named": true
         },
@@ -4968,11 +4862,7 @@
           "named": true
         },
         {
-          "type": "module_import",
-          "named": true
-        },
-        {
-          "type": "operation_activation",
+          "type": "inner_annotation",
           "named": true
         },
         {
@@ -6050,10 +5940,6 @@
     "named": false
   },
   {
-    "type": "export",
-    "named": false
-  },
-  {
     "type": "false",
     "named": false
   },
@@ -6086,10 +5972,6 @@
     "named": true
   },
   {
-    "type": "import",
-    "named": false
-  },
-  {
     "type": "in",
     "named": false
   },
@@ -6114,15 +5996,7 @@
     "named": false
   },
   {
-    "type": "members",
-    "named": false
-  },
-  {
     "type": "operation",
-    "named": false
-  },
-  {
-    "type": "operations",
     "named": false
   },
   {
@@ -6147,10 +6021,6 @@
   },
   {
     "type": "return",
-    "named": false
-  },
-  {
-    "type": "scope",
     "named": false
   },
   {
@@ -6187,10 +6057,6 @@
   },
   {
     "type": "type",
-    "named": false
-  },
-  {
-    "type": "types",
     "named": false
   },
   {

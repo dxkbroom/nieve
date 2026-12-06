@@ -67,9 +67,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             ),
             annotations: annotations(node, source),
         }),
-        "operation_activation" => Item::Activation(module_import(node, source)?),
-        "core_directive" => Item::Export(module_import(node, source)?),
-        "module_import" => Item::Import(module_import(node, source)?),
+        "inner_annotation" => inner_annotation(node, source)?,
         "function_declaration" => Item::Function(function(node, source)),
         "struct_declaration" => Item::Struct(Struct {
             span: node.byte_range(),
@@ -134,75 +132,127 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
     })
 }
 
-fn module_import(node: Node<'_>, source: &str) -> Option<ModuleImport> {
+fn inner_annotation(node: Node<'_>, source: &str) -> Option<Item> {
     if node.has_error() {
         return None;
     }
-    let module = node.child_by_field_name("module")?;
-    let selector = node.child_by_field_name("selector");
-    let alias = field(node, "alias", source);
-    let path = children(module, "identifier", |child| text(child, source))
-        .into_iter()
-        .collect::<Option<_>>()?;
-    let members: Vec<_> = if let Some(selector) = selector {
-        let mut cursor = selector.walk();
-        selector
-            .children_by_field_name("member", &mut cursor)
-            .map(|child| text(child, source))
-            .collect::<Option<_>>()?
-    } else {
-        Vec::new()
+    let annotation = annotation(node, source)?;
+    let path = annotation
+        .name
+        .text
+        .as_str()
+        .split("::")
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("::");
+    let import = match path.as_str() {
+        "scope::import" => module_import(node, source, true).map(Item::Import),
+        "scope::export" => module_import(node, source, false).map(Item::Export),
+        "scope::operations" => module_import(node, source, false).map(Item::Activation),
+        _ => None,
     };
-    if members.is_empty() && alias.is_none() {
+    Some(import.unwrap_or_else(|| {
+        Item::InnerAnnotation(super::InnerAnnotation {
+            annotation,
+            arguments_end: node
+                .child_by_field_name("arguments_close")
+                .map_or(node.end_byte(), |close| close.start_byte()),
+        })
+    }))
+}
+
+fn module_import(node: Node<'_>, source: &str, allow_alias: bool) -> Option<ModuleImport> {
+    let list = node.child_by_field_name("arguments")?;
+    let mut cursor = list.walk();
+    let arguments: Vec<_> = list
+        .named_children(&mut cursor)
+        .filter(|node| node.kind() == "annotation_argument")
+        .collect();
+    let [module_argument, selector] = arguments.as_slice() else {
+        return None;
+    };
+    if module_argument.child_by_field_name("label").is_some() {
         return None;
     }
+    let module = module_argument.child_by_field_name("value")?;
+    let path = match module.kind() {
+        "identifier" => vec![text(module, source)?],
+        "qualified_name" => children(module, "identifier", |child| text(child, source))
+            .into_iter()
+            .collect::<Option<_>>()?,
+        _ => return None,
+    };
+    let label = field(*selector, "label", source)?;
+    let value = selector.child_by_field_name("value")?;
+    let (members, alias, types) = match label.text.as_str() {
+        "as" if allow_alias && value.kind() == "identifier" => {
+            (Vec::new(), text(value, source), false)
+        }
+        "members" | "types" if value.kind() == "collection" => {
+            let mut cursor = value.walk();
+            let members = value
+                .named_children(&mut cursor)
+                .filter(|node| node.kind() != "comment")
+                .map(|node| {
+                    (node.kind() == "identifier")
+                        .then(|| text(node, source))
+                        .flatten()
+                })
+                .collect::<Option<Vec<_>>>()?;
+            if members.is_empty() || value.child_by_field_name("empty_entries").is_some() {
+                return None;
+            }
+            (members, None, label.text == "types")
+        }
+        _ => return None,
+    };
     Some(ModuleImport {
         span: node.byte_range(),
         module: module.byte_range(),
         path,
         members,
         alias,
-        types: selector
-            .and_then(|node| node.child_by_field_name("category"))
-            .is_some_and(|node| node.kind() == "types"),
+        types,
     })
 }
 
 fn annotations(node: Node<'_>, source: &str) -> Vec<Annotation> {
-    children(node, "annotation", |node| {
-        let name = field(node, "name", source)?;
-        let arguments = node
-            .child_by_field_name("arguments")
-            .map(|list| {
-                children(list, "annotation_argument", |node| Argument {
-                    span: node.byte_range(),
-                    label: field(node, "label", source),
-                    value: expression_field(node, "value", source),
-                })
+    children(node, "annotation", |node| annotation(node, source))
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+fn annotation(node: Node<'_>, source: &str) -> Option<Annotation> {
+    let name = field(node, "name", source)?;
+    let arguments = node
+        .child_by_field_name("arguments")
+        .map(|list| {
+            children(list, "annotation_argument", |node| Argument {
+                span: node.byte_range(),
+                label: field(node, "label", source),
+                value: expression_field(node, "value", source),
             })
-            .unwrap_or_default();
-        let content = match arguments.as_slice() {
-            [
-                Argument {
-                    label: None,
-                    value: Some(Expr::String(value)),
-                    ..
-                },
-            ] => AnnotationContent::String(value.clone()),
-            [
-                Argument {
-                    label: None,
-                    value: Some(Expr::Markdown(value)),
-                    ..
-                },
-            ] => AnnotationContent::Markdown(value.clone()),
-            _ => AnnotationContent::Arguments(arguments),
-        };
-        Some(Annotation { name, content })
-    })
-    .into_iter()
-    .flatten()
-    .collect()
+        })
+        .unwrap_or_default();
+    let content = match arguments.as_slice() {
+        [
+            Argument {
+                label: None,
+                value: Some(Expr::String(value)),
+                ..
+            },
+        ] => AnnotationContent::String(value.clone()),
+        [
+            Argument {
+                label: None,
+                value: Some(Expr::Markdown(value)),
+                ..
+            },
+        ] => AnnotationContent::Markdown(value.clone()),
+        _ => AnnotationContent::Arguments(arguments),
+    };
+    Some(Annotation { name, content })
 }
 
 fn enum_variant(node: Node<'_>, source: &str) -> EnumVariant {

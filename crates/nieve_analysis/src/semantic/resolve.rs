@@ -621,6 +621,19 @@ pub(crate) fn analyze_scope(
     let types = collected.scopes;
     super::attributes::collect(files, &modules, &types, &mut models);
     for (file, (ast, source)) in files.iter().enumerate() {
+        for item in &ast.inner_annotations {
+            let name = item.annotation.name.text;
+            let message = match name.as_str() {
+                "scope::import" => "expected `members: [name]` after the comma",
+                "scope::operations" | "scope::export" => "expected a module and a selector",
+                _ => "unknown module annotation",
+            };
+            models[file].report(
+                "nv::semantic::annotation",
+                message.into(),
+                item.arguments_end..item.arguments_end,
+            );
+        }
         for (declaration, ty) in ast.types.iter().enumerate() {
             let Some(module) = modules.core_module(file) else {
                 continue;

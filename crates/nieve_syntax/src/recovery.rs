@@ -5,38 +5,6 @@ use crate::Diagnostic;
 
 pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
     collect_errors(root, diagnostics);
-    let mut cursor = root.walk();
-    for import in root
-        .named_children(&mut cursor)
-        .filter(|node| node.kind() == "module_import")
-    {
-        if import.has_error() || import.child_by_field_name("alias").is_some() {
-            continue;
-        }
-        let (container, message) = match import.child_by_field_name("selector") {
-            None => (import, "expected `members: [name]` after the comma"),
-            Some(selector) if selector.child_by_field_name("member").is_none() => (
-                selector,
-                if selector
-                    .child_by_field_name("category")
-                    .is_some_and(|node| node.kind() == "types")
-                {
-                    "expected at least one type name inside `types: []`"
-                } else {
-                    "expected at least one member name inside `members: []`"
-                },
-            ),
-            Some(_) => continue,
-        };
-        if let Some(close) = container.child_by_field_name("close") {
-            let offset = close.start_byte();
-            diagnostics.push(Diagnostic {
-                code: "nv::syntax::missing_token",
-                message: message.to_owned(),
-                span: offset..offset,
-            });
-        }
-    }
     diagnostics.sort_by_key(|diagnostic| diagnostic.span.start);
 }
 
@@ -188,15 +156,8 @@ mod tests {
     use indoc::{formatdoc, indoc};
 
     #[test]
-    fn reports_incomplete_imports_without_swallowing_the_next_function() {
-        for (suffix, closing, message) in [
-            (" )]", ')', "expected `members: [name]` after the comma"),
-            (
-                " members: [])]",
-                ']',
-                "expected at least one member name inside `members: []`",
-            ),
-        ] {
+    fn keeps_incomplete_import_arguments_and_the_following_function() {
+        for suffix in [" )]", " members: [])]"] {
             let header = format!("#![scope::import(network::ports,{suffix}");
             let source = formatdoc! {r#"
                 {header}
@@ -204,13 +165,8 @@ mod tests {
                 function listener_port() -> Int {{ https_port() }}"#};
             let parsed = parse(&source).unwrap();
             assert_eq!(parsed.ast(&source).functions.len(), 1);
-            let diagnostics = parsed.syntax_diagnostics();
-            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-            let diagnostic = &diagnostics[0];
-            assert_eq!(diagnostic.code, "nv::syntax::missing_token");
-            assert_eq!(diagnostic.message, message);
-            let offset = header.find(closing).unwrap();
-            assert_eq!(diagnostic.span, offset..offset);
+            assert!(parsed.syntax_diagnostics().is_empty());
+            assert_eq!(parsed.ast(&source).inner_annotations.len(), 1);
         }
     }
 

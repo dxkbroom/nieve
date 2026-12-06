@@ -12,38 +12,14 @@ module.exports = grammar({
   ],
 
   rules: {
-    source_file: $ => seq(repeat(choice($.module_import, $.operation_activation, $.core_directive, $.project_directive)), repeat(choice(
+    source_file: $ => seq(repeat(choice($.inner_annotation, $.project_directive)), repeat(choice(
       $.function_declaration, $.struct_declaration, $.enum_declaration,
       alias($.module_constant, $.const_declaration),
       $.collection_impl, $.operation_declaration, $.operation_impl, $.inherent_impl,
       $.type_declaration, $.trait_declaration, $.trait_impl, $.attribute_declaration,
     ))),
 
-    // Keep incomplete selectors in the import so recovery can continue at the next declaration.
-    module_import: $ => seq(
-      '#![', 'scope', '::', 'import', '(',
-      field('module', $.module_path), ',',
-      optional(choice(field('selector', $.import_members), seq('as', ':', field('alias', $._identifier)))),
-      field('close', ')'), ']',
-    ),
-
-    import_members: $ => seq(
-      field('category', choice('members', 'types')), ':', '[',
-      optional(seq(field('member', $._identifier), repeat(seq(',', field('member', $._identifier))))),
-      field('close', ']'),
-    ),
-
     module_path: $ => seq($._identifier, repeat(seq('::', $._identifier))),
-
-    operation_activation: $ => seq(
-      '#![', 'scope', '::', 'operations', '(', field('module', $.module_path), ',',
-      field('selector', $.import_members), ')', ']',
-    ),
-
-    core_directive: $ => seq(
-      '#![', 'scope', '::', field('directive', 'export'), '(',
-      field('module', $.module_path), ',', field('selector', $.import_members), ')', ']',
-    ),
 
     project_directive: $ => seq(
       '#![', 'project', '::', optional(choice(
@@ -62,6 +38,7 @@ module.exports = grammar({
 
     // Keep incomplete attributes attached to the next declaration for recovery and completion.
     annotation: $ => seq('#[', optional($._annotation_contents), field('close', ']')),
+    inner_annotation: $ => seq('#![', optional($._annotation_contents), field('close', ']')),
     _annotation_contents: $ => seq(
       field('name', $.module_path),
       optional(seq('(', optional(field('arguments', $.annotation_arguments)), field('arguments_close', ')'))),

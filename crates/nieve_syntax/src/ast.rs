@@ -128,6 +128,7 @@ pub struct SourceFile {
     pub exports: Vec<ModuleImport>,
     pub types: Vec<TypeDeclaration>,
     pub attributes: Vec<AttributeDeclaration>,
+    pub inner_annotations: Vec<InnerAnnotation>,
 }
 
 /// One top-level syntax item, with spans in the caller's coordinate system.
@@ -148,6 +149,7 @@ pub enum Item {
     Export(ModuleImport),
     Type(TypeDeclaration),
     Attribute(AttributeDeclaration),
+    InnerAnnotation(InnerAnnotation),
 }
 
 impl Item {
@@ -178,6 +180,7 @@ impl SourceFile {
             Item::Export(item) => self.exports.push(item),
             Item::Type(item) => self.types.push(item),
             Item::Attribute(item) => self.attributes.push(item),
+            Item::InnerAnnotation(item) => self.inner_annotations.push(item),
         }
     }
 }
@@ -186,6 +189,12 @@ impl SourceFile {
 pub struct Annotation {
     pub name: Text,
     pub content: AnnotationContent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InnerAnnotation {
+    pub annotation: Annotation,
+    pub arguments_end: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

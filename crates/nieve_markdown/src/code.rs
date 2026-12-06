@@ -105,9 +105,7 @@ fn has_top_level_item(parsed: &nieve_syntax::ParsedSource) -> bool {
     root.named_children(&mut root.walk()).any(|node| {
         matches!(
             node.kind(),
-            "module_import"
-                | "operation_activation"
-                | "core_directive"
+            "inner_annotation"
                 | "project_directive"
                 | "function_declaration"
                 | "struct_declaration"

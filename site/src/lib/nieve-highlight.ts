@@ -17,9 +17,7 @@ const classes: Record<string, string> = {
 };
 
 const topLevelItems = new Set([
-  'module_import',
-  'operation_activation',
-  'core_directive',
+  'inner_annotation',
   'project_directive',
   'function_declaration',
   'struct_declaration',

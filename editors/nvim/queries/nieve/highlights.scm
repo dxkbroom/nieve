@@ -14,7 +14,6 @@
 (unit) @constant.builtin
 "Self" @type
 "pub" @keyword
-["scope" "import" "members" "types"] @keyword
 (comment) @comment
 [(integer) (float)] @number
 (string) @string
@@ -35,7 +34,7 @@
 (call_expression callee: (identifier) @function.call)
 (call_expression callee: (field_expression name: (identifier) @function.call))
 (parameter binding: (identifier) @variable.parameter)
-["operation" "operations" "export" "as"] @keyword
+"operation" @keyword
 ["|>" ">>" "|" "->" "&"] @operator
 (implicit_parameter) @variable.parameter
 (partial_hole) @operator
@@ -52,7 +51,7 @@
 (operation_declaration name: (identifier) @function)
 (operation_function name: (identifier) @function)
 (type_declaration name: (identifier) @type)
-(annotation name: (module_path) @attribute)
+[(annotation name: (module_path) @attribute) (inner_annotation name: (module_path) @attribute)]
 (project_directive ["project" "package" "dependency"] @attribute)
 (workspace_source "source" @property "workspace" @function.call)
 (call_expression callee: (qualified_name) @function.call)

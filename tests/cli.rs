@@ -458,11 +458,10 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
     assert_eq!(broken.status.code(), Some(1), "{broken:?}");
     let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&broken.stdout).unwrap();
     let insertion = broken_import.find(')').unwrap();
-    // The syntax error comes first, then what the recovered file means: the import selects
-    // nothing, so `helper` is unknown.
+    // The incomplete annotation selects nothing, so the recovered call is unresolved.
     assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
     assert_eq!(diagnostics[1]["code"], "nv::semantic::unknown_function");
-    assert_eq!(diagnostics[0]["code"], "nv::syntax::missing_token");
+    assert_eq!(diagnostics[0]["code"], "nv::semantic::annotation");
     assert_eq!(
         diagnostics[0]["message"],
         "expected `members: [name]` after the comma"
