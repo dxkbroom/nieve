@@ -19,8 +19,8 @@ function example() -> Vec<Int> {
 }
 ```
 
-Built-in applied types include `Vec<T>`, `IndexSet<T>`, `IndexMap<K, V>`, `Entry<K, V>`,
-`Option<T>`, and `Result<T, E>`. Type arguments can be nested. See
+The bundled package provides types including `Vec<T>`, `IndexSet<T>`, `IndexMap<K, V>`,
+`Entry<K, V>`, `Option<T>`, and `Result<T, E>`. Type arguments can be nested. See
 [errors and outcomes](errors.md) for `Option`, `Result`, and `Report`.
 
 ```nieve
@@ -45,7 +45,7 @@ type Mapper = function(_ id: Int) -> Int throws Errors;
 
 ## Runtime type tests
 
-`is<T>(value)` tests whether a value has the runtime type `T`. Structs, non-generic enums,
+`is<T>(value)` tests whether a value has the runtime type `T`. Non-generic structs and enums,
 and primitives without type arguments can be tested. A test such as `is<Vec<Int>>(value)`
 produces `nv::semantic::type_test_unsupported`.
 

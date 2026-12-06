@@ -32,6 +32,16 @@ pub(crate) struct ItemKey {
 }
 
 impl ItemKey {
+    /// Give the struct's type parameters an identity shared by its fields and initializers.
+    pub(super) fn struct_binder(self) -> FunctionKey {
+        debug_assert_eq!(self.kind, ItemKind::Struct);
+        FunctionKey {
+            file: self.file,
+            name: self.name,
+            overload: usize::MAX,
+        }
+    }
+
     pub(crate) fn new(file: usize, kind: ItemKind, name: Name, ordinal: usize) -> Self {
         Self {
             file: FileId::new(file),
@@ -84,6 +94,10 @@ pub(crate) enum DefKey {
         owner: FunctionKey,
         index: usize,
     },
+    AssociatedEffect {
+        owner: ItemKey,
+        name: Name,
+    },
     Field {
         owner: ItemKey,
         index: usize,
@@ -97,6 +111,10 @@ pub(crate) enum DefKey {
         variant: Name,
         name: Name,
     },
+    LoopLabel {
+        owner: BodyKey,
+        ordinal: usize,
+    },
     Local {
         owner: BodyKey,
         index: usize,
@@ -107,6 +125,7 @@ impl DefKey {
     pub(crate) fn defining_file(self, origins: &[super::ModuleOrigin]) -> Option<FileId> {
         match self {
             Self::Item(item)
+            | Self::AssociatedEffect { owner: item, .. }
             | Self::Field { owner: item, .. }
             | Self::Variant { owner: item, .. }
             | Self::VariantField { owner: item, .. } => Some(item.file),
@@ -114,7 +133,7 @@ impl DefKey {
             | Self::Parameter { owner, .. }
             | Self::Label { owner, .. }
             | Self::TypeParameter { owner, .. } => Some(owner.file),
-            Self::Local { owner, .. } => Some(match owner {
+            Self::LoopLabel { owner, .. } | Self::Local { owner, .. } => Some(match owner {
                 BodyKey::Function(function) => function.file,
                 BodyKey::Item(item) => item.file,
                 BodyKey::File(file) => file,

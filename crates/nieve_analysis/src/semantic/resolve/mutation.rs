@@ -96,9 +96,10 @@ impl SemanticModel {
             Expr::Field { base, name, .. } => {
                 let (mut key, ty, writable) = self.place_identity(base, body, scope)?;
                 let ty = self.refined_type(base, body, scope).unwrap_or(ty);
-                let Type::Struct(owner) = ty else {
+                let Type::Struct(shape) = ty else {
                     return None;
                 };
+                let owner = shape.key;
                 let builder = scope.resolver.function(super::BodyKey::Item(owner));
                 let (index, field) = builder
                     .parameters
@@ -107,7 +108,11 @@ impl SemanticModel {
                     .find(|(_, field)| field.label == Some(name.text))?;
                 key.fields.push(name.text);
                 let field_mutable = *scope.resolver.mutable_fields(owner)?.get(index)?;
-                return Some((key, field.ty.clone()?, writable && field_mutable));
+                return Some((
+                    key,
+                    shape.member_type(field.ty.as_ref())?,
+                    writable && field_mutable,
+                ));
             }
             _ => return None,
         };

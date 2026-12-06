@@ -8,7 +8,6 @@ pub(super) enum Constructor {
     Integer { negative: bool, magnitude: u128 },
     String(String),
     Struct(ItemKey),
-    Entry,
     Variant(ItemKey, Name),
 }
 
@@ -30,8 +29,7 @@ impl CheckedPattern {
             .members()
             .iter()
             .find(|member| match (constructor, member) {
-                (Constructor::Struct(left), Type::Struct(right)) => left == right,
-                (Constructor::Entry, Type::Applied(Primitive::Entry, _)) => true,
+                (Constructor::Struct(left), Type::Struct(right)) => *left == right.key,
                 (Constructor::Variant(left, _), Type::Enum(right)) => *left == right.key,
                 (Constructor::Unit, Type::Builtin(Primitive::Unit)) => true,
                 (Constructor::Bool(_), Type::Builtin(Primitive::Bool)) => true,
@@ -174,24 +172,18 @@ impl Coverage<'_> {
         Some(rest)
     }
 
-    fn constructors(&self, ty: Option<&Type>) -> Option<Vec<(Constructor, Vec<Option<Type>>)>> {
+    pub(super) fn constructors(
+        &self,
+        ty: Option<&Type>,
+    ) -> Option<Vec<(Constructor, Vec<Option<Type>>)>> {
         Some(match ty? {
             Type::Builtin(Primitive::Bool) => vec![
                 (Constructor::Bool(false), Vec::new()),
                 (Constructor::Bool(true), Vec::new()),
             ],
             Type::Builtin(Primitive::Unit) => vec![(Constructor::Unit, Vec::new())],
-            Type::Applied(Primitive::Entry, arguments) => {
-                let fields: Vec<_> = arguments.iter().cloned().map(Some).collect();
-                if has_never_field(&fields) {
-                    Vec::new()
-                } else {
-                    vec![(Constructor::Entry, fields)]
-                }
-            }
-
-            Type::Struct(key) => {
-                let constructor = Constructor::Struct(*key);
+            Type::Struct(shape) => {
+                let constructor = Constructor::Struct(shape.key);
                 let fields = self.fields(&constructor, ty);
                 if has_never_field(&fields) {
                     Vec::new()
@@ -236,24 +228,26 @@ impl Coverage<'_> {
 
     fn fields(&self, constructor: &Constructor, ty: Option<&Type>) -> Vec<Option<Type>> {
         match constructor {
-            Constructor::Entry => ty
-                .and_then(|ty| {
+            Constructor::Struct(key) => {
+                let shape = ty.and_then(|ty| {
                     ty.members().iter().find_map(|member| match member {
-                        Type::Applied(Primitive::Entry, args) => {
-                            Some(args.iter().cloned().map(Some).collect())
-                        }
+                        Type::Struct(shape) if shape.key == *key => Some(shape),
                         _ => None,
                     })
-                })
-                .unwrap_or_else(|| vec![None, None]),
-            Constructor::Struct(key) => self
-                .scope
-                .resolver
-                .function(BodyKey::Item(*key))
-                .parameters
-                .iter()
-                .map(|field| field.ty.clone())
-                .collect(),
+                });
+                self.scope
+                    .resolver
+                    .function(BodyKey::Item(*key))
+                    .parameters
+                    .iter()
+                    .map(|field| {
+                        shape.map_or_else(
+                            || field.ty.clone(),
+                            |shape| shape.member_type(field.ty.as_ref()),
+                        )
+                    })
+                    .collect()
+            }
             Constructor::Variant(key, name) => {
                 self.variant(*key, *name).map_or_else(Vec::new, |variant| {
                     let ty = ty.and_then(|ty| {
@@ -292,10 +286,6 @@ impl Coverage<'_> {
                 return format!("{sign}{magnitude}");
             }
             Constructor::String(value) => return format!("{value:?}"),
-            Constructor::Entry => (
-                "Entry".into(),
-                vec![Some(Name::new("key")), Some(Name::new("value"))],
-            ),
             Constructor::Struct(key) => (
                 key.name.to_string(),
                 self.scope

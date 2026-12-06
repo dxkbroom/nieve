@@ -30,6 +30,22 @@ When a struct has no custom initializers, call its name with one labeled argumen
 field. A field with a default can be omitted or overridden. Field defaults use the declaration scope
 and are evaluated in field order after the supplied arguments.
 
+## Type parameters
+
+Declare type parameters after a struct's name. Field types can refer to those parameters, and
+named construction infers the type arguments from the supplied field values.
+
+```nieve
+struct Pair<T> {
+    first: T,
+    second: T,
+}
+
+function offsets() -> Pair<Int> {
+    Pair(first: 0, second: 64)
+}
+```
+
 ## Custom initialization
 
 Declare one or more `init` overloads to define how callers construct the type. Callers use the

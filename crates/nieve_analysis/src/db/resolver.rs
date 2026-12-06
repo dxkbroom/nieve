@@ -23,6 +23,10 @@ pub(super) struct BodyResolver<'db> {
 }
 
 impl TypeLookup for BodyResolver<'_> {
+    fn effect_owner(&self, name: Name) -> Option<ItemKey> {
+        *effect_owner(self.db, self.package, self.file, self.implementation, name)
+    }
+
     fn effect_named(&self, name: Name) -> Option<&EffectSet> {
         named_effect(self.db, self.package, self.file, self.implementation, name).as_ref()
     }
@@ -138,6 +142,10 @@ impl Resolver for BodyResolver<'_> {
         inherent_methods(self.db, self.package, self.file, owner, name).clone()
     }
 
+    fn trait_method_names(&self, owner: ItemKey) -> Vec<Name> {
+        trait_method_names(self.db, self.package, self.file, owner).clone()
+    }
+
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
         trait_methods(self.db, self.package, self.file, owner, name).clone()
     }
@@ -155,6 +163,19 @@ impl Resolver for BodyResolver<'_> {
     }
 }
 
+#[salsa::tracked]
+fn effect_owner(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    implementation: Option<BodyKey>,
+    name: Name,
+) -> Option<ItemKey> {
+    let scoped = package_scope(db, package);
+    let index = implementation.and_then(|key| scoped.scope.callable_position(key));
+    scoped.scope.scope(file, index).effect_owner(name)
+}
+
 #[salsa::tracked(returns(ref))]
 fn named_effect(
     db: &dyn Db,
@@ -166,6 +187,14 @@ fn named_effect(
     let scoped = package_scope(db, package);
     let index = implementation.and_then(|key| scoped.scope.callable_position(key));
     scoped.scope.scope(file, index).effect_named(name).cloned()
+}
+
+#[salsa::tracked(returns(ref))]
+fn trait_method_names(db: &dyn Db, package: PackageData, file: usize, owner: ItemKey) -> Vec<Name> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .trait_method_names(owner)
 }
 
 #[salsa::tracked(returns(ref))]

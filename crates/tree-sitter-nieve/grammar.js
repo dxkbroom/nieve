@@ -4,6 +4,8 @@ module.exports = grammar({
   extras: $ => [/\s/, $.comment],
   word: $ => $.identifier,
   conflicts: $ => [
+    [$._effect_clause],
+    [$.incomplete_effect_projection, $.qualified_name],
     [$.collection_impl, $.type_name], [$.parameter, $._binding_type_parameter],
     [$.operation_impl, $.type_name], [$.operation_impl, $.collection_impl, $.type_name],
     [$.type_arguments, $.trait_arguments],
@@ -96,13 +98,16 @@ module.exports = grammar({
       choice(field('body', $.block), ';')),
     _effect_clause: $ => choice(
       seq('throws', field('error_type', $.type_name)),
-      seq('effects', field('effects', $.effect_specification)),
+      seq(field('effects_keyword', 'effects'), optional(field('effects', $.effect_specification))),
     ),
 
     effect_specification: $ => choice(
       $.effect_set,
       field('projection', choice($._identifier, $.qualified_name)),
+      field('projection', $.incomplete_effect_projection),
     ),
+
+    incomplete_effect_projection: $ => seq($._identifier, '::'),
 
     effect_set: $ => prec.right(1, choice(
       seq(field('suspends', 'suspend'), optional(seq('throws', field('errors', $.type_name)))),
@@ -170,7 +175,8 @@ module.exports = grammar({
     associated_type: $ => seq('type', field('name', $._identifier), '=', field('value', $.type_name), ';'),
 
     struct_declaration: $ => seq(
-      optional(field('visibility', 'pub')), 'struct', field('name', $._identifier), '{',
+      optional(field('visibility', 'pub')), 'struct', field('name', $._identifier),
+      optional(field('type_parameters', $.type_parameters)), '{',
       repeat(seq($.struct_field, ',')), optional($.struct_field),
       repeat($.initializer_declaration), '}',
     ),

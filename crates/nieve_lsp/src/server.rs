@@ -271,10 +271,14 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
                 return Some(serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {
                         kind: MarkupKind::Markdown,
-                        value: format!(
-                            "{}\n\n```nieve\n{}\n```",
-                            reference.topic.summary, reference.topic.example
-                        ),
+                        value: if reference.topic.example.trim().is_empty() {
+                            reference.topic.summary.to_owned()
+                        } else {
+                            format!(
+                                "{}\n\n```nieve\n{}\n```",
+                                reference.topic.summary, reference.topic.example
+                            )
+                        },
                     }),
                     range: Some(position::lsp_range(document.text, reference.span)),
                 }));

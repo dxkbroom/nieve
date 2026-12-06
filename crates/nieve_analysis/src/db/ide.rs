@@ -29,7 +29,7 @@ pub fn symbol_at(
     let declaration = file_model(db, package, target)
         .as_ref()?
         .symbol_for(key, kind)?;
-    Some((target, model.with_call_signature(offset, declaration)))
+    Some((target, model.with_occurrence_signature(offset, declaration)))
 }
 
 pub fn references_at(

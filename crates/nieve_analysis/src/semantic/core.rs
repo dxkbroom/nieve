@@ -182,9 +182,13 @@ fn cached_module(path: &Path) -> Option<usize> {
     (src == "src" && core == "core" && nieve == "nieve").then_some(module)
 }
 
-pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionInfo) -> bool {
+pub(super) fn valid_hook(
+    hook: Option<&str>,
+    function: &super::model::FunctionInfo,
+    entry: Option<&super::Type>,
+) -> bool {
     if let Some(hook) = hook.and_then(|hook| hook.strip_prefix("collection.")) {
-        return valid_collection_hook(hook, function);
+        return valid_collection_hook(hook, function, entry);
     }
     let types: Vec<_> = function
         .parameters
@@ -279,7 +283,11 @@ pub(super) fn valid_hook(hook: Option<&str>, function: &super::model::FunctionIn
         && function.error_type.is_none()
 }
 
-fn valid_collection_hook(hook: &str, callable: &super::model::FunctionInfo) -> bool {
+fn valid_collection_hook(
+    hook: &str,
+    callable: &super::model::FunctionInfo,
+    entry: Option<&super::Type>,
+) -> bool {
     use super::types::{Primitive, Type};
 
     if !super::effects::declared(callable).is_empty() {
@@ -314,7 +322,10 @@ fn valid_collection_hook(hook: &str, callable: &super::model::FunctionInfo) -> b
         let item = match (hook, storage.collection_arity(), arguments.as_ref()) {
             ("from_elements", Some(1), [element]) => element.clone(),
             ("from_entries", Some(2), [key, value]) => {
-                Type::Applied(Primitive::Entry, [key.clone(), value.clone()].into())
+                let Some(entry @ Type::Struct(_)) = entry else {
+                    return false;
+                };
+                entry.with_nominal_arguments([key.clone(), value.clone()].into())
             }
             _ => return false,
         };
@@ -328,7 +339,10 @@ fn valid_collection_hook(hook: &str, callable: &super::model::FunctionInfo) -> b
     let item = match (storage.collection_arity(), arguments.as_ref()) {
         (Some(1), [element]) => element.clone(),
         (Some(2), [key, value]) => {
-            Type::Applied(Primitive::Entry, [key.clone(), value.clone()].into())
+            let Some(entry @ Type::Struct(_)) = entry else {
+                return false;
+            };
+            entry.with_nominal_arguments([key.clone(), value.clone()].into())
         }
         _ => return false,
     };

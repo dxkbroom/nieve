@@ -185,6 +185,9 @@ pub(crate) fn file_completions<'a, 'm>(
         return items;
     }
     let model = model();
+    if let Some(items) = symbol::exclusive_completions(root, source, offset, model) {
+        return items;
+    }
     if let Some(items) = pattern::completions(root, source, offset, model) {
         return items;
     }

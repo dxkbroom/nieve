@@ -39,7 +39,7 @@ use super::{
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeLookup, TypeScope};
 use super::source_text::{Input, SourceText};
-use super::types::{EffectSet, EnumType, FunctionParam, Primitive, Type};
+use super::types::{EffectSet, FunctionParam, NominalType, Primitive, Type};
 
 pub(crate) use collections::CollectionImpl;
 use collections::{CollectionImpls, collection_contract, validate_collection_impl};
@@ -49,7 +49,7 @@ use patterns::{PatternRequirement, PatternScope};
 pub(super) enum ShapeType {
     Builtin(Primitive),
     Parameter(usize),
-    Struct(ItemKey),
+    Struct(ItemKey, Vec<ShapeType>),
     Enum(ItemKey, Vec<ShapeType>),
     Other(Type),
     Applied(Primitive, Vec<ShapeType>),
@@ -84,6 +84,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn operation(&self, name: &str) -> Option<Candidates>;
     fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape>;
     fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey>;
+    fn trait_method_names(&self, owner: ItemKey) -> Vec<Name>;
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
     fn trait_parents(&self, owner: ItemKey) -> Vec<Type>;
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type>;
@@ -105,6 +106,10 @@ impl PackageResolver<'_> {
 }
 
 impl TypeLookup for PackageResolver<'_> {
+    fn effect_owner(&self, name: Name) -> Option<ItemKey> {
+        self.types().effect_owner(name)
+    }
+
     fn effect_named(&self, name: Name) -> Option<&EffectSet> {
         self.types().effect_named(name)
     }
@@ -212,6 +217,10 @@ impl Resolver for PackageResolver<'_> {
         self.package.inherent_methods(self.file, owner, name)
     }
 
+    fn trait_method_names(&self, owner: ItemKey) -> Vec<Name> {
+        self.package.traits.method_names(owner)
+    }
+
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
         self.package.traits.methods(owner, name)
     }
@@ -289,10 +298,14 @@ fn method_owner(ty: Option<&Type>) -> Option<MethodOwner> {
     }
 }
 
+fn field_signature(name: Name, ty: &Type, mutable: bool) -> String {
+    let kind = if mutable { "var" } else { "let" };
+    format!("{kind} {name}: {ty}")
+}
+
 fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
     match ty? {
-        Type::Struct(key) => Some(*key),
-        Type::Enum(enumeration) => Some(enumeration.key),
+        Type::Struct(shape) | Type::Enum(shape) => Some(shape.key),
         _ => None,
     }
 }
@@ -309,9 +322,14 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         visible_callables: Vec::new(),
         operations: Vec::new(),
         visible_structs: Vec::new(),
+        effect_completions: Vec::new(),
+        member_methods: Vec::new(),
         record_expressions: Vec::new(),
+        field_signatures: Vec::new(),
         enum_shorthands: Vec::new(),
         enum_variants: HashMap::new(),
+        jump_labels: Vec::new(),
+        match_patterns: Vec::new(),
         pattern_fields: Vec::new(),
         refinement_calls: Vec::new(),
         place_writes: Vec::new(),
@@ -519,7 +537,7 @@ fn applied_enum(scope: Scope<'_>, name: &str, arguments: Vec<Type>) -> Option<Ty
     let Type::Enum(shape) = scope.resolver.type_named(name)? else {
         return None;
     };
-    Some(Type::Enum(Arc::new(EnumType {
+    Some(Type::Enum(Arc::new(NominalType {
         key: shape.key,
         arity: shape.arity,
         arguments: arguments.into(),
@@ -623,7 +641,7 @@ pub(crate) fn analyze_scope(
     for (file, (ast, _)) in files.iter().enumerate() {
         for implementation in &ast.collection_impls {
             let model = &mut models[file];
-            let Some(Type::Struct(key)) = types[file].get(implementation.target.text.as_str())
+            let Some(Type::Struct(shape)) = types[file].get(implementation.target.text.as_str())
             else {
                 model.report(
                     "nv::semantic::collection_impl",
@@ -632,6 +650,7 @@ pub(crate) fn analyze_scope(
                 );
                 continue;
             };
+            let key = &shape.key;
             let owner = record_positions[key];
             if records[owner].file != file {
                 model.report(
@@ -701,9 +720,9 @@ pub(crate) fn analyze_scope(
                 .and_then(|_| core.info(&normalized))
                 .map(|info| info.primitive);
             let (owner, ty, type_file) = match (nominal, primitive) {
-                (Some(Type::Struct(key)), _) => {
-                    let record = &records[record_positions[key]];
-                    (MethodOwner::Item(*key), record.ty.clone(), record.file)
+                (Some(Type::Struct(shape)), _) => {
+                    let record = &records[record_positions[&shape.key]];
+                    (MethodOwner::Item(shape.key), record.ty.clone(), record.file)
                 }
                 (Some(Type::Enum(enumeration)), _) => {
                     let enumeration = &enumerations[enum_positions[&enumeration.key]];
@@ -795,7 +814,7 @@ pub(crate) fn analyze_scope(
             }) {
                 names[file].entry(name.text).or_default().push(index);
             }
-            let owner = owner.map(|owner| (records[owner].key, records[owner].ty.clone()));
+            let owner = owner.map(|owner| &records[owner]);
             build_function(
                 function_keys[index],
                 function,
@@ -819,11 +838,11 @@ pub(crate) fn analyze_scope(
         if let Some((owner, implementation, Some(contract))) = implementations.get(&index) {
             validate_collection_impl(
                 &mut models[file],
-                records[*owner].key,
+                &records[*owner],
                 implementation,
                 contract,
                 &functions[index],
-                &records[*owner].ty,
+                types[file].type_named("nv::collections::Entry"),
                 &mut collection_impls,
             );
         }
@@ -912,6 +931,7 @@ pub(crate) fn analyze_scope(
                 || !core::valid_hook(
                     core::annotation(&function.annotations, "compiler::intrinsic"),
                     &functions[index],
+                    types[file].type_named("nv::collections::Entry"),
                 ))
         {
             model.report(
@@ -936,9 +956,10 @@ pub(crate) fn analyze_scope(
             if name.contains("::") {
                 continue;
             }
-            let Type::Struct(owner) = *ty else {
+            let Type::Struct(shape) = ty else {
                 continue;
             };
+            let owner = shape.key;
             let record = &records[record_positions[&owner]];
             let constructors = if record.declaration.initializers.is_empty() {
                 vec![record.builder]
@@ -1037,10 +1058,10 @@ pub(crate) fn analyze_scope(
         model.visible_structs = types[file]
             .values()
             .filter_map(|ty| {
-                let &Type::Struct(key) = ty else {
+                let Type::Struct(shape) = ty else {
                     return None;
                 };
-                let record = &records[record_positions[&key]];
+                let record = &records[record_positions[&shape.key]];
                 Some((record.file, record.declaration.name.as_ref()?.span.start))
             })
             .collect();
@@ -1095,8 +1116,7 @@ pub(crate) fn analyze_scope(
                     continue;
                 }
                 let key = Name::new(&format!("{local_name}::{variant_name}"));
-                let signature =
-                    named_variant_signature(local_name, variant_name.as_str(), &fields);
+                let signature = named_variant_signature(local_name, variant_name.as_str(), &fields);
                 model
                     .callable_signatures
                     .entry(key)
@@ -1586,7 +1606,9 @@ pub(super) fn shape_type(ty: &Type) -> ShapeType {
     match ty {
         Type::Builtin(primitive) => ShapeType::Builtin(*primitive),
         Type::Hole => unreachable!(),
-        Type::Struct(key) => ShapeType::Struct(*key),
+        Type::Struct(shape) => {
+            ShapeType::Struct(shape.key, shape.arguments.iter().map(shape_type).collect())
+        }
         Type::Enum(enumeration) => ShapeType::Enum(
             enumeration.key,
             enumeration.arguments.iter().map(shape_type).collect(),
@@ -1614,7 +1636,7 @@ fn build_function(
     source: SourceText<'_>,
     model: &mut SemanticModel,
     types: &TypeScope,
-    owner: Option<(ItemKey, Type)>,
+    owner: Option<&records::Record>,
 ) -> FunctionInfo {
     let signature = header(function, source);
     let declaration = model.declarations.len();
@@ -1631,8 +1653,11 @@ fn build_function(
     }
 
     let mut seen_types = HashSet::new();
-    let type_parameters: Vec<_> = function
-        .type_parameters
+    let binder = owner.map_or(key, |record| record.key.struct_binder());
+    let declarations = owner.map_or(&function.type_parameters, |record| {
+        &record.declaration.type_parameters
+    });
+    let type_parameters: Vec<_> = declarations
         .iter()
         .enumerate()
         .map(|(parameter, name)| {
@@ -1643,15 +1668,17 @@ fn build_function(
                     span: name.span.clone(),
                 });
             }
-            model.declarations.push(Declaration {
-                id: DefKey::TypeParameter {
-                    owner: key,
-                    index: parameter,
-                },
-                span: name.span.clone(),
-                signature: format!("type parameter {}", name.text).into(),
-                kind: SymbolKind::TypeParameter,
-            });
+            if owner.is_none() {
+                model.declarations.push(Declaration {
+                    id: DefKey::TypeParameter {
+                        owner: binder,
+                        index: parameter,
+                    },
+                    span: name.span.clone(),
+                    signature: format!("type parameter {}", name.text).into(),
+                    kind: SymbolKind::TypeParameter,
+                });
+            }
             name.text
         })
         .collect();
@@ -1712,7 +1739,7 @@ fn build_function(
             ty: parameter
                 .ty
                 .as_ref()
-                .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types)),
+                .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(binder), types)),
             signature_prefix: if receiver {
                 if parameter.mutable {
                     "_ var self: "
@@ -1775,12 +1802,12 @@ fn build_function(
     let return_type = function
         .return_type
         .as_ref()
-        .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types));
+        .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(binder), types));
 
     let error_type = function
         .error_type
         .as_ref()
-        .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(key), types));
+        .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(binder), types));
     let intrinsic =
         core::annotation(&function.annotations, "compiler::intrinsic").map(str::to_owned);
     let slots: Vec<_> = parameters
@@ -1798,7 +1825,7 @@ fn build_function(
             intrinsic.as_deref(),
             Some("control.try" | "control.try_report")
         ),
-        |ty| model.resolve_type(ty, &type_parameters, Some(key), types),
+        |ty| model.resolve_type(ty, &type_parameters, Some(binder), types),
     );
     model.diagnostics.extend(diagnostics);
     if function.name.is_some() && !contracts.is_empty() {
@@ -1809,30 +1836,64 @@ fn build_function(
     let effect_clause = function
         .effects
         .as_ref()
-        .map(|effects| model.resolve_effects(effects, &type_parameters, Some(key), types));
+        .map(|effects| model.resolve_effects(effects, &type_parameters, Some(binder), types));
+    let projections: Vec<_> = bounds.effect_projections(&type_parameters).collect();
+    if !projections.is_empty() {
+        model.effect_completions.push((
+            function.span.clone(),
+            projections
+                .iter()
+                .map(|(subject, effect, _)| (*subject, *effect))
+                .collect(),
+        ));
+    }
     if let Some(projection) = function
         .effects
         .as_ref()
         .and_then(|spec| spec.projection.as_ref())
-        && projection.text.as_str().contains("::")
-        && !bounds.effect_exists(projection.text, &type_parameters)
+        && let Some((subject, member)) = projection.text.as_str().split_once("::")
     {
-        model.report(
-            "nv::semantic::unknown_effect",
-            format!(
-                "unknown associated effect `{}` in the function bounds",
-                projection.text
-            ),
-            projection.span.clone(),
-        );
+        if let Some((_, effect, owner)) = projections
+            .iter()
+            .find(|(name, effect, _)| name.as_str() == subject && effect.as_str() == member)
+        {
+            model.reference_effect(
+                *effect,
+                projection.span.end - member.len()..projection.span.end,
+                *owner,
+            );
+        } else {
+            model.report(
+                "nv::semantic::unknown_effect",
+                format!(
+                    "unknown associated effect `{}` in the function bounds",
+                    projection.text
+                ),
+                projection.span.clone(),
+            );
+        }
     }
+    let return_type = owner
+        .map(|record| {
+            let arguments = type_parameters
+                .iter()
+                .enumerate()
+                .map(|(index, name)| Type::Parameter {
+                    function: Arc::new(binder),
+                    index,
+                    name: *name,
+                })
+                .collect();
+            record.ty.with_nominal_arguments(arguments)
+        })
+        .or(return_type);
     FunctionInfo {
         public: function.public,
         type_parameters,
         parameters,
         bindings,
-        return_type: owner.as_ref().map(|(_, ty)| ty.clone()).or(return_type),
-        owner: owner.map(|(id, _)| id),
+        return_type,
+        owner: owner.map(|record| record.key),
         definition: DefKey::Function(key),
         body: BodyKey::Function(key),
         error_type,
@@ -2144,6 +2205,14 @@ impl SemanticModel {
         }
     }
 
+    pub(super) fn reference_effect(&mut self, name: Name, span: Range<usize>, owner: ItemKey) {
+        self.references.push(Reference {
+            span,
+            target: DefKey::AssociatedEffect { owner, name },
+            kind: SymbolKind::Reference,
+        });
+    }
+
     pub(super) fn resolve_effects(
         &mut self,
         spec: &ast::EffectSpec,
@@ -2153,6 +2222,9 @@ impl SemanticModel {
     ) -> EffectSet {
         if let Some(projection) = &spec.projection {
             if let Some(effect) = types.effect_named(projection.text) {
+                if let Some(owner) = types.effect_owner(projection.text) {
+                    self.reference_effect(projection.text, projection.span.clone(), owner);
+                }
                 return effect.clone();
             }
             let mut effects = EffectSet::default();
@@ -2473,7 +2545,7 @@ impl SemanticModel {
                     .sort_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()));
                 Some(Type::Trait(Arc::new(trait_type)))
             }
-            Type::Enum(enumeration) => {
+            Type::Struct(enumeration) | Type::Enum(enumeration) => {
                 if arguments.is_empty() && !enumeration.arguments.is_empty() {
                     return Some(found.clone());
                 }
@@ -2491,33 +2563,17 @@ impl SemanticModel {
                 self.references.push(Reference {
                     span: name.span.clone(),
                     target: DefKey::Item(enumeration.key),
-                    kind: SymbolKind::Enum,
+                    kind: if matches!(found, Type::Struct(_)) {
+                        SymbolKind::Struct
+                    } else {
+                        SymbolKind::Enum
+                    },
                 });
                 let arguments = arguments
                     .iter()
                     .map(|argument| self.resolve_type(argument, parameters, owner, types))
                     .collect::<Option<_>>()?;
-                Some(Type::Enum(Arc::new(super::types::EnumType {
-                    key: enumeration.key,
-                    arity: enumeration.arity,
-                    arguments,
-                })))
-            }
-            Type::Struct(key) => {
-                if !arguments.is_empty() {
-                    self.report(
-                        "nv::semantic::type_argument_count",
-                        format!("`{}` does not accept type arguments", name.text),
-                        ty.span.clone(),
-                    );
-                    return None;
-                }
-                self.references.push(Reference {
-                    span: name.span.clone(),
-                    target: DefKey::Item(*key),
-                    kind: SymbolKind::Struct,
-                });
-                Some(found.clone())
+                Some(found.with_nominal_arguments(arguments))
             }
             _ => Some(found.clone()),
         }
@@ -3066,7 +3122,7 @@ impl SemanticModel {
             self.resolve_type(
                 ty,
                 &body.function.type_parameters,
-                body.function.key(),
+                body.function.type_parameter_owner(),
                 scope.resolver,
             )
         });
@@ -3241,17 +3297,7 @@ impl SemanticModel {
         if base == Type::Builtin(Primitive::Never) {
             return (Some(base), true);
         }
-        if let Type::Applied(Primitive::Entry, arguments) = &base {
-            let field = match name.text.as_str() {
-                "key" => arguments.first(),
-                "value" => arguments.get(1),
-                _ => None,
-            };
-            if let Some(field) = field {
-                return (Some(field.clone()), false);
-            }
-        }
-        let Type::Struct(key) = base else {
+        let Type::Struct(shape) = &base else {
             self.report(
                 "nv::semantic::unknown_field",
                 format!("type `{base}` has no field `{}`", name.text),
@@ -3259,6 +3305,7 @@ impl SemanticModel {
             );
             return (None, false);
         };
+        let key = shape.key;
         let builder = scope.resolver.function(BodyKey::Item(key));
         if let Some((field, parameter)) = builder
             .parameters
@@ -3274,10 +3321,15 @@ impl SemanticModel {
                 },
                 kind: SymbolKind::Field,
             });
-            return (
-                parameter.ty.clone(),
-                scope.resolver.mutable_fields(key).expect("record fields")[field],
-            );
+            let ty = shape.member_type(parameter.ty.as_ref());
+            let mutable = scope.resolver.mutable_fields(key).expect("record fields")[field];
+            if !shape.arguments.is_empty()
+                && let Some(ty) = &ty
+            {
+                self.field_signatures
+                    .push((name.span.clone(), field_signature(name.text, ty, mutable)));
+            }
+            return (ty, mutable);
         }
         self.report(
             "nv::semantic::unknown_field",
@@ -3291,19 +3343,12 @@ impl SemanticModel {
         let Some(base) = base else {
             return false;
         };
-        if let Type::Applied(Primitive::Entry, arguments) = base {
-            return match name.text.as_str() {
-                "key" => !arguments.is_empty(),
-                "value" => arguments.get(1).is_some(),
-                _ => false,
-            };
-        }
-        let Type::Struct(key) = *base else {
+        let Type::Struct(shape) = base else {
             return false;
         };
         scope
             .resolver
-            .function(BodyKey::Item(key))
+            .function(BodyKey::Item(shape.key))
             .parameters
             .iter()
             .any(|field| field.label == Some(name.text))
@@ -3369,6 +3414,23 @@ impl SemanticModel {
         None
     }
 
+    fn record_member_methods(
+        &mut self,
+        base: &Expr,
+        ty: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) {
+        let Some(ty) = ty else {
+            return;
+        };
+        let methods = scope.trait_member_symbols(ty, body.function);
+        if !methods.is_empty() {
+            self.member_methods
+                .push((expression_span(base).end, methods));
+        }
+    }
+
     fn call_inherent_method(
         &mut self,
         call: CallSite<'_>,
@@ -3378,6 +3440,7 @@ impl SemanticModel {
     ) -> Option<Type> {
         let name = call.callee;
         let receiver = self.resolve_expression(base, body, scope);
+        self.record_member_methods(base, receiver.as_ref(), body, scope);
         if receiver == Some(Type::Builtin(Primitive::Never)) {
             return receiver;
         }
@@ -3483,8 +3546,34 @@ impl SemanticModel {
     ) -> Option<Type> {
         let ty = self.resolve_expression_type(expression, expected, body, scope);
         if let Some(key) = inherent_owner(ty.as_ref()) {
+            let specialized_fields = match &ty {
+                Some(Type::Struct(shape)) if !shape.arguments.is_empty() => {
+                    let mutable = scope.resolver.mutable_fields(key).expect("record fields");
+                    let builder = scope.resolver.function(BodyKey::Item(key));
+                    Some(
+                        builder
+                            .parameters
+                            .iter()
+                            .zip(mutable)
+                            .filter_map(|(field, mutable)| {
+                                let name = field.label?;
+                                let ty = shape.member_type(field.ty.as_ref())?;
+                                Some(FieldSymbol {
+                                    name,
+                                    signature: field_signature(name, &ty, *mutable),
+                                })
+                            })
+                            .collect(),
+                    )
+                }
+                _ => None,
+            };
             self.record_expressions
-                .push((expression_span(expression).end, key));
+                .push(super::model::RecordExpression {
+                    offset: expression_span(expression).end,
+                    key,
+                    specialized_fields,
+                });
         }
         ty
     }
@@ -3646,6 +3735,7 @@ impl SemanticModel {
             Expr::Unit(_) => Some(Type::Builtin(Primitive::Unit)),
             Expr::Field { base, name, .. } => {
                 let ty = self.resolve_expression(base, body, scope);
+                self.record_member_methods(base, ty.as_ref(), body, scope);
                 if self.has_field(ty.as_ref(), name, scope) {
                     let ty = self.resolve_field(ty, name, scope).0;
                     return self.refined_type(expression, body, scope).or(ty);
@@ -3907,7 +3997,7 @@ impl SemanticModel {
                             self.resolve_type(
                                 ty,
                                 &function.type_parameters,
-                                function.key(),
+                                function.type_parameter_owner(),
                                 scope.resolver,
                             )
                         })
@@ -4201,7 +4291,7 @@ impl SemanticModel {
                     self.resolve_type(
                         ty,
                         &body.function.type_parameters,
-                        body.function.key(),
+                        body.function.type_parameter_owner(),
                         scope.resolver,
                     )
                 })
@@ -4452,7 +4542,7 @@ impl SemanticModel {
             return None;
         }
         let arguments = substitutions.into_iter().flatten().collect::<Arc<[_]>>();
-        Some(Type::Enum(Arc::new(EnumType {
+        Some(Type::Enum(Arc::new(NominalType {
             key: shape.key,
             arity: shape.arity,
             arguments,
@@ -4860,9 +4950,8 @@ impl SemanticModel {
                                     if primitive.collection_arity().is_some() => {}
                                 Type::Trait(trait_type) if trait_type.default_storage.is_some() => {
                                 }
-                                Type::Struct(key)
-                                    if scope.resolver.type_named(key.name.as_str())
-                                        == Some(&ty) => {}
+                                Type::Struct(shape)
+                                    if matches!(scope.resolver.type_named(shape.key.name.as_str()), Some(Type::Struct(visible)) if visible.key == shape.key) => {}
                                 _ => return None,
                             }
                             Some((span.start, ty.to_string()))
@@ -5192,7 +5281,7 @@ impl SemanticModel {
                     .return_type
                     .as_ref()
                     .map_or(callee.text, |ty| match ty {
-                        Type::Struct(key) => key.name,
+                        Type::Struct(shape) => shape.key.name,
                         _ => callee.text,
                     })
             } else {
@@ -5303,18 +5392,14 @@ fn enum_variant_symbols(shape: &records::EnumShape) -> Vec<EnumVariantSymbol> {
             let (signature, has_payload) = match &variant.payload {
                 records::VariantShapePayload::Unit => (format!(".{name}"), false),
                 records::VariantShapePayload::Positional(ty) => {
-                    let payload = ty
-                        .as_ref()
-                        .map_or_else(|| "?".into(), ToString::to_string);
+                    let payload = ty.as_ref().map_or_else(|| "?".into(), ToString::to_string);
                     (format!(".{name}({payload})"), true)
                 }
                 records::VariantShapePayload::Named(fields) => {
                     let params = fields
                         .iter()
                         .map(|(field, ty)| {
-                            let ty = ty
-                                .as_ref()
-                                .map_or_else(|| "?".into(), ToString::to_string);
+                            let ty = ty.as_ref().map_or_else(|| "?".into(), ToString::to_string);
                             match field {
                                 Some(field) => format!("{field}: {ty}"),
                                 None => ty,
@@ -5469,12 +5554,16 @@ fn specificity(left: &ShapeType, right: &ShapeType) -> Option<bool> {
             .try_fold(false, |strict, (left, right)| {
                 Some(strict | specificity(left, right)?)
             }),
-        (ShapeType::Enum(a, left), ShapeType::Enum(b, right)) if a == b => left
-            .iter()
-            .zip(right)
-            .try_fold(false, |strict, (left, right)| {
-                Some(strict | specificity(left, right)?)
-            }),
+        (ShapeType::Struct(a, left), ShapeType::Struct(b, right))
+        | (ShapeType::Enum(a, left), ShapeType::Enum(b, right))
+            if a == b =>
+        {
+            left.iter()
+                .zip(right)
+                .try_fold(false, |strict, (left, right)| {
+                    Some(strict | specificity(left, right)?)
+                })
+        }
         _ => (left == right).then_some(false),
     }
 }
@@ -6002,8 +6091,10 @@ fn bind_type(
         }
         return Ok(());
     }
-    if let (Type::Enum(left), Type::Enum(right)) = (expected, actual)
+    if let (Type::Struct(left), Type::Struct(right)) | (Type::Enum(left), Type::Enum(right)) =
+        (expected, actual)
         && left.key == right.key
+        && left.arguments.len() == right.arguments.len()
     {
         for (expected, actual) in left.arguments.iter().zip(right.arguments.iter()) {
             bind_type(expected, actual, substitutions)?;

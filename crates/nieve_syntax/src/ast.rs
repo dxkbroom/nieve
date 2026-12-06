@@ -268,6 +268,7 @@ pub struct Struct {
     pub span: Range<usize>,
     pub public: bool,
     pub name: Option<Text>,
+    pub type_parameters: Vec<Text>,
     pub fields: Vec<Field>,
     pub initializers: Vec<Function>,
 }

@@ -9,7 +9,7 @@ use super::{
     model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
     module::{Modules, path_name},
     source_text::{Input, SourceText},
-    types::{EnumType, TraitType, Type},
+    types::{NominalType, TraitType, Type},
 };
 use crate::{
     Diagnostic,
@@ -21,6 +21,7 @@ pub(crate) struct TypeScope {
     names: HashMap<String, Type>,
     /// User `type` aliases kept by name so uses can point at the declaration after expansion.
     pub(super) aliases: HashMap<String, ItemKey>,
+    pub(super) effect_owners: HashMap<nieve_base::Name, ItemKey>,
     pub(super) effects: HashMap<nieve_base::Name, super::types::EffectSet>,
     pub(super) builtin_aliases: HashMap<String, super::builtins::BuiltinTypeInfo>,
 }
@@ -29,12 +30,18 @@ pub(crate) trait TypeLookup {
     fn type_named(&self, name: &str) -> Option<&Type>;
     fn type_alias(&self, name: &str) -> Option<ItemKey>;
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo>;
+    fn effect_owner(&self, _name: nieve_base::Name) -> Option<ItemKey> {
+        None
+    }
     fn effect_named(&self, _name: nieve_base::Name) -> Option<&super::types::EffectSet> {
         None
     }
 }
 
 impl TypeLookup for TypeScope {
+    fn effect_owner(&self, name: nieve_base::Name) -> Option<ItemKey> {
+        self.effect_owners.get(&name).copied()
+    }
     fn effect_named(&self, name: nieve_base::Name) -> Option<&super::types::EffectSet> {
         self.effects.get(&name)
     }
@@ -183,10 +190,14 @@ pub(super) fn collect(
             }
             let key = ItemKey::new(file, ItemKind::Struct, name.text, 0);
             positions.insert(key, records.len());
-            let ty = Type::Struct(key);
+            let ty = Type::record(key, declaration.type_parameters.len());
             scopes[file].insert(name.text.to_string(), ty.clone());
             let visibility = if declaration.public { "pub " } else { "" };
-            let mut signature = format!("{visibility}struct {} {{", name.text);
+            let header = source
+                .get(name.span.start..declaration.span.end)
+                .and_then(|text| text.split_once('{').map(|(header, _)| header.trim_end()))
+                .unwrap_or(name.text.as_str());
+            let mut signature = format!("{visibility}struct {header} {{");
             for field in &declaration.fields {
                 if let Some(text) = source.get(field.span.clone()) {
                     signature.push_str("\n    ");
@@ -232,7 +243,7 @@ pub(super) fn collect(
             }
             let key = ItemKey::new(file, ItemKind::Enum, name.text, 0);
             enum_positions.insert(key, enumerations.len());
-            let ty = Type::Enum(Arc::new(EnumType {
+            let ty = Type::Enum(Arc::new(NominalType {
                 key,
                 arity: declaration.type_parameters.len(),
                 arguments: Arc::from([]),
@@ -376,6 +387,17 @@ pub(super) fn collect(
                 signature: signature.to_owned().into(),
                 kind: SymbolKind::Trait,
             });
+            for effect in &declaration.associated_effects {
+                models[file].declarations.push(Declaration {
+                    id: DefKey::AssociatedEffect {
+                        owner: key,
+                        name: effect.text,
+                    },
+                    span: effect.span.clone(),
+                    signature: format!("effect {}::{}", key.name, effect.text).into(),
+                    kind: SymbolKind::Reference,
+                });
+            }
         }
     }
     let mut exports = scopes.clone();
@@ -405,9 +427,7 @@ pub(super) fn collect(
             };
             let key = ItemKey::new(file, ItemKind::Type, declaration.name.text, 0);
             let visibility = if declaration.public { "pub " } else { "" };
-            let header = source
-                .tail(declaration.name.span.start)
-                .unwrap_or_default();
+            let header = source.tail(declaration.name.span.start).unwrap_or_default();
             let header = header
                 .split_once(';')
                 .map_or(header, |(header, _)| header)
@@ -418,7 +438,9 @@ pub(super) fn collect(
                 signature: format!("{visibility}type {header}").into(),
                 kind: SymbolKind::TypeAlias,
             });
-            scopes[file].aliases.insert(declaration.name.text.to_string(), key);
+            scopes[file]
+                .aliases
+                .insert(declaration.name.text.to_string(), key);
             scopes[file].insert(declaration.name.text.to_string(), ty.clone());
             if declaration.public {
                 exports[file]
@@ -623,7 +645,7 @@ pub(super) struct CollectedTypes {
 
 fn nominal_item(ty: &Type) -> Option<(ItemKey, SymbolKind)> {
     match ty {
-        Type::Struct(key) => Some((*key, SymbolKind::Struct)),
+        Type::Struct(shape) => Some((shape.key, SymbolKind::Struct)),
         Type::Enum(enumeration) => Some((enumeration.key, SymbolKind::Enum)),
         Type::Trait(trait_type) => Some((trait_type.key, SymbolKind::Trait)),
         _ => None,
@@ -638,7 +660,7 @@ fn nominal_is_public(
     enum_positions: &HashMap<ItemKey, usize>,
 ) -> bool {
     match ty {
-        Type::Struct(key) => records[positions[key]].declaration.public,
+        Type::Struct(shape) => records[positions[&shape.key]].declaration.public,
         Type::Enum(enumeration) => {
             enumerations[enum_positions[&enumeration.key]]
                 .declaration
@@ -700,6 +722,45 @@ pub(super) fn builder(
     source: SourceText<'_>,
 ) -> FunctionInfo {
     let mut seen = HashSet::new();
+    let binder = record.key.struct_binder();
+    let type_parameters: Vec<_> = record
+        .declaration
+        .type_parameters
+        .iter()
+        .enumerate()
+        .map(|(index, parameter)| {
+            if !seen.insert(parameter.text) {
+                model.report(
+                    "nv::semantic::duplicate_type_parameter",
+                    format!(
+                        "type parameter `{}` is declared more than once",
+                        parameter.text
+                    ),
+                    parameter.span.clone(),
+                );
+            }
+            model.declarations.push(Declaration {
+                id: DefKey::TypeParameter {
+                    owner: binder,
+                    index,
+                },
+                span: parameter.span.clone(),
+                signature: format!("type parameter {}", parameter.text).into(),
+                kind: SymbolKind::TypeParameter,
+            });
+            parameter.text
+        })
+        .collect();
+    let arguments = type_parameters
+        .iter()
+        .enumerate()
+        .map(|(index, name)| Type::Parameter {
+            function: Arc::new(binder),
+            index,
+            name: *name,
+        })
+        .collect();
+    let mut seen = HashSet::new();
     let parameters = record
         .declaration
         .fields
@@ -710,7 +771,7 @@ pub(super) fn builder(
             let ty = item
                 .ty
                 .as_ref()
-                .and_then(|ty| model.resolve_type(ty, &[], None, scope));
+                .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(binder), scope));
             let field_id = DefKey::Field {
                 owner: record.key,
                 index: field,
@@ -759,10 +820,10 @@ pub(super) fn builder(
         .collect();
     FunctionInfo {
         public: record.declaration.public,
-        type_parameters: Vec::new(),
+        type_parameters,
         parameters,
         bindings: HashMap::new(),
-        return_type: Some(record.ty.clone()),
+        return_type: Some(record.ty.with_nominal_arguments(arguments)),
         owner: None,
         definition: DefKey::Item(record.key),
         body: BodyKey::Item(record.key),
