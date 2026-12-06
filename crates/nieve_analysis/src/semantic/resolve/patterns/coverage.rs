@@ -123,9 +123,8 @@ impl Coverage<'_> {
             (_, missing) => {
                 let default: Vec<_> = matrix
                     .iter()
-                    .filter_map(|row| {
-                        matches!(row[0], CheckedPattern::Any).then(|| row[1..].to_vec())
-                    })
+                    .filter(|row| matches!(row[0], CheckedPattern::Any))
+                    .map(|row| row[1..].to_vec())
                     .collect();
                 let mut witness = self.useful(&default, tail, remaining)?;
                 let first = match missing {

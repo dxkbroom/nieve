@@ -191,11 +191,10 @@ impl SemanticModel {
                         && !body.unreachable
                         && can_exit
                         && !actual.is_never()
+                        && lambda.expected.is_none_or(Type::contains_hole)
                     {
-                        if lambda.expected.is_none_or(Type::contains_hole) {
-                            self.lambda_gives
-                                .push((lambda.anchor, actual, span.clone()));
-                        }
+                        self.lambda_gives
+                            .push((lambda.anchor, actual, span.clone()));
                     }
                 } else {
                     self.report(

@@ -71,6 +71,12 @@ struct CallSite<'call> {
     explicit_types: Option<&'call [Type]>,
 }
 
+enum CallKind<'call> {
+    Ordinary,
+    Delegation,
+    Operation(&'call Candidates),
+}
+
 pub(crate) trait Resolver: TypeLookup {
     fn lang_type(&self, role: LangItem) -> Option<&Type>;
     fn function(&self, key: BodyKey) -> &FunctionInfo;
@@ -3535,8 +3541,7 @@ impl SemanticModel {
             body,
             scope,
             &methods,
-            false,
-            None,
+            CallKind::Ordinary,
             &specialized,
         )
     }
@@ -3822,8 +3827,7 @@ impl SemanticModel {
                     body,
                     scope,
                     &[BodyKey::Item(owner)],
-                    false,
-                    None,
+                    CallKind::Ordinary,
                     &[],
                 )
             }
@@ -4654,8 +4658,7 @@ impl SemanticModel {
                 body,
                 scope,
                 &operation.functions,
-                false,
-                Some(operation),
+                CallKind::Operation(operation),
                 &[],
             );
         }
@@ -4715,7 +4718,12 @@ impl SemanticModel {
             return None;
         };
 
-        self.resolve_candidates(call, body, scope, &family, callee.text == "Self", None, &[])
+        let kind = if callee.text == "Self" {
+            CallKind::Delegation
+        } else {
+            CallKind::Ordinary
+        };
+        self.resolve_candidates(call, body, scope, &family, kind, &[])
     }
 
     fn resolve_candidates(
@@ -4724,10 +4732,14 @@ impl SemanticModel {
         body: Body<'_>,
         scope: Scope<'_>,
         family: &[BodyKey],
-        delegation: bool,
-        operation: Option<&Candidates>,
+        kind: CallKind<'_>,
         method_overrides: &[FunctionInfo],
     ) -> Option<Type> {
+        let delegation = matches!(kind, CallKind::Delegation);
+        let operation = match kind {
+            CallKind::Operation(operation) => Some(operation),
+            _ => None,
+        };
         let CallSite {
             callee,
             span: call_span,
@@ -5181,7 +5193,7 @@ impl SemanticModel {
         }
         self.check_call_places(
             call,
-            &slots,
+            slots,
             |slot| {
                 let parameter = &target.parameters[slot];
                 mutation::Slot {

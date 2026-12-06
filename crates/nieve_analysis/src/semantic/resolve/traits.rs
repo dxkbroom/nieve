@@ -864,9 +864,8 @@ impl Scope<'_> {
             Type::Parameter { index, .. } => caller
                 .bounds
                 .for_parameter(*index)
-                .cloned()
                 .map(|instance| {
-                    let mut instance = (*instance).clone();
+                    let mut instance = (**instance).clone();
                     for &name in &instance.effect_slots {
                         if instance
                             .associated_effects
@@ -910,7 +909,7 @@ impl Scope<'_> {
                 }
             }
         }
-        return expanded.into_iter();
+        expanded.into_iter()
     }
 
     pub(super) fn trait_member_symbols(

@@ -1,8 +1,8 @@
 mod coverage;
 
 use super::{
-    Body, CallSite, DefKey, Name, Primitive, Range, Reference, Scope, SemanticModel, SymbolKind,
-    Text, Type, differs, expression_span, normalize, records,
+    Body, CallKind, CallSite, DefKey, Name, Primitive, Range, Reference, Scope, SemanticModel,
+    SymbolKind, Text, Type, differs, expression_span, normalize, records,
 };
 use crate::ast::{Argument, Expr, MatchArm, Pattern, PatternArgument, PatternKind};
 use crate::semantic::{
@@ -530,8 +530,7 @@ impl SemanticModel {
             context.body,
             context.scope,
             &operation.functions,
-            false,
-            Some(&operation),
+            CallKind::Operation(&operation),
             &[],
         );
         self.check_pattern_type(
