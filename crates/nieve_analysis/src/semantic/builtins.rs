@@ -18,12 +18,37 @@ pub(crate) struct BuiltinTypeInfo {
     pub(super) primitive: Primitive,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum LiteralDefault {
+    Integer,
+    Fractional,
+    Elements,
+    Entries,
+}
+
+impl LiteralDefault {
+    const ALL: [Self; 4] = [
+        Self::Integer,
+        Self::Fractional,
+        Self::Elements,
+        Self::Entries,
+    ];
+
+    pub(super) fn role(self) -> &'static str {
+        match self {
+            Self::Integer => "default_integer",
+            Self::Fractional => "default_fractional",
+            Self::Elements => "default_elements",
+            Self::Entries => "default_entries",
+        }
+    }
+}
+
 /// Bundled type declarations and literal defaults, derived from one analysis's core library.
 pub(crate) struct CoreTypes {
     types: HashMap<String, BuiltinTypeInfo>,
     prelude_types: HashMap<String, String>,
-    pub(super) literal_defaults: (Name, Name),
-    pub(super) collection_defaults: (Name, Name),
+    literal_defaults: [Option<Name>; 4],
 }
 
 impl CoreTypes {
@@ -61,9 +86,17 @@ impl CoreTypes {
             }
         }
         let mut types = HashMap::new();
+        let mut literal_defaults = [None; 4];
         for (module, ast) in asts.iter().enumerate() {
             let path = format!("nv::{}", core::SOURCES[module].0);
             for (declaration, ty) in ast.types.iter().enumerate() {
+                if let Some(role) = core::annotation(&ty.annotations, super::lang::ATTRIBUTE)
+                    && let Some(slot) = LiteralDefault::ALL
+                        .iter()
+                        .position(|item| item.role() == role)
+                {
+                    literal_defaults[slot] = Some(ty.name.text);
+                }
                 let primitive = ty.target.as_ref().map_or(ty, |target| {
                     let target_name = target
                         .named()
@@ -98,24 +131,15 @@ impl CoreTypes {
                 }
             }
         }
-        let defaults = core::literal_defaults(asts);
         Self {
             types,
             prelude_types,
-            literal_defaults: (defaults.integer.text, defaults.fractional.text),
-            collection_defaults: (
-                defaults
-                    .elements
-                    .as_ref()
-                    .expect("bundled element default")
-                    .text,
-                defaults
-                    .entries
-                    .as_ref()
-                    .expect("bundled entry default")
-                    .text,
-            ),
+            literal_defaults,
         }
+    }
+
+    pub(super) fn literal_default(&self, kind: LiteralDefault) -> Option<Name> {
+        self.literal_defaults[kind as usize]
     }
 
     /// Parse the bundled package and index it. Prefer the analysis's own index when one exists.
@@ -171,7 +195,7 @@ mod tests {
     use crate::semantic::core;
 
     #[test]
-    fn primitive_names_match_the_bundled_declarations() {
+    fn indexes_the_bundled_primitive_declarations_and_aliases() {
         let asts = core::CoreLibrary::parse().asts();
         let types = CoreTypes::new(&asts);
         let mut seen = Vec::new();
@@ -181,9 +205,6 @@ mod tests {
                     continue;
                 };
                 let primitive = Primitive::from_hook(hook).unwrap();
-                let display = core::annotation(&ty.annotations, "compiler::display")
-                    .unwrap_or(ty.name.text.as_str());
-                assert_eq!(primitive.display(), display, "display name of `{hook}`");
                 seen.push(primitive);
             }
         }

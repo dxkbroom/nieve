@@ -9,7 +9,8 @@ pub const DOC_ATTRIBUTE: &str = "meta::doc";
 /// The documentation attribute under its full `nv` path.
 pub const QUALIFIED_DOC_ATTRIBUTE: &str = "nv::meta::doc";
 /// Compiler hooks a bundled type declaration may use.
-pub const TYPE_ATTRIBUTES: &[&str] = &["compiler::primitive", "compiler::display"];
+pub const TYPE_ATTRIBUTES: &[&str] =
+    &["compiler::primitive", "compiler::lang"];
 /// Compiler hooks a bodiless bundled function may use.
 pub const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
 

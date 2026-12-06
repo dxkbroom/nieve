@@ -1428,56 +1428,12 @@
           {
             "type": "export",
             "named": false
-          },
-          {
-            "type": "literal_defaults",
-            "named": false
-          }
-        ]
-      },
-      "elements": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "entries": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "fractional": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "integer": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
           }
         ]
       },
       "module": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
             "type": "module_path",
@@ -1487,7 +1443,7 @@
       },
       "selector": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
             "type": "import_members",
@@ -4962,6 +4918,10 @@
       "required": false,
       "types": [
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "initializer_declaration",
           "named": true
         },
@@ -5950,15 +5910,7 @@
     "named": false
   },
   {
-    "type": "elements",
-    "named": false
-  },
-  {
     "type": "else",
-    "named": false
-  },
-  {
-    "type": "entries",
     "named": false
   },
   {
@@ -5979,10 +5931,6 @@
   },
   {
     "type": "for",
-    "named": false
-  },
-  {
-    "type": "fractional",
     "named": false
   },
   {
@@ -6019,18 +5967,10 @@
   },
   {
     "type": "integer",
-    "named": false
-  },
-  {
-    "type": "integer",
     "named": true
   },
   {
     "type": "let",
-    "named": false
-  },
-  {
-    "type": "literal_defaults",
     "named": false
   },
   {

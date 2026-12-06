@@ -1,0 +1,4 @@
+#[meta::doc(#:md("A file supplied by the host."))]
+struct File {
+    name: String,
+}

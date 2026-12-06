@@ -111,14 +111,6 @@ pub struct TraitImpl {
     pub functions: Vec<Function>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LiteralDefaults {
-    pub integer: Text,
-    pub fractional: Text,
-    pub elements: Option<Text>,
-    pub entries: Option<Text>,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceFile {
     pub imports: Vec<ModuleImport>,
@@ -134,7 +126,6 @@ pub struct SourceFile {
     pub trait_impls: Vec<TraitImpl>,
     pub activations: Vec<ModuleImport>,
     pub exports: Vec<ModuleImport>,
-    pub literal_defaults: Option<LiteralDefaults>,
     pub types: Vec<TypeDeclaration>,
 }
 
@@ -153,10 +144,7 @@ pub enum Item {
     Trait(Trait),
     TraitImpl(TraitImpl),
     Activation(ModuleImport),
-    CoreDirective {
-        export: Option<ModuleImport>,
-        literal_defaults: Option<LiteralDefaults>,
-    },
+    Export(ModuleImport),
     Type(TypeDeclaration),
 }
 
@@ -185,15 +173,7 @@ impl SourceFile {
             Item::Trait(item) => self.traits.push(item),
             Item::TraitImpl(item) => self.trait_impls.push(item),
             Item::Activation(item) => self.activations.push(item),
-            Item::CoreDirective {
-                export,
-                literal_defaults,
-            } => {
-                self.exports.extend(export);
-                if self.literal_defaults.is_none() {
-                    self.literal_defaults = literal_defaults;
-                }
-            }
+            Item::Export(item) => self.exports.push(item),
             Item::Type(item) => self.types.push(item),
         }
     }
@@ -266,6 +246,7 @@ pub struct ModuleImport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Struct {
     pub span: Range<usize>,
+    pub annotations: Vec<Annotation>,
     pub public: bool,
     pub name: Option<Text>,
     pub type_parameters: Vec<Text>,

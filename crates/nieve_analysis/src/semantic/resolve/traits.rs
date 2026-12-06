@@ -29,6 +29,7 @@ impl Bounds {
         owner: FunctionKey,
         model: &mut SemanticModel,
         types: &TypeScope,
+        lang_items: &HashMap<super::LangItem, Type>,
     ) -> Self {
         let mut bounds = Self::default();
         for constraint in constraints {
@@ -50,18 +51,27 @@ impl Bounds {
                 continue;
             };
             if let Some(projection) = projection {
-                let bound = match constraint.bound.named().map(|(name, _)| name.text.as_str()) {
-                    Some("NonSuspending") => EffectBound::NonSuspending,
-                    Some("Infallible") => EffectBound::Infallible,
-                    _ => {
-                        model.report(
-                            "nv::semantic::trait_bound",
-                            "an associated effect expects a NonSuspending or Infallible bound"
-                                .into(),
-                            constraint.bound.span.clone(),
-                        );
-                        continue;
-                    }
+                let declared = constraint
+                    .bound
+                    .named()
+                    .filter(|(_, arguments)| arguments.is_empty())
+                    .and_then(|(name, _)| types.type_named(&super::normalize(name.text.as_str())));
+                let Some(bound) = [
+                    (super::LangItem::NonSuspending, EffectBound::NonSuspending),
+                    (super::LangItem::Infallible, EffectBound::Infallible),
+                ]
+                .into_iter()
+                .find_map(|(role, bound)| {
+                    declared
+                        .is_some_and(|ty| Some(ty) == lang_items.get(&role))
+                        .then_some(bound)
+                }) else {
+                    model.report(
+                        "nv::semantic::trait_bound",
+                        "an associated effect expects a NonSuspending or Infallible bound".into(),
+                        constraint.bound.span.clone(),
+                    );
+                    continue;
                 };
                 bounds.effects.push((slot, projection, bound));
             } else if let Some((name, arguments)) = constraint.bound.named()
@@ -180,14 +190,14 @@ impl Traits {
         owner: ItemKey,
         entries: bool,
         implementation: &super::CollectionImpl,
-        types: &TypeScope,
+        construction: Option<&Type>,
     ) {
-        let (name, method) = if entries {
-            ("FromEntries", "from_entries")
+        let method = if entries {
+            "from_entries"
         } else {
-            ("FromElements", "from_elements")
+            "from_elements"
         };
-        let Some(Type::Trait(shape)) = types.type_named(&format!("nv::collections::{name}")) else {
+        let Some(Type::Trait(shape)) = construction else {
             return;
         };
         let mut trait_type = (**shape).clone();
@@ -1056,7 +1066,13 @@ impl Scope<'_> {
             return caller.bounds.operation(*index, operation);
         }
         self.operation(operation.as_str(), Some(actual))
-            .or_else(|| self.operation(&format!("nv::op::{operation}"), Some(actual)))
+            .or_else(|| {
+                let role = super::OperationRole::parse(operation.as_str())?;
+                self.operation(
+                    self.resolver.operation_role_name(role)?.as_str(),
+                    Some(actual),
+                )
+            })
             .is_some_and(|operation| !operation.functions.is_empty())
     }
 

@@ -1,4 +1,3 @@
-use nieve_base::Name;
 use std::path::Path;
 
 pub(crate) use nieve_core_lib::SOURCES;
@@ -82,13 +81,6 @@ impl CoreLibrary {
             .map(|(parsed, (_, text))| parsed.ast(text))
             .collect()
     }
-}
-
-/// The literal types declared as defaults by the bundled prelude.
-pub(super) fn literal_defaults(asts: &[SourceFile]) -> &crate::ast::LiteralDefaults {
-    asts.iter()
-        .find_map(|ast| ast.literal_defaults.as_ref())
-        .expect("nv prelude declares literal defaults")
 }
 
 pub(super) fn annotation<'t>(annotations: &'t [Annotation], name: &str) -> Option<&'t str> {
@@ -182,218 +174,81 @@ fn cached_module(path: &Path) -> Option<usize> {
     (src == "src" && core == "core" && nieve == "nieve").then_some(module)
 }
 
-pub(super) fn valid_hook(
-    hook: Option<&str>,
-    function: &super::model::FunctionInfo,
-    entry: Option<&super::Type>,
-) -> bool {
-    if let Some(hook) = hook.and_then(|hook| hook.strip_prefix("collection.")) {
-        return valid_collection_hook(hook, function, entry);
-    }
-    let types: Vec<_> = function
-        .parameters
-        .iter()
-        .map(|parameter| {
-            (
-                parameter.label.as_ref().map(Name::as_str),
-                parameter.ty.as_ref().map(ToString::to_string),
-            )
-        })
-        .collect();
-    let result = function.return_type.as_ref().map(ToString::to_string);
-    let required: (&[(_, &str)], &str) = match hook {
-        Some("int64.add" | "int64.subtract" | "int64.divide" | "int64.multiply") => {
-            (&[(None, "Int"), (None, "Int")], "Int")
-        }
-        Some("int64.less_than" | "int64.equals") => (&[(None, "Int"), (None, "Int")], "Bool"),
-        Some("bool.equals") => (&[(None, "Bool"), (None, "Bool")], "Bool"),
-        Some("string.equals") => (&[(None, "String"), (None, "String")], "Bool"),
-        Some("string.concat") => (&[(None, "String"), (None, "String")], "String"),
-        Some("int64.hash") => (&[(None, "Int")], "UInt"),
-        Some("string.hash") => (&[(None, "String")], "UInt"),
-        Some("bool.hash") => (&[(None, "Bool")], "UInt"),
-        Some("string.less_than") => (&[(None, "String"), (None, "String")], "Bool"),
-        Some("option.is_some" | "option.is_none") => (&[(None, "Option<T>")], "Bool"),
-        Some("option.unwrap_or") => (&[(None, "Option<T>"), (None, "T")], "T"),
-        Some("result.unwrap_or") => (&[(None, "Result<T, E>"), (None, "T")], "T"),
-        Some("option.map") => (
-            &[(None, "Option<T>"), (None, "function(_ value: T) -> U")],
-            "Option<U>",
-        ),
-        Some("result.map") => (
-            &[(None, "Result<T, E>"), (None, "function(_ value: T) -> U")],
-            "Result<U, E>",
-        ),
-        Some("result.map_err") => (
-            &[(None, "Result<T, E>"), (None, "function(_ error: E) -> F")],
-            "Result<T, F>",
-        ),
-        Some("option.or_throw") => {
-            return types.as_slice()
-                == [(None, Some("Option<T>".into())), (None, Some("E".into()))]
-                && result.as_deref() == Some("T")
-                && function
-                    .error_type
-                    .as_ref()
-                    .is_some_and(|ty| ty.to_string() == "E");
-        }
-        Some("result.or_throw") => {
-            return types.as_slice() == [(None, Some("Result<T, E>".into()))]
-                && result.as_deref() == Some("T")
-                && function
-                    .error_type
-                    .as_ref()
-                    .is_some_and(|ty| ty.to_string() == "E");
-        }
-        Some("control.is") if function.type_parameters.len() == 1 => (&[(None, "Any")], "Bool"),
-        Some("control.not") => (&[(None, "Bool")], "Bool"),
-        Some("control.try") => {
-            return types.as_slice() == [(None, Some("T".into()))]
-                && result.as_deref() == Some("Result<T, E>")
-                && function.error_type.is_none();
-        }
-        Some("control.try_report") => {
-            return types.as_slice() == [(None, Some("T".into()))]
-                && result.as_deref() == Some("Result<T, Report<E>>")
-                && function.error_type.is_none();
-        }
-        Some("report.new") => (&[(None, "E")], "Report<E>"),
-        Some("report.error") => (&[(None, "Report<E>")], "E"),
-        Some("report.attach") => (&[(None, "Report<E>"), (None, "String")], "Report<E>"),
-        Some("report.attach_opaque") => (&[(None, "Report<E>"), (None, "T")], "Report<E>"),
-        Some("report.change_context") => (&[(None, "Report<E>"), (None, "F")], "Report<F>"),
-        Some("control.throw") => {
-            return types.as_slice() == [(None, Some("E".into()))]
-                && result.as_deref() == Some("Never")
-                && function
-                    .error_type
-                    .as_ref()
-                    .is_some_and(|ty| ty.to_string() == "E");
-        }
-        _ => return false,
-    };
-    types.len() == required.0.len()
-        && types
-            .iter()
-            .zip(required.0)
-            .all(|((label, ty), (expected_label, expected))| {
-                label == expected_label && ty.as_deref() == Some(*expected)
-            })
-        && result.as_deref() == Some(required.1)
-        && function.error_type.is_none()
+const INTRINSIC_NAMES: &[&str] = &[
+    "bool.equals",
+    "bool.hash",
+    "collection.concat",
+    "collection.contains",
+    "collection.from_elements",
+    "collection.from_entries",
+    "collection.get",
+    "collection.iterator",
+    "collection.next",
+    "collection.push",
+    "collection.size",
+    "control.is",
+    "control.not",
+    "control.throw",
+    "control.try",
+    "control.try_report",
+    "int64.add",
+    "int64.divide",
+    "int64.equals",
+    "int64.hash",
+    "int64.less_than",
+    "int64.multiply",
+    "int64.subtract",
+    "option.is_none",
+    "option.is_some",
+    "option.map",
+    "option.or_throw",
+    "option.unwrap_or",
+    "report.attach",
+    "report.attach_opaque",
+    "report.change_context",
+    "report.error",
+    "report.new",
+    "result.map",
+    "result.map_err",
+    "result.or_throw",
+    "result.unwrap_or",
+    "string.concat",
+    "string.equals",
+    "string.hash",
+    "string.less_than",
+];
+
+/// Callables with compiler or host implementations have no Nieve body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BodylessKind {
+    Intrinsic,
+    Host,
 }
 
-fn valid_collection_hook(
-    hook: &str,
-    callable: &super::model::FunctionInfo,
-    entry: Option<&super::Type>,
-) -> bool {
-    use super::types::{Primitive, Type};
-
-    if !super::effects::declared(callable).is_empty() {
-        return false;
+pub(super) fn bodyless_kind(
+    function: &crate::ast::Function,
+    bundled: bool,
+    host: bool,
+) -> Option<BodylessKind> {
+    if function.body.is_some() {
+        return None;
     }
-    let [first, rest @ ..] = callable.parameters.as_slice() else {
-        return false;
-    };
-    let (Some(receiver), Some(result)) = (&first.ty, &callable.return_type) else {
-        return false;
-    };
-    if first.label.is_some() {
-        return false;
+    if bundled {
+        return annotation(&function.annotations, "compiler::intrinsic")
+            .filter(|name| INTRINSIC_NAMES.binary_search(name).is_ok())
+            .map(|_| BodylessKind::Intrinsic);
     }
-    let same_shape = |actual: &Type, expected: &Type| {
-        super::resolve::shape_type(actual) == super::resolve::shape_type(expected)
-    };
-    let enum_item = |ty: &Type, name: &str, arguments: &[Type]| {
-        matches!(ty, Type::Enum(shape) if shape.key.name == name
-            && shape.arguments.len() == arguments.len()
-            && shape.arguments.iter().zip(arguments).all(|(actual, expected)| same_shape(actual, expected)))
-    };
-    if hook == "next" {
-        return first.mutable
-            && rest.is_empty()
-            && matches!(receiver, Type::Enum(shape) if shape.key.name == "CollectionIterator" && enum_item(result, "Option", &shape.arguments));
-    }
-    if matches!(hook, "from_elements" | "from_entries") {
-        let Type::Applied(storage, arguments) = result else {
-            return false;
-        };
-        let item = match (hook, storage.collection_arity(), arguments.as_ref()) {
-            ("from_elements", Some(1), [element]) => element.clone(),
-            ("from_entries", Some(2), [key, value]) => {
-                let Some(entry @ Type::Struct(_)) = entry else {
-                    return false;
-                };
-                entry.with_nominal_arguments([key.clone(), value.clone()].into())
-            }
-            _ => return false,
-        };
-        return !first.mutable
-            && rest.is_empty()
-            && same_shape(receiver, &Type::Applied(Primitive::Vec, [item].into()));
-    }
-    let Type::Applied(storage, arguments) = receiver else {
-        return false;
-    };
-    let item = match (storage.collection_arity(), arguments.as_ref()) {
-        (Some(1), [element]) => element.clone(),
-        (Some(2), [key, value]) => {
-            let Some(entry @ Type::Struct(_)) = entry else {
-                return false;
-            };
-            entry.with_nominal_arguments([key.clone(), value.clone()].into())
-        }
-        _ => return false,
-    };
-    if hook == "push" {
-        return *storage == Primitive::Vec
-            && first.mutable
-            && matches!(rest, [value] if value.label.is_none() && value.ty.as_ref() == Some(&item))
-            && result == &Type::Builtin(Primitive::Unit);
-    }
-    if first.mutable {
-        return false;
-    }
-    match hook {
-        "iterator" => rest.is_empty() && enum_item(result, "CollectionIterator", &[item]),
-        "size" => rest.is_empty() && result == &Type::Builtin(Primitive::Int64),
-        "contains" => {
-            matches!(rest, [value] if value.label.is_none() && value.ty.as_ref() == Some(&item))
-                && result == &Type::Builtin(Primitive::Bool)
-        }
-        "concat" => {
-            matches!(
-                storage,
-                Primitive::Vec | Primitive::Deque | Primitive::LinkedList
-            ) && matches!(rest, [rhs] if rhs.label.is_none() && rhs.ty.as_ref() == Some(receiver))
-                && result == receiver
-        }
-        "get" => match arguments.as_ref() {
-            [element]
-                if matches!(
-                    storage,
-                    Primitive::Vec | Primitive::Deque | Primitive::LinkedList
-                ) =>
-            {
-                matches!(rest, [index] if index.label == Some(Name::new("at")) && index.ty == Some(Type::Builtin(Primitive::Int64)))
-                    && enum_item(result, "Option", std::slice::from_ref(element))
-            }
-            [key, value] => {
-                matches!(rest, [index] if index.label.is_none() && index.ty.as_ref() == Some(key))
-                    && enum_item(result, "Option", std::slice::from_ref(value))
-            }
-            _ => false,
-        },
-        _ => false,
-    }
+    host.then_some(BodylessKind::Host)
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
+    use indoc::indoc;
+
     use super::{RELATIVE_PATHS, SOURCES, bundled_package, module_at_path};
+    use crate::test_support::Analyzed;
 
     #[test]
     fn recognizes_development_and_cached_copies_by_path() {
@@ -425,5 +280,40 @@ mod tests {
         let (first, second) = (&first.parsed[0], &second.parsed[0]);
         assert!(!std::ptr::eq(first, second));
         assert_eq!(first.syntax_tree(), second.syntax_tree());
+    }
+
+    #[test]
+    fn an_intrinsic_has_a_declared_signature_and_requires_a_known_hook_and_no_body() {
+        let mut analyzed = Analyzed::source("");
+        analyzed.edit_bundled(|source| {
+            if !source.contains("compiler::intrinsic(\"control.try\")") {
+                return source.to_owned();
+            }
+            source.to_owned()
+                + indoc! {r#"
+                    #[compiler::intrinsic("int64.add")]
+                    function declared(_ count: Int) -> Int;
+
+                    #[compiler::intrinsic("invalid.hook")]
+                    function unknown() -> Int;
+
+                    #[compiler::intrinsic("int64.add")]
+                    function with_body() -> Int { 1 }
+                "#}
+        });
+        let diagnostics = analyzed
+            .analysis()
+            .diagnostics(analyzed.file("src/control.nv"));
+        let codes: Vec<_> = diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                "nv::semantic::invalid_intrinsic",
+                "nv::semantic::annotation"
+            ]
+        );
     }
 }

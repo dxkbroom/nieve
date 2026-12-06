@@ -15,7 +15,6 @@ pub type Int32;
 
 #[meta::doc(#:md("A signed 64-bit integer. Also known as `Int`."))]
 #[compiler::primitive("int64")]
-#[compiler::display("Int")]
 pub type Int64;
 
 #[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
@@ -36,7 +35,6 @@ pub type UInt32;
 
 #[meta::doc(#:md("A unsigned 64-bit integer. Also known as `UInt`."))]
 #[compiler::primitive("uint64")]
-#[compiler::display("UInt")]
 pub type UInt64;
 
 #[meta::doc(#:md("An unsigned integer with the width given in bits by its type name."))]
@@ -49,16 +47,18 @@ pub type Float32;
 
 #[meta::doc(#:md("A 64-bit binary floating-point number. Also known as `Float`."))]
 #[compiler::primitive("float64")]
-#[compiler::display("Float")]
 pub type Float64;
 
 #[meta::doc(#:md("An alias of `Int64` and the default type for integer literals."))]
+#[compiler::lang("default_integer")]
 pub type Int = Int64;
 
 #[meta::doc(#:md("An alias of `UInt64`."))]
+#[compiler::lang("preferred_unsigned")]
 pub type UInt = UInt64;
 
 #[meta::doc(#:md("An alias of `Float64` and the default type for fractional and exponent-form literals."))]
+#[compiler::lang("default_fractional")]
 pub type Float = Float64;
 
 #[meta::doc(#:md("An alias of `UInt8`."))]

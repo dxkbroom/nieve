@@ -4,8 +4,7 @@
 //! leaves the others equal. This visitor is the one place that knows where positions live.
 
 use super::{
-    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, LiteralDefaults, Trait, TraitImpl,
-    WhileLoop,
+    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, Trait, TraitImpl, WhileLoop,
 };
 use std::ops::Range;
 
@@ -80,7 +79,7 @@ fields! {
     TypeName { span, kind }
     SourceFile {
         imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
-        inherent_impls, traits, trait_impls, activations, exports, literal_defaults, types
+        inherent_impls, traits, trait_impls, activations, exports, types
     }
     Annotation { name, content }
     Operation { name, annotations }
@@ -89,7 +88,7 @@ fields! {
     TypeDeclaration { name, parameters, target, annotations }
     CollectionImpl { trait_name, target, associated_types, constructor }
     ModuleImport { span, module, path, members, alias }
-    Struct { span, name, type_parameters, fields, initializers }
+    Struct { span, name, type_parameters, fields, initializers, annotations }
     Enum { span, name, type_parameters, variants, annotations }
     EnumVariant { span, name, payload }
     EnumField { span, name, ty }
@@ -100,7 +99,6 @@ fields! {
     }
     EffectSpec { span, errors, projection }
     Constraint { subject, bound }
-    LiteralDefaults { integer, fractional, elements, entries }
     Trait { span, name, type_parameters, parents, associated_types, associated_effects, methods, annotations }
     TraitImpl {
         span, type_parameters, target, trait_type, constraints, associated_types, associated_effects, functions
@@ -161,13 +159,7 @@ impl MapPositions for Item {
             Self::InherentImpl(item) => item.map_positions(map),
             Self::Trait(item) => item.map_positions(map),
             Self::TraitImpl(item) => item.map_positions(map),
-            Self::CoreDirective {
-                export,
-                literal_defaults,
-            } => {
-                export.map_positions(map);
-                literal_defaults.map_positions(map);
-            }
+            Self::Export(item) => item.map_positions(map),
             Self::Type(item) => item.map_positions(map),
         }
     }

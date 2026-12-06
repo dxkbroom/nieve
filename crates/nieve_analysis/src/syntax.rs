@@ -36,6 +36,15 @@ pub fn builtin_type_documentation(
     source: &str,
     offset: usize,
 ) -> Option<BuiltinTypeDocumentation> {
+    builtin_type_documentation_with_core(parsed, source, offset, &semantic::CoreTypes::bundled())
+}
+
+pub(crate) fn builtin_type_documentation_with_core(
+    parsed: &ParsedSource,
+    source: &str,
+    offset: usize,
+    core: &semantic::CoreTypes,
+) -> Option<BuiltinTypeDocumentation> {
     let root = parsed.root();
     if offset >= root.end_byte() {
         return None;
@@ -52,7 +61,6 @@ pub fn builtin_type_documentation(
     }
     let span = token.byte_range();
     let name = source.get(span.clone())?;
-    let core = semantic::CoreTypes::bundled();
     let info = core.info(name)?;
     let signature = if info.parameters.is_empty() {
         name.to_owned()

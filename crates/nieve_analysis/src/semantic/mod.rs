@@ -29,7 +29,7 @@ pub use core::{BundledPackage, BundledSource, bundled_package};
 pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
 pub use import_fix::ImportFix;
-pub(crate) use lang::LangItem;
+pub(crate) use lang::{LangItem, OperationRole};
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, with_syntax_errors};

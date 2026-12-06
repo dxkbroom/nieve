@@ -1,4 +1,4 @@
-// Text types: `String` for quoted literals and the reserved `Text`.
+// Text types: `String` for quoted literals and `Text` for text values.
 
 #[meta::doc(#:md("The type of double-quoted string literals. Strings accept Unicode characters and escapes."))]
 #[compiler::primitive("string")]
@@ -14,9 +14,10 @@ pub impl nv::op::concat for String {
     function concat(self, _ rhs: String) -> String;
 }
 
-#[meta::doc(#:md("A built-in name reserved for text. Quoted literals have type `String`."))]
-#[compiler::primitive("text")]
-pub type Text;
+#[meta::doc(#:md("A wrapper for text values. Quoted literals have type `String`."))]
+pub struct Text {
+    value: String,
+}
 
 pub impl nv::op::hash for String {
     #[compiler::intrinsic("string.hash")]

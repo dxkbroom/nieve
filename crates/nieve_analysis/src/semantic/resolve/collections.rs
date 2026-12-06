@@ -171,10 +171,17 @@ impl SemanticModel {
             .as_ref()
             .or_else(|| prefix.is_none().then_some(expected).flatten());
         let arity = if *entries { 2 } else { 1 };
-        let default = if *entries {
-            self.core.collection_defaults.1
+        let literal_name = if let Some(prefix) = prefix {
+            prefix.text
+        } else if let Some(selected) = selected {
+            Name::new(&selected.to_string())
         } else {
-            self.core.collection_defaults.0
+            let kind = if *entries {
+                super::LiteralDefault::Entries
+            } else {
+                super::LiteralDefault::Elements
+            };
+            self.literal_default(kind, span)?
         };
         let primitive = match selected {
             Some(Type::Applied(primitive, _)) => Some(*primitive),
@@ -184,9 +191,7 @@ impl SemanticModel {
                 .map(|info| info.primitive),
             Some(_) => None,
             None => {
-                let name = prefix.map_or(default.to_string(), |name| {
-                    super::normalize(name.text.as_str())
-                });
+                let name = super::normalize(literal_name.as_str());
                 scope
                     .resolver
                     .builtin_alias(&name)
@@ -203,10 +208,7 @@ impl SemanticModel {
         } else {
             None
         };
-        let name = prefix
-            .map(|name| name.text)
-            .or_else(|| selected.map(|ty| Name::new(&ty.to_string())))
-            .unwrap_or(default);
+        let name = literal_name;
         if primitive.is_none() && custom.is_none() {
             self.report(
                 "nv::semantic::collection_target",
@@ -224,17 +226,22 @@ impl SemanticModel {
                     Some((DefKey::Item(trait_type.key), SymbolKind::Trait))
                 }
                 Some(Type::Struct(shape)) => Some((DefKey::Item(shape.key), SymbolKind::Struct)),
-                _ => primitive
-                    .and_then(|ty| self.core.info(ty.display()))
-                    .map(|info| {
-                        (
-                            DefKey::BuiltinType {
-                                module: info.module,
-                                declaration: info.declaration,
-                            },
-                            SymbolKind::BuiltinType,
-                        )
-                    }),
+                _ => {
+                    let name = super::normalize(prefix.text.as_str());
+                    scope
+                        .resolver
+                        .builtin_alias(&name)
+                        .or_else(|| self.core.info(&name))
+                        .map(|info| {
+                            (
+                                DefKey::BuiltinType {
+                                    module: info.module,
+                                    declaration: info.declaration,
+                                },
+                                SymbolKind::BuiltinType,
+                            )
+                        })
+                }
             };
             if let Some((target, kind)) = reference
                 && !self
@@ -327,34 +334,51 @@ impl SemanticModel {
             return None;
         };
         let primitive = primitive.expect("the literal target was checked before its elements");
-        let operations: &[&str] = match primitive {
+        use super::OperationRole;
+        let operations: &[OperationRole] = match primitive {
             Primitive::HashMap | Primitive::IndexMap | Primitive::HashSet | Primitive::IndexSet => {
-                &["equals", "hash"]
+                &[OperationRole::Equals, OperationRole::Hash]
             }
-            Primitive::TreeMap | Primitive::TreeSet => &["less_than"],
+            Primitive::TreeMap | Primitive::TreeSet => &[OperationRole::LessThan],
             _ => &[],
         };
-        for operation in operations {
-            if !scope.supports_operation(&types[0], Name::new(operation), body.function) {
+        for &role in operations {
+            let Some(path) = scope.resolver.operation_role_name(role) else {
+                self.report(
+                    "nv::semantic::lang_item",
+                    format!("missing bundled lang item `{}`", role.name()),
+                    span.clone(),
+                );
+                continue;
+            };
+            let operation = path.as_str().rsplit("::").next().unwrap_or(path.as_str());
+            let key = &types[0];
+            let supported = if matches!(key, Type::Parameter { .. }) {
+                scope.supports_operation(key, Name::new(operation), body.function)
+            } else {
+                scope
+                    .operation(path.as_str(), Some(key))
+                    .is_some_and(|candidates| !candidates.functions.is_empty())
+            };
+            if !supported {
                 self.report(
                     "nv::semantic::collection_key_bound",
                     format!(
                         "`{}` needs the `{operation}` operation to be used in `{primitive_name}`",
                         types[0],
-                        primitive_name = primitive.display()
+                        primitive_name = Type::Builtin(primitive)
                     ),
                     span.clone(),
                 );
             }
         }
         let ty = Type::Applied(primitive, types.clone().into());
-        let (trait_name, method) = if *entries {
-            ("FromEntries", "from_entries")
+        let (role, method) = if *entries {
+            (super::LangItem::FromEntries, "from_entries")
         } else {
-            ("FromElements", "from_elements")
+            (super::LangItem::FromElements, "from_elements")
         };
-        let path = format!("nv::collections::{trait_name}");
-        if let Some(Type::Trait(construction)) = scope.resolver.type_named(&path)
+        if let Some(Type::Trait(construction)) = scope.resolver.lang_type(role)
             && let Some(conformance) = scope
                 .resolver
                 .trait_implementations(&ty)

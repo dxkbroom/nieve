@@ -1,6 +1,7 @@
 // Types that describe whether a value or an error is present.
 
 // An optional value of type `T`.
+#[compiler::lang("option")]
 pub enum Option<T> {
     Some(T),
     None,
@@ -20,6 +21,7 @@ impl<T> Option<T> {
     pub function or_throw<E>(self, _ error: E) -> T throws E;
 
     #[compiler::intrinsic("option.map")]
+    #[compiler::lang("option_map")]
     #[contract::calls_in_place(transform, count: .AtMostOnce)]
     pub function map<U>(
         self,
@@ -39,9 +41,11 @@ impl<T, E> Result<T, E> {
     pub function unwrap_or(self, _ default: T) -> T;
 
     #[compiler::intrinsic("result.or_throw")]
+    #[compiler::lang("result_or_throw")]
     pub function or_throw(self) -> T throws E;
 
     #[compiler::intrinsic("result.map")]
+    #[compiler::lang("result_map")]
     #[contract::calls_in_place(transform, count: .AtMostOnce)]
     pub function map<U>(
         self,
@@ -49,6 +53,7 @@ impl<T, E> Result<T, E> {
     ) -> Result<U, E>;
 
     #[compiler::intrinsic("result.map_err")]
+    #[compiler::lang("result_map_err")]
     #[contract::calls_in_place(transform, count: .AtMostOnce)]
     pub function map_err<F>(
         self,

@@ -20,6 +20,7 @@ enum IterationError {
     NotIterable,
     Ambiguous,
     MissingLangItem(LangItem),
+    MissingNextMethod,
 }
 
 impl SemanticModel {
@@ -68,6 +69,11 @@ impl SemanticModel {
                     span,
                 ),
                 Err(IterationError::MissingLangItem(role)) => self.missing_lang_item(role, span),
+                Err(IterationError::MissingNextMethod) => self.report(
+                    "nv::semantic::lang_item",
+                    "missing bundled lang item `iterator_next`".into(),
+                    span,
+                ),
             }
         }
         let frame = self.loop_frame(loop_.label.as_ref(), body);
@@ -150,8 +156,21 @@ impl Scope<'_> {
                 .ok_or(IterationError::NotIterable)?;
             (associated, next, Some((method, EffectSet::default())))
         };
+        let next_name = self
+            .resolver
+            .trait_method_names(iterator.key)
+            .into_iter()
+            .find(|name| {
+                self.resolver
+                    .trait_methods(iterator.key, *name)
+                    .iter()
+                    .any(|key| {
+                        self.resolver.function(*key).role == Some(super::CallableRole::IteratorNext)
+                    })
+            })
+            .ok_or(IterationError::MissingNextMethod)?;
         let method = self
-            .iteration_method(&receiver, &next, Name::new("next"))
+            .iteration_method(&receiver, &next, next_name)
             .ok_or(IterationError::NotIterable)?;
         let effects = next
             .associated_effect(Name::new("Next"))

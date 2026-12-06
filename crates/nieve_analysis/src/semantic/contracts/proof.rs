@@ -3,12 +3,12 @@ use std::{collections::HashSet, ops::Range};
 use nieve_base::{Diagnostic, Name};
 
 use crate::ast::{
-    Annotation, Argument, Block, DollarKind, Expr, ForLoop, JumpKind, Pattern, PatternKind,
+    Argument, Block, DollarKind, Expr, ForLoop, Function, JumpKind, Pattern, PatternKind,
     Statement, WhileLoop,
 };
 
 use super::{Contract, Contracts, Outcome, Type};
-use crate::semantic::{CoreTypes, Resolver, core, model::FunctionInfo};
+use crate::semantic::{CoreTypes, Resolver, core, lang::CallableRole, model::FunctionInfo};
 
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct Proof {
@@ -18,28 +18,23 @@ pub(crate) struct Proof {
 
 pub(crate) fn declaration(
     function: &FunctionInfo,
-    annotations: &[Annotation],
-    block: Option<&Block>,
+    syntax: &Function,
     bundled: bool,
     resolver: &dyn Resolver,
     core_types: &CoreTypes,
 ) -> Proof {
-    if block.is_none() {
+    let Some(block) = syntax.body.as_ref() else {
         return Proof {
-            verified: if bundled
-                && core::valid_hook(
-                    function.intrinsic.as_deref(),
-                    function,
-                    resolver.type_named("nv::collections::Entry"),
-                ) {
+            verified: if core::bodyless_kind(syntax, bundled, false)
+                == Some(core::BodylessKind::Intrinsic)
+            {
                 Contracts::from_declarations(&function.contracts)
             } else {
                 Contracts::default()
             },
             diagnostics: Vec::new(),
         };
-    }
-    let block = block.expect("a callable with a body");
+    };
     let names: Vec<_> = function
         .parameters
         .iter()
@@ -47,7 +42,7 @@ pub(crate) fn declaration(
         .collect();
     let mut proof = Proof::default();
     for declared in &function.contracts {
-        let span = annotations.get(declared.annotation).map_or_else(
+        let span = syntax.annotations.get(declared.annotation).map_or_else(
             || block.span.start..block.span.start,
             |annotation| annotation.name.span.clone(),
         );
@@ -502,8 +497,8 @@ impl Checker<'_> {
             return false;
         };
         let target = self.unique_callee(callee.text, scope);
-        match target.and_then(|target| target.intrinsic.as_deref()) {
-            Some("control.not") => {
+        match target.and_then(|target| target.role) {
+            Some(CallableRole::Not) => {
                 let [argument] = arguments.as_slice() else {
                     return false;
                 };
@@ -512,7 +507,7 @@ impl Checker<'_> {
                     .as_ref()
                     .is_some_and(|value| self.test_when(value, !wanted, tested, scope))
             }
-            Some("control.is") if wanted && !scope.shadowed => {
+            Some(CallableRole::Is) if wanted && !scope.shadowed => {
                 let Some((name, ty)) = super::type_test(expr) else {
                     return false;
                 };
@@ -751,12 +746,8 @@ impl Checker<'_> {
             };
             // The bundled deferred handlers evaluate a block exactly once. Other contextual
             // blocks may become escaping closures once overload resolution supplies a type.
-            let argument_flow = match (
-                value,
-                target.and_then(|target| target.intrinsic.as_deref()),
-                position,
-            ) {
-                (Expr::Block(block), Some("control.try" | "control.try_report"), 0) => {
+            let argument_flow = match (value, target.and_then(|target| target.role), position) {
+                (Expr::Block(block), Some(CallableRole::Try | CallableRole::TryReport), 0) => {
                     self.block(block, scope.clone()).catch()
                 }
                 (Expr::Block(block), _, _) => self.block(block, scope.clone()).deferred(),

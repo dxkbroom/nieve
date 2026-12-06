@@ -4,7 +4,7 @@ use std::{ops::Range, sync::Arc};
 use nieve_base::Name;
 
 pub(crate) use super::def_key::{BodyKey, DefKey, FunctionKey, ItemKey, ItemKind};
-use super::types::Type;
+use super::{lang::CallableRole, types::Type};
 use crate::Diagnostic;
 use crate::ast::BindingKind;
 
@@ -109,15 +109,15 @@ pub(crate) struct FunctionInfo {
     pub(super) effect_clause: Option<super::types::EffectSet>,
     pub(super) bounds: super::resolve::traits::Bounds,
     pub(super) trait_effect_bound: Option<super::types::EffectSet>,
-    pub(super) intrinsic: Option<String>,
+    pub(super) role: Option<CallableRole>,
     pub(crate) contracts: Vec<super::contracts::DeclaredContract>,
 }
 
 impl FunctionInfo {
     pub(super) fn propagates_callback_throws(&self) -> bool {
         matches!(
-            self.intrinsic.as_deref(),
-            Some("option.map" | "result.map" | "result.map_err")
+            self.role,
+            Some(CallableRole::OptionMap | CallableRole::ResultMap | CallableRole::ResultMapErr)
         )
     }
 

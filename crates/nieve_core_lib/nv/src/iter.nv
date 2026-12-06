@@ -5,6 +5,7 @@
 pub trait Iterator<T> {
     effect Next;
 
+    #[compiler::lang("iterator_next")]
     function next(var self) -> Option<T> effects Next;
 }
 

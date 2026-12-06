@@ -41,13 +41,8 @@ module.exports = grammar({
     ),
 
     core_directive: $ => seq(
-      '#![', 'scope', '::', field('directive', choice('export', 'literal_defaults')), '(',
-      choice(
-        seq(field('module', $.module_path), ',', field('selector', $.import_members)),
-        seq('integer', ':', field('integer', $._identifier), ',', 'fractional', ':', field('fractional', $._identifier),
-          optional(seq(',', 'elements', ':', field('elements', $._identifier), ',', 'entries', ':', field('entries', $._identifier))),
-        ),
-      ), ')', ']',
+      '#![', 'scope', '::', field('directive', 'export'), '(',
+      field('module', $.module_path), ',', field('selector', $.import_members), ')', ']',
     ),
 
     project_directive: $ => seq(
@@ -175,7 +170,7 @@ module.exports = grammar({
     associated_type: $ => seq('type', field('name', $._identifier), '=', field('value', $.type_name), ';'),
 
     struct_declaration: $ => seq(
-      optional(field('visibility', 'pub')), 'struct', field('name', $._identifier),
+      repeat($.annotation), optional(field('visibility', 'pub')), 'struct', field('name', $._identifier),
       optional(field('type_parameters', $.type_parameters)), '{',
       repeat(seq($.struct_field, ',')), optional($.struct_field),
       repeat($.initializer_declaration), '}',

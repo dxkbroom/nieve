@@ -27,11 +27,13 @@ use super::model::{
     ResolvedCall, SemanticModel, SpannedName, SymbolKind,
 };
 use super::{
-    CoreTypes, LangItem,
+    CoreTypes, LangItem, OperationRole,
+    builtins::LiteralDefault,
     contracts::{self, Contracts},
 };
 use super::{
     core,
+    lang::CallableRole,
     module::{Modules, normalize, path_name},
     operations::{Candidates, Operations},
 };
@@ -89,6 +91,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>>;
     fn operation(&self, name: &str) -> Option<Candidates>;
+    fn operation_role_name(&self, role: OperationRole) -> Option<Name>;
     fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape>;
     fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey>;
     fn trait_method_names(&self, owner: ItemKey) -> Vec<Name>;
@@ -207,6 +210,10 @@ impl Resolver for PackageResolver<'_> {
                 .map(|index| self.package.body_key(index))
                 .collect(),
         )
+    }
+
+    fn operation_role_name(&self, role: OperationRole) -> Option<Name> {
+        self.package.operation_role_name(role)
     }
 
     fn operation(&self, name: &str) -> Option<Candidates> {
@@ -423,7 +430,7 @@ fn empty_function(file: usize) -> FunctionInfo {
         effect_clause: None,
         trait_effect_bound: None,
         bounds: traits::Bounds::default(),
-        intrinsic: None,
+        role: None,
         contracts: Vec::new(),
     }
 }
@@ -512,8 +519,8 @@ fn deferred_handler(scope: Scope<'_>, name: Name) -> Option<BodyKey> {
     let mut found = None;
     for &key in family.as_ref() {
         if matches!(
-            scope.resolver.function(key).intrinsic.as_deref(),
-            Some("control.try" | "control.try_report")
+            scope.resolver.function(key).role,
+            Some(CallableRole::Try | CallableRole::TryReport)
         ) {
             if found.is_some() {
                 return None;
@@ -638,7 +645,7 @@ pub(crate) fn analyze_scope(
         }
     }
     super::prelude::check(files, &modules, &mut models);
-    let mut operations = Operations::collect(files, &mut models);
+    let mut operations = Operations::collect(files, &modules, &mut models);
     let collected = records::collect(files, &modules, &mut models);
     let mut records = collected.records;
     let mut enumerations = collected.enumerations;
@@ -847,10 +854,14 @@ pub(crate) fn analyze_scope(
             build_function(
                 function_keys[index],
                 function,
-                files[file].1,
+                FunctionSource {
+                    text: files[file].1,
+                    bundled: modules.core_module(file).is_some(),
+                },
                 &mut models[file],
                 implementation_scopes.get(&index).unwrap_or(&types[file]),
                 owner,
+                &lang_items,
             )
         })
         .collect();
@@ -871,13 +882,18 @@ pub(crate) fn analyze_scope(
                 implementation,
                 contract,
                 &functions[index],
-                types[file].type_named("nv::collections::Entry"),
+                lang_items.get(&LangItem::Entry),
                 &mut collection_impls,
             );
         }
     }
     for (&(owner, entries), implementation) in &collection_impls {
-        traits.register_collection(owner, entries, implementation, &types[owner.file.index()]);
+        let role = if entries {
+            LangItem::FromEntries
+        } else {
+            LangItem::FromElements
+        };
+        traits.register_collection(owner, entries, implementation, lang_items.get(&role));
     }
     let mut families: Vec<_> = names
         .iter()
@@ -919,6 +935,7 @@ pub(crate) fn analyze_scope(
         let mut allowed = contracts::NAMES.to_vec();
         if trusted && function.body.is_none() {
             allowed.extend_from_slice(core::INTRINSIC_ATTRIBUTES);
+            allowed.push(super::lang::ATTRIBUTE);
         }
         core::check_annotations(&function.annotations, &allowed, model);
         if function.body.is_none() && !trusted {
@@ -955,13 +972,7 @@ pub(crate) fn analyze_scope(
         }
         if function.body.is_none()
             && !traits.is_method_signature(functions[index].body)
-            && !modules.host_module(file)
-            && (!trusted
-                || !core::valid_hook(
-                    core::annotation(&function.annotations, "compiler::intrinsic"),
-                    &functions[index],
-                    types[file].type_named("nv::collections::Entry"),
-                ))
+            && core::bodyless_kind(function, trusted, modules.host_module(file)).is_none()
         {
             model.report(
                 "nv::semantic::invalid_intrinsic",
@@ -1364,6 +1375,10 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn operation_role_name(&self, role: OperationRole) -> Option<Name> {
+        self.operations.role_name(role, &self.modules)
+    }
+
     pub(crate) fn lang_type(&self, role: LangItem) -> Option<&Type> {
         self.lang_items.get(&role)
     }
@@ -1665,14 +1680,24 @@ pub(super) fn shape_type(ty: &Type) -> ShapeType {
     }
 }
 
+struct FunctionSource<'a> {
+    text: SourceText<'a>,
+    bundled: bool,
+}
+
 fn build_function(
     key: FunctionKey,
     function: &Function,
-    source: SourceText<'_>,
+    source: FunctionSource<'_>,
     model: &mut SemanticModel,
     types: &TypeScope,
     owner: Option<&records::Record>,
+    lang_items: &HashMap<LangItem, Type>,
 ) -> FunctionInfo {
+    let FunctionSource {
+        text: source,
+        bundled,
+    } = source;
     let signature = header(function, source);
     let declaration = model.declarations.len();
     if let Some(docs) = core::documentation(&function.annotations) {
@@ -1718,8 +1743,14 @@ fn build_function(
         })
         .collect();
 
-    let bounds =
-        traits::Bounds::resolve(&function.constraints, &type_parameters, key, model, types);
+    let bounds = traits::Bounds::resolve(
+        &function.constraints,
+        &type_parameters,
+        key,
+        model,
+        types,
+        lang_items,
+    );
     let mut parameters = Vec::new();
     for (parameter_index, parameter) in function.parameters.iter().enumerate() {
         let binding = parameter.binding.as_ref().map(name);
@@ -1843,8 +1874,11 @@ fn build_function(
         .error_type
         .as_ref()
         .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(binder), types));
-    let intrinsic =
-        core::annotation(&function.annotations, "compiler::intrinsic").map(str::to_owned);
+    let role = if bundled && function.body.is_none() {
+        CallableRole::resolve(&function.annotations, model)
+    } else {
+        None
+    };
     let slots: Vec<_> = parameters
         .iter()
         .map(|parameter| contracts::Slot {
@@ -1856,10 +1890,7 @@ fn build_function(
         &function.annotations,
         &slots,
         return_type.as_ref(),
-        matches!(
-            intrinsic.as_deref(),
-            Some("control.try" | "control.try_report")
-        ),
+        matches!(role, Some(CallableRole::Try | CallableRole::TryReport)),
         |ty| model.resolve_type(ty, &type_parameters, Some(binder), types),
     );
     model.diagnostics.extend(diagnostics);
@@ -1935,7 +1966,7 @@ fn build_function(
         effect_clause,
         trait_effect_bound: None,
         bounds,
-        intrinsic,
+        role,
         contracts,
     }
 }
@@ -1957,7 +1988,7 @@ impl SemanticModel {
     ) -> Option<Type> {
         let target = scope.resolver.function(handler);
         let definition = target.definition;
-        let report = target.intrinsic.as_deref() == Some("control.try_report");
+        let report = target.role == Some(CallableRole::TryReport);
         if arguments.len() != 1 {
             self.report(
                 "nv::semantic::argument_count",
@@ -3617,6 +3648,28 @@ impl SemanticModel {
         ty
     }
 
+    fn literal_default(&mut self, kind: LiteralDefault, span: &Range<usize>) -> Option<Name> {
+        let default = self.core.literal_default(kind);
+        if default.is_none() {
+            self.report(
+                "nv::semantic::lang_item",
+                format!("missing bundled lang item `{}`", kind.role()),
+                span.clone(),
+            );
+        }
+        default
+    }
+
+    fn default_number(&mut self, value: &Literal, fractional: bool) -> Option<Type> {
+        let kind = if fractional {
+            LiteralDefault::Fractional
+        } else {
+            LiteralDefault::Integer
+        };
+        let name = self.literal_default(kind, &value.span)?;
+        self.number(name, value, fractional)
+    }
+
     fn number(&mut self, target: Name, value: &Literal, fractional: bool) -> Option<Type> {
         let primitive = self.core.info(target.as_str()).map(|info| info.primitive);
         if let Err(message) = super::literals::number_type(
@@ -3760,8 +3813,8 @@ impl SemanticModel {
                     result
                 }
             }
-            Expr::Integer(value) => self.number(self.core.literal_defaults.0, value, false),
-            Expr::Float(value) => self.number(self.core.literal_defaults.1, value, true),
+            Expr::Integer(value) => self.default_number(value, false),
+            Expr::Float(value) => self.default_number(value, true),
             Expr::NumericLiteral {
                 target,
                 value,
@@ -5226,13 +5279,13 @@ impl SemanticModel {
                 .get_or_insert_with(EffectSet::default)
                 .merge(&callback_effects);
         }
-        if target.intrinsic.as_deref() == Some("control.throw")
+        if target.role == Some(CallableRole::Throw)
             && let Some(payload) =
                 report_payload(scope, argument_types.first().and_then(Option::as_ref))
         {
             value_errors = Some(std::iter::once(payload).collect());
         }
-        if target.intrinsic.as_deref() == Some("result.or_throw")
+        if target.role == Some(CallableRole::ResultOrThrow)
             && let Some(payload) =
                 report_payload(scope, substitutions.get(1).and_then(Option::as_ref))
         {
@@ -5244,15 +5297,15 @@ impl SemanticModel {
                 .iter()
                 .position(|slot| *slot == 0)
                 .and_then(|index| arguments[index].value.as_ref());
-            match target.intrinsic.as_deref() {
-                Some("control.is") => self.record_type_test(
+            match target.role {
+                Some(CallableRole::Is) => self.record_type_test(
                     call_span,
                     first,
                     substitutions.first().and_then(Option::as_ref),
                     body,
                     scope,
                 ),
-                Some("control.not") => self.record_negation(call_span, first),
+                Some(CallableRole::Not) => self.record_negation(call_span, first),
                 _ if !target.contracts.is_empty() => {
                     let contracts = scope.resolver.contracts(target.body);
                     if let Some(contracts) = contracts.map_types(|ty| ty.substitute(&substitutions))

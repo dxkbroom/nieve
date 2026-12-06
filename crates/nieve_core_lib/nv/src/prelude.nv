@@ -1,10 +1,9 @@
 // Names every module sees without an import. Everything else stays reachable by its `nv::` path.
 #![scope::export(nv::num, types: [Int, UInt, Float, Byte, Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, Float32, Float64])]
-#![scope::export(nv::core, types: [Bool, Unit, Never, Any])]
+#![scope::export(nv::core, types: [Bool, Unit, Never, Any, NonSuspending, Infallible])]
 #![scope::export(nv::text, types: [String])]
 #![scope::export(nv::collections, types: [Collection, List, Set, Map, FromElements, FromEntries, Vec, Deque, LinkedList, HashMap, IndexMap, TreeMap, HashSet, IndexSet, TreeSet, Entry])]
 #![scope::export(nv::iter, types: [Iterator, Iterable])]
 #![scope::export(nv::outcome, types: [Option, Result, Report])]
 #![scope::export(nv::op, members: [add, subtract, divide, less_than])]
 #![scope::export(nv::control, members: [throw, try, try_report, is, not])]
-#![scope::literal_defaults(integer: Int, fractional: Float, elements: Vec, entries: IndexMap)]

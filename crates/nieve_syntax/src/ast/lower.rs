@@ -58,14 +58,12 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             annotations: annotations(node, source),
         }),
         "operation_activation" => Item::Activation(module_import(node, source)?),
-        "core_directive" => Item::CoreDirective {
-            export: module_import(node, source),
-            literal_defaults: literal_defaults(node, source),
-        },
+        "core_directive" => Item::Export(module_import(node, source)?),
         "module_import" => Item::Import(module_import(node, source)?),
         "function_declaration" => Item::Function(function(node, source)),
         "struct_declaration" => Item::Struct(Struct {
             span: node.byte_range(),
+            annotations: annotations(node, source),
             public: node.child_by_field_name("visibility").is_some(),
             name: field(node, "name", source),
             type_parameters: type_parameters(node, source),
@@ -123,15 +121,6 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
         }
         "const_declaration" => Item::Constant(binding(node, source)),
         _ => return None,
-    })
-}
-
-fn literal_defaults(node: Node<'_>, source: &str) -> Option<super::LiteralDefaults> {
-    Some(super::LiteralDefaults {
-        integer: field(node, "integer", source)?,
-        fractional: field(node, "fractional", source)?,
-        elements: field(node, "elements", source),
-        entries: field(node, "entries", source),
     })
 }
 

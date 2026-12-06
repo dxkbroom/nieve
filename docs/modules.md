@@ -141,8 +141,9 @@ Use `#![scope::import(printing::press, as: Press)]` to bind a module alias. For 
 file. Import the operation identity separately to use `resize(...)`.
 
 The frontend bundles [the `nv` package](../crates/nieve_core_lib/nv/src/prelude.nv). Its source
-declares the curated prelude, literal default type names, public aliases, and core operation
-signatures. A restricted bootstrap lets the bundled package bind primitive type and callable hooks.
+declares the curated prelude, public aliases, and core operation signatures. The types used for
+unqualified literals declare their [language roles](reference/syntax/lang_items.md) beside the type
+definitions. A restricted bootstrap lets the bundled package bind primitive type and callable hooks.
 The public API is analyzed alongside ordinary modules.
 
 Everything Nieve ships lives under `nv`; there is no separate standard library. The modules are:

@@ -323,7 +323,7 @@ impl SemanticModel {
                 CheckedPattern::Case(Constructor::Bool(*value), Vec::new())
             }
             PatternKind::Integer(value) => {
-                let ty = self.number(self.core.literal_defaults.0, value, false);
+                let ty = self.default_number(value, false);
                 self.check_pattern_type(expected, ty.as_ref(), &value.span);
                 integer_value(&value.text).map_or(
                     CheckedPattern::Opaque,
@@ -495,8 +495,20 @@ impl SemanticModel {
             return;
         }
 
+        let Some(equals) = context
+            .scope
+            .resolver
+            .operation_role_name(super::OperationRole::Equals)
+        else {
+            self.report(
+                "nv::semantic::lang_item",
+                "missing bundled lang item `equals`".into(),
+                name.span.clone(),
+            );
+            return;
+        };
         let callee = Text {
-            text: Name::new("nv::op::equals"),
+            text: equals,
             span: name.span.start..name.span.start,
         };
         let Some(operation) = context

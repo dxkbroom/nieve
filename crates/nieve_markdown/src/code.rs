@@ -118,6 +118,8 @@ fn has_top_level_item(parsed: &nieve_syntax::ParsedSource) -> bool {
                 | "operation_impl"
                 | "inherent_impl"
                 | "type_declaration"
+                | "trait_declaration"
+                | "trait_impl"
         )
     })
 }
@@ -141,6 +143,26 @@ mod tests {
 
     fn text(lines: &[Line]) -> Vec<&str> {
         lines.iter().map(|line| line.text.as_str()).collect()
+    }
+
+    #[test]
+    fn recognizes_trait_declaration_and_impl_fences_as_top_level_items() {
+        for source in [
+            indoc! {r#"
+                trait Drawable {
+                    function draw(self) -> Unit;
+                }
+            "#},
+            indoc! {r#"
+                impl Drawable for Icon {
+                    function draw(self) -> Unit { () }
+                }
+            "#},
+        ] {
+            let parsed = nieve_syntax::parse(source).unwrap();
+            assert!(has_top_level_item(&parsed));
+            assert!(!highlights(source).unwrap().is_empty());
+        }
     }
 
     #[test]

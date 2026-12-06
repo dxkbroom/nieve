@@ -13,6 +13,19 @@ use crate::{
 
 use super::{Db, PackageData, SourceFile, analysis_paths, file_model, package_inputs};
 
+pub fn builtin_type_documentation(
+    db: &dyn Db,
+    file: SourceFile,
+    offset: usize,
+) -> Option<crate::BuiltinTypeDocumentation> {
+    crate::syntax::builtin_type_documentation_with_core(
+        file.parse(db).source(),
+        file.text(db),
+        offset,
+        super::core_types(db),
+    )
+}
+
 pub fn symbol_at(
     db: &dyn Db,
     package: PackageData,

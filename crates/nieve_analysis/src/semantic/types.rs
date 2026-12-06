@@ -40,9 +40,7 @@ pub(crate) enum Primitive {
     Any,
     Bool,
     Never,
-    Path,
     String,
-    Text,
     Unit,
 }
 
@@ -72,9 +70,7 @@ impl Primitive {
         Self::Any,
         Self::Bool,
         Self::Never,
-        Self::Path,
         Self::String,
-        Self::Text,
         Self::Unit,
     ];
 
@@ -107,9 +103,7 @@ impl Primitive {
             Self::Any => "any",
             Self::Bool => "bool",
             Self::Never => "never",
-            Self::Path => "path",
             Self::String => "string",
-            Self::Text => "text",
             Self::Unit => "unit",
             Self::Deque => "deque",
             Self::LinkedList => "linked_list",
@@ -131,41 +125,9 @@ impl Primitive {
             _ => None,
         }
     }
-
-    /// The name diagnostics and hovers show, matching the bundled `compiler::display` attribute.
-    pub(crate) fn display(self) -> &'static str {
-        match self {
-            Self::Int8 => "Int8",
-            Self::Int16 => "Int16",
-            Self::Int32 => "Int32",
-            Self::Int64 => "Int",
-            Self::Int128 => "Int128",
-            Self::UInt8 => "UInt8",
-            Self::UInt16 => "UInt16",
-            Self::UInt32 => "UInt32",
-            Self::UInt64 => "UInt",
-            Self::UInt128 => "UInt128",
-            Self::Float32 => "Float32",
-            Self::Float64 => "Float",
-            Self::Vec => "Vec",
-            Self::LinkedList => "LinkedList",
-            Self::Deque => "Deque",
-            Self::HashSet => "HashSet",
-            Self::TreeSet => "TreeSet",
-            Self::IndexSet => "IndexSet",
-            Self::HashMap => "HashMap",
-            Self::IndexMap => "IndexMap",
-            Self::TreeMap => "TreeMap",
-            Self::Any => "Any",
-            Self::Bool => "Bool",
-            Self::Never => "Never",
-            Self::Path => "Path",
-            Self::String => "String",
-            Self::Text => "Text",
-            Self::Unit => "Unit",
-        }
-    }
 }
+
+include!(concat!(env!("OUT_DIR"), "/primitive_display.rs"));
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Type {
@@ -798,7 +760,7 @@ impl Type {
 impl Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Self::Applied(name, arguments) = self {
-            write!(f, "{}<", name.display())?;
+            write!(f, "{}<", primitive_display_name(name.hook()))?;
             for (index, argument) in arguments.iter().enumerate() {
                 if index > 0 {
                     f.write_str(", ")?;
@@ -855,7 +817,7 @@ impl Display for Type {
             return name.fmt(f);
         }
         f.write_str(match self {
-            Self::Builtin(primitive) => primitive.display(),
+            Self::Builtin(primitive) => primitive_display_name(primitive.hook()),
             Self::Struct(shape) | Self::Enum(shape) => shape.key.name.as_str(),
             Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",

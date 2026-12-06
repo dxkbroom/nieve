@@ -34,7 +34,7 @@
 (call_expression callee: (identifier) @function.call)
 (call_expression callee: (field_expression name: (identifier) @function.call))
 (parameter binding: (identifier) @variable.parameter)
-["operation" "operations" "export" "as" "literal_defaults"] @keyword
+["operation" "operations" "export" "as"] @keyword
 ["|>" ">>" "|" "->" "&"] @operator
 (implicit_parameter) @variable.parameter
 (partial_hole) @operator

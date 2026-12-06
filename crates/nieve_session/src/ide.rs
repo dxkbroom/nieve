@@ -84,6 +84,14 @@ impl Snapshot {
         self.catch(|| db::symbol_at(&self.db, at.package, at.file, at.offset))
     }
 
+    /// Bundled type documentation for a type occurrence in a source file.
+    pub fn builtin_type_documentation(
+        &self,
+        at: FilePosition,
+    ) -> Result<Option<nieve_analysis::BuiltinTypeDocumentation>, Cancelled> {
+        self.catch(|| db::builtin_type_documentation(&self.db, at.file, at.offset))
+    }
+
     /// Interface references and declarations in one file.
     pub fn trait_occurrences(
         &self,

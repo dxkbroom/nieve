@@ -1,6 +1,7 @@
 // Collection behavior is independent of storage.
 
 #[collection::default_storage(Vec)]
+#[compiler::lang("collection")]
 pub trait Collection<T>: Iterable<T> {
     function size(self) -> Int;
     function contains(self, _ value: T) -> Bool when T: equals;
@@ -31,11 +32,13 @@ pub impl<K, V> nv::op::get for Map<K, V> {
     }
 }
 
+#[compiler::lang("from_elements")]
 pub trait FromElements {
     type Element;
     function from_elements(_ input: Vec<Element>) -> Self;
 }
 
+#[compiler::lang("from_entries")]
 pub trait FromEntries {
     type Key;
     type Value;
@@ -43,6 +46,7 @@ pub trait FromEntries {
 }
 
 // Maps iterate over key-value entries.
+#[compiler::lang("entry")]
 pub struct Entry<K, V> {
     key: K,
     value: V,
@@ -61,6 +65,7 @@ pub impl<T> Iterator<T> for CollectionIterator<T> {
 
 #[meta::doc(#:md("A contiguous list and the default storage for element literals."))]
 #[compiler::primitive("list")]
+#[compiler::lang("default_elements")]
 pub type Vec<T>;
 
 pub impl<T> Iterable<T> for Vec<T> {
@@ -305,6 +310,7 @@ pub impl<K, V> FromEntries for HashMap<K, V> {
 
 #[meta::doc(#:md("A hash-based map in insertion order and the default for entry literals."))]
 #[compiler::primitive("index_map")]
+#[compiler::lang("default_entries")]
 pub type IndexMap<K, V>;
 
 pub impl<K, V> Iterable<Entry<K, V>> for IndexMap<K, V> {

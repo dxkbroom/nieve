@@ -14,6 +14,13 @@ pub(crate) enum LangItem {
     Report,
     Iterator,
     Iterable,
+    Option,
+    Collection,
+    FromElements,
+    FromEntries,
+    Entry,
+    NonSuspending,
+    Infallible,
 }
 
 impl LangItem {
@@ -23,22 +30,124 @@ impl LangItem {
             Self::Report => "report",
             Self::Iterator => "iterator",
             Self::Iterable => "iterable",
+            Self::Option => "option",
+            Self::Collection => "collection",
+            Self::FromElements => "from_elements",
+            Self::FromEntries => "from_entries",
+            Self::Entry => "entry",
+            Self::NonSuspending => "non_suspending",
+            Self::Infallible => "infallible",
         }
     }
 
     fn parse(name: &str) -> Option<Self> {
-        [Self::Result, Self::Report, Self::Iterator, Self::Iterable]
-            .into_iter()
-            .find(|role| role.name() == name)
+        [
+            Self::Result,
+            Self::Report,
+            Self::Iterator,
+            Self::Iterable,
+            Self::Option,
+            Self::Collection,
+            Self::FromElements,
+            Self::FromEntries,
+            Self::Entry,
+            Self::NonSuspending,
+            Self::Infallible,
+        ]
+        .into_iter()
+        .find(|role| role.name() == name)
     }
 
     fn accepts(self, ty: &Type, file: usize) -> bool {
         let (key, arity) = match (self, ty) {
-            (Self::Result | Self::Report, Type::Enum(ty)) => (ty.key, ty.arity),
-            (Self::Iterator | Self::Iterable, Type::Trait(ty)) => (ty.key, ty.arity),
+            (Self::Result | Self::Report | Self::Option, Type::Enum(ty)) => (ty.key, ty.arity),
+            (
+                Self::Iterator
+                | Self::Iterable
+                | Self::Collection
+                | Self::FromElements
+                | Self::FromEntries
+                | Self::NonSuspending
+                | Self::Infallible,
+                Type::Trait(ty),
+            ) => (ty.key, ty.arity),
+            (Self::Entry, Type::Struct(ty)) => (ty.key, ty.arity),
             _ => return false,
         };
-        key.file.index() == file && arity == if self == Self::Result { 2 } else { 1 }
+        let expected_arity = match self {
+            Self::Result | Self::Entry => 2,
+            Self::FromElements | Self::FromEntries | Self::NonSuspending | Self::Infallible => 0,
+            _ => 1,
+        };
+        key.file.index() == file && arity == expected_arity
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum OperationRole {
+    Equals,
+    Hash,
+    LessThan,
+}
+
+impl OperationRole {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Equals => "equals",
+            Self::Hash => "hash",
+            Self::LessThan => "less_than",
+        }
+    }
+
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        [Self::Equals, Self::Hash, Self::LessThan]
+            .into_iter()
+            .find(|role| role.name() == name)
+    }
+}
+
+/// Callable roles used by semantic analysis independently of the execution hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum CallableRole {
+    Try,
+    TryReport,
+    Is,
+    Not,
+    Throw,
+    ResultOrThrow,
+    OptionMap,
+    ResultMap,
+    ResultMapErr,
+    IteratorNext,
+}
+
+impl CallableRole {
+    pub(super) fn resolve(annotations: &[Annotation], model: &mut SemanticModel) -> Option<Self> {
+        let name = super::core::annotation(annotations, ATTRIBUTE)?;
+        let role = match name {
+            "try" => Self::Try,
+            "try_report" => Self::TryReport,
+            "is" => Self::Is,
+            "not" => Self::Not,
+            "throw" => Self::Throw,
+            "result_or_throw" => Self::ResultOrThrow,
+            "option_map" => Self::OptionMap,
+            "result_map" => Self::ResultMap,
+            "result_map_err" => Self::ResultMapErr,
+            "iterator_next" => Self::IteratorNext,
+            _ => {
+                let annotation = annotations
+                    .iter()
+                    .find(|item| item.name.text == ATTRIBUTE)?;
+                model.report(
+                    "nv::semantic::lang_item",
+                    format!("unknown callable role `{name}`"),
+                    annotation.name.span.clone(),
+                );
+                return None;
+            }
+        };
+        Some(role)
     }
 }
 
@@ -61,6 +170,13 @@ pub(super) fn collect(
                     item.annotations.as_slice(),
                 )
             })
+            .chain(ast.structs.iter().map(|item| {
+                (
+                    item.name.as_ref(),
+                    ItemKind::Struct,
+                    item.annotations.as_slice(),
+                )
+            }))
             .chain(ast.traits.iter().map(|item| {
                 (
                     Some(&item.name),
@@ -86,7 +202,9 @@ pub(super) fn collect(
                     let ty = types[file].get(name.text.as_str()).filter(|ty| {
                         matches!(
                             (kind, *ty),
-                            (ItemKind::Enum, Type::Enum(_)) | (ItemKind::Trait, Type::Trait(_))
+                            (ItemKind::Enum, Type::Enum(_))
+                                | (ItemKind::Trait, Type::Trait(_))
+                                | (ItemKind::Struct, Type::Struct(_))
                         ) && role.accepts(ty, file)
                     });
                     insert(&mut roles, role, annotation, ty, model);

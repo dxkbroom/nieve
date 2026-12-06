@@ -255,8 +255,7 @@ pub(super) fn contract_proof<'db>(
     );
     proof::declaration(
         info,
-        &ast.annotations,
-        ast.body.as_ref(),
+        ast,
         bundled,
         &body_resolver(db, function, key, file),
         super::core_types(db),

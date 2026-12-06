@@ -8,6 +8,7 @@ use crate::{
 
 use super::{
     core,
+    lang::OperationRole,
     model::{
         BodyKey, Declaration, DefKey, FunctionInfo, ItemKey, ItemKind, Reference, SemanticModel,
         SymbolKind,
@@ -28,12 +29,13 @@ struct Operation {
 struct Contribution {
     function: usize,
     provider: usize,
-    owner: usize,
+    default_provider: bool,
     public: bool,
 }
 
 pub(super) struct Operations {
     declarations: HashMap<OperationId, Operation>,
+    roles: HashMap<OperationRole, OperationId>,
     by_module: Vec<HashMap<Name, OperationId>>,
     bindings: Vec<HashMap<Name, OperationId>>,
     enabled: Vec<HashSet<(OperationId, usize)>>,
@@ -69,10 +71,12 @@ impl Candidates {
 impl Operations {
     pub(super) fn collect(
         files: &[super::source_text::Input<'_>],
+        modules: &Modules,
         models: &mut [SemanticModel],
     ) -> Self {
         let mut operations = Self {
             declarations: HashMap::new(),
+            roles: HashMap::new(),
             by_module: vec![HashMap::new(); files.len()],
             bindings: vec![HashMap::new(); files.len()],
             enabled: vec![HashSet::new(); files.len()],
@@ -80,7 +84,13 @@ impl Operations {
         for (file, (ast, _)) in files.iter().enumerate() {
             let model = &mut models[file];
             for operation in &ast.operations {
-                core::check_annotations(&operation.annotations, &[], model);
+                let trusted = modules.core_module(file).is_some();
+                let allowed: &[_] = if trusted {
+                    &[super::lang::ATTRIBUTE]
+                } else {
+                    &[]
+                };
+                core::check_annotations(&operation.annotations, allowed, model);
                 let id = ItemKey::new(file, ItemKind::Operation, operation.name.text, 0);
                 if operations.by_module[file].contains_key(&operation.name.text) {
                     model.diagnostics.push(Diagnostic {
@@ -89,6 +99,28 @@ impl Operations {
                         span: operation.name.span.clone(),
                     });
                     continue;
+                }
+                if trusted
+                    && let Some(role) =
+                        core::annotation(&operation.annotations, super::lang::ATTRIBUTE)
+                {
+                    match OperationRole::parse(role) {
+                        Some(role) => match operations.roles.entry(role) {
+                            std::collections::hash_map::Entry::Vacant(entry) => {
+                                entry.insert(id);
+                            }
+                            std::collections::hash_map::Entry::Occupied(_) => model.report(
+                                "nv::semantic::lang_item",
+                                "operation role is already declared".into(),
+                                operation.name.span.clone(),
+                            ),
+                        },
+                        None => model.report(
+                            "nv::semantic::lang_item",
+                            format!("unknown operation role `{role}`"),
+                            operation.name.span.clone(),
+                        ),
+                    }
                 }
                 operations.by_module[file].insert(operation.name.text, id);
                 operations.declarations.insert(
@@ -236,7 +268,8 @@ impl Operations {
         operation.functions.push(Contribution {
             function: index,
             provider: file,
-            owner,
+            default_provider: modules.same_package(file, owner)
+                || modules.same_package(file, id.file.index()),
             public: function.public,
         });
         if let Some(docs) = &operation.documentation {
@@ -326,6 +359,12 @@ impl Operations {
         }
     }
 
+    pub(super) fn role_name(&self, role: OperationRole, modules: &Modules) -> Option<Name> {
+        let operation = self.roles.get(&role)?;
+        let module = modules.names[operation.file.index()].as_deref()?;
+        Some(Name::new(&format!("{module}::{}", operation.name)))
+    }
+
     pub(super) fn visible_names(&self, file: usize) -> impl Iterator<Item = Name> + '_ {
         self.bindings[file].keys().copied()
     }
@@ -385,7 +424,7 @@ impl Operations {
             let visible = if provider_only {
                 Some(contribution.provider) == provider
             } else {
-                modules.same_package(contribution.provider, contribution.owner)
+                contribution.default_provider
                     || contribution.provider == file
                     || self.enabled[file].contains(&(operation, contribution.provider))
             };

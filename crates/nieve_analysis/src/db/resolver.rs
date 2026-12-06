@@ -7,8 +7,8 @@ use nieve_base::Name;
 
 use crate::semantic::{
     BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance, DefKey, EffectSet,
-    EnumShape, ItemKey, LangItem, MethodOwner, Resolver, Type, TypeLookup, contracts::Contracts,
-    model::FunctionInfo,
+    EnumShape, ItemKey, LangItem, MethodOwner, OperationRole, Resolver, Type, TypeLookup,
+    contracts::Contracts, model::FunctionInfo,
 };
 
 use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
@@ -132,6 +132,10 @@ impl Resolver for BodyResolver<'_> {
             Name::new(member),
         )
         .clone()
+    }
+
+    fn operation_role_name(&self, role: OperationRole) -> Option<Name> {
+        *operation_role_name(self.db, self.package, role)
     }
 
     fn operation(&self, name: &str) -> Option<Candidates> {
@@ -409,6 +413,11 @@ fn qualified_family(
         .scope
         .scope(file, None)
         .qualified(module.as_str(), member.as_str())
+}
+
+#[salsa::tracked]
+fn operation_role_name(db: &dyn Db, package: PackageData, role: OperationRole) -> Option<Name> {
+    package_scope(db, package).scope.operation_role_name(role)
 }
 
 #[salsa::tracked(returns(ref))]

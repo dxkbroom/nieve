@@ -25,3 +25,10 @@ pub impl nv::op::hash for Bool {
     #[compiler::intrinsic("bool.hash")]
     function hash(self) -> UInt;
 }
+
+// Bounds that can be placed on a trait's associated effects.
+#[compiler::lang("non_suspending")]
+pub trait NonSuspending {}
+
+#[compiler::lang("infallible")]
+pub trait Infallible {}

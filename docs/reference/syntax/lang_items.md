@@ -14,3 +14,18 @@ The role follows the declaration if its name changes. User packages cannot suppl
 | `report` | The error payload of `try_report`, report-aware `throw`, and opaque report patterns |
 | `iterator` | Iteration over a value that can supply the next item |
 | `iterable` | Iteration over a value that supplies an iterator |
+| `iterator_next` | The method that advances an iterator |
+| `from_elements` | Collection construction from elements |
+| `from_entries` | Collection construction from key-value entries |
+| `entry` | The type of a key-value entry |
+| `equals`, `hash`, `less_than` | Constant patterns and collection key requirements |
+| `non_suspending`, `infallible` | Bounds on a trait's associated effects |
+| `default_integer` | The default type of an integer literal |
+| `default_fractional` | The default type of a fractional literal |
+| `default_elements` | Element literals with neither a type prefix nor an expected type |
+| `default_entries` | Entry literals with neither a type prefix nor an expected type |
+
+The bundled control and outcome modules mark compiler-recognized callables with roles too.
+For example, the `try` role tells the checker to capture the deferred action's errors. The
+`compiler::intrinsic` annotation separately names the implementation hook of a bodyless
+declaration. The declaration supplies the callable's signature.

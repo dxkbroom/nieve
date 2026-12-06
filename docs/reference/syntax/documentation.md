@@ -6,7 +6,7 @@ description: Attach Markdown documentation to a Nieve declaration.
 ---
 
 Attach `#[meta::doc(#:md("…"))]` immediately before a declaration. The Markdown supplies prose. The
-signature supplies types, labels, and defaults.
+signature supplies types, labels, and defaults. Structs can also carry a documentation attribute.
 
 ## Example
 
