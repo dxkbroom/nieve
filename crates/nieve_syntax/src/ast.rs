@@ -432,6 +432,7 @@ pub enum Expr {
     Integer(Literal),
     Float(Literal),
     String(Literal),
+    Markdown(Literal),
     NumericLiteral {
         span: Range<usize>,
         target: Text,

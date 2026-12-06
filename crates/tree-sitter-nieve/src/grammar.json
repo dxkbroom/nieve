@@ -618,80 +618,8 @@
           "type": "CHOICE",
           "members": [
             {
-              "type": "SEQ",
-              "members": [
-                {
-                  "type": "FIELD",
-                  "name": "name",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "module_path"
-                  }
-                },
-                {
-                  "type": "CHOICE",
-                  "members": [
-                    {
-                      "type": "SEQ",
-                      "members": [
-                        {
-                          "type": "STRING",
-                          "value": "("
-                        },
-                        {
-                          "type": "CHOICE",
-                          "members": [
-                            {
-                              "type": "CHOICE",
-                              "members": [
-                                {
-                                  "type": "FIELD",
-                                  "name": "content",
-                                  "content": {
-                                    "type": "CHOICE",
-                                    "members": [
-                                      {
-                                        "type": "SYMBOL",
-                                        "name": "string"
-                                      },
-                                      {
-                                        "type": "SYMBOL",
-                                        "name": "markdown_literal"
-                                      }
-                                    ]
-                                  }
-                                },
-                                {
-                                  "type": "FIELD",
-                                  "name": "contract_arguments",
-                                  "content": {
-                                    "type": "SYMBOL",
-                                    "name": "contract_arguments"
-                                  }
-                                }
-                              ]
-                            },
-                            {
-                              "type": "BLANK"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "FIELD",
-                          "name": "arguments_close",
-                          "content": {
-                            "type": "STRING",
-                            "value": ")"
-                          }
-                        }
-                      ]
-                    },
-                    {
-                      "type": "BLANK"
-                    }
-                  ]
-                }
-              ]
+              "type": "SYMBOL",
+              "name": "_annotation_contents"
             },
             {
               "type": "BLANK"
@@ -708,7 +636,61 @@
         }
       ]
     },
-    "contract_arguments": {
+    "_annotation_contents": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "module_path"
+          }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "("
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "FIELD",
+                      "name": "arguments",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "annotation_arguments"
+                      }
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                },
+                {
+                  "type": "FIELD",
+                  "name": "arguments_close",
+                  "content": {
+                    "type": "STRING",
+                    "value": ")"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        }
+      ]
+    },
+    "annotation_arguments": {
       "type": "SEQ",
       "members": [
         {
@@ -716,7 +698,7 @@
           "members": [
             {
               "type": "SYMBOL",
-              "name": "contract_argument"
+              "name": "annotation_argument"
             },
             {
               "type": "REPEAT",
@@ -729,7 +711,7 @@
                   },
                   {
                     "type": "SYMBOL",
-                    "name": "contract_argument"
+                    "name": "annotation_argument"
                   }
                 ]
               }
@@ -750,7 +732,7 @@
         }
       ]
     },
-    "contract_argument": {
+    "annotation_argument": {
       "type": "PREC",
       "value": 1,
       "content": {
@@ -769,12 +751,16 @@
                       "type": "CHOICE",
                       "members": [
                         {
+                          "type": "SYMBOL",
+                          "name": "identifier"
+                        },
+                        {
                           "type": "STRING",
                           "value": "when"
                         },
                         {
-                          "type": "SYMBOL",
-                          "name": "_identifier"
+                          "type": "STRING",
+                          "value": "as"
                         }
                       ]
                     }
@@ -798,19 +784,11 @@
               "members": [
                 {
                   "type": "SYMBOL",
-                  "name": "_identifier"
+                  "name": "markdown_literal"
                 },
                 {
                   "type": "SYMBOL",
-                  "name": "call_expression"
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "variant_shorthand"
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "boolean"
+                  "name": "_expression"
                 }
               ]
             }

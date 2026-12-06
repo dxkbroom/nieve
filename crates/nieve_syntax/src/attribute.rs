@@ -5,8 +5,7 @@ use tree_sitter::Node;
 use crate::{Completion, CompletionEdit, KeywordDocumentation, SymbolKind, documentation};
 
 /// Compiler hooks a bundled type declaration may use.
-pub const TYPE_ATTRIBUTES: &[&str] =
-    &["compiler::primitive", "compiler::lang"];
+pub const TYPE_ATTRIBUTES: &[&str] = &["compiler::primitive", "compiler::lang"];
 /// Compiler hooks a bodiless bundled function may use.
 pub const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
 
@@ -177,8 +176,7 @@ pub(super) fn missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
             return Some((close, "expected attribute arguments in parentheses"));
         };
         return node
-            .child_by_field_name("content")
-            .or_else(|| node.child_by_field_name("contract_arguments"))
+            .child_by_field_name("arguments")
             .is_none()
             .then_some((arguments_close.start_byte(), expected_argument));
     }

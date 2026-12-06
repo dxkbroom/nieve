@@ -4,7 +4,6 @@ aliases: [lang_items, compiler::lang]
 title: Bundled language roles
 description: How bundled declarations identify the types used by control flow.
 ---
-| `documentation` | The attribute that supplies declaration documentation |
 
 The bundled `nv` package uses `#[compiler::lang("role")]` to identify types the checker needs.
 The role follows the declaration if its name changes. User packages cannot supply language roles.
@@ -25,6 +24,7 @@ The role follows the declaration if its name changes. User packages cannot suppl
 | `default_fractional` | The default type of a fractional literal |
 | `default_elements` | Element literals with neither a type prefix nor an expected type |
 | `default_entries` | Entry literals with neither a type prefix nor an expected type |
+| `documentation` | The attribute that supplies declaration documentation |
 
 The bundled control and outcome modules mark compiler-recognized callables with roles too.
 For example, the `try` role tells the checker to capture the deferred action's errors. The

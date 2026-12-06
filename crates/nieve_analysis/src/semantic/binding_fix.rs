@@ -208,6 +208,7 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
         | Expr::Integer(_)
         | Expr::Float(_)
         | Expr::String(_)
+        | Expr::Markdown(_)
         | Expr::NumericLiteral { .. }
         | Expr::Unit(_)
         | Expr::Boolean(_)

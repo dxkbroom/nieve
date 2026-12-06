@@ -107,6 +107,9 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
         for ty in &ast.types {
             writeln!(f, "  Type {}", ty.name.text)?;
         }
+        for attribute in &ast.attributes {
+            writeln!(f, "  Attribute {}", attribute.name.text)?;
+        }
         for constant in &ast.constants {
             binding(f, constant, 1)?;
         }
@@ -372,6 +375,7 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
         Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", literal(value)),
         Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", literal(value)),
         Some(Expr::String(value)) => writeln!(f, "{:indent$}String {}", "", literal(value)),
+        Some(Expr::Markdown(value)) => writeln!(f, "{:indent$}Markdown {}", "", literal(value)),
         Some(Expr::NumericLiteral {
             span: range,
             target,

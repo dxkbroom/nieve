@@ -134,6 +134,14 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
     } else if node.kind() == "identifier"
         && let Some(keyword) = node.child(0)
     {
+        // Contextual annotation labels are valid even when the parser wraps the keyword.
+        if matches!(keyword.kind(), "when" | "as")
+            && let Some(parent) = node.parent()
+            && parent.kind() == "annotation_argument"
+            && parent.child_by_field_name("label") == Some(node)
+        {
+            return;
+        }
         // Ordinary identifiers are leaves. A recovered reserved word wraps its token.
         diagnostics.push(Diagnostic {
             code: "nv::syntax::reserved_keyword",

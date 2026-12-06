@@ -60,19 +60,16 @@ module.exports = grammar({
 
     workspace_source: $ => seq('source', ':', 'workspace', '(', ')'),
 
-    // Keep incomplete attributes attached to the next declaration for diagnostics and completion.
-    annotation: $ => seq('#[', optional(seq(
+    // Keep incomplete attributes attached to the next declaration for recovery and completion.
+    annotation: $ => seq('#[', optional($._annotation_contents), field('close', ']')),
+    _annotation_contents: $ => seq(
       field('name', $.module_path),
-      optional(seq('(',
-        optional(choice(
-          field('content', choice($.string, $.markdown_literal)),
-          field('contract_arguments', $.contract_arguments),
-        )), field('arguments_close', ')'))),
-    )), field('close', ']')),
-    contract_arguments: $ => seq(nonemptyCommaList($.contract_argument), optional(',')),
-    contract_argument: $ => prec(1, seq(
-      optional(seq(field('label', choice('when', $._identifier)), ':')),
-      field('value', choice($._identifier, $.call_expression, $.variant_shorthand, $.boolean)),
+      optional(seq('(', optional(field('arguments', $.annotation_arguments)), field('arguments_close', ')'))),
+    ),
+    annotation_arguments: $ => seq(nonemptyCommaList($.annotation_argument), optional(',')),
+    annotation_argument: $ => prec(1, seq(
+      optional(seq(field('label', choice($.identifier, 'when', 'as')), ':')),
+      field('value', choice($.markdown_literal, $._expression)),
     )),
 
     markdown_literal: $ => seq('#:', 'md', '(', field('text', $.string), ')'),

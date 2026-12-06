@@ -3269,6 +3269,7 @@ impl SemanticModel {
             Expr::Integer(_)
             | Expr::Float(_)
             | Expr::String(_)
+            | Expr::Markdown(_)
             | Expr::NumericLiteral { .. }
             | Expr::Boolean(_)
             | Expr::Unit(_) => true,
@@ -3824,6 +3825,7 @@ impl SemanticModel {
                 ..
             } => self.number(target.text, value, *fractional),
             Expr::String(value) => self.string(value),
+            Expr::Markdown(_) => None,
             Expr::Collection { .. } => self.collection(expression, expected, body, scope),
             Expr::Boolean(_) => Some(Type::Builtin(Primitive::Bool)),
             Expr::Unit(_) => Some(Type::Builtin(Primitive::Unit)),
@@ -6463,9 +6465,11 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::Unit(span)
         | Expr::Pipeline { span, .. }
         | Expr::Compose { span, .. } => span.clone(),
-        Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
-            value.span.clone()
-        }
+        Expr::Integer(value)
+        | Expr::Float(value)
+        | Expr::String(value)
+        | Expr::Markdown(value)
+        | Expr::Boolean(value) => value.span.clone(),
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Dollar { span, .. }

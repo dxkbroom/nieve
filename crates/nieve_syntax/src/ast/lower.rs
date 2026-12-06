@@ -170,28 +170,35 @@ fn module_import(node: Node<'_>, source: &str) -> Option<ModuleImport> {
 
 fn annotations(node: Node<'_>, source: &str) -> Vec<Annotation> {
     children(node, "annotation", |node| {
-        let content = if let Some(list) = node.child_by_field_name("contract_arguments") {
-            AnnotationContent::Arguments(children(list, "contract_argument", |node| Argument {
-                span: node.byte_range(),
-                label: field(node, "label", source),
-                value: expression_field(node, "value", source),
-            }))
-        } else {
-            let content = node.child_by_field_name("content")?;
-            let value = literal(
-                content.child_by_field_name("text").unwrap_or(content),
-                source,
-            )?;
-            if content.kind() == "markdown_literal" {
-                AnnotationContent::Markdown(value)
-            } else {
-                AnnotationContent::String(value)
-            }
+        let name = field(node, "name", source)?;
+        let arguments = node
+            .child_by_field_name("arguments")
+            .map(|list| {
+                children(list, "annotation_argument", |node| Argument {
+                    span: node.byte_range(),
+                    label: field(node, "label", source),
+                    value: expression_field(node, "value", source),
+                })
+            })
+            .unwrap_or_default();
+        let content = match arguments.as_slice() {
+            [
+                Argument {
+                    label: None,
+                    value: Some(Expr::String(value)),
+                    ..
+                },
+            ] => AnnotationContent::String(value.clone()),
+            [
+                Argument {
+                    label: None,
+                    value: Some(Expr::Markdown(value)),
+                    ..
+                },
+            ] => AnnotationContent::Markdown(value.clone()),
+            _ => AnnotationContent::Arguments(arguments),
         };
-        Some(Annotation {
-            name: field(node, "name", source)?,
-            content,
-        })
+        Some(Annotation { name, content })
     })
     .into_iter()
     .flatten()
@@ -608,6 +615,9 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "integer" => literal(node, source).map(Expr::Integer),
         "float" => literal(node, source).map(Expr::Float),
         "string" => literal(node, source).map(Expr::String),
+        "markdown_literal" => {
+            literal(node.child_by_field_name("text")?, source).map(Expr::Markdown)
+        }
         "numeric_literal" => {
             let value = node.child_by_field_name("value")?;
             Some(Expr::NumericLiteral {
@@ -905,9 +915,11 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::Pipeline { span, .. }
         | Expr::Compose { span, .. }
         | Expr::Dollar { span, .. } => span.clone(),
-        Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
-            value.span.clone()
-        }
+        Expr::Integer(value)
+        | Expr::Float(value)
+        | Expr::String(value)
+        | Expr::Markdown(value)
+        | Expr::Boolean(value) => value.span.clone(),
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Collection { span, .. }
@@ -1322,5 +1334,33 @@ mod tests {
             "later"
         );
         assert!(!parsed.syntax_diagnostics().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod annotation_tests {
+    use indoc::indoc;
+
+    use crate::{
+        ast::{AnnotationContent, Expr},
+        parse,
+    };
+
+    #[test]
+    fn annotation_arguments_use_the_expression_grammar() {
+        let source = indoc! {r#"
+            #[sample(items: [1, 2], text: #:md("Notes"))]
+            function f() -> Unit { () }
+        "#};
+        let parsed = parse(source).unwrap();
+        assert!(parsed.syntax_diagnostics().is_empty());
+        let ast = parsed.ast(source);
+        let AnnotationContent::Arguments(arguments) = &ast.functions[0].annotations[0].content
+        else {
+            panic!("expected two annotation arguments");
+        };
+        assert_eq!(arguments.len(), 2);
+        assert!(matches!(arguments[0].value, Some(Expr::Collection { .. })));
+        assert!(matches!(arguments[1].value, Some(Expr::Markdown(_))));
     }
 }

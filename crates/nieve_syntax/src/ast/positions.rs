@@ -263,6 +263,7 @@ impl MapPositions for Expr {
             Self::Integer(literal)
             | Self::Float(literal)
             | Self::String(literal)
+            | Self::Markdown(literal)
             | Self::Boolean(literal) => literal.map_positions(map),
             Self::NumericLiteral {
                 span,
