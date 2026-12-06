@@ -75,17 +75,22 @@ pub(super) fn collection_contract(
 
 pub(super) fn validate_collection_impl(
     model: &mut SemanticModel,
-    owner: ItemKey,
+    record: &super::records::Record,
     implementation: &crate::ast::CollectionImpl,
     contract: &CollectionContract,
     constructor: &FunctionInfo,
-    target: &Type,
+    entry: Option<&Type>,
     collection_impls: &mut CollectionImpls,
 ) {
+    let owner = record.key;
+    let target = &record.ty;
     let CollectionContract { entries, name, .. } = *contract;
     let inputs: Vec<_> = contract.aliases.iter().map(|(_, ty)| ty.clone()).collect();
     let element = if entries {
-        Type::Applied(Primitive::Entry, inputs.clone().into())
+        let Some(entry @ Type::Struct(_)) = entry else {
+            return;
+        };
+        entry.with_nominal_arguments(inputs.clone().into())
     } else {
         inputs[0].clone()
     };
@@ -190,11 +195,11 @@ impl SemanticModel {
             }
         }
         .filter(|primitive| primitive.collection_arity() == Some(arity));
-        let custom = if let Some(Type::Struct(key)) = selected {
+        let custom = if let Some(Type::Struct(shape)) = selected {
             scope
                 .resolver
-                .collection(*key, *entries)
-                .map(|implementation| (implementation, *key))
+                .collection(shape.key, *entries)
+                .map(|implementation| (implementation, shape.key))
         } else {
             None
         };
@@ -218,7 +223,7 @@ impl SemanticModel {
                 Some(Type::Trait(trait_type)) => {
                     Some((DefKey::Item(trait_type.key), SymbolKind::Trait))
                 }
-                Some(Type::Struct(key)) => Some((DefKey::Item(*key), SymbolKind::Struct)),
+                Some(Type::Struct(shape)) => Some((DefKey::Item(shape.key), SymbolKind::Struct)),
                 _ => primitive
                     .and_then(|ty| self.core.info(ty.display()))
                     .map(|info| {
@@ -307,7 +312,7 @@ impl SemanticModel {
         }
         if let Some((implementation, key)) = custom {
             self.record_collection_constructor(implementation.function, Vec::new(), body, span);
-            return Some(Type::Struct(key));
+            return selected.cloned().or_else(|| Some(Type::record(key, 0)));
         }
         let Some(types): Option<Vec<Type>> = types
             .into_iter()

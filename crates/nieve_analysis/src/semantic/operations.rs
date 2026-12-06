@@ -217,7 +217,7 @@ impl Operations {
         }
         let receiver = info.parameters.first()?.ty.as_ref()?;
         let owner = match receiver {
-            Type::Struct(key) => key.file.index(),
+            Type::Struct(shape) => shape.key.file.index(),
             Type::Enum(enumeration) => enumeration.key.file.index(),
             Type::Trait(trait_type) => trait_type.key.file.index(),
             Type::Builtin(_) | Type::Applied(..) => modules.core_file(),

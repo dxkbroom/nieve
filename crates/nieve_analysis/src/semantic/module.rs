@@ -186,7 +186,7 @@ impl ModuleAnalysis {
             model.symbol_for(id, kind).map(|symbol| {
                 (
                     FileId::new(index),
-                    current.with_call_signature(offset, symbol),
+                    current.with_occurrence_signature(offset, symbol),
                 )
             })
         })

@@ -26,7 +26,12 @@ pub(crate) fn declaration(
 ) -> Proof {
     if block.is_none() {
         return Proof {
-            verified: if bundled && core::valid_hook(function.intrinsic.as_deref(), function) {
+            verified: if bundled
+                && core::valid_hook(
+                    function.intrinsic.as_deref(),
+                    function,
+                    resolver.type_named("nv::collections::Entry"),
+                ) {
                 Contracts::from_declarations(&function.contracts)
             } else {
                 Contracts::default()

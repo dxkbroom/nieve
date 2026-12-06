@@ -140,7 +140,7 @@ fn match_argument(
         ref function,
         ..
     } = *expected
-        && target.key() == Some(**function)
+        && target.type_parameter_owner() == Some(**function)
         && let Some(variable) = substitutions.get(slot)
     {
         if let Some(previous) = variable {
@@ -189,8 +189,10 @@ fn match_argument(
         }
         return Ok(());
     }
-    if let (Type::Enum(left), Type::Enum(right)) = (expected, actual)
+    if let (Type::Struct(left), Type::Struct(right)) | (Type::Enum(left), Type::Enum(right)) =
+        (expected, actual)
         && left.key == right.key
+        && left.arguments.len() == right.arguments.len()
     {
         for (expected, actual) in left.arguments.iter().zip(right.arguments.iter()) {
             match_argument(

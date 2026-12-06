@@ -125,9 +125,10 @@ impl SemanticModel {
     ) -> Option<(Place, Type)> {
         let (place, ty) = if let Expr::Field { base, name, .. } = expression {
             let (mut place, base_ty) = self.stable_place(base, body, scope)?;
-            let Type::Struct(key) = base_ty else {
+            let Type::Struct(shape) = base_ty else {
                 return None;
             };
+            let key = shape.key;
             let builder = scope.resolver.function(BodyKey::Item(key));
             let (index, field) = builder
                 .parameters
@@ -138,7 +139,7 @@ impl SemanticModel {
                 return None;
             }
             place.fields.push(name.text);
-            (place, field.ty.clone()?)
+            (place, shape.member_type(field.ty.as_ref())?)
         } else {
             self.root_place(expression, body)?
         };

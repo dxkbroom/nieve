@@ -68,6 +68,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             span: node.byte_range(),
             public: node.child_by_field_name("visibility").is_some(),
             name: field(node, "name", source),
+            type_parameters: type_parameters(node, source),
             fields: children(node, "struct_field", |field_node| Field {
                 span: field_node.byte_range(),
                 name: field(field_node, "name", source),
@@ -355,7 +356,10 @@ fn effect_spec(node: Node<'_>, source: &str) -> EffectSpec {
         span: node.byte_range(),
         suspends: set.child_by_field_name("suspends").is_some(),
         errors: type_field(set, "errors", source),
-        projection: field(node, "projection", source),
+        projection: node
+            .child_by_field_name("projection")
+            .filter(|projection| projection.kind() != "incomplete_effect_projection")
+            .and_then(|projection| text(projection, source)),
     }
 }
 

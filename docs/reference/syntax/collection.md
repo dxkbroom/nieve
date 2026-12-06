@@ -62,7 +62,9 @@ When distinct overloads can accept the same bare initializer, the call is ambigu
 prefix such as `HashSet [1, 2]` can select one. The language server offers fixes for viable targets.
 
 Use [`for`](loops.md#iterate-with-for) to iterate over a collection. A map yields pairs of type
-`Entry<K, V>`, which you can destructure with `Entry(key:, value:)`.
+`Entry<K, V>`, a struct with immutable `key: K` and `value: V` fields. Read them as
+`entry.key` and `entry.value` or destructure with `Entry(key:, value:)`. Construct an entry with
+`Entry(key: "zone", value: 3)`.
 
 ## Custom collections
 

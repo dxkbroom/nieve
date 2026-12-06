@@ -42,9 +42,11 @@ pub trait FromEntries {
     function from_entries(_ input: Vec<Entry<Key, Value>>) -> Self;
 }
 
-#[meta::doc(#:md("A key-value pair with fields `key: K` and `value: V`. Maps iterate over entries."))]
-#[compiler::primitive("entry")]
-pub type Entry<K, V>;
+// Maps iterate over key-value entries.
+pub struct Entry<K, V> {
+    key: K,
+    value: V,
+}
 
 enum CollectionIterator<T> {
     End,

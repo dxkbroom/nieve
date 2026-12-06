@@ -6,11 +6,7 @@ use super::{
     BodyKey, EffectSet, FunctionInfo, FunctionKey, ItemKey, Name, Scope, SemanticModel, Type,
     TypeLookup, TypeScope,
 };
-use crate::semantic::{
-    module::Modules,
-    source_text::Input,
-    types::{EnumType, TraitType},
-};
+use crate::semantic::{module::Modules, source_text::Input, types::TraitType};
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Bounds {
@@ -204,7 +200,7 @@ impl Traits {
         self.implementations.push(Implementation {
             file: owner.file.index(),
             public: false,
-            receiver: Type::Struct(owner),
+            receiver: Type::record(owner, 0),
             parameters: 0,
             conformance: Conformance {
                 trait_type: Arc::new(trait_type),
@@ -300,7 +296,7 @@ fn match_receiver(pattern: &Type, receiver: &Type, arguments: &mut [Option<Type>
         (Type::Applied(left, left_arguments), Type::Applied(right, right_arguments)) => {
             left == right && recurse(left_arguments, right_arguments, arguments)
         }
-        (Type::Enum(left), Type::Enum(right)) => {
+        (Type::Struct(left), Type::Struct(right)) | (Type::Enum(left), Type::Enum(right)) => {
             left.key == right.key && recurse(&left.arguments, &right.arguments, arguments)
         }
         (pattern, receiver) => pattern == receiver,
@@ -805,14 +801,8 @@ fn replace_associated(value: &Type, receiver: &Type, trait_type: &TraitType) -> 
         Type::Applied(name, args) => {
             Type::Applied(*name, args.iter().map(replace).collect::<Option<_>>()?)
         }
-        Type::Enum(enumeration) => Type::Enum(Arc::new(EnumType {
-            arguments: enumeration
-                .arguments
-                .iter()
-                .map(replace)
-                .collect::<Option<_>>()?,
-            ..(**enumeration).clone()
-        })),
+        Type::Struct(shape) | Type::Enum(shape) => value
+            .with_nominal_arguments(shape.arguments.iter().map(replace).collect::<Option<_>>()?),
         Type::Union(members) => {
             Type::union(members.iter().map(replace).collect::<Option<Vec<_>>>()?)
         }
@@ -1122,14 +1112,13 @@ impl Scope<'_> {
                 .instances(subject, caller)
                 .find_map(|instance| instance.associated_type(name).cloned())
                 .unwrap_or(ty),
-            Type::Enum(enumeration) => Type::Enum(Arc::new(EnumType {
-                arguments: enumeration
+            Type::Struct(ref shape) | Type::Enum(ref shape) => ty.with_nominal_arguments(
+                shape
                     .arguments
                     .iter()
                     .map(|arg| self.materialize(arg.clone(), caller))
                     .collect(),
-                ..(*enumeration).clone()
-            })),
+            ),
             Type::Applied(primitive, arguments) => Type::Applied(
                 primitive,
                 arguments

@@ -556,72 +556,30 @@ impl SemanticModel {
         let shorthand = dot.is_some();
         let path = normalize(name.text.as_str());
         if !shorthand
-            && let Some(info) = context
-                .scope
-                .resolver
-                .builtin_alias(&path)
-                .or_else(|| self.core.info(&path))
-            && info.primitive == Primitive::Entry
+            && let Some(record @ Type::Struct(shape)) = context.scope.resolver.type_named(&path)
         {
+            let key = shape.key;
+            let member = expected.and_then(|expected| expected.members().iter()
+                .find(|ty| matches!(ty, Type::Struct(member) if member.key == key && (shape.arguments.is_empty() || member.arguments == shape.arguments))));
+            self.check_pattern_type(expected, Some(member.unwrap_or(record)), &name.span);
+            let member_shape = match member {
+                Some(Type::Struct(member)) => member,
+                _ => shape,
+            };
             self.references.push(Reference {
                 span: name.span.clone(),
-                target: DefKey::BuiltinType {
-                    module: info.module,
-                    declaration: info.declaration,
-                },
-                kind: SymbolKind::BuiltinType,
-            });
-            let matching = expected.and_then(|ty| {
-                ty.members().iter().find_map(|member| match member {
-                    Type::Applied(Primitive::Entry, arguments) => Some(arguments),
-                    _ => None,
-                })
-            });
-            if matching.is_none() && expected.is_some_and(|ty| !ty.is_never()) {
-                self.report(
-                    "nv::semantic::pattern_type",
-                    format!(
-                        "`Entry` cannot match a value of type `{}`",
-                        expected.unwrap()
-                    ),
-                    name.span.clone(),
-                );
-            }
-            let fields: Vec<_> = ["key", "value"]
-                .into_iter()
-                .enumerate()
-                .map(|(index, field)| PatternField {
-                    name: Some(Name::new(field)),
-                    ty: matching.and_then(|arguments| arguments.get(index)).cloned(),
-                    definition: None,
-                })
-                .collect();
-            self.record_pattern_fields(arguments_start, &fields);
-            let fields = self.resolve_pattern_fields(
-                name,
-                arguments.unwrap_or_default(),
-                rest,
-                &fields,
-                context,
-            );
-            return CheckedPattern::Case(Constructor::Entry, fields);
-        }
-        if !shorthand && let Some(Type::Struct(key)) = context.scope.resolver.type_named(&path) {
-            self.check_pattern_type(expected, Some(&Type::Struct(*key)), &name.span);
-            self.references.push(Reference {
-                span: name.span.clone(),
-                target: DefKey::Item(*key),
+                target: DefKey::Item(key),
                 kind: SymbolKind::Struct,
             });
-            let builder = context.scope.resolver.function(super::BodyKey::Item(*key));
+            let builder = context.scope.resolver.function(super::BodyKey::Item(key));
             let fields: Vec<_> = builder
                 .parameters
                 .iter()
                 .enumerate()
                 .map(|(index, field)| PatternField {
                     name: field.label,
-                    ty: field.ty.clone(),
-                    definition: Some(DefKey::Field { owner: *key, index }),
+                    ty: member_shape.member_type(field.ty.as_ref()),
+                    definition: Some(DefKey::Field { owner: key, index }),
                 })
                 .collect();
             self.record_pattern_fields(arguments_start, &fields);
@@ -632,7 +590,7 @@ impl SemanticModel {
                 &fields,
                 context,
             );
-            return CheckedPattern::Case(Constructor::Struct(*key), fields);
+            return CheckedPattern::Case(Constructor::Struct(key), fields);
         }
         let enum_variant = if shorthand {
             match expected {

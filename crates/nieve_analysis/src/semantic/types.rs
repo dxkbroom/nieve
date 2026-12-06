@@ -37,7 +37,6 @@ pub(crate) enum Primitive {
     HashMap,
     IndexMap,
     TreeMap,
-    Entry,
     Any,
     Bool,
     Never,
@@ -70,7 +69,6 @@ impl Primitive {
         Self::HashMap,
         Self::IndexMap,
         Self::TreeMap,
-        Self::Entry,
         Self::Any,
         Self::Bool,
         Self::Never,
@@ -106,7 +104,6 @@ impl Primitive {
             Self::HashSet => "set",
             Self::HashMap => "map",
             Self::IndexMap => "index_map",
-            Self::Entry => "entry",
             Self::Any => "any",
             Self::Bool => "bool",
             Self::Never => "never",
@@ -159,7 +156,6 @@ impl Primitive {
             Self::HashMap => "HashMap",
             Self::IndexMap => "IndexMap",
             Self::TreeMap => "TreeMap",
-            Self::Entry => "Entry",
             Self::Any => "Any",
             Self::Bool => "Bool",
             Self::Never => "Never",
@@ -176,8 +172,8 @@ pub(crate) enum Type {
     Builtin(Primitive),
     Hole,
     Applied(Primitive, Arc<[Type]>),
-    Struct(ItemKey),
-    Enum(Arc<EnumType>),
+    Struct(Arc<NominalType>),
+    Enum(Arc<NominalType>),
     Trait(Arc<TraitType>),
     Associated {
         subject: Option<Box<Type>>,
@@ -195,10 +191,16 @@ pub(crate) enum Type {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct EnumType {
+pub(crate) struct NominalType {
     pub key: ItemKey,
     pub arity: usize,
     pub arguments: Arc<[Type]>,
+}
+
+impl NominalType {
+    pub(super) fn member_type(&self, ty: Option<&Type>) -> Option<Type> {
+        ty?.substitute(&self.arguments.iter().cloned().map(Some).collect::<Vec<_>>())
+    }
 }
 
 /// A trait applied to its ordinary and associated arguments.
@@ -403,8 +405,8 @@ impl Type {
 
     pub(super) fn runtime_testable(&self) -> bool {
         match self {
-            Self::Builtin(_) | Self::Struct(_) => true,
-            Self::Enum(enumeration) => enumeration.arity == 0,
+            Self::Builtin(_) => true,
+            Self::Struct(shape) | Self::Enum(shape) => shape.arity == 0,
             _ => false,
         }
     }
@@ -636,9 +638,32 @@ impl Extend<Type> for EffectSet {
 }
 
 impl Type {
+    pub(super) fn record(key: ItemKey, arity: usize) -> Self {
+        Self::Struct(Arc::new(NominalType {
+            key,
+            arity,
+            arguments: Arc::new([]),
+        }))
+    }
+
+    pub(super) fn with_nominal_arguments(&self, arguments: Arc<[Type]>) -> Self {
+        let with = |shape: &NominalType| {
+            Arc::new(NominalType {
+                key: shape.key,
+                arity: shape.arity,
+                arguments,
+            })
+        };
+        match self {
+            Self::Struct(shape) => Self::Struct(with(shape)),
+            Self::Enum(shape) => Self::Enum(with(shape)),
+            _ => unreachable!("only structs and enums have nominal arguments"),
+        }
+    }
+
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
-            Self::Builtin(_) | Self::Hole | Self::Struct(_) => Some(self.clone()),
+            Self::Builtin(_) | Self::Hole => Some(self.clone()),
             Self::Trait(trait_type) => trait_type
                 .map_types(|ty| ty.substitute(types))
                 .map(|ty| Self::Trait(Arc::new(ty))),
@@ -649,15 +674,15 @@ impl Type {
                 },
                 name: *name,
             }),
-            Self::Enum(enumeration) => Some(Self::Enum(Arc::new(EnumType {
-                key: enumeration.key,
-                arity: enumeration.arity,
-                arguments: enumeration
-                    .arguments
-                    .iter()
-                    .map(|ty| ty.substitute(types))
-                    .collect::<Option<_>>()?,
-            }))),
+            Self::Struct(shape) | Self::Enum(shape) => Some(
+                self.with_nominal_arguments(
+                    shape
+                        .arguments
+                        .iter()
+                        .map(|ty| ty.substitute(types))
+                        .collect::<Option<_>>()?,
+                ),
+            ),
             Self::Parameter { index, .. } => types
                 .get(*index)
                 .cloned()
@@ -706,15 +731,13 @@ impl Type {
                     .map(|ty| Box::new(ty.partially_substitute(types))),
                 name: *name,
             },
-            Self::Enum(enumeration) => Self::Enum(Arc::new(EnumType {
-                key: enumeration.key,
-                arity: enumeration.arity,
-                arguments: enumeration
+            Self::Struct(shape) | Self::Enum(shape) => self.with_nominal_arguments(
+                shape
                     .arguments
                     .iter()
                     .map(|ty| ty.partially_substitute(types))
                     .collect(),
-            })),
+            ),
             Self::Applied(name, arguments) => Self::Applied(
                 *name,
                 arguments
@@ -754,7 +777,9 @@ impl Type {
             Self::Hole => true,
             Self::Trait(trait_type) => trait_type.arguments.iter().any(Self::contains_hole),
             Self::Associated { subject, .. } => subject.as_deref().is_some_and(Self::contains_hole),
-            Self::Enum(enumeration) => enumeration.arguments.iter().any(Self::contains_hole),
+            Self::Struct(shape) | Self::Enum(shape) => {
+                shape.arguments.iter().any(Self::contains_hole)
+            }
             Self::Applied(_, args) => args.iter().any(Self::contains_hole),
             Self::Function(function) => {
                 function
@@ -782,7 +807,7 @@ impl Display for Type {
             }
             return f.write_str(">");
         }
-        if let Self::Enum(enumeration) = self
+        if let Self::Struct(enumeration) | Self::Enum(enumeration) = self
             && !enumeration.arguments.is_empty()
         {
             write!(f, "{}<", enumeration.key.name)?;
@@ -831,8 +856,7 @@ impl Display for Type {
         }
         f.write_str(match self {
             Self::Builtin(primitive) => primitive.display(),
-            Self::Struct(key) => key.name.as_str(),
-            Self::Enum(enumeration) => enumeration.key.name.as_str(),
+            Self::Struct(shape) | Self::Enum(shape) => shape.key.name.as_str(),
             Self::Parameter { name, .. } => name.as_str(),
             Self::Hole => "?",
             Self::Applied(..)
@@ -862,7 +886,7 @@ mod tests {
     }
 
     fn error(name: &str, index: usize) -> Type {
-        Type::Struct(ItemKey::new(0, ItemKind::Struct, Name::new(name), index))
+        Type::record(ItemKey::new(0, ItemKind::Struct, Name::new(name), index), 0)
     }
 
     #[test]

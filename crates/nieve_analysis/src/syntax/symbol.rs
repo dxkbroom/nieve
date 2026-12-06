@@ -6,6 +6,55 @@ use super::Completion;
 use super::{CompletionEdit, argument_label, call};
 use crate::semantic::{ItemKey, SemanticModel, Symbol, SymbolKind};
 
+pub(super) fn exclusive_completions<'a>(
+    root: Node<'_>,
+    source: &str,
+    offset: usize,
+    semantic: &SemanticModel,
+) -> Option<Vec<Completion<'a>>> {
+    let before = source.get(..offset)?;
+    if offset
+        .checked_sub(1)
+        .and_then(|start| root.descendant_for_byte_range(start, offset))
+        .is_some_and(|node| node.kind() == "comment")
+    {
+        return None;
+    }
+    let prefix = before
+        .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()?;
+    let start = offset - prefix.len();
+    if let Some(jump) = call::tokens_before(root, start).next()
+        && matches!(jump.kind(), "break" | "continue")
+        && source[jump.end_byte()..start]
+            .chars()
+            .all(|c| matches!(c, ' ' | '\t'))
+        && jump.end_byte() < start
+        && let Some((_, labels)) = semantic
+            .jump_labels
+            .iter()
+            .find(|(at, _)| *at == jump.start_byte())
+    {
+        return Some(
+            labels
+                .iter()
+                .filter(|label| label.as_str().starts_with(prefix))
+                .map(|label| Completion {
+                    name: label.to_string().into(),
+                    signature: format!("loop label {label}").into(),
+                    kind: SymbolKind::Reference,
+                    edit: Some(CompletionEdit {
+                        range: start..identifier_end(source, offset),
+                        replacement: label.to_string(),
+                        snippet: None,
+                    }),
+                })
+                .collect(),
+        );
+    }
+    effect_projection_completions(before, start, prefix, semantic)
+}
+
 pub(super) fn completions<'a>(
     root: Node<'_>,
     source: &'a str,
@@ -28,30 +77,6 @@ pub(super) fn completions<'a>(
         .next()
         .unwrap_or_default();
     let prefix_start = offset - prefix.len();
-    if let Some(jump) = call::tokens_before(root, prefix_start).next()
-        && matches!(jump.kind(), "break" | "continue")
-        && !source[jump.end_byte()..prefix_start].is_empty()
-        && !source[jump.end_byte()..prefix_start].contains('\n')
-        && let Some((_, labels)) = semantic
-            .jump_labels
-            .iter()
-            .find(|(at, _)| *at == jump.start_byte())
-    {
-        return labels
-            .iter()
-            .filter(|label| label.as_str().starts_with(prefix))
-            .map(|label| Completion {
-                name: label.to_string().into(),
-                signature: format!("loop label {label}").into(),
-                kind: SymbolKind::Reference,
-                edit: Some(CompletionEdit {
-                    range: prefix_start..identifier_end(source, offset),
-                    replacement: label.to_string(),
-                    snippet: None,
-                }),
-            })
-            .collect();
-    }
     if let Some(base) = before[..prefix_start].trim_end().strip_suffix('.') {
         let end = before[..prefix_start]
             .rfind('.')
@@ -60,31 +85,32 @@ pub(super) fn completions<'a>(
             .record_expressions
             .iter()
             .rev()
-            .find(|(offset, _)| *offset == end)
-            .map_or_else(Vec::new, |(_, key)| {
-                let fields =
-                    semantic
-                        .fields
-                        .get(key)
-                        .into_iter()
-                        .flatten()
-                        .map(|field| Completion {
-                            name: field.name.to_string().into(),
-                            signature: field.signature.clone().into(),
-                            kind: SymbolKind::Field,
-                            edit: None,
-                        });
-                let methods = semantic
-                    .methods
-                    .get(key)
+            .find(|record| record.offset == end)
+            .map_or_else(Vec::new, |record| {
+                let fields = record
+                    .specialized_fields
+                    .as_ref()
+                    .or_else(|| semantic.fields.get(&record.key))
                     .into_iter()
                     .flatten()
-                    .map(|method| Completion {
-                        name: method.name.to_string().into(),
-                        signature: method.signature.clone().into(),
-                        kind: SymbolKind::Function,
+                    .map(|field| Completion {
+                        name: field.name.to_string().into(),
+                        signature: field.signature.clone().into(),
+                        kind: SymbolKind::Field,
                         edit: None,
                     });
+                let methods =
+                    semantic
+                        .methods
+                        .get(&record.key)
+                        .into_iter()
+                        .flatten()
+                        .map(|method| Completion {
+                            name: method.name.to_string().into(),
+                            signature: method.signature.clone().into(),
+                            kind: SymbolKind::Function,
+                            edit: None,
+                        });
                 fields
                     .chain(methods)
                     .filter(|item| item.name.starts_with(prefix))
@@ -114,9 +140,6 @@ pub(super) fn completions<'a>(
             return fields;
         }
         return enum_variant_completions(root, source, offset, end, prefix_start, prefix, semantic);
-    }
-    if let Some(items) = effect_projection_completions(before, prefix_start, prefix, semantic) {
-        return items;
     }
     if let Some(items) =
         qualified_enum_variants(before, source, offset, prefix_start, prefix, semantic)
@@ -1111,6 +1134,37 @@ function sample() -> Point {
             let items = analyzed.completions(offset + name.len());
             assert_eq!(items.len(), 1);
             assert_eq!(items[0].name, "outer");
+        }
+    }
+
+    #[test]
+    fn completes_and_hovers_typed_entry_fields() {
+        for marked in [
+            indoc::indoc! {r#"
+                function quota(_ entry: Entry<String, Int>) -> Int {
+                    entry.¦value
+                }
+            "#},
+            indoc::indoc! {r#"
+                function quota(_ counts: IndexMap<String, Int>) -> Int {
+                    for entry in counts {
+                        return entry.¦value;
+                    }
+                    0
+                }
+            "#},
+        ] {
+            let offset = marked.find('¦').unwrap();
+            let source = marked.replace('¦', "");
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let items = analyzed.completions(offset);
+            let signatures: Vec<_> = items.iter().map(|item| item.signature.as_ref()).collect();
+            assert_eq!(signatures, ["let key: String", "let value: Int"]);
+            let (_, hover) = analyzed
+                .analysis()
+                .symbol_at(crate::FileId::new(0), offset)
+                .unwrap();
+            assert_eq!(hover.signature, "let value: Int");
         }
     }
 

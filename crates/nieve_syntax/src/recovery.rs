@@ -78,7 +78,12 @@ fn contains(parent: Node<'_>, child: Node<'_>) -> bool {
     range.start <= child.start && child.end <= range.end
 }
 
-fn pattern_missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
+fn missing_recovered_part(node: Node<'_>) -> Option<(usize, &'static str)> {
+    if let Some(keyword) = node.child_by_field_name("effects_keyword")
+        && node.child_by_field_name("effects").is_none()
+    {
+        return Some((keyword.end_byte(), "expected an effect after `effects`"));
+    }
     if node.kind() == "pattern_arguments"
         && let Some(comma) = node.child_by_field_name("missing_first")
     {
@@ -97,6 +102,7 @@ fn pattern_missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
         "constructor_pattern" if node.child_by_field_name("name").is_none() => {
             "expected a variant name"
         }
+        "incomplete_effect_projection" => "expected an associated effect name",
         "pattern_path" if node.child_by_field_name("member").is_none() => "expected a path member",
         "pattern_arguments" if node.child_by_field_name("close").is_none() => "expected `)`",
         _ => return None,
@@ -157,7 +163,7 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
             });
         }
         if diagnostics.len() == start
-            && let Some((offset, message)) = pattern_missing_part(node)
+            && let Some((offset, message)) = missing_recovered_part(node)
         {
             diagnostics.push(Diagnostic {
                 code: "nv::syntax::missing_token",

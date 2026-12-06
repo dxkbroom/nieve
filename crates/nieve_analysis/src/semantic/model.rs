@@ -129,6 +129,15 @@ impl FunctionInfo {
         }
     }
 
+    pub(super) fn type_parameter_owner(&self) -> Option<FunctionKey> {
+        self.owner
+            .map(ItemKey::struct_binder)
+            .or_else(|| match self.body {
+                BodyKey::Item(item) => Some(item.struct_binder()),
+                _ => self.key(),
+            })
+    }
+
     /// Prepare a declaration for body inference: item-relative parameter binding spans and
     /// signature fragments that do not depend on the file-wide coordinate map.
     pub(crate) fn itemize_parameters(&mut self, map: &dyn Fn(Range<usize>) -> Range<usize>) {
@@ -194,6 +203,9 @@ pub(crate) struct CallableParameter {
     pub(crate) has_default: bool,
 }
 
+/// One callable's associated effects, indexed by the callable's source span.
+pub(crate) type EffectCompletions = (Range<usize>, Vec<(Name, Name)>);
+
 /// Resolved declarations, references and semantic diagnostics for one source file.
 #[derive(Clone)]
 pub struct SemanticModel {
@@ -207,9 +219,10 @@ pub struct SemanticModel {
     pub(crate) operations: Vec<Name>,
     pub(crate) visible_callables: Vec<(usize, usize)>,
     pub(crate) visible_structs: Vec<(usize, usize)>,
-    pub(crate) effect_completions: Vec<(Range<usize>, Vec<(Name, Name)>)>,
+    pub(crate) effect_completions: Vec<EffectCompletions>,
     pub(crate) member_methods: Vec<(usize, Vec<FieldSymbol>)>,
-    pub(crate) record_expressions: Vec<(usize, ItemKey)>,
+    pub(crate) record_expressions: Vec<RecordExpression>,
+    pub(super) field_signatures: Vec<(Range<usize>, String)>,
     /// Byte offset of `.` in a contextual variant shorthand, with the expected enum.
     pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
     pub(crate) enum_variants: HashMap<ItemKey, Vec<EnumVariantSymbol>>,
@@ -261,6 +274,13 @@ pub(crate) struct MatchPattern {
     pub(crate) signature: String,
     pub(crate) kind: SymbolKind,
     pub(crate) variant: Option<Name>,
+}
+
+#[derive(Clone)]
+pub(crate) struct RecordExpression {
+    pub(crate) offset: usize,
+    pub(crate) key: ItemKey,
+    pub(crate) specialized_fields: Option<Vec<FieldSymbol>>,
 }
 
 #[derive(Clone)]
@@ -334,8 +354,11 @@ impl SemanticModel {
         for (offset, _) in &mut self.member_methods {
             position(offset);
         }
-        for (offset, _) in &mut self.record_expressions {
-            position(offset);
+        for record in &mut self.record_expressions {
+            position(&mut record.offset);
+        }
+        for (span, _) in &mut self.field_signatures {
+            range(span);
         }
         for (offset, _) in &mut self.enum_shorthands {
             position(offset);
@@ -402,7 +425,9 @@ impl SemanticModel {
         self.member_methods
             .extend(body.member_methods.iter().cloned());
         self.record_expressions
-            .extend(body.record_expressions.iter().copied());
+            .extend(body.record_expressions.iter().cloned());
+        self.field_signatures
+            .extend(body.field_signatures.iter().cloned());
         self.enum_shorthands
             .extend(body.enum_shorthands.iter().copied());
         self.enum_variants.extend(
@@ -444,16 +469,22 @@ impl SemanticModel {
     pub fn symbol_at(&self, offset: usize) -> Option<Symbol> {
         let (id, kind) = self.occurrence_at(offset)?;
         self.symbol_for(id, kind)
-            .map(|symbol| self.with_call_signature(offset, symbol))
+            .map(|symbol| self.with_occurrence_signature(offset, symbol))
     }
 
     pub(crate) fn call_at(&self, offset: usize) -> Option<&ResolvedCall> {
         self.calls.iter().find(|call| contains(&call.span, offset))
     }
 
-    pub(crate) fn with_call_signature(&self, offset: usize, mut symbol: Symbol) -> Symbol {
+    pub(crate) fn with_occurrence_signature(&self, offset: usize, mut symbol: Symbol) -> Symbol {
         if let Some(call) = self.call_at(offset) {
             symbol.signature = Cow::Owned(call.signature.clone());
+        } else if let Some((_, signature)) = self
+            .field_signatures
+            .iter()
+            .find(|(span, _)| contains(span, offset))
+        {
+            symbol.signature = Cow::Owned(signature.clone());
         }
         symbol
     }

@@ -1345,16 +1345,28 @@
           "type": "SEQ",
           "members": [
             {
-              "type": "STRING",
-              "value": "effects"
+              "type": "FIELD",
+              "name": "effects_keyword",
+              "content": {
+                "type": "STRING",
+                "value": "effects"
+              }
             },
             {
-              "type": "FIELD",
-              "name": "effects",
-              "content": {
-                "type": "SYMBOL",
-                "name": "effect_specification"
-              }
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "FIELD",
+                  "name": "effects",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "effect_specification"
+                  }
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
             }
           ]
         }
@@ -1383,6 +1395,27 @@
               }
             ]
           }
+        },
+        {
+          "type": "FIELD",
+          "name": "projection",
+          "content": {
+            "type": "SYMBOL",
+            "name": "incomplete_effect_projection"
+          }
+        }
+      ]
+    },
+    "incomplete_effect_projection": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_identifier"
+        },
+        {
+          "type": "STRING",
+          "value": "::"
         }
       ]
     },
@@ -2293,6 +2326,22 @@
             "type": "SYMBOL",
             "name": "_identifier"
           }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "type_parameters",
+              "content": {
+                "type": "SYMBOL",
+                "name": "type_parameters"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         },
         {
           "type": "STRING",
@@ -5837,6 +5886,13 @@
     }
   ],
   "conflicts": [
+    [
+      "_effect_clause"
+    ],
+    [
+      "incomplete_effect_projection",
+      "qualified_name"
+    ],
     [
       "collection_impl",
       "type_name"
