@@ -1,5 +1,6 @@
 use super::{
-    Body, Expr, Name, Primitive, Range, Scope, SemanticModel, Text, Type, differs, expression_span,
+    Body, Declaration, DefKey, Expr, Name, Primitive, Range, Reference, Scope, SemanticModel,
+    SymbolKind, Text, Type, differs, expression_span,
 };
 use crate::ast::{JumpKind, WhileLoop};
 use std::collections::HashSet;
@@ -44,7 +45,7 @@ impl<'s> LambdaFrame<'s> {
 #[derive(Clone, Copy)]
 pub(super) struct LoopFrame<'s> {
     parent: Option<&'s Self>,
-    label: Option<Name>,
+    label: Option<(Name, DefKey)>,
     lambda_depth: usize,
     defer_depth: usize,
 }
@@ -57,9 +58,9 @@ impl LoopFrame<'_> {
 
 impl SemanticModel {
     pub(super) fn loop_frame<'s>(&mut self, label: Option<&Text>, body: Body<'s>) -> LoopFrame<'s> {
-        let name = label.map(|label| label.text);
         if let Some(label) = label
-            && LoopFrame::enclosing(body.loop_frame).any(|outer| outer.label == Some(label.text))
+            && LoopFrame::enclosing(body.loop_frame)
+                .any(|outer| outer.label.is_some_and(|(name, _)| name == label.text))
         {
             self.report(
                 "nv::semantic::duplicate_loop_label",
@@ -67,9 +68,23 @@ impl SemanticModel {
                 label.span.clone(),
             );
         }
+        let label = label.map(|label| {
+            let owner = body.function.body;
+            let ordinal = self.declarations.iter().filter(|declaration| {
+                matches!(declaration.id, DefKey::LoopLabel { owner: other, .. } if other == owner)
+            }).count();
+            let id = DefKey::LoopLabel { owner, ordinal };
+            self.declarations.push(Declaration {
+                id,
+                span: label.span.clone(),
+                signature: format!("loop label {}", label.text).into(),
+                kind: SymbolKind::Reference,
+            });
+            (label.text, id)
+        });
         LoopFrame {
             parent: body.loop_frame,
-            label: name,
+            label,
             lambda_depth: body.lambda.map_or(0, |lambda| lambda.depth),
             defer_depth: body.defer_depth,
         }
@@ -209,8 +224,17 @@ impl SemanticModel {
         } else {
             "continue"
         };
-        let frame = LoopFrame::enclosing(body.loop_frame)
-            .find(|frame| label.is_none_or(|label| frame.label == Some(label.text)));
+        let labels = LoopFrame::enclosing(body.loop_frame)
+            .filter(|frame| {
+                frame.defer_depth == body.defer_depth
+                    && !LambdaFrame::escapes_between(body.lambda, frame.lambda_depth)
+            })
+            .filter_map(|frame| frame.label.map(|(name, _)| name))
+            .collect();
+        self.jump_labels.push((span.start, labels));
+        let frame = LoopFrame::enclosing(body.loop_frame).find(|frame| {
+            label.is_none_or(|label| frame.label.is_some_and(|(name, _)| name == label.text))
+        });
         let Some(frame) = frame else {
             if let Some(label) = label {
                 self.report(
@@ -231,6 +255,13 @@ impl SemanticModel {
             }
             return;
         };
+        if let (Some(label), Some((_, target))) = (label, frame.label) {
+            self.references.push(Reference {
+                span: label.span.clone(),
+                target,
+                kind: SymbolKind::Reference,
+            });
+        }
         if frame.defer_depth != body.defer_depth {
             self.jump_out_of_defer(keyword, span);
         } else {

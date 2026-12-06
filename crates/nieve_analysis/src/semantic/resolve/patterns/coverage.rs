@@ -174,7 +174,10 @@ impl Coverage<'_> {
         Some(rest)
     }
 
-    fn constructors(&self, ty: Option<&Type>) -> Option<Vec<(Constructor, Vec<Option<Type>>)>> {
+    pub(super) fn constructors(
+        &self,
+        ty: Option<&Type>,
+    ) -> Option<Vec<(Constructor, Vec<Option<Type>>)>> {
         Some(match ty? {
             Type::Builtin(Primitive::Bool) => vec![
                 (Constructor::Bool(false), Vec::new()),

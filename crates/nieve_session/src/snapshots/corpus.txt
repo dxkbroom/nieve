@@ -3975,10 +3975,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -3993,10 +3999,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4011,10 +4023,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4029,10 +4047,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4047,10 +4071,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4065,10 +4095,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4083,10 +4119,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4101,10 +4143,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4119,10 +4167,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4137,10 +4191,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4155,10 +4215,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4173,10 +4239,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4191,10 +4263,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4209,10 +4287,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4227,10 +4311,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4245,10 +4335,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4263,10 +4359,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4281,10 +4383,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4299,10 +4407,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4317,10 +4431,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4335,10 +4455,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4353,10 +4479,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4371,10 +4503,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4389,10 +4527,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4407,10 +4551,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4425,10 +4575,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4443,10 +4599,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4461,10 +4623,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4479,10 +4647,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4497,10 +4671,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4515,10 +4695,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4533,10 +4719,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4551,10 +4743,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4569,10 +4767,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4587,10 +4791,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4605,10 +4815,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4623,10 +4839,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4641,10 +4863,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4659,10 +4887,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4677,10 +4911,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4695,10 +4935,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4713,10 +4959,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4731,10 +4983,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4749,10 +5007,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4767,10 +5031,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4785,10 +5055,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4803,10 +5079,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4821,10 +5103,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4839,10 +5127,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4857,10 +5151,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4875,10 +5175,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4893,10 +5199,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4911,10 +5223,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4929,10 +5247,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4947,10 +5271,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4965,10 +5295,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -4983,10 +5319,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5001,10 +5343,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5019,10 +5367,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5037,10 +5391,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5055,10 +5415,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5073,10 +5439,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5091,10 +5463,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5109,10 +5487,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5127,10 +5511,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5145,10 +5535,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5163,10 +5559,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5181,10 +5583,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5199,10 +5607,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5217,10 +5631,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5235,10 +5655,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5253,10 +5679,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5271,10 +5703,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == syntax/valid
 -- syntax/valid/while_loops.nv
 @9 Function syntax/valid/while_loops.nv:9..13 function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit
@@ -5289,10 +5727,16 @@ diag nv::syntax::unexpected_input 29..30
   definition Some("<bundled nv>/src/core.nv:188..192") references syntax/valid/while_loops.nv:29..33 syntax/valid/while_loops.nv:50..54 <bundled nv>/src/num.nv:3035..3039 <bundled nv>/src/num.nv:3457..3461 <bundled nv>/src/core.nv:188..192 <bundled nv>/src/core.nv:223..227 <bundled nv>/src/core.nv:305..309 <bundled nv>/src/core.nv:314..318 <bundled nv>/src/core.nv:751..755 <bundled nv>/src/text.nv:358..362 <bundled nv>/src/text.nv:890..894 <bundled nv>/src/collections.nv:201..205 <bundled nv>/src/collections.nv:1922..1926 <bundled nv>/src/collections.nv:3040..3044 <bundled nv>/src/collections.nv:4157..4161 <bundled nv>/src/collections.nv:5297..5301 <bundled nv>/src/collections.nv:6041..6045 <bundled nv>/src/collections.nv:6777..6781 <bundled nv>/src/collections.nv:7559..7563 <bundled nv>/src/collections.nv:8651..8655 <bundled nv>/src/collections.nv:9692..9696 <bundled nv>/src/outcome.nv:244..248 <bundled nv>/src/outcome.nv:330..334 <bundled nv>/src/control.nv:820..824 <bundled nv>/src/control.nv:949..953 <bundled nv>/src/control.nv:958..962
 @59 BuiltinType <bundled nv>/src/core.nv:438..442 pub type Unit;
   definition Some("<bundled nv>/src/core.nv:438..442") references syntax/valid/while_loops.nv:59..63 <bundled nv>/src/core.nv:438..442 <bundled nv>/src/collections.nv:10297..10301
+@70 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 @83 Parameter syntax/valid/while_loops.nv:16..27 _ outer_ready: Bool
   definition Some("syntax/valid/while_loops.nv:16..27") references syntax/valid/while_loops.nv:16..27 syntax/valid/while_loops.nv:83..94
 @111 Parameter syntax/valid/while_loops.nv:37..48 _ inner_ready: Bool
   definition Some("syntax/valid/while_loops.nv:37..48") references syntax/valid/while_loops.nv:37..48 syntax/valid/while_loops.nv:111..122
+@146 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
+@177 Reference syntax/valid/while_loops.nv:70..75 loop label outer
+  definition Some("syntax/valid/while_loops.nv:70..75") references syntax/valid/while_loops.nv:70..75 syntax/valid/while_loops.nv:146..151 syntax/valid/while_loops.nv:177..182
 == semantics/contracts/invalid
 -- semantics/contracts/invalid/unverified.nv
 diag nv::contract::unverified 2..19

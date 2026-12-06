@@ -101,6 +101,10 @@ pub(crate) enum DefKey {
         variant: Name,
         name: Name,
     },
+    LoopLabel {
+        owner: BodyKey,
+        ordinal: usize,
+    },
     Local {
         owner: BodyKey,
         index: usize,
@@ -119,7 +123,7 @@ impl DefKey {
             | Self::Parameter { owner, .. }
             | Self::Label { owner, .. }
             | Self::TypeParameter { owner, .. } => Some(owner.file),
-            Self::Local { owner, .. } => Some(match owner {
+            Self::LoopLabel { owner, .. } | Self::Local { owner, .. } => Some(match owner {
                 BodyKey::Function(function) => function.file,
                 BodyKey::Item(item) => item.file,
                 BodyKey::File(file) => file,

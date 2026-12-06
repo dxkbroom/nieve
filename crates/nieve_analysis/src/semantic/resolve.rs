@@ -323,6 +323,8 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         record_expressions: Vec::new(),
         enum_shorthands: Vec::new(),
         enum_variants: HashMap::new(),
+        jump_labels: Vec::new(),
+        match_patterns: Vec::new(),
         pattern_fields: Vec::new(),
         refinement_calls: Vec::new(),
         place_writes: Vec::new(),

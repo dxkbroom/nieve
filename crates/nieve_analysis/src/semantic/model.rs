@@ -213,6 +213,8 @@ pub struct SemanticModel {
     /// Byte offset of `.` in a contextual variant shorthand, with the expected enum.
     pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
     pub(crate) enum_variants: HashMap<ItemKey, Vec<EnumVariantSymbol>>,
+    pub(crate) jump_labels: Vec<(usize, Vec<Name>)>,
+    pub(crate) match_patterns: Vec<MatchPatterns>,
     pub(crate) pattern_fields: Vec<PatternFields>,
     pub(super) refinement_calls: Vec<super::resolve::narrowing::RefinementCall>,
     pub(super) place_writes: Vec<DefKey>,
@@ -245,6 +247,20 @@ pub struct CallFix {
 pub struct InferredThrows {
     pub offset: usize,
     pub label: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct MatchPatterns {
+    pub(crate) offset: usize,
+    pub(crate) slots: Vec<(usize, Vec<MatchPattern>)>,
+}
+
+#[derive(Clone)]
+pub(crate) struct MatchPattern {
+    pub(crate) name: String,
+    pub(crate) signature: String,
+    pub(crate) kind: SymbolKind,
+    pub(crate) variant: Option<Name>,
 }
 
 #[derive(Clone)]
@@ -330,6 +346,15 @@ impl SemanticModel {
                 range(registration);
             }
         }
+        for (offset, _) in &mut self.jump_labels {
+            position(offset);
+        }
+        for patterns in &mut self.match_patterns {
+            position(&mut patterns.offset);
+            for (offset, _) in &mut patterns.slots {
+                position(offset);
+            }
+        }
         for fields in &mut self.pattern_fields {
             position(&mut fields.offset);
         }
@@ -387,6 +412,9 @@ impl SemanticModel {
         );
         self.cleanup_scopes
             .extend(body.cleanup_scopes.iter().cloned());
+        self.jump_labels.extend(body.jump_labels.iter().cloned());
+        self.match_patterns
+            .extend(body.match_patterns.iter().cloned());
         self.pattern_fields
             .extend(body.pattern_fields.iter().cloned());
         self.call_fixes.extend(body.call_fixes.iter().cloned());

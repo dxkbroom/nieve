@@ -28,6 +28,30 @@ pub(super) fn completions<'a>(
         .next()
         .unwrap_or_default();
     let prefix_start = offset - prefix.len();
+    if let Some(jump) = call::tokens_before(root, prefix_start).next()
+        && matches!(jump.kind(), "break" | "continue")
+        && !source[jump.end_byte()..prefix_start].is_empty()
+        && !source[jump.end_byte()..prefix_start].contains('\n')
+        && let Some((_, labels)) = semantic
+            .jump_labels
+            .iter()
+            .find(|(at, _)| *at == jump.start_byte())
+    {
+        return labels
+            .iter()
+            .filter(|label| label.as_str().starts_with(prefix))
+            .map(|label| Completion {
+                name: label.to_string().into(),
+                signature: format!("loop label {label}").into(),
+                kind: SymbolKind::Reference,
+                edit: Some(CompletionEdit {
+                    range: prefix_start..identifier_end(source, offset),
+                    replacement: label.to_string(),
+                    snippet: None,
+                }),
+            })
+            .collect();
+    }
     if let Some(base) = before[..prefix_start].trim_end().strip_suffix('.') {
         let end = before[..prefix_start]
             .rfind('.')
@@ -571,7 +595,7 @@ fn variant_insert(
     }
 }
 
-fn identifier_end(source: &str, offset: usize) -> usize {
+pub(super) fn identifier_end(source: &str, offset: usize) -> usize {
     offset
         + source[offset..]
             .bytes()
@@ -1060,6 +1084,33 @@ function sample() -> Point {
             let offset = source.find(occurrence).unwrap() + occurrence.len() - 1;
             let symbol = analyzed.symbol_at(offset).unwrap();
             assert_eq!(symbol.signature, "effect Source::Read");
+        }
+    }
+
+    #[test]
+    fn completes_and_hovers_enclosing_loop_labels() {
+        let source = indoc::indoc! {r#"
+            function run() -> Unit {
+                outer: while true {
+                    while true {
+                        continue outer;
+                    }
+                }
+            }
+        "#};
+        let offset = source.rfind("outer").unwrap();
+        let analyzed = crate::test_support::Analyzed::source(source);
+        assert_eq!(
+            analyzed.symbol_at(offset).unwrap().signature,
+            "loop label outer"
+        );
+
+        for name in ["", "o"] {
+            let partial = source.replace("continue outer", &format!("continue {name}"));
+            let analyzed = crate::test_support::Analyzed::source(&partial);
+            let items = analyzed.completions(offset + name.len());
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].name, "outer");
         }
     }
 

@@ -5,7 +5,10 @@ use super::{
     Text, Type, differs, expression_span, normalize, records,
 };
 use crate::ast::{Argument, Expr, MatchArm, Pattern, PatternArgument, PatternKind};
-use crate::semantic::literals::{integer_value, string_value};
+use crate::semantic::{
+    literals::{integer_value, string_value},
+    model::{MatchPattern, MatchPatterns},
+};
 use coverage::{CheckedPattern, Constructor, Coverage};
 use std::collections::HashSet;
 
@@ -37,6 +40,75 @@ struct PatternField {
     definition: Option<DefKey>,
 }
 
+fn match_candidates(coverage: &Coverage<'_>, input: &Type) -> Vec<(CheckedPattern, MatchPattern)> {
+    let mut constructors = Vec::new();
+    for member in input.members() {
+        for (constructor, fields) in coverage.constructors(Some(member)).into_iter().flatten() {
+            if !constructors.iter().any(|(seen, _)| *seen == constructor) {
+                constructors.push((constructor, fields.len()));
+            }
+        }
+    }
+    let mut patterns = Vec::new();
+    for (constructor, size) in &constructors {
+        let pattern = CheckedPattern::Case(constructor.clone(), vec![CheckedPattern::Any; *size]);
+        let mut signature = coverage.describe(&pattern);
+        let (name, kind, variant) = match constructor {
+            Constructor::Variant(key, variant) => {
+                let ambiguous = constructors.iter().filter(|(other, _)| matches!(other, Constructor::Variant(_, name) if name == variant)).count() > 1;
+                if ambiguous {
+                    if !matches!(coverage.scope.resolver.type_named(key.name.as_str()), Some(Type::Enum(ty)) if ty.key == *key)
+                    {
+                        continue;
+                    }
+                    signature = format!("{}::{}", key.name, &signature[1..]);
+                    (
+                        format!("{}::{variant}", key.name),
+                        SymbolKind::Enum,
+                        Some(*variant),
+                    )
+                } else {
+                    (format!(".{variant}"), SymbolKind::Enum, Some(*variant))
+                }
+            }
+            Constructor::Struct(key) => (key.name.to_string(), SymbolKind::Struct, None),
+            _ => (signature.clone(), SymbolKind::Keyword, None),
+        };
+        patterns.push((
+            pattern,
+            MatchPattern {
+                name,
+                signature,
+                kind,
+                variant,
+            },
+        ));
+    }
+    patterns.push((
+        CheckedPattern::Any,
+        MatchPattern {
+            name: "_".into(),
+            signature: "_".into(),
+            kind: SymbolKind::Keyword,
+            variant: None,
+        },
+    ));
+    patterns
+}
+
+fn useful_patterns(
+    coverage: &Coverage<'_>,
+    covered: &[CheckedPattern],
+    candidates: &[(CheckedPattern, MatchPattern)],
+    input: &Type,
+) -> Vec<MatchPattern> {
+    candidates
+        .iter()
+        .filter(|(pattern, _)| coverage.witness(covered, pattern, input).is_some())
+        .map(|(_, completion)| completion.clone())
+        .collect()
+}
+
 impl SemanticModel {
     pub(super) fn resolve_match(
         &mut self,
@@ -55,9 +127,26 @@ impl SemanticModel {
         };
         let coverage = Coverage { scope };
         let mut covered = Vec::new();
+        let candidates = input
+            .as_ref()
+            .map(|ty| match_candidates(&coverage, ty))
+            .unwrap_or_default();
+        let mut completion = MatchPatterns {
+            offset: span.start,
+            slots: Vec::new(),
+        };
+        let mut after = expression_span(scrutinee).end;
         let mut complete_patterns = true;
         let mut result = Some(Type::Builtin(Primitive::Never));
         for arm in arms {
+            if let Some(input) = input.as_ref() {
+                completion.slots.push((
+                    after,
+                    useful_patterns(&coverage, &covered, &candidates, input),
+                ));
+            }
+            after = arm.span.end;
+
             let mut arm_body = body;
             if let Some(pattern) = &arm.pattern {
                 let mut context = PatternScope {
@@ -137,6 +226,13 @@ impl SemanticModel {
                 }
                 _ => None,
             };
+        }
+        if let Some(input) = input.as_ref() {
+            completion.slots.push((
+                after,
+                useful_patterns(&coverage, &covered, &candidates, input),
+            ));
+            self.match_patterns.push(completion);
         }
         if let Some(ty) = input.as_ref().filter(|_| complete_patterns && !diverges) {
             let mut missing = Vec::new();
