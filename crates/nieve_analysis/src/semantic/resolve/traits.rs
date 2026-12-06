@@ -123,19 +123,17 @@ impl Bounds {
         self.effects.contains(&(slot, name, bound))
     }
 
-    pub(super) fn effect_exists(&self, projection: Name, parameters: &[Name]) -> bool {
-        projection
-            .as_str()
-            .split_once("::")
-            .is_some_and(|(subject, name)| {
-                parameters
-                    .iter()
-                    .position(|item| item.as_str() == subject)
-                    .is_some_and(|slot| {
-                        self.for_parameter(slot)
-                            .any(|trait_type| trait_type.effect_slots.contains(&Name::new(name)))
-                    })
-            })
+    pub(super) fn effect_projections<'a>(
+        &'a self,
+        parameters: &'a [Name],
+    ) -> impl Iterator<Item = (Name, Name, ItemKey)> + 'a {
+        self.traits.iter().flat_map(|(slot, instance)| {
+            let subject = parameters[*slot];
+            instance
+                .effect_slots
+                .iter()
+                .map(move |effect| (subject, *effect, instance.key))
+        })
     }
 
     fn operation(&self, slot: usize, operation: Name) -> bool {
@@ -217,6 +215,13 @@ impl Traits {
 
     pub(super) fn is_method_signature(&self, method: BodyKey) -> bool {
         self.methods.iter().any(|(_, _, body)| *body == method)
+    }
+
+    pub(super) fn method_names(&self, owner: ItemKey) -> Vec<Name> {
+        self.methods
+            .iter()
+            .filter_map(|(key, name, _)| (*key == owner).then_some(*name))
+            .collect()
     }
 
     pub(super) fn methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
@@ -349,6 +354,7 @@ pub(super) fn collect<'a>(
                 let mut effect = EffectSet::default();
                 effect.insert_projection(name.text);
                 scope.effects.insert(name.text, effect);
+                scope.effect_owners.insert(name.text, ty.key);
             }
             let mut methods = Vec::new();
             for method in &declaration.methods {
@@ -485,6 +491,8 @@ pub(super) fn collect<'a>(
                     model.resolve_effects(spec, &parameters, Some(binder), &scope)
                 });
                 scope.effects.insert(name.text, effects.clone());
+                scope.effect_owners.insert(name.text, trait_type.key);
+                model.reference_effect(name.text, name.span.clone(), trait_type.key);
                 trait_type.associated_effects.push((name.text, effects));
             }
             for &name in &trait_type.type_slots {
@@ -913,6 +921,43 @@ impl Scope<'_> {
             }
         }
         return expanded.into_iter();
+    }
+
+    pub(super) fn trait_member_symbols(
+        self,
+        receiver: &Type,
+        caller: &FunctionInfo,
+    ) -> Vec<super::FieldSymbol> {
+        let mut symbols = Vec::new();
+        let mut add = |name: Name, function: &FunctionInfo| {
+            let signature = super::callable_signature(name.as_str(), function, None).label;
+            symbols.push(super::FieldSymbol { name, signature });
+        };
+        if matches!(receiver, Type::Trait(_) | Type::Parameter { .. }) {
+            for instance in self.instances(receiver, caller) {
+                let mut names = self.resolver.trait_method_names(instance.key);
+                names.sort_unstable();
+                names.dedup();
+                for name in names {
+                    for method in self.resolver.trait_methods(instance.key, name) {
+                        let specialized = specialize_method(
+                            self.resolver.function(method),
+                            receiver,
+                            &instance,
+                            |effect| instance.associated_effect(effect),
+                        );
+                        add(name, &specialized);
+                    }
+                }
+            }
+        } else {
+            for implementation in self.resolver.trait_implementations(receiver) {
+                for (name, key) in implementation.methods {
+                    add(name, self.resolver.function(key));
+                }
+            }
+        }
+        symbols
     }
 
     pub(super) fn trait_dispatch(

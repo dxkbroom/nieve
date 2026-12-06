@@ -21,6 +21,7 @@ pub(crate) struct TypeScope {
     names: HashMap<String, Type>,
     /// User `type` aliases kept by name so uses can point at the declaration after expansion.
     pub(super) aliases: HashMap<String, ItemKey>,
+    pub(super) effect_owners: HashMap<nieve_base::Name, ItemKey>,
     pub(super) effects: HashMap<nieve_base::Name, super::types::EffectSet>,
     pub(super) builtin_aliases: HashMap<String, super::builtins::BuiltinTypeInfo>,
 }
@@ -29,12 +30,18 @@ pub(crate) trait TypeLookup {
     fn type_named(&self, name: &str) -> Option<&Type>;
     fn type_alias(&self, name: &str) -> Option<ItemKey>;
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo>;
+    fn effect_owner(&self, _name: nieve_base::Name) -> Option<ItemKey> {
+        None
+    }
     fn effect_named(&self, _name: nieve_base::Name) -> Option<&super::types::EffectSet> {
         None
     }
 }
 
 impl TypeLookup for TypeScope {
+    fn effect_owner(&self, name: nieve_base::Name) -> Option<ItemKey> {
+        self.effect_owners.get(&name).copied()
+    }
     fn effect_named(&self, name: nieve_base::Name) -> Option<&super::types::EffectSet> {
         self.effects.get(&name)
     }
@@ -376,6 +383,17 @@ pub(super) fn collect(
                 signature: signature.to_owned().into(),
                 kind: SymbolKind::Trait,
             });
+            for effect in &declaration.associated_effects {
+                models[file].declarations.push(Declaration {
+                    id: DefKey::AssociatedEffect {
+                        owner: key,
+                        name: effect.text,
+                    },
+                    span: effect.span.clone(),
+                    signature: format!("effect {}::{}", key.name, effect.text).into(),
+                    kind: SymbolKind::Reference,
+                });
+            }
         }
     }
     let mut exports = scopes.clone();
@@ -405,9 +423,7 @@ pub(super) fn collect(
             };
             let key = ItemKey::new(file, ItemKind::Type, declaration.name.text, 0);
             let visibility = if declaration.public { "pub " } else { "" };
-            let header = source
-                .tail(declaration.name.span.start)
-                .unwrap_or_default();
+            let header = source.tail(declaration.name.span.start).unwrap_or_default();
             let header = header
                 .split_once(';')
                 .map_or(header, |(header, _)| header)
@@ -418,7 +434,9 @@ pub(super) fn collect(
                 signature: format!("{visibility}type {header}").into(),
                 kind: SymbolKind::TypeAlias,
             });
-            scopes[file].aliases.insert(declaration.name.text.to_string(), key);
+            scopes[file]
+                .aliases
+                .insert(declaration.name.text.to_string(), key);
             scopes[file].insert(declaration.name.text.to_string(), ty.clone());
             if declaration.public {
                 exports[file]

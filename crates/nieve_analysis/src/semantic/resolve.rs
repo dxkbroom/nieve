@@ -84,6 +84,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn operation(&self, name: &str) -> Option<Candidates>;
     fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape>;
     fn inherent_methods(&self, owner: MethodOwner, name: Name) -> Vec<BodyKey>;
+    fn trait_method_names(&self, owner: ItemKey) -> Vec<Name>;
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
     fn trait_parents(&self, owner: ItemKey) -> Vec<Type>;
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type>;
@@ -105,6 +106,10 @@ impl PackageResolver<'_> {
 }
 
 impl TypeLookup for PackageResolver<'_> {
+    fn effect_owner(&self, name: Name) -> Option<ItemKey> {
+        self.types().effect_owner(name)
+    }
+
     fn effect_named(&self, name: Name) -> Option<&EffectSet> {
         self.types().effect_named(name)
     }
@@ -212,6 +217,10 @@ impl Resolver for PackageResolver<'_> {
         self.package.inherent_methods(self.file, owner, name)
     }
 
+    fn trait_method_names(&self, owner: ItemKey) -> Vec<Name> {
+        self.package.traits.method_names(owner)
+    }
+
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey> {
         self.package.traits.methods(owner, name)
     }
@@ -309,6 +318,8 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         visible_callables: Vec::new(),
         operations: Vec::new(),
         visible_structs: Vec::new(),
+        effect_completions: Vec::new(),
+        member_methods: Vec::new(),
         record_expressions: Vec::new(),
         enum_shorthands: Vec::new(),
         enum_variants: HashMap::new(),
@@ -1095,8 +1106,7 @@ pub(crate) fn analyze_scope(
                     continue;
                 }
                 let key = Name::new(&format!("{local_name}::{variant_name}"));
-                let signature =
-                    named_variant_signature(local_name, variant_name.as_str(), &fields);
+                let signature = named_variant_signature(local_name, variant_name.as_str(), &fields);
                 model
                     .callable_signatures
                     .entry(key)
@@ -1810,21 +1820,41 @@ fn build_function(
         .effects
         .as_ref()
         .map(|effects| model.resolve_effects(effects, &type_parameters, Some(key), types));
+    let projections: Vec<_> = bounds.effect_projections(&type_parameters).collect();
+    if !projections.is_empty() {
+        model.effect_completions.push((
+            function.span.clone(),
+            projections
+                .iter()
+                .map(|(subject, effect, _)| (*subject, *effect))
+                .collect(),
+        ));
+    }
     if let Some(projection) = function
         .effects
         .as_ref()
         .and_then(|spec| spec.projection.as_ref())
-        && projection.text.as_str().contains("::")
-        && !bounds.effect_exists(projection.text, &type_parameters)
+        && let Some((subject, member)) = projection.text.as_str().split_once("::")
     {
-        model.report(
-            "nv::semantic::unknown_effect",
-            format!(
-                "unknown associated effect `{}` in the function bounds",
-                projection.text
-            ),
-            projection.span.clone(),
-        );
+        if let Some((_, effect, owner)) = projections
+            .iter()
+            .find(|(name, effect, _)| name.as_str() == subject && effect.as_str() == member)
+        {
+            model.reference_effect(
+                *effect,
+                projection.span.end - member.len()..projection.span.end,
+                *owner,
+            );
+        } else {
+            model.report(
+                "nv::semantic::unknown_effect",
+                format!(
+                    "unknown associated effect `{}` in the function bounds",
+                    projection.text
+                ),
+                projection.span.clone(),
+            );
+        }
     }
     FunctionInfo {
         public: function.public,
@@ -2144,6 +2174,14 @@ impl SemanticModel {
         }
     }
 
+    pub(super) fn reference_effect(&mut self, name: Name, span: Range<usize>, owner: ItemKey) {
+        self.references.push(Reference {
+            span,
+            target: DefKey::AssociatedEffect { owner, name },
+            kind: SymbolKind::Reference,
+        });
+    }
+
     pub(super) fn resolve_effects(
         &mut self,
         spec: &ast::EffectSpec,
@@ -2153,6 +2191,9 @@ impl SemanticModel {
     ) -> EffectSet {
         if let Some(projection) = &spec.projection {
             if let Some(effect) = types.effect_named(projection.text) {
+                if let Some(owner) = types.effect_owner(projection.text) {
+                    self.reference_effect(projection.text, projection.span.clone(), owner);
+                }
                 return effect.clone();
             }
             let mut effects = EffectSet::default();
@@ -3369,6 +3410,23 @@ impl SemanticModel {
         None
     }
 
+    fn record_member_methods(
+        &mut self,
+        base: &Expr,
+        ty: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) {
+        let Some(ty) = ty else {
+            return;
+        };
+        let methods = scope.trait_member_symbols(ty, body.function);
+        if !methods.is_empty() {
+            self.member_methods
+                .push((expression_span(base).end, methods));
+        }
+    }
+
     fn call_inherent_method(
         &mut self,
         call: CallSite<'_>,
@@ -3378,6 +3436,7 @@ impl SemanticModel {
     ) -> Option<Type> {
         let name = call.callee;
         let receiver = self.resolve_expression(base, body, scope);
+        self.record_member_methods(base, receiver.as_ref(), body, scope);
         if receiver == Some(Type::Builtin(Primitive::Never)) {
             return receiver;
         }
@@ -3646,6 +3705,7 @@ impl SemanticModel {
             Expr::Unit(_) => Some(Type::Builtin(Primitive::Unit)),
             Expr::Field { base, name, .. } => {
                 let ty = self.resolve_expression(base, body, scope);
+                self.record_member_methods(base, ty.as_ref(), body, scope);
                 if self.has_field(ty.as_ref(), name, scope) {
                     let ty = self.resolve_field(ty, name, scope).0;
                     return self.refined_type(expression, body, scope).or(ty);
@@ -5303,18 +5363,14 @@ fn enum_variant_symbols(shape: &records::EnumShape) -> Vec<EnumVariantSymbol> {
             let (signature, has_payload) = match &variant.payload {
                 records::VariantShapePayload::Unit => (format!(".{name}"), false),
                 records::VariantShapePayload::Positional(ty) => {
-                    let payload = ty
-                        .as_ref()
-                        .map_or_else(|| "?".into(), ToString::to_string);
+                    let payload = ty.as_ref().map_or_else(|| "?".into(), ToString::to_string);
                     (format!(".{name}({payload})"), true)
                 }
                 records::VariantShapePayload::Named(fields) => {
                     let params = fields
                         .iter()
                         .map(|(field, ty)| {
-                            let ty = ty
-                                .as_ref()
-                                .map_or_else(|| "?".into(), ToString::to_string);
+                            let ty = ty.as_ref().map_or_else(|| "?".into(), ToString::to_string);
                             match field {
                                 Some(field) => format!("{field}: {ty}"),
                                 None => ty,

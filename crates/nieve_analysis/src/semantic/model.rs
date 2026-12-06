@@ -207,6 +207,8 @@ pub struct SemanticModel {
     pub(crate) operations: Vec<Name>,
     pub(crate) visible_callables: Vec<(usize, usize)>,
     pub(crate) visible_structs: Vec<(usize, usize)>,
+    pub(crate) effect_completions: Vec<(Range<usize>, Vec<(Name, Name)>)>,
+    pub(crate) member_methods: Vec<(usize, Vec<FieldSymbol>)>,
     pub(crate) record_expressions: Vec<(usize, ItemKey)>,
     /// Byte offset of `.` in a contextual variant shorthand, with the expected enum.
     pub(crate) enum_shorthands: Vec<(usize, ItemKey)>,
@@ -310,6 +312,12 @@ impl SemanticModel {
         self.effects
             .iter_mut()
             .for_each(|item| range(&mut item.span));
+        for (span, _) in &mut self.effect_completions {
+            range(span);
+        }
+        for (offset, _) in &mut self.member_methods {
+            position(offset);
+        }
         for (offset, _) in &mut self.record_expressions {
             position(offset);
         }
@@ -364,6 +372,10 @@ impl SemanticModel {
         self.effects.extend(body.effects.iter().cloned());
         self.function_uses
             .extend(body.function_uses.iter().copied());
+        self.effect_completions
+            .extend(body.effect_completions.iter().cloned());
+        self.member_methods
+            .extend(body.member_methods.iter().cloned());
         self.record_expressions
             .extend(body.record_expressions.iter().copied());
         self.enum_shorthands

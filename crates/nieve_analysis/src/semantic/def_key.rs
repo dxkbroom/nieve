@@ -84,6 +84,10 @@ pub(crate) enum DefKey {
         owner: FunctionKey,
         index: usize,
     },
+    AssociatedEffect {
+        owner: ItemKey,
+        name: Name,
+    },
     Field {
         owner: ItemKey,
         index: usize,
@@ -107,6 +111,7 @@ impl DefKey {
     pub(crate) fn defining_file(self, origins: &[super::ModuleOrigin]) -> Option<FileId> {
         match self {
             Self::Item(item)
+            | Self::AssociatedEffect { owner: item, .. }
             | Self::Field { owner: item, .. }
             | Self::Variant { owner: item, .. }
             | Self::VariantField { owner: item, .. } => Some(item.file),

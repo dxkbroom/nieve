@@ -32,7 +32,7 @@ pub(super) fn completions<'a>(
         let end = before[..prefix_start]
             .rfind('.')
             .unwrap_or_else(|| base.trim_end().len());
-        let fields = semantic
+        let mut fields = semantic
             .record_expressions
             .iter()
             .rev()
@@ -66,10 +66,33 @@ pub(super) fn completions<'a>(
                     .filter(|item| item.name.starts_with(prefix))
                     .collect()
             });
+        if let Some((_, methods)) = semantic
+            .member_methods
+            .iter()
+            .rev()
+            .find(|(at, _)| *at == end)
+        {
+            for method in methods
+                .iter()
+                .filter(|method| method.name.as_str().starts_with(prefix))
+            {
+                if !fields.iter().any(|item| item.name == method.name.as_str()) {
+                    fields.push(Completion {
+                        name: method.name.to_string().into(),
+                        signature: method.signature.clone().into(),
+                        kind: SymbolKind::Function,
+                        edit: None,
+                    });
+                }
+            }
+        }
         if !fields.is_empty() {
             return fields;
         }
         return enum_variant_completions(root, source, offset, end, prefix_start, prefix, semantic);
+    }
+    if let Some(items) = effect_projection_completions(before, prefix_start, prefix, semantic) {
+        return items;
     }
     if let Some(items) =
         qualified_enum_variants(before, source, offset, prefix_start, prefix, semantic)
@@ -78,7 +101,7 @@ pub(super) fn completions<'a>(
     }
     // Type slots (`->`, `throws`, …) — offering callables here is noise, not help.
     if in_type_slot(root, before, prefix_start) {
-        return type_slot_completions(root, source, prefix, semantic);
+        return type_slot_completions(root, source, offset, prefix, semantic);
     }
 
     let mut items = Vec::new();
@@ -161,7 +184,12 @@ fn in_type_slot(root: Node<'_>, before: &str, prefix_start: usize) -> bool {
     let Some(before) = before.get(..prefix_start).map(str::trim_end) else {
         return false;
     };
-    in_return_type_position(root, before) || in_throws_type_position(before)
+    let in_type = std::iter::successors(
+        root.descendant_for_byte_range(prefix_start, prefix_start.saturating_add(1)),
+        Node::parent,
+    )
+    .any(|node| node.kind() == "type_name");
+    in_type || in_return_type_position(root, before) || in_throws_type_position(before)
 }
 
 fn in_return_type_position(root: Node<'_>, before: &str) -> bool {
@@ -244,13 +272,104 @@ fn type_name_fragment(fragment: &str) -> bool {
         })
 }
 
+fn effect_projection_completions<'a>(
+    before: &str,
+    start: usize,
+    prefix: &str,
+    semantic: &SemanticModel,
+) -> Option<Vec<Completion<'a>>> {
+    let head = before[..start].trim_end();
+    let line = head.rsplit('\n').next()?;
+    let (keyword, subject) = line.rsplit_once("effects")?;
+    if keyword.ends_with(|character: char| character.is_ascii_alphanumeric() || character == '_') {
+        return None;
+    }
+    let subject = subject.trim();
+    let subject = if subject.is_empty() {
+        None
+    } else {
+        let subject = subject.strip_suffix("::")?;
+        if subject.is_empty()
+            || !subject
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return None;
+        }
+        Some(subject)
+    };
+    let projections = semantic
+        .effect_completions
+        .iter()
+        .filter(|(range, _)| range.start <= start && start <= range.end)
+        .min_by_key(|(range, _)| range.len());
+    let mut items = Vec::new();
+    for (owner, effect) in projections
+        .into_iter()
+        .flat_map(|(_, projections)| projections)
+    {
+        if subject.is_some_and(|subject| owner.as_str() != subject) {
+            continue;
+        }
+        let path = format!("{owner}::{effect}");
+        let name = if subject.is_some() {
+            effect.to_string()
+        } else {
+            path.clone()
+        };
+        if name.starts_with(prefix) {
+            items.push(Completion {
+                name: name.into(),
+                signature: format!("effect {path}").into(),
+                kind: SymbolKind::Reference,
+                edit: None,
+            });
+        }
+    }
+    items.sort_by(|left, right| left.name.cmp(&right.name));
+    items.dedup_by(|left, right| left.name == right.name);
+    Some(items)
+}
+
 fn type_slot_completions<'a>(
     root: Node<'_>,
     source: &'a str,
+    offset: usize,
     prefix: &str,
     semantic: &SemanticModel,
 ) -> Vec<Completion<'a>> {
     let mut items = Vec::new();
+    for node in std::iter::successors(node_at(root, offset), Node::parent) {
+        if let Some(parameters) = node.child_by_field_name("type_parameters") {
+            let mut cursor = parameters.walk();
+            items.extend(
+                parameters
+                    .named_children(&mut cursor)
+                    .filter_map(|parameter| {
+                        let name = source.get(parameter.byte_range())?;
+                        name.starts_with(prefix).then(|| Completion {
+                            name: name.into(),
+                            signature: format!("type parameter {name}").into(),
+                            kind: SymbolKind::TypeParameter,
+                            edit: None,
+                        })
+                    }),
+            );
+        }
+    }
+    let mut cursor = root.walk();
+    items.extend(root.named_children(&mut cursor).filter_map(|node| {
+        if node.kind() != "trait_declaration" {
+            return None;
+        }
+        let name = source.get(node.child_by_field_name("name")?.byte_range())?;
+        name.starts_with(prefix).then(|| Completion {
+            name: name.into(),
+            signature: format!("trait {name}").into(),
+            kind: SymbolKind::Trait,
+            edit: None,
+        })
+    }));
     let mut cursor = root.walk();
     items.extend(
         root.named_children(&mut cursor)
@@ -877,6 +996,70 @@ function sample() -> Point {
             let original = source.clone();
             source.replace_range(edit.range, &edit.replacement);
             assert_eq!(source, original);
+        }
+    }
+
+    #[test]
+    fn completes_trait_methods_and_scoped_type_and_effect_names() {
+        let declarations = indoc::indoc! {r#"
+            trait Source<T> {
+                effect Read;
+                function read(self) -> T effects Read;
+            }
+        "#};
+        for (example, expected) in [
+            (
+                "function get<S>(_ source: S) -> Int effects S::Read when S: Source<Int> { source.r¦ }",
+                "read",
+            ),
+            (
+                "function get(_ source: Source<Int>) -> Int { source.r¦ }",
+                "read",
+            ),
+            ("function get<T>(_ value: T) -> T¦ { value }", "T"),
+            ("function get<T>() -> So¦ { return; }", "Source"),
+            (
+                "function get<S>(_ source: S) -> Int effects S::R¦ when S: Source<Int> { source.read() }",
+                "Read",
+            ),
+        ] {
+            let marked = format!("{declarations}\n{example}");
+            let offset = marked.find('¦').unwrap();
+            let source = marked.replace('¦', "");
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let items = analyzed.completions(offset);
+            let item = items
+                .iter()
+                .find(|item| item.name == expected)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{example}: {:?}",
+                        items.iter().map(|item| &item.name).collect::<Vec<_>>()
+                    )
+                });
+            if expected == "read" {
+                assert!(item.signature.contains("-> Int"), "{}", item.signature);
+            }
+        }
+    }
+
+    #[test]
+    fn hovers_associated_effect_declarations_and_projections() {
+        let source = indoc::indoc! {r#"
+            trait Source {
+                effect Read;
+                function read(self) -> Int effects Read;
+            }
+
+            function get<S>(_ source: S) -> Int effects S::Read when S: Source {
+                source.read()
+            }
+        "#};
+        let analyzed = crate::test_support::Analyzed::source(source);
+        for occurrence in ["effect Read", "effects Read", "effects S::Read"] {
+            let offset = source.find(occurrence).unwrap() + occurrence.len() - 1;
+            let symbol = analyzed.symbol_at(offset).unwrap();
+            assert_eq!(symbol.signature, "effect Source::Read");
         }
     }
 
