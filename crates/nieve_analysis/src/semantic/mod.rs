@@ -8,6 +8,7 @@ mod effects;
 mod import_fix;
 mod imports;
 mod inference;
+mod lang;
 mod literals;
 pub(crate) mod model;
 mod module;
@@ -20,16 +21,16 @@ mod source_text;
 mod throws_fix;
 mod types;
 
+pub use binding_fix::BindingFix;
 pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
 pub use constant_name::ConstantNameFix;
 pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
-pub use binding_fix::BindingFix;
 pub use import_fix::ImportFix;
+pub(crate) use lang::LangItem;
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
-pub use throws_fix::ThrowsFix;
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, with_syntax_errors};
 pub(crate) use operations::Candidates;
@@ -44,6 +45,7 @@ pub use signature::{
     ParameterSignature, StructData, StructKey, VariantData, VariantPayload,
 };
 pub(crate) use source_text::{SourcePiece, SourceText};
+pub use throws_fix::ThrowsFix;
 pub(crate) use types::{EffectSet, Type};
 
 #[cfg(test)]

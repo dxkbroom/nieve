@@ -82,6 +82,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
         }),
         "enum_declaration" => Item::Enum(Enum {
             span: node.byte_range(),
+            annotations: annotations(node, source),
             public: node.child_by_field_name("visibility").is_some(),
             name: field(node, "name", source),
             type_parameters: type_parameters(node, source),

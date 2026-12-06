@@ -11,6 +11,7 @@
     "errors",
     "operations",
     "documentation",
+    "lang_items",
     "package",
     "dependency",
     "generics",

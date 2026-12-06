@@ -276,6 +276,7 @@ pub struct Struct {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Enum {
     pub span: Range<usize>,
+    pub annotations: Vec<Annotation>,
     pub public: bool,
     pub name: Option<Text>,
     pub type_parameters: Vec<Text>,

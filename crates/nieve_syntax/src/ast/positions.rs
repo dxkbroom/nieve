@@ -90,7 +90,7 @@ fields! {
     CollectionImpl { trait_name, target, associated_types, constructor }
     ModuleImport { span, module, path, members, alias }
     Struct { span, name, type_parameters, fields, initializers }
-    Enum { span, name, type_parameters, variants }
+    Enum { span, name, type_parameters, variants, annotations }
     EnumVariant { span, name, payload }
     EnumField { span, name, ty }
     Field { span, name, ty, default }

@@ -7,7 +7,7 @@ use nieve_base::Name;
 
 use crate::semantic::{
     BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance, DefKey, EffectSet,
-    EnumShape, ItemKey, MethodOwner, Resolver, Type, TypeLookup, contracts::Contracts,
+    EnumShape, ItemKey, LangItem, MethodOwner, Resolver, Type, TypeLookup, contracts::Contracts,
     model::FunctionInfo,
 };
 
@@ -65,6 +65,10 @@ impl TypeLookup for BodyResolver<'_> {
 }
 
 impl Resolver for BodyResolver<'_> {
+    fn lang_type(&self, role: LangItem) -> Option<&Type> {
+        lang_type(self.db, self.package, role).as_ref()
+    }
+
     fn function(&self, key: BodyKey) -> &FunctionInfo {
         if key == self.owner {
             body_callable(self.db, self.function)
@@ -267,6 +271,11 @@ fn mutable_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Vec
         .scope(key.file.index(), None)
         .mutable_fields(key)
         .map(<[_]>::to_vec)
+}
+
+#[salsa::tracked(returns(ref))]
+fn lang_type(db: &dyn Db, package: PackageData, role: LangItem) -> Option<Type> {
+    package_scope(db, package).scope.lang_type(role).cloned()
 }
 
 #[salsa::tracked(returns(ref))]

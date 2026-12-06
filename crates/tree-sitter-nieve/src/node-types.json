@@ -1987,6 +1987,10 @@
       "required": false,
       "types": [
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "enum_variant",
           "named": true
         }

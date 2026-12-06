@@ -27,7 +27,7 @@ use super::model::{
     ResolvedCall, SemanticModel, SpannedName, SymbolKind,
 };
 use super::{
-    CoreTypes,
+    CoreTypes, LangItem,
     contracts::{self, Contracts},
 };
 use super::{
@@ -72,6 +72,7 @@ struct CallSite<'call> {
 }
 
 pub(crate) trait Resolver: TypeLookup {
+    fn lang_type(&self, role: LangItem) -> Option<&Type>;
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn contracts(&self, key: BodyKey) -> Contracts;
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]>;
@@ -128,6 +129,10 @@ impl TypeLookup for PackageResolver<'_> {
 }
 
 impl Resolver for PackageResolver<'_> {
+    fn lang_type(&self, role: LangItem) -> Option<&Type> {
+        self.package.lang_type(role)
+    }
+
     fn function(&self, key: BodyKey) -> &FunctionInfo {
         &self.package.functions[self.package.callable_positions[&key]]
     }
@@ -525,7 +530,7 @@ fn report_payload(scope: Scope<'_>, ty: Option<&Type>) -> Option<Type> {
     let Type::Enum(actual) = ty? else {
         return None;
     };
-    let Type::Enum(report) = scope.resolver.type_named("Report")? else {
+    let Type::Enum(report) = scope.resolver.lang_type(LangItem::Report)? else {
         return None;
     };
     (actual.key == report.key)
@@ -533,15 +538,32 @@ fn report_payload(scope: Scope<'_>, ty: Option<&Type>) -> Option<Type> {
         .flatten()
 }
 
-fn applied_enum(scope: Scope<'_>, name: &str, arguments: Vec<Type>) -> Option<Type> {
-    let Type::Enum(shape) = scope.resolver.type_named(name)? else {
-        return None;
-    };
-    Some(Type::Enum(Arc::new(NominalType {
-        key: shape.key,
-        arity: shape.arity,
-        arguments: arguments.into(),
-    })))
+impl SemanticModel {
+    fn applied_lang_enum(
+        &mut self,
+        scope: Scope<'_>,
+        role: LangItem,
+        arguments: Vec<Type>,
+        span: &Range<usize>,
+    ) -> Option<Type> {
+        let Some(Type::Enum(shape)) = scope.resolver.lang_type(role) else {
+            self.missing_lang_item(role, span.clone());
+            return None;
+        };
+        Some(Type::Enum(Arc::new(NominalType {
+            key: shape.key,
+            arity: shape.arity,
+            arguments: arguments.into(),
+        })))
+    }
+
+    fn missing_lang_item(&mut self, role: LangItem, span: Range<usize>) {
+        self.report(
+            "nv::semantic::lang_item",
+            format!("missing bundled lang item `{}`", role.name()),
+            span,
+        );
+    }
 }
 
 fn declared_function_type(function: &FunctionInfo, resolver: &dyn Resolver) -> Type {
@@ -789,6 +811,7 @@ pub(crate) fn analyze_scope(
         &mut declarations,
         &mut implementation_scopes,
     );
+    let lang_items = super::lang::collect(files, &modules, &types, &mut models);
     let mut names = vec![Families::new(); files.len()];
     // Initializers take their struct's name; unnamed callables share the empty name.
     let function_keys =
@@ -1155,6 +1178,7 @@ pub(crate) fn analyze_scope(
         function_files,
         inherent_named,
         traits,
+        lang_items,
         constants: vec![HashMap::new(); files.len()],
     };
     for (file, (ast, _)) in files.iter().enumerate() {
@@ -1323,6 +1347,7 @@ pub(crate) struct PackageScope {
     function_files: Vec<usize>,
     inherent_named: HashMap<(MethodOwner, Name), Vec<usize>>,
     traits: traits::Traits,
+    lang_items: HashMap<LangItem, Type>,
     pub(super) constants: Vec<HashMap<Name, ModuleConstant>>,
 }
 
@@ -1333,6 +1358,10 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn lang_type(&self, role: LangItem) -> Option<&Type> {
+        self.lang_items.get(&role)
+    }
+
     pub(crate) fn scope(&self, file: usize, callable: Option<usize>) -> PackageResolver<'_> {
         PackageResolver {
             package: self,
@@ -1982,7 +2011,7 @@ impl SemanticModel {
         let success = success?;
         let error = Type::union(errors.iter().cloned());
         let payload = if report {
-            applied_enum(scope, "Report", vec![error.clone()])?
+            self.applied_lang_enum(scope, LangItem::Report, vec![error.clone()], &span)?
         } else {
             error.clone()
         };
@@ -1992,7 +2021,12 @@ impl SemanticModel {
         {
             success.clone()
         } else {
-            applied_enum(scope, "Result", vec![success.clone(), payload])?
+            self.applied_lang_enum(
+                scope,
+                LangItem::Result,
+                vec![success.clone(), payload],
+                &span,
+            )?
         };
         let substitutions = vec![Some(success), Some(error)];
         self.use_function(body, handler);

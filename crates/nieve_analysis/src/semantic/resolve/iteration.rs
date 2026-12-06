@@ -2,7 +2,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use crate::{
     ast::ForLoop,
-    semantic::{effects::CallTarget, types::TraitType},
+    semantic::{LangItem, effects::CallTarget, types::TraitType},
 };
 
 use super::{
@@ -19,6 +19,7 @@ struct IteratorCalls {
 enum IterationError {
     NotIterable,
     Ambiguous,
+    MissingLangItem(LangItem),
 }
 
 impl SemanticModel {
@@ -66,6 +67,7 @@ impl SemanticModel {
                     format!("`{receiver}` has more than one applicable iteration implementation"),
                     span,
                 ),
+                Err(IterationError::MissingLangItem(role)) => self.missing_lang_item(role, span),
             }
         }
         let frame = self.loop_frame(loop_.label.as_ref(), body);
@@ -102,11 +104,11 @@ impl Scope<'_> {
         receiver: &Type,
         caller: &FunctionInfo,
     ) -> Result<IteratorCalls, IterationError> {
-        let Some(Type::Trait(iterator)) = self.resolver.type_named("nv::iter::Iterator") else {
-            return Err(IterationError::NotIterable);
+        let Some(Type::Trait(iterator)) = self.resolver.lang_type(LangItem::Iterator) else {
+            return Err(IterationError::MissingLangItem(LangItem::Iterator));
         };
-        let Some(Type::Trait(iterable)) = self.resolver.type_named("nv::iter::Iterable") else {
-            return Err(IterationError::NotIterable);
+        let Some(Type::Trait(iterable)) = self.resolver.lang_type(LangItem::Iterable) else {
+            return Err(IterationError::MissingLangItem(LangItem::Iterable));
         };
         let instances: Vec<_> = self.instances(receiver, caller).collect();
         let direct = unique(

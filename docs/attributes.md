@@ -79,6 +79,9 @@ attribute allow(
 
 ## Declarations and namespaces
 
+The bundled package uses `#[compiler::lang("role")]` on outcome types and iteration traits.
+The [language role reference](reference/syntax/lang_items.md) lists the current roles and consumers.
+
 Attributes use the dedicated `attribute` keyword and share the callable signature grammar with
 functions, loaders and searchers. They can themselves have meta-attributes. Compiler-known bootstrap
 facilities establish the primitive contract without circular self-definition.

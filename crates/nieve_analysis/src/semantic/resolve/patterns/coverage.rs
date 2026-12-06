@@ -1,5 +1,5 @@
 use super::super::{BodyKey, Name, Primitive, Scope, Type, records};
-use crate::semantic::model::ItemKey;
+use crate::semantic::{LangItem, model::ItemKey};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Constructor {
@@ -192,12 +192,10 @@ impl Coverage<'_> {
                 }
             }
             Type::Enum(shape) => {
-                if shape.key.name == "Report"
-                    && matches!(
-                        self.scope.resolver.type_named("nv::outcome::Report"),
-                        Some(Type::Enum(report)) if report.key == shape.key
-                    )
-                {
+                if matches!(
+                    self.scope.resolver.lang_type(LangItem::Report),
+                    Some(Type::Enum(report)) if report.key == shape.key
+                ) {
                     return None;
                 }
                 let shape = self.scope.resolver.enum_shape(shape.key)?;

@@ -182,7 +182,7 @@ module.exports = grammar({
     ),
 
     enum_declaration: $ => seq(
-      optional(field('visibility', 'pub')), 'enum', field('name', $._identifier),
+      repeat($.annotation), optional(field('visibility', 'pub')), 'enum', field('name', $._identifier),
       optional(field('type_parameters', $.type_parameters)), '{',
       repeat(seq($.enum_variant, ',')), optional($.enum_variant),
       '}',

@@ -1,6 +1,6 @@
-use super::{Body, Primitive, Range, Scope, SemanticModel, Type, applied_enum, call_errors};
+use super::{Body, Primitive, Range, Scope, SemanticModel, Type, call_errors};
 use crate::ast::Defer;
-use crate::semantic::{EffectSet, model::CleanupScope};
+use crate::semantic::{EffectSet, LangItem, model::CleanupScope};
 
 pub(super) struct Registration<'a> {
     pub(super) declaration: &'a Defer,
@@ -60,13 +60,14 @@ impl SemanticModel {
             ..body
         };
         if let Some(exit) = &defer.exit {
-            let outcome = applied_enum(
+            let outcome = self.applied_lang_enum(
                 scope,
-                "Result",
+                LangItem::Result,
                 vec![
                     Type::Builtin(Primitive::Unit),
                     Type::union(errors.iter().cloned()),
                 ],
+                &exit.span,
             );
             self.declare_scoped_binding(
                 exit.clone(),

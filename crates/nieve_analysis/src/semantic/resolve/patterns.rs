@@ -6,6 +6,7 @@ use super::{
 };
 use crate::ast::{Argument, Expr, MatchArm, Pattern, PatternArgument, PatternKind};
 use crate::semantic::{
+    LangItem,
     literals::{integer_value, string_value},
     model::{MatchPattern, MatchPatterns},
 };
@@ -646,12 +647,15 @@ impl SemanticModel {
             self.recover_pattern_fields(arguments, context);
             return CheckedPattern::Opaque;
         };
-        if let Some(Type::Enum(report)) = context.scope.resolver.type_named("nv::outcome::Report")
+        if let Some(Type::Enum(report)) = context.scope.resolver.lang_type(LangItem::Report)
             && report.key == enumeration.key
         {
             self.report(
                 "nv::semantic::opaque_pattern",
-                "`Report` cannot be destructured; bind it and call `report.error()`".into(),
+                format!(
+                    "`{}` cannot be destructured; bind it and call `report.error()`",
+                    report.key.name
+                ),
                 name.span.clone(),
             );
             self.recover_pattern_fields(arguments, context);

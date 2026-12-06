@@ -28,6 +28,7 @@ impl<T> Option<T> {
 }
 
 // Either a successful value of type `T` or an error of type `E`.
+#[compiler::lang("result")]
 pub enum Result<T, E> {
     Ok(T),
     Err(E),
@@ -56,6 +57,7 @@ impl<T, E> Result<T, E> {
 }
 
 // A typed error occurrence with attachments and provenance.
+#[compiler::lang("report")]
 pub enum Report<E> {
     Issued(E),
 }
