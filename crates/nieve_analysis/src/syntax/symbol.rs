@@ -77,7 +77,7 @@ pub(super) fn completions<'a>(
         return items;
     }
     // Type slots (`->`, `throws`, …) — offering callables here is noise, not help.
-    if in_type_slot(before, prefix_start) {
+    if in_type_slot(root, before, prefix_start) {
         return type_slot_completions(root, source, prefix, semantic);
     }
 
@@ -105,9 +105,18 @@ pub(super) fn completions<'a>(
                 edit: None,
             }),
     );
+    let scope_offset = call::tokens_before(root, prefix_start)
+        .next()
+        .filter(|token| {
+            token.kind() == "->"
+                && token
+                    .parent()
+                    .is_some_and(|parent| parent.kind() == "match_arm")
+        })
+        .map_or(prefix_start, |arrow| arrow.start_byte());
     items.extend(
         semantic
-            .local_symbols_at(offset)
+            .local_symbols_at(scope_offset)
             .filter_map(|symbol| candidate(symbol, prefix, source)),
     );
     if let Some(parameters) = parameter_scope(root, offset) {
@@ -148,22 +157,33 @@ pub(super) fn completions<'a>(
     items
 }
 
-fn in_type_slot(before: &str, prefix_start: usize) -> bool {
+fn in_type_slot(root: Node<'_>, before: &str, prefix_start: usize) -> bool {
     let Some(before) = before.get(..prefix_start).map(str::trim_end) else {
         return false;
     };
-    in_return_type_position(before) || in_throws_type_position(before)
+    in_return_type_position(root, before) || in_throws_type_position(before)
 }
 
-fn in_return_type_position(before: &str) -> bool {
-    if before.ends_with("->") {
-        return true;
-    }
+fn in_return_type_position(root: Node<'_>, before: &str) -> bool {
     let line = before.rsplit('\n').next().unwrap_or(before);
     let Some(arrow_at) = line.rfind("->") else {
         return false;
     };
+    let arrow_start = before.len() - line.len() + arrow_at;
+    let Some(arrow) = root.descendant_for_byte_range(arrow_start, arrow_start + 2) else {
+        return false;
+    };
+    if arrow.kind() != "->"
+        || arrow
+            .parent()
+            .is_some_and(|parent| matches!(parent.kind(), "match_arm" | "lambda_expression"))
+    {
+        return false;
+    }
     let after = &line[arrow_at + 2..];
+    if after.is_empty() {
+        return true;
+    }
     let after = match find_throws_keyword(after) {
         Some(throws_at) => &after[..throws_at],
         None => after,
@@ -286,8 +306,12 @@ fn qualified_enum_variants<'a>(
             .flatten()
             .filter(|variant| variant.name.as_str().starts_with(prefix))
             .map(|variant| {
-                let (replacement, snippet) =
-                    variant_insert(variant.name.as_str(), false, variant.has_payload);
+                let (replacement, snippet) = variant_insert(
+                    variant.name.as_str(),
+                    false,
+                    variant.has_payload,
+                    &source[end..],
+                );
                 Completion {
                     name: variant.name.to_string().into(),
                     signature: format!("{type_name}::{}", variant.name).into(),
@@ -327,8 +351,12 @@ fn expected_shorthand_completions<'a>(
         })
         .map(|variant| {
             let label = format!(".{}", variant.name.as_str());
-            let (replacement, snippet) =
-                variant_insert(variant.name.as_str(), true, variant.has_payload);
+            let (replacement, snippet) = variant_insert(
+                variant.name.as_str(),
+                true,
+                variant.has_payload,
+                &source[end..],
+            );
             Completion {
                 name: label.into(),
                 signature: variant.signature.clone().into(),
@@ -386,8 +414,12 @@ fn enum_variant_completions<'a>(
         .flatten()
         .filter(|variant| variant.name.as_str().starts_with(prefix))
         .map(|variant| {
-            let (replacement, snippet) =
-                variant_insert(variant.name.as_str(), false, variant.has_payload);
+            let (replacement, snippet) = variant_insert(
+                variant.name.as_str(),
+                false,
+                variant.has_payload,
+                &source[end..],
+            );
             Completion {
                 name: variant.name.to_string().into(),
                 signature: variant.signature.clone().into(),
@@ -402,13 +434,18 @@ fn enum_variant_completions<'a>(
         .collect()
 }
 
-fn variant_insert(name: &str, leading_dot: bool, has_payload: bool) -> (String, Option<String>) {
+fn variant_insert(
+    name: &str,
+    leading_dot: bool,
+    has_payload: bool,
+    following: &str,
+) -> (String, Option<String>) {
     let base = if leading_dot {
         format!(".{name}")
     } else {
         name.to_owned()
     };
-    if has_payload {
+    if has_payload && !following.trim_start().starts_with('(') {
         (format!("{base}()"), Some(format!("{base}($0)")))
     } else {
         (base, None)
@@ -772,6 +809,75 @@ function sample() -> Point {
             .map(|item| item.name.to_string())
             .collect();
         assert!(names.iter().any(|name| name == "Point"), "{names:?}");
+    }
+
+    #[test]
+    fn match_and_lambda_arrows_complete_expressions() {
+        for marked in [
+            indoc::indoc! {r#"
+                struct Point { x: Int }
+                function pick(_ point: Point) -> Int {
+                    match point { Point(x:) -> x¦ }
+                }
+            "#},
+            indoc::indoc! {r#"
+                struct Point { x: Int }
+                function pick(_ point: Point) -> Int {
+                    match point { Point(x:) -> ¦ }
+                }
+            "#},
+            indoc::indoc! {r#"
+                function pick() -> function(_ value: Int) -> Int {
+                    { value -> v¦ }
+                }
+            "#},
+        ] {
+            let offset = marked.find('¦').unwrap();
+            let source = marked.replace('¦', "");
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let names: Vec<_> = analyzed
+                .completions(offset)
+                .into_iter()
+                .map(|item| item.name)
+                .collect();
+            assert!(
+                names.iter().any(|name| name == "x" || name == "value"),
+                "{marked} -> {names:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn completing_a_variant_keeps_its_existing_arguments() {
+        for marked in [
+            indoc::indoc! {r#"
+                function pick() -> Option<Int> { .So¦me(1) }
+            "#},
+            indoc::indoc! {r#"
+                function pick() -> Option<Int> { Option::So¦me(1) }
+            "#},
+            indoc::indoc! {r#"
+                function pick(_ value: Option<Int>) -> Int {
+                    match value { .So¦me(number) -> number, .None -> 0 }
+                }
+            "#},
+        ] {
+            let offset = marked.find('¦').unwrap();
+            let mut source = marked.replace('¦', "");
+            let analyzed = crate::test_support::Analyzed::source(&source);
+            let edit = analyzed
+                .completions(offset)
+                .into_iter()
+                .find(|item| item.name == "Some")
+                .unwrap()
+                .edit
+                .unwrap();
+            assert!(edit.snippet.is_none());
+            drop(analyzed);
+            let original = source.clone();
+            source.replace_range(edit.range, &edit.replacement);
+            assert_eq!(source, original);
+        }
     }
 
     #[test]
