@@ -4642,66 +4642,6 @@
     }
   },
   {
-    "type": "project_directive",
-    "named": true,
-    "fields": {
-      "arguments_close": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": ")",
-            "named": false
-          }
-        ]
-      },
-      "close": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "]",
-            "named": false
-          }
-        ]
-      },
-      "directive": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "dependency",
-            "named": false
-          },
-          {
-            "type": "package",
-            "named": false
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "module_path",
-            "named": true
-          }
-        ]
-      },
-      "source": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "workspace_source",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "qualified_name",
     "named": true,
     "fields": {},
@@ -4871,10 +4811,6 @@
         },
         {
           "type": "operation_impl",
-          "named": true
-        },
-        {
-          "type": "project_directive",
           "named": true
         },
         {
@@ -5802,11 +5738,6 @@
     }
   },
   {
-    "type": "workspace_source",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "#![",
     "named": false
   },
@@ -5920,10 +5851,6 @@
     "named": false
   },
   {
-    "type": "dependency",
-    "named": false
-  },
-  {
     "type": "effect",
     "named": false
   },
@@ -6000,20 +5927,12 @@
     "named": false
   },
   {
-    "type": "package",
-    "named": false
-  },
-  {
     "type": "partial_hole",
     "named": true
   },
   {
     "type": "pipeline_topic",
     "named": true
-  },
-  {
-    "type": "project",
-    "named": false
   },
   {
     "type": "pub",
@@ -6025,10 +5944,6 @@
   },
   {
     "type": "self",
-    "named": false
-  },
-  {
-    "type": "source",
     "named": false
   },
   {
@@ -6069,10 +5984,6 @@
   },
   {
     "type": "while",
-    "named": false
-  },
-  {
-    "type": "workspace",
     "named": false
   },
   {

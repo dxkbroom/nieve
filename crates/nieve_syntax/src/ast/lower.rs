@@ -133,7 +133,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
 }
 
 fn inner_annotation(node: Node<'_>, source: &str) -> Option<Item> {
-    if node.has_error() {
+    if node.has_error() || crate::project::directive(node, source).is_some() {
         return None;
     }
     let annotation = annotation(node, source)?;

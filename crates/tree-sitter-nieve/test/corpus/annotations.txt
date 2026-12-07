@@ -1,0 +1,70 @@
+==================
+Package annotations
+==================
+
+#![project::package(mosaic)]
+#![project::dependency(imaging, source: workspace())]
+
+---
+
+(source_file
+  (inner_annotation
+    (module_path
+      (identifier)
+      (identifier))
+    (annotation_arguments
+      (annotation_argument
+        (identifier))))
+  (inner_annotation
+    (module_path
+      (identifier)
+      (identifier))
+    (annotation_arguments
+      (annotation_argument
+        (identifier))
+      (annotation_argument
+        (identifier)
+        (call_expression
+          (identifier)
+          (argument_list))))))
+
+==================
+Module and declaration annotations
+==================
+
+#![scope::import(nv::op, members: [concat])]
+
+#[meta::doc(#:md("The tile count."))]
+function count() -> Int { 4 }
+
+---
+
+(source_file
+  (inner_annotation
+    (module_path
+      (identifier)
+      (identifier))
+    (annotation_arguments
+      (annotation_argument
+        (qualified_name
+          (identifier)
+          (identifier)))
+      (annotation_argument
+        (identifier)
+        (collection
+          (identifier)))))
+  (function_declaration
+    (annotation
+      (module_path
+        (identifier)
+        (identifier))
+      (annotation_arguments
+        (annotation_argument
+          (markdown_literal
+            (string)))))
+    (identifier)
+    (parameter_list)
+    (type_name
+      (identifier))
+    (block
+      (integer))))

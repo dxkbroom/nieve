@@ -275,6 +275,7 @@ fn manifest_errors_are_reported() {
             #![project::package(b)]
             #![project::dependency(a, source: workspace())]
             #![project::dependency(missing, source: workspace())]
+            #![project::dependency(invalid, source: workspace("unexpected"))]
         "#},
         &[],
     );
@@ -303,6 +304,7 @@ fn manifest_errors_are_reported() {
         found,
         [
             ("ws/a/package.nv".to_owned(), codes::DEPENDENCY_CYCLE),
+            ("ws/b/package.nv".to_owned(), "nv::project::annotation"),
             ("ws/b/package.nv".to_owned(), codes::DEPENDENCY_CYCLE),
             ("ws/b/package.nv".to_owned(), codes::UNKNOWN_DEPENDENCY),
             ("ws/inner/workspace.nv".to_owned(), codes::NESTED_WORKSPACE),
@@ -319,7 +321,7 @@ fn manifest_errors_are_reported() {
     assert_eq!(&text[cycle.diagnostic.span.clone()], "b");
     // The cycle does not hang analysis, and each package sees the other once.
     assert!(snapshot.analysis(a).is_ok());
-    assert_eq!(project_diagnostic_files(&snapshot, b), 2);
+    assert_eq!(project_diagnostic_files(&snapshot, b), 3);
 }
 
 fn project_diagnostic_files(snapshot: &Snapshot, package: PackageData) -> usize {

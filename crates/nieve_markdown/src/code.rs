@@ -106,7 +106,6 @@ fn has_top_level_item(parsed: &nieve_syntax::ParsedSource) -> bool {
         matches!(
             node.kind(),
             "inner_annotation"
-                | "project_directive"
                 | "function_declaration"
                 | "struct_declaration"
                 | "enum_declaration"

@@ -12,7 +12,7 @@ module.exports = grammar({
   ],
 
   rules: {
-    source_file: $ => seq(repeat(choice($.inner_annotation, $.project_directive)), repeat(choice(
+    source_file: $ => seq(repeat($.inner_annotation), repeat(choice(
       $.function_declaration, $.struct_declaration, $.enum_declaration,
       alias($.module_constant, $.const_declaration),
       $.collection_impl, $.operation_declaration, $.operation_impl, $.inherent_impl,
@@ -20,21 +20,6 @@ module.exports = grammar({
     ))),
 
     module_path: $ => seq($._identifier, repeat(seq('::', $._identifier))),
-
-    project_directive: $ => seq(
-      '#![', 'project', '::', optional(choice(
-        seq(field('directive', 'package'), optional(seq(
-          '(', optional(field('name', $.module_path)), field('arguments_close', ')'),
-        ))),
-        seq(field('directive', 'dependency'), optional(seq(
-          '(', optional(seq(field('name', $.module_path), optional(seq(
-            ',', optional(field('source', $.workspace_source)),
-          )))), field('arguments_close', ')'),
-        ))),
-      )), field('close', ']'),
-    ),
-
-    workspace_source: $ => seq('source', ':', 'workspace', '(', ')'),
 
     // Keep incomplete attributes attached to the next declaration for recovery and completion.
     annotation: $ => seq('#[', optional($._annotation_contents), field('close', ']')),

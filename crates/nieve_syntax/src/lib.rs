@@ -89,6 +89,11 @@ impl ParsedSource {
         project::directives(self.tree.root_node(), source)
     }
 
+    /// Invalid declarations in the syntactic package-manifest bootstrap.
+    pub fn project_annotation_diagnostics(&self, source: &str) -> Vec<Diagnostic> {
+        project::diagnostics(self.tree.root_node(), source)
+    }
+
     /// Report the syntax errors recovered while parsing.
     pub fn syntax_diagnostics(&self) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
@@ -102,6 +107,7 @@ impl ParsedSource {
         offset: usize,
     ) -> Option<KeywordDocumentation> {
         attribute::documentation(self.tree.root_node(), source, offset)
+            .or_else(|| project::documentation(self.tree.root_node(), source, offset))
     }
 
     pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {
@@ -125,7 +131,7 @@ impl ParsedSource {
             "impl" => "nv::syntax::methods",
             "throws" => "nv::syntax::errors",
             "type" => "nv::syntax::generics",
-            _ => return project::documentation(token, offset),
+            _ => return None,
         };
         if token.is_missing() {
             return None;

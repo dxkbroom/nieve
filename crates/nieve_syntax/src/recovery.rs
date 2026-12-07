@@ -1,6 +1,6 @@
 use tree_sitter::Node;
 
-use super::{attribute, project};
+use super::attribute;
 use crate::Diagnostic;
 
 pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
@@ -79,9 +79,7 @@ fn missing_recovered_part(node: Node<'_>) -> Option<(usize, &'static str)> {
 }
 
 fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
-    if let Some((offset, message)) =
-        attribute::missing_part(node).or_else(|| project::missing_part(node))
-    {
+    if let Some((offset, message)) = attribute::missing_part(node) {
         diagnostics.push(Diagnostic {
             code: "nv::syntax::missing_token",
             message: message.to_owned(),

@@ -29,6 +29,7 @@ pub struct Manifest {
     /// The span of the declared name, if any.
     pub name_span: Option<Range<usize>>,
     pub dependencies: Vec<Dependency>,
+    annotation_diagnostics: Vec<Diagnostic>,
 }
 
 /// A `#![project::dependency(name, source: workspace())]` directive.
@@ -54,6 +55,7 @@ pub fn package_manifest(db: &dyn Db, package: PackageData) -> Manifest {
             name: crate::package::name_from_manifest(root, ""),
             name_span: None,
             dependencies: Vec::new(),
+            annotation_diagnostics: Vec::new(),
         };
     };
     let text = file.text(db);
@@ -78,6 +80,7 @@ pub fn package_manifest(db: &dyn Db, package: PackageData) -> Manifest {
         name,
         name_span,
         dependencies,
+        annotation_diagnostics: file.parse(db).source().project_annotation_diagnostics(text),
     }
 }
 
@@ -165,6 +168,14 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
             continue;
         }
         let manifest = package_manifest(db, package);
+        for diagnostic in &manifest.annotation_diagnostics {
+            report(
+                package.manifest(db),
+                diagnostic.code,
+                diagnostic.message.clone(),
+                diagnostic.span.clone(),
+            );
+        }
         if manifest.name == "nv" {
             report(
                 package.manifest(db),

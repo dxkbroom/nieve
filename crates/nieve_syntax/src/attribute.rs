@@ -162,6 +162,13 @@ pub(super) fn missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
     let expected_member = "expected an attribute name after `::`";
     let expected_argument =
         "expected an attribute argument, such as `#:md(\"Description\")` for `meta::doc`";
+    if node.kind() == "inner_annotation" && node.child_by_field_name("name").is_none() {
+        let close = node.child_by_field_name("close")?;
+        return Some((
+            close.start_byte(),
+            "expected an inner attribute name after `#![`",
+        ));
+    }
     if node.kind() == "annotation" {
         let close = node.child_by_field_name("close")?.start_byte();
         let Some(name) = node.child_by_field_name("name") else {

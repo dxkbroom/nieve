@@ -18,7 +18,6 @@ const classes: Record<string, string> = {
 
 const topLevelItems = new Set([
   'inner_annotation',
-  'project_directive',
   'function_declaration',
   'struct_declaration',
   'enum_declaration',
