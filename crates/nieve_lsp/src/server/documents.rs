@@ -156,18 +156,10 @@ impl View {
         for uri in uris {
             let (package, file) = self.open[uri];
             let text = self.snapshot.source_text(file);
-            let mut source_diagnostics = self
+            let diagnostics = self
                 .snapshot
                 .diagnostics(package, file)?
-                .unwrap_or_default();
-            if is_package_manifest(uri) {
-                source_diagnostics.extend(
-                    self.snapshot
-                        .parse(file)
-                        .project_annotation_diagnostics(text),
-                );
-            }
-            let diagnostics = source_diagnostics
+                .unwrap_or_default()
                 .iter()
                 .map(|diagnostic| lsp_diagnostic(text, diagnostic))
                 .collect();

@@ -77,10 +77,10 @@ pub fn file_diagnostics(
         diagnostic.span =
             spans.absolute(diagnostic.span.start)..spans.absolute(diagnostic.span.end);
     }
-    Some(with_syntax_errors(
-        file.parse(db).source().syntax_diagnostics(),
-        &diagnostics,
-    ))
+    let parsed = file.parse(db).source();
+    let mut recovered = parsed.syntax_diagnostics();
+    recovered.extend(parsed.project_annotation_diagnostics(file.text(db)));
+    Some(with_syntax_errors(recovered, &diagnostics))
 }
 
 /// Diagnostics and effects for one body, projected into segmented file coordinates for merging.

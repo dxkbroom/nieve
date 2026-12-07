@@ -71,10 +71,11 @@ fn read_directives<'tree, 'a>(
     root: Node<'tree>,
     source: &'a str,
 ) -> impl Iterator<Item = Result<Directive, Diagnostic>> + use<'tree, 'a> {
-    (0..root.named_child_count()).filter_map(move |index| {
-        let node = root.named_child(index as u32)?;
-        directive(node, source)
-    })
+    (0..root.named_child_count())
+        .map_while(move |index| root.named_child(index as u32))
+        .filter(|node| !node.is_extra())
+        .take_while(|node| node.kind() == "inner_annotation" || node.is_error())
+        .filter_map(move |node| directive(node, source))
 }
 
 /// Project graph discovery uses only the generic annotation tree and source text.

@@ -1405,6 +1405,14 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
         "packages/right/src/lib.nv",
         "function right() -> Int { 1 }\n",
     );
+    write(
+        "packages/bad/package.nv",
+        indoc! {r#"
+            #![project::package(bad)]
+            #![project::dependency(audio, source: workspace("unexpected"))]
+        "#},
+    );
+    write("packages/bad/src/main.nv", "function main() -> Int { 1 }\n");
 
     let codes = |package: &str| {
         let path = fixture.0.join("packages").join(package);
@@ -1421,4 +1429,6 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
     assert_eq!(codes("app"), ["nv::project::unknown_dependency"]);
     assert_eq!(codes("left"), ["nv::project::duplicate_package_name"]);
     assert_eq!(codes("right"), ["nv::project::duplicate_package_name"]);
+    assert_eq!(codes("bad"), ["nv::project::annotation"]);
+    assert_eq!(codes("bad/package.nv"), ["nv::project::annotation"]);
 }
