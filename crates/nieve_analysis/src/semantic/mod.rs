@@ -28,7 +28,7 @@ pub(crate) use resolve::{
     AttributeCompletion, AttributeDeclarationInfo, AttributeParameterCompletion, AttributeTarget,
     check_attribute_uses,
 };
-mod constant;
+pub(crate) mod constant;
 pub use binding_fix::BindingFix;
 pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
 pub use constant_name::ConstantNameFix;

@@ -7,6 +7,7 @@
 mod bodies;
 mod diagnostics;
 mod effects;
+mod evaluation;
 mod graph;
 mod host;
 mod ide;
@@ -289,6 +290,7 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
         &inputs.core_permissions,
         &inputs.host_permissions,
         &core,
+        &|expression| evaluation::evaluate(db, expression),
     );
     let modules = module_paths(db, package).clone();
     let keys = scope.keys(modules);

@@ -1,4 +1,4 @@
-//! Values accepted in constant attribute arguments before compile-time execution.
+//! Values of checked attribute arguments and compile-time expressions.
 
 use nieve_base::Name;
 
@@ -6,8 +6,8 @@ use crate::ast::Expr;
 
 use super::{DefKey, literals};
 
-#[derive(Clone, PartialEq, Eq)]
-pub(super) enum ConstValue {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ConstValue {
     Integer {
         negative: bool,
         magnitude: u128,
@@ -36,6 +36,15 @@ pub(super) enum ConstValue {
         name: Name,
         arguments: Vec<(Option<Name>, ConstValue)>,
     },
+    TypedVariant {
+        owner: super::ItemKey,
+        name: Name,
+        arguments: Vec<(Option<Name>, ConstValue)>,
+    },
+    Record {
+        owner: super::ItemKey,
+        fields: Vec<(Name, ConstValue)>,
+    },
     List(Vec<ConstValue>),
     Map(Vec<(ConstValue, ConstValue)>),
 }
@@ -51,7 +60,7 @@ impl ConstValue {
                 let (negative, magnitude) =
                     literals::integer_value(&literal.text).ok_or(expression)?;
                 Self::Integer {
-                    negative,
+                    negative: negative && magnitude != 0,
                     magnitude,
                 }
             }

@@ -225,6 +225,42 @@ mod tests {
     use crate::{FileId, SymbolKind, test_support::Analyzed};
 
     #[test]
+    fn stores_the_value_of_a_resolved_constant_expression() {
+        use super::super::constant::ConstValue;
+
+        let analyzed = Analyzed::source(include_str!(
+            "../../../../examples/semantics/valid/constant_attribute_control_flow.nv"
+        ));
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        assert!(matches!(
+            analyzed.model().checked_attributes.as_slice(),
+            [(_, _, values)] if matches!(
+                values.as_slice(), [(ConstValue::Integer { negative: false, magnitude: 12 }, Some(_))]
+            )
+        ));
+    }
+
+    #[test]
+    fn rejects_calls_that_resolve_to_a_runtime_override() {
+        let analyzed = Analyzed::source(indoc! {r#"
+            attribute label(_ value: Int);
+            function add(_ left: Int, _ right: Int) -> Int { left }
+            #[label(add(1, 2))]
+            function count() -> Int { 4 }
+        "#});
+        assert!(
+            analyzed
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == "nv::annotation::non_constant_argument")
+        );
+    }
+
+    #[test]
     fn uses_an_imported_attribute_and_public_constant() {
         let source = indoc! {r#"
             #![scope::import(app::tags, members: [label])]

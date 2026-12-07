@@ -45,6 +45,25 @@ explicitly selects literal interpretation inside such contexts.
 The attributes above illustrate separate attachment modes, not a valid combined attachment sequence
 on their own.
 
+## Attribute argument evaluation
+
+Nieve checks the argument with ordinary name, overload, and type resolution before evaluating it.
+Integer arithmetic, Boolean and string comparisons, string concatenation, conditionals, matches,
+local bindings, and loops over list values are supported. Expressions can construct enum values,
+construct records by supplying every field, and read fields of those records. A call uses the
+compiler intrinsic selected by overload resolution. Attribute arguments can invoke supported
+compiler intrinsics whose only declared effect is throwing.
+
+```nieve
+attribute estimate(_ value: Int);
+
+#[estimate(if less_than(2, 3) { add(10, 2) } else { 0 })]
+function conduct() -> Int { 12 }
+```
+
+Evaluation has an execution budget and a nesting limit. Integer overflow, division by zero,
+and a thrown value report diagnostics on the expression being evaluated.
+
 ## Macro direction
 
 A macro is a proposed specialized callable that materializes syntax, rather than a value or

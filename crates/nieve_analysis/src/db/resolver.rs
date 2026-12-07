@@ -72,6 +72,13 @@ impl TypeLookup for BodyResolver<'_> {
 }
 
 impl Resolver for BodyResolver<'_> {
+    fn evaluate_const(
+        &self,
+        expression: crate::eval::Expression,
+    ) -> Result<crate::eval::Value, crate::eval::Error> {
+        super::evaluation::evaluate(self.db, expression)
+    }
+
     fn check_attributes(
         &self,
         model: &mut crate::semantic::SemanticModel,

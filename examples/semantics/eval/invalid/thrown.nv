@@ -1,0 +1,4 @@
+attribute estimate(_ value: Int);
+
+#[estimate(throw("invalid estimate"))]
+function conduct() -> Int { 12 }

@@ -123,6 +123,7 @@ pub(super) fn check(
     package: &mut PackageScope,
     models: &mut [SemanticModel],
     imports: &[super::super::imports::ImportedAttributes],
+    evaluator: &crate::eval::Evaluate<'_>,
 ) {
     let catalog = declarations(files, package, models);
     package.attributes = (0..files.len())
@@ -146,7 +147,10 @@ pub(super) fn check(
         model.visible_attributes.sort_by(|left, right| {
             (&left.name, &left.signature).cmp(&(&right.name, &right.signature))
         });
-        let resolver = package.scope(file, None);
+        let resolver = PackageResolver {
+            evaluator: Some(evaluator),
+            ..package.scope(file, None)
+        };
         let mut check = |annotations: &[Annotation], target| {
             check_uses(model, &resolver, file, annotations, target);
         };
@@ -211,6 +215,7 @@ pub(super) fn check(
             *index += 1;
             let resolver = PackageResolver {
                 attribute_owner: owner.map(|def| &def.callable),
+                evaluator: Some(evaluator),
                 ..package.scope(file, None)
             };
             check_uses(
@@ -231,7 +236,10 @@ pub(super) fn check(
             }
         }
         for &(index, function) in &callables[file] {
-            let resolver = package.scope(file, Some(index));
+            let resolver = PackageResolver {
+                evaluator: Some(evaluator),
+                ..package.scope(file, Some(index))
+            };
             let target = if matches!(package.paths[index], NodePath::Function(_)) {
                 AttributeTarget::Function
             } else {
@@ -715,7 +723,13 @@ impl SemanticModel {
                         entity_types[index] = Some(expected.clone());
                         Ok(resolved)
                     } else {
-                        read_constant(&mut probe, resolver, value)
+                        read_constant(
+                            &mut probe,
+                            body,
+                            scope,
+                            callable.parameters[slot].ty.as_ref(),
+                            value,
+                        )
                     }
                 })
                 .collect();
@@ -869,25 +883,31 @@ fn read_type_test(
 
 fn read_constant(
     probe: &mut SemanticModel,
-    resolver: &dyn Resolver,
+    body: Body<'_>,
+    scope: Scope<'_>,
+    expected: Option<&Type>,
     value: &Expr,
 ) -> Result<ConstValue, Diagnostic> {
-    ConstValue::read(value, &|name| resolver.public_constant_reference(name)).map_err(|invalid| {
-        match invalid {
-            Expr::String(value) | Expr::Markdown(value) => {
-                probe.string(value);
+    match ConstValue::read(value, &|name| {
+        scope.resolver.public_constant_reference(name)
+    }) {
+        Ok(value) => Ok(value),
+        Err(invalid) => {
+            match invalid {
+                Expr::String(value) | Expr::Markdown(value) => {
+                    probe.string(value);
+                }
+                Expr::Integer(value) => {
+                    probe.default_number(value, false);
+                }
+                _ => {}
             }
-            Expr::Integer(value) => {
-                probe.default_number(value, false);
+            if let Some(error) = probe.diagnostics.pop() {
+                return Err(error);
             }
-            _ => {}
+            super::evaluation::constant_expression(value, expected, body, scope, &probe.core)
         }
-        probe.diagnostics.pop().unwrap_or_else(|| Diagnostic {
-            code: "nv::annotation::non_constant_argument",
-            message: "attribute arguments must be compile-time constants".into(),
-            span: expression_span(invalid),
-        })
-    })
+    }
 }
 
 fn closest_name<'a>(path: &str, names: impl Iterator<Item = &'a str>) -> Option<&'a str> {

@@ -897,6 +897,7 @@ pub(super) fn builder(
         trait_effect_bound: None,
         bounds: Default::default(),
         role: None,
+        const_intrinsic: None,
         contracts: Vec::new(),
     }
 }

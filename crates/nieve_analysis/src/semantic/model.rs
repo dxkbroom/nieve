@@ -110,6 +110,7 @@ pub(crate) struct FunctionInfo {
     pub(super) bounds: super::resolve::traits::Bounds,
     pub(super) trait_effect_bound: Option<super::types::EffectSet>,
     pub(super) role: Option<CallableRole>,
+    pub(super) const_intrinsic: Option<crate::eval::Intrinsic>,
     pub(crate) contracts: Vec<super::contracts::DeclaredContract>,
 }
 

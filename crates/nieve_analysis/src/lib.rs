@@ -7,6 +7,7 @@
 #[cfg(feature = "assembly_probe")]
 pub mod assembly_probe;
 pub mod db;
+mod eval;
 mod package;
 mod semantic;
 mod source_files;

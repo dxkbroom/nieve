@@ -27,7 +27,9 @@ function tiles() -> Int { 4 }
 ```
 
 Arguments can use literals, Markdown literals, enum cases, lists and maps of constants, and public
-constants. Parameter labels work as they do in calls. Attributes with no arguments can omit the
+constants. Arguments can also use compile-time expressions such as `add(1, 2)` and
+`if less_than(1, 2) { 3 } else { 4 }`. Calls in these expressions must resolve to supported compiler
+intrinsics. Parameter labels work as they do in calls. Attributes with no arguments can omit the
 parentheses. Hover and go to definition on an attribute use the selected declaration.
 
 `meta::targets` takes a list of cases from `nv::lang::meta::AttributeTarget`. For example,

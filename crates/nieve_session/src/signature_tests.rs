@@ -169,6 +169,67 @@ fn declared_function_types_include_labels_and_omit_defaults() {
 }
 
 #[test]
+fn an_unrelated_signature_change_reuses_the_constant_evaluation() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = |operand: i32, other: &str| {
+        formatdoc! {r#"
+        attribute score(_ value: Int);
+        #[score(add(2, {operand}))]
+        function scored() -> Int {{ 1 }}
+        {other}
+    "#}
+    };
+    let file = session.set_file_text(
+        path.clone(),
+        source(3, "function other() -> Int { 1 }").into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let read = |session: &Session| {
+        assert!(
+            session
+                .snapshot()
+                .diagnostics(package, file)
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+        std::mem::take(&mut *log.lock().unwrap())
+            .into_iter()
+            .filter_map(|event| match event.kind {
+                EventKind::WillExecute { database_key } => Some(database_key),
+                _ => None,
+            })
+            .map(|key| {
+                salsa::Database::ingredient_debug_name(&session.db, key.ingredient_index())
+                    .into_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(read(&session).iter().any(|query| query == "eval_const"));
+
+    session.set_file_text(
+        path.clone(),
+        source(3, "function other() -> Bool { true }").into(),
+    );
+    let executed = read(&session);
+    assert!(executed.iter().any(|query| query == "package_scope"));
+    assert!(
+        !executed.iter().any(|query| query == "eval_const"),
+        "{executed:?}"
+    );
+
+    session.set_file_text(path, source(4, "function other() -> Bool { true }").into());
+    assert!(read(&session).iter().any(|query| query == "eval_const"));
+}
+
+#[test]
 fn editing_a_body_leaves_signatures_cached() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());

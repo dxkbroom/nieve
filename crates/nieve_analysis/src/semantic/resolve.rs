@@ -2,6 +2,7 @@ use nieve_base::Name;
 use nieve_syntax::ProjectPermission;
 mod annotation;
 mod entity;
+mod evaluation;
 pub(crate) use annotation::{
     AttributeCompletion, AttributeParameterCompletion, AttributeTarget,
     DeclarationInfo as AttributeDeclarationInfo, check_uses as check_attribute_uses,
@@ -87,6 +88,12 @@ enum CallKind<'call> {
 }
 
 pub(crate) trait Resolver: TypeLookup {
+    fn evaluate_const(
+        &self,
+        expression: crate::eval::Expression,
+    ) -> Result<crate::eval::Value, crate::eval::Error> {
+        crate::eval::evaluate(&expression)
+    }
     fn check_attributes(
         &self,
         model: &mut SemanticModel,
@@ -126,6 +133,7 @@ pub(crate) struct PackageResolver<'s> {
     file: usize,
     callable: Option<usize>,
     attribute_owner: Option<&'s FunctionInfo>,
+    evaluator: Option<&'s crate::eval::Evaluate<'s>>,
 }
 
 impl PackageResolver<'_> {
@@ -163,6 +171,16 @@ impl TypeLookup for PackageResolver<'_> {
 }
 
 impl Resolver for PackageResolver<'_> {
+    fn evaluate_const(
+        &self,
+        expression: crate::eval::Expression,
+    ) -> Result<crate::eval::Value, crate::eval::Error> {
+        match self.evaluator {
+            Some(evaluate) => evaluate(expression),
+            None => crate::eval::evaluate(&expression),
+        }
+    }
+
     fn check_attributes(
         &self,
         model: &mut SemanticModel,
@@ -500,6 +518,7 @@ fn empty_function(file: usize) -> FunctionInfo {
         trait_effect_bound: None,
         bounds: traits::Bounds::default(),
         role: None,
+        const_intrinsic: None,
         contracts: Vec::new(),
     }
 }
@@ -684,6 +703,7 @@ pub(crate) fn analyze_scope(
     core_permissions: &[ProjectPermission],
     host_permissions: &HashMap<Arc<str>, Vec<ProjectPermission>>,
     core: &Arc<CoreTypes>,
+    evaluate: &crate::eval::Evaluate<'_>,
 ) -> (PackageScope, Vec<SemanticModel>) {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
     let modules = Modules::new(files, origins, core_permissions, host_permissions);
@@ -1340,7 +1360,7 @@ pub(crate) fn analyze_scope(
         }
     }
 
-    annotation::check(files, &mut scope, &mut models, &attribute_imports);
+    annotation::check(files, &mut scope, &mut models, &attribute_imports, evaluate);
 
     // Collect the types first, so defaults can call functions declared later in the file.
     let scope_for = |file: usize, function| scope.scope(file, Some(function));
@@ -1546,6 +1566,7 @@ impl PackageScope {
             file,
             callable,
             attribute_owner: None,
+            evaluator: None,
         }
     }
 
@@ -2143,6 +2164,12 @@ fn build_function(
         trait_effect_bound: None,
         bounds,
         role,
+        const_intrinsic: if intrinsics && function.body.is_none() {
+            core::annotation(&function.annotations, "compiler::intrinsic")
+                .and_then(crate::eval::Intrinsic::from_hook)
+        } else {
+            None
+        },
         contracts,
     }
 }
