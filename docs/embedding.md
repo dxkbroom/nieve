@@ -56,6 +56,14 @@ pub struct Player {
 pub function spawn(_ player: Player) -> Int;
 ```
 
+A registered host package can request compiler permissions in a top-level `package.nv`, with
+the same name by which the host registers it. When constructing a host package in memory,
+supply the manifest under the module path `package`.
+
+```nieve
+#![project::package(engine, permissions: [.Intrinsics])]
+```
+
 `nieve check script.nv --host path/to/engine` checks a script against the `.nv` files under a
 directory, named after it. In Rust, `Session::set_host_api` replaces the whole host API with high
 durability, and `Snapshot::host_calls` lists the host functions that a module's callables reach,

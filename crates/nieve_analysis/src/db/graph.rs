@@ -412,6 +412,7 @@ pub struct PackageInputs {
     pub files: Vec<SourceFile>,
     pub origins: Vec<ModuleOrigin>,
     pub(crate) core_permissions: Vec<ProjectPermission>,
+    pub(crate) host_permissions: HashMap<Arc<str>, Vec<ProjectPermission>>,
 }
 
 /// The files of `package` and of everything it depends on, sorted by path, followed by the
@@ -457,18 +458,36 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
         files.sort_by(|(left, _), (right, _)| left.path(db).cmp(right.path(db)));
         files.dedup_by(|(left, _), (right, _)| left == right);
     }
+    let mut host_permissions = HashMap::new();
     if package != core {
         for &host in HostApi::get(db).packages(db) {
             let name: Arc<str> = host.name(db).as_str().into();
-            files.extend(host.modules(db).iter().map(|(module, file)| {
-                (
-                    *file,
-                    ModuleOrigin::Host {
-                        package: name.clone(),
-                        module: module.clone(),
-                    },
-                )
-            }));
+            let modules = host.modules(db);
+            let manifest = modules
+                .iter()
+                .find(|(module, _)| module == "package")
+                .and_then(|(_, file)| {
+                    host_manifest_permissions(db, *file, &name)
+                        .map(|permissions| (*file, permissions))
+                });
+            let manifest_file = manifest.as_ref().map(|(file, _)| *file);
+            if let Some((_, permissions)) = manifest {
+                host_permissions.insert(name.clone(), permissions);
+            }
+            files.extend(
+                modules
+                    .iter()
+                    .filter(|(_, file)| Some(*file) != manifest_file)
+                    .map(|(module, file)| {
+                        (
+                            *file,
+                            ModuleOrigin::Host {
+                                package: name.clone(),
+                                module: module.clone(),
+                            },
+                        )
+                    }),
+            );
         }
     }
     files.extend(
@@ -482,7 +501,33 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
         files,
         origins,
         core_permissions: package_manifest(db, core).requested_permissions.clone(),
+        host_permissions,
     }
+}
+
+/// Only the manifest of an explicitly registered host package may authorize its modules.
+fn host_manifest_permissions(
+    db: &dyn Db,
+    file: SourceFile,
+    expected_name: &str,
+) -> Option<Vec<ProjectPermission>> {
+    let text = file.text(db);
+    let parsed = file.parse(db).source();
+    if !parsed.syntax_diagnostics().is_empty()
+        || !parsed.project_annotation_diagnostics(text).is_empty()
+    {
+        return None;
+    }
+    let mut packages = parsed
+        .project_annotations(text)
+        .filter_map(|annotation| match annotation {
+            ProjectAnnotation::Package {
+                name, permissions, ..
+            } => Some((name, permissions)),
+            _ => None,
+        });
+    let (name, permissions) = packages.next()?;
+    (name == expected_name && packages.next().is_none()).then_some(permissions)
 }
 
 fn module_path(root: &Path, path: &Path) -> String {

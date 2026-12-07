@@ -81,7 +81,8 @@ impl Operations {
             bindings: vec![HashMap::new(); files.len()],
             enabled: vec![HashSet::new(); files.len()],
         };
-        for (file, (ast, _)) in files.iter().enumerate() {
+        for file in modules.bundled_first() {
+            let (ast, _) = files[file];
             let model = &mut models[file];
             for operation in &ast.operations {
                 let trusted =

@@ -155,7 +155,7 @@ impl<'a> ModuleAnalysis {
     ) -> Vec<Completion<'a>> {
         let (parsed, source) = files[file.index()];
         if let Some(items) =
-            annotation_argument::complete(parsed.root(), source, offset, file.index(), || {
+            annotation_argument::complete(parsed.root(), source, offset, file.index(), None, || {
                 (self.model(file.index()), self.scope.as_ref())
             })
         {
@@ -239,6 +239,26 @@ fn attribute_completions<'a>(
             }),
     );
     items
+}
+
+pub(crate) fn manifest_completions<'a, 'm>(
+    parsed: &ParsedSource,
+    source: &'a str,
+    offset: usize,
+    model: impl FnOnce() -> &'m semantic::SemanticModel,
+) -> Vec<Completion<'a>> {
+    let Some((_, range, prefix)) = attribute::name_edit(parsed.root(), source, offset, "#![")
+    else {
+        return Vec::new();
+    };
+    attribute_completions(
+        model(),
+        prefix,
+        range,
+        source,
+        false,
+        Some(semantic::AttributeTarget::Package),
+    )
 }
 
 pub(crate) fn file_completions<'a, 'm>(

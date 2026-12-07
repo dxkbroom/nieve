@@ -682,10 +682,11 @@ pub(crate) fn analyze_scope(
     files: &[Input<'_>],
     origins: &[super::module::ModuleOrigin],
     core_permissions: &[ProjectPermission],
+    host_permissions: &HashMap<Arc<str>, Vec<ProjectPermission>>,
     core: &Arc<CoreTypes>,
 ) -> (PackageScope, Vec<SemanticModel>) {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
-    let modules = Modules::new(files, origins, core_permissions);
+    let modules = Modules::new(files, origins, core_permissions, host_permissions);
     let collected = records::collect(files, &modules, &mut models);
     let types = collected.scopes;
     super::attributes::collect(files, &modules, &types, &mut models);
@@ -1077,7 +1078,8 @@ pub(crate) fn analyze_scope(
         {
             model.report(
                 "nv::semantic::invalid_intrinsic",
-                "a bodyless callable needs a matching bundled compiler hook".into(),
+                "a bodyless callable needs an authorized compiler hook or a host implementation"
+                    .into(),
                 function.span.clone(),
             );
         }
@@ -1723,6 +1725,12 @@ impl PackageScope {
             .is_some_and(|(file, function, _)| {
                 function.body.is_none()
                     && self.modules.host_module(*file)
+                    && core::bodyless_kind(
+                        function,
+                        self.modules
+                            .has_permission(*file, ProjectPermission::Intrinsics),
+                        true,
+                    ) != Some(core::BodylessKind::Intrinsic)
                     && !self.traits.is_method_signature(self.functions[index].body)
             })
     }
@@ -2050,28 +2058,34 @@ fn build_function(
     } else {
         None
     };
-    let slots: Vec<_> = parameters
-        .iter()
-        .map(|parameter| contracts::Slot {
-            name: parameter.binding.as_ref().map(|binding| binding.text),
-            ty: parameter.ty.as_ref(),
-        })
-        .collect();
-    let (contracts, diagnostics) = contracts::decode(
-        types.contract_schema(),
-        &function.annotations,
-        &slots,
-        return_type.as_ref(),
-        role,
-        core::bodyless_kind(function, intrinsics, false) == Some(core::BodylessKind::Intrinsic),
-        |ty| model.resolve_type(ty, &type_parameters, Some(binder), types),
-    );
-    model.diagnostics.extend(diagnostics);
-    if function.name.is_some() && !contracts.is_empty() {
-        let metadata = Contracts::from_declarations(&contracts);
-        let attributes = std::fmt::from_fn(|f| metadata.render(f, |slot| slots.get(slot)?.name));
-        model.declarations[declaration].signature = format!("{attributes}{signature}").into();
-    }
+    let contracts = if function.annotations.is_empty() {
+        Vec::new()
+    } else {
+        let slots: Vec<_> = parameters
+            .iter()
+            .map(|parameter| contracts::Slot {
+                name: parameter.binding.as_ref().map(|binding| binding.text),
+                ty: parameter.ty.as_ref(),
+            })
+            .collect();
+        let (contracts, diagnostics) = contracts::decode(
+            types.contract_schema(),
+            &function.annotations,
+            &slots,
+            return_type.as_ref(),
+            role,
+            core::bodyless_kind(function, intrinsics, false) == Some(core::BodylessKind::Intrinsic),
+            |ty| model.resolve_type(ty, &type_parameters, Some(binder), types),
+        );
+        model.diagnostics.extend(diagnostics);
+        if function.name.is_some() && !contracts.is_empty() {
+            let metadata = Contracts::from_declarations(&contracts);
+            let attributes =
+                std::fmt::from_fn(|f| metadata.render(f, |slot| slots.get(slot)?.name));
+            model.declarations[declaration].signature = format!("{attributes}{signature}").into();
+        }
+        contracts
+    };
     let effect_clause = function
         .effects
         .as_ref()

@@ -423,7 +423,7 @@ pub(super) fn collect(
             let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
             let ty = if let Some(kind) = super::lang::ReferenceKind::parse(role) {
                 Type::EntityRef(kind, key)
-            } else if role == super::lang::LangItem::ContractTypeTest.name() {
+            } else if super::lang::LangItem::is_opaque(role) {
                 Type::Opaque(key)
             } else {
                 continue;

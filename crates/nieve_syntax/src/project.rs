@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::{Completion, KeywordDocumentation, attribute};
+use super::KeywordDocumentation;
 use crate::{Diagnostic, documentation};
 
 pub(super) fn documentation(
@@ -22,34 +22,15 @@ pub(super) fn documentation(
     if annotation.child_by_field_name("name")? != path {
         return None;
     }
-    let name = path_text(path, source)?;
-    if !matches!(name.as_str(), "project::package" | "project::dependency") {
+    let path_name = path_text(path, source)?;
+    let member = manifest_member(&path_name)?;
+    if !matches!(member, "package" | "dependency") {
         return None;
     }
     Some(KeywordDocumentation {
-        topic: documentation::find(&name)?,
+        topic: documentation::find(&format!("project::{member}"))?,
         span: path.byte_range(),
     })
-}
-
-pub(super) fn complete(root: Node<'_>, source: &str, offset: usize) -> Vec<Completion<'static>> {
-    let Some((_, range, prefix)) = attribute::name_edit(root, source, offset, "#![") else {
-        return Vec::new();
-    };
-    [
-        ("project::package", "project::package(name)", "$1"),
-        (
-            "project::dependency",
-            "project::dependency(name, source: workspace())",
-            "$1, source: workspace()",
-        ),
-    ]
-    .into_iter()
-    .filter(|(name, _, _)| name.starts_with(prefix))
-    .map(|(name, signature, arguments)| {
-        attribute::call_completion(name, signature, arguments, source, range.clone())
-    })
-    .collect()
 }
 
 /// A permission requested by a package manifest.
@@ -119,7 +100,7 @@ pub(crate) fn directive(
     }
     let path = node.child_by_field_name("name")?;
     let name = path_text(path, source)?;
-    let name = name.strip_prefix("project::")?;
+    let name = manifest_member(&name)?;
     let fail = |span, message: &'static str| {
         Err(Diagnostic {
             code: "nv::project::annotation",
@@ -244,6 +225,17 @@ fn workspace_argument(argument: Node<'_>, source: &str) -> bool {
                 .named_children(&mut cursor)
                 .any(|child| child.kind() == "argument")
         })
+}
+
+fn manifest_member(path: &str) -> Option<&str> {
+    [
+        "project::",
+        "nv::project::",
+        "lang::project::",
+        "nv::lang::project::",
+    ]
+    .into_iter()
+    .find_map(|namespace| path.strip_prefix(namespace))
 }
 
 fn path_text(node: Node<'_>, source: &str) -> Option<String> {

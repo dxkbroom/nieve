@@ -25,6 +25,7 @@ use crate::{PackageData, Session, Snapshot, SourceFile};
 pub struct HostPackageSource {
     /// The import name, such as `engine` in `engine::world`.
     pub name: String,
+    /// The top-level `package` input can hold a matching `project::package` manifest.
     pub modules: Vec<HostModuleSource>,
 }
 

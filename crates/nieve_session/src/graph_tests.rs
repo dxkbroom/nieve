@@ -307,6 +307,40 @@ fn package_names_and_permissions_come_from_the_parsed_manifest() {
 }
 
 #[test]
+fn manifest_completion_reads_the_declared_project_attributes() {
+    let session = Session::new();
+    let snapshot = session.snapshot();
+    let qualified = "#![nv::lang::project::package(suite)]";
+    let parsed = nieve_analysis::parse(qualified).unwrap();
+    assert_eq!(
+        parsed.project_directives(qualified).collect::<Vec<_>>(),
+        [("package", "suite".to_owned())]
+    );
+    for (prefix, suffix, expected) in [
+        ("#![project::pac", "]", vec!["project::package"]),
+        (
+            "#![project::package(app, permissions: [.",
+            "])]",
+            vec!["Intrinsics", "LangItems"],
+        ),
+    ] {
+        let text = format!("{prefix}{suffix}");
+        let parsed = nieve_analysis::parse(&text).unwrap();
+        let items = snapshot
+            .manifest_completions(&parsed, &text, prefix.len())
+            .unwrap();
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.name.as_ref())
+                .collect::<Vec<_>>(),
+            expected,
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn bundled_compiler_hooks_require_the_manifest_permission() {
     let mut session = Session::new();
     let core = session.core();

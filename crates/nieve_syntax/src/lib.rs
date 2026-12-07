@@ -72,10 +72,6 @@ impl ParsedSource {
         selection::ranges(self.tree.root_node(), offset)
     }
 
-    pub fn package_completions(&self, source: &str, offset: usize) -> Vec<Completion<'static>> {
-        project::complete(self.tree.root_node(), source, offset)
-    }
-
     /// The `project::*` directives of a manifest, with their single argument.
     pub fn project_directives(&self, source: &str) -> impl Iterator<Item = (&'static str, String)> {
         self.project_directive_spans(source)

@@ -25,6 +25,7 @@ pub const SOURCES: &[(&str, &str)] = &[
         include_str!("../nv/src/lang/collection.nv"),
     ),
     ("lang::contract", include_str!("../nv/src/lang/contract.nv")),
+    ("lang::project", include_str!("../nv/src/lang/project.nv")),
 ];
 
 /// The `package.nv` manifest of the bundled package.
@@ -52,6 +53,7 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/scope.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/collection.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/contract.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/project.nv"),
 ];
 
 /// Paths of the bundled sources relative to the package root, in the order of [`SOURCES`].
@@ -73,4 +75,5 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/lang/scope.nv",
     "src/lang/collection.nv",
     "src/lang/contract.nv",
+    "src/lang/project.nv",
 ];

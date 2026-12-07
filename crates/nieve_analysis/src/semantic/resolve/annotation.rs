@@ -6,6 +6,7 @@ use crate::ast::{Annotation, AnnotationContent, AttributeDeclaration};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AttributeTarget {
+    Package,
     Module,
     Function,
     FunctionType,
@@ -57,6 +58,7 @@ impl AttributeTarget {
 
     fn name(self) -> &'static str {
         match self {
+            Self::Package => "Package",
             Self::Module => "Module",
             Self::Function => "Function",
             Self::FunctionType => "FunctionType",

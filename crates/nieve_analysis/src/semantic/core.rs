@@ -250,16 +250,15 @@ pub(super) enum BodylessKind {
 
 pub(super) fn bodyless_kind(
     function: &crate::ast::Function,
-    bundled: bool,
+    intrinsics: bool,
     host: bool,
 ) -> Option<BodylessKind> {
     if function.body.is_some() {
         return None;
     }
-    if bundled {
-        return annotation(&function.annotations, "compiler::intrinsic")
-            .filter(|name| INTRINSIC_NAMES.binary_search(name).is_ok())
-            .map(|_| BodylessKind::Intrinsic);
+    if let Some(name) = annotation(&function.annotations, "compiler::intrinsic") {
+        return (intrinsics && INTRINSIC_NAMES.binary_search(&name).is_ok())
+            .then_some(BodylessKind::Intrinsic);
     }
     host.then_some(BodylessKind::Host)
 }

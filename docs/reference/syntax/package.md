@@ -17,5 +17,9 @@ directory's name.
 
 Use [workspace dependencies](dependency.md) to list the other packages that this package uses.
 
-The optional `permissions:` argument records requests for `.LangItems` or `.Intrinsics` from a
-trusted package. Writing a permission in a user package's manifest leaves it untrusted.
+`nv::lang::project` declares the manifest attributes. The package graph reads them before source
+modules are analyzed.
+
+The optional `permissions:` argument records requests for `.LangItems` or `.Intrinsics`. The
+compiler honors requests from the bundled package and from explicitly registered host packages
+with a matching manifest. An ordinary user package cannot grant itself compiler permissions.

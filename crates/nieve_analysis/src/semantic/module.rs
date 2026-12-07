@@ -272,8 +272,24 @@ impl ModuleAnalysis {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct Permissions {
+    lang_items: bool,
+    intrinsics: bool,
+}
+
+impl Permissions {
+    fn new(requested: &[nieve_syntax::ProjectPermission]) -> Self {
+        use nieve_syntax::ProjectPermission::{Intrinsics, LangItems};
+        Self {
+            lang_items: requested.contains(&LangItems),
+            intrinsics: requested.contains(&Intrinsics),
+        }
+    }
+}
+
 pub(super) struct Modules {
-    core_permissions: Vec<nieve_syntax::ProjectPermission>,
+    permissions: Vec<Permissions>,
     pub(super) names: Vec<Option<String>>,
     pub(super) packages: Vec<Option<PathBuf>>,
     local_names: Vec<Option<String>>,
@@ -293,7 +309,13 @@ impl Modules {
         files: &[super::source_text::Input<'_>],
         origins: &[ModuleOrigin],
         core_permissions: &[nieve_syntax::ProjectPermission],
+        host_permissions: &std::collections::HashMap<
+            std::sync::Arc<str>,
+            Vec<nieve_syntax::ProjectPermission>,
+        >,
     ) -> Self {
+        let core_capabilities = Permissions::new(core_permissions);
+        let mut permissions = vec![Permissions::default(); files.len()];
         let mut names = vec![None; files.len()];
         let mut packages = vec![None; files.len()];
         let mut local_names = vec![None; files.len()];
@@ -313,6 +335,7 @@ impl Modules {
                     package_names[index] = Some(package.name.clone());
                 }
                 &ModuleOrigin::Bundled(module) => {
+                    permissions[index] = core_capabilities;
                     let name = super::core::SOURCES[module].0;
                     names[index] = Some(format!("nv::{name}"));
                     local_names[index] = Some(name.to_owned());
@@ -326,6 +349,9 @@ impl Modules {
                     package_names[index] = Some(package.to_string());
                     packages[index] = Some(PathBuf::from(format!("<host {package}>")));
                     host_files[index] = true;
+                    if let Some(requested) = host_permissions.get(package) {
+                        permissions[index] = Permissions::new(requested);
+                    }
                 }
                 ModuleOrigin::Detached => {}
             }
@@ -384,7 +410,7 @@ impl Modules {
             }
         }
         let mut modules = Self {
-            core_permissions: core_permissions.to_vec(),
+            permissions,
             names,
             packages,
             local_names,
@@ -527,7 +553,21 @@ impl Modules {
         file: usize,
         permission: nieve_syntax::ProjectPermission,
     ) -> bool {
-        self.core_module(file).is_some() && self.core_permissions.contains(&permission)
+        let Some(permissions) = self.permissions.get(file) else {
+            return false;
+        };
+        match permission {
+            nieve_syntax::ProjectPermission::LangItems => permissions.lang_items,
+            nieve_syntax::ProjectPermission::Intrinsics => permissions.intrinsics,
+        }
+    }
+
+    /// Bundled definitions have precedence over role declarations supplied by a host.
+    pub(super) fn bundled_first(&self) -> impl Iterator<Item = usize> {
+        self.core_files
+            .iter()
+            .copied()
+            .chain((0..self.names.len()).filter(|file| !self.core_files.contains(file)))
     }
 
     pub(super) fn core_module(&self, file: usize) -> Option<usize> {

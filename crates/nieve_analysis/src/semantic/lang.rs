@@ -64,6 +64,7 @@ pub(crate) enum LangItem {
     ContractCallCount,
     ContractOutcome,
     ContractTypeTest,
+    ProjectName,
     Reference(ReferenceKind),
 }
 
@@ -84,8 +85,16 @@ impl LangItem {
             Self::ContractCallCount => "contract_call_count",
             Self::ContractOutcome => "contract_outcome",
             Self::ContractTypeTest => "contract_type_test",
+            Self::ProjectName => "project_name",
             Self::Reference(kind) => kind.role(),
         }
+    }
+
+    pub(super) fn is_opaque(name: &str) -> bool {
+        matches!(
+            Self::parse(name),
+            Some(Self::ContractTypeTest | Self::ProjectName)
+        )
     }
 
     fn parse(name: &str) -> Option<Self> {
@@ -104,6 +113,7 @@ impl LangItem {
             Self::ContractCallCount,
             Self::ContractOutcome,
             Self::ContractTypeTest,
+            Self::ProjectName,
         ]
         .into_iter()
         .find(|role| role.name() == name)
@@ -131,7 +141,7 @@ impl LangItem {
                 Type::Trait(ty),
             ) => (ty.key, ty.arity),
             (Self::Entry, Type::Struct(ty)) => (ty.key, ty.arity),
-            (Self::ContractTypeTest, Type::Opaque(key)) => (*key, 0),
+            (Self::ContractTypeTest | Self::ProjectName, Type::Opaque(key)) => (*key, 0),
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
             _ => return false,
         };
@@ -144,6 +154,7 @@ impl LangItem {
             | Self::ContractCallCount
             | Self::ContractOutcome
             | Self::ContractTypeTest
+            | Self::ProjectName
             | Self::Reference(_) => 0,
             _ => 1,
         };
@@ -224,7 +235,8 @@ pub(super) fn collect(
     models: &mut [SemanticModel],
 ) -> HashMap<LangItem, Type> {
     let mut roles = HashMap::new();
-    for (file, (ast, _)) in files.iter().enumerate() {
+    for file in modules.bundled_first() {
+        let (ast, _) = files[file];
         let trusted = modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems);
         let declarations = ast
             .enums
@@ -255,8 +267,7 @@ pub(super) fn collect(
                     .iter()
                     .filter(|item| {
                         super::core::annotation(&item.annotations, ATTRIBUTE).is_some_and(|role| {
-                            ReferenceKind::parse(role).is_some()
-                                || role == LangItem::ContractTypeTest.name()
+                            ReferenceKind::parse(role).is_some() || LangItem::is_opaque(role)
                         })
                     })
                     .map(|item| {
@@ -276,7 +287,7 @@ pub(super) fn collect(
                 if !trusted {
                     model.report(
                         "nv::semantic::lang_item",
-                        "only the bundled package can declare lang items".into(),
+                        "this package lacks the trusted LangItems permission".into(),
                         annotation.name.span.clone(),
                     );
                 } else if let Some(role) = role(annotation, model)

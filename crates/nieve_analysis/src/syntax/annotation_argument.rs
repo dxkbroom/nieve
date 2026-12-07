@@ -5,7 +5,7 @@ use std::{borrow::Cow, collections::BTreeMap, ops::Range};
 use tree_sitter::Node;
 
 use crate::semantic::{
-    AttributeParameterCompletion, PackageScope, ReferenceKind, SemanticModel, Type,
+    AttributeParameterCompletion, AttributeTarget, PackageScope, ReferenceKind, SemanticModel, Type,
 };
 
 use super::{Completion, CompletionEdit, SymbolKind, argument_label, call};
@@ -15,6 +15,7 @@ pub(crate) fn complete<'a, 'db>(
     source: &'a str,
     offset: usize,
     file: usize,
+    target: Option<AttributeTarget>,
     context: impl FnOnce() -> (&'db SemanticModel, &'db PackageScope),
 ) -> Option<Vec<Completion<'a>>> {
     let before = source.get(..offset)?;
@@ -36,7 +37,7 @@ pub(crate) fn complete<'a, 'db>(
     for declaration in model
         .visible_attributes
         .iter()
-        .filter(|entry| entry.name == name)
+        .filter(|entry| entry.name == name && target.is_none_or(|target| entry.allows(target)))
     {
         let Some((slots, available)) = slots(&declaration.parameters, &labels[..index]) else {
             continue;

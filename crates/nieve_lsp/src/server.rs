@@ -245,7 +245,11 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
             let offset = position::byte_offset(document.text, params.position)?;
             if method == "textDocument/completion" {
                 if documents::is_package_manifest(&params.text_document.uri) {
-                    let items = document.parsed.package_completions(document.text, offset);
+                    let items = unwind(documents.snapshot().manifest_completions(
+                        document.parsed,
+                        document.text,
+                        offset,
+                    ));
                     return Some(serde_json::to_value(completion_items(
                         document.text,
                         items,

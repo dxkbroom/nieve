@@ -101,6 +101,31 @@ fn reference_names(db: &dyn Db, package: PackageData, file: SourceFile) -> HashS
         .map_or_else(HashSet::new, |model| model.reference_names())
 }
 
+/// Complete a manifest using the bundled attributes whose target is a package.
+pub fn manifest_completions<'a>(
+    db: &dyn Db,
+    parsed: &crate::ParsedSource,
+    source: &'a str,
+    offset: usize,
+) -> Vec<Completion<'a>> {
+    let core = super::SessionConfig::get(db).core(db);
+    let scoped = || package_scope(db, core);
+    crate::syntax::annotation_argument::complete(
+        parsed.root(),
+        source,
+        offset,
+        0,
+        Some(crate::semantic::AttributeTarget::Package),
+        || {
+            let scoped = scoped();
+            (&scoped.models[0], &scoped.scope)
+        },
+    )
+    .unwrap_or_else(|| {
+        crate::syntax::manifest_completions(parsed, source, offset, || &scoped().models[0])
+    })
+}
+
 pub fn completions(
     db: &dyn Db,
     package: PackageData,
@@ -113,12 +138,17 @@ pub fn completions(
     };
     let sources = sources(db, &inputs.files);
     let (parsed, source) = sources[index];
-    if let Some(items) =
-        crate::syntax::annotation_argument::complete(parsed.root(), source, offset, index, || {
+    if let Some(items) = crate::syntax::annotation_argument::complete(
+        parsed.root(),
+        source,
+        offset,
+        index,
+        None,
+        || {
             let scoped = package_scope(db, package);
             (&scoped.models[index], &scoped.scope)
-        })
-    {
+        },
+    ) {
         return items;
     }
     let paths = analysis_paths(db, package);

@@ -22,7 +22,10 @@ pub use graph::{
     package_inputs, package_manifest, workspace_packages,
 };
 pub use host::{function_host_calls, module_host_calls};
-pub use ide::{builtin_type_documentation, call_signature, completions, references_at, symbol_at};
+pub use ide::{
+    builtin_type_documentation, call_signature, completions, manifest_completions, references_at,
+    symbol_at,
+};
 pub use items::{ItemId, ItemTree, item_ast, item_tree};
 pub use lookup::{items_named, methods_named, operation_overloads};
 pub use nieve_syntax::ProjectPermission;
@@ -280,8 +283,13 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
         .map(|tree| (&tree.ast, SourceText(&tree.text)))
         .collect();
     let core = core_types(db).clone();
-    let (scope, models) =
-        crate::semantic::analyze_scope(&files, &inputs.origins, &inputs.core_permissions, &core);
+    let (scope, models) = crate::semantic::analyze_scope(
+        &files,
+        &inputs.origins,
+        &inputs.core_permissions,
+        &inputs.host_permissions,
+        &core,
+    );
     let modules = module_paths(db, package).clone();
     let keys = scope.keys(modules);
     ScopedPackage {
