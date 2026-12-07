@@ -8,13 +8,14 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    pub const WARNING_CODES: &[&str] = &[
+        "nv::semantic::unreachable_code",
+        "nv::semantic::shadows_prelude",
+        "nv::semantic::pattern_shadows",
+        "nv::semantic::unreachable_pattern",
+    ];
+
     pub fn is_warning(&self) -> bool {
-        matches!(
-            self.code,
-            "nv::semantic::unreachable_code"
-                | "nv::semantic::shadows_prelude"
-                | "nv::semantic::pattern_shadows"
-                | "nv::semantic::unreachable_pattern"
-        )
+        Self::WARNING_CODES.contains(&self.code)
     }
 }

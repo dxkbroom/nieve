@@ -17,6 +17,7 @@ mod operations;
 mod prelude;
 mod records;
 mod resolve;
+mod scope;
 mod signature;
 mod source_text;
 mod throws_fix;
@@ -24,7 +25,8 @@ mod types;
 
 pub(crate) use attributes::DocumentationSignature;
 pub(crate) use resolve::{
-    AttributeCompletion, AttributeDeclarationInfo, AttributeTarget, check_attribute_uses,
+    AttributeCompletion, AttributeDeclarationInfo, AttributeParameterCompletion, AttributeTarget,
+    check_attribute_uses,
 };
 mod constant;
 pub use binding_fix::BindingFix;
@@ -35,10 +37,10 @@ pub use core::{BundledPackage, BundledSource, bundled_package};
 pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
 pub use import_fix::ImportFix;
-pub(crate) use lang::{LangItem, OperationRole};
+pub(crate) use lang::{LangItem, OperationRole, ReferenceKind};
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
-pub(crate) use module::{module_path, with_syntax_errors};
+pub(crate) use module::{module_path, normalize, with_syntax_errors};
 pub(crate) use operations::Candidates;
 pub(crate) use records::{EnumShape, TypeLookup};
 pub(crate) use resolve::traits::Conformance;
@@ -52,7 +54,7 @@ pub use signature::{
 };
 pub(crate) use source_text::{SourcePiece, SourceText};
 pub use throws_fix::ThrowsFix;
-pub(crate) use types::{EffectSet, Type};
+pub(crate) use types::{EffectSet, Primitive, Type};
 
 #[cfg(test)]
 mod compose_tests;

@@ -35,3 +35,21 @@ parentheses. Hover and go to definition on an attribute use the selected declara
 before a lambda expression. The compiler checks those placements and uses them for completion.
 
 See [declaration documentation](documentation.md) for `meta::doc`.
+
+## Entity references
+
+An attribute parameter can ask for a name in a particular namespace. Use `ModuleRef` for a
+module, `TypeRef` for a type, `CallableRef` for a callable name, `ParamRef` for a parameter of
+the annotated callable, and `LintRef` for a warning code. A `CallableRef` can represent the
+visible overloads of a name.
+
+```nieve
+#[meta::targets([.Function])]
+attribute uses(_ source: ModuleRef, #[refs::within(source)] types: Vec<TypeRef>);
+
+#[uses(nv::text, types: [String, Markdown])]
+function count() -> Int { 4 }
+```
+
+`refs::within(source)` limits the names to the module provided by the earlier parameter
+`source`. Completion uses the expected reference type and this module.

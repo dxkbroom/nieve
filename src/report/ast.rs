@@ -10,20 +10,18 @@ use nieve_analysis::ast::{
 pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
     fmt::from_fn(move |f| {
         writeln!(f, "SourceFile")?;
-        for import in &ast.imports {
-            let path = import
-                .path
-                .iter()
-                .map(|part| part.text)
-                .collect::<Vec<_>>()
-                .join("::");
-            let members = import
-                .members
-                .iter()
-                .map(|member| member.text)
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(f, "  Import {path} [{members}] {}", span(&import.span))?;
+        for item in &ast.inner_annotations {
+            writeln!(
+                f,
+                "  InnerAnnotation {} {}",
+                item.annotation.name.text,
+                span(&item.span)
+            )?;
+            if let nieve_analysis::ast::AnnotationContent::Arguments(values) =
+                &item.annotation.content
+            {
+                arguments(f, values, 2)?;
+            }
         }
         for operation in &ast.operations {
             writeln!(f, "  Operation {}", operation.name.text)?;

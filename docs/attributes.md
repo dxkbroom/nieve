@@ -6,7 +6,8 @@ documentation, diagnostics and framework metadata use the same mechanism rather 
 statement or comment DSLs.
 
 The [attributes reference](reference/syntax/attribute.md) describes the current frontend,
-including declared signatures, constant arguments, and checked targets. The sections below
+including declared signatures, constant arguments, checked targets, and typed entity references.
+`refs::within` ties a reference parameter to an earlier module parameter. The sections below
 also describe proposed execution and reflection behavior.
 
 ## Attachment

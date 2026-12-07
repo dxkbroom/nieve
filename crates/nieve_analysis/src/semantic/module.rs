@@ -14,6 +14,7 @@ use super::{
 /// builds it.
 pub struct ModuleAnalysis {
     models: Vec<std::sync::Arc<SemanticModel>>,
+    pub(crate) scope: std::sync::Arc<super::PackageScope>,
     /// The origin of every input.
     origins: Vec<ModuleOrigin>,
     /// Input paths and the current package's source root, which import completion and fixes
@@ -109,11 +110,13 @@ impl ModuleAnalysis {
         models: Vec<std::sync::Arc<SemanticModel>>,
         origins: Vec<ModuleOrigin>,
         paths: Option<(Vec<PathBuf>, PathBuf)>,
+        scope: std::sync::Arc<super::PackageScope>,
     ) -> Self {
         Self {
             models,
             origins,
             paths,
+            scope,
         }
     }
 
@@ -278,7 +281,11 @@ pub(super) struct Modules {
     dependencies: std::collections::HashMap<PathBuf, std::collections::HashSet<String>>,
     pub(super) aliases: Vec<std::collections::HashMap<String, usize>>,
     core_files: Vec<usize>,
+    prelude: Option<usize>,
     host_files: Vec<bool>,
+    attributes_by_role: std::collections::HashMap<nieve_base::Name, nieve_base::Name>,
+    pub(super) scope_schema: super::scope::ScopeSchema,
+    pub(super) selections: Vec<super::scope::ScopeSelections>,
 }
 
 impl Modules {
@@ -327,6 +334,55 @@ impl Modules {
             .into_iter()
             .map(|file| file.expect("every bundled nv module is an analysis input"))
             .collect();
+        let prelude = core_permissions
+            .contains(&nieve_syntax::ProjectPermission::LangItems)
+            .then(|| {
+                core_files
+                    .iter()
+                    .copied()
+                    .find(|&file| super::lang::is_prelude(files[file].0))
+            })
+            .flatten();
+        let scope_schema = super::scope::ScopeSchema::new(
+            core_files
+                .iter()
+                .copied()
+                .filter(|_| core_permissions.contains(&nieve_syntax::ProjectPermission::LangItems))
+                .map(|file| {
+                    (
+                        local_names[file].as_deref().expect("bundled module name"),
+                        files[file].0,
+                    )
+                }),
+        );
+        let selections = files
+            .iter()
+            .map(|(ast, _)| scope_schema.decode(ast))
+            .collect();
+        let mut attributes_by_role = std::collections::HashMap::new();
+        if core_permissions.contains(&nieve_syntax::ProjectPermission::LangItems) {
+            for &file in &core_files {
+                let module = local_names[file].as_deref().expect("bundled module name");
+                let Some(namespace) = module.strip_prefix("lang::") else {
+                    continue;
+                };
+                for declaration in &files[file].0.attributes {
+                    if let Some(role) =
+                        super::core::annotation(&declaration.annotations, super::lang::ATTRIBUTE)
+                    {
+                        let role = nieve_base::Name::new(role);
+                        let short = format!("{namespace}::{}", declaration.name.text);
+                        for path in [
+                            &short,
+                            &format!("nv::{short}"),
+                            &format!("nv::lang::{short}"),
+                        ] {
+                            attributes_by_role.insert(nieve_base::Name::new(path), role);
+                        }
+                    }
+                }
+            }
+        }
         let mut modules = Self {
             core_permissions: core_permissions.to_vec(),
             names,
@@ -336,10 +392,14 @@ impl Modules {
             dependencies,
             aliases: (0..files.len()).map(|_| Default::default()).collect(),
             core_files,
+            prelude,
             host_files,
+            scope_schema,
+            attributes_by_role,
+            selections,
         };
-        for (file, (ast, _)) in files.iter().enumerate() {
-            for import in &ast.imports {
+        for file in 0..files.len() {
+            for import in &modules.selections[file].imports {
                 let Some(alias) = import
                     .alias
                     .as_ref()
@@ -347,12 +407,24 @@ impl Modules {
                 else {
                     continue;
                 };
-                if let Some(target) = modules.resolve(file, &path_name(&import.path)) {
+                if let Some(target) = modules.resolve(file, import.module.text.as_str()) {
                     modules.aliases[file]
                         .entry(alias.text.to_string())
                         .or_insert(target);
                 }
             }
+        }
+        for file in 0..files.len() {
+            let mut selections = std::mem::take(&mut modules.selections[file]);
+            for selection in selections
+                .imports
+                .iter_mut()
+                .chain(&mut selections.exports)
+                .chain(&mut selections.activations)
+            {
+                selection.target = modules.resolve(file, selection.module.text.as_str());
+            }
+            modules.selections[file] = selections;
         }
         modules
     }
@@ -394,6 +466,60 @@ impl Modules {
                 .and_then(|root| self.dependencies.get(root))
                 .zip(self.package_names[target].as_ref())
                 .is_some_and(|(dependencies, package)| dependencies.contains(package))
+    }
+
+    pub(super) fn has_attribute_role(
+        &self,
+        annotation: &crate::ast::Annotation,
+        role: &str,
+    ) -> bool {
+        self.attributes_by_role
+            .get(normalize(annotation.name.text.as_str()).as_str())
+            .is_some_and(|name| *name == role)
+    }
+
+    pub(super) fn default_storage(
+        &self,
+        annotations: &[crate::ast::Annotation],
+    ) -> Option<nieve_base::Name> {
+        annotations.iter().find_map(|annotation| {
+            if !self.has_attribute_role(annotation, "default_storage") {
+                return None;
+            }
+            let crate::ast::AnnotationContent::Arguments(arguments) = &annotation.content else {
+                return None;
+            };
+            let [
+                crate::ast::Argument {
+                    label: None,
+                    value: Some(crate::ast::Expr::Name(name)),
+                    ..
+                },
+            ] = arguments.as_slice()
+            else {
+                return None;
+            };
+            Some(nieve_base::Name::new(&normalize(name.text.as_str())))
+        })
+    }
+
+    pub(super) fn module_spellings(&self, file: usize) -> Vec<&str> {
+        let mut paths = Vec::new();
+        for (target, path) in self.names.iter().enumerate() {
+            let Some(path) = path else {
+                continue;
+            };
+            if self.can_access(file, target) {
+                paths.push(path.as_str());
+            }
+            if self.same_package(file, target)
+                && let Some(short) = &self.local_names[target]
+            {
+                paths.push(short.as_str());
+            }
+        }
+        paths.extend(self.aliases[file].keys().map(String::as_str));
+        paths
     }
 
     pub(super) fn has_permission(
@@ -467,6 +593,10 @@ impl Modules {
         self.core_files[0]
     }
 
+    pub(super) fn prelude(&self) -> Option<usize> {
+        self.prelude
+    }
+
     pub(super) fn same_package(&self, left: usize, right: usize) -> bool {
         left == right
             || self.packages[left].is_some() && self.packages[left] == self.packages[right]
@@ -480,16 +610,9 @@ impl Modules {
     }
 }
 
-pub(super) fn normalize(path: &str) -> String {
+pub(crate) fn normalize(path: &str) -> String {
     path.split("::")
         .map(str::trim)
-        .collect::<Vec<_>>()
-        .join("::")
-}
-
-pub(super) fn path_name(path: &[crate::ast::Text]) -> String {
-    path.iter()
-        .map(|part| part.text)
         .collect::<Vec<_>>()
         .join("::")
 }

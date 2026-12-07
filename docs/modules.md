@@ -73,9 +73,13 @@ brings the public overloads of each selected name into the importing file. Funct
 are private to their file. Importing a name that is already in scope is an error. A sibling file
 that uses the same function declares its own import.
 
-Neovim completion offers the import directive, module paths, and public member names while you type.
-The code actions menu offers a quick fix when a public function in the package can resolve an
-unknown name.
+The bundled `nv::lang::scope` module declares `scope::import` as an attribute. The first
+argument names a module. The `types:` and `members:` overloads restrict their lists to names
+from that module. Use `as: "Ports"` to introduce a qualifier for the module.
+
+Neovim completion reads the declared parameter labels and reference types. It offers module
+paths and the public names that fit the selected argument. The code actions menu offers a
+quick fix when a public function in the package can resolve an unknown name.
 
 ## Decentralized packages
 

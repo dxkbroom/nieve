@@ -13,7 +13,7 @@ use super::{
         BodyKey, Declaration, DefKey, FunctionInfo, ItemKey, ItemKind, Reference, SemanticModel,
         SymbolKind,
     },
-    module::{Modules, normalize, path_name},
+    module::{Modules, normalize},
     types::{Primitive, Type},
 };
 
@@ -188,22 +188,17 @@ impl Operations {
         true
     }
 
-    pub(super) fn prelude(
-        &mut self,
-        modules: &Modules,
-        files: &[super::source_text::Input<'_>],
-        names: &[super::resolve::Families],
-    ) {
-        let prelude = modules
-            .resolve(modules.core_file(), "nv::prelude")
-            .expect("bundled prelude");
-        for export in &files[prelude].0.exports {
+    pub(super) fn prelude(&mut self, modules: &Modules, names: &[super::resolve::Families]) {
+        let Some(prelude) = modules.prelude() else {
+            return;
+        };
+        for export in &modules.selections[prelude].exports {
             if export.types {
                 continue;
             }
-            let target = modules
-                .resolve(prelude, &path_name(&export.path))
-                .expect("nv export resolves");
+            let Some(target) = export.target else {
+                continue;
+            };
             for member in &export.members {
                 let Some(&id) = self.by_module[target].get(&member.text) else {
                     continue;
@@ -262,7 +257,11 @@ impl Operations {
                 });
                 return None;
             }
-            Type::Hole | Type::Function(_) | Type::Union(_) | Type::Associated { .. } => {
+            Type::Hole
+            | Type::Function(_)
+            | Type::Union(_)
+            | Type::Associated { .. }
+            | Type::EntityRef(..) => {
                 return None;
             }
         };
@@ -312,6 +311,16 @@ impl Operations {
         }
     }
 
+    pub(super) fn reference_names(
+        &self,
+        file: usize,
+        owner: usize,
+    ) -> impl Iterator<Item = Name> + '_ {
+        self.by_module[owner].iter().filter_map(move |(&name, id)| {
+            (file == owner || self.declarations[id].public).then_some(name)
+        })
+    }
+
     pub(super) fn remove(&mut self, id: OperationId, index: usize) {
         self.declarations
             .get_mut(&id)
@@ -320,16 +329,11 @@ impl Operations {
             .retain(|item| item.function != index);
     }
 
-    pub(super) fn activate(
-        &mut self,
-        files: &[super::source_text::Input<'_>],
-        modules: &Modules,
-        models: &mut [SemanticModel],
-    ) {
-        for (file, (ast, _)) in files.iter().enumerate() {
-            for activation in &ast.activations {
-                let provider_name = path_name(&activation.path);
-                let provider = modules.resolve(file, &provider_name);
+    pub(super) fn activate(&mut self, modules: &Modules, models: &mut [SemanticModel]) {
+        for (file, selections) in modules.selections.iter().enumerate() {
+            for activation in &selections.activations {
+                let provider_name = normalize(activation.module.text.as_str());
+                let provider = activation.target;
                 for member in &activation.members {
                     let matches: Vec<_> = self
                         .declarations

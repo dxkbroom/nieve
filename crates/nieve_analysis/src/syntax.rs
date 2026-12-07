@@ -1,10 +1,10 @@
 //! Editor features that combine the syntax tree with semantic analysis.
 
+pub(crate) mod annotation_argument;
 mod argument_label;
 mod call;
 mod contextual_call;
 mod field_construction;
-mod import_completion;
 mod inlay;
 mod pattern;
 mod signature_help;
@@ -153,12 +153,19 @@ impl<'a> ModuleAnalysis {
         file: FileId,
         offset: usize,
     ) -> Vec<Completion<'a>> {
+        let (parsed, source) = files[file.index()];
+        if let Some(items) =
+            annotation_argument::complete(parsed.root(), source, offset, file.index(), || {
+                (self.model(file.index()), self.scope.as_ref())
+            })
+        {
+            return items;
+        }
         file_completions(
             files,
             file.index(),
             offset,
             self.is_bundled(file.index()),
-            self.package_layout(),
             || self.model(file.index()),
             || self.model(file.index()),
         )
@@ -239,7 +246,6 @@ pub(crate) fn file_completions<'a, 'm>(
     file: usize,
     offset: usize,
     bundled: bool,
-    layout: Option<(&[std::path::PathBuf], &std::path::Path)>,
     scope_model: impl Fn() -> &'m semantic::SemanticModel,
     model: impl FnOnce() -> &'m semantic::SemanticModel,
 ) -> Vec<Completion<'a>> {
@@ -257,21 +263,15 @@ pub(crate) fn file_completions<'a, 'm>(
     }) {
         return items;
     }
-    let import_items = import_completion::at(files, file, offset, layout);
     if let Some((_, range, prefix)) = attribute::name_edit(root, source, offset, "#![") {
-        let mut items = import_items.unwrap_or_default();
-        items.extend(attribute_completions(
+        return attribute_completions(
             scope_model(),
             prefix,
             range,
             source,
             bundled,
             Some(semantic::AttributeTarget::Module),
-        ));
-        return items;
-    }
-    if let Some(items) = import_items {
-        return items;
+        );
     }
     if let Some(items) = field_construction::complete(root, source, offset) {
         return items;

@@ -7,7 +7,7 @@ use std::{
 use super::{
     def_key::{BodyKey, ItemKey, ItemKind},
     model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
-    module::{Modules, path_name},
+    module::{Modules, normalize},
     source_text::{Input, SourceText},
     types::{NominalType, TraitType, Type},
 };
@@ -15,8 +15,6 @@ use crate::{
     Diagnostic,
     ast::{Enum, EnumPayload, Struct},
 };
-
-pub(super) const DEFAULT_STORAGE_ATTRIBUTE: &str = "collection::default_storage";
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct TypeScope {
@@ -352,20 +350,7 @@ pub(super) fn collect(
             let ty = Type::Trait(Arc::new(TraitType {
                 key,
                 public: declaration.public,
-                default_storage: declaration.annotations.iter().find_map(|annotation| {
-                    use crate::ast::{AnnotationContent, Expr};
-                    if annotation.name.text != DEFAULT_STORAGE_ATTRIBUTE {
-                        return None;
-                    }
-                    let AnnotationContent::Arguments(args) = &annotation.content else {
-                        return None;
-                    };
-                    let [arg] = args.as_slice() else { return None };
-                    let Some(Expr::Name(name)) = &arg.value else {
-                        return None;
-                    };
-                    Some(name.text)
-                }),
+                default_storage: modules.default_storage(&declaration.annotations),
                 arity: declaration.type_parameters.len(),
                 arguments: Vec::new(),
                 type_slots: declaration
@@ -403,6 +388,33 @@ pub(super) fn collect(
         }
     }
     let mut exports = scopes.clone();
+    for (file, (ast, _)) in files.iter().enumerate() {
+        if !modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems) {
+            continue;
+        }
+        for item in &ast.types {
+            let Some(kind) = super::core::annotation(&item.annotations, super::lang::ATTRIBUTE)
+                .and_then(super::lang::ReferenceKind::parse)
+            else {
+                continue;
+            };
+            if item.target.is_some()
+                || !item.parameters.is_empty()
+                || scopes[file].contains_key(item.name.text.as_str())
+            {
+                continue;
+            }
+            let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
+            let name = item.name.text.to_string();
+            let ty = Type::EntityRef(kind, key);
+            scopes[file].aliases.insert(name.clone(), key);
+            scopes[file].insert(name.clone(), ty.clone());
+            if item.public {
+                exports[file].aliases.insert(name.clone(), key);
+                exports[file].insert(name, ty);
+            }
+        }
+    }
     for (file, (ast, source)) in files.iter().enumerate() {
         if modules.core_module(file).is_some() {
             continue;
@@ -452,14 +464,14 @@ pub(super) fn collect(
             }
         }
     }
-    for (file, (ast, _)) in files.iter().enumerate() {
-        for import in ast.imports.iter().filter(|import| import.types) {
-            let path = path_name(&import.path);
-            let Some(target) = modules.resolve(file, &path) else {
+    for (file, selections) in modules.selections.iter().enumerate() {
+        for import in selections.imports.iter().filter(|import| import.types) {
+            let path = normalize(import.module.text.as_str());
+            let Some(target) = import.target else {
                 models[file].diagnostics.push(modules.unresolved_import(
                     file,
                     &path,
-                    import.module.clone(),
+                    import.module.span.clone(),
                 ));
                 continue;
             };
@@ -602,27 +614,32 @@ pub(super) fn collect(
             }
         }
     }
-    if let Some(prelude) = modules.resolve(modules.core_file(), "nv::prelude") {
+    if let Some(prelude) = modules.prelude() {
         let mut exported = Vec::new();
-        for export in files[prelude]
-            .0
+        for export in modules.selections[prelude]
             .exports
             .iter()
             .filter(|export| export.types)
         {
-            let path = path_name(&export.path);
-            let Some(target) = modules.resolve(prelude, &path) else {
+            let Some(target) = export.target else {
                 continue;
             };
             for member in &export.members {
                 if let Some(ty) = exports[target].get(member.text.as_str()) {
-                    exported.push((member.text.to_string(), ty.clone()));
+                    exported.push((
+                        member.text.to_string(),
+                        ty.clone(),
+                        exports[target].aliases.get(member.text.as_str()).copied(),
+                    ));
                 }
             }
         }
         for scope in &mut scopes {
-            for (name, ty) in &exported {
+            for (name, ty, alias) in &exported {
                 if !scope.contains_key(name) {
+                    if let Some(key) = alias {
+                        scope.aliases.insert(name.clone(), *key);
+                    }
                     scope.insert(name.clone(), ty.clone());
                 }
             }

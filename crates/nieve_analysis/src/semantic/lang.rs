@@ -8,6 +8,46 @@ use super::{
 
 pub(super) const ATTRIBUTE: &str = "compiler::lang";
 
+pub(super) fn is_prelude(ast: &crate::ast::SourceFile) -> bool {
+    ast.inner_annotations.iter().any(|item| {
+        super::core::annotation(std::slice::from_ref(&item.annotation), ATTRIBUTE)
+            == Some("prelude")
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ReferenceKind {
+    Module,
+    Type,
+    Callable,
+    Parameter,
+    Lint,
+}
+
+impl ReferenceKind {
+    pub(super) fn role(self) -> &'static str {
+        match self {
+            Self::Module => "module_ref",
+            Self::Type => "type_ref",
+            Self::Callable => "callable_ref",
+            Self::Parameter => "param_ref",
+            Self::Lint => "lint_ref",
+        }
+    }
+
+    pub(super) fn parse(role: &str) -> Option<Self> {
+        [
+            Self::Module,
+            Self::Type,
+            Self::Callable,
+            Self::Parameter,
+            Self::Lint,
+        ]
+        .into_iter()
+        .find(|kind| kind.role() == role)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum LangItem {
     Result,
@@ -21,6 +61,7 @@ pub(crate) enum LangItem {
     Entry,
     NonSuspending,
     Infallible,
+    Reference(ReferenceKind),
 }
 
 impl LangItem {
@@ -37,6 +78,7 @@ impl LangItem {
             Self::Entry => "entry",
             Self::NonSuspending => "non_suspending",
             Self::Infallible => "infallible",
+            Self::Reference(kind) => kind.role(),
         }
     }
 
@@ -56,6 +98,7 @@ impl LangItem {
         ]
         .into_iter()
         .find(|role| role.name() == name)
+        .or_else(|| ReferenceKind::parse(name).map(Self::Reference))
     }
 
     fn accepts(self, ty: &Type, file: usize) -> bool {
@@ -72,11 +115,16 @@ impl LangItem {
                 Type::Trait(ty),
             ) => (ty.key, ty.arity),
             (Self::Entry, Type::Struct(ty)) => (ty.key, ty.arity),
+            (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
             _ => return false,
         };
         let expected_arity = match self {
             Self::Result | Self::Entry => 2,
-            Self::FromElements | Self::FromEntries | Self::NonSuspending | Self::Infallible => 0,
+            Self::FromElements
+            | Self::FromEntries
+            | Self::NonSuspending
+            | Self::Infallible
+            | Self::Reference(_) => 0,
             _ => 1,
         };
         key.file.index() == file && arity == expected_arity
@@ -183,7 +231,23 @@ pub(super) fn collect(
                     ItemKind::Trait,
                     item.annotations.as_slice(),
                 )
-            }));
+            }))
+            .chain(
+                ast.types
+                    .iter()
+                    .filter(|item| {
+                        super::core::annotation(&item.annotations, ATTRIBUTE)
+                            .and_then(ReferenceKind::parse)
+                            .is_some()
+                    })
+                    .map(|item| {
+                        (
+                            Some(&item.name),
+                            ItemKind::Type,
+                            item.annotations.as_slice(),
+                        )
+                    }),
+            );
         for (name, kind, annotations) in declarations {
             let model = &mut models[file];
             for annotation in annotations
@@ -205,6 +269,7 @@ pub(super) fn collect(
                             (ItemKind::Enum, Type::Enum(_))
                                 | (ItemKind::Trait, Type::Trait(_))
                                 | (ItemKind::Struct, Type::Struct(_))
+                                | (ItemKind::Type, Type::EntityRef(..))
                         ) && role.accepts(ty, file)
                     });
                     insert(&mut roles, role, annotation, ty, model);

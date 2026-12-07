@@ -91,6 +91,20 @@ impl Resolver for BodyResolver<'_> {
         public_constant_reference(self.db, self.package, self.file, name)
     }
 
+    fn module_reference(&self, path: Name) -> Option<crate::FileId> {
+        module_reference(self.db, self.package, self.file, path)
+    }
+
+    fn reference_module_name(&self, module: crate::FileId) -> Option<Name> {
+        reference_module_name(self.db, self.package, self.file, module)
+    }
+
+    fn parameter_reference(&self, name: Name) -> Option<DefKey> {
+        body_callable(self.db, self.function)
+            .as_ref()?
+            .parameter_reference(name)
+    }
+
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
         lang_type(self.db, self.package, role).as_ref()
     }
@@ -195,6 +209,30 @@ impl Resolver for BodyResolver<'_> {
     fn trait_implementations(&self, receiver: &Type) -> Vec<Conformance> {
         trait_implementations(self.db, self.package, self.file, receiver.clone()).clone()
     }
+}
+
+#[salsa::tracked(returns(copy))]
+fn reference_module_name(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    module: crate::FileId,
+) -> Option<Name> {
+    package_scope(db, package)
+        .scope
+        .reference_module_name(file, module)
+}
+
+#[salsa::tracked(returns(copy))]
+fn module_reference(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    path: Name,
+) -> Option<crate::FileId> {
+    package_scope(db, package)
+        .scope
+        .module_reference(file, path)
 }
 
 #[salsa::tracked(returns(ref))]

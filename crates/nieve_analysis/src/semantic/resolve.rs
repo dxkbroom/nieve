@@ -1,9 +1,10 @@
 use nieve_base::Name;
 use nieve_syntax::ProjectPermission;
 mod annotation;
+mod entity;
 pub(crate) use annotation::{
-    AttributeCompletion, AttributeTarget, DeclarationInfo as AttributeDeclarationInfo,
-    check_uses as check_attribute_uses,
+    AttributeCompletion, AttributeParameterCompletion, AttributeTarget,
+    DeclarationInfo as AttributeDeclarationInfo, check_uses as check_attribute_uses,
 };
 mod collections;
 mod control_flow;
@@ -40,7 +41,7 @@ use super::{
 use super::{
     core,
     lang::CallableRole,
-    module::{Modules, normalize, path_name},
+    module::{Modules, normalize},
     operations::{Candidates, Operations},
 };
 
@@ -96,6 +97,9 @@ pub(crate) trait Resolver: TypeLookup {
     fn attribute_names(&self) -> Vec<Name>;
     fn allows_compiler_attributes(&self, permission: ProjectPermission) -> bool;
     fn public_constant_reference(&self, name: Name) -> Option<DefKey>;
+    fn module_reference(&self, path: Name) -> Option<FileId>;
+    fn reference_module_name(&self, module: FileId) -> Option<Name>;
+    fn parameter_reference(&self, name: Name) -> Option<DefKey>;
     fn lang_type(&self, role: LangItem) -> Option<&Type>;
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn contracts(&self, key: BodyKey) -> Contracts;
@@ -121,6 +125,7 @@ pub(crate) struct PackageResolver<'s> {
     package: &'s PackageScope,
     file: usize,
     callable: Option<usize>,
+    attribute_owner: Option<&'s FunctionInfo>,
 }
 
 impl PackageResolver<'_> {
@@ -178,6 +183,20 @@ impl Resolver for PackageResolver<'_> {
 
     fn public_constant_reference(&self, name: Name) -> Option<DefKey> {
         self.package.public_constant_reference(self.file, name)
+    }
+
+    fn module_reference(&self, path: Name) -> Option<FileId> {
+        self.package.module_reference(self.file, path)
+    }
+
+    fn reference_module_name(&self, module: FileId) -> Option<Name> {
+        self.package.reference_module_name(self.file, module)
+    }
+
+    fn parameter_reference(&self, name: Name) -> Option<DefKey> {
+        self.attribute_owner
+            .or_else(|| self.callable.map(|index| &self.package.functions[index]))?
+            .parameter_reference(name)
     }
 
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
@@ -667,22 +686,9 @@ pub(crate) fn analyze_scope(
     let types = collected.scopes;
     super::attributes::collect(files, &modules, &types, &mut models);
     for (file, (ast, source)) in files.iter().enumerate() {
-        for item in &ast.inner_annotations {
-            if !item.annotation.name.text.as_str().starts_with("scope::") {
-                continue;
-            }
-            let name = item.annotation.name.text;
-            let message = match name.as_str() {
-                "scope::import" => "expected `members: [name]` after the comma",
-                "scope::operations" | "scope::export" => "expected a module and a selector",
-                _ => "unknown module annotation",
-            };
-            models[file].report(
-                "nv::semantic::annotation",
-                message.into(),
-                item.arguments_end..item.arguments_end,
-            );
-        }
+        models[file]
+            .diagnostics
+            .extend(modules.selections[file].diagnostics.iter().cloned());
         for (declaration, ty) in ast.types.iter().enumerate() {
             let Some(module) = modules.core_module(file) else {
                 continue;
@@ -697,17 +703,28 @@ pub(crate) fn analyze_scope(
             })
             .collect();
             core::check_annotations(&ty.annotations, &allowed, &mut models[file]);
-            let id = DefKey::BuiltinType {
-                module,
-                declaration,
+            let reference = match types[file].get(ty.name.text.as_str()) {
+                Some(Type::EntityRef(_, key)) => Some(*key),
+                _ => None,
             };
+            let id = reference.map_or(
+                DefKey::BuiltinType {
+                    module,
+                    declaration,
+                },
+                DefKey::Item,
+            );
             let tail = source.tail(ty.name.span.start).unwrap_or_default();
             let header = tail.split_once(';').map_or(tail, |(header, _)| header);
             models[file].declarations.push(Declaration {
                 id,
                 span: ty.name.span.clone(),
                 signature: format!("pub type {header};").into(),
-                kind: SymbolKind::BuiltinType,
+                kind: if reference.is_some() {
+                    SymbolKind::TypeAlias
+                } else {
+                    SymbolKind::BuiltinType
+                },
             });
             if let Some(docs) = models[file].annotation_documentation(&ty.annotations) {
                 models[file].documentation.insert(id, docs);
@@ -982,26 +999,25 @@ pub(crate) fn analyze_scope(
         &mut models,
         &mut operations,
     );
-    let prelude = modules
-        .resolve(modules.core_file(), "nv::prelude")
-        .expect("bundled prelude");
-    for export in &files[prelude].0.exports {
-        if export.types {
-            continue;
-        }
-        let target = modules
-            .resolve(prelude, &path_name(&export.path))
-            .expect("nv export resolves");
-        for member in &export.members {
-            let Some(entries) = families[target].get(&member.text).cloned() else {
+    if let Some(prelude) = modules.prelude() {
+        for export in &modules.selections[prelude].exports {
+            if export.types {
+                continue;
+            }
+            let Some(target) = export.target else {
                 continue;
             };
-            for family in &mut families {
-                family.entry(member.text).or_insert_with(|| entries.clone());
+            for member in &export.members {
+                let Some(entries) = families[target].get(&member.text).cloned() else {
+                    continue;
+                };
+                for family in &mut families {
+                    family.entry(member.text).or_insert_with(|| entries.clone());
+                }
             }
         }
     }
-    operations.prelude(&modules, files, &names);
+    operations.prelude(&modules, &names);
     let mut shapes = HashSet::new();
     for (index, &(file, function, _)) in declarations.iter().enumerate() {
         let model = &mut models[file];
@@ -1059,7 +1075,7 @@ pub(crate) fn analyze_scope(
             );
         }
     }
-    operations.activate(files, &modules, &mut models);
+    operations.activate(&modules, &mut models);
     for record in &mut records {
         record.builder = functions.len();
         functions.push(records::builder(
@@ -1457,6 +1473,10 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(super) fn scope_schema(&self) -> &super::scope::ScopeSchema {
+        &self.modules.scope_schema
+    }
+
     pub(crate) fn attribute_family(
         &self,
         file: usize,
@@ -1485,6 +1505,21 @@ impl PackageScope {
         self.modules.has_permission(file, permission)
     }
 
+    pub(crate) fn module_reference(&self, file: usize, path: Name) -> Option<FileId> {
+        self.modules.resolve(file, path.as_str()).map(FileId::new)
+    }
+
+    pub(crate) fn reference_module_name(&self, file: usize, module: FileId) -> Option<Name> {
+        if file == module.index() {
+            return Some(Name::new("self"));
+        }
+        self.modules
+            .names
+            .get(module.index())?
+            .as_deref()
+            .map(Name::new)
+    }
+
     pub(crate) fn public_constant_reference(&self, file: usize, name: Name) -> Option<DefKey> {
         let path = normalize(name.as_str());
         let (owner, member) = match path.rsplit_once("::") {
@@ -1508,6 +1543,7 @@ impl PackageScope {
             package: self,
             file,
             callable,
+            attribute_owner: None,
         }
     }
 
@@ -1796,7 +1832,9 @@ pub(super) fn shape_type(ty: &Type) -> ShapeType {
             Box::new(shape_type(&function.return_type)),
         ),
         Type::Union(members) => ShapeType::Union(members.iter().map(shape_type).collect()),
-        Type::Trait(_) | Type::Associated { .. } => ShapeType::Other(ty.clone()),
+        Type::Trait(_) | Type::Associated { .. } | Type::EntityRef(..) => {
+            ShapeType::Other(ty.clone())
+        }
     }
 }
 

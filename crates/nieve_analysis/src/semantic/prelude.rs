@@ -11,7 +11,7 @@ use nieve_base::Name;
 use super::{
     def_key::{ItemKey, ItemKind},
     model::{DefKey, SemanticModel},
-    module::{Modules, path_name},
+    module::{Modules, normalize},
 };
 use crate::Diagnostic;
 
@@ -23,17 +23,16 @@ pub(crate) const RESERVED_NAME: &str = "nv::semantic::reserved_name";
 pub(super) const RESERVED_ROOT: &str = "nv";
 
 /// The callable and operation names the prelude exports, with their qualified paths.
-fn members(files: &[super::source_text::Input<'_>], modules: &Modules) -> HashMap<Name, String> {
-    let prelude = modules
-        .resolve(modules.core_file(), "nv::prelude")
-        .expect("bundled prelude");
-    files[prelude]
-        .0
+fn members(modules: &Modules) -> HashMap<Name, String> {
+    let Some(prelude) = modules.prelude() else {
+        return HashMap::new();
+    };
+    modules.selections[prelude]
         .exports
         .iter()
         .filter(|export| !export.types)
         .flat_map(|export| {
-            let module = path_name(&export.path);
+            let module = normalize(export.module.text.as_str());
             export
                 .members
                 .iter()
@@ -48,13 +47,13 @@ pub(super) fn check(
     modules: &Modules,
     models: &mut [SemanticModel],
 ) {
-    let members = members(files, modules);
+    let members = members(modules);
     for (file, (ast, _)) in files.iter().enumerate() {
         if modules.core_module(file).is_some() {
             continue;
         }
         let model = &mut models[file];
-        for import in &ast.imports {
+        for import in &modules.selections[file].imports {
             if let Some(alias) = import
                 .alias
                 .as_ref()

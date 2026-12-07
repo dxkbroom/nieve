@@ -77,10 +77,19 @@ impl AttributeTarget {
 }
 
 #[derive(Clone, PartialEq, Eq)]
+pub(crate) struct AttributeParameterCompletion {
+    pub(crate) label: Option<Name>,
+    pub(crate) ty: Option<Type>,
+    pub(crate) has_default: bool,
+    pub(crate) within: Option<usize>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct AttributeCompletion {
     pub(crate) name: String,
     pub(crate) signature: String,
     pub(crate) arguments: String,
+    pub(crate) parameters: Vec<AttributeParameterCompletion>,
     pub(crate) trusted_only: bool,
     pub(crate) documentation: bool,
     targets: Option<Vec<Name>>,
@@ -107,8 +116,12 @@ pub(super) type VisibleAttributes = HashMap<Name, Vec<Arc<DeclarationInfo>>>;
 pub(super) fn check(files: &[Input<'_>], package: &mut PackageScope, models: &mut [SemanticModel]) {
     let catalog = declarations(files, package, models);
     package.attributes = (0..files.len())
-        .map(|file| visible_names(files, &package.modules, &catalog, file))
+        .map(|file| visible_names(&package.modules, &catalog, file))
         .collect();
+    let mut callables = vec![Vec::new(); files.len()];
+    for (index, (file, function, _)) in package.declarations.iter().enumerate() {
+        callables[*file].push((index, function.as_ref()));
+    }
     for (file, (ast, _)) in files.iter().enumerate() {
         let model = &mut models[file];
         model.visible_attributes = package.attributes[file]
@@ -128,23 +141,15 @@ pub(super) fn check(files: &[Input<'_>], package: &mut PackageScope, models: &mu
             check_uses(model, &resolver, file, annotations, target);
         };
         for annotation in &ast.inner_annotations {
-            if !annotation
-                .annotation
-                .name
-                .text
-                .as_str()
-                .starts_with("scope::")
+            if !package
+                .modules
+                .scope_schema
+                .contains(annotation.annotation.name.text.as_str())
             {
                 check(
                     std::slice::from_ref(&annotation.annotation),
                     AttributeTarget::Module,
                 );
-            }
-        }
-        for item in &ast.attributes {
-            check(&item.annotations, AttributeTarget::Attribute);
-            for parameter in &item.parameters {
-                check(&parameter.annotations, AttributeTarget::Parameter);
             }
         }
         for item in &ast.structs {
@@ -186,24 +191,51 @@ pub(super) fn check(files: &[Input<'_>], package: &mut PackageScope, models: &mu
         {
             check(annotations, AttributeTarget::Implementation);
         }
-        let functions = ast
-            .functions
-            .iter()
-            .map(|function| (function, AttributeTarget::Function));
-        let methods = ast
-            .structs
-            .iter()
-            .flat_map(|item| &item.initializers)
-            .chain(ast.traits.iter().flat_map(|item| &item.methods))
-            .chain(ast.trait_impls.iter().flat_map(|item| &item.functions))
-            .chain(ast.inherent_impls.iter().flat_map(|item| &item.functions))
-            .chain(ast.operation_impls.iter().flat_map(|item| &item.functions))
-            .chain(ast.collection_impls.iter().map(|item| &item.constructor))
-            .map(|method| (method, AttributeTarget::Method));
-        for (function, target) in functions.chain(methods) {
-            check(&function.annotations, target);
+        let mut ordinals = HashMap::new();
+        for item in &ast.attributes {
+            let index = ordinals.entry(item.name.text).or_insert(0);
+            let owner = catalog
+                .get(&file)
+                .and_then(|names| names.get(&item.name.text))
+                .and_then(|family| family.get(*index));
+            *index += 1;
+            let resolver = PackageResolver {
+                attribute_owner: owner.map(|def| &def.callable),
+                ..package.scope(file, None)
+            };
+            check_uses(
+                model,
+                &resolver,
+                file,
+                &item.annotations,
+                AttributeTarget::Attribute,
+            );
+            for parameter in &item.parameters {
+                check_uses(
+                    model,
+                    &resolver,
+                    file,
+                    &parameter.annotations,
+                    AttributeTarget::Parameter,
+                );
+            }
+        }
+        for &(index, function) in &callables[file] {
+            let resolver = package.scope(file, Some(index));
+            let target = if matches!(package.paths[index], NodePath::Function(_)) {
+                AttributeTarget::Function
+            } else {
+                AttributeTarget::Method
+            };
+            check_uses(model, &resolver, file, &function.annotations, target);
             for parameter in &function.parameters {
-                check(&parameter.annotations, AttributeTarget::Parameter);
+                check_uses(
+                    model,
+                    &resolver,
+                    file,
+                    &parameter.annotations,
+                    AttributeTarget::Parameter,
+                );
             }
         }
     }
@@ -218,9 +250,7 @@ pub(crate) fn check_uses(
 ) {
     for annotation in annotations {
         let path = normalize(annotation.name.text.as_str());
-        if contracts::is_contract(&path)
-            || (target == AttributeTarget::Trait && path == records::DEFAULT_STORAGE_ATTRIBUTE)
-        {
+        if contracts::is_contract(&path) {
             continue;
         }
         let overloads = resolver.attribute_family(Name::new(&path));
@@ -353,6 +383,18 @@ fn declare(
         })
         .collect::<Vec<_>>()
         .join(", ");
+    let within = within_parameters(item, &callable, &package.modules, model);
+    let parameters = callable
+        .parameters
+        .iter()
+        .zip(within)
+        .map(|(parameter, within)| AttributeParameterCompletion {
+            label: parameter.label,
+            ty: parameter.ty.clone(),
+            has_default: parameter.has_default,
+            within,
+        })
+        .collect();
     DeclarationInfo {
         key,
         callable,
@@ -360,6 +402,7 @@ fn declare(
             name: String::new(),
             signature,
             arguments,
+            parameters,
             targets,
             trusted_only: package.modules.names[key.file.index()].as_deref()
                 == Some("nv::lang::compiler"),
@@ -369,6 +412,61 @@ fn declare(
                 .is_some_and(|doc| doc.key == key),
         },
     }
+}
+
+fn within_parameters(
+    item: &AttributeDeclaration,
+    callable: &FunctionInfo,
+    modules: &Modules,
+    model: &mut SemanticModel,
+) -> Vec<Option<usize>> {
+    item.parameters
+        .iter()
+        .enumerate()
+        .map(|(slot, parameter)| {
+            let annotation = parameter
+                .annotations
+                .iter()
+                .find(|annotation| modules.has_attribute_role(annotation, "within"))?;
+            let AnnotationContent::Arguments(arguments) = &annotation.content else {
+                return None;
+            };
+            let [
+                Argument {
+                    label: None,
+                    value: Some(Expr::Name(binding)),
+                    ..
+                },
+            ] = arguments.as_slice()
+            else {
+                return None;
+            };
+            let other = callable.bindings.get(&binding.text).copied().flatten();
+            let valid = other.filter(|&other| {
+                other < slot
+                    && matches!(
+                        callable.parameters[other].ty,
+                        Some(Type::EntityRef(
+                            super::super::lang::ReferenceKind::Module,
+                            _
+                        ))
+                    )
+                    && callable.parameters[slot]
+                        .ty
+                        .as_ref()
+                        .is_some_and(entity::expects_reference)
+            });
+            if valid.is_none() && other.is_some() {
+                model.report(
+                    "nv::annotation::invalid_reference",
+                    "within requires a reference parameter and an earlier ModuleRef parameter"
+                        .into(),
+                    annotation.name.span.clone(),
+                );
+            }
+            valid
+        })
+        .collect()
 }
 
 fn declared_targets(item: &AttributeDeclaration, model: &mut SemanticModel) -> Option<Vec<Name>> {
@@ -425,12 +523,7 @@ fn declared_targets(item: &AttributeDeclaration, model: &mut SemanticModel) -> O
     Some(targets.unwrap_or_default())
 }
 
-fn visible_names(
-    files: &[Input<'_>],
-    modules: &Modules,
-    catalog: &Catalog,
-    file: usize,
-) -> VisibleAttributes {
+fn visible_names(modules: &Modules, catalog: &Catalog, file: usize) -> VisibleAttributes {
     let mut names = VisibleAttributes::new();
     for (&owner, entries) in catalog {
         if !modules.can_access(file, owner) {
@@ -477,11 +570,11 @@ fn visible_names(
             }
         }
     }
-    for import in &files[file].0.imports {
+    for import in &modules.selections[file].imports {
         if import.types {
             continue;
         }
-        let Some(owner) = modules.resolve(file, &path_name(&import.path)) else {
+        let Some(owner) = import.target else {
             continue;
         };
         for member in &import.members {
@@ -529,31 +622,6 @@ impl SemanticModel {
                 }])
             }
         };
-        let constant = |name| resolver.public_constant_reference(name);
-        let values: Result<Vec<_>, _> = arguments
-            .iter()
-            .filter_map(|argument| argument.value.as_ref())
-            .map(|expression| ConstValue::read(expression, &constant))
-            .collect();
-        let values = match values {
-            Ok(values) => values,
-            Err(invalid) => {
-                match invalid {
-                    Expr::String(value) | Expr::Markdown(value) => {
-                        self.string(value);
-                    }
-                    Expr::Integer(value) => {
-                        self.default_number(value, false);
-                    }
-                    _ => self.report(
-                        "nv::annotation::non_constant_argument",
-                        "attribute arguments must be compile-time constants".into(),
-                        expression_span(invalid),
-                    ),
-                }
-                return;
-            }
-        };
         let dummy = empty_function(file);
         let body = Body {
             function: &dummy,
@@ -582,16 +650,6 @@ impl SemanticModel {
             );
             return;
         }
-        let mut probe = empty_model(&self.core);
-        let (contextual, argument_types) = probe.prepare_arguments(&arguments, body, scope);
-        let call = CallSite {
-            callee: &annotation.name,
-            span,
-            arguments: &arguments,
-            argument_types: &argument_types,
-            contextual,
-            explicit_types: None,
-        };
         let mut matches = Vec::new();
         let mut errors = Vec::new();
         for definition in &candidates {
@@ -599,16 +657,92 @@ impl SemanticModel {
             let Some(slots) = argument_slots(&arguments, callable) else {
                 continue;
             };
+            let mut masked = Cow::Borrowed(arguments.as_ref());
+            let mut entity_types = vec![None; arguments.len()];
+            let mut modules = vec![None; callable.parameters.len()];
+            let mut references = Vec::new();
+            let mut probe = empty_model(&self.core);
+            let values: Result<Vec<_>, _> = arguments
+                .iter()
+                .zip(&slots)
+                .enumerate()
+                .map(|(index, (argument, &slot))| {
+                    let value = argument.value.as_ref().ok_or_else(|| Diagnostic {
+                        code: "nv::semantic::annotation_argument",
+                        message: "an attribute argument needs a value".into(),
+                        span: argument.span.clone(),
+                    })?;
+                    if let Some(expected) = &callable.parameters[slot].ty
+                        && entity::expects_reference(expected)
+                    {
+                        let within = definition.completion.parameters[slot]
+                            .within
+                            .map(|slot| {
+                                modules[slot].ok_or_else(|| Diagnostic {
+                                    code: "nv::annotation::invalid_reference",
+                                    message:
+                                        "this argument needs a module from an earlier argument"
+                                            .into(),
+                                    span: expression_span(value),
+                                })
+                            })
+                            .transpose()?;
+                        let resolved = entity::read(
+                            &probe,
+                            resolver,
+                            value,
+                            expected,
+                            within,
+                            &mut references,
+                        )?;
+                        if let ConstValue::Module(module) = &resolved {
+                            modules[slot] = Some(*module);
+                        }
+                        masked.to_mut()[index].value = None;
+                        entity_types[index] = Some(expected.clone());
+                        Ok(resolved)
+                    } else {
+                        read_constant(&mut probe, resolver, value)
+                    }
+                })
+                .collect();
+            let values = match values {
+                Ok(values) => values,
+                Err(error) => {
+                    errors.push(error);
+                    continue;
+                }
+            };
+            let (contextual, mut argument_types) = probe.prepare_arguments(&masked, body, scope);
+            let apply_entities = |types: &mut [Option<Type>]| {
+                for (ty, entity) in types.iter_mut().zip(&entity_types) {
+                    if let Some(entity) = entity {
+                        *ty = Some(entity.clone());
+                    }
+                }
+            };
+            apply_entities(&mut argument_types);
+            let call = CallSite {
+                callee: &annotation.name,
+                span,
+                arguments: &masked,
+                argument_types: &argument_types,
+                contextual,
+                explicit_types: None,
+            };
             let (types, diagnostics) = if contextual {
                 match probe.probe_contextual_arguments(call, body, scope, callable, &slots) {
-                    Ok(result) => result,
+                    Ok((mut types, diagnostics)) => {
+                        apply_entities(&mut types);
+                        (types, diagnostics)
+                    }
                     Err(error) => {
                         errors.extend(error.diagnostic(callable, span, &arguments));
                         continue;
                     }
                 }
             } else {
-                (argument_types.clone(), probe.diagnostics.clone())
+                (argument_types, probe.diagnostics)
             };
             if !diagnostics.is_empty() {
                 errors.extend(diagnostics);
@@ -619,24 +753,33 @@ impl SemanticModel {
             match super::super::inference::match_call(
                 callable, None, &types, &slots, &arguments, &coerce,
             ) {
-                Ok(substitutions) => matches.push((definition, slots, substitutions)),
+                Ok(substitutions) => matches.push((
+                    definition,
+                    slots,
+                    substitutions,
+                    masked,
+                    values,
+                    types,
+                    references,
+                )),
                 Err(error) => errors.extend(error.diagnostic(callable, span, &arguments)),
             }
         }
         match matches.as_slice() {
-            [(definition, slots, substitutions)] => {
-                let types = self.contextual_arguments(
-                    &arguments,
+            [(definition, slots, substitutions, masked, values, types, references)] => {
+                self.contextual_arguments(
+                    masked,
                     body,
                     scope,
                     &definition.callable,
                     slots,
                     substitutions,
                 );
+                self.references.extend(references.iter().cloned());
                 self.checked_attributes.push((
                     definition.key,
                     span.clone(),
-                    values.into_iter().zip(types).collect(),
+                    values.iter().cloned().zip(types.iter().cloned()).collect(),
                 ));
                 self.bind_argument_labels(&arguments, &definition.callable, slots);
                 self.references.push(Reference {
@@ -669,6 +812,29 @@ impl SemanticModel {
             ),
         }
     }
+}
+
+fn read_constant(
+    probe: &mut SemanticModel,
+    resolver: &dyn Resolver,
+    value: &Expr,
+) -> Result<ConstValue, Diagnostic> {
+    ConstValue::read(value, &|name| resolver.public_constant_reference(name)).map_err(|invalid| {
+        match invalid {
+            Expr::String(value) | Expr::Markdown(value) => {
+                probe.string(value);
+            }
+            Expr::Integer(value) => {
+                probe.default_number(value, false);
+            }
+            _ => {}
+        }
+        probe.diagnostics.pop().unwrap_or_else(|| Diagnostic {
+            code: "nv::annotation::non_constant_argument",
+            message: "attribute arguments must be compile-time constants".into(),
+            span: expression_span(invalid),
+        })
+    })
 }
 
 fn closest_name<'a>(path: &str, names: impl Iterator<Item = &'a str>) -> Option<&'a str> {

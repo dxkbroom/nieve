@@ -1,0 +1,18 @@
+#[compiler::lang("module_ref")]
+pub type ModuleRef;
+
+#[compiler::lang("type_ref")]
+pub type TypeRef;
+
+#[compiler::lang("callable_ref")]
+pub type CallableRef;
+
+#[compiler::lang("param_ref")]
+pub type ParamRef;
+
+#[compiler::lang("lint_ref")]
+pub type LintRef;
+
+#[compiler::lang("within")]
+#[meta::targets([.Parameter])]
+pub attribute within(_ scope: ParamRef);

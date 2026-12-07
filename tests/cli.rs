@@ -686,9 +686,9 @@ fn imported_functions_work_in_checks_and_lsp() {
         "pub function https_port() -> Int"
     );
     for (position, label, replacement) in [
-        ("1:4", "scope::import", "#![scope::import"),
+        ("1:4", "scope::import", "scope::import"),
         ("1:28", "ports", "ports"),
-        ("1:35", "members", "members"),
+        ("1:35", "members:", "members"),
         ("1:47", "https_port", "https_port"),
     ] {
         let items = query("completion", file, position);

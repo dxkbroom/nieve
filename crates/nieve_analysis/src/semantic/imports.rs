@@ -4,7 +4,7 @@ use crate::Diagnostic;
 
 use super::{
     model::{Reference, SemanticModel, SymbolKind},
-    module::{Modules, path_name},
+    module::{Modules, normalize},
     operations::Operations,
     resolve::Families,
 };
@@ -38,19 +38,18 @@ pub(super) fn resolve_imports(
                 .collect()
         })
         .collect();
-    for (file, (ast, _)) in files.iter().enumerate() {
-        let model = &mut models[file];
+    for (file, model) in models.iter_mut().enumerate() {
         let mut aliases = std::collections::HashSet::new();
-        for import in &ast.imports {
+        for import in &modules.selections[file].imports {
             if import.types {
                 continue;
             }
-            let path = path_name(&import.path);
-            let Some(target) = modules.resolve(file, &path) else {
+            let path = normalize(import.module.text.as_str());
+            let Some(target) = import.target else {
                 model.diagnostics.push(modules.unresolved_import(
                     file,
                     &path,
-                    import.module.clone(),
+                    import.module.span.clone(),
                 ));
                 continue;
             };

@@ -137,6 +137,7 @@ pub(crate) enum Type {
     Struct(Arc<NominalType>),
     Enum(Arc<NominalType>),
     Trait(Arc<TraitType>),
+    EntityRef(super::lang::ReferenceKind, ItemKey),
     Associated {
         subject: Option<Box<Type>>,
         name: Name,
@@ -625,7 +626,7 @@ impl Type {
 
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
-            Self::Builtin(_) | Self::Hole => Some(self.clone()),
+            Self::Builtin(_) | Self::Hole | Self::EntityRef(..) => Some(self.clone()),
             Self::Trait(trait_type) => trait_type
                 .map_types(|ty| ty.substitute(types))
                 .map(|ty| Self::Trait(Arc::new(ty))),
@@ -820,6 +821,7 @@ impl Display for Type {
             Self::Builtin(primitive) => primitive_display_name(primitive.hook()),
             Self::Struct(shape) | Self::Enum(shape) => shape.key.name.as_str(),
             Self::Parameter { name, .. } => name.as_str(),
+            Self::EntityRef(_, key) => key.name.as_str(),
             Self::Hole => "?",
             Self::Applied(..)
             | Self::Function(_)

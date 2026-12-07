@@ -7,7 +7,7 @@ use crate::{
     syntax::ast::{SourceFile, Text},
 };
 
-use super::{core, module::path_name, types::Primitive};
+use super::{core, module::normalize, types::Primitive};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct BuiltinTypeInfo {
@@ -69,26 +69,20 @@ impl CoreTypes {
                     .find(|item| super::attributes::is_documentation_role(item))?;
                 super::DocumentationSignature::declared(module, item)
             });
-        let prelude = core::SOURCES
+        let prelude = asts
             .iter()
-            .position(|(name, _)| *name == "prelude")
-            .unwrap();
-        let exports: HashSet<_> = asts[prelude]
-            .exports
-            .iter()
-            .filter(|export| export.types)
-            .flat_map(|export| {
-                let module = path_name(&export.path);
-                export
-                    .members
-                    .iter()
-                    .map(move |member| (module.clone(), member.text))
-            })
-            .collect();
+            .position(super::lang::is_prelude)
+            .expect("bundled prelude role");
+        let scope_schema = super::scope::ScopeSchema::new(
+            core::SOURCES.iter().map(|(module, _)| *module).zip(asts),
+        );
+        let prelude = scope_schema.decode(&asts[prelude]);
+        let mut exports = HashSet::new();
         let mut prelude_types = HashMap::new();
-        for export in asts[prelude].exports.iter().filter(|export| export.types) {
-            let module = path_name(&export.path);
+        for export in prelude.exports.iter().filter(|export| export.types) {
+            let module = normalize(export.module.text.as_str());
             for member in &export.members {
+                exports.insert((module.clone(), member.text));
                 prelude_types.insert(
                     member.text.to_string(),
                     format!("{module}::{}", member.text),
@@ -181,6 +175,10 @@ impl CoreTypes {
     }
 
     /// Short names the prelude exports for type positions (`Int`, `Never`, …).
+    pub(super) fn type_names(&self) -> impl Iterator<Item = &str> {
+        self.types.keys().map(String::as_str)
+    }
+
     pub(crate) fn prelude_type_names(&self) -> impl Iterator<Item = &str> {
         self.prelude_types.keys().map(String::as_str)
     }

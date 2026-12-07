@@ -360,11 +360,15 @@ pub(super) fn argument_context_for<'tree, 'a>(
                 }
                 // `Event::Moved(...)` — promote the variant leaf to its qualified_name.
                 if previous.is_some_and(|node| node.kind() == "::")
-                    && let Some(parent) =
-                        callee.parent().filter(|node| node.kind() == "qualified_name")
+                    && let Some(parent) = callee
+                        .parent()
+                        .filter(|node| matches!(node.kind(), "qualified_name" | "module_path"))
                 {
                     callee = parent;
                     previous = tokens.next();
+                }
+                if let Some(path) = callee.parent().filter(|node| node.kind() == "module_path") {
+                    callee = path;
                 }
                 if !accepts_callee(callee) {
                     return None;
@@ -383,7 +387,9 @@ pub(super) fn argument_context_for<'tree, 'a>(
                 expect_label = false;
             }
             ":" if depth == 0 => expect_label = true,
-            "identifier" if depth == 0 && expect_label && current_label.is_none() => {
+            "identifier" | "when" | "as"
+                if depth == 0 && expect_label && current_label.is_none() =>
+            {
                 current_label = source.get(token.byte_range());
                 expect_label = false;
             }

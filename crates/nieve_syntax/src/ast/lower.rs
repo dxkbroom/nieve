@@ -7,9 +7,9 @@ use tree_sitter::Node;
 use super::{
     Annotation, AnnotationContent, Argument, AttributeDeclaration, Binding, BindingKind, Block,
     CollectionImpl, CollectionItem, DollarKind, Enum, EnumField, EnumPayload, EnumVariant, Expr,
-    Field, Function, InherentImpl, Item, Literal, MatchArm, ModuleImport, Name, Operation,
-    OperationImpl, Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile,
-    Statement, Struct, Text, TypeDeclaration, TypeKind, TypeName,
+    Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation, OperationImpl,
+    Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement,
+    Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -148,85 +148,14 @@ fn inner_annotation(node: Node<'_>, source: &str) -> Option<Item> {
     if node.has_error() || crate::project::directive(node, source).is_some() {
         return None;
     }
-    let annotation = annotation(node, source)?;
-    let path = annotation
-        .name
-        .text
-        .as_str()
-        .split("::")
-        .map(str::trim)
-        .collect::<Vec<_>>()
-        .join("::");
-    let import = match path.as_str() {
-        "scope::import" => module_import(node, source, true).map(Item::Import),
-        "scope::export" => module_import(node, source, false).map(Item::Export),
-        "scope::operations" => module_import(node, source, false).map(Item::Activation),
-        _ => None,
-    };
-    Some(import.unwrap_or_else(|| {
-        Item::InnerAnnotation(super::InnerAnnotation {
-            annotation,
-            arguments_end: node
-                .child_by_field_name("arguments")
-                .and_then(|args| args.child_by_field_name("close"))
-                .map_or(node.end_byte(), |close| close.start_byte()),
-        })
-    }))
-}
-
-fn module_import(node: Node<'_>, source: &str, allow_alias: bool) -> Option<ModuleImport> {
-    let list = node.child_by_field_name("arguments")?;
-    let mut cursor = list.walk();
-    let arguments: Vec<_> = list
-        .named_children(&mut cursor)
-        .filter(|node| node.kind() == "argument")
-        .collect();
-    let [module_argument, selector] = arguments.as_slice() else {
-        return None;
-    };
-    if module_argument.child_by_field_name("label").is_some() {
-        return None;
-    }
-    let module = module_argument.child_by_field_name("value")?;
-    let path = match module.kind() {
-        "identifier" => vec![text(module, source)?],
-        "qualified_name" => children(module, "identifier", |child| text(child, source))
-            .into_iter()
-            .collect::<Option<_>>()?,
-        _ => return None,
-    };
-    let label = field(*selector, "label", source)?;
-    let value = selector.child_by_field_name("value")?;
-    let (members, alias, types) = match label.text.as_str() {
-        "as" if allow_alias && value.kind() == "identifier" => {
-            (Vec::new(), text(value, source), false)
-        }
-        "members" | "types" if value.kind() == "collection" => {
-            let mut cursor = value.walk();
-            let members = value
-                .named_children(&mut cursor)
-                .filter(|node| node.kind() != "comment")
-                .map(|node| {
-                    (node.kind() == "identifier")
-                        .then(|| text(node, source))
-                        .flatten()
-                })
-                .collect::<Option<Vec<_>>>()?;
-            if members.is_empty() || value.child_by_field_name("empty_entries").is_some() {
-                return None;
-            }
-            (members, None, label.text == "types")
-        }
-        _ => return None,
-    };
-    Some(ModuleImport {
+    Some(Item::InnerAnnotation(super::InnerAnnotation {
         span: node.byte_range(),
-        module: module.byte_range(),
-        path,
-        members,
-        alias,
-        types,
-    })
+        annotation: annotation(node, source)?,
+        arguments_end: node
+            .child_by_field_name("arguments")
+            .and_then(|args| args.child_by_field_name("close"))
+            .map_or(node.end_byte(), |close| close.start_byte()),
+    }))
 }
 
 fn annotations(node: Node<'_>, source: &str) -> Vec<Annotation> {

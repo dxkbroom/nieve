@@ -12,9 +12,8 @@ use std::ops::Range;
 use super::{
     Annotation, AnnotationContent, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum,
     EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
-    MatchArm, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, Pattern,
-    PatternArgument, PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind,
-    TypeName,
+    MatchArm, Operation, OperationImpl, Parameter, ParameterLabel, Pattern, PatternArgument,
+    PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 /// Visit every byte position of a node, letting `map` replace it.
@@ -79,18 +78,17 @@ fields! {
     Literal { span }
     TypeName { span, kind }
     SourceFile {
-        imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
-        inherent_impls, traits, trait_impls, activations, exports, types, attributes, inner_annotations
+        functions, structs, enums, constants, collection_impls, operations, operation_impls,
+        inherent_impls, traits, trait_impls, types, attributes, inner_annotations
     }
     Annotation { name, content }
-    InnerAnnotation { annotation, arguments_end }
+    InnerAnnotation { span, annotation, arguments_end }
     AttributeDeclaration { header_end, name, type_parameters, parameters, return_type, body, annotations }
     Operation { name, annotations }
     OperationImpl { annotations, name, target, functions }
     InherentImpl { span, type_parameters, target, functions, annotations }
     TypeDeclaration { name, parameters, target, annotations }
     CollectionImpl { annotations, trait_name, target, associated_types, constructor }
-    ModuleImport { span, module, path, members, alias }
     Struct { span, name, type_parameters, fields, initializers, annotations }
     Enum { span, name, type_parameters, variants, annotations }
     EnumVariant { annotations, span, name, payload }
@@ -151,7 +149,6 @@ impl MapPositions for PatternKind {
 impl MapPositions for Item {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
-            Self::Import(item) | Self::Activation(item) => item.map_positions(map),
             Self::Function(item) => item.map_positions(map),
             Self::Struct(item) => item.map_positions(map),
             Self::Enum(item) => item.map_positions(map),
@@ -162,7 +159,6 @@ impl MapPositions for Item {
             Self::InherentImpl(item) => item.map_positions(map),
             Self::Trait(item) => item.map_positions(map),
             Self::TraitImpl(item) => item.map_positions(map),
-            Self::Export(item) => item.map_positions(map),
             Self::Type(item) => item.map_positions(map),
             Self::Attribute(item) => item.map_positions(map),
             Self::InnerAnnotation(item) => item.map_positions(map),

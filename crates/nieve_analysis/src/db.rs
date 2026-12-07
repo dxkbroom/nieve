@@ -285,7 +285,7 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
     let modules = module_paths(db, package).clone();
     let keys = scope.keys(modules);
     ScopedPackage {
-        scope,
+        scope: Arc::new(scope),
         models,
         keys,
     }
@@ -315,7 +315,7 @@ fn module_paths(db: &dyn Db, package: PackageData) -> Vec<String> {
 /// The result of [`package_scope`]: the scope bodies resolve against, and each file's model
 /// before bodies.
 pub(crate) struct ScopedPackage {
-    pub(crate) scope: crate::semantic::PackageScope,
+    pub(crate) scope: Arc<crate::semantic::PackageScope>,
     pub(crate) models: Vec<crate::semantic::SemanticModel>,
     /// Stable keys of the scope's callables and structs.
     pub(crate) keys: crate::semantic::ScopeKeys,
@@ -383,7 +383,12 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
         .iter()
         .map(|&file| file_model(db, package, file).clone().unwrap())
         .collect();
-    ModuleAnalysis::from_models(models, inputs.origins.clone(), analysis_paths(db, package))
+    ModuleAnalysis::from_models(
+        models,
+        inputs.origins.clone(),
+        analysis_paths(db, package),
+        Arc::clone(&package_scope(db, package).scope),
+    )
 }
 
 /// Input paths and the source root of a user package, which import completion and fixes read.
@@ -442,16 +447,34 @@ impl Scratch {
         let mut scratch = Database::default();
         let config = load_core(&mut scratch);
         let original = SessionConfig::get(db);
+        let original_core = original.core(db);
+        let copied_core = config.core(&scratch);
+        let files: HashMap<_, _> = original_core
+            .files(db)
+            .iter()
+            .copied()
+            .zip(copied_core.files(&scratch).iter().copied())
+            .chain(
+                original_core
+                    .manifest(db)
+                    .zip(copied_core.manifest(&scratch)),
+            )
+            .collect();
+        for (&source, &destination) in &files {
+            let text = source.text(db);
+            if text != destination.text(&scratch) {
+                destination.set_parse_and_text(
+                    &mut scratch,
+                    source.parse(db).clone(),
+                    text.clone(),
+                    None,
+                );
+            }
+        }
         let mut copier = Copier {
             db,
-            files: original
-                .core(db)
-                .files(db)
-                .iter()
-                .copied()
-                .zip(config.core(&scratch).files(&scratch).iter().copied())
-                .collect(),
-            packages: HashMap::from([(original.core(db), config.core(&scratch))]),
+            files,
+            packages: HashMap::from([(original_core, copied_core)]),
         };
         let packages: Vec<_> = original
             .packages(db)
@@ -800,7 +823,7 @@ mod tests {
             .iter()
             .find(|file| file.path(&db).as_path().ends_with("src/prelude.nv"))
             .unwrap();
-        assert!(!ast_file(&db, *prelude).exports.is_empty());
+        assert!(!ast_file(&db, *prelude).inner_annotations.is_empty());
     }
 
     #[test]

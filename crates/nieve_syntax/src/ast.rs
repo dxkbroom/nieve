@@ -114,7 +114,6 @@ pub struct TraitImpl {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceFile {
-    pub imports: Vec<ModuleImport>,
     pub functions: Vec<Function>,
     pub structs: Vec<Struct>,
     pub enums: Vec<Enum>,
@@ -125,8 +124,6 @@ pub struct SourceFile {
     pub inherent_impls: Vec<InherentImpl>,
     pub traits: Vec<Trait>,
     pub trait_impls: Vec<TraitImpl>,
-    pub activations: Vec<ModuleImport>,
-    pub exports: Vec<ModuleImport>,
     pub types: Vec<TypeDeclaration>,
     pub attributes: Vec<AttributeDeclaration>,
     pub inner_annotations: Vec<InnerAnnotation>,
@@ -135,7 +132,6 @@ pub struct SourceFile {
 /// One top-level syntax item, with spans in the caller's coordinate system.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
-    Import(ModuleImport),
     Function(Function),
     Struct(Struct),
     Enum(Enum),
@@ -146,8 +142,6 @@ pub enum Item {
     InherentImpl(InherentImpl),
     Trait(Trait),
     TraitImpl(TraitImpl),
-    Activation(ModuleImport),
-    Export(ModuleImport),
     Type(TypeDeclaration),
     Attribute(AttributeDeclaration),
     InnerAnnotation(InnerAnnotation),
@@ -166,7 +160,6 @@ impl SourceFile {
     /// Append an item in source order.
     pub fn push_item(&mut self, item: Item) {
         match item {
-            Item::Import(item) => self.imports.push(item),
             Item::Function(item) => self.functions.push(item),
             Item::Struct(item) => self.structs.push(item),
             Item::Enum(item) => self.enums.push(item),
@@ -177,8 +170,6 @@ impl SourceFile {
             Item::InherentImpl(item) => self.inherent_impls.push(item),
             Item::Trait(item) => self.traits.push(item),
             Item::TraitImpl(item) => self.trait_impls.push(item),
-            Item::Activation(item) => self.activations.push(item),
-            Item::Export(item) => self.exports.push(item),
             Item::Type(item) => self.types.push(item),
             Item::Attribute(item) => self.attributes.push(item),
             Item::InnerAnnotation(item) => self.inner_annotations.push(item),
@@ -194,6 +185,7 @@ pub struct Annotation {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InnerAnnotation {
+    pub span: Range<usize>,
     pub annotation: Annotation,
     pub arguments_end: usize,
 }
@@ -258,16 +250,6 @@ pub struct CollectionImpl {
     pub target: Text,
     pub associated_types: Vec<(Text, TypeName)>,
     pub constructor: Function,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModuleImport {
-    pub span: Range<usize>,
-    pub module: Range<usize>,
-    pub path: Vec<Text>,
-    pub members: Vec<Text>,
-    pub types: bool,
-    pub alias: Option<Text>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

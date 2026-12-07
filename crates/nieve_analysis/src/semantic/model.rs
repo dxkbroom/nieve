@@ -114,6 +114,10 @@ pub(crate) struct FunctionInfo {
 }
 
 impl FunctionInfo {
+    pub(crate) fn parameter_reference(&self, name: Name) -> Option<DefKey> {
+        self.parameters[*self.bindings.get(&name)?.as_ref()?].binding_id
+    }
+
     pub(super) fn propagates_callback_throws(&self) -> bool {
         matches!(
             self.role,

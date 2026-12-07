@@ -57,7 +57,11 @@ impl ModuleAnalysis {
                 }) {
                     continue;
                 }
-                let (offset, insertion) = import_edit(&ast, source, &module, name);
+                let Some((offset, insertion)) =
+                    import_edit(self.scope.scope_schema(), &ast, source, &module, name)
+                else {
+                    continue;
+                };
                 let mut updated = source.to_owned();
                 updated.insert_str(offset, &insertion);
                 let analysis = speculation.analysis_with(&[(file, updated)]);
@@ -97,16 +101,20 @@ fn module_name(root: &Path, path: &Path) -> Option<String> {
     Some(parts.join("::"))
 }
 
-fn import_edit(ast: &SourceFile, source: &str, module: &str, name: &str) -> (usize, String) {
-    for import in &ast.imports {
-        if import
-            .path
-            .iter()
-            .map(|part| part.text)
-            .eq(module.split("::"))
+fn import_edit(
+    schema: &super::scope::ScopeSchema,
+    ast: &SourceFile,
+    source: &str,
+    module: &str,
+    name: &str,
+) -> Option<(usize, String)> {
+    let selections = schema.decode(ast);
+    for import in &selections.imports {
+        if !import.types
+            && super::module::normalize(import.module.text.as_str()) == module
             && let Some(last) = import.members.last()
         {
-            return (last.span.end, format!(", {name}"));
+            return Some((last.span.end, format!(", {name}")));
         }
     }
     let newline = if source.contains("\r\n") {
@@ -114,9 +122,10 @@ fn import_edit(ast: &SourceFile, source: &str, module: &str, name: &str) -> (usi
     } else {
         "\n"
     };
-    let statement = format!("#![scope::import({module}, members: [{name}])]{newline}");
-    if let Some(first) = ast.imports.first() {
-        return (first.span.start, statement);
+    let (path, label) = schema.member_import()?;
+    let statement = format!("#![{path}({module}, {label}: [{name}])]{newline}");
+    if let Some(first) = selections.imports.first() {
+        return Some((first.span.start, statement));
     }
     let first = ast
         .functions
@@ -125,9 +134,9 @@ fn import_edit(ast: &SourceFile, source: &str, module: &str, name: &str) -> (usi
     let line_start = source[..first].rfind('\n').map_or(0, |offset| offset + 1);
     if line_start > 0 && source[..line_start].trim().is_empty() {
         // The leading blank lines already separate the import from the first declaration.
-        return (0, statement);
+        return Some((0, statement));
     }
-    (line_start, format!("{statement}{newline}"))
+    Some((line_start, format!("{statement}{newline}")))
 }
 
 #[cfg(test)]
@@ -138,7 +147,7 @@ mod tests {
     fn suggests_only_public_imports_that_resolve_the_call() {
         let source =
             "// Listener configuration\r\nfunction listener() -> Int { port(number: 443) }";
-        let analyzed = Analyzed::package(
+        let mut analyzed = Analyzed::package(
             &[
                 ("/app/package.nv", "#![project::package(app)]"),
                 ("/app/src/main.nv", source),
@@ -174,5 +183,25 @@ mod tests {
                 .import_fixes(&sources, &mut analyzed.speculation(), main, 0..0)
                 .is_empty()
         );
+
+        analyzed.edit_bundled(|text| {
+            if text.contains("scope_import") {
+                text.replacen(
+                    " members: Vec<CallableRef>);",
+                    " visible: Vec<CallableRef>);",
+                    1,
+                )
+            } else {
+                text.to_owned()
+            }
+        });
+        let fixes = analyzed.analysis().import_fixes(
+            &analyzed.sources(),
+            &mut analyzed.speculation(),
+            main,
+            cursor..cursor,
+        );
+        assert_eq!(fixes.len(), 1);
+        assert!(fixes[0].insertion.contains("visible: [port]"));
     }
 }

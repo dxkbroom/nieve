@@ -22,6 +22,11 @@ pub(super) enum ConstValue {
     Boolean(bool),
     Unit,
     Constant(DefKey),
+    Module(nieve_base::FileId),
+    Type(DefKey),
+    Callables(Vec<DefKey>),
+    Parameter(DefKey),
+    Lint(&'static str),
     Variant {
         name: Name,
         arguments: Vec<(Option<Name>, ConstValue)>,

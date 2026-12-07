@@ -1,0 +1,6 @@
+attribute names_type(_ syntax: TypeRef);
+
+function helper() -> Int { 1 }
+
+#[names_type(helper)]
+function example() -> Int { 1 }

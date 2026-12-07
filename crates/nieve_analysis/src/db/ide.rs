@@ -112,6 +112,15 @@ pub fn completions(
         return Vec::new();
     };
     let sources = sources(db, &inputs.files);
+    let (parsed, source) = sources[index];
+    if let Some(items) =
+        crate::syntax::annotation_argument::complete(parsed.root(), source, offset, index, || {
+            let scoped = package_scope(db, package);
+            (&scoped.models[index], &scoped.scope)
+        })
+    {
+        return items;
+    }
     let paths = analysis_paths(db, package);
     let bundled = matches!(inputs.origins[index], ModuleOrigin::Bundled(_))
         || paths.is_some()
@@ -121,9 +130,6 @@ pub fn completions(
         index,
         offset,
         bundled,
-        paths
-            .as_ref()
-            .map(|(paths, root)| (paths.as_slice(), root.as_path())),
         || &package_scope(db, package).models[index],
         || {
             file_model(db, package, file)
