@@ -8,6 +8,7 @@ use crate::ast::{Annotation, AnnotationContent, AttributeDeclaration};
 pub(crate) enum AttributeTarget {
     Module,
     Function,
+    FunctionType,
     Method,
     Struct,
     Enum,
@@ -28,6 +29,7 @@ pub(crate) enum AttributeTarget {
 impl AttributeTarget {
     pub(crate) fn from_syntax(node: tree_sitter::Node<'_>) -> Option<Self> {
         Some(match node.kind() {
+            "type_name" => Self::FunctionType,
             "function_declaration" if node.parent()?.kind() == "source_file" => Self::Function,
             "function_declaration"
             | "operation_function"
@@ -57,6 +59,7 @@ impl AttributeTarget {
         match self {
             Self::Module => "Module",
             Self::Function => "Function",
+            Self::FunctionType => "FunctionType",
             Self::Method => "Method",
             Self::Struct => "Struct",
             Self::Enum => "Enum",
@@ -250,9 +253,6 @@ pub(crate) fn check_uses(
 ) {
     for annotation in annotations {
         let path = normalize(annotation.name.text.as_str());
-        if contracts::is_contract(&path) {
-            continue;
-        }
         let overloads = resolver.attribute_family(Name::new(&path));
         if overloads.is_empty() {
             let mut message = format!("unknown attribute `{path}`");
@@ -357,6 +357,7 @@ fn declare(
         FunctionSource {
             text: source,
             bundled: false,
+            intrinsics: false,
         },
         model,
         &package.types[key.file.index()],
@@ -701,6 +702,15 @@ impl SemanticModel {
                         masked.to_mut()[index].value = None;
                         entity_types[index] = Some(expected.clone());
                         Ok(resolved)
+                    } else if let Some(expected) = &callable.parameters[slot].ty
+                        && matches!(value, Expr::Call { .. })
+                        && resolver.lang_type(LangItem::ContractTypeTest) == Some(expected)
+                    {
+                        let resolved =
+                            read_type_test(&mut probe, resolver, value, &mut references)?;
+                        masked.to_mut()[index].value = None;
+                        entity_types[index] = Some(expected.clone());
+                        Ok(resolved)
                     } else {
                         read_constant(&mut probe, resolver, value)
                     }
@@ -812,6 +822,46 @@ impl SemanticModel {
             ),
         }
     }
+}
+
+fn read_type_test(
+    probe: &mut SemanticModel,
+    resolver: &dyn Resolver,
+    value: &Expr,
+    references: &mut Vec<Reference>,
+) -> Result<ConstValue, Diagnostic> {
+    let invalid = |message: &'static str| Diagnostic {
+        code: "nv::contract::invalid_contract",
+        message: message.into(),
+        span: expression_span(value),
+    };
+    let schema = resolver.contract_schema();
+    let (name, ty) = if let Some(name) = schema.negation(value) {
+        (name, None)
+    } else if let Some((name, ty)) = schema.type_test(value) {
+        (name, Some(ty))
+    } else {
+        return Err(invalid("expected a constant type test"));
+    };
+    let parameter = resolver
+        .parameter_reference(name.text)
+        .ok_or_else(|| invalid("the tested value must name a parameter of this callable"))?;
+    let result = if let Some(ty) = ty {
+        let target = probe
+            .resolve_type(ty, &[], None, resolver)
+            .filter(Type::runtime_testable)
+            .ok_or_else(|| invalid("a type test requires a concrete runtime type"))?;
+        references.append(&mut probe.references);
+        ConstValue::TypeTest { parameter, target }
+    } else {
+        ConstValue::Negated(parameter)
+    };
+    references.push(Reference {
+        span: name.span.clone(),
+        target: parameter,
+        kind: SymbolKind::Parameter,
+    });
+    Ok(result)
 }
 
 fn read_constant(

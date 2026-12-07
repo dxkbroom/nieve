@@ -34,7 +34,7 @@ impl ModuleAnalysis {
                 continue;
             };
             if let Some(error_type) = function.error_type.as_ref() {
-                let Some(span) = throws_clause_span(source, error_type.span.clone()) else {
+                let Some(span) = throws_clause_span(parsed, source, error_type.span.clone()) else {
                     continue;
                 };
                 let label = source[span.clone()].trim();
@@ -49,7 +49,11 @@ impl ModuleAnalysis {
             };
             fixes.push(ThrowsFix {
                 title: format!("Add {}", hint.label),
-                edits: vec![insert_throws_before_body(source, body.span.start, &hint.label)],
+                edits: vec![insert_throws_before_body(
+                    source,
+                    body.span.start,
+                    &hint.label,
+                )],
             });
         }
         fixes
@@ -62,11 +66,7 @@ fn insert_throws_before_body(
     body_start: usize,
     label: &str,
 ) -> (Range<usize>, String) {
-    let before = &source[..body_start];
-    let start = before
-        .rfind(|ch: char| !ch.is_whitespace())
-        .map(|index| index + 1)
-        .unwrap_or(body_start);
+    let start = before_horizontal_space(source, body_start);
     (start..body_start, format!(" {label} "))
 }
 
@@ -88,25 +88,30 @@ fn overlaps(selection: &Range<usize>, span: &Range<usize>) -> bool {
     selection.start <= span.end && span.start <= selection.end
 }
 
-/// The `throws` keyword, following whitespace, and the error type.
-fn throws_clause_span(source: &str, error_type: Range<usize>) -> Option<Range<usize>> {
-    let before = source.get(..error_type.start)?;
-    let trimmed = before.trim_end();
-    let throws_start = trimmed.len().checked_sub("throws".len())?;
-    if &trimmed[throws_start..] != "throws" {
-        return None;
-    }
-    if throws_start > 0 {
-        let previous = trimmed.as_bytes()[throws_start - 1];
-        if previous.is_ascii_alphanumeric() || previous == b'_' {
-            return None;
-        }
-    }
-    let start = before[..throws_start]
-        .rfind(|ch: char| !ch.is_whitespace())
-        .map(|index| index + 1)
-        .unwrap_or(throws_start);
-    Some(start..error_type.end)
+/// The parsed `throws` clause, including any horizontal separator before it.
+fn throws_clause_span(
+    parsed: &ParsedSource,
+    source: &str,
+    error_type: Range<usize>,
+) -> Option<Range<usize>> {
+    let node = parsed
+        .root()
+        .descendant_for_byte_range(error_type.start, error_type.end)?;
+    let ty = std::iter::successors(Some(node), |node| node.parent()).find(|&node| {
+        node.byte_range() == error_type
+            && node
+                .parent()
+                .and_then(|parent| parent.child_by_field_name("error_type"))
+                == Some(node)
+    })?;
+    let keyword = std::iter::successors(ty.prev_sibling(), |node| node.prev_sibling())
+        .find(|node| !node.is_extra())?;
+    (keyword.kind() == "throws")
+        .then(|| before_horizontal_space(source, keyword.start_byte())..ty.end_byte())
+}
+
+fn before_horizontal_space(source: &str, offset: usize) -> usize {
+    source[..offset].trim_end_matches([' ', '\t']).len()
 }
 
 #[cfg(test)]
@@ -131,9 +136,10 @@ mod tests {
         let offset = source.find(needle).unwrap();
         let analyzed = Analyzed::source(source);
         let sources = analyzed.sources();
-        let fixes = analyzed
-            .analysis()
-            .throws_fixes(&sources, crate::FileId::new(0), offset..offset);
+        let fixes =
+            analyzed
+                .analysis()
+                .throws_fixes(&sources, crate::FileId::new(0), offset..offset);
         assert_eq!(fixes.len(), 1, "{fixes:?}");
         let mut updated = source.to_owned();
         for (range, text) in fixes[0].edits.iter().rev() {
@@ -184,6 +190,21 @@ mod tests {
                 }
             "}
         );
+    }
+
+    #[test]
+    fn omits_throws_after_a_line_comment_without_joining_the_body_to_it() {
+        let source = indoc! {"
+            struct Failed {}
+
+            function fail() -> Int // The result on success.
+                throws Failed {
+                throw(Failed())
+            }
+        "};
+        let updated = apply(source, "throws");
+        assert!(updated.contains("success.\n {"), "{updated}");
+        assert!(Analyzed::source(&updated).diagnostics().is_empty());
     }
 
     #[test]

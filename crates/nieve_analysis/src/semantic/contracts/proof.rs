@@ -19,13 +19,14 @@ pub(crate) struct Proof {
 pub(crate) fn declaration(
     function: &FunctionInfo,
     syntax: &Function,
-    bundled: bool,
     resolver: &dyn Resolver,
     core_types: &CoreTypes,
 ) -> Proof {
     let Some(block) = syntax.body.as_ref() else {
+        let intrinsics =
+            resolver.allows_compiler_attributes(nieve_syntax::ProjectPermission::Intrinsics);
         return Proof {
-            verified: if core::bodyless_kind(syntax, bundled, false)
+            verified: if core::bodyless_kind(syntax, intrinsics, false)
                 == Some(core::BodylessKind::Intrinsic)
             {
                 Contracts::from_declarations(&function.contracts)
@@ -69,7 +70,9 @@ pub(crate) fn declaration(
 
 pub(in crate::semantic) fn slot_of(contract: &Contract) -> usize {
     match contract {
-        Contract::CallsInPlace { slot, .. } | Contract::Implies { slot, .. } => *slot,
+        Contract::CallsInPlace { slot, .. }
+        | Contract::Negates { slot }
+        | Contract::Implies { slot, .. } => *slot,
     }
 }
 
@@ -497,24 +500,29 @@ impl Checker<'_> {
             return false;
         };
         let target = self.unique_callee(callee.text, scope);
+        if let Some(slot) = target.and_then(|target| {
+            target
+                .contracts
+                .iter()
+                .find_map(|declaration| match declaration.contract {
+                    Contract::Negates { slot } => Some(slot),
+                    _ => None,
+                })
+        }) {
+            return arguments
+                .get(slot)
+                .and_then(|argument| argument.value.as_ref())
+                .is_some_and(|value| self.test_when(value, !wanted, tested, scope));
+        }
         match target.and_then(|target| target.role) {
-            Some(CallableRole::Not) => {
-                let [argument] = arguments.as_slice() else {
-                    return false;
-                };
-                argument
-                    .value
-                    .as_ref()
-                    .is_some_and(|value| self.test_when(value, !wanted, tested, scope))
-            }
             Some(CallableRole::Is) if wanted && !scope.shadowed => {
-                let Some((name, ty)) = super::type_test(expr) else {
+                let Some((_, name, ty)) = super::schema::test_call(expr) else {
                     return false;
                 };
                 let Some((target, arguments)) = ty.named() else {
                     return false;
                 };
-                if name != self.name || !arguments.is_empty() {
+                if name.text != self.name || !arguments.is_empty() {
                     return false;
                 }
                 let path = super::super::module::normalize(target.text.as_str());

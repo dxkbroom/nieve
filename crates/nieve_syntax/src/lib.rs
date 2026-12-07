@@ -113,8 +113,7 @@ impl ParsedSource {
         source: &str,
         offset: usize,
     ) -> Option<KeywordDocumentation> {
-        attribute::documentation(self.tree.root_node(), source, offset)
-            .or_else(|| project::documentation(self.tree.root_node(), source, offset))
+        project::documentation(self.tree.root_node(), source, offset)
     }
 
     pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {

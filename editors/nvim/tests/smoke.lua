@@ -332,16 +332,21 @@ local function attribute_items(line, character)
     }, 3000, buf)).result
 end
 local attributes = attribute_items("#[]", 2)
-assert(#attributes == 1 and attributes[1].label == "meta::doc", vim.inspect(attributes))
-assert(attributes[1].detail == "attribute meta::doc(_ text: Markdown)", vim.inspect(attributes))
-assert(attributes[1].kind == 3 and attributes[1].insertTextFormat == 2, vim.inspect(attributes))
-assert(attributes[1].textEdit.newText == 'meta::doc(#:md("$1"))$0', vim.inspect(attributes))
+local doc_attribute = assert(vim.iter(attributes):find(function(item)
+    return item.label == "meta::doc"
+end), vim.inspect(attributes))
+assert(vim.iter(attributes):any(function(item)
+    return item.label == "contract::calls_in_place" and item.detail:find("count: CallCount", 1, true)
+end), vim.inspect(attributes))
+assert(doc_attribute.detail == "attribute meta::doc(_ text: Markdown)", vim.inspect(doc_attribute))
+assert(doc_attribute.kind == 3 and doc_attribute.insertTextFormat == 2, vim.inspect(doc_attribute))
+assert(doc_attribute.textEdit.newText == 'meta::doc(#:md("$1"))$0', vim.inspect(doc_attribute))
 assert(vim.wait(3000, function()
     local diagnostics = vim.diagnostic.get(buf)
     return #diagnostics == 1 and diagnostics[1].message == "expected an attribute name after `#[`"
 end))
 vim.api.nvim_win_set_cursor(0, { 1, 2 })
-vim.snippet.expand(attributes[1].textEdit.newText)
+vim.snippet.expand(doc_attribute.textEdit.newText)
 local expanded = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
 assert(expanded == '#[meta::doc(#:md(""))]', expanded)
 assert(vim.snippet.active() and vim.api.nvim_win_get_cursor(0)[2] == expanded:find('""', 1, true),
@@ -358,7 +363,9 @@ local existing_call = attribute_items('#[meta::doc(#:md("Keep this"))]', 8)
 assert(#existing_call == 1 and existing_call[1].textEdit.newText == "meta::doc"
     and existing_call[1].insertTextFormat == nil, vim.inspect(existing_call))
 local unclosed = attribute_items("#[", 2)
-assert(#unclosed == 1 and unclosed[1].textEdit.newText == 'meta::doc(#:md("$1"))]$0', vim.inspect(unclosed))
+assert(vim.iter(unclosed):any(function(item)
+    return item.label == "meta::doc" and item.textEdit.newText == 'meta::doc(#:md("$1"))]$0'
+end), vim.inspect(unclosed))
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, source)
 
 local custom_hover = function() end

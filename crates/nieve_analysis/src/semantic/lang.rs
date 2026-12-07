@@ -61,6 +61,9 @@ pub(crate) enum LangItem {
     Entry,
     NonSuspending,
     Infallible,
+    ContractCallCount,
+    ContractOutcome,
+    ContractTypeTest,
     Reference(ReferenceKind),
 }
 
@@ -78,6 +81,9 @@ impl LangItem {
             Self::Entry => "entry",
             Self::NonSuspending => "non_suspending",
             Self::Infallible => "infallible",
+            Self::ContractCallCount => "contract_call_count",
+            Self::ContractOutcome => "contract_outcome",
+            Self::ContractTypeTest => "contract_type_test",
             Self::Reference(kind) => kind.role(),
         }
     }
@@ -95,6 +101,9 @@ impl LangItem {
             Self::Entry,
             Self::NonSuspending,
             Self::Infallible,
+            Self::ContractCallCount,
+            Self::ContractOutcome,
+            Self::ContractTypeTest,
         ]
         .into_iter()
         .find(|role| role.name() == name)
@@ -103,7 +112,14 @@ impl LangItem {
 
     fn accepts(self, ty: &Type, file: usize) -> bool {
         let (key, arity) = match (self, ty) {
-            (Self::Result | Self::Report | Self::Option, Type::Enum(ty)) => (ty.key, ty.arity),
+            (
+                Self::Result
+                | Self::Report
+                | Self::Option
+                | Self::ContractCallCount
+                | Self::ContractOutcome,
+                Type::Enum(ty),
+            ) => (ty.key, ty.arity),
             (
                 Self::Iterator
                 | Self::Iterable
@@ -115,6 +131,7 @@ impl LangItem {
                 Type::Trait(ty),
             ) => (ty.key, ty.arity),
             (Self::Entry, Type::Struct(ty)) => (ty.key, ty.arity),
+            (Self::ContractTypeTest, Type::Opaque(key)) => (*key, 0),
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
             _ => return false,
         };
@@ -124,6 +141,9 @@ impl LangItem {
             | Self::FromEntries
             | Self::NonSuspending
             | Self::Infallible
+            | Self::ContractCallCount
+            | Self::ContractOutcome
+            | Self::ContractTypeTest
             | Self::Reference(_) => 0,
             _ => 1,
         };
@@ -160,7 +180,6 @@ pub(super) enum CallableRole {
     Try,
     TryReport,
     Is,
-    Not,
     Throw,
     ResultOrThrow,
     OptionMap,
@@ -176,7 +195,6 @@ impl CallableRole {
             "try" => Self::Try,
             "try_report" => Self::TryReport,
             "is" => Self::Is,
-            "not" => Self::Not,
             "throw" => Self::Throw,
             "result_or_throw" => Self::ResultOrThrow,
             "option_map" => Self::OptionMap,
@@ -236,9 +254,10 @@ pub(super) fn collect(
                 ast.types
                     .iter()
                     .filter(|item| {
-                        super::core::annotation(&item.annotations, ATTRIBUTE)
-                            .and_then(ReferenceKind::parse)
-                            .is_some()
+                        super::core::annotation(&item.annotations, ATTRIBUTE).is_some_and(|role| {
+                            ReferenceKind::parse(role).is_some()
+                                || role == LangItem::ContractTypeTest.name()
+                        })
                     })
                     .map(|item| {
                         (
@@ -269,7 +288,7 @@ pub(super) fn collect(
                             (ItemKind::Enum, Type::Enum(_))
                                 | (ItemKind::Trait, Type::Trait(_))
                                 | (ItemKind::Struct, Type::Struct(_))
-                                | (ItemKind::Type, Type::EntityRef(..))
+                                | (ItemKind::Type, Type::EntityRef(..) | Type::Opaque(_))
                         ) && role.accepts(ty, file)
                     });
                     insert(&mut roles, role, annotation, ty, model);

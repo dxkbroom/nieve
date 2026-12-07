@@ -243,19 +243,6 @@ impl SemanticModel {
         });
     }
 
-    pub(super) fn record_negation(&mut self, span: &Range<usize>, argument: Option<&Expr>) {
-        if let Some(value) = argument {
-            let range = expression_span(value);
-            if range != *span {
-                self.refinement_calls.push(RefinementCall {
-                    span: span.clone(),
-                    facts: Facts::default(),
-                    negated: Some(range),
-                });
-            }
-        }
-    }
-
     pub(super) fn record_implications(
         &mut self,
         span: &Range<usize>,
@@ -299,10 +286,16 @@ impl SemanticModel {
                 Outcome::Bool(false) => facts.on_false.push(fact),
             }
         }
+        let negated = contracts
+            .negated_slot()
+            .and_then(|slot| slots.iter().position(|candidate| *candidate == slot))
+            .and_then(|index| arguments[index].value.as_ref())
+            .map(expression_span)
+            .filter(|range| range != span);
         self.refinement_calls.push(RefinementCall {
             span: span.clone(),
             facts,
-            negated: None,
+            negated,
         });
     }
 
@@ -414,6 +407,19 @@ mod tests {
     use indoc::indoc;
 
     #[test]
+    fn the_bundled_negation_contract_swaps_both_refinements() {
+        let source = indoc! {r#"
+            function text(_ value: Int | String) -> String {
+                if not(is<Int>(value)) { value } else { "integer" }
+            }
+            function number(_ value: Int | String) -> Int {
+                if not(is<Int>(value)) { 0 } else { value }
+            }
+        "#};
+        assert!(diagnostics(source).is_empty(), "{:?}", diagnostics(source));
+    }
+
+    #[test]
     fn assignment_and_escaping_lambdas_discard_narrowing_of_var() {
         let source = indoc! {r#"
             function save(_ read: function() -> Int) -> Unit {}
@@ -439,7 +445,7 @@ mod tests {
         let source = indoc! {r#"
             struct User { name: String }
             struct Guest {}
-            #[contract::implies(when: returned(true), condition: is<User>(visitor))]
+            #[contract::implies(when: .Returned(true), condition: is<User>(visitor))]
             function member(_ visitor: User | Guest) -> Bool { is<User>(visitor) }
             function incorrect(_ visitor: User | Guest) -> String {
                 if member(visitor) { "member" } else { visitor.name }

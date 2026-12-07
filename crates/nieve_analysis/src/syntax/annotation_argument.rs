@@ -244,6 +244,63 @@ mod tests {
     use crate::test_support::Analyzed;
 
     #[test]
+    fn offers_declared_contract_cases_and_resolves_the_callback_parameter() {
+        let source = indoc! {r#"
+            #[contract::calls_in_place(action, count: .ExactlyOnce)]
+            function run(_ action: function() -> Unit) -> Unit { action() }
+        "#};
+        let analyzed = Analyzed::source(source);
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+
+        let case = source.find(".ExactlyOnce").unwrap();
+        let items = analyzed.completions(case + 1);
+        let expected = ["ExactlyOnce", "AtMostOnce", "AtLeastOnce", "Unknown"];
+        assert_eq!(items.len(), expected.len());
+        for name in expected {
+            assert!(
+                items
+                    .iter()
+                    .any(|item| item.name == name && item.signature == format!(".{name}")),
+                "{name}"
+            );
+        }
+        let parameter = analyzed
+            .symbol_at(source.find("(action,").unwrap() + 1)
+            .unwrap();
+        assert_eq!(
+            parameter.definition.start,
+            source.find("_ action:").unwrap() + 2
+        );
+    }
+
+    #[test]
+    fn contract_checking_follows_a_renamed_label_and_enum_case() {
+        let source = indoc! {r#"
+            #[contract::calls_in_place(action, uses: .Once)]
+            function run(_ action: function() -> Unit) -> Unit { action() }
+        "#};
+        let mut analyzed = Analyzed::source(source);
+        assert!(!analyzed.diagnostics().is_empty());
+        analyzed.edit_bundled(|text| {
+            if text.contains("contract_call_count") {
+                text.replace("ExactlyOnce", "Once")
+                    .replace("count: CallCount", "uses: CallCount")
+            } else {
+                text.to_owned()
+            }
+        });
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+    }
+
+    #[test]
     fn completes_a_user_attribute_reference_in_the_selected_namespace() {
         let source = indoc! {r#"
             attribute uses(_ source: ModuleRef, #[refs::within(source)] types: Vec<TypeRef>);

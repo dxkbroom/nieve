@@ -26,6 +26,11 @@ pub(super) enum ConstValue {
     Type(DefKey),
     Callables(Vec<DefKey>),
     Parameter(DefKey),
+    Negated(DefKey),
+    TypeTest {
+        parameter: DefKey,
+        target: super::Type,
+    },
     Lint(&'static str),
     Variant {
         name: Name,

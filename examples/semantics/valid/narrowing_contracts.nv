@@ -2,12 +2,12 @@ struct Registered { name: String }
 struct Guest {}
 struct Rejected {}
 
-#[contract::implies(when: returned(true), condition: is<Registered>(visitor))]
+#[contract::implies(when: .Returned(true), condition: is<Registered>(visitor))]
 function is_registered(_ visitor: Registered | Guest) -> Bool {
     is<Registered>(visitor)
 }
 
-#[contract::implies(when: returned_normally(), condition: is<Registered>(visitor))]
+#[contract::implies(when: .ReturnedNormally, condition: is<Registered>(visitor))]
 function require_registered(_ visitor: Registered | Guest) -> Unit throws Rejected {
     if not(is<Registered>(visitor)) { throw(Rejected()) };
 }

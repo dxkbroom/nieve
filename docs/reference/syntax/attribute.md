@@ -32,7 +32,8 @@ parentheses. Hover and go to definition on an attribute use the selected declara
 
 `meta::targets` takes a list of cases from `nv::lang::meta::AttributeTarget`. For example,
 `.Parameter` allows placement before a parameter, `.MatchArm` before a match arm, and `.Lambda`
-before a lambda expression. The compiler checks those placements and uses them for completion.
+before a lambda expression. `.FunctionType` permits contracts on callable types. The compiler
+checks those placements and uses them for completion.
 
 See [declaration documentation](documentation.md) for `meta::doc`.
 

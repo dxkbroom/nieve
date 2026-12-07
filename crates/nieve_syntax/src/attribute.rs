@@ -2,35 +2,7 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use crate::{Completion, CompletionEdit, KeywordDocumentation, SymbolKind, documentation};
-
-/// Compiler-known control-flow contract attributes.
-pub const CONTRACT_ATTRIBUTES: &[&str] = &["contract::calls_in_place", "contract::implies"];
-
-pub(super) fn documentation(
-    root: Node<'_>,
-    source: &str,
-    offset: usize,
-) -> Option<KeywordDocumentation> {
-    let token = root.descendant_for_byte_range(offset, offset.checked_add(1)?)?;
-    let path = if token.kind() == "module_path" {
-        token
-    } else {
-        token.parent()?
-    };
-    let annotation = path.parent().filter(|node| node.kind() == "annotation")?;
-    if annotation.child_by_field_name("name")? != path {
-        return None;
-    }
-    let name = source.get(path.byte_range())?;
-    if !CONTRACT_ATTRIBUTES.contains(&name.strip_prefix("nv::").unwrap_or(name)) {
-        return None;
-    }
-    Some(KeywordDocumentation {
-        topic: documentation::find("nv::syntax::function")?,
-        span: path.byte_range(),
-    })
-}
+use crate::{Completion, CompletionEdit, SymbolKind};
 
 fn path_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':')
@@ -66,43 +38,7 @@ pub fn complete<'a>(
         .parent()
         .filter(|node| node.kind() == "annotation")
         .and_then(|node| node.parent());
-    let mut names: Vec<&str> = Vec::new();
-    if !prefix.is_empty()
-        && target.is_none_or(|node| {
-            matches!(
-                node.kind(),
-                "function_declaration"
-                    | "operation_function"
-                    | "initializer_declaration"
-                    | "type_name"
-            )
-        })
-    {
-        names.extend(CONTRACT_ATTRIBUTES);
-    }
-    let mut items = declared(prefix, range.clone(), target);
-    items.extend(
-        names
-            .into_iter()
-            .filter(|name| name.starts_with(prefix))
-            .map(|name| {
-                let (signature, arguments) = if name == "contract::calls_in_place" {
-                    (
-                        format!("{name}(action, count: .ExactlyOnce)"),
-                        "$1, count: .ExactlyOnce",
-                    )
-                } else if name == "contract::implies" {
-                    (
-                        format!("{name}(when: returned(true), condition: is<Type>(value))"),
-                        "when: returned(true), condition: is<$1>(value)",
-                    )
-                } else {
-                    (format!("{name}(\"name\")"), "\"$1\"")
-                };
-                call_completion(name, signature, arguments, source, range.clone())
-            }),
-    );
-    Some(items)
+    Some(declared(prefix, range, target))
 }
 
 pub fn call_completion<'a>(

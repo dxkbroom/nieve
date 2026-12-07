@@ -24,6 +24,12 @@ pub(super) struct BodyResolver<'db> {
 }
 
 impl TypeLookup for BodyResolver<'_> {
+    fn contract_schema(&self) -> &crate::semantic::contracts::Schema {
+        package_scope(self.db, self.package)
+            .scope
+            .contract_schema(self.file)
+    }
+
     fn effect_owner(&self, name: Name) -> Option<ItemKey> {
         *effect_owner(self.db, self.package, self.file, self.implementation, name)
     }

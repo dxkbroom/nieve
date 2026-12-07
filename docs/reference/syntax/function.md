@@ -78,7 +78,7 @@ appear before a function type. A value used for that type must provide the promi
 so an exactly-once callable can satisfy a type that requires at most one invocation.
 
 An implication describes a type guarantee on a normal return or on a particular boolean result.
-Write `when: returned_normally()`, `when: returned(true)`, or `when: returned(false)`.
+Write `when: .ReturnedNormally`, `when: .Returned(true)`, or `when: .Returned(false)`.
 The condition names a parameter in the form `condition: is<T>(parameter)`. The checker reports
 `nv::contract::unverified` when it cannot prove the declared guarantee.
 

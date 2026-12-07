@@ -261,7 +261,8 @@ impl Operations {
             | Type::Function(_)
             | Type::Union(_)
             | Type::Associated { .. }
-            | Type::EntityRef(..) => {
+            | Type::EntityRef(..)
+            | Type::Opaque(_) => {
                 return None;
             }
         };

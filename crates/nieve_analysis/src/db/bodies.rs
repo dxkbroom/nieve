@@ -230,7 +230,7 @@ pub(super) fn contract_proof<'db>(
     db: &'db dyn Db,
     function: FunctionId<'db>,
 ) -> crate::semantic::contracts::proof::Proof {
-    use crate::semantic::{ModuleOrigin, contracts::proof};
+    use crate::semantic::contracts::proof;
     let Some((key, file)) = body_identity(db, function) else {
         return proof::Proof::default();
     };
@@ -249,14 +249,9 @@ pub(super) fn contract_proof<'db>(
     else {
         return proof::Proof::default();
     };
-    let bundled = matches!(
-        package_inputs(db, function.package(db)).origins[file],
-        ModuleOrigin::Bundled(_)
-    );
     proof::declaration(
         info,
         ast,
-        bundled,
         &body_resolver(db, function, key, file),
         super::core_types(db),
     )

@@ -18,6 +18,7 @@ use crate::{
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct TypeScope {
+    pub(super) contracts: Arc<super::contracts::Schema>,
     names: HashMap<String, Type>,
     /// User `type` aliases kept by name so uses can point at the declaration after expansion.
     pub(super) aliases: HashMap<String, ItemKey>,
@@ -27,6 +28,7 @@ pub(crate) struct TypeScope {
 }
 
 pub(crate) trait TypeLookup {
+    fn contract_schema(&self) -> &super::contracts::Schema;
     fn type_named(&self, name: &str) -> Option<&Type>;
     fn type_alias(&self, name: &str) -> Option<ItemKey>;
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo>;
@@ -39,6 +41,10 @@ pub(crate) trait TypeLookup {
 }
 
 impl TypeLookup for TypeScope {
+    fn contract_schema(&self) -> &super::contracts::Schema {
+        &self.contracts
+    }
+
     fn effect_owner(&self, name: nieve_base::Name) -> Option<ItemKey> {
         self.effect_owners.get(&name).copied()
     }
@@ -174,7 +180,24 @@ pub(super) fn collect(
     let mut enumerations = Vec::new();
     let mut positions = HashMap::new();
     let mut enum_positions = HashMap::new();
-    let mut scopes = vec![TypeScope::default(); files.len()];
+    let contracts = Arc::new(super::contracts::Schema::new(
+        files.iter().enumerate().filter_map(|(file, (ast, _))| {
+            if !modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems) {
+                return None;
+            }
+            Some((
+                file,
+                modules.names[file].as_deref()?.strip_prefix("nv::")?,
+                *ast,
+            ))
+        }),
+    ));
+    let mut scopes: Vec<_> = (0..files.len())
+        .map(|file| TypeScope {
+            contracts: contracts.visible_in(modules, file),
+            ..TypeScope::default()
+        })
+        .collect();
     for (file, (ast, source)) in files.iter().enumerate() {
         for (ordinal, declaration) in ast.structs.iter().enumerate() {
             let Some(name) = &declaration.name else {
@@ -393,9 +416,16 @@ pub(super) fn collect(
             continue;
         }
         for item in &ast.types {
-            let Some(kind) = super::core::annotation(&item.annotations, super::lang::ATTRIBUTE)
-                .and_then(super::lang::ReferenceKind::parse)
+            let Some(role) = super::core::annotation(&item.annotations, super::lang::ATTRIBUTE)
             else {
+                continue;
+            };
+            let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
+            let ty = if let Some(kind) = super::lang::ReferenceKind::parse(role) {
+                Type::EntityRef(kind, key)
+            } else if role == super::lang::LangItem::ContractTypeTest.name() {
+                Type::Opaque(key)
+            } else {
                 continue;
             };
             if item.target.is_some()
@@ -404,9 +434,7 @@ pub(super) fn collect(
             {
                 continue;
             }
-            let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
             let name = item.name.text.to_string();
-            let ty = Type::EntityRef(kind, key);
             scopes[file].aliases.insert(name.clone(), key);
             scopes[file].insert(name.clone(), ty.clone());
             if item.public {

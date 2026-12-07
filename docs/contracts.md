@@ -64,23 +64,25 @@ Use `#[contract::calls_in_place(...)]` and `#[contract::implies(...)]` on a decl
 function type. The fully qualified prefix `nv::contract::` is also accepted.
 
 Attribute arguments are symbolic. In `#[contract::calls_in_place(action, count: .ExactlyOnce)]`,
-`action` identifies a parameter slot. In an implication, `when:` supplies an outcome and
-`condition:` supplies a type test such as `is<String>(value)`. The compiler resolves the parameter
-and type names and verifies the guarantee before callers can use it.
+The bundled module `nv::lang::contract` declares both attributes. `calls_in_place` takes a
+`ParamRef` and a `CallCount`. For an implication, `when:` takes an `Outcome` and `condition:`
+takes a `TypeTest`. The compile-time form `is<String>(value)` builds a `TypeTest` from a type
+and a parameter reference. The compiler verifies the guarantee before callers can use it.
 
 ## 3. Outcomes and refinements
 
 ```nieve
-#[contract::implies(when: returned(true), condition: is<String>(value))]
+#[contract::implies(when: .Returned(true), condition: is<String>(value))]
 function is_text(_ value: Any) -> Bool {
     is<String>(value)
 }
 ```
 
-The supported outcomes are `returned(true)`, `returned(false)`, and `returned_normally()`.
+The supported outcomes are `.Returned(true)`, `.Returned(false)`, and `.ReturnedNormally`.
 The verified outcome narrows a stable place. An implication for one Boolean outcome establishes
 only that outcome's condition. An ordinary complete `is<T>` test establishes both an
-intersection on success and the remaining alternatives on failure.
+intersection on success and the remaining alternatives on failure. The bundled `not` declares
+a negation contract, so either outcome of `not(is<T>(value))` carries the opposite refinement.
 
 ## 4. Invocation counts
 

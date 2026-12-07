@@ -1,2 +1,2 @@
-#[contract::implies(when: returned(true), condition: is<Int>(value))]
+#[contract::implies(when: .Returned(true), condition: is<Int>(value))]
 function is_number(_ value: Int) -> Bool { true }

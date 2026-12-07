@@ -110,17 +110,11 @@ pub(super) fn check_annotations(
         {
             continue;
         }
-        if !super::contracts::is_contract(name)
-            && !TYPE_ATTRIBUTES.contains(&name)
-            && !INTRINSIC_ATTRIBUTES.contains(&name)
-        {
+        if !TYPE_ATTRIBUTES.contains(&name) && !INTRINSIC_ATTRIBUTES.contains(&name) {
             continue;
         }
         let invalid = if !allowed.contains(&name) {
             Some("attribute is not supported on this declaration")
-        } else if super::contracts::is_contract(name) {
-            // The contract decoder checks its symbolic arguments and slots.
-            continue;
         } else if !matches!(annotation.content, AnnotationContent::String(_)) {
             Some("a compiler hook name must be a string")
         } else {
@@ -193,6 +187,14 @@ fn cached_module(path: &Path) -> Option<usize> {
     })
 }
 
+pub(super) fn is_contract_constructor(function: &crate::ast::Function) -> bool {
+    function.body.is_none()
+        && matches!(
+            annotation(&function.annotations, "compiler::intrinsic"),
+            Some("contract.is" | "contract.negated")
+        )
+}
+
 const INTRINSIC_NAMES: &[&str] = &[
     "bool.equals",
     "bool.hash",
@@ -205,6 +207,8 @@ const INTRINSIC_NAMES: &[&str] = &[
     "collection.next",
     "collection.push",
     "collection.size",
+    "contract.is",
+    "contract.negated",
     "control.is",
     "control.not",
     "control.throw",

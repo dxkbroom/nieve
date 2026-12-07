@@ -137,6 +137,10 @@ impl PackageResolver<'_> {
 }
 
 impl TypeLookup for PackageResolver<'_> {
+    fn contract_schema(&self) -> &contracts::Schema {
+        self.types().contract_schema()
+    }
+
     fn effect_owner(&self, name: Name) -> Option<ItemKey> {
         self.types().effect_owner(name)
     }
@@ -704,7 +708,7 @@ pub(crate) fn analyze_scope(
             .collect();
             core::check_annotations(&ty.annotations, &allowed, &mut models[file]);
             let reference = match types[file].get(ty.name.text.as_str()) {
-                Some(Type::EntityRef(_, key)) => Some(*key),
+                Some(Type::EntityRef(_, key) | Type::Opaque(key)) => Some(*key),
                 _ => None,
             };
             let id = reference.map_or(
@@ -933,8 +937,10 @@ pub(crate) fn analyze_scope(
             let name = owner
                 .and_then(|owner| records[owner].declaration.name.as_ref())
                 .or(function.name.as_ref());
+            let intrinsics = modules.has_permission(file, ProjectPermission::Intrinsics);
             if let Some(name) = name.filter(|_| {
-                !implementations.contains_key(&index)
+                !(intrinsics && core::is_contract_constructor(function))
+                    && !implementations.contains_key(&index)
                     && !operation_functions.contains_key(&index)
                     && !inherent_functions.contains_key(&index)
                     && !trait_functions.contains(&index)
@@ -948,6 +954,7 @@ pub(crate) fn analyze_scope(
                 FunctionSource {
                     text: files[file].1,
                     bundled: modules.has_permission(file, ProjectPermission::LangItems),
+                    intrinsics,
                 },
                 &mut models[file],
                 implementation_scopes.get(&index).unwrap_or(&types[file]),
@@ -1022,7 +1029,7 @@ pub(crate) fn analyze_scope(
     for (index, &(file, function, _)) in declarations.iter().enumerate() {
         let model = &mut models[file];
         let trusted = modules.has_permission(file, ProjectPermission::Intrinsics);
-        let mut allowed = contracts::NAMES.to_vec();
+        let mut allowed = Vec::new();
         if function.body.is_none() {
             if trusted {
                 allowed.extend_from_slice(core::INTRINSIC_ATTRIBUTES);
@@ -1473,6 +1480,10 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn contract_schema(&self, file: usize) -> &contracts::Schema {
+        self.types[file].contract_schema()
+    }
+
     pub(super) fn scope_schema(&self) -> &super::scope::ScopeSchema {
         &self.modules.scope_schema
     }
@@ -1832,7 +1843,7 @@ pub(super) fn shape_type(ty: &Type) -> ShapeType {
             Box::new(shape_type(&function.return_type)),
         ),
         Type::Union(members) => ShapeType::Union(members.iter().map(shape_type).collect()),
-        Type::Trait(_) | Type::Associated { .. } | Type::EntityRef(..) => {
+        Type::Trait(_) | Type::Associated { .. } | Type::EntityRef(..) | Type::Opaque(_) => {
             ShapeType::Other(ty.clone())
         }
     }
@@ -1841,6 +1852,7 @@ pub(super) fn shape_type(ty: &Type) -> ShapeType {
 struct FunctionSource<'a> {
     text: SourceText<'a>,
     bundled: bool,
+    intrinsics: bool,
 }
 
 fn build_function(
@@ -1855,6 +1867,7 @@ fn build_function(
     let FunctionSource {
         text: source,
         bundled,
+        intrinsics,
     } = source;
     let signature = header(function, source);
     let declaration = model.declarations.len();
@@ -2045,10 +2058,12 @@ fn build_function(
         })
         .collect();
     let (contracts, diagnostics) = contracts::decode(
+        types.contract_schema(),
         &function.annotations,
         &slots,
         return_type.as_ref(),
-        matches!(role, Some(CallableRole::Try | CallableRole::TryReport)),
+        role,
+        core::bodyless_kind(function, intrinsics, false) == Some(core::BodylessKind::Intrinsic),
         |ty| model.resolve_type(ty, &type_parameters, Some(binder), types),
     );
     model.diagnostics.extend(diagnostics);
@@ -2543,13 +2558,15 @@ impl SemanticModel {
                         }
                     }
                 }
-                for annotation in annotations
-                    .iter()
-                    .filter(|item| !contracts::is_contract(item.name.text.as_str()))
-                {
+                let schema = types.contract_schema();
+                for annotation in annotations.iter().filter(|annotation| {
+                    !schema
+                        .signature(annotation)
+                        .is_some_and(|signature| signature.function_type)
+                }) {
                     self.report(
                         "nv::semantic::annotation",
-                        "only contract attributes are supported on function types".into(),
+                        "this attribute does not target function types".into(),
                         annotation.name.span.clone(),
                     );
                 }
@@ -2560,10 +2577,15 @@ impl SemanticModel {
                         ty: Some(&parameter.ty),
                     })
                     .collect();
-                let (declarations, diagnostics) =
-                    contracts::decode(annotations, &slots, Some(&return_type), false, |ty| {
-                        self.resolve_type(ty, parameters, owner, types)
-                    });
+                let (declarations, diagnostics) = contracts::decode(
+                    schema,
+                    annotations,
+                    &slots,
+                    Some(&return_type),
+                    None,
+                    false,
+                    |ty| self.resolve_type(ty, parameters, owner, types),
+                );
                 self.diagnostics.extend(diagnostics);
                 Some(
                     Type::function(parameter_types, return_type, effects)
@@ -5494,7 +5516,6 @@ impl SemanticModel {
                     body,
                     scope,
                 ),
-                Some(CallableRole::Not) => self.record_negation(call_span, first),
                 _ if !target.contracts.is_empty() => {
                     let contracts = scope.resolver.contracts(target.body);
                     if let Some(contracts) = contracts.map_types(|ty| ty.substitute(&substitutions))

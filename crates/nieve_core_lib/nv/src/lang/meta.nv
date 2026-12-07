@@ -5,6 +5,7 @@ pub enum AttributeTarget {
     Package,
     Module,
     Function,
+    FunctionType,
     Method,
     Parameter,
     Struct,
