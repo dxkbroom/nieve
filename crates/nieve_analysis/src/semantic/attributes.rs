@@ -140,7 +140,10 @@ pub(super) fn collect(
     for (file, (ast, _)) in files.iter().enumerate() {
         let model = &mut models[file];
         for item in &ast.attributes {
-            let diagnostic = match (modules.core_module(file), is_documentation_role(item)) {
+            let module = modules.core_module(file).filter(|_| {
+                modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems)
+            });
+            let diagnostic = match (module, is_documentation_role(item)) {
                 (Some(module), true) => {
                     if let Some(signature) =
                         DocumentationSignature::declared(core::SOURCES[module].0, item)

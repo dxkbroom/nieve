@@ -10,6 +10,7 @@ use std::{
 
 use super::{Db, HostApi, PackageData, PackageKind, SessionConfig, SourceFile, WorkspaceData};
 use crate::{Diagnostic, ModuleOrigin, PackageOrigin};
+use nieve_syntax::{ProjectAnnotation, ProjectPermission};
 
 /// Diagnostic codes for manifest and workspace errors.
 pub mod codes {
@@ -29,6 +30,8 @@ pub struct Manifest {
     /// The span of the declared name, if any.
     pub name_span: Option<Range<usize>>,
     pub dependencies: Vec<Dependency>,
+    /// Permissions requested by the manifest. Trust is established by the session.
+    pub requested_permissions: Vec<ProjectPermission>,
     annotation_diagnostics: Vec<Diagnostic>,
 }
 
@@ -49,38 +52,53 @@ pub struct ProjectDiagnostic {
 /// Parse a package manifest into its name and dependencies.
 #[salsa::tracked(returns(ref))]
 pub fn package_manifest(db: &dyn Db, package: PackageData) -> Manifest {
-    let root = package.root(db).as_path();
+    let root_name = || {
+        package
+            .root(db)
+            .as_path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("package")
+            .to_owned()
+    };
     let Some(file) = package.manifest(db) else {
         return Manifest {
-            name: crate::package::name_from_manifest(root, ""),
+            name: root_name(),
             name_span: None,
             dependencies: Vec::new(),
+            requested_permissions: Vec::new(),
             annotation_diagnostics: Vec::new(),
         };
     };
     let text = file.text(db);
+    let parsed = file.parse(db).source();
     let mut name = None;
     let mut dependencies = Vec::new();
-    for (directive, argument, span) in file.parse(db).source().project_directive_spans(text) {
-        match directive {
-            "package" if name.is_none() => name = Some((argument, span)),
-            "dependency" => dependencies.push(Dependency {
+    let mut requested_permissions = Vec::new();
+    for annotation in parsed.project_annotations(text) {
+        match annotation {
+            ProjectAnnotation::Package {
                 name: argument,
                 span,
-            }),
+                permissions,
+            } if name.is_none() => {
+                name = Some((argument, span));
+                requested_permissions = permissions;
+            }
+            ProjectAnnotation::WorkspaceDependency { name, span } => {
+                dependencies.push(Dependency { name, span })
+            }
             _ => {}
         }
     }
-    let (name, name_span) = match name {
-        Some((name, span)) => (name, Some(span)),
-        // Keep accepting manifests that use the proposed extra fields.
-        None => (crate::package::name_from_manifest(root, text), None),
-    };
+    let (name, name_span) =
+        name.map_or_else(|| (root_name(), None), |(name, span)| (name, Some(span)));
     Manifest {
         name,
         name_span,
         dependencies,
-        annotation_diagnostics: file.parse(db).source().project_annotation_diagnostics(text),
+        requested_permissions,
+        annotation_diagnostics: parsed.project_annotation_diagnostics(text),
     }
 }
 
@@ -393,6 +411,7 @@ fn cycles(
 pub struct PackageInputs {
     pub files: Vec<SourceFile>,
     pub origins: Vec<ModuleOrigin>,
+    pub(crate) core_permissions: Vec<ProjectPermission>,
 }
 
 /// The files of `package` and of everything it depends on, sorted by path, followed by the
@@ -459,7 +478,11 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
             .map(|(module, &file)| (file, ModuleOrigin::Bundled(module))),
     );
     let (files, origins) = files.into_iter().unzip();
-    PackageInputs { files, origins }
+    PackageInputs {
+        files,
+        origins,
+        core_permissions: package_manifest(db, core).requested_permissions.clone(),
+    }
 }
 
 fn module_path(root: &Path, path: &Path) -> String {

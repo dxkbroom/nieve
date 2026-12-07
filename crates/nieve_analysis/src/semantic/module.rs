@@ -270,6 +270,7 @@ impl ModuleAnalysis {
 }
 
 pub(super) struct Modules {
+    core_permissions: Vec<nieve_syntax::ProjectPermission>,
     pub(super) names: Vec<Option<String>>,
     pub(super) packages: Vec<Option<PathBuf>>,
     local_names: Vec<Option<String>>,
@@ -281,7 +282,11 @@ pub(super) struct Modules {
 }
 
 impl Modules {
-    pub(super) fn new(files: &[super::source_text::Input<'_>], origins: &[ModuleOrigin]) -> Self {
+    pub(super) fn new(
+        files: &[super::source_text::Input<'_>],
+        origins: &[ModuleOrigin],
+        core_permissions: &[nieve_syntax::ProjectPermission],
+    ) -> Self {
         let mut names = vec![None; files.len()];
         let mut packages = vec![None; files.len()];
         let mut local_names = vec![None; files.len()];
@@ -323,6 +328,7 @@ impl Modules {
             .map(|file| file.expect("every bundled nv module is an analysis input"))
             .collect();
         let mut modules = Self {
+            core_permissions: core_permissions.to_vec(),
             names,
             packages,
             local_names,
@@ -388,6 +394,14 @@ impl Modules {
                 .and_then(|root| self.dependencies.get(root))
                 .zip(self.package_names[target].as_ref())
                 .is_some_and(|(dependencies, package)| dependencies.contains(package))
+    }
+
+    pub(super) fn has_permission(
+        &self,
+        file: usize,
+        permission: nieve_syntax::ProjectPermission,
+    ) -> bool {
+        self.core_module(file).is_some() && self.core_permissions.contains(&permission)
     }
 
     pub(super) fn core_module(&self, file: usize) -> Option<usize> {

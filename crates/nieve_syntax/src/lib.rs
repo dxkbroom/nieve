@@ -17,6 +17,7 @@ mod tree;
 pub use completion::{Completion, CompletionEdit, SymbolKind};
 pub use folding::{Fold, FoldKind};
 pub use highlight::{Highlight, HighlightKind};
+pub use project::{ProjectAnnotation, ProjectPermission};
 pub use reparse::same_syntax_shape;
 
 use std::ops::Range;
@@ -77,7 +78,7 @@ impl ParsedSource {
 
     /// The `project::*` directives of a manifest, with their single argument.
     pub fn project_directives(&self, source: &str) -> impl Iterator<Item = (&'static str, String)> {
-        project::directives(self.tree.root_node(), source)
+        self.project_directive_spans(source)
             .map(|(directive, name, _)| (directive, name))
     }
 
@@ -86,6 +87,12 @@ impl ParsedSource {
         &self,
         source: &str,
     ) -> impl Iterator<Item = (&'static str, String, std::ops::Range<usize>)> {
+        self.project_annotations(source)
+            .map(ProjectAnnotation::into_parts)
+    }
+
+    /// Typed annotation data available during package discovery.
+    pub fn project_annotations(&self, source: &str) -> impl Iterator<Item = ProjectAnnotation> {
         project::directives(self.tree.root_node(), source)
     }
 

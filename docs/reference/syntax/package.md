@@ -16,3 +16,6 @@ directory's name.
 ```
 
 Use [workspace dependencies](dependency.md) to list the other packages that this package uses.
+
+The optional `permissions:` argument records requests for `.LangItems` or `.Intrinsics` from a
+trusted package. Writing a permission in a user package's manifest leaves it untrusted.

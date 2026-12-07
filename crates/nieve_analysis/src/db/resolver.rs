@@ -4,6 +4,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use nieve_base::Name;
+use nieve_syntax::ProjectPermission;
 
 use crate::semantic::{
     AttributeDeclarationInfo, BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance,
@@ -82,8 +83,8 @@ impl Resolver for BodyResolver<'_> {
         attribute_names(self.db, self.package, self.file).clone()
     }
 
-    fn allows_compiler_attributes(&self) -> bool {
-        allows_compiler_attributes(self.db, self.package, self.file)
+    fn allows_compiler_attributes(&self, permission: ProjectPermission) -> bool {
+        allows_compiler_attributes(self.db, self.package, self.file, permission)
     }
 
     fn public_constant_reference(&self, name: Name) -> Option<DefKey> {
@@ -215,10 +216,15 @@ fn attribute_names(db: &dyn Db, package: PackageData, file: usize) -> Vec<Name> 
 }
 
 #[salsa::tracked(returns(copy))]
-fn allows_compiler_attributes(db: &dyn Db, package: PackageData, file: usize) -> bool {
+fn allows_compiler_attributes(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    permission: ProjectPermission,
+) -> bool {
     package_scope(db, package)
         .scope
-        .allows_compiler_attributes(file)
+        .allows_compiler_attributes(file, permission)
 }
 
 #[salsa::tracked(returns(copy))]

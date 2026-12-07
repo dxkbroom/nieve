@@ -1,4 +1,5 @@
 use nieve_base::Name;
+use nieve_syntax::ProjectPermission;
 mod annotation;
 pub(crate) use annotation::{
     AttributeCompletion, AttributeTarget, DeclarationInfo as AttributeDeclarationInfo,
@@ -93,7 +94,7 @@ pub(crate) trait Resolver: TypeLookup {
     );
     fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>];
     fn attribute_names(&self) -> Vec<Name>;
-    fn allows_compiler_attributes(&self) -> bool;
+    fn allows_compiler_attributes(&self, permission: ProjectPermission) -> bool;
     fn public_constant_reference(&self, name: Name) -> Option<DefKey>;
     fn lang_type(&self, role: LangItem) -> Option<&Type>;
     fn function(&self, key: BodyKey) -> &FunctionInfo;
@@ -170,8 +171,9 @@ impl Resolver for PackageResolver<'_> {
         self.package.attribute_names(self.file)
     }
 
-    fn allows_compiler_attributes(&self) -> bool {
-        self.package.allows_compiler_attributes(self.file)
+    fn allows_compiler_attributes(&self, permission: ProjectPermission) -> bool {
+        self.package
+            .allows_compiler_attributes(self.file, permission)
     }
 
     fn public_constant_reference(&self, name: Name) -> Option<DefKey> {
@@ -656,10 +658,11 @@ fn escaping_function_message(error: &Type, expected: &Type) -> String {
 pub(crate) fn analyze_scope(
     files: &[Input<'_>],
     origins: &[super::module::ModuleOrigin],
+    core_permissions: &[ProjectPermission],
     core: &Arc<CoreTypes>,
 ) -> (PackageScope, Vec<SemanticModel>) {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
-    let modules = Modules::new(files, origins);
+    let modules = Modules::new(files, origins, core_permissions);
     let collected = records::collect(files, &modules, &mut models);
     let types = collected.scopes;
     super::attributes::collect(files, &modules, &types, &mut models);
@@ -684,7 +687,16 @@ pub(crate) fn analyze_scope(
             let Some(module) = modules.core_module(file) else {
                 continue;
             };
-            core::check_annotations(&ty.annotations, core::TYPE_ATTRIBUTES, &mut models[file]);
+            let allowed: Vec<_> = [
+                ("compiler::primitive", ProjectPermission::Intrinsics),
+                (super::lang::ATTRIBUTE, ProjectPermission::LangItems),
+            ]
+            .into_iter()
+            .filter_map(|(name, permission)| {
+                modules.has_permission(file, permission).then_some(name)
+            })
+            .collect();
+            core::check_annotations(&ty.annotations, &allowed, &mut models[file]);
             let id = DefKey::BuiltinType {
                 module,
                 declaration,
@@ -918,7 +930,7 @@ pub(crate) fn analyze_scope(
                 function,
                 FunctionSource {
                     text: files[file].1,
-                    bundled: modules.core_module(file).is_some(),
+                    bundled: modules.has_permission(file, ProjectPermission::LangItems),
                 },
                 &mut models[file],
                 implementation_scopes.get(&index).unwrap_or(&types[file]),
@@ -993,11 +1005,15 @@ pub(crate) fn analyze_scope(
     let mut shapes = HashSet::new();
     for (index, &(file, function, _)) in declarations.iter().enumerate() {
         let model = &mut models[file];
-        let trusted = modules.core_module(file).is_some();
+        let trusted = modules.has_permission(file, ProjectPermission::Intrinsics);
         let mut allowed = contracts::NAMES.to_vec();
-        if trusted && function.body.is_none() {
-            allowed.extend_from_slice(core::INTRINSIC_ATTRIBUTES);
-            allowed.push(super::lang::ATTRIBUTE);
+        if function.body.is_none() {
+            if trusted {
+                allowed.extend_from_slice(core::INTRINSIC_ATTRIBUTES);
+            }
+            if modules.has_permission(file, ProjectPermission::LangItems) {
+                allowed.push(super::lang::ATTRIBUTE);
+            }
         }
         core::check_annotations(&function.annotations, &allowed, model);
         if function.body.is_none() && !trusted {
@@ -1461,8 +1477,12 @@ impl PackageScope {
         names
     }
 
-    pub(crate) fn allows_compiler_attributes(&self, file: usize) -> bool {
-        self.modules.core_module(file).is_some()
+    pub(crate) fn allows_compiler_attributes(
+        &self,
+        file: usize,
+        permission: ProjectPermission,
+    ) -> bool {
+        self.modules.has_permission(file, permission)
     }
 
     pub(crate) fn public_constant_reference(&self, file: usize, name: Name) -> Option<DefKey> {

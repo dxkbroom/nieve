@@ -258,6 +258,74 @@ fn editing_a_source_file_keeps_the_graph() {
 }
 
 #[test]
+fn package_names_and_permissions_come_from_the_parsed_manifest() {
+    use nieve_analysis::db::ProjectPermission::{Intrinsics, LangItems};
+
+    let mut project = Project::new();
+    let configured = project.package(
+        "workspace/on-disk",
+        indoc! {r#"
+            #![project::package(
+                declared,
+                // A comment within the argument list does not change the package name.
+                permissions: [.LangItems, .Intrinsics],
+                version: "1.0",
+            )]
+        "#},
+        &[(
+            "main.nv",
+            indoc! {r#"
+                #[compiler::intrinsic("string.equals")]
+                function equal(_ lhs: String, _ rhs: String) -> Bool;
+            "#},
+        )],
+    );
+    let malformed = project.package(
+        "workspace/fallback",
+        "#![project::package(ignored, permissions: [.LangItems]",
+        &[],
+    );
+    project.workspace("workspace", vec![configured, malformed]);
+    let snapshot = project.session.snapshot();
+    let read = |package| nieve_analysis::db::package_manifest(&snapshot.db, package);
+    assert_eq!(read(configured).name, "declared");
+    assert_eq!(
+        read(configured).requested_permissions,
+        [LangItems, Intrinsics]
+    );
+    assert_eq!(read(malformed).name, "fallback");
+    assert!(read(malformed).requested_permissions.is_empty());
+    assert_eq!(
+        read(project.session.core()).requested_permissions,
+        [LangItems, Intrinsics]
+    );
+    assert!(
+        codes_of(&snapshot, configured)
+            .iter()
+            .any(|(_, code)| *code == "nv::semantic::invalid_intrinsic")
+    );
+}
+
+#[test]
+fn bundled_compiler_hooks_require_the_manifest_permission() {
+    let mut session = Session::new();
+    let core = session.core();
+    assert!(codes_of(&session.snapshot(), core).is_empty());
+
+    let manifest = core.manifest(&session.db).unwrap();
+    manifest.set_parsed_text(
+        &mut session.db,
+        "#![project::package(nv, permissions: [.LangItems])]".into(),
+    );
+    let diagnostics = codes_of(&session.snapshot(), core);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|(_, code)| *code == "nv::semantic::invalid_intrinsic")
+    );
+}
+
+#[test]
 fn manifest_errors_are_reported() {
     let mut project = Project::new();
     let reserved = project.package("ws/nv", "#![project::package(nv)]\n", &[]);

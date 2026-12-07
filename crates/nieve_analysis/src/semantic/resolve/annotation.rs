@@ -241,7 +241,11 @@ pub(crate) fn check_uses(
         if overloads
             .iter()
             .all(|overload| overload.completion.trusted_only)
-            && !resolver.allows_compiler_attributes()
+            && !resolver.allows_compiler_attributes(if overloads[0].key.name == "lang" {
+                ProjectPermission::LangItems
+            } else {
+                ProjectPermission::Intrinsics
+            })
         {
             let span = &annotation.name.span;
             if !model.diagnostics.iter().any(|diagnostic| {
@@ -249,7 +253,8 @@ pub(crate) fn check_uses(
             }) {
                 model.report(
                     "nv::semantic::annotation",
-                    "only the bundled package can use compiler attributes".into(),
+                    "this package lacks the trusted permission required by the compiler attribute"
+                        .into(),
                     span.clone(),
                 );
             }

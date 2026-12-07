@@ -84,7 +84,8 @@ impl Operations {
         for (file, (ast, _)) in files.iter().enumerate() {
             let model = &mut models[file];
             for operation in &ast.operations {
-                let trusted = modules.core_module(file).is_some();
+                let trusted =
+                    modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems);
                 let allowed: &[_] = if trusted {
                     &[super::lang::ATTRIBUTE]
                 } else {

@@ -159,7 +159,7 @@ pub(super) fn collect(
 ) -> HashMap<LangItem, Type> {
     let mut roles = HashMap::new();
     for (file, (ast, _)) in files.iter().enumerate() {
-        let trusted = modules.core_module(file).is_some();
+        let trusted = modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems);
         let declarations = ast
             .enums
             .iter()

@@ -52,12 +52,40 @@ pub(super) fn complete(root: Node<'_>, source: &str, offset: usize) -> Vec<Compl
     .collect()
 }
 
-type Directive = (&'static str, String, Range<usize>);
+/// A permission requested by a package manifest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ProjectPermission {
+    LangItems,
+    Intrinsics,
+}
+
+/// Information needed before module and type resolution can begin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectAnnotation {
+    Package {
+        name: String,
+        span: Range<usize>,
+        permissions: Vec<ProjectPermission>,
+    },
+    WorkspaceDependency {
+        name: String,
+        span: Range<usize>,
+    },
+}
+
+impl ProjectAnnotation {
+    pub(super) fn into_parts(self) -> (&'static str, String, Range<usize>) {
+        match self {
+            Self::Package { name, span, .. } => ("package", name, span),
+            Self::WorkspaceDependency { name, span } => ("dependency", name, span),
+        }
+    }
+}
 
 pub(super) fn directives<'tree, 'a>(
     root: Node<'tree>,
     source: &'a str,
-) -> impl Iterator<Item = Directive> + use<'tree, 'a> {
+) -> impl Iterator<Item = ProjectAnnotation> + use<'tree, 'a> {
     read_directives(root, source).filter_map(Result::ok)
 }
 
@@ -70,7 +98,7 @@ pub(super) fn diagnostics(root: Node<'_>, source: &str) -> Vec<Diagnostic> {
 fn read_directives<'tree, 'a>(
     root: Node<'tree>,
     source: &'a str,
-) -> impl Iterator<Item = Result<Directive, Diagnostic>> + use<'tree, 'a> {
+) -> impl Iterator<Item = Result<ProjectAnnotation, Diagnostic>> + use<'tree, 'a> {
     (0..root.named_child_count())
         .map_while(move |index| root.named_child(index as u32))
         .filter(|node| !node.is_extra())
@@ -79,7 +107,10 @@ fn read_directives<'tree, 'a>(
 }
 
 /// Project graph discovery uses only the generic annotation tree and source text.
-pub(crate) fn directive(node: Node<'_>, source: &str) -> Option<Result<Directive, Diagnostic>> {
+pub(crate) fn directive(
+    node: Node<'_>,
+    source: &str,
+) -> Option<Result<ProjectAnnotation, Diagnostic>> {
     if node.kind() != "inner_annotation"
         || node.has_error()
         || node.child_by_field_name("close").is_none()
@@ -121,21 +152,74 @@ pub(crate) fn directive(node: Node<'_>, source: &str) -> Option<Result<Directive
     else {
         return Some(fail(path.byte_range(), "expected a package name"));
     };
-    if directive == "dependency"
-        && !args
+    let name = path_text(value, source)?;
+    let span = value.byte_range();
+    if directive == "dependency" {
+        if !args
             .next()
             .is_some_and(|arg| workspace_argument(arg, source))
-    {
-        return Some(fail(
-            value.byte_range(),
-            "expected `source: workspace()` for the dependency",
-        ));
+        {
+            return Some(fail(
+                span,
+                "expected `source: workspace()` for the dependency",
+            ));
+        }
+        return Some(Ok(ProjectAnnotation::WorkspaceDependency { name, span }));
     }
-    Some(Ok((
-        directive,
-        path_text(value, source)?,
-        value.byte_range(),
-    )))
+    let mut permissions = None;
+    for arg in args {
+        if arg
+            .child_by_field_name("label")
+            .and_then(|label| source.get(label.byte_range()))
+            != Some("permissions")
+        {
+            continue;
+        }
+        if permissions.is_some() {
+            return Some(fail(
+                arg.byte_range(),
+                "package permissions can be specified only once",
+            ));
+        }
+        let Some(requested) = arg
+            .child_by_field_name("value")
+            .and_then(|node| permission_list(node, source))
+        else {
+            return Some(fail(
+                arg.byte_range(),
+                "expected a list of package permissions such as `[.LangItems, .Intrinsics]`",
+            ));
+        };
+        permissions = Some(requested);
+    }
+    Some(Ok(ProjectAnnotation::Package {
+        name,
+        span,
+        permissions: permissions.unwrap_or_default(),
+    }))
+}
+
+fn permission_list(node: Node<'_>, source: &str) -> Option<Vec<ProjectPermission>> {
+    if node.kind() != "collection" {
+        return None;
+    }
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .filter(|child| !child.is_extra())
+        .map(|case| {
+            if case.kind() != "variant_shorthand"
+                || case.child_by_field_name("arguments").is_some()
+                || case.child_by_field_name("type_arguments").is_some()
+            {
+                return None;
+            }
+            match source.get(case.child_by_field_name("name")?.byte_range())? {
+                "LangItems" => Some(ProjectPermission::LangItems),
+                "Intrinsics" => Some(ProjectPermission::Intrinsics),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 fn workspace_argument(argument: Node<'_>, source: &str) -> bool {
