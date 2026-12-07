@@ -272,6 +272,7 @@ fn check_reports_semantic_diagnostics() {
     assert_valid_examples("examples/semantics/valid");
     assert_invalid_examples("examples/semantics/invalid", "nv::semantic::");
     assert_invalid_examples("examples/semantics/contracts/invalid", "nv::contract::");
+    assert_invalid_examples("examples/semantics/annotations/invalid", "nv::annotation::");
 
     let cases = [
         (

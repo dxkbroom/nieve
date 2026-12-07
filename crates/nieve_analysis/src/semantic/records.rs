@@ -16,6 +16,8 @@ use crate::{
     ast::{Enum, EnumPayload, Struct},
 };
 
+pub(super) const DEFAULT_STORAGE_ATTRIBUTE: &str = "collection::default_storage";
+
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct TypeScope {
     names: HashMap<String, Type>,
@@ -352,7 +354,7 @@ pub(super) fn collect(
                 public: declaration.public,
                 default_storage: declaration.annotations.iter().find_map(|annotation| {
                     use crate::ast::{AnnotationContent, Expr};
-                    if annotation.name.text != "collection::default_storage" {
+                    if annotation.name.text != DEFAULT_STORAGE_ATTRIBUTE {
                         return None;
                     }
                     let AnnotationContent::Arguments(args) = &annotation.content else {
@@ -684,6 +686,7 @@ pub(super) fn resolve_payloads(
             .map(|parameter| parameter.text)
             .collect();
         let owner = super::def_key::FunctionKey {
+            attribute: false,
             file: enumeration.key.file,
             name: enumeration.key.name,
             overload: 0,

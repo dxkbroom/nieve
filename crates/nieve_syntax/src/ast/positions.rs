@@ -84,18 +84,18 @@ fields! {
     }
     Annotation { name, content }
     InnerAnnotation { annotation, arguments_end }
-    AttributeDeclaration { name, type_parameters, parameters, return_type, body, annotations }
+    AttributeDeclaration { header_end, name, type_parameters, parameters, return_type, body, annotations }
     Operation { name, annotations }
-    OperationImpl { name, target, functions }
+    OperationImpl { annotations, name, target, functions }
     InherentImpl { span, type_parameters, target, functions, annotations }
     TypeDeclaration { name, parameters, target, annotations }
-    CollectionImpl { trait_name, target, associated_types, constructor }
+    CollectionImpl { annotations, trait_name, target, associated_types, constructor }
     ModuleImport { span, module, path, members, alias }
     Struct { span, name, type_parameters, fields, initializers, annotations }
     Enum { span, name, type_parameters, variants, annotations }
-    EnumVariant { span, name, payload }
-    EnumField { span, name, ty }
-    Field { span, name, ty, default }
+    EnumVariant { annotations, span, name, payload }
+    EnumField { annotations, span, name, ty }
+    Field { annotations, span, name, ty, default }
     Function {
         header_start, annotations, span, name, type_parameters, parameters, return_type,
         error_type, effects, constraints, body
@@ -104,17 +104,17 @@ fields! {
     Constraint { subject, bound }
     Trait { span, name, type_parameters, parents, associated_types, associated_effects, methods, annotations }
     TraitImpl {
-        span, type_parameters, target, trait_type, constraints, associated_types, associated_effects, functions
+        annotations, span, type_parameters, target, trait_type, constraints, associated_types, associated_effects, functions
     }
-    Parameter { span, external_label, binding, ty, default }
-    Block { span, statements, tail, scope_end }
-    Binding { span, name, ty, value, pattern, else_branch }
+    Parameter { annotations, span, external_label, binding, ty, default }
+    Block { statement_annotations, span, statements, tail, scope_end }
+    Binding { annotations, span, name, ty, value, pattern, else_branch }
     Argument { span, label, value }
     CollectionItem { key, value }
     WhileLoop { span, label, condition, pattern, body }
     ForLoop { span, label, pattern, iterable, body }
     Defer { span, exit, body }
-    MatchArm { span, pattern, guard, value }
+    MatchArm { annotations, span, pattern, guard, value }
     Pattern { span, kind, alias }
     PatternArgument { span, label, pattern }
 }
@@ -289,11 +289,13 @@ impl MapPositions for Expr {
             }
             Self::Block(block) => block.map_positions(map),
             Self::Lambda {
+                annotations,
                 span,
                 parameters,
                 body,
             } => {
                 span.map_positions(map);
+                annotations.map_positions(map);
                 parameters.map_positions(map);
                 body.map_positions(map);
             }

@@ -4,11 +4,6 @@ use tree_sitter::Node;
 
 use crate::{Completion, CompletionEdit, KeywordDocumentation, SymbolKind, documentation};
 
-/// Compiler hooks a bundled type declaration may use.
-pub const TYPE_ATTRIBUTES: &[&str] = &["compiler::primitive", "compiler::lang"];
-/// Compiler hooks a bodiless bundled function may use.
-pub const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
-
 /// Compiler-known control-flow contract attributes.
 pub const CONTRACT_ATTRIBUTES: &[&str] = &["contract::calls_in_place", "contract::implies"];
 
@@ -64,8 +59,7 @@ pub fn complete<'a>(
     root: Node<'_>,
     source: &str,
     offset: usize,
-    bundled: bool,
-    declared: impl FnOnce(&str, Range<usize>) -> Vec<Completion<'a>>,
+    declared: impl FnOnce(&str, Range<usize>, Option<Node<'_>>) -> Vec<Completion<'a>>,
 ) -> Option<Vec<Completion<'a>>> {
     let (opener, range, prefix) = name_edit(root, source, offset, "#[")?;
     let target = opener
@@ -86,23 +80,7 @@ pub fn complete<'a>(
     {
         names.extend(CONTRACT_ATTRIBUTES);
     }
-    if bundled {
-        match target {
-            Some(node) if node.kind() == "type_declaration" => names.extend(TYPE_ATTRIBUTES),
-            Some(node)
-                if matches!(node.kind(), "function_declaration" | "operation_function")
-                    && node.child_by_field_name("body").is_none() =>
-            {
-                names.extend(INTRINSIC_ATTRIBUTES);
-            }
-            None => {
-                names.extend(TYPE_ATTRIBUTES);
-                names.extend(INTRINSIC_ATTRIBUTES);
-            }
-            _ => {}
-        }
-    }
-    let mut items = declared(prefix, range.clone());
+    let mut items = declared(prefix, range.clone(), target);
     items.extend(
         names
             .into_iter()
@@ -141,7 +119,7 @@ pub fn call_completion<'a>(
     } else {
         let close = if after_name.starts_with(']') { "" } else { "]" };
         (
-            format!("{name}({}){close}", arguments.replace("$1", "")),
+            format!("{name}({}){close}", without_tabstops(arguments)),
             Some(format!("{name}({arguments}){close}$0")),
         )
     };
@@ -157,35 +135,42 @@ pub fn call_completion<'a>(
     }
 }
 
-pub(super) fn missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
-    let expected_name = "expected an attribute name after `#[`, such as `meta::doc`";
-    let expected_member = "expected an attribute name after `::`";
-    let expected_argument =
-        "expected an attribute argument, such as `#:md(\"Description\")` for `meta::doc`";
-    if node.kind() == "inner_annotation" && node.child_by_field_name("name").is_none() {
-        let close = node.child_by_field_name("close")?;
-        return Some((
-            close.start_byte(),
-            "expected an inner attribute name after `#![`",
-        ));
+fn without_tabstops(snippet: &str) -> String {
+    let mut text = String::new();
+    let mut characters = snippet.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character == '$' && characters.peek().is_some_and(char::is_ascii_digit) {
+            while characters.next_if(char::is_ascii_digit).is_some() {}
+        } else {
+            text.push(character);
+        }
     }
-    if node.kind() == "annotation" {
-        let close = node.child_by_field_name("close")?.start_byte();
+    text
+}
+
+pub(super) fn missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
+    let expected_name = "expected an attribute name after `#[`";
+    let expected_member = "expected an attribute name after `::`";
+    let expected_argument = "expected an attribute argument";
+    if matches!(node.kind(), "annotation" | "inner_annotation") {
+        let close = node.child_by_field_name("close");
+        let end = close.map_or(node.end_byte(), |bracket| bracket.start_byte());
         let Some(name) = node.child_by_field_name("name") else {
-            return (!node.has_error()).then_some((close, expected_name));
+            let message = if node.kind() == "inner_annotation" {
+                "expected an inner attribute name after `#![`"
+            } else {
+                expected_name
+            };
+            return (!node.has_error()).then_some((end, message));
         };
         if node.has_error() {
             let next = name.next_sibling()?;
             return (next.is_error() && next.child_count() == 1 && next.child(0)?.kind() == "::")
                 .then_some((next.end_byte(), expected_member));
         }
-        let Some(arguments_close) = node.child_by_field_name("arguments_close") else {
-            return Some((close, "expected attribute arguments in parentheses"));
-        };
-        return node
-            .child_by_field_name("arguments")
+        return close
             .is_none()
-            .then_some((arguments_close.start_byte(), expected_argument));
+            .then_some((end, "expected `]` to close the attribute"));
     }
     if !node.is_error() {
         return None;
@@ -235,9 +220,6 @@ pub(super) fn missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
                 None => (open.end_byte(), expected_argument),
             }
         }
-        _ => (
-            name.end_byte(),
-            "expected attribute arguments in parentheses",
-        ),
+        _ => (name.end_byte(), "expected `]` to close the attribute"),
     })
 }

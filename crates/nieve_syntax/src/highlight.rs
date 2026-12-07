@@ -36,7 +36,7 @@ pub(super) fn collect(root: Node<'_>, source: &str) -> Vec<Highlight> {
             "number" => HighlightKind::Number,
             "string" => HighlightKind::String,
             "type" => HighlightKind::Type,
-            "function" | "function.call" => HighlightKind::Function,
+            "function" | "function.call" | "attribute" => HighlightKind::Function,
             "variable.parameter" => HighlightKind::Parameter,
             _ => continue,
         };
@@ -53,6 +53,25 @@ mod tests {
     use super::HighlightKind;
     use crate::parse;
     use indoc::indoc;
+
+    #[test]
+    fn highlights_annotation_paths_and_call_argument_labels() {
+        let source = indoc! {r#"
+            #[tools::label(text: "tiles")]
+            function tiles() -> Int { count(limit: 4) }
+        "#};
+        let parsed = parse(source).unwrap();
+        let highlights = parsed.highlights(source);
+        for (text, kind) in [
+            ("tools::label", HighlightKind::Function),
+            ("text", HighlightKind::Parameter),
+            ("limit", HighlightKind::Parameter),
+        ] {
+            assert!(highlights.iter().any(|highlight| {
+                &source[highlight.span.clone()] == text && highlight.kind == kind
+            }));
+        }
+    }
 
     #[test]
     fn highlights_inherent_impls_and_method_calls() {

@@ -100,6 +100,7 @@ pub struct Trait {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraitImpl {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub public: bool,
     pub type_parameters: Vec<Text>,
@@ -199,6 +200,7 @@ pub struct InnerAnnotation {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttributeDeclaration {
+    pub header_end: usize,
     pub name: Text,
     pub public: bool,
     pub type_parameters: Vec<Text>,
@@ -224,6 +226,7 @@ pub struct Operation {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperationImpl {
+    pub annotations: Vec<Annotation>,
     pub name: Text,
     pub target: TypeName,
     pub functions: Vec<Function>,
@@ -250,6 +253,7 @@ pub struct InherentImpl {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CollectionImpl {
+    pub annotations: Vec<Annotation>,
     pub trait_name: Text,
     pub target: Text,
     pub associated_types: Vec<(Text, TypeName)>,
@@ -289,6 +293,7 @@ pub struct Enum {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnumVariant {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub name: Option<Text>,
     pub payload: EnumPayload,
@@ -303,6 +308,7 @@ pub enum EnumPayload {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnumField {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub name: Option<Text>,
     pub ty: Option<TypeName>,
@@ -310,6 +316,7 @@ pub struct EnumField {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub name: Option<Text>,
     pub ty: Option<TypeName>,
@@ -335,6 +342,7 @@ pub struct Function {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parameter {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub mutable: bool,
     pub external_label: ParameterLabel,
@@ -352,6 +360,7 @@ pub enum ParameterLabel {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
+    pub statement_annotations: Vec<(Range<usize>, Vec<Annotation>)>,
     pub span: Range<usize>,
     pub statements: Vec<Statement>,
     pub tail: Option<Expr>,
@@ -367,6 +376,7 @@ pub enum BindingKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub kind: BindingKind,
     pub public: bool,
@@ -461,6 +471,7 @@ pub enum Expr {
     Unit(Range<usize>),
     Block(Box<Block>),
     Lambda {
+        annotations: Vec<Annotation>,
         span: Range<usize>,
         parameters: Vec<Parameter>,
         body: Box<Block>,
@@ -524,6 +535,7 @@ pub enum Expr {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchArm {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub pattern: Option<Pattern>,
     pub guard: Option<Expr>,

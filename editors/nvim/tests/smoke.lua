@@ -338,7 +338,7 @@ assert(attributes[1].kind == 3 and attributes[1].insertTextFormat == 2, vim.insp
 assert(attributes[1].textEdit.newText == 'meta::doc(#:md("$1"))$0', vim.inspect(attributes))
 assert(vim.wait(3000, function()
     local diagnostics = vim.diagnostic.get(buf)
-    return #diagnostics == 1 and diagnostics[1].message == "expected an attribute name after `#[`, such as `meta::doc`"
+    return #diagnostics == 1 and diagnostics[1].message == "expected an attribute name after `#[`"
 end))
 vim.api.nvim_win_set_cursor(0, { 1, 2 })
 vim.snippet.expand(attributes[1].textEdit.newText)
@@ -501,7 +501,7 @@ local core_attributes = assert(core_client:request_sync("textDocument/completion
     position = { line = primitive_line, character = 2 },
 }, 3000, core_buf)).result
 assert(vim.deep_equal(vim.tbl_map(function(item) return item.label end, core_attributes), {
-    "meta::doc", "compiler::primitive", "compiler::lang",
+    "meta::doc", "compiler::lang", "compiler::primitive",
 }), vim.inspect(core_attributes))
 
 vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/workspaces/resize/packages/app/package.nv"))

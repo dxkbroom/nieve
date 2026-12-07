@@ -91,8 +91,9 @@ pub(super) fn annotation<'t>(annotations: &'t [Annotation], name: &str) -> Optio
     value.text.strip_prefix('"')?.strip_suffix('"')
 }
 
-use super::model::{DefKey, Reference, SemanticModel, SymbolKind};
-pub(crate) use nieve_syntax::attribute::{INTRINSIC_ATTRIBUTES, TYPE_ATTRIBUTES};
+use super::model::SemanticModel;
+pub(super) const TYPE_ATTRIBUTES: &[&str] = &["compiler::primitive", "compiler::lang"];
+pub(super) const INTRINSIC_ATTRIBUTES: &[&str] = &["compiler::intrinsic"];
 
 pub(super) fn check_annotations(
     annotations: &[Annotation],
@@ -106,6 +107,12 @@ pub(super) fn check_annotations(
             .doc_attribute
             .as_ref()
             .is_some_and(|doc| doc.signature.matches(annotation))
+        {
+            continue;
+        }
+        if !super::contracts::is_contract(name)
+            && !TYPE_ATTRIBUTES.contains(&name)
+            && !INTRINSIC_ATTRIBUTES.contains(&name)
         {
             continue;
         }
@@ -138,27 +145,14 @@ pub(super) fn check_documentation(annotations: &[Annotation], model: &mut Semant
     let Some(doc) = model.doc_attribute.clone() else {
         return;
     };
-    for (index, annotation) in annotations
+    for annotation in annotations
         .iter()
         .filter(|item| doc.signature.matches(item))
-        .enumerate()
+        .skip(1)
     {
-        model.references.push(Reference {
-            span: annotation.name.span.clone(),
-            target: DefKey::Item(doc.key),
-            kind: SymbolKind::Attribute,
-        });
-        let message = if index > 0 {
-            "a declaration has at most one documentation attribute".to_owned()
-        } else if let Some(value) = doc.signature.literal(annotation) {
-            check_annotation_escape(value, model);
-            continue;
-        } else {
-            doc.signature.argument_error()
-        };
         model.report(
             "nv::semantic::annotation",
-            message,
+            "a declaration has at most one documentation attribute".into(),
             annotation.name.span.clone(),
         );
     }

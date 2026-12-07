@@ -124,7 +124,7 @@ pub fn completions(
         paths
             .as_ref()
             .map(|(paths, root)| (paths.as_slice(), root.as_path())),
-        || package_scope(db, package).models[index].documentation_signature(),
+        || &package_scope(db, package).models[index],
         || {
             file_model(db, package, file)
                 .as_ref()

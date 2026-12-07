@@ -1,0 +1,8 @@
+#[meta::targets([.Function, .Method, .Attribute])]
+pub attribute intrinsic(_ name: String);
+
+#[meta::targets([.Struct, .Enum, .Trait, .TypeAlias, .Function, .Method, .Operation, .Attribute])]
+pub attribute lang(_ role: String);
+
+#[meta::targets([.TypeAlias])]
+pub attribute primitive(_ name: String);

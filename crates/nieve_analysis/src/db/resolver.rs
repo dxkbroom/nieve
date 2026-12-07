@@ -1,14 +1,14 @@
 //! Typed resolver lookups. The declaration pass still produces the package's scope, and these
 //! projections let a body depend only on the parts that it uses.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
 use nieve_base::Name;
 
 use crate::semantic::{
-    BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance, DefKey, EffectSet,
-    EnumShape, ItemKey, LangItem, MethodOwner, OperationRole, Resolver, Type, TypeLookup,
-    contracts::Contracts, model::FunctionInfo,
+    AttributeDeclarationInfo, BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance,
+    DefKey, EffectSet, EnumShape, ItemKey, LangItem, MethodOwner, OperationRole, Resolver, Type,
+    TypeLookup, contracts::Contracts, model::FunctionInfo,
 };
 
 use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
@@ -65,6 +65,31 @@ impl TypeLookup for BodyResolver<'_> {
 }
 
 impl Resolver for BodyResolver<'_> {
+    fn check_attributes(
+        &self,
+        model: &mut crate::semantic::SemanticModel,
+        annotations: &[crate::ast::Annotation],
+        target: crate::semantic::AttributeTarget,
+    ) {
+        crate::semantic::check_attribute_uses(model, self, self.file, annotations, target);
+    }
+
+    fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>] {
+        attribute_family(self.db, self.package, self.file, name)
+    }
+
+    fn attribute_names(&self) -> Vec<Name> {
+        attribute_names(self.db, self.package, self.file).clone()
+    }
+
+    fn allows_compiler_attributes(&self) -> bool {
+        allows_compiler_attributes(self.db, self.package, self.file)
+    }
+
+    fn public_constant_reference(&self, name: Name) -> Option<DefKey> {
+        public_constant_reference(self.db, self.package, self.file, name)
+    }
+
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
         lang_type(self.db, self.package, role).as_ref()
     }
@@ -169,6 +194,43 @@ impl Resolver for BodyResolver<'_> {
     fn trait_implementations(&self, receiver: &Type) -> Vec<Conformance> {
         trait_implementations(self.db, self.package, self.file, receiver.clone()).clone()
     }
+}
+
+#[salsa::tracked(returns(ref))]
+fn attribute_family(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    name: Name,
+) -> Vec<Arc<AttributeDeclarationInfo>> {
+    package_scope(db, package)
+        .scope
+        .attribute_family(file, name)
+        .to_vec()
+}
+
+#[salsa::tracked(returns(ref))]
+fn attribute_names(db: &dyn Db, package: PackageData, file: usize) -> Vec<Name> {
+    package_scope(db, package).scope.attribute_names(file)
+}
+
+#[salsa::tracked(returns(copy))]
+fn allows_compiler_attributes(db: &dyn Db, package: PackageData, file: usize) -> bool {
+    package_scope(db, package)
+        .scope
+        .allows_compiler_attributes(file)
+}
+
+#[salsa::tracked(returns(copy))]
+fn public_constant_reference(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    name: Name,
+) -> Option<DefKey> {
+    package_scope(db, package)
+        .scope
+        .public_constant_reference(file, name)
 }
 
 #[salsa::tracked]

@@ -103,7 +103,7 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
         // Contextual annotation labels are valid even when the parser wraps the keyword.
         if matches!(keyword.kind(), "when" | "as")
             && let Some(parent) = node.parent()
-            && parent.kind() == "annotation_argument"
+            && parent.kind() == "argument"
             && parent.child_by_field_name("label") == Some(node)
         {
             return;

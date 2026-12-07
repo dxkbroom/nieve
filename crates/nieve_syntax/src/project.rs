@@ -80,7 +80,10 @@ fn read_directives<'tree, 'a>(
 
 /// Project graph discovery uses only the generic annotation tree and source text.
 pub(crate) fn directive(node: Node<'_>, source: &str) -> Option<Result<Directive, Diagnostic>> {
-    if node.kind() != "inner_annotation" || node.has_error() {
+    if node.kind() != "inner_annotation"
+        || node.has_error()
+        || node.child_by_field_name("close").is_none()
+    {
         return None;
     }
     let path = node.child_by_field_name("name")?;
@@ -109,7 +112,7 @@ pub(crate) fn directive(node: Node<'_>, source: &str) -> Option<Result<Directive
     let mut cursor = list.walk();
     let mut args = list
         .named_children(&mut cursor)
-        .filter(|node| node.kind() == "annotation_argument");
+        .filter(|node| node.kind() == "argument");
     let Some(value) = args
         .next()
         .filter(|arg| arg.child_by_field_name("label").is_none())

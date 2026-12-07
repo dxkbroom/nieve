@@ -1,4 +1,9 @@
 use nieve_base::Name;
+mod annotation;
+pub(crate) use annotation::{
+    AttributeCompletion, AttributeTarget, DeclarationInfo as AttributeDeclarationInfo,
+    check_uses as check_attribute_uses,
+};
 mod collections;
 mod control_flow;
 mod defer;
@@ -80,6 +85,16 @@ enum CallKind<'call> {
 }
 
 pub(crate) trait Resolver: TypeLookup {
+    fn check_attributes(
+        &self,
+        model: &mut SemanticModel,
+        annotations: &[ast::Annotation],
+        target: AttributeTarget,
+    );
+    fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>];
+    fn attribute_names(&self) -> Vec<Name>;
+    fn allows_compiler_attributes(&self) -> bool;
+    fn public_constant_reference(&self, name: Name) -> Option<DefKey>;
     fn lang_type(&self, role: LangItem) -> Option<&Type>;
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn contracts(&self, key: BodyKey) -> Contracts;
@@ -138,6 +153,31 @@ impl TypeLookup for PackageResolver<'_> {
 }
 
 impl Resolver for PackageResolver<'_> {
+    fn check_attributes(
+        &self,
+        model: &mut SemanticModel,
+        annotations: &[ast::Annotation],
+        target: AttributeTarget,
+    ) {
+        annotation::check_uses(model, self, self.file, annotations, target);
+    }
+
+    fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>] {
+        self.package.attribute_family(self.file, name)
+    }
+
+    fn attribute_names(&self) -> Vec<Name> {
+        self.package.attribute_names(self.file)
+    }
+
+    fn allows_compiler_attributes(&self) -> bool {
+        self.package.allows_compiler_attributes(self.file)
+    }
+
+    fn public_constant_reference(&self, name: Name) -> Option<DefKey> {
+        self.package.public_constant_reference(self.file, name)
+    }
+
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
         self.package.lang_type(role)
     }
@@ -331,6 +371,8 @@ fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
 fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
         doc_attribute: None,
+        visible_attributes: Vec::new(),
+        checked_attributes: Vec::new(),
         declarations: Vec::new(),
         documentation: HashMap::new(),
         provenance: HashMap::new(),
@@ -422,6 +464,7 @@ fn empty_function(file: usize) -> FunctionInfo {
         return_type: None,
         owner: None,
         definition: DefKey::Function(FunctionKey {
+            attribute: false,
             file,
             name: Name::new(""),
             overload: usize::MAX,
@@ -622,6 +665,9 @@ pub(crate) fn analyze_scope(
     super::attributes::collect(files, &modules, &types, &mut models);
     for (file, (ast, source)) in files.iter().enumerate() {
         for item in &ast.inner_annotations {
+            if !item.annotation.name.text.as_str().starts_with("scope::") {
+                continue;
+            }
             let name = item.annotation.name.text;
             let message = match name.as_str() {
                 "scope::import" => "expected `members: [name]` after the comma",
@@ -789,6 +835,7 @@ pub(crate) fn analyze_scope(
                         .map(|param| param.text)
                         .collect::<Vec<_>>();
                     let binder = FunctionKey {
+                        attribute: false,
                         file: FileId::new(file),
                         name: name.text,
                         overload: usize::MAX,
@@ -1212,6 +1259,7 @@ pub(crate) fn analyze_scope(
         traits,
         lang_items,
         constants: vec![HashMap::new(); files.len()],
+        attributes: Vec::new(),
     };
     for (file, (ast, _)) in files.iter().enumerate() {
         let dummy = empty_function(file);
@@ -1258,6 +1306,8 @@ pub(crate) fn analyze_scope(
             }
         }
     }
+
+    annotation::check(files, &mut scope, &mut models);
 
     // Collect the types first, so defaults can call functions declared later in the file.
     let scope_for = |file: usize, function| scope.scope(file, Some(function));
@@ -1381,6 +1431,7 @@ pub(crate) struct PackageScope {
     traits: traits::Traits,
     lang_items: HashMap<LangItem, Type>,
     pub(super) constants: Vec<HashMap<Name, ModuleConstant>>,
+    attributes: Vec<annotation::VisibleAttributes>,
 }
 
 #[derive(Clone)]
@@ -1390,6 +1441,40 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn attribute_family(
+        &self,
+        file: usize,
+        name: Name,
+    ) -> &[Arc<AttributeDeclarationInfo>] {
+        self.attributes
+            .get(file)
+            .and_then(|scope| scope.get(&name))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn attribute_names(&self, file: usize) -> Vec<Name> {
+        let Some(scope) = self.attributes.get(file) else {
+            return Vec::new();
+        };
+        let mut names: Vec<_> = scope.keys().copied().collect();
+        names.sort_unstable();
+        names
+    }
+
+    pub(crate) fn allows_compiler_attributes(&self, file: usize) -> bool {
+        self.modules.core_module(file).is_some()
+    }
+
+    pub(crate) fn public_constant_reference(&self, file: usize, name: Name) -> Option<DefKey> {
+        let path = normalize(name.as_str());
+        let (owner, member) = match path.rsplit_once("::") {
+            Some((module, member)) => (self.modules.resolve(file, module)?, member),
+            None => (file, path.as_str()),
+        };
+        let constant = self.constants[owner].get(member)?;
+        constant.public.then_some(constant.definition.0)
+    }
+
     pub(crate) fn operation_role_name(&self, role: OperationRole) -> Option<Name> {
         self.operations.role_name(role, &self.modules)
     }
@@ -2967,6 +3052,11 @@ impl SemanticModel {
         scope: Scope<'_>,
         expected: Option<&Type>,
     ) -> Option<Type> {
+        for (_, annotations) in &block.statement_annotations {
+            scope
+                .resolver
+                .check_attributes(self, annotations, AttributeTarget::Statement);
+        }
         let mut declared = HashSet::new();
         let mut defers = Vec::new();
         let mut diverges = false;
@@ -3838,7 +3928,10 @@ impl SemanticModel {
                 ..
             } => self.number(target.text, value, *fractional),
             Expr::String(value) => self.string(value),
-            Expr::Markdown(_) => None,
+            Expr::Markdown(value) => {
+                self.string(value)?;
+                scope.resolver.type_named("nv::text::Markdown").cloned()
+            }
             Expr::Collection { .. } => self.collection(expression, expected, body, scope),
             Expr::Boolean(_) => Some(Type::Builtin(Primitive::Bool)),
             Expr::Unit(_) => Some(Type::Builtin(Primitive::Unit)),
@@ -3916,10 +4009,25 @@ impl SemanticModel {
                 }
             }
             Expr::Lambda {
+                annotations,
                 parameters,
                 body: lambda_body,
                 span,
             } => {
+                if !annotations.is_empty() {
+                    scope
+                        .resolver
+                        .check_attributes(self, annotations, AttributeTarget::Lambda);
+                }
+                for parameter in parameters {
+                    if !parameter.annotations.is_empty() {
+                        scope.resolver.check_attributes(
+                            self,
+                            &parameter.annotations,
+                            AttributeTarget::Parameter,
+                        );
+                    }
+                }
                 if matches!(expected, Some(Type::Function(_))) {
                     self.resolve_lambda(parameters, lambda_body, expected, body, scope, false)
                 } else {
@@ -3964,7 +4072,13 @@ impl SemanticModel {
                         .refined_type(expression, body, scope)
                         .or_else(|| parameter.ty.clone());
                 }
-                if let Some((id, ty)) = scope.resolver.constant(name.text) {
+                if let Some((id, ty)) = scope.resolver.constant(name.text).or_else(|| {
+                    name.text
+                        .as_str()
+                        .contains("::")
+                        .then(|| scope.resolver.pattern_constant(name.text))
+                        .flatten()
+                }) {
                     self.references.push(Reference {
                         span: name.span.clone(),
                         target: *id,

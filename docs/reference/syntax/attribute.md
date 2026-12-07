@@ -1,0 +1,37 @@
+---
+id: nv::syntax::attribute
+aliases: [attribute, attributes, meta::targets]
+title: Attributes
+description: Declare attributes and attach compile-time arguments to Nieve syntax.
+---
+
+Write a declaration annotation as `#[name(arguments)]` before the syntax it describes. Write a
+module annotation as `#![name(arguments)]` at the start of a module. Attribute names resolve in
+the module where the annotation appears. Use a qualified name or import a public attribute to use it
+from another module.
+
+## Declare an attribute
+
+Use `attribute` to declare the parameter names and types. `meta::targets` lists the syntax where
+the annotation may appear. An attribute with several declarations of the same name chooses an
+overload by its arguments.
+
+```nieve
+#[meta::targets([.Function])]
+attribute label(_ text: String);
+
+pub const QUANTITY: String = "tile count";
+
+#[label(QUANTITY)]
+function tiles() -> Int { 4 }
+```
+
+Arguments can use literals, Markdown literals, enum cases, lists and maps of constants, and public
+constants. Parameter labels work as they do in calls. Attributes with no arguments can omit the
+parentheses. Hover and go to definition on an attribute use the selected declaration.
+
+`meta::targets` takes a list of cases from `nv::lang::meta::AttributeTarget`. For example,
+`.Parameter` allows placement before a parameter, `.MatchArm` before a match arm, and `.Lambda`
+before a lambda expression. The compiler checks those placements and uses them for completion.
+
+See [declaration documentation](documentation.md) for `meta::doc`.

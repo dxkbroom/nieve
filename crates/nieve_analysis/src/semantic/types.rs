@@ -875,6 +875,7 @@ mod tests {
     fn function_types_render_and_substitute() {
         let parameter = Type::Parameter {
             function: std::sync::Arc::new(FunctionKey {
+                attribute: false,
                 file: crate::FileId::new(0),
                 name: Name::new("f"),
                 overload: 0,

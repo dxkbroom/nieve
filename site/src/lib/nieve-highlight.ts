@@ -13,6 +13,7 @@ const classes: Record<string, string> = {
   'type.interface': 'nv-type-interface',
   function: 'nv-function',
   'function.call': 'nv-function',
+  attribute: 'nv-function',
   'variable.parameter': 'nv-parameter',
 };
 

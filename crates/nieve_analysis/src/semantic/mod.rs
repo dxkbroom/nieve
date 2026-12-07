@@ -23,6 +23,10 @@ mod throws_fix;
 mod types;
 
 pub(crate) use attributes::DocumentationSignature;
+pub(crate) use resolve::{
+    AttributeCompletion, AttributeDeclarationInfo, AttributeTarget, check_attribute_uses,
+};
+mod constant;
 pub use binding_fix::BindingFix;
 pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
 pub use constant_name::ConstantNameFix;

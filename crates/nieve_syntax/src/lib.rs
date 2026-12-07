@@ -119,6 +119,7 @@ impl ParsedSource {
             .root_node()
             .descendant_for_byte_range(offset, offset + 1)?;
         let topic = match token.kind() {
+            "attribute" => "nv::syntax::attribute",
             "function" | "return" => "nv::syntax::function",
             "for" | "in" | "while" | "break" | "continue" => "nv::syntax::loops",
             "trait" | "effect" | "effects" | "suspend" | "when" => "nv::syntax::traits",

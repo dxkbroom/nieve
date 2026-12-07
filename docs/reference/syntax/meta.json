@@ -10,6 +10,7 @@
     "composition",
     "errors",
     "operations",
+    "attribute",
     "documentation",
     "lang_items",
     "package",

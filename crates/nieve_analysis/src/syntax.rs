@@ -159,7 +159,7 @@ impl<'a> ModuleAnalysis {
             offset,
             self.is_bundled(file.index()),
             self.package_layout(),
-            || self.model(file.index()).documentation_signature(),
+            || self.model(file.index()),
             || self.model(file.index()),
         )
     }
@@ -174,20 +174,23 @@ impl<'a> ModuleAnalysis {
     }
 }
 
-pub(crate) fn file_completions<'a, 'm>(
-    files: &[(&ParsedSource, &'a str)],
-    file: usize,
-    offset: usize,
+fn attribute_completions<'a>(
+    model: &semantic::SemanticModel,
+    prefix: &str,
+    range: std::ops::Range<usize>,
+    source: &'a str,
     bundled: bool,
-    layout: Option<(&[std::path::PathBuf], &std::path::Path)>,
-    doc_signature: impl FnOnce() -> Option<&'m semantic::DocumentationSignature>,
-    model: impl FnOnce() -> &'m semantic::SemanticModel,
+    target: Option<semantic::AttributeTarget>,
 ) -> Vec<Completion<'a>> {
-    let (parsed, source) = files[file];
-    let root = parsed.root();
-    if let Some(items) = attribute::complete(root, source, offset, bundled, |prefix, range| {
-        doc_signature().map_or_else(Vec::new, |signature| {
-            let snippet = signature.snippet();
+    let mut items = Vec::new();
+    if model
+        .visible_attributes
+        .iter()
+        .any(|entry| entry.documentation && target.is_none_or(|target| entry.allows(target)))
+        && let Some(signature) = model.documentation_signature()
+    {
+        let snippet = signature.snippet();
+        items.extend(
             signature
                 .names(!prefix.is_empty())
                 .filter(|name| name.starts_with(prefix))
@@ -201,13 +204,73 @@ pub(crate) fn file_completions<'a, 'm>(
                     );
                     item.kind = SymbolKind::Attribute;
                     item
-                })
-                .collect()
-        })
+                }),
+        );
+    }
+    items.extend(
+        model
+            .visible_attributes
+            .iter()
+            .filter(|entry| {
+                (!entry.trusted_only || bundled)
+                    && !entry.documentation
+                    && entry.name.starts_with(prefix)
+                    && (!prefix.is_empty()
+                        || (!entry.name.starts_with("nv::") && !entry.name.starts_with("lang::")))
+                    && target.is_none_or(|target| entry.allows(target))
+            })
+            .map(|entry| {
+                let mut item = attribute::call_completion(
+                    entry.name.clone(),
+                    entry.signature.clone(),
+                    &entry.arguments,
+                    source,
+                    range.clone(),
+                );
+                item.kind = SymbolKind::Attribute;
+                item
+            }),
+    );
+    items
+}
+
+pub(crate) fn file_completions<'a, 'm>(
+    files: &[(&ParsedSource, &'a str)],
+    file: usize,
+    offset: usize,
+    bundled: bool,
+    layout: Option<(&[std::path::PathBuf], &std::path::Path)>,
+    scope_model: impl Fn() -> &'m semantic::SemanticModel,
+    model: impl FnOnce() -> &'m semantic::SemanticModel,
+) -> Vec<Completion<'a>> {
+    let (parsed, source) = files[file];
+    let root = parsed.root();
+    if let Some(items) = attribute::complete(root, source, offset, |prefix, range, node| {
+        attribute_completions(
+            scope_model(),
+            prefix,
+            range,
+            source,
+            bundled,
+            node.and_then(semantic::AttributeTarget::from_syntax),
+        )
     }) {
         return items;
     }
-    if let Some(items) = import_completion::at(files, file, offset, layout) {
+    let import_items = import_completion::at(files, file, offset, layout);
+    if let Some((_, range, prefix)) = attribute::name_edit(root, source, offset, "#![") {
+        let mut items = import_items.unwrap_or_default();
+        items.extend(attribute_completions(
+            scope_model(),
+            prefix,
+            range,
+            source,
+            bundled,
+            Some(semantic::AttributeTarget::Module),
+        ));
+        return items;
+    }
+    if let Some(items) = import_items {
         return items;
     }
     if let Some(items) = field_construction::complete(root, source, offset) {

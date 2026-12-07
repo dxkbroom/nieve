@@ -502,6 +502,7 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             span: range,
             parameters,
             body,
+            ..
         }) => {
             writeln!(f, "{:indent$}Lambda {}", "", span(range))?;
             for parameter in parameters {

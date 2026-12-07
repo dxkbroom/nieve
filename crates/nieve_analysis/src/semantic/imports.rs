@@ -76,6 +76,28 @@ pub(super) fn resolve_imports(
                     continue;
                 }
                 let Some(exported) = exports[target].get(&member.text) else {
+                    let mut attributes = files[target]
+                        .0
+                        .attributes
+                        .iter()
+                        .filter(|attribute| attribute.name.text == member.text);
+                    if attributes.any(|attribute| attribute.public || file == target) {
+                        continue;
+                    }
+                    if files[target]
+                        .0
+                        .attributes
+                        .iter()
+                        .any(|attribute| attribute.name.text == member.text)
+                    {
+                        report(
+                            model,
+                            "nv::semantic::private_member",
+                            format!("member `{}` in module `{path}` is private", member.text),
+                            member.span.clone(),
+                        );
+                        continue;
+                    }
                     report(
                         model,
                         "nv::semantic::unknown_member",

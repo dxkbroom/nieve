@@ -376,6 +376,7 @@ pub(super) fn collect<'a>(
                 .map(|parameter| parameter.text)
                 .collect::<Vec<_>>();
             let owner = FunctionKey {
+                attribute: false,
                 file: ty.key.file,
                 name: ty.key.name,
                 overload: usize::MAX,
@@ -433,6 +434,7 @@ pub(super) fn collect<'a>(
                 .map(|parameter| parameter.text)
                 .collect::<Vec<_>>();
             let binder = FunctionKey {
+                attribute: false,
                 file: crate::FileId::new(file),
                 name: Name::new("impl"),
                 overload: ordinal,

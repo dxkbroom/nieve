@@ -374,6 +374,7 @@ fn strip_block(block: &mut Option<ast::Block>) {
     if let Some(body) = block {
         let start = body.span.start;
         *body = ast::Block {
+            statement_annotations: Vec::new(),
             span: start..start,
             statements: Vec::new(),
             tail: None,

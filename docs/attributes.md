@@ -5,6 +5,10 @@ They describe semantic entities, configure environments and produce typed effect
 documentation, diagnostics and framework metadata use the same mechanism rather than independent
 statement or comment DSLs.
 
+The [attributes reference](reference/syntax/attribute.md) describes the current frontend,
+including declared signatures, constant arguments, and checked targets. The sections below
+also describe proposed execution and reflection behavior.
+
 ## Attachment
 
 ```nieve

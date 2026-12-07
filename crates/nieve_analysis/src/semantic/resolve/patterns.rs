@@ -140,6 +140,13 @@ impl SemanticModel {
         let mut complete_patterns = true;
         let mut result = Some(Type::Builtin(Primitive::Never));
         for arm in arms {
+            if !arm.annotations.is_empty() {
+                scope.resolver.check_attributes(
+                    self,
+                    &arm.annotations,
+                    super::AttributeTarget::MatchArm,
+                );
+            }
             if let Some(input) = input.as_ref() {
                 completion.slots.push((
                     after,

@@ -3,9 +3,8 @@ use std::sync::Arc;
 use crate::ast::{Annotation, AnnotationContent, AttributeDeclaration, Literal, ParameterLabel};
 
 use super::{
-    DefKey, ItemKey, SemanticModel, SymbolKind, Type, core, def_key::ItemKind,
-    literals::string_value, model::Declaration, module::Modules, records::TypeScope,
-    source_text::Input, types::Primitive,
+    DefKey, ItemKey, SemanticModel, Type, core, def_key::ItemKind, literals::string_value,
+    module::Modules, records::TypeScope, source_text::Input, types::Primitive,
 };
 
 const DOCUMENTATION_ROLE: &str = "documentation";
@@ -153,16 +152,6 @@ pub(super) fn collect(
                         )
                     {
                         let key = ItemKey::new(file, ItemKind::Attribute, item.name.text, 0);
-                        model.declarations.push(Declaration {
-                            id: DefKey::Item(key),
-                            span: item.name.span.clone(),
-                            signature: format!(
-                                "pub {};",
-                                signature.signature(item.name.text.as_str())
-                            )
-                            .into(),
-                            kind: SymbolKind::Attribute,
-                        });
                         documentation =
                             Some((Arc::new(DocumentationAttribute { key, signature }), item));
                         continue;
@@ -170,7 +159,7 @@ pub(super) fn collect(
                     "the documentation role requires exactly one public attribute with a positional text parameter"
                 }
                 (None, true) => "only the bundled package can declare lang items",
-                (_, false) => "only the bundled documentation attribute declaration is supported",
+                (_, false) => continue,
             };
             model.report(
                 "nv::semantic::attribute_declaration",
@@ -231,6 +220,80 @@ mod tests {
     use indoc::indoc;
 
     use crate::{FileId, SymbolKind, test_support::Analyzed};
+
+    #[test]
+    fn uses_an_imported_attribute_and_public_constant() {
+        let source = indoc! {r#"
+            #![scope::import(app::tags, members: [label])]
+
+            #[label(app::tags::LABEL)]
+            function count() -> Int { 4 }
+        "#};
+        let tags = indoc! {r#"
+            #[meta::targets([.Function])]
+            pub attribute label<T>(_ value: T);
+            pub const LABEL: String = "count";
+        "#};
+        let analyzed = Analyzed::package(
+            &[
+                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/src/main.nv", source),
+                ("/app/src/tags.nv", tags),
+            ],
+            "/app",
+        );
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let offset = source.find("#[label").unwrap() + 4;
+        let (file, declaration) = analyzed
+            .analysis()
+            .symbol_at(FileId::new(0), offset)
+            .unwrap();
+        assert_eq!(file, analyzed.file("src/tags.nv"));
+        assert_eq!(declaration.kind, SymbolKind::Attribute);
+        assert_eq!(declaration.signature, "pub attribute label<T>(_ value: T);");
+        assert!(
+            analyzed
+                .completions(offset)
+                .iter()
+                .any(|item| item.name == "label")
+        );
+        let [(_, _, values)] = analyzed.model().checked_attributes.as_slice() else {
+            panic!("expected one checked attribute");
+        };
+        assert!(matches!(
+            values.as_slice(),
+            [(super::super::constant::ConstValue::Constant(_), Some(_))]
+        ));
+    }
+
+    #[test]
+    fn checks_constant_arguments_and_ambiguous_overloads() {
+        let analyzed = Analyzed::source(indoc! {r#"
+            attribute label(_ value: Int | String);
+            attribute label(_ value: Int | Bool);
+            attribute note(_ value: String);
+            function value() -> String { "runtime" }
+
+            #[label(1)]
+            #[note(value())]
+            function sample() -> Int { 4 }
+        "#});
+        let diagnostics = analyzed.diagnostics();
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code)
+                .collect::<Vec<_>>(),
+            [
+                "nv::semantic::ambiguous_call",
+                "nv::annotation::non_constant_argument"
+            ]
+        );
+    }
 
     #[test]
     fn documentation_check_hover_and_completion_follow_the_declaration() {

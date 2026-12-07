@@ -46,6 +46,7 @@
 (composition_expression stage: (identifier) @function.call)
 (composition_expression stage: (qualified_name) @function.call)
 (lambda_parameter binding: (identifier) @variable.parameter)
+(argument label: _ @variable.parameter)
 ((argument label: (identifier) value: (identifier) @keyword)
   (#eq? @keyword "default"))
 (operation_declaration name: (identifier) @function)

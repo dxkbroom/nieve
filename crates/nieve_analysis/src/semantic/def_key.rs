@@ -37,6 +37,7 @@ impl ItemKey {
     pub(super) fn struct_binder(self) -> FunctionKey {
         debug_assert_eq!(self.kind, ItemKind::Struct);
         FunctionKey {
+            attribute: false,
             file: self.file,
             name: self.name,
             overload: usize::MAX,
@@ -59,6 +60,7 @@ impl ItemKey {
 /// unrelated functions are added or removed around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct FunctionKey {
+    pub(crate) attribute: bool,
     pub(crate) file: FileId,
     pub(crate) name: Name,
     pub(crate) overload: usize,
@@ -167,6 +169,7 @@ pub(crate) fn function_keys(
         .map(|(file, name)| {
             let overload = seen.entry((file, name)).or_default();
             let key = FunctionKey {
+                attribute: false,
                 file: FileId::new(file),
                 name,
                 overload: *overload,

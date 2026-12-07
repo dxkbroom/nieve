@@ -1,0 +1,5 @@
+#[meta::targets([.Struct])]
+attribute record(_ name: String);
+
+#[record("count")]
+function count() -> Int { 4 }

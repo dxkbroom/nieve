@@ -206,9 +206,18 @@ pub(crate) struct CallableParameter {
 /// One callable's associated effects, indexed by the callable's source span.
 pub(crate) type EffectCompletions = (Range<usize>, Vec<(Name, Name)>);
 
+type CheckedAttribute = (
+    ItemKey,
+    Range<usize>,
+    Vec<(super::constant::ConstValue, Option<Type>)>,
+);
+
 /// Resolved declarations, references and semantic diagnostics for one source file.
 #[derive(Clone)]
 pub struct SemanticModel {
+    /// Selected declarations and typed arguments with their use-site spans.
+    pub(super) checked_attributes: Vec<CheckedAttribute>,
+    pub(crate) visible_attributes: Vec<super::AttributeCompletion>,
     pub(super) doc_attribute: Option<Arc<super::attributes::DocumentationAttribute>>,
     pub(super) declarations: Vec<Declaration>,
     pub(super) documentation: HashMap<DefKey, String>,
@@ -343,6 +352,9 @@ impl SemanticModel {
         self.references
             .iter_mut()
             .for_each(|item| range(&mut item.span));
+        for (_, span, _) in &mut self.checked_attributes {
+            range(span);
+        }
         self.diagnostics
             .iter_mut()
             .for_each(|item| range(&mut item.span));
@@ -422,6 +434,8 @@ impl SemanticModel {
         let offset = self.declarations.len();
         self.declarations.extend(body.declarations.iter().cloned());
         self.references.extend(body.references.iter().cloned());
+        self.checked_attributes
+            .extend(body.checked_attributes.iter().cloned());
         self.diagnostics.extend(body.diagnostics.iter().cloned());
         self.locals.extend(body.locals.iter().map(|local| Local {
             declaration: local.declaration + offset,
