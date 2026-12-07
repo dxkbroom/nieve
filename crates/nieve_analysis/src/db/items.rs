@@ -31,10 +31,17 @@ pub struct ItemLocation {
 }
 
 pub(crate) fn item_start(db: &dyn Db, file: SourceFile, item: ItemId) -> Option<usize> {
+    item_starts(db, file).get(&item).copied()
+}
+
+/// Project positions by stable item identity. Insertions may move later items without replacing
+/// their syntax inputs, so body queries must look up each item's current position.
+#[salsa::tracked(returns(ref))]
+fn item_starts(db: &dyn Db, file: SourceFile) -> HashMap<ItemId, usize> {
     file.items(db)
         .iter()
-        .find(|location| location.id == item)
-        .map(|location| location.start)
+        .map(|location| (location.id, location.start))
+        .collect()
 }
 
 #[salsa::tracked(returns(ref))]

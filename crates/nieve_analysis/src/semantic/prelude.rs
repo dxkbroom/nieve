@@ -11,7 +11,7 @@ use nieve_base::Name;
 use super::{
     def_key::{ItemKey, ItemKind},
     model::{DefKey, SemanticModel},
-    module::{Modules, normalize},
+    module::Modules,
 };
 use crate::Diagnostic;
 
@@ -22,32 +22,13 @@ pub(crate) const RESERVED_NAME: &str = "nv::semantic::reserved_name";
 /// The package root that user code cannot rebind.
 pub(super) const RESERVED_ROOT: &str = "nv";
 
-/// The callable and operation names the prelude exports, with their qualified paths.
-fn members(modules: &Modules) -> HashMap<Name, String> {
-    let Some(prelude) = modules.prelude() else {
-        return HashMap::new();
-    };
-    modules.selections[prelude]
-        .exports
-        .iter()
-        .filter(|export| !export.types)
-        .flat_map(|export| {
-            let module = normalize(export.module.text.as_str());
-            export
-                .members
-                .iter()
-                .map(move |member| (member.text, format!("{module}::{}", member.text)))
-        })
-        .collect()
-}
-
 /// Report declarations that shadow the prelude and imports that rebind `nv`.
 pub(super) fn check(
     files: &[super::source_text::Input<'_>],
     modules: &Modules,
+    members: &HashMap<Name, String>,
     models: &mut [SemanticModel],
 ) {
-    let members = members(modules);
     for (file, (ast, _)) in files.iter().enumerate() {
         if modules.core_module(file).is_some() {
             continue;

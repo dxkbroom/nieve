@@ -78,8 +78,10 @@ argument names a module. The `types:` and `members:` overloads restrict their li
 from that module. Use `as: "Ports"` to introduce a qualifier for the module.
 
 Neovim completion reads the declared parameter labels and reference types. It offers module
-paths and the public names that fit the selected argument. The code actions menu offers a
-quick fix when a public function in the package can resolve an unknown name.
+paths and the public names that fit the selected argument. A selected name refers to the
+declaration or overload set in that module, even when the importing file has a similarly named
+declaration. The code actions menu offers a quick fix when a public function in the package can
+resolve an unknown name.
 
 ## Decentralized packages
 

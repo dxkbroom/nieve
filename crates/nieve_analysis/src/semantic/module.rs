@@ -376,6 +376,7 @@ impl Modules {
                 .filter(|_| core_permissions.contains(&nieve_syntax::ProjectPermission::LangItems))
                 .map(|file| {
                     (
+                        file,
                         local_names[file].as_deref().expect("bundled module name"),
                         files[file].0,
                     )

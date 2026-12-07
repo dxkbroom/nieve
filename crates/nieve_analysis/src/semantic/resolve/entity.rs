@@ -96,6 +96,9 @@ pub(super) fn read(
                     DefKey::Item(item) if item.kind == super::ItemKind::Operation => {
                         SymbolKind::Operation
                     }
+                    DefKey::Item(item) if item.kind == super::ItemKind::Attribute => {
+                        SymbolKind::Attribute
+                    }
                     _ => SymbolKind::Function,
                 };
                 reference(*key, kind);
@@ -146,21 +149,30 @@ fn callable_targets(resolver: &dyn Resolver, name: Name) -> Option<Vec<DefKey>> 
         return Some(vec![operation.operation]);
     }
     let names = if let Some((module, member)) = name.as_str().rsplit_once("::") {
-        resolver.qualified(module, member)?
+        resolver.qualified(module, member)
     } else {
         resolver
             .name(name)
-            .or_else(|| resolver.family(name))?
-            .into_owned()
+            .or_else(|| resolver.family(name))
+            .map(std::borrow::Cow::into_owned)
     };
-    let keys: Vec<_> = names
+    let mut keys: Vec<_> = names
         .into_iter()
+        .flatten()
         .filter_map(|key| match key {
             BodyKey::Function(key) => Some(DefKey::Function(key)),
             BodyKey::Item(key) => Some(DefKey::Item(key)),
             BodyKey::File(_) => None,
         })
         .collect();
+    if keys.is_empty() {
+        keys.extend(
+            resolver
+                .attribute_family(name)
+                .iter()
+                .map(|attribute| DefKey::Item(attribute.key)),
+        );
+    }
     (!keys.is_empty()).then_some(keys)
 }
 
@@ -263,6 +275,22 @@ impl super::PackageScope {
                     self.operations
                         .reference_names(file, owner)
                         .map(|name| (name.to_string(), SymbolKind::Operation)),
+                );
+                names.extend(
+                    self.attributes[owner]
+                        .iter()
+                        .filter_map(|(name, definitions)| {
+                            if name.as_str().contains("::") {
+                                return None;
+                            }
+                            definitions
+                                .iter()
+                                .any(|attribute| {
+                                    (within.is_none() || attribute.key.file.index() == owner)
+                                        && (file == owner || attribute.callable.public)
+                                })
+                                .then(|| (name.to_string(), SymbolKind::Attribute))
+                        }),
                 );
                 names
             }

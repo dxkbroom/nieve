@@ -741,7 +741,6 @@ pub(crate) fn analyze_scope(
             }
         }
     }
-    super::prelude::check(files, &modules, &mut models);
     let mut operations = Operations::collect(files, &modules, &mut models);
     let mut records = collected.records;
     let mut enumerations = collected.enumerations;
@@ -999,7 +998,7 @@ pub(crate) fn analyze_scope(
         .iter()
         .map(|names| build_families(names, &functions, &declarations, &mut models))
         .collect();
-    super::imports::resolve_imports(
+    let attribute_imports = super::imports::resolve_imports(
         &modules,
         files,
         &functions,
@@ -1008,25 +1007,15 @@ pub(crate) fn analyze_scope(
         &mut models,
         &mut operations,
     );
-    if let Some(prelude) = modules.prelude() {
-        for export in &modules.selections[prelude].exports {
-            if export.types {
-                continue;
-            }
-            let Some(target) = export.target else {
-                continue;
-            };
-            for member in &export.members {
-                let Some(entries) = families[target].get(&member.text).cloned() else {
-                    continue;
-                };
-                for family in &mut families {
-                    family.entry(member.text).or_insert_with(|| entries.clone());
-                }
-            }
-        }
-    }
-    operations.prelude(&modules, &names);
+    let prelude_members = super::imports::install_prelude(
+        &modules,
+        &names,
+        &functions,
+        &mut families,
+        &mut operations,
+        &mut models,
+    );
+    super::prelude::check(files, &modules, &prelude_members, &mut models);
     let mut shapes = HashSet::new();
     for (index, &(file, function, _)) in declarations.iter().enumerate() {
         let model = &mut models[file];
@@ -1351,7 +1340,7 @@ pub(crate) fn analyze_scope(
         }
     }
 
-    annotation::check(files, &mut scope, &mut models);
+    annotation::check(files, &mut scope, &mut models, &attribute_imports);
 
     // Collect the types first, so defaults can call functions declared later in the file.
     let scope_for = |file: usize, function| scope.scope(file, Some(function));

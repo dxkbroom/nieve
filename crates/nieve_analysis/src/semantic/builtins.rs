@@ -74,7 +74,11 @@ impl CoreTypes {
             .position(super::lang::is_prelude)
             .expect("bundled prelude role");
         let scope_schema = super::scope::ScopeSchema::new(
-            core::SOURCES.iter().map(|(module, _)| *module).zip(asts),
+            core::SOURCES
+                .iter()
+                .zip(asts)
+                .enumerate()
+                .map(|(file, ((module, _), ast))| (file, *module, ast)),
         );
         let prelude = scope_schema.decode(&asts[prelude]);
         let mut exports = HashSet::new();

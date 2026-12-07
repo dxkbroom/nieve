@@ -5,6 +5,7 @@ use std::{
 };
 
 use super::{
+    constant::ConstValue,
     def_key::{BodyKey, ItemKey, ItemKind},
     model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
     module::{Modules, normalize},
@@ -492,98 +493,61 @@ pub(super) fn collect(
             }
         }
     }
+    let select_type = |target: usize, name: nieve_base::Name, core: &super::CoreTypes| {
+        let scope = &exports[target];
+        let local = name.as_str();
+        if let Some(ty) = scope.get(local) {
+            if nominal_item(ty).is_some()
+                && !nominal_is_public(ty, &records, &enumerations, &positions, &enum_positions)
+            {
+                return Err(("nv::semantic::private_member", "is private"));
+            }
+            return Ok(ScopedType::Declared {
+                ty: ty.clone(),
+                alias: scope.aliases.get(local).copied(),
+            });
+        }
+        if modules.core_module(target).is_some()
+            && let Some(module) = &modules.names[target]
+            && let Some(info) = core.info(&format!("{module}::{name}"))
+        {
+            return Ok(ScopedType::Builtin(info.clone()));
+        }
+        Err(("nv::semantic::unknown_member", "is absent from this module"))
+    };
     for (file, selections) in modules.selections.iter().enumerate() {
+        let model = &mut models[file];
         for import in selections.imports.iter().filter(|import| import.types) {
-            let path = normalize(import.module.text.as_str());
             let Some(target) = import.target else {
-                models[file].diagnostics.push(modules.unresolved_import(
+                model.diagnostics.push(modules.unresolved_import(
                     file,
-                    &path,
+                    &normalize(import.module.text.as_str()),
                     import.module.span.clone(),
                 ));
                 continue;
             };
-            let bundled_module = modules.names[target]
-                .as_deref()
-                .filter(|_| modules.core_module(target).is_some());
+            let mut values = Vec::with_capacity(import.members.len());
             for member in &import.members {
-                let ty = exports[target].get(member.text.as_str()).cloned();
-                let bundled = bundled_module
-                    .filter(|_| ty.is_none())
-                    .and_then(|module| {
-                        models[file]
-                            .core
-                            .info(&format!("{module}::{}", member.text))
-                    })
-                    .cloned();
-                if let Some(info) = bundled {
-                    let local = member.text.as_str();
-                    if scopes[file].contains_key(local)
-                        || scopes[file].builtin_aliases.contains_key(local)
-                    {
-                        models[file].diagnostics.push(Diagnostic {
-                            code: "nv::semantic::import_conflict",
-                            message: format!("type `{}` is already in scope", member.text),
-                            span: member.span.clone(),
-                        });
-                        continue;
+                let local = member.text.as_str();
+                match select_type(target, member.text, &model.core) {
+                    Ok(selected) if !selected.conflicts(&scopes[file], local) => {
+                        values.extend(selected.reference(member, model));
+                        selected.bind(&mut scopes[file], local);
                     }
-                    models[file].references.push(super::model::Reference {
-                        span: member.span.clone(),
-                        target: DefKey::BuiltinType {
-                            module: info.module,
-                            declaration: info.declaration,
-                        },
-                        kind: SymbolKind::BuiltinType,
-                    });
-                    scopes[file].builtin_aliases.insert(local.to_owned(), info);
-                    continue;
-                }
-                let error = match &ty {
-                    Some(imported)
-                        if nominal_item(imported).is_some()
-                            && !nominal_is_public(
-                                imported,
-                                &records,
-                                &enumerations,
-                                &positions,
-                                &enum_positions,
-                            ) =>
-                    {
-                        Some(("nv::semantic::private_member", "is private"))
-                    }
-                    Some(_) if scopes[file].contains_key(member.text.as_str()) => {
-                        Some(("nv::semantic::import_conflict", "is already in scope"))
-                    }
-                    None => Some(("nv::semantic::unknown_member", "is absent from this module")),
-                    _ => None,
-                };
-                if let Some((code, message)) = error {
-                    models[file].diagnostics.push(Diagnostic {
-                        code,
-                        message: format!("type `{}` {message}", member.text),
-                        span: member.span.clone(),
-                    });
-                } else if let Some(imported) = ty {
-                    if let Some((key, kind)) = nominal_item(&imported) {
-                        scopes[file].insert(member.text.to_string(), imported);
-                        models[file].references.push(super::model::Reference {
-                            span: member.span.clone(),
-                            target: DefKey::Item(key),
-                            kind,
-                        });
-                    } else if let Some(key) = exports[target].aliases.get(member.text.as_str()) {
-                        scopes[file].aliases.insert(member.text.to_string(), *key);
-                        scopes[file].insert(member.text.to_string(), imported);
-                        models[file].references.push(super::model::Reference {
-                            span: member.span.clone(),
-                            target: DefKey::Item(*key),
-                            kind: SymbolKind::TypeAlias,
-                        });
-                    } else {
-                        scopes[file].insert(member.text.to_string(), imported);
+                    result => {
+                        let (code, message) = result
+                            .err()
+                            .unwrap_or(("nv::semantic::import_conflict", "is already in scope"));
+                        model.report(
+                            code,
+                            format!("type `{local}` {message}"),
+                            member.span.clone(),
+                        );
                     }
                 }
+            }
+            if values.len() == import.members.len() {
+                import.store(model, ConstValue::List(values));
             }
         }
     }
@@ -643,7 +607,7 @@ pub(super) fn collect(
         }
     }
     if let Some(prelude) = modules.prelude() {
-        let mut exported = Vec::new();
+        let model = &mut models[prelude];
         for export in modules.selections[prelude]
             .exports
             .iter()
@@ -652,24 +616,21 @@ pub(super) fn collect(
             let Some(target) = export.target else {
                 continue;
             };
+            let mut values = Vec::with_capacity(export.members.len());
             for member in &export.members {
-                if let Some(ty) = exports[target].get(member.text.as_str()) {
-                    exported.push((
-                        member.text.to_string(),
-                        ty.clone(),
-                        exports[target].aliases.get(member.text.as_str()).copied(),
-                    ));
+                let Ok(selected) = select_type(target, member.text, &model.core) else {
+                    continue;
+                };
+                values.extend(selected.reference(member, model));
+                for scope in &mut scopes {
+                    let local = member.text.as_str();
+                    if !selected.conflicts(scope, local) {
+                        selected.bind(scope, local);
+                    }
                 }
             }
-        }
-        for scope in &mut scopes {
-            for (name, ty, alias) in &exported {
-                if !scope.contains_key(name) {
-                    if let Some(key) = alias {
-                        scope.aliases.insert(name.clone(), *key);
-                    }
-                    scope.insert(name.clone(), ty.clone());
-                }
+            if values.len() == export.members.len() {
+                export.store(model, ConstValue::List(values));
             }
         }
     }
@@ -679,6 +640,62 @@ pub(super) fn collect(
         scopes,
         positions,
         enum_positions,
+    }
+}
+
+/// A type selector is resolved in its source module before it can change the importing scope.
+enum ScopedType {
+    Builtin(super::BuiltinTypeInfo),
+    Declared { ty: Type, alias: Option<ItemKey> },
+}
+
+impl ScopedType {
+    fn conflicts(&self, scope: &TypeScope, name: &str) -> bool {
+        scope.contains_key(name)
+            || matches!(self, Self::Builtin(_)) && scope.builtin_aliases.contains_key(name)
+    }
+
+    fn bind(&self, scope: &mut TypeScope, name: &str) {
+        match self {
+            Self::Builtin(info) => {
+                scope.builtin_aliases.insert(name.to_owned(), info.clone());
+            }
+            Self::Declared { ty, alias } => {
+                if let Some(alias) = alias {
+                    scope.aliases.insert(name.to_owned(), *alias);
+                }
+                scope.insert(name.to_owned(), ty.clone());
+            }
+        }
+    }
+
+    fn reference(
+        &self,
+        member: &crate::ast::Text,
+        model: &mut SemanticModel,
+    ) -> Option<ConstValue> {
+        let (target, kind) = match self {
+            Self::Builtin(info) => (
+                DefKey::BuiltinType {
+                    module: info.module,
+                    declaration: info.declaration,
+                },
+                SymbolKind::BuiltinType,
+            ),
+            Self::Declared {
+                alias: Some(alias), ..
+            } => (DefKey::Item(*alias), SymbolKind::TypeAlias),
+            Self::Declared { ty, alias: None } => {
+                let (key, kind) = nominal_item(ty)?;
+                (DefKey::Item(key), kind)
+            }
+        };
+        model.references.push(super::model::Reference {
+            span: member.span.clone(),
+            target,
+            kind,
+        });
+        Some(ConstValue::Type(target))
     }
 }
 

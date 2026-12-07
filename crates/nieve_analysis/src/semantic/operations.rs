@@ -154,19 +154,20 @@ impl Operations {
         operations
     }
 
-    pub(super) fn operation_import(
+    pub(super) fn declared_in(&self, file: usize, name: Name) -> Option<ItemKey> {
+        self.by_module[file].get(&name).copied()
+    }
+
+    pub(super) fn bind_import(
         &mut self,
         file: usize,
-        target: usize,
+        id: ItemKey,
         member: &Text,
         model: &mut SemanticModel,
         clashes: bool,
-    ) -> bool {
-        let Some(&id) = self.by_module[target].get(&member.text) else {
-            return false;
-        };
+    ) -> Option<DefKey> {
         let operation = &self.declarations[&id];
-        if !operation.public && file != target {
+        if !operation.public && file != id.file.index() {
             model.diagnostics.push(Diagnostic {
                 code: "nv::semantic::private_member",
                 message: format!("operation `{}` is private", member.text),
@@ -180,35 +181,26 @@ impl Operations {
             });
         } else {
             self.bindings[file].insert(operation.name, id);
+            let target = declaration(id);
             model.references.push(Reference {
                 span: member.span.clone(),
-                target: declaration(id),
+                target,
                 kind: SymbolKind::Operation,
             });
+            return Some(target);
         }
-        true
+        None
     }
 
-    pub(super) fn prelude(&mut self, modules: &Modules, names: &[super::resolve::Families]) {
-        let Some(prelude) = modules.prelude() else {
-            return;
-        };
-        for export in &modules.selections[prelude].exports {
-            if export.types {
-                continue;
-            }
-            let Some(target) = export.target else {
-                continue;
-            };
-            for member in &export.members {
-                let Some(&id) = self.by_module[target].get(&member.text) else {
-                    continue;
-                };
-                for (bindings, local) in self.bindings.iter_mut().zip(names) {
-                    if !local.contains_key(&member.text) {
-                        bindings.entry(member.text).or_insert(id);
-                    }
-                }
+    pub(super) fn bind_prelude(
+        &mut self,
+        id: ItemKey,
+        name: Name,
+        names: &[super::resolve::Families],
+    ) {
+        for (bindings, local) in self.bindings.iter_mut().zip(names) {
+            if !local.contains_key(&name) {
+                bindings.entry(name).or_insert(id);
             }
         }
     }
@@ -332,35 +324,42 @@ impl Operations {
     }
 
     pub(super) fn activate(&mut self, modules: &Modules, models: &mut [SemanticModel]) {
+        use super::constant::ConstValue;
         for (file, selections) in modules.selections.iter().enumerate() {
             for activation in &selections.activations {
-                let provider_name = normalize(activation.module.text.as_str());
-                let provider = activation.target;
+                let mut values = Vec::with_capacity(activation.members.len());
                 for member in &activation.members {
-                    let matches: Vec<_> = self
-                        .declarations
-                        .iter()
-                        .filter(|(_, operation)| {
-                            operation.name == member.text
-                                && operation.functions.iter().any(|c| {
-                                    Some(c.provider) == provider && (c.public || c.provider == file)
-                                })
-                        })
-                        .map(|(&id, _)| id)
-                        .collect();
-                    let id = self.bindings[file]
-                        .get(&member.text)
-                        .filter(|id| matches.contains(id))
-                        .copied();
-                    if let (Some(id), Some(provider)) = (id, provider) {
+                    let resolved = activation.target.and_then(|provider| {
+                        let &id = self.bindings[file].get(&member.text)?;
+                        self.declarations[&id]
+                            .functions
+                            .iter()
+                            .any(|contribution| {
+                                contribution.provider == provider
+                                    && (contribution.public || provider == file)
+                            })
+                            .then_some((id, provider))
+                    });
+                    if let Some((id, provider)) = resolved {
                         self.enabled[file].insert((id, provider));
+                        let target = declaration(id);
+                        models[file].references.push(Reference {
+                            span: member.span.clone(),
+                            target,
+                            kind: SymbolKind::Operation,
+                        });
+                        values.push(ConstValue::Callables(vec![target]));
                     } else {
+                        let provider_name = normalize(activation.module.text.as_str());
                         models[file].diagnostics.push(Diagnostic {
                             code: "nv::semantic::operation_activation",
                             message: format!("provider `{provider_name}` does not supply the in-scope operation `{}`", member.text),
                             span: member.span.clone(),
                         });
                     }
+                }
+                if values.len() == activation.members.len() {
+                    activation.store(&mut models[file], ConstValue::List(values));
                 }
             }
         }

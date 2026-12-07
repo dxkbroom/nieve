@@ -2,14 +2,22 @@
 
 use std::{collections::HashMap, ops::Range};
 
-use nieve_base::Name;
+use nieve_base::{FileId, Name};
 
 use crate::{
     Diagnostic,
     ast::{AnnotationContent, Argument, Expr, InnerAnnotation, ParameterLabel, SourceFile, Text},
 };
 
-use super::{core, lang, module::normalize};
+use super::{
+    constant::ConstValue,
+    core,
+    def_key::{DefKey, ItemKey, ItemKind},
+    lang,
+    model::{Reference, SemanticModel, SymbolKind},
+    module::normalize,
+    types::{Primitive, Type},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
@@ -37,9 +45,11 @@ enum Selector {
 }
 
 struct Rule {
+    key: ItemKey,
     role: Role,
     short_name: String,
     selector: Selector,
+    types: [Type; 2],
     label: Name,
 }
 
@@ -51,12 +61,35 @@ pub(super) struct ScopeSchema {
 
 /// Arguments of a scope declaration that takes effect before ordinary attribute checking.
 pub(super) struct ModuleSelection {
+    attribute: ItemKey,
+    annotation_span: Range<usize>,
+    argument_types: [Type; 2],
     pub(super) span: Range<usize>,
     pub(super) module: Text,
     pub(super) target: Option<usize>,
     pub(super) members: Vec<Text>,
     pub(super) alias: Option<Text>,
     pub(super) types: bool,
+}
+
+impl ModuleSelection {
+    /// Keep the bootstrap result in the same table as ordinary checked attribute arguments.
+    pub(super) fn store(&self, model: &mut SemanticModel, value: ConstValue) {
+        let Some(module) = self.target else { return };
+        model.checked_attributes.push((
+            self.attribute,
+            self.annotation_span.clone(),
+            [ConstValue::Module(FileId::new(module)), value]
+                .into_iter()
+                .zip(self.argument_types.iter().cloned().map(Some))
+                .collect(),
+        ));
+        model.references.push(Reference {
+            span: self.annotation_span.clone(),
+            target: DefKey::Item(self.attribute),
+            kind: SymbolKind::Attribute,
+        });
+    }
 }
 
 #[derive(Default)]
@@ -69,53 +102,68 @@ pub(super) struct ScopeSelections {
 
 impl ScopeSchema {
     pub(super) fn new<'a>(
-        files: impl IntoIterator<Item = (&'a str, &'a SourceFile)> + Clone,
+        files: impl IntoIterator<Item = (usize, &'a str, &'a SourceFile)> + Clone,
     ) -> Self {
         let references: HashMap<_, _> = files
             .clone()
             .into_iter()
-            .flat_map(|(_, ast)| &ast.types)
-            .filter_map(|item| {
+            .flat_map(|(file, _, ast)| ast.types.iter().map(move |item| (file, item)))
+            .filter_map(|(file, item)| {
                 let role = core::annotation(&item.annotations, lang::ATTRIBUTE)?;
-                Some((item.name.text, lang::ReferenceKind::parse(role)?))
+                let kind = lang::ReferenceKind::parse(role)?;
+                let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
+                Some((item.name.text, Type::EntityRef(kind, key)))
             })
             .collect();
-        let reference_kind = |ty: &crate::ast::TypeName| {
+        let reference_type = |ty: &crate::ast::TypeName| {
             let (name, []) = ty.named()? else {
                 return None;
             };
             let name = normalize(name.text.as_str());
-            references.get(name.rsplit("::").next()?).copied()
+            references.get(name.rsplit("::").next()?).cloned()
         };
         let mut schema = Self::default();
-        for (module, ast) in files {
+        for (file, module, ast) in files {
             let Some(namespace) = module.strip_prefix("lang::") else {
                 continue;
             };
+            let mut ordinals = HashMap::<Name, usize>::new();
             for declaration in &ast.attributes {
+                let ordinal = ordinals.entry(declaration.name.text).or_default();
+                let key = ItemKey::new(file, ItemKind::Attribute, declaration.name.text, *ordinal);
+                *ordinal += 1;
                 let Some(role) = Role::declared(&declaration.annotations) else {
                     continue;
                 };
                 let [module_parameter, selector] = declaration.parameters.as_slice() else {
                     continue;
                 };
-                if module_parameter.ty.as_ref().and_then(reference_kind)
-                    != Some(lang::ReferenceKind::Module)
-                {
+                let Some(module_type @ Type::EntityRef(lang::ReferenceKind::Module, _)) =
+                    module_parameter.ty.as_ref().and_then(reference_type)
+                else {
                     continue;
-                }
+                };
                 let Some((name, arguments)) =
                     selector.ty.as_ref().and_then(crate::ast::TypeName::named)
                 else {
                     continue;
                 };
-                let kind = match (name.text.as_str(), arguments) {
-                    ("Vec", [element]) => match reference_kind(element) {
-                        Some(lang::ReferenceKind::Type) => Selector::Types,
-                        Some(lang::ReferenceKind::Callable) => Selector::Members,
-                        _ => continue,
-                    },
-                    ("String", []) if role == Role::Import => Selector::Alias,
+                let (kind, selector_type) = match (name.text.as_str(), arguments) {
+                    ("Vec", [element]) => {
+                        let Some(element @ Type::EntityRef(kind, _)) = reference_type(element)
+                        else {
+                            continue;
+                        };
+                        let selector = match kind {
+                            lang::ReferenceKind::Type => Selector::Types,
+                            lang::ReferenceKind::Callable => Selector::Members,
+                            _ => continue,
+                        };
+                        (selector, Type::Applied(Primitive::Vec, [element].into()))
+                    }
+                    ("String", []) if role == Role::Import => {
+                        (Selector::Alias, Type::Builtin(Primitive::String))
+                    }
                     _ => continue,
                 };
                 let label = match &selector.external_label {
@@ -139,9 +187,11 @@ impl ScopeSchema {
                     schema.paths.entry(Name::new(path)).or_default().push(index);
                 }
                 schema.rules.push(Rule {
+                    key,
                     role,
                     short_name,
                     selector: kind,
+                    types: [module_type, selector_type],
                     label,
                 });
             }
@@ -258,6 +308,9 @@ impl Rule {
             _ => return None,
         };
         Some(ModuleSelection {
+            attribute: self.key,
+            annotation_span: item.annotation.name.span.clone(),
+            argument_types: self.types.clone(),
             span: item.span.clone(),
             module: module.clone(),
             target: None,

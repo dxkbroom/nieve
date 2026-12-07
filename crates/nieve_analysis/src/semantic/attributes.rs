@@ -264,9 +264,12 @@ mod tests {
                 .iter()
                 .any(|item| item.name == "label")
         );
-        let [(_, _, values)] = analyzed.model().checked_attributes.as_slice() else {
-            panic!("expected one checked attribute");
-        };
+        let (_, _, values) = analyzed
+            .model()
+            .checked_attributes
+            .iter()
+            .find(|(attribute, _, _)| attribute.name == "label")
+            .expect("the imported attribute was checked");
         assert!(matches!(
             values.as_slice(),
             [(super::super::constant::ConstValue::Constant(_), Some(_))]

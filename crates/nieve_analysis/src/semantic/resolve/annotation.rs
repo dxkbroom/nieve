@@ -110,18 +110,23 @@ impl AttributeCompletion {
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct DeclarationInfo {
-    key: ItemKey,
-    callable: FunctionInfo,
+    pub(super) key: ItemKey,
+    pub(super) callable: FunctionInfo,
     completion: AttributeCompletion,
 }
 
 type Catalog = std::collections::BTreeMap<usize, VisibleAttributes>;
 pub(super) type VisibleAttributes = HashMap<Name, Vec<Arc<DeclarationInfo>>>;
 
-pub(super) fn check(files: &[Input<'_>], package: &mut PackageScope, models: &mut [SemanticModel]) {
+pub(super) fn check(
+    files: &[Input<'_>],
+    package: &mut PackageScope,
+    models: &mut [SemanticModel],
+    imports: &[super::super::imports::ImportedAttributes],
+) {
     let catalog = declarations(files, package, models);
     package.attributes = (0..files.len())
-        .map(|file| visible_names(&package.modules, &catalog, file))
+        .map(|file| visible_names(&package.modules, &catalog, file, &imports[file]))
         .collect();
     let mut callables = vec![Vec::new(); files.len()];
     for (index, (file, function, _)) in package.declarations.iter().enumerate() {
@@ -526,7 +531,12 @@ fn declared_targets(item: &AttributeDeclaration, model: &mut SemanticModel) -> O
     Some(targets.unwrap_or_default())
 }
 
-fn visible_names(modules: &Modules, catalog: &Catalog, file: usize) -> VisibleAttributes {
+fn visible_names(
+    modules: &Modules,
+    catalog: &Catalog,
+    file: usize,
+    imports: &super::super::imports::ImportedAttributes,
+) -> VisibleAttributes {
     let mut names = VisibleAttributes::new();
     for (&owner, entries) in catalog {
         if !modules.can_access(file, owner) {
@@ -573,27 +583,18 @@ fn visible_names(modules: &Modules, catalog: &Catalog, file: usize) -> VisibleAt
             }
         }
     }
-    for import in &modules.selections[file].imports {
-        if import.types {
-            continue;
-        }
-        let Some(owner) = import.target else {
-            continue;
-        };
-        for member in &import.members {
-            if let Some(definitions) = catalog
-                .get(&owner)
-                .and_then(|entries| entries.get(&member.text))
-            {
-                names.entry(member.text).or_insert_with(|| {
-                    definitions
-                        .iter()
-                        .filter(|def| def.callable.public || owner == file)
+    for (&name, keys) in imports {
+        names.entry(name).or_insert_with(|| {
+            keys.iter()
+                .filter_map(|key| {
+                    catalog
+                        .get(&key.file.index())?
+                        .get(&key.name)?
+                        .get(key.ordinal)
                         .cloned()
-                        .collect()
-                });
-            }
-        }
+                })
+                .collect()
+        });
     }
     names.retain(|_, definitions| !definitions.is_empty());
     names
