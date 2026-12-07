@@ -13,3 +13,5 @@ by the dependency's [package declaration](package.md).
 ```nieve
 #![project::dependency(imaging, source: workspace())]
 ```
+
+The declared `DependencySource` case `.Workspace` also selects the current workspace.

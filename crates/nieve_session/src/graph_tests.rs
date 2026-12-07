@@ -316,8 +316,19 @@ fn manifest_completion_reads_the_declared_project_attributes() {
         parsed.project_directives(qualified).collect::<Vec<_>>(),
         [("package", "suite".to_owned())]
     );
+    let dependency = "#![project::dependency(lib, source: .Workspace)]";
+    let parsed = nieve_analysis::parse(dependency).unwrap();
+    assert_eq!(
+        parsed.project_directives(dependency).collect::<Vec<_>>(),
+        [("dependency", "lib".to_owned())]
+    );
     for (prefix, suffix, expected) in [
         ("#![project::pac", "]", vec!["project::package"]),
+        (
+            "#![project::dependency(lib, source: .",
+            ")]",
+            vec!["Workspace"],
+        ),
         (
             "#![project::package(app, permissions: [.",
             "])]",

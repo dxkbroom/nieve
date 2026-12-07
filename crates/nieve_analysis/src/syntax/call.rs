@@ -344,7 +344,7 @@ pub(super) fn argument_context_for<'tree, 'a>(
             ">" => skip_type_arguments(&mut tokens)?,
             ")" => depth += 1,
             "(" if depth == 0 => {
-                if current_label.is_none() {
+                if current_label.is_none() && labels_rev.is_empty() {
                     current_label = label_before(source, offset);
                 }
                 labels_rev.push(current_label);

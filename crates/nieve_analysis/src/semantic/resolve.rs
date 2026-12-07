@@ -748,15 +748,16 @@ pub(crate) fn analyze_scope(
     let record_positions = collected.positions;
     let enum_positions = collected.enum_positions;
     records::resolve_payloads(&mut enumerations, &types, &mut models);
-    let mut declarations: Vec<_> = files
+    let (mut declarations, mut paths): (Vec<_>, Vec<_>) = files
         .iter()
         .enumerate()
         .flat_map(|(file, (ast, _))| {
             ast.functions
                 .iter()
-                .map(move |function| (file, function, None))
+                .enumerate()
+                .map(move |(index, function)| ((file, function, None), NodePath::Function(index)))
         })
-        .collect();
+        .unzip();
     for (owner, record) in records.iter().enumerate() {
         let declaration = &files[record.file].0.structs[record.ordinal];
         declarations.extend(
@@ -1270,12 +1271,14 @@ pub(crate) fn analyze_scope(
     }
     let mut function_files: Vec<_> = declarations.iter().map(|(file, _, _)| *file).collect();
     function_files.extend(records.iter().map(|record| record.file));
-    let paths = declarations
-        .iter()
-        .map(|&(file, function, _)| {
-            NodePath::find(files[file].0, function).expect("declared callables come from the AST")
-        })
-        .collect();
+    paths.extend(
+        declarations[paths.len()..]
+            .iter()
+            .map(|&(file, function, _)| {
+                NodePath::find_nested(files[file].0, function)
+                    .expect("nested callables come from the AST")
+            }),
+    );
     let mut scope = PackageScope {
         callable_positions,
         declarations: declarations
@@ -1371,11 +1374,8 @@ pub(crate) enum NodePath {
 }
 
 impl NodePath {
-    fn find(ast: &SourceFile, function: &Function) -> Option<Self> {
+    fn find_nested(ast: &SourceFile, function: &Function) -> Option<Self> {
         let same = |candidate: &Function| std::ptr::eq(candidate, function);
-        if let Some(index) = ast.functions.iter().position(same) {
-            return Some(Self::Function(index));
-        }
         for (owner, declaration) in ast.structs.iter().enumerate() {
             if let Some(index) = declaration.initializers.iter().position(same) {
                 return Some(Self::Initializer { owner, index });

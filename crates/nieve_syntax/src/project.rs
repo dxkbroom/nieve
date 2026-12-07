@@ -213,18 +213,31 @@ fn workspace_argument(argument: Node<'_>, source: &str) -> bool {
     let Some(value) = argument.child_by_field_name("value") else {
         return false;
     };
-    value.kind() == "call_expression"
-        && value
-            .child_by_field_name("callee")
-            .and_then(|callee| source.get(callee.byte_range()))
-            == Some("workspace")
-        && value.child_by_field_name("type_arguments").is_none()
-        && value.child_by_field_name("arguments").is_some_and(|args| {
-            let mut cursor = args.walk();
-            !args
-                .named_children(&mut cursor)
-                .any(|child| child.kind() == "argument")
-        })
+    if value.child_by_field_name("type_arguments").is_some() {
+        return false;
+    }
+    match value.kind() {
+        "variant_shorthand" => {
+            value.child_by_field_name("arguments").is_none()
+                && value
+                    .child_by_field_name("name")
+                    .and_then(|name| source.get(name.byte_range()))
+                    == Some("Workspace")
+        }
+        "call_expression" => {
+            value
+                .child_by_field_name("callee")
+                .and_then(|callee| source.get(callee.byte_range()))
+                == Some("workspace")
+                && value.child_by_field_name("arguments").is_some_and(|args| {
+                    let mut cursor = args.walk();
+                    !args
+                        .named_children(&mut cursor)
+                        .any(|child| child.kind() == "argument")
+                })
+        }
+        _ => false,
+    }
 }
 
 fn manifest_member(path: &str) -> Option<&str> {

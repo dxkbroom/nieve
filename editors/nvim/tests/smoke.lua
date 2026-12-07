@@ -530,12 +530,24 @@ local manifest_items = assert(manifest_client:request_sync("textDocument/complet
 }, 3000, manifest_buf)).result
 assert(#manifest_items == 1 and manifest_items[1].label == "project::dependency", vim.inspect(manifest_items))
 assert(manifest_items[1].kind == 3 and manifest_items[1].insertTextFormat == 2
-    and manifest_items[1].textEdit.newText == "project::dependency($1, source: workspace())$0",
+    and manifest_items[1].detail:find("source: DependencySource", 1, true)
+    and manifest_items[1].textEdit.newText == "project::dependency($1, source: $2)$0",
     vim.inspect(manifest_items))
 assert(vim.wait(3000, function()
     local diagnostics = vim.diagnostic.get(manifest_buf)
     return #diagnostics == 1
         and diagnostics[1].message == "expected `package` or `dependency` after `project::`"
 end), vim.inspect(vim.diagnostic.get(manifest_buf)))
+
+local permission_prefix = "#![project::package(app, permissions: [."
+vim.api.nvim_buf_set_lines(manifest_buf, 0, 1, false, { permission_prefix .. "])]" })
+local permission_items = assert(manifest_client:request_sync("textDocument/completion", {
+    textDocument = { uri = vim.uri_from_bufnr(manifest_buf) },
+    position = { line = 0, character = #permission_prefix },
+}, 3000, manifest_buf)).result
+assert(vim.deep_equal(vim.tbl_map(function(item) return item.label end, permission_items), {
+    "Intrinsics",
+    "LangItems",
+}), vim.inspect(permission_items))
 
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, code actions, and unsaved diagnostics passed")
