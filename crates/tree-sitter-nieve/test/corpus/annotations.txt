@@ -68,3 +68,30 @@ function count() -> Int { 4 }
       (identifier))
     (block
       (integer))))
+
+==================
+Generic attribute declaration
+==================
+
+pub attribute sample<T>(_ label: String, _ value: T) -> T { value }
+
+---
+
+(source_file
+  (attribute_declaration
+    (identifier)
+    (type_parameters
+      (identifier))
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_name
+          (identifier)))
+      (parameter
+        (identifier)
+        (type_name
+          (identifier))))
+    (type_name
+      (identifier))
+    (block
+      (identifier))))

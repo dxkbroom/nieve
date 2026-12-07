@@ -60,11 +60,16 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
         "attribute_declaration" => Item::Attribute(AttributeDeclaration {
             name: field(node, "name", source)?,
             public: node.child_by_field_name("visibility").is_some(),
+            type_parameters: type_parameters(node, source),
             parameters: children(
                 node.child_by_field_name("parameters")?,
                 "parameter",
                 |node| parameter(node, source),
             ),
+            return_type: type_field(node, "return_type", source),
+            body: node
+                .child_by_field_name("body")
+                .map(|node| block(node, source)),
             annotations: annotations(node, source),
         }),
         "inner_annotation" => inner_annotation(node, source)?,
@@ -1412,5 +1417,35 @@ mod annotation_tests {
         assert_eq!(arguments.len(), 2);
         assert!(matches!(arguments[0].value, Some(Expr::Collection { .. })));
         assert!(matches!(arguments[1].value, Some(Expr::Markdown(_))));
+    }
+
+    #[test]
+    fn lowers_the_attribute_signature_and_body() {
+        let source = indoc! {r#"
+            pub attribute sample<T>(_ value: T) -> T { value }
+        "#};
+        let parsed = parse(source).unwrap();
+        assert!(parsed.syntax_diagnostics().is_empty());
+        let ast = parsed.ast(source);
+        let [declaration] = ast.attributes.as_slice() else {
+            panic!("expected one attribute declaration");
+        };
+        assert!(declaration.public);
+        assert_eq!(declaration.type_parameters[0].text, "T");
+        assert_eq!(
+            declaration
+                .return_type
+                .as_ref()
+                .unwrap()
+                .named()
+                .unwrap()
+                .0
+                .text,
+            "T"
+        );
+        assert!(matches!(
+            declaration.body.as_ref().unwrap().tail,
+            Some(Expr::Name(_))
+        ));
     }
 }

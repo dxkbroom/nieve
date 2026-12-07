@@ -201,7 +201,10 @@ pub struct InnerAnnotation {
 pub struct AttributeDeclaration {
     pub name: Text,
     pub public: bool,
+    pub type_parameters: Vec<Text>,
     pub parameters: Vec<Parameter>,
+    pub return_type: Option<TypeName>,
+    pub body: Option<Block>,
     pub annotations: Vec<Annotation>,
 }
 

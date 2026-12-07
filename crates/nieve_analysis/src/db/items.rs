@@ -226,12 +226,14 @@ fn item_body_ranges(db: &dyn Db, file: SourceFile) -> Vec<Range<usize>> {
         let Some(item) = item_ast(db, location.id) else {
             continue;
         };
-        let mut add = |function: &ast::Function| {
-            if let Some(body) = &function.body {
+        let mut add_body = |body: &Option<ast::Block>| {
+            if let Some(body) = body {
                 ranges.push(location.start + body.span.start..location.start + body.span.end);
             }
         };
+        let mut add = |function: &ast::Function| add_body(&function.body);
         match item.as_ref() {
+            ast::Item::Attribute(item) => add_body(&item.body),
             ast::Item::Function(function) => add(function),
             ast::Item::Struct(item) => item.initializers.iter().for_each(add),
             ast::Item::CollectionImpl(item) => add(&item.constructor),
@@ -353,6 +355,7 @@ fn item_header(db: &dyn Db, id: ItemId) -> Option<ast::Item> {
 
 fn strip_bodies(item: &mut ast::Item) {
     match item {
+        ast::Item::Attribute(item) => strip_block(&mut item.body),
         ast::Item::Function(function) => strip_body(function),
         ast::Item::Struct(item) => item.initializers.iter_mut().for_each(strip_body),
         ast::Item::CollectionImpl(item) => strip_body(&mut item.constructor),
@@ -364,7 +367,11 @@ fn strip_bodies(item: &mut ast::Item) {
 }
 
 fn strip_body(function: &mut ast::Function) {
-    if let Some(body) = &mut function.body {
+    strip_block(&mut function.body);
+}
+
+fn strip_block(block: &mut Option<ast::Block>) {
+    if let Some(body) = block {
         let start = body.span.start;
         *body = ast::Block {
             span: start..start,
@@ -420,6 +427,11 @@ fn for_each_body(ast: &mut ast::SourceFile, visit: &mut dyn FnMut(&mut ast::Bloc
             visit(body);
         }
     }
+    for attribute in &mut ast.attributes {
+        if let Some(body) = &mut attribute.body {
+            visit(body);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -465,6 +477,26 @@ mod tests {
         "#});
         assert_eq!(before.functions[1], after.functions[1]);
         assert_ne!(before.functions[0], after.functions[0]);
+    }
+
+    #[test]
+    fn an_attribute_body_edit_keeps_its_header_positions() {
+        let (_, mut before) = mapped(indoc! {r#"
+            attribute sample<T>(_ value: T) -> T { value }
+            function later() -> Int { 2 }
+        "#});
+        let (_, mut after) = mapped(indoc! {r#"
+            attribute sample<T>(_ value: T) -> T {
+                let local = value;
+                local
+            }
+            function later() -> Int { 2 }
+        "#});
+        assert_ne!(before.attributes, after.attributes);
+        super::strip_block(&mut before.attributes[0].body);
+        super::strip_block(&mut after.attributes[0].body);
+        assert_eq!(before.attributes, after.attributes);
+        assert_eq!(before.functions, after.functions);
     }
 
     #[test]

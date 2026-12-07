@@ -84,7 +84,7 @@ fields! {
     }
     Annotation { name, content }
     InnerAnnotation { annotation, arguments_end }
-    AttributeDeclaration { name, parameters, annotations }
+    AttributeDeclaration { name, type_parameters, parameters, return_type, body, annotations }
     Operation { name, annotations }
     OperationImpl { name, target, functions }
     InherentImpl { span, type_parameters, target, functions, annotations }

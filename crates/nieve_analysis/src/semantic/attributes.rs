@@ -47,6 +47,9 @@ impl DocumentationSignature {
             return None;
         };
         if !item.public
+            || !item.type_parameters.is_empty()
+            || item.return_type.is_some()
+            || item.body.is_some()
             || !matches!(parameter.external_label, ParameterLabel::Positional(_))
             || parameter.mutable
             || parameter.default.is_some()

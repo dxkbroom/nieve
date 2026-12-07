@@ -38,7 +38,9 @@ module.exports = grammar({
 
     attribute_declaration: $ => seq(
       repeat($.annotation), optional(field('visibility', 'pub')), 'attribute',
-      field('name', $._identifier), field('parameters', $.parameter_list), ';',
+      field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
+      field('parameters', $.parameter_list), optional(seq('->', field('return_type', $.type_name))),
+      choice(field('body', $.block), ';'),
     ),
 
     operation_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
