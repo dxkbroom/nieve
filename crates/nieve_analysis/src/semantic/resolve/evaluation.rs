@@ -87,6 +87,62 @@ pub(crate) fn compile_literal_body(
 }
 
 impl SemanticModel {
+    pub(super) fn resolve_text_literal(
+        &mut self,
+        value: &Literal,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let Some(key) = scope.resolver.default_text_literal() else {
+            self.report(
+                "nv::semantic::lang_item",
+                "missing bundled lang item `default_text_literal`".into(),
+                value.span.clone(),
+            );
+            return None;
+        };
+        self.check_literal(&value.span, LiteralCall::text(key, value), body, scope)
+            .then_some(Type::Builtin(Primitive::String))
+    }
+
+    pub(super) fn resolve_prefixed_text(
+        &mut self,
+        target: &TypeName,
+        value: &Literal,
+        span: &Range<usize>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let ty = self.resolve_type(
+            target,
+            &body.function.type_parameters,
+            body.function.type_parameter_owner(),
+            scope.resolver,
+        )?;
+        let candidates: Vec<_> = method_owner(Some(&ty))
+            .into_iter()
+            .flat_map(|owner| scope.resolver.prefixed_text_literals(owner))
+            .filter(|&key| {
+                super::super::inference::matches_literal_result(scope.resolver.function(key), &ty)
+            })
+            .collect();
+        let [key] = candidates.as_slice() else {
+            let message = if candidates.is_empty() {
+                format!("no visible text literal callable returns `{ty}`")
+            } else {
+                format!("more than one text literal callable returns `{ty}`")
+            };
+            self.report(
+                "nv::semantic::unknown_literal",
+                message,
+                target.span.clone(),
+            );
+            return None;
+        };
+        self.check_literal(span, LiteralCall::text(*key, value), body, scope)
+            .then_some(ty)
+    }
+
     pub(super) fn resolve_typed_literal(
         &mut self,
         target: &Text,
@@ -183,6 +239,7 @@ impl SemanticModel {
         }
         let call = LiteralCall {
             key: *key,
+            text_span: matches!(binding, Value::TextLiteral(_)).then_some(input_span.clone()),
             input: binding,
             numeric: numeric.then_some((target.text, input_span)),
         };
@@ -210,6 +267,7 @@ impl SemanticModel {
             key,
             input,
             numeric: Some((name, value.span.clone())),
+            text_span: None,
         };
         self.check_literal(&value.span, call, body, scope)
             .then_some(Type::Builtin(primitive))
@@ -283,9 +341,19 @@ pub(in crate::semantic) struct LiteralCall {
     key: BodyKey,
     input: Value,
     numeric: Option<(Name, Range<usize>)>,
+    text_span: Option<Range<usize>>,
 }
 
 impl LiteralCall {
+    fn text(key: BodyKey, value: &Literal) -> Self {
+        Self {
+            key,
+            input: Value::TextLiteral(value.text.to_string()),
+            numeric: None,
+            text_span: Some(value.span.clone()),
+        }
+    }
+
     fn expression(&self, span: Range<usize>) -> Expression {
         Expression {
             span,
@@ -294,6 +362,17 @@ impl LiteralCall {
     }
 
     fn diagnostic(&self, error: Error) -> Diagnostic {
+        if matches!(error.kind, ErrorKind::MalformedText)
+            && let Some(span) = &self.text_span
+            && let Value::TextLiteral(source) = &self.input
+            && let Some(escape) = super::super::literals::string_escape_error(source)
+        {
+            return Diagnostic {
+                code: "nv::syntax::string_escape",
+                message: "invalid string escape".into(),
+                span: span.start + escape.start..span.start + escape.end,
+            };
+        }
         if let Some((target, span)) = &self.numeric {
             let message = match error.kind {
                 ErrorKind::Thrown(_) | ErrorKind::Overflow => {
@@ -540,12 +619,7 @@ impl Lowering<'_> {
                     self.arguments(arguments.as_deref().unwrap_or_default(), next, &span)?,
                 )
             }
-            Expr::Integer(_)
-            | Expr::Float(_)
-            | Expr::String(_)
-            | Expr::Markdown(_)
-            | Expr::Boolean(_)
-            | Expr::Unit(_) => {
+            Expr::Integer(_) | Expr::Float(_) | Expr::Boolean(_) | Expr::Unit(_) => {
                 Kind::Value(Value::read(term, &|_| None).map_err(|_| unsupported())?)
             }
             _ => return Err(unsupported()),
@@ -651,16 +725,16 @@ impl Lowering<'_> {
             PatternKind::Bind(name) => Pattern::Binding(name.text),
             PatternKind::Boolean(value) => Pattern::Literal(Value::Boolean(*value)),
             PatternKind::Unit => Pattern::Literal(Value::Unit),
-            PatternKind::Integer(literal) | PatternKind::String(literal) => {
-                let term = if matches!(&value.kind, PatternKind::Integer(_)) {
-                    Expr::Integer(literal.clone())
-                } else {
-                    Expr::String(literal.clone())
-                };
+            PatternKind::Integer(literal) => {
+                let term = Expr::Integer(literal.clone());
                 Pattern::Literal(
                     Value::read(&term, &|_| None).map_err(|_| error(ErrorKind::Unsupported))?,
                 )
             }
+            PatternKind::String(literal) => Pattern::Literal(Value::String(
+                super::super::literals::string_value(&literal.text)
+                    .ok_or_else(|| error(ErrorKind::Unsupported))?,
+            )),
             PatternKind::Constructor {
                 name,
                 arguments,

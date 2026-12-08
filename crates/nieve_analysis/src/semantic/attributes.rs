@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
-use crate::ast::{Annotation, AnnotationContent, AttributeDeclaration, Literal, ParameterLabel};
+use crate::ast::{
+    Annotation, AnnotationContent, Argument, AttributeDeclaration, CallablePhase, Expr, Literal,
+    ParameterLabel, SourceFile,
+};
+use nieve_base::Name;
 
 use super::{
     DefKey, ItemKey, SemanticModel, Type, core, def_key::ItemKind, literals::string_value,
@@ -12,21 +16,21 @@ const DOCUMENTATION_ROLE: &str = "documentation";
 /// The two literal forms understood by the annotation bootstrap.
 #[derive(Clone, Copy)]
 enum TextArgument {
-    Markdown,
+    Markdown([Name; 2]),
     String,
 }
 
 impl TextArgument {
     fn name(self) -> &'static str {
         match self {
-            Self::Markdown => "Markdown",
+            Self::Markdown(_) => "Markdown",
             Self::String => "String",
         }
     }
 
     fn example(self, contents: &str) -> String {
         match self {
-            Self::Markdown => format!("#:md(\"{contents}\")"),
+            Self::Markdown([name, _]) => format!("#:{name}(\"{contents}\")"),
             Self::String => format!("\"{contents}\""),
         }
     }
@@ -40,7 +44,11 @@ pub(crate) struct DocumentationSignature {
 }
 
 impl DocumentationSignature {
-    pub(super) fn declared(module: &str, item: &AttributeDeclaration) -> Option<Self> {
+    pub(super) fn declared(
+        module: &str,
+        item: &AttributeDeclaration,
+        literal: Option<[Name; 2]>,
+    ) -> Option<Self> {
         let namespace = module.strip_prefix("lang::")?;
         let [parameter] = item.parameters.as_slice() else {
             return None;
@@ -60,7 +68,7 @@ impl DocumentationSignature {
             return None;
         };
         let argument = match ty.text.as_str() {
-            "Markdown" => TextArgument::Markdown,
+            "Markdown" => TextArgument::Markdown(literal?),
             "String" => TextArgument::String,
             _ => return None,
         };
@@ -98,8 +106,38 @@ impl DocumentationSignature {
 
     pub(super) fn literal<'a>(&self, item: &'a Annotation) -> Option<&'a Literal> {
         match (self.argument, &item.content) {
-            (TextArgument::Markdown, AnnotationContent::Markdown(literal))
-            | (TextArgument::String, AnnotationContent::String(literal)) => Some(literal),
+            (TextArgument::Markdown(names), AnnotationContent::Arguments(arguments)) => {
+                let [
+                    Argument {
+                        label: None,
+                        value:
+                            Some(Expr::TypedLiteral {
+                                target,
+                                type_arguments: None,
+                                arguments,
+                                ..
+                            }),
+                        ..
+                    },
+                ] = arguments.as_slice()
+                else {
+                    return None;
+                };
+                if !names.contains(&target.text) {
+                    return None;
+                }
+                match arguments.as_slice() {
+                    [
+                        Argument {
+                            label: None,
+                            value: Some(Expr::String(literal)),
+                            ..
+                        },
+                    ] => Some(literal),
+                    _ => None,
+                }
+            }
+            (TextArgument::String, AnnotationContent::String(literal)) => Some(literal),
             _ => None,
         }
     }
@@ -130,6 +168,21 @@ pub(super) fn is_documentation_role(item: &AttributeDeclaration) -> bool {
     core::annotation(&item.annotations, super::lang::ATTRIBUTE) == Some(DOCUMENTATION_ROLE)
 }
 
+/// The documentation literal name is needed before the bundled scopes have been checked.
+pub(super) fn documentation_literal<'a>(
+    modules: impl IntoIterator<Item = (&'a str, &'a SourceFile)>,
+) -> Option<[Name; 2]> {
+    modules.into_iter().find_map(|(module, ast)| {
+        let function = ast.functions.iter().find(|function| {
+            function.phase == CallablePhase::Literal
+                && core::annotation(&function.annotations, super::lang::ATTRIBUTE)
+                    == Some(super::lang::DOCUMENTATION_LITERAL_ROLE)
+        })?;
+        let name = function.name.as_ref()?.text;
+        Some([name, Name::new(&format!("nv::{module}::{name}"))])
+    })
+}
+
 pub(super) fn collect(
     files: &[Input<'_>],
     modules: &Modules,
@@ -137,6 +190,11 @@ pub(super) fn collect(
     models: &mut [SemanticModel],
 ) {
     let mut documentation = None;
+    let literal = documentation_literal(modules.bundled_first().filter_map(|file| {
+        modules
+            .has_permission(file, nieve_syntax::ProjectPermission::LangItems)
+            .then_some((core::SOURCES[modules.core_module(file)?].0, files[file].0))
+    }));
     for (file, (ast, _)) in files.iter().enumerate() {
         let model = &mut models[file];
         for item in &ast.attributes {
@@ -146,7 +204,7 @@ pub(super) fn collect(
             let diagnostic = match (module, is_documentation_role(item)) {
                 (Some(module), true) => {
                     if let Some(signature) =
-                        DocumentationSignature::declared(core::SOURCES[module].0, item)
+                        DocumentationSignature::declared(core::SOURCES[module].0, item, literal)
                         && documentation.is_none()
                         && let Some(ty) = item.parameters[0].ty.as_ref()
                         && argument_type_matches(
@@ -213,7 +271,7 @@ pub(super) fn collect(
 fn argument_type_matches(argument: TextArgument, ty: Option<Type>) -> bool {
     matches!(
         (argument, ty),
-        (TextArgument::Markdown, Some(Type::Struct(_)))
+        (TextArgument::Markdown(_), Some(Type::Struct(_)))
             | (TextArgument::String, Some(Type::Builtin(Primitive::String)))
     )
 }
@@ -223,6 +281,47 @@ mod tests {
     use indoc::indoc;
 
     use crate::{FileId, SymbolKind, test_support::Analyzed};
+
+    #[test]
+    fn bare_string_values_follow_the_declared_interpreter() {
+        use super::super::constant::ConstValue;
+
+        let mut analyzed = Analyzed::source(indoc! {r#"
+            attribute label(_ value: String);
+            #[label("ready")]
+            function run() -> Unit {}
+        "#});
+        let check = |analyzed: &Analyzed, expected: &str| {
+            assert!(
+                analyzed.diagnostics().is_empty(),
+                "{:?}",
+                analyzed.diagnostics()
+            );
+            assert!(matches!(
+                analyzed.model().checked_attributes.as_slice(),
+                [(_, _, values)] if matches!(
+                    values.as_slice(), [(ConstValue::String(text), Some(_))] if text == expected
+                )
+            ));
+        };
+        check(&analyzed, "ready");
+        analyzed.edit_bundled(|source| {
+            source.replace(
+                indoc! {r#"
+                    pub literal String(_ source: nv::lang::literals::TextLiteral) -> String {
+                        nv::lang::literals::decode_text(source)
+                    }
+                "#},
+                indoc! {r#"
+                    pub literal String(_ source: nv::lang::literals::TextLiteral) -> String {
+                        let text = nv::lang::literals::decode_text(source);
+                        nv::op::concat(text, text)
+                    }
+                "#},
+            )
+        });
+        check(&analyzed, "readyready");
+    }
 
     #[test]
     fn stores_the_value_of_a_resolved_constant_expression() {

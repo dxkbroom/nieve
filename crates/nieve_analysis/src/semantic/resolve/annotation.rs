@@ -634,18 +634,11 @@ impl SemanticModel {
         let name = annotation.name.text;
         let arguments = match &annotation.content {
             AnnotationContent::Arguments(arguments) => Cow::Borrowed(arguments.as_slice()),
-            AnnotationContent::String(value) | AnnotationContent::Markdown(value) => {
-                let expression = if matches!(annotation.content, AnnotationContent::String(_)) {
-                    Expr::String(value.clone())
-                } else {
-                    Expr::Markdown(value.clone())
-                };
-                Cow::Owned(vec![Argument {
-                    span: value.span.clone(),
-                    label: None,
-                    value: Some(expression),
-                }])
-            }
+            AnnotationContent::String(value) => Cow::Owned(vec![Argument {
+                span: value.span.clone(),
+                label: None,
+                value: Some(Expr::String(value.clone())),
+            }]),
         };
         let dummy = empty_function(file);
         let body = Body {
@@ -906,14 +899,8 @@ fn read_constant(
     }) {
         Ok(value) => Ok(value),
         Err(invalid) => {
-            match invalid {
-                Expr::String(value) | Expr::Markdown(value) => {
-                    probe.string(value);
-                }
-                Expr::Integer(value) => {
-                    probe.default_number(value, false, body, scope);
-                }
-                _ => {}
+            if let Expr::Integer(value) = invalid {
+                probe.default_number(value, false, body, scope);
             }
             if let Some(error) = probe.diagnostics.pop() {
                 return Err(error);

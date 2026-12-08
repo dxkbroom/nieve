@@ -299,7 +299,7 @@ module.exports = grammar({
     _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
       $.if_expression, $.match_expression, $.jump_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
-      $.typed_literal, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
+      $.typed_literal, $.typed_text, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
       $.implicit_parameter, $.pipeline_topic, $.partial_hole,
     ),
 
@@ -449,6 +449,7 @@ module.exports = grammar({
     )), ']'),
     entry: $ => seq(field('key', $._expression), ':', field('value', $._expression)),
     typed_collection: $ => seq(field('type', $.type_name), field('value', $.collection)),
+    typed_text: $ => seq(field('type', $.type_name), field('value', $.string)),
     unit: _ => seq('(', ')'),
     boolean: _ => choice('true', 'false'),
     comment: _ => token(seq('//', /[^\r\n]*/)),

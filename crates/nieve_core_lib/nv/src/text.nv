@@ -33,3 +33,17 @@ pub impl nv::op::less_than for String {
 pub struct Markdown {
     source: String,
 }
+
+pub struct StringBuilder {
+    parts: Vec<String>,
+}
+
+#[compiler::lang("default_text_literal")]
+pub literal String(_ source: nv::lang::literals::TextLiteral) -> String {
+    nv::lang::literals::decode_text(source)
+}
+
+#[compiler::lang("documentation_literal")]
+pub literal md(_ source: nv::lang::literals::TextLiteral) -> Markdown {
+    Markdown(source: nv::lang::literals::decode_text(source))
+}

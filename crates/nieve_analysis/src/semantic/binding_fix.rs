@@ -209,7 +209,7 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
         | Expr::Integer(_)
         | Expr::Float(_)
         | Expr::String(_)
-        | Expr::Markdown(_)
+        | Expr::TypedText { .. }
         | Expr::Unit(_)
         | Expr::Boolean(_)
         | Expr::Dollar { .. }

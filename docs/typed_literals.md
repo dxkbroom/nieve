@@ -7,7 +7,9 @@ diagnostics, extensibility and integration with loaders.
 
 The checker supports bundled numeric interpreters and module-level literal callables with one
 positional `IntegerLiteral`, `NumberLiteral`, or `TextLiteral` parameter. Explicit literals execute
-a checked body when used in an expression, including attribute arguments.
+a checked body when used in an expression, including attribute arguments. Type-prefixed text
+selects a visible interpreter by its result type. The bundled default text interpreter supplies
+plain `String` literals.
 See the [string literals reference](reference/syntax/string.md#custom-text-literals) and the
 [numeric literals reference](reference/syntax/numeric.md). The broader signatures and
 type-associated forms below describe the proposed extension model.

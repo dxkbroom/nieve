@@ -17,7 +17,6 @@ pub(crate) enum ConstValue {
     NumberLiteral(String),
     String(String),
     TextLiteral(String),
-    Markdown(String),
     Boolean(bool),
     Unit,
     Constant(DefKey),
@@ -70,12 +69,6 @@ impl ConstValue {
                     .parse::<f64>()
                     .map_err(|_| expression)?;
                 Self::Float(value.to_bits())
-            }
-            Expr::String(literal) => {
-                Self::String(literals::string_value(&literal.text).ok_or(expression)?)
-            }
-            Expr::Markdown(literal) => {
-                Self::Markdown(literals::string_value(&literal.text).ok_or(expression)?)
             }
             Expr::Boolean(value) => Self::Boolean(value.text == "true"),
             Expr::Unit(_) => Self::Unit,

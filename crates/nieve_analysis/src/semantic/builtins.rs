@@ -59,6 +59,12 @@ impl CoreTypes {
     /// Panics when the bundled package declares an unknown primitive or a duplicate name, which
     /// is a build defect.
     pub(crate) fn new(asts: &[SourceFile]) -> Self {
+        let doc_literal = super::attributes::documentation_literal(
+            core::SOURCES
+                .iter()
+                .zip(asts)
+                .map(|((module, _), ast)| (*module, ast)),
+        );
         let documentation = core::SOURCES
             .iter()
             .zip(asts)
@@ -67,7 +73,7 @@ impl CoreTypes {
                     .attributes
                     .iter()
                     .find(|item| super::attributes::is_documentation_role(item))?;
-                super::DocumentationSignature::declared(module, item)
+                super::DocumentationSignature::declared(module, item, doc_literal)
             });
         let prelude = asts
             .iter()

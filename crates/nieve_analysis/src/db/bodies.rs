@@ -214,6 +214,7 @@ pub(super) fn body_resolver<'db>(
         file,
         function,
         owner: key,
+        defer_compile_attributes: true,
         implementation: matches!(
             function.key(db).kind,
             super::CallableKind::CollectionConstructor
@@ -223,6 +224,24 @@ pub(super) fn body_resolver<'db>(
         )
         .then_some(key),
     }
+}
+
+/// Attribute uses in a compile-time body can themselves call literals. Validate them after
+/// inferring the body so those calls can compile that same body without a Salsa query cycle.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(super) fn deferred_body_attributes<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<SemanticModel> {
+    let body = infer_body(db, function).0.as_ref()?;
+    let (key, file) = body_identity(db, function)?;
+    let resolver = super::resolver::BodyResolver {
+        defer_compile_attributes: false,
+        ..body_resolver(db, function, key, file)
+    };
+    Some(crate::semantic::resolve_deferred_attributes(
+        body, file, &resolver,
+    ))
 }
 
 #[salsa::tracked(returns(ref))]
@@ -270,6 +289,11 @@ pub(crate) fn body_projected_model<'db>(
     #[cfg(feature = "assembly_probe")]
     crate::assembly_probe::record_body_model_clone();
     let mut projected = body.clone();
+    if !body.deferred_attributes.is_empty()
+        && let Some(attributes) = deferred_body_attributes(db, function)
+    {
+        projected.append_body(attributes);
+    }
     project_body_spans(db, function, file_index, &mut projected);
     Some(Arc::new(projected))
 }

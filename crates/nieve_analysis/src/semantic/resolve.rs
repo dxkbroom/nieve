@@ -110,6 +110,8 @@ pub(crate) trait Resolver: TypeLookup {
     );
     fn literal_targets(&self, name: Name) -> Vec<BodyKey>;
     fn numeric_literal(&self, primitive: Primitive) -> Option<BodyKey>;
+    fn default_text_literal(&self) -> Option<BodyKey>;
+    fn prefixed_text_literals(&self, owner: MethodOwner) -> Vec<BodyKey>;
     fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>];
     fn attribute_names(&self) -> Vec<Name>;
     fn allows_compiler_attributes(&self, permission: ProjectPermission) -> bool;
@@ -204,6 +206,14 @@ impl Resolver for PackageResolver<'_> {
 
     fn numeric_literal(&self, primitive: Primitive) -> Option<BodyKey> {
         self.package.numeric_literal(primitive)
+    }
+
+    fn default_text_literal(&self) -> Option<BodyKey> {
+        self.package.default_text_literal()
+    }
+
+    fn prefixed_text_literals(&self, owner: MethodOwner) -> Vec<BodyKey> {
+        self.package.prefixed_text_literals(self.file, owner)
     }
 
     fn check_attributes(
@@ -438,6 +448,7 @@ fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
 
 fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
+        deferred_attributes: Vec::new(),
         literal_calls: HashMap::new(),
         doc_attribute: None,
         visible_attributes: Vec::new(),
@@ -475,6 +486,18 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         call_fixes: Vec::new(),
         core: Arc::clone(core),
     }
+}
+
+pub(crate) fn resolve_deferred_attributes(
+    body: &SemanticModel,
+    file: usize,
+    resolver: &dyn Resolver,
+) -> SemanticModel {
+    let mut model = empty_model(&body.core);
+    for (target, annotations) in &body.deferred_attributes {
+        check_attribute_uses(&mut model, resolver, file, annotations, *target);
+    }
+    model
 }
 
 pub(crate) fn infer_callable(
@@ -1070,14 +1093,64 @@ pub(crate) fn analyze_scope(
         .map(|names| build_families(names, &functions, &declarations, &mut models))
         .collect();
     let mut numeric_literals = HashMap::new();
+    let mut text_literals = HashMap::<MethodOwner, Vec<BodyKey>>::new();
+    let mut bundled_text_literals = HashMap::new();
+    let mut default_text_literal = None;
+    let mut documentation_literal = None;
+    let text_input = lang_items.get(&LangItem::TextLiteral);
     for (&(file, declaration, _), function) in declarations.iter().zip(&functions) {
+        if declaration.phase != ast::CallablePhase::Literal {
+            continue;
+        }
+        let text_owner = method_owner(function.return_type.as_ref()).filter(|_| {
+            matches!(function.parameters.as_slice(), [parameter] if parameter.label.is_none()
+                && text_input.is_some_and(|ty| parameter.ty.as_ref() == Some(ty)))
+                && declaration.name.as_ref().is_some_and(|name| {
+                    literals
+                        .get(&(file, name.text))
+                        .is_some_and(|keys| keys.contains(&function.body))
+                })
+        });
+        if let Some(owner) = text_owner {
+            text_literals.entry(owner).or_default().push(function.body);
+        }
+        let text_role = match function.role {
+            Some(CallableRole::DefaultTextLiteral) => Some((
+                &mut default_text_literal,
+                text_owner == Some(MethodOwner::Builtin(Primitive::String)),
+            )),
+            Some(CallableRole::DocumentationLiteral) => Some((
+                &mut documentation_literal,
+                text_owner.is_some() && matches!(function.return_type, Some(Type::Struct(_))),
+            )),
+            _ => None,
+        };
+        if let Some((slot, result_matches)) = text_role {
+            if result_matches
+                && function.public
+                && modules.core_module(file).is_some()
+                && function.type_parameters.is_empty()
+                && slot.is_none()
+                && let Some(name) = &declaration.name
+                && let std::collections::hash_map::Entry::Vacant(entry) =
+                    bundled_text_literals.entry(name.text)
+            {
+                entry.insert(function.body);
+                *slot = Some(function.body);
+            } else {
+                models[file].report(
+                    "nv::semantic::lang_item",
+                    "the text literal role needs a unique public bundled literal of the declared result type".into(),
+                    declaration.name.as_ref().map_or(declaration.span.clone(), |name| name.span.clone()),
+                );
+            }
+        }
         if function.role != Some(CallableRole::NumericLiteral) {
             continue;
         }
         if let Some(Type::Builtin(primitive)) = function.return_type
             && function.public
             && modules.core_module(file).is_some()
-            && declaration.phase == ast::CallablePhase::Literal
             && let [parameter] = function.parameters.as_slice()
             && [LangItem::IntegerLiteral, LangItem::NumberLiteral]
                 .iter()
@@ -1396,6 +1469,9 @@ pub(crate) fn analyze_scope(
         names,
         literals,
         numeric_literals,
+        text_literals,
+        bundled_text_literals,
+        default_text_literal,
         types,
         records,
         record_positions,
@@ -1568,6 +1644,9 @@ pub(crate) struct PackageScope {
     names: Vec<Families>,
     literals: HashMap<(usize, Name), Vec<BodyKey>>,
     numeric_literals: HashMap<Primitive, BodyKey>,
+    text_literals: HashMap<MethodOwner, Vec<BodyKey>>,
+    bundled_text_literals: HashMap<Name, BodyKey>,
+    default_text_literal: Option<BodyKey>,
     pub(super) types: Vec<TypeScope>,
     pub(super) records: Vec<Record>,
     record_positions: HashMap<ItemKey, usize>,
@@ -1591,6 +1670,32 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn default_text_literal(&self) -> Option<BodyKey> {
+        self.default_text_literal
+    }
+
+    pub(crate) fn prefixed_text_literals(&self, file: usize, owner: MethodOwner) -> Vec<BodyKey> {
+        if owner == MethodOwner::Builtin(Primitive::String) {
+            return self.default_text_literal.into_iter().collect();
+        }
+        let Some(keys) = self.text_literals.get(&owner) else {
+            return Vec::new();
+        };
+        let from_file = |candidate| {
+            keys.iter().copied().filter(move |key| {
+                let index = self.callable_positions[key];
+                self.function_files[index] == candidate
+                    && (file == candidate || self.functions[index].public)
+            })
+        };
+        if let MethodOwner::Item(item) = owner {
+            let owned: Vec<_> = from_file(item.file.index()).collect();
+            if !owned.is_empty() {
+                return owned;
+            }
+        }
+        from_file(file).collect()
+    }
     pub(crate) fn numeric_literal(&self, primitive: Primitive) -> Option<BodyKey> {
         self.numeric_literals.get(&primitive).copied()
     }
@@ -1614,13 +1719,23 @@ impl PackageScope {
             }
             None => (file, target),
         };
-        self.literals
+        let local: Vec<_> = self
+            .literals
             .get(&(owner, name))
             .into_iter()
             .flatten()
             .copied()
             .filter(|key| owner == file || self.functions[self.callable_positions[key]].public)
-            .collect()
+            .collect();
+        if local.is_empty() && !path.contains("::") {
+            self.bundled_text_literals
+                .get(&name)
+                .copied()
+                .into_iter()
+                .collect()
+        } else {
+            local
+        }
     }
     pub(crate) fn contract_schema(&self, file: usize) -> &contracts::Schema {
         self.types[file].contract_schema()
@@ -3586,7 +3701,9 @@ impl SemanticModel {
                     self.effects.push(effect);
                 }
             } else {
-                if binding.ty.is_some() && matches!(value, Expr::TypedLiteral { .. }) {
+                if binding.ty.is_some()
+                    && matches!(value, Expr::TypedLiteral { .. } | Expr::TypedText { .. })
+                {
                     self.report("nv::semantic::typed_literal_annotation", "a binding initialized directly by a typed literal cannot have a type annotation".into(), expression_span(value));
                 }
                 actual = self.resolve_expected(value, expected.as_ref(), body, scope);
@@ -3633,7 +3750,7 @@ impl SemanticModel {
             Expr::Integer(_)
             | Expr::Float(_)
             | Expr::String(_)
-            | Expr::Markdown(_)
+            | Expr::TypedText { .. }
             | Expr::TypedLiteral { .. }
             | Expr::Boolean(_)
             | Expr::Unit(_) => true,
@@ -4200,11 +4317,12 @@ impl SemanticModel {
                 body,
                 scope,
             ),
-            Expr::String(value) => self.string(value),
-            Expr::Markdown(value) => {
-                self.string(value)?;
-                scope.resolver.type_named("nv::text::Markdown").cloned()
-            }
+            Expr::String(value) => self.resolve_text_literal(value, body, scope),
+            Expr::TypedText {
+                span,
+                target,
+                value,
+            } => self.resolve_prefixed_text(target, value, span, body, scope),
             Expr::Collection { .. } => self.collection(expression, expected, body, scope),
             Expr::Boolean(_) => Some(Type::Builtin(Primitive::Bool)),
             Expr::Unit(_) => Some(Type::Builtin(Primitive::Unit)),
@@ -6864,16 +6982,15 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::Unit(span)
         | Expr::Pipeline { span, .. }
         | Expr::Compose { span, .. } => span.clone(),
-        Expr::Integer(value)
-        | Expr::Float(value)
-        | Expr::String(value)
-        | Expr::Markdown(value)
-        | Expr::Boolean(value) => value.span.clone(),
+        Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
+            value.span.clone()
+        }
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Dollar { span, .. }
         | Expr::Collection { span, .. }
         | Expr::TypedLiteral { span, .. }
+        | Expr::TypedText { span, .. }
         | Expr::Call { span, .. }
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }

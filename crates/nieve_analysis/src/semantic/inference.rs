@@ -42,6 +42,28 @@ pub(super) enum Mismatch {
 
 type TraitCoercion<'a> = dyn Fn(&Type, &TraitType) -> Option<Type> + 'a;
 
+/// Match a literal callable's result against a type written before the token.
+pub(super) fn matches_literal_result(target: &FunctionInfo, ty: &Type) -> bool {
+    let Some(result) = &target.return_type else {
+        return false;
+    };
+    let mut substitutions = vec![None; target.type_parameters.len()];
+    match_argument(
+        target,
+        None,
+        &[],
+        &[],
+        &mut substitutions,
+        0,
+        result,
+        ty,
+        &|_, _| None,
+    )
+    .is_ok()
+        && substitutions.iter().all(Option::is_some)
+        && result.substitute(&substitutions).as_ref() == Some(ty)
+}
+
 pub(super) fn match_call(
     target: &FunctionInfo,
     explicit: Option<&[Type]>,

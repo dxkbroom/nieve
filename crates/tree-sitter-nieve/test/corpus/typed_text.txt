@@ -1,0 +1,25 @@
+==================
+Type-prefixed text
+==================
+
+const LABEL = String "ready";
+const NOTES = nv::text::Markdown "**Ready**";
+
+---
+
+(source_file
+  (const_declaration
+    (identifier)
+    (typed_text
+      (type_name
+        (identifier))
+      (string)))
+  (const_declaration
+    (identifier)
+    (typed_text
+      (type_name
+        (qualified_name
+          (identifier)
+          (identifier)
+          (identifier)))
+      (string))))

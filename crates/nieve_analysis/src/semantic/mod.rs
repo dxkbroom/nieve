@@ -47,6 +47,7 @@ pub(crate) use resolve::compile_literal_body;
 pub(crate) use resolve::traits::Conformance;
 pub(crate) use resolve::{
     CollectionImpl, MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
+    resolve_deferred_attributes,
 };
 pub(crate) use signature::ScopeKeys;
 pub use signature::{

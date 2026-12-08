@@ -21,6 +21,7 @@ pub(super) struct BodyResolver<'db> {
     pub(super) function: FunctionId<'db>,
     pub(super) owner: BodyKey,
     pub(super) implementation: Option<BodyKey>,
+    pub(super) defer_compile_attributes: bool,
 }
 
 impl TypeLookup for BodyResolver<'_> {
@@ -83,11 +84,7 @@ impl Resolver for BodyResolver<'_> {
         &self,
         expression: crate::eval::Expression,
     ) -> Result<crate::eval::Value, crate::eval::Error> {
-        if self.function(self.owner).phase == crate::ast::CallablePhase::Runtime {
-            super::evaluation::evaluate_in_package(self.db, self.package, expression)
-        } else {
-            super::evaluation::evaluate(self.db, expression)
-        }
+        super::evaluation::evaluate_in_package(self.db, self.package, expression)
     }
 
     fn literal_targets(&self, name: Name) -> Vec<BodyKey> {
@@ -98,12 +95,31 @@ impl Resolver for BodyResolver<'_> {
         numeric_literal(self.db, self.package, primitive)
     }
 
+    fn default_text_literal(&self) -> Option<BodyKey> {
+        default_text_literal(self.db, self.package)
+    }
+
+    fn prefixed_text_literals(&self, owner: MethodOwner) -> Vec<BodyKey> {
+        prefixed_text_literals(self.db, self.package, self.file, owner).clone()
+    }
+
     fn check_attributes(
         &self,
         model: &mut crate::semantic::SemanticModel,
         annotations: &[crate::ast::Annotation],
         target: crate::semantic::AttributeTarget,
     ) {
+        if annotations.is_empty() {
+            return;
+        }
+        if self.defer_compile_attributes
+            && self.function(self.owner).phase != crate::ast::CallablePhase::Runtime
+        {
+            model
+                .deferred_attributes
+                .push((target, annotations.to_vec()));
+            return;
+        }
         crate::semantic::check_attribute_uses(model, self, self.file, annotations, target);
     }
 
@@ -255,6 +271,23 @@ fn numeric_literal(
     primitive: crate::semantic::Primitive,
 ) -> Option<BodyKey> {
     package_scope(db, package).scope.numeric_literal(primitive)
+}
+
+#[salsa::tracked(returns(copy))]
+fn default_text_literal(db: &dyn Db, package: PackageData) -> Option<BodyKey> {
+    package_scope(db, package).scope.default_text_literal()
+}
+
+#[salsa::tracked(returns(ref))]
+fn prefixed_text_literals(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    owner: MethodOwner,
+) -> Vec<BodyKey> {
+    package_scope(db, package)
+        .scope
+        .prefixed_text_literals(file, owner)
 }
 
 #[salsa::tracked(returns(copy))]

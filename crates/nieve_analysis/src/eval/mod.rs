@@ -407,7 +407,6 @@ fn copy_value(fuel: &mut u32, value: &Value, span: &Range<usize>) -> Result<Valu
         let cost = match value {
             Value::String(text)
             | Value::TextLiteral(text)
-            | Value::Markdown(text)
             | Value::IntegerLiteral(text)
             | Value::NumberLiteral(text) => u32::try_from(text.len() / 64)
                 .unwrap_or(u32::MAX)

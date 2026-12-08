@@ -101,6 +101,13 @@ pub(crate) fn body_file_diagnostics<'db>(
         return None;
     };
     let mut slice = ProjectedBodyForDiagnostics::from_body(body);
+    if !body.deferred_attributes.is_empty()
+        && let Some(attributes) = bodies::deferred_body_attributes(db, function)
+    {
+        slice
+            .diagnostics
+            .extend(attributes.diagnostics().iter().cloned());
+    }
     bodies::project_body_diagnostic_spans(db, function, &mut slice);
     Some(slice)
 }

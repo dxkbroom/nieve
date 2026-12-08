@@ -15,19 +15,14 @@ struct ConstKey<'db> {
 #[salsa::tracked(returns(ref))]
 fn eval_const<'db>(
     db: &'db dyn Db,
-    package: Option<PackageData>,
+    package: PackageData,
     key: ConstKey<'db>,
 ) -> Result<Value, Error> {
     eval::evaluate_with_literals(key.expression(db), &|key| {
-        let package = package.ok_or(ErrorKind::InvalidLiteral)?;
         let function =
             super::effects::function_for_body(db, package, key).ok_or(ErrorKind::InvalidLiteral)?;
         literal_body(db, function).clone()
     })
-}
-
-pub(super) fn evaluate(db: &dyn Db, expression: Expression) -> Result<Value, Error> {
-    eval_const(db, None, ConstKey::new(db, Arc::new(expression))).clone()
 }
 
 pub(super) fn evaluate_in_package(
@@ -35,7 +30,7 @@ pub(super) fn evaluate_in_package(
     package: PackageData,
     expression: Expression,
 ) -> Result<Value, Error> {
-    eval_const(db, Some(package), ConstKey::new(db, Arc::new(expression))).clone()
+    eval_const(db, package, ConstKey::new(db, Arc::new(expression))).clone()
 }
 
 #[salsa::tracked(returns(ref))]

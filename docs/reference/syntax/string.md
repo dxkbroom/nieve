@@ -5,8 +5,9 @@ title: String literals
 description: Write single-line strings and Unicode escapes.
 ---
 
-A double-quoted literal has type `String`. Write Unicode characters directly or use `\u{...}` with
-one to six hexadecimal digits for a Unicode scalar value.
+A double-quoted literal uses the bundled default text interpreter and has type `String`. Write
+Unicode characters directly or use `\u{...}` with one to six hexadecimal digits for a Unicode
+scalar value.
 
 ```nieve
 const ZONE = "cold";
@@ -40,3 +41,18 @@ function greeting() -> String {
 literal's return type determines the type of the resulting expression. If the body throws, the
 checker reports the error at the use of `#:`. Literal bodies can use the compiler's supported
 constant operations. Evaluation limits apply to nested calls as well as individual expressions.
+
+## Type-prefixed text
+
+Write a type before a string to select a text literal callable that returns that type. The checker
+prefers an interpreter declared alongside the type and also considers interpreters in the current
+module. This works with qualified types and explicit type arguments.
+
+```nieve
+const LABEL = String "ready";
+const NOTES = nv::text::Markdown "**Ready**";
+```
+
+The bundled Markdown interpreter also has the explicit spelling `#:md("**Ready**")`. Both
+spellings produce a `Markdown` value whose `source` holds the decoded text. The bundled
+`nv::text::StringBuilder` type holds a `Vec<String>` of parts.

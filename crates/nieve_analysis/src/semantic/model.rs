@@ -221,6 +221,7 @@ type CheckedAttribute = (
 /// Resolved declarations, references and semantic diagnostics for one source file.
 #[derive(Clone)]
 pub struct SemanticModel {
+    pub(crate) deferred_attributes: Vec<(super::AttributeTarget, Vec<crate::ast::Annotation>)>,
     pub(super) literal_calls: HashMap<Range<usize>, super::resolve::LiteralCall>,
     /// Selected declarations and typed arguments with their use-site spans.
     pub(super) checked_attributes: Vec<CheckedAttribute>,

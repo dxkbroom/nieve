@@ -120,7 +120,7 @@ fields! {
 impl MapPositions for AnnotationContent {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
-            Self::String(value) | Self::Markdown(value) => value.map_positions(map),
+            Self::String(value) => value.map_positions(map),
             Self::Arguments(arguments) => arguments.map_positions(map),
         }
     }
@@ -261,7 +261,6 @@ impl MapPositions for Expr {
             Self::Integer(literal)
             | Self::Float(literal)
             | Self::String(literal)
-            | Self::Markdown(literal)
             | Self::Boolean(literal) => literal.map_positions(map),
             Self::TypedLiteral {
                 span,
@@ -273,6 +272,15 @@ impl MapPositions for Expr {
                 target.map_positions(map);
                 type_arguments.map_positions(map);
                 arguments.map_positions(map);
+            }
+            Self::TypedText {
+                span,
+                target,
+                value,
+            } => {
+                span.map_positions(map);
+                target.map_positions(map);
+                value.map_positions(map);
             }
             Self::Collection {
                 span,

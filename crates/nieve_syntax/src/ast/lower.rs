@@ -180,13 +180,6 @@ fn annotation(node: Node<'_>, source: &str) -> Option<Annotation> {
                 ..
             },
         ] => AnnotationContent::String(value.clone()),
-        [
-            Argument {
-                label: None,
-                value: Some(Expr::Markdown(value)),
-                ..
-            },
-        ] => AnnotationContent::Markdown(value.clone()),
         _ => AnnotationContent::Arguments(arguments),
     };
     Some(Annotation { name, content })
@@ -643,19 +636,6 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                     .collect()
             });
             let arguments = arguments(node.child_by_field_name("arguments")?, source);
-            // Documentation is still read when the package scope is being constructed.
-            if types.is_none()
-                && let [
-                    Argument {
-                        label: None,
-                        value: Some(Expr::String(value)),
-                        ..
-                    },
-                ] = arguments.as_slice()
-                && target.text == "md"
-            {
-                return Some(Expr::Markdown(value.clone()));
-            }
             Some(Expr::TypedLiteral {
                 span: node.byte_range(),
                 target,
@@ -663,6 +643,11 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                 arguments,
             })
         }
+        "typed_text" => Some(Expr::TypedText {
+            span: node.byte_range(),
+            target: type_field(node, "type", source)?,
+            value: literal(node.child_by_field_name("value")?, source)?,
+        }),
         "collection" | "typed_collection" => {
             let target = type_field(node, "type", source);
             let collection = node.child_by_field_name("value").unwrap_or(node);
@@ -954,15 +939,14 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::Pipeline { span, .. }
         | Expr::Compose { span, .. }
         | Expr::Dollar { span, .. } => span.clone(),
-        Expr::Integer(value)
-        | Expr::Float(value)
-        | Expr::String(value)
-        | Expr::Markdown(value)
-        | Expr::Boolean(value) => value.span.clone(),
+        Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
+            value.span.clone()
+        }
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Collection { span, .. }
         | Expr::TypedLiteral { span, .. }
+        | Expr::TypedText { span, .. }
         | Expr::Call { span, .. }
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
@@ -1400,7 +1384,10 @@ mod annotation_tests {
         };
         assert_eq!(arguments.len(), 2);
         assert!(matches!(arguments[0].value, Some(Expr::Collection { .. })));
-        assert!(matches!(arguments[1].value, Some(Expr::Markdown(_))));
+        assert!(matches!(
+            arguments[1].value,
+            Some(Expr::TypedLiteral { .. })
+        ));
     }
 
     #[test]

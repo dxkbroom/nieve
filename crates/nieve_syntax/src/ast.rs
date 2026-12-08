@@ -205,7 +205,6 @@ pub struct AttributeDeclaration {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnnotationContent {
     String(Literal),
-    Markdown(Literal),
     Arguments(Vec<Argument>),
 }
 
@@ -445,7 +444,11 @@ pub enum Expr {
     Integer(Literal),
     Float(Literal),
     String(Literal),
-    Markdown(Literal),
+    TypedText {
+        span: Range<usize>,
+        target: TypeName,
+        value: Literal,
+    },
     TypedLiteral {
         span: Range<usize>,
         target: Text,

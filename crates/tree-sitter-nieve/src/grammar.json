@@ -3515,6 +3515,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "typed_text"
+        },
+        {
+          "type": "SYMBOL",
           "name": "boolean"
         },
         {
@@ -5371,6 +5375,27 @@
           "content": {
             "type": "SYMBOL",
             "name": "collection"
+          }
+        }
+      ]
+    },
+    "typed_text": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "type",
+          "content": {
+            "type": "SYMBOL",
+            "name": "type_name"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
           }
         }
       ]

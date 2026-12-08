@@ -7,6 +7,7 @@ use super::{
 };
 
 pub(super) const ATTRIBUTE: &str = "compiler::lang";
+pub(super) const DOCUMENTATION_LITERAL_ROLE: &str = "documentation_literal";
 
 pub(super) fn is_prelude(ast: &crate::ast::SourceFile) -> bool {
     ast.inner_annotations.iter().any(|item| {
@@ -217,6 +218,8 @@ impl OperationRole {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum CallableRole {
     NumericLiteral,
+    DefaultTextLiteral,
+    DocumentationLiteral,
     Try,
     TryReport,
     Is,
@@ -242,6 +245,8 @@ impl CallableRole {
             "result_map_err" => Self::ResultMapErr,
             "iterator_next" => Self::IteratorNext,
             "numeric_literal" => Self::NumericLiteral,
+            "default_text_literal" => Self::DefaultTextLiteral,
+            DOCUMENTATION_LITERAL_ROLE => Self::DocumentationLiteral,
             _ => {
                 let annotation = annotations
                     .iter()
