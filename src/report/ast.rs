@@ -380,21 +380,6 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
         Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", literal(value)),
         Some(Expr::String(value)) => writeln!(f, "{:indent$}String {}", "", literal(value)),
         Some(Expr::Markdown(value)) => writeln!(f, "{:indent$}Markdown {}", "", literal(value)),
-        Some(Expr::NumericLiteral {
-            span: range,
-            target,
-            value,
-            ..
-        }) => {
-            writeln!(
-                f,
-                "{:indent$}NumericLiteral {} {} {}",
-                "",
-                target.text,
-                value.text,
-                span(range)
-            )
-        }
         Some(Expr::TypedLiteral {
             target,
             arguments: values,

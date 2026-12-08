@@ -290,7 +290,6 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
         &inputs.core_permissions,
         &inputs.host_permissions,
         &core,
-        &|expression| evaluation::evaluate(db, expression),
     );
     let modules = module_paths(db, package).clone();
     let keys = scope.keys(modules);
@@ -347,6 +346,7 @@ pub(crate) fn file_model(
     let index = inputs.files.iter().position(|&input| input == file)?;
     let ScopedPackage { scope, models, .. } = package_scope(db, package);
     let mut model = models[index].clone();
+    model.append_body(file_attribute_model(db, package, file, index));
     for &function in diagnostics::file_functions(db, package, file) {
         if let Some(body) = bodies::body_projected_model(db, function) {
             model.append_body(body);
@@ -367,6 +367,24 @@ pub(crate) fn file_model(
             .unwrap_or_default(),
     );
     Some(Arc::new(model))
+}
+
+/// Attribute bodies and typed literal arguments can resolve against the already indexed
+/// declarations. Run them outside package scope, where their bodies can be queried independently.
+#[salsa::tracked(returns(ref), no_eq)]
+fn file_attribute_model(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    index: usize,
+) -> crate::semantic::SemanticModel {
+    let scoped = package_scope(db, package);
+    scoped.scope.check_file_attributes(
+        &item_tree(db, file).ast,
+        index,
+        &scoped.models[index],
+        &|expression| evaluation::evaluate_in_package(db, package, expression),
+    )
 }
 
 /// Interface occurrences in the requesting file, with declaration flags.

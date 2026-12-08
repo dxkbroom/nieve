@@ -330,7 +330,7 @@ impl SemanticModel {
                 CheckedPattern::Case(Constructor::Bool(*value), Vec::new())
             }
             PatternKind::Integer(value) => {
-                let ty = self.default_number(value, false);
+                let ty = self.default_number(value, false, context.body, context.scope);
                 self.check_pattern_type(expected, ty.as_ref(), &value.span);
                 integer_value(&value.text).map_or(
                     CheckedPattern::Opaque,

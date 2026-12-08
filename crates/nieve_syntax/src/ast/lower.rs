@@ -643,34 +643,18 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                     .collect()
             });
             let arguments = arguments(node.child_by_field_name("arguments")?, source);
-            // Numeric and documentation bootstrap consumers still use their original AST
-            // forms. All typed literal spellings share the same concrete rule.
+            // Documentation is still read when the package scope is being constructed.
             if types.is_none()
                 && let [
                     Argument {
                         label: None,
-                        value: Some(value),
+                        value: Some(Expr::String(value)),
                         ..
                     },
                 ] = arguments.as_slice()
+                && target.text == "md"
             {
-                match value {
-                    Expr::String(value) if target.text == "md" => {
-                        return Some(Expr::Markdown(value.clone()));
-                    }
-                    Expr::Integer(value) | Expr::Float(value)
-                        if !target.text.as_str().contains("::") =>
-                    {
-                        let fractional = matches!(&arguments[0].value, Some(Expr::Float(_)));
-                        return Some(Expr::NumericLiteral {
-                            span: node.byte_range(),
-                            target,
-                            value: value.clone(),
-                            fractional,
-                        });
-                    }
-                    _ => {}
-                }
+                return Some(Expr::Markdown(value.clone()));
             }
             Some(Expr::TypedLiteral {
                 span: node.byte_range(),
@@ -978,7 +962,6 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Collection { span, .. }
-        | Expr::NumericLiteral { span, .. }
         | Expr::TypedLiteral { span, .. }
         | Expr::Call { span, .. }
         | Expr::PartialApply { span, .. }

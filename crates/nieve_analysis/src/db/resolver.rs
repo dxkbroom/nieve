@@ -94,6 +94,10 @@ impl Resolver for BodyResolver<'_> {
         literal_targets(self.db, self.package, self.file, name).clone()
     }
 
+    fn numeric_literal(&self, primitive: crate::semantic::Primitive) -> Option<BodyKey> {
+        numeric_literal(self.db, self.package, primitive)
+    }
+
     fn check_attributes(
         &self,
         model: &mut crate::semantic::SemanticModel,
@@ -242,6 +246,15 @@ impl Resolver for BodyResolver<'_> {
 #[salsa::tracked(returns(ref))]
 fn literal_targets(db: &dyn Db, package: PackageData, file: usize, name: Name) -> Vec<BodyKey> {
     package_scope(db, package).scope.literal_targets(file, name)
+}
+
+#[salsa::tracked(returns(copy))]
+fn numeric_literal(
+    db: &dyn Db,
+    package: PackageData,
+    primitive: crate::semantic::Primitive,
+) -> Option<BodyKey> {
+    package_scope(db, package).scope.numeric_literal(primitive)
 }
 
 #[salsa::tracked(returns(copy))]

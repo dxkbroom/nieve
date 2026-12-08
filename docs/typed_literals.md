@@ -5,8 +5,9 @@ compile-time eligibility details remain open. This replaces the original expecte
 `FromTextLiteral` proposal. It preserves the original goals of source-aware interpretation,
 diagnostics, extensibility and integration with loaders.
 
-The checker supports built-in numeric targets and module-level text literals with one positional
-`TextLiteral` parameter. Text literals execute a checked body when used in an expression.
+The checker supports bundled numeric interpreters and module-level literal callables with one
+positional `IntegerLiteral`, `NumberLiteral`, or `TextLiteral` parameter. Explicit literals execute
+a checked body when used in an expression, including attribute arguments.
 See the [string literals reference](reference/syntax/string.md#custom-text-literals) and the
 [numeric literals reference](reference/syntax/numeric.md). The broader signatures and
 type-associated forms below describe the proposed extension model.

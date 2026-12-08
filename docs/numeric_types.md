@@ -1,8 +1,8 @@
 # Numeric types
 
-The checker supports built-in numeric types, default numeric literals, and explicit built-in numeric
-interpretation. Exact arithmetic contracts remain open. See the
-[numeric literals reference](reference/syntax/numeric.md) for the supported syntax.
+The checker supports built-in numeric types, default numeric literals, and explicit numeric
+interpretation through bundled and custom literal callables. Exact arithmetic contracts remain
+open. See the [numeric literals reference](reference/syntax/numeric.md) for the supported syntax.
 
 ## 1. Numeric vocabulary
 

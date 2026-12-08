@@ -9,6 +9,7 @@ const SAMPLE_INTERVAL = 2.5e-3;
 const PORT = #:UInt16(8080);
 const MASK = #:Byte(0xff);
 const OPACITY = #:Float32(0.75);
+const QUALIFIED = #:nv::num::UInt16(0xffff);
 
 function endpoint_port() -> UInt16 {
     PORT

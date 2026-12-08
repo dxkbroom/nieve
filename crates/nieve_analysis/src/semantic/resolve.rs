@@ -7,6 +7,7 @@ pub(crate) use annotation::{
     AttributeCompletion, AttributeParameterCompletion, AttributeTarget,
     DeclarationInfo as AttributeDeclarationInfo, check_uses as check_attribute_uses,
 };
+pub(super) use evaluation::LiteralCall;
 pub(crate) use evaluation::compile_literal_body;
 mod collections;
 mod control_flow;
@@ -108,6 +109,7 @@ pub(crate) trait Resolver: TypeLookup {
         target: AttributeTarget,
     );
     fn literal_targets(&self, name: Name) -> Vec<BodyKey>;
+    fn numeric_literal(&self, primitive: Primitive) -> Option<BodyKey>;
     fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>];
     fn attribute_names(&self) -> Vec<Name>;
     fn allows_compiler_attributes(&self, permission: ProjectPermission) -> bool;
@@ -179,6 +181,13 @@ impl TypeLookup for PackageResolver<'_> {
 }
 
 impl Resolver for PackageResolver<'_> {
+    fn evaluate_literal(
+        &self,
+        expression: crate::eval::Expression,
+    ) -> Option<Result<crate::eval::Value, crate::eval::Error>> {
+        self.evaluator.map(|evaluate| evaluate(expression))
+    }
+
     fn evaluate_const(
         &self,
         expression: crate::eval::Expression,
@@ -191,6 +200,10 @@ impl Resolver for PackageResolver<'_> {
 
     fn literal_targets(&self, name: Name) -> Vec<BodyKey> {
         self.package.literal_targets(self.file, name)
+    }
+
+    fn numeric_literal(&self, primitive: Primitive) -> Option<BodyKey> {
+        self.package.numeric_literal(primitive)
     }
 
     fn check_attributes(
@@ -717,7 +730,6 @@ pub(crate) fn analyze_scope(
     core_permissions: &[ProjectPermission],
     host_permissions: &HashMap<Arc<str>, Vec<ProjectPermission>>,
     core: &Arc<CoreTypes>,
-    evaluate: &crate::eval::Evaluate<'_>,
 ) -> (PackageScope, Vec<SemanticModel>) {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
     let modules = Modules::new(files, origins, core_permissions, host_permissions);
@@ -1057,6 +1069,38 @@ pub(crate) fn analyze_scope(
         .iter()
         .map(|names| build_families(names, &functions, &declarations, &mut models))
         .collect();
+    let mut numeric_literals = HashMap::new();
+    for (&(file, declaration, _), function) in declarations.iter().zip(&functions) {
+        if function.role != Some(CallableRole::NumericLiteral) {
+            continue;
+        }
+        if let Some(Type::Builtin(primitive)) = function.return_type
+            && function.public
+            && modules.core_module(file).is_some()
+            && declaration.phase == ast::CallablePhase::Literal
+            && let [parameter] = function.parameters.as_slice()
+            && [LangItem::IntegerLiteral, LangItem::NumberLiteral]
+                .iter()
+                .any(|role| {
+                    lang_items
+                        .get(role)
+                        .is_some_and(|ty| parameter.ty.as_ref() == Some(ty))
+                })
+            && let std::collections::hash_map::Entry::Vacant(entry) =
+                numeric_literals.entry(primitive)
+        {
+            entry.insert(function.body);
+        } else {
+            models[file].report(
+                "nv::semantic::lang_item",
+                "each numeric primitive can have one public literal callable".into(),
+                declaration
+                    .name
+                    .as_ref()
+                    .map_or(declaration.span.clone(), |name| name.span.clone()),
+            );
+        }
+    }
     let attribute_imports = super::imports::resolve_imports(
         &modules,
         files,
@@ -1080,13 +1124,13 @@ pub(crate) fn analyze_scope(
         let model = &mut models[file];
         let trusted = modules.has_permission(file, ProjectPermission::Intrinsics);
         let mut allowed = Vec::new();
-        if function.body.is_none() {
-            if trusted {
-                allowed.extend_from_slice(core::INTRINSIC_ATTRIBUTES);
-            }
-            if modules.has_permission(file, ProjectPermission::LangItems) {
-                allowed.push(super::lang::ATTRIBUTE);
-            }
+        if function.body.is_none() && trusted {
+            allowed.extend_from_slice(core::INTRINSIC_ATTRIBUTES);
+        }
+        if (function.body.is_none() || function.phase == ast::CallablePhase::Literal)
+            && modules.has_permission(file, ProjectPermission::LangItems)
+        {
+            allowed.push(super::lang::ATTRIBUTE);
         }
         core::check_annotations(&function.annotations, &allowed, model);
         if function.body.is_none() && !trusted {
@@ -1319,6 +1363,17 @@ pub(crate) fn analyze_scope(
     }
     let mut function_files: Vec<_> = declarations.iter().map(|(file, _, _)| *file).collect();
     function_files.extend(records.iter().map(|record| record.file));
+    let mut annotated_functions = vec![Vec::new(); files.len()];
+    for (index, &(file, function, _)) in declarations.iter().enumerate() {
+        if !function.annotations.is_empty()
+            || function
+                .parameters
+                .iter()
+                .any(|parameter| !parameter.annotations.is_empty())
+        {
+            annotated_functions[file].push(index);
+        }
+    }
     paths.extend(
         declarations[paths.len()..]
             .iter()
@@ -1340,6 +1395,7 @@ pub(crate) fn analyze_scope(
         families,
         names,
         literals,
+        numeric_literals,
         types,
         records,
         record_positions,
@@ -1348,6 +1404,7 @@ pub(crate) fn analyze_scope(
         collection_impls,
         implementation_scopes,
         function_files,
+        annotated_functions,
         inherent_named,
         traits,
         lang_items,
@@ -1400,7 +1457,7 @@ pub(crate) fn analyze_scope(
         }
     }
 
-    annotation::check(files, &mut scope, &mut models, &attribute_imports, evaluate);
+    annotation::index(files, &mut scope, &mut models, &attribute_imports);
 
     // Collect the types first, so defaults can call functions declared later in the file.
     let scope_for = |file: usize, function| scope.scope(file, Some(function));
@@ -1510,6 +1567,7 @@ pub(crate) struct PackageScope {
     pub(super) families: Vec<Families>,
     names: Vec<Families>,
     literals: HashMap<(usize, Name), Vec<BodyKey>>,
+    numeric_literals: HashMap<Primitive, BodyKey>,
     pub(super) types: Vec<TypeScope>,
     pub(super) records: Vec<Record>,
     record_positions: HashMap<ItemKey, usize>,
@@ -1518,6 +1576,7 @@ pub(crate) struct PackageScope {
     collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
+    annotated_functions: Vec<Vec<usize>>,
     inherent_named: HashMap<(MethodOwner, Name), Vec<usize>>,
     traits: traits::Traits,
     lang_items: HashMap<LangItem, Type>,
@@ -1532,6 +1591,18 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn numeric_literal(&self, primitive: Primitive) -> Option<BodyKey> {
+        self.numeric_literals.get(&primitive).copied()
+    }
+    pub(crate) fn check_file_attributes(
+        &self,
+        ast: &SourceFile,
+        file: usize,
+        base: &SemanticModel,
+        evaluate: &crate::eval::Evaluate<'_>,
+    ) -> SemanticModel {
+        annotation::check_file(ast, self, file, base, evaluate)
+    }
     pub(crate) fn literal_targets(&self, file: usize, target: Name) -> Vec<BodyKey> {
         let path = normalize(target.as_str());
         let (owner, name) = match path.rsplit_once("::") {
@@ -2123,11 +2194,12 @@ fn build_function(
         .error_type
         .as_ref()
         .and_then(|ty| model.resolve_type(ty, &type_parameters, Some(binder), types));
-    let role = if bundled && function.body.is_none() {
-        CallableRole::resolve(&function.annotations, model)
-    } else {
-        None
-    };
+    let role =
+        if bundled && (function.body.is_none() || function.phase == ast::CallablePhase::Literal) {
+            CallableRole::resolve(&function.annotations, model)
+        } else {
+            None
+        };
     let contracts = if function.annotations.is_empty() {
         Vec::new()
     } else {
@@ -2164,7 +2236,8 @@ fn build_function(
         && (!matches!(parameters.as_slice(), [parameter]
             if parameter.label.is_none() && parameter.binding.is_some()
                 && !parameter.mutable && !parameter.has_default
-                && lang_items.get(&LangItem::TextLiteral).is_some_and(|ty| parameter.ty.as_ref() == Some(ty)))
+                && LangItem::LITERAL_INPUTS.iter().any(|role| lang_items.get(role)
+                    .is_some_and(|ty| parameter.ty.as_ref() == Some(ty))))
             || return_type.is_none()
             || function.body.is_none()
             || effect_clause
@@ -3513,12 +3586,7 @@ impl SemanticModel {
                     self.effects.push(effect);
                 }
             } else {
-                if binding.ty.is_some()
-                    && matches!(
-                        value,
-                        Expr::NumericLiteral { .. } | Expr::TypedLiteral { .. }
-                    )
-                {
+                if binding.ty.is_some() && matches!(value, Expr::TypedLiteral { .. }) {
                     self.report("nv::semantic::typed_literal_annotation", "a binding initialized directly by a typed literal cannot have a type annotation".into(), expression_span(value));
                 }
                 actual = self.resolve_expected(value, expected.as_ref(), body, scope);
@@ -3566,7 +3634,6 @@ impl SemanticModel {
             | Expr::Float(_)
             | Expr::String(_)
             | Expr::Markdown(_)
-            | Expr::NumericLiteral { .. }
             | Expr::TypedLiteral { .. }
             | Expr::Boolean(_)
             | Expr::Unit(_) => true,
@@ -3960,28 +4027,33 @@ impl SemanticModel {
         default
     }
 
-    fn default_number(&mut self, value: &Literal, fractional: bool) -> Option<Type> {
+    fn default_number(
+        &mut self,
+        value: &Literal,
+        fractional: bool,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
         let kind = if fractional {
             LiteralDefault::Fractional
         } else {
             LiteralDefault::Integer
         };
         let name = self.literal_default(kind, &value.span)?;
-        self.number(name, value, fractional)
-    }
-
-    fn number(&mut self, target: Name, value: &Literal, fractional: bool) -> Option<Type> {
-        let primitive = self.core.info(target.as_str()).map(|info| info.primitive);
-        if let Err(message) = super::literals::number_type(
-            primitive,
-            target.as_str(),
-            value.text.as_str(),
-            fractional,
-        ) {
-            self.report("nv::semantic::numeric_literal", message, value.span.clone());
-            return None;
+        let primitive = self.core.info(name.as_str())?.primitive;
+        match crate::eval::check_default_number(primitive, &value.text) {
+            Some(true) => Some(Type::Builtin(primitive)),
+            Some(false) => {
+                self.report(
+                    "nv::semantic::numeric_literal",
+                    format!("numeric literal is out of range for `{name}`"),
+                    value.span.clone(),
+                );
+                None
+            }
+            None => self
+                .resolve_default_numeric_literal(name, primitive, value, fractional, body, scope),
         }
-        self.core.builtin_type(target.as_str())
     }
 
     fn string(&mut self, value: &Literal) -> Option<Type> {
@@ -4113,14 +4185,8 @@ impl SemanticModel {
                     result
                 }
             }
-            Expr::Integer(value) => self.default_number(value, false),
-            Expr::Float(value) => self.default_number(value, true),
-            Expr::NumericLiteral {
-                target,
-                value,
-                fractional,
-                ..
-            } => self.number(target.text, value, *fractional),
+            Expr::Integer(value) => self.default_number(value, false, body, scope),
+            Expr::Float(value) => self.default_number(value, true, body, scope),
             Expr::TypedLiteral {
                 target,
                 type_arguments,
@@ -6807,7 +6873,6 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         Expr::Lambda { span, .. }
         | Expr::Dollar { span, .. }
         | Expr::Collection { span, .. }
-        | Expr::NumericLiteral { span, .. }
         | Expr::TypedLiteral { span, .. }
         | Expr::Call { span, .. }
         | Expr::PartialApply { span, .. }

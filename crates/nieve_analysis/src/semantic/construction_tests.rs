@@ -292,6 +292,26 @@ function default_float() -> Float64 { 1e5 }
 }
 
 #[test]
+fn a_numeric_alias_uses_the_range_in_its_literal_declaration() {
+    let source = indoc! {r#"
+        const VALUE = #:Byte(255);
+    "#};
+    let mut analyzed = crate::test_support::Analyzed::source(source);
+    assert!(analyzed.diagnostics().is_empty());
+    analyzed.edit_bundled(|source| source.replace(r#"let max = "255";"#, r#"let max = "254";"#));
+    let diagnostics = analyzed.diagnostics();
+    let [diagnostic] = diagnostics.as_slice() else {
+        panic!("{diagnostics:?}");
+    };
+    assert_eq!(diagnostic.code, "nv::semantic::numeric_literal");
+    assert_eq!(
+        diagnostic.message,
+        "numeric literal is out of range for `Byte`"
+    );
+    assert_eq!(&source[diagnostic.span.clone()], "255");
+}
+
+#[test]
 fn checks_contextual_explicit_and_custom_collection_construction() {
     let source = r#"
 struct Readings { values: Vec<Int> }

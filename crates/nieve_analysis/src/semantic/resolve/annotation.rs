@@ -118,24 +118,18 @@ pub(crate) struct DeclarationInfo {
 type Catalog = std::collections::BTreeMap<usize, VisibleAttributes>;
 pub(super) type VisibleAttributes = HashMap<Name, Vec<Arc<DeclarationInfo>>>;
 
-pub(super) fn check(
+pub(super) fn index(
     files: &[Input<'_>],
     package: &mut PackageScope,
     models: &mut [SemanticModel],
     imports: &[super::super::imports::ImportedAttributes],
-    evaluator: &crate::eval::Evaluate<'_>,
 ) {
     let catalog = declarations(files, package, models);
     package.attributes = (0..files.len())
         .map(|file| visible_names(&package.modules, &catalog, file, &imports[file]))
         .collect();
-    let mut callables = vec![Vec::new(); files.len()];
-    for (index, (file, function, _)) in package.declarations.iter().enumerate() {
-        callables[*file].push((index, function.as_ref()));
-    }
-    for (file, (ast, _)) in files.iter().enumerate() {
-        let model = &mut models[file];
-        model.visible_attributes = package.attributes[file]
+    for (model, visible) in models.iter_mut().zip(&package.attributes) {
+        model.visible_attributes = visible
             .iter()
             .flat_map(|(path, declarations)| {
                 declarations.iter().map(|declaration| AttributeCompletion {
@@ -147,116 +141,134 @@ pub(super) fn check(
         model.visible_attributes.sort_by(|left, right| {
             (&left.name, &left.signature).cmp(&(&right.name, &right.signature))
         });
-        let resolver = PackageResolver {
-            evaluator: Some(evaluator),
-            ..package.scope(file, None)
-        };
-        let mut check = |annotations: &[Annotation], target| {
-            check_uses(model, &resolver, file, annotations, target);
-        };
-        for annotation in &ast.inner_annotations {
-            if !package
-                .modules
-                .scope_schema
-                .contains(annotation.annotation.name.text.as_str())
-            {
-                check(
-                    std::slice::from_ref(&annotation.annotation),
-                    AttributeTarget::Module,
-                );
-            }
+    }
+}
+
+pub(super) fn check_file(
+    ast: &SourceFile,
+    package: &PackageScope,
+    file: usize,
+    base: &SemanticModel,
+    evaluator: &crate::eval::Evaluate<'_>,
+) -> SemanticModel {
+    let mut result = empty_model(&base.core);
+    result.doc_attribute.clone_from(&base.doc_attribute);
+    result.diagnostics.clone_from(&base.diagnostics);
+    let model = &mut result;
+    let resolver = PackageResolver {
+        evaluator: Some(evaluator),
+        ..package.scope(file, None)
+    };
+    let mut check = |annotations: &[Annotation], target| {
+        check_uses(model, &resolver, file, annotations, target);
+    };
+    for annotation in &ast.inner_annotations {
+        if !package
+            .modules
+            .scope_schema
+            .contains(annotation.annotation.name.text.as_str())
+        {
+            check(
+                std::slice::from_ref(&annotation.annotation),
+                AttributeTarget::Module,
+            );
         }
-        for item in &ast.structs {
-            check(&item.annotations, AttributeTarget::Struct);
-            for field in &item.fields {
-                check(&field.annotations, AttributeTarget::Field);
-            }
+    }
+    for item in &ast.structs {
+        check(&item.annotations, AttributeTarget::Struct);
+        for field in &item.fields {
+            check(&field.annotations, AttributeTarget::Field);
         }
-        for item in &ast.enums {
-            check(&item.annotations, AttributeTarget::Enum);
-            for variant in &item.variants {
-                check(&variant.annotations, AttributeTarget::Variant);
-                if let ast::EnumPayload::Named(fields) = &variant.payload {
-                    for field in fields {
-                        check(&field.annotations, AttributeTarget::Field);
-                    }
+    }
+    for item in &ast.enums {
+        check(&item.annotations, AttributeTarget::Enum);
+        for variant in &item.variants {
+            check(&variant.annotations, AttributeTarget::Variant);
+            if let ast::EnumPayload::Named(fields) = &variant.payload {
+                for field in fields {
+                    check(&field.annotations, AttributeTarget::Field);
                 }
             }
         }
-        for item in &ast.traits {
-            check(&item.annotations, AttributeTarget::Trait);
-        }
-        for item in &ast.types {
-            check(&item.annotations, AttributeTarget::TypeAlias);
-        }
-        for item in &ast.operations {
-            check(&item.annotations, AttributeTarget::Operation);
-        }
-        for item in &ast.constants {
-            check(&item.annotations, AttributeTarget::Constant);
-        }
-        for annotations in ast
-            .inherent_impls
+    }
+    for item in &ast.traits {
+        check(&item.annotations, AttributeTarget::Trait);
+    }
+    for item in &ast.types {
+        check(&item.annotations, AttributeTarget::TypeAlias);
+    }
+    for item in &ast.operations {
+        check(&item.annotations, AttributeTarget::Operation);
+    }
+    for item in &ast.constants {
+        check(&item.annotations, AttributeTarget::Constant);
+    }
+    for annotations in ast
+        .inherent_impls
+        .iter()
+        .map(|item| &item.annotations)
+        .chain(ast.trait_impls.iter().map(|item| &item.annotations))
+        .chain(ast.operation_impls.iter().map(|item| &item.annotations))
+        .chain(ast.collection_impls.iter().map(|item| &item.annotations))
+    {
+        check(annotations, AttributeTarget::Implementation);
+    }
+    let mut ordinals = HashMap::new();
+    for item in &ast.attributes {
+        let index = ordinals.entry(item.name.text).or_insert(0);
+        let owner = package
+            .attribute_family(file, item.name.text)
             .iter()
-            .map(|item| &item.annotations)
-            .chain(ast.trait_impls.iter().map(|item| &item.annotations))
-            .chain(ast.operation_impls.iter().map(|item| &item.annotations))
-            .chain(ast.collection_impls.iter().map(|item| &item.annotations))
-        {
-            check(annotations, AttributeTarget::Implementation);
-        }
-        let mut ordinals = HashMap::new();
-        for item in &ast.attributes {
-            let index = ordinals.entry(item.name.text).or_insert(0);
-            let owner = catalog
-                .get(&file)
-                .and_then(|names| names.get(&item.name.text))
-                .and_then(|family| family.get(*index));
-            *index += 1;
-            let resolver = PackageResolver {
-                attribute_owner: owner.map(|def| &def.callable),
-                evaluator: Some(evaluator),
-                ..package.scope(file, None)
-            };
+            .find(|declaration| {
+                declaration.key.file.index() == file && declaration.key.ordinal == *index
+            });
+        *index += 1;
+        let resolver = PackageResolver {
+            attribute_owner: owner.map(|def| &def.callable),
+            evaluator: Some(evaluator),
+            ..package.scope(file, None)
+        };
+        check_uses(
+            model,
+            &resolver,
+            file,
+            &item.annotations,
+            AttributeTarget::Attribute,
+        );
+        for parameter in &item.parameters {
             check_uses(
                 model,
                 &resolver,
                 file,
-                &item.annotations,
-                AttributeTarget::Attribute,
+                &parameter.annotations,
+                AttributeTarget::Parameter,
             );
-            for parameter in &item.parameters {
-                check_uses(
-                    model,
-                    &resolver,
-                    file,
-                    &parameter.annotations,
-                    AttributeTarget::Parameter,
-                );
-            }
-        }
-        for &(index, function) in &callables[file] {
-            let resolver = PackageResolver {
-                evaluator: Some(evaluator),
-                ..package.scope(file, Some(index))
-            };
-            let target = if matches!(package.paths[index], NodePath::Function(_)) {
-                AttributeTarget::Function
-            } else {
-                AttributeTarget::Method
-            };
-            check_uses(model, &resolver, file, &function.annotations, target);
-            for parameter in &function.parameters {
-                check_uses(
-                    model,
-                    &resolver,
-                    file,
-                    &parameter.annotations,
-                    AttributeTarget::Parameter,
-                );
-            }
         }
     }
+    for &index in &package.annotated_functions[file] {
+        let (_, function, _) = &package.declarations[index];
+        let resolver = PackageResolver {
+            evaluator: Some(evaluator),
+            ..package.scope(file, Some(index))
+        };
+        let target = if matches!(package.paths[index], NodePath::Function(_)) {
+            AttributeTarget::Function
+        } else {
+            AttributeTarget::Method
+        };
+        check_uses(model, &resolver, file, &function.annotations, target);
+        for parameter in &function.parameters {
+            check_uses(
+                model,
+                &resolver,
+                file,
+                &parameter.annotations,
+                AttributeTarget::Parameter,
+            );
+        }
+    }
+    result.diagnostics.drain(..base.diagnostics.len());
+    result
 }
 
 pub(crate) fn check_uses(
@@ -899,7 +911,7 @@ fn read_constant(
                     probe.string(value);
                 }
                 Expr::Integer(value) => {
-                    probe.default_number(value, false);
+                    probe.default_number(value, false, body, scope);
                 }
                 _ => {}
             }

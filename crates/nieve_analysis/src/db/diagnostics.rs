@@ -74,6 +74,12 @@ pub fn file_diagnostics(
     );
     let evaluate = |expression| super::evaluation::evaluate_in_package(db, package, expression);
     diagnostics.extend(scoped.models[index].scoped_literal_diagnostics(&evaluate));
+    diagnostics.extend(
+        super::file_attribute_model(db, package, file, index)
+            .diagnostics()
+            .iter()
+            .cloned(),
+    );
     let spans = item_span_map(db, file);
     for diagnostic in &mut diagnostics {
         diagnostic.span =

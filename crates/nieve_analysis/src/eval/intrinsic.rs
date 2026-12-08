@@ -1,6 +1,7 @@
 //! Implementations explicitly available in the compile-time phase.
 
 use super::{ErrorKind, Value};
+use crate::semantic::literals;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Intrinsic {
@@ -16,6 +17,10 @@ pub(crate) enum Intrinsic {
     EqualString,
     LessString,
     DecodeText,
+    IntegerFits,
+    IntegerValue,
+    Float32Value,
+    Float64Value,
     Throw,
 }
 
@@ -34,6 +39,10 @@ impl Intrinsic {
             "string.equals" => Self::EqualString,
             "string.less_than" => Self::LessString,
             "literal.decode_text" => Self::DecodeText,
+            "literal.integer_fits" => Self::IntegerFits,
+            "literal.integer_value" => Self::IntegerValue,
+            "literal.float32_value" => Self::Float32Value,
+            "literal.float64_value" => Self::Float64Value,
             "control.throw" => Self::Throw,
             _ => return None,
         })
@@ -57,6 +66,35 @@ impl Intrinsic {
                 crate::semantic::literals::string_value(source)
                     .map(Value::String)
                     .ok_or(ErrorKind::MalformedText)
+            }
+            (
+                Self::IntegerFits,
+                [
+                    Value::IntegerLiteral(source),
+                    Value::String(min),
+                    Value::String(max),
+                ],
+            ) => {
+                let min = literals::integer_token(min).ok_or(ErrorKind::Unsupported)?;
+                let max = literals::integer_token(max).ok_or(ErrorKind::Unsupported)?;
+                let fits = literals::integer_token(source).is_some_and(|value| {
+                    (!value.0 || min.0)
+                        && compare_integers(value, min).is_ge()
+                        && compare_integers(value, max).is_le()
+                });
+                Ok(Value::Boolean(fits))
+            }
+            (Self::IntegerValue, [Value::IntegerLiteral(source)]) => {
+                let (negative, magnitude) =
+                    literals::integer_token(source).ok_or(ErrorKind::Overflow)?;
+                Ok(Value::Integer {
+                    negative: negative && magnitude != 0,
+                    magnitude,
+                })
+            }
+            (Self::Float32Value | Self::Float64Value, [Value::NumberLiteral(source)]) => {
+                let value = float_value(source, self == Self::Float32Value)?;
+                Ok(Value::Float(value.to_bits()))
             }
             (Self::EqualBool, [Value::Boolean(left), Value::Boolean(right)]) => {
                 Ok(Value::Boolean(left == right))
@@ -111,6 +149,38 @@ fn int64(value: &Value) -> Result<i64, ErrorKind> {
     else {
         return Err(ErrorKind::Unsupported);
     };
-    let magnitude = i128::try_from(magnitude).map_err(|_| ErrorKind::Overflow)?;
-    i64::try_from(if negative { -magnitude } else { magnitude }).map_err(|_| ErrorKind::Overflow)
+    signed_int64(negative, magnitude).ok_or(ErrorKind::Overflow)
+}
+
+pub(super) fn signed_int64(negative: bool, magnitude: u128) -> Option<i64> {
+    let magnitude = i128::try_from(magnitude).ok()?;
+    i64::try_from(if negative { -magnitude } else { magnitude }).ok()
+}
+
+pub(super) fn float_value(source: &str, narrow: bool) -> Result<f64, ErrorKind> {
+    if !literals::is_decimal(source) {
+        return Err(ErrorKind::NonDecimal);
+    }
+    let digits = literals::without_separators(source);
+    let value = if narrow {
+        digits.parse::<f32>().map(f64::from)
+    } else {
+        digits.parse::<f64>()
+    };
+    value
+        .ok()
+        .filter(|value| value.is_finite())
+        .ok_or(ErrorKind::Overflow)
+}
+
+fn compare_integers(
+    (left_negative, left): (bool, u128),
+    (right_negative, right): (bool, u128),
+) -> std::cmp::Ordering {
+    match (left_negative && left != 0, right_negative && right != 0) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        (true, true) => right.cmp(&left),
+        (false, false) => left.cmp(&right),
+    }
 }

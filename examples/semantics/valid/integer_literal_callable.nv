@@ -1,0 +1,11 @@
+literal byte_fits(_ source: nv::lang::literals::IntegerLiteral) -> Bool {
+    nv::lang::literals::integer_fits(source, "0", "255")
+}
+
+const FITS = #:byte_fits(0xff);
+const TOO_LARGE = #:byte_fits(0x100);
+
+attribute byte_value(_ value: UInt8);
+
+#[byte_value(#:Byte(0xff))]
+function mask() -> UInt8 { #:Byte(0xff) }

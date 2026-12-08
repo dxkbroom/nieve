@@ -49,7 +49,13 @@ pub(crate) fn builtin_type_documentation_with_core(
     if offset >= root.end_byte() {
         return None;
     }
-    let token = root.descendant_for_byte_range(offset, offset + 1)?;
+    let member = root.descendant_for_byte_range(offset, offset + 1)?;
+    let owner = member.parent()?;
+    let token = if owner.kind() == "qualified_name" && member.next_named_sibling().is_none() {
+        owner
+    } else {
+        member
+    };
     let parent = token.parent()?;
     let field = match parent.kind() {
         "type_name" => "name",
@@ -72,9 +78,10 @@ pub(crate) fn builtin_type_documentation_with_core(
     if token.is_missing() || parent.child_by_field_name(field)? != token {
         return None;
     }
-    let span = token.byte_range();
+    let span = member.byte_range();
     let name = source.get(span.clone())?;
-    let info = core.info(name)?;
+    let path = crate::semantic::normalize(source.get(token.byte_range())?);
+    let info = core.info(&path)?;
     let signature = if info.parameters.is_empty() {
         name.to_owned()
     } else {

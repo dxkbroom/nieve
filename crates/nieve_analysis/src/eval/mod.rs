@@ -9,6 +9,21 @@ use nieve_base::Name;
 pub(crate) use crate::semantic::constant::ConstValue as Value;
 pub(crate) use intrinsic::Intrinsic;
 
+pub(crate) fn check_default_number(
+    primitive: crate::semantic::Primitive,
+    source: &str,
+) -> Option<bool> {
+    match primitive {
+        crate::semantic::Primitive::Int64 => Some(
+            crate::semantic::literals::integer_token(source)
+                .and_then(|(negative, magnitude)| intrinsic::signed_int64(negative, magnitude))
+                .is_some(),
+        ),
+        crate::semantic::Primitive::Float64 => Some(intrinsic::float_value(source, false).is_ok()),
+        _ => None,
+    }
+}
+
 pub(crate) const FUEL_LIMIT: u32 = 10_000;
 pub(crate) const DEPTH_LIMIT: u16 = 128;
 
@@ -86,6 +101,7 @@ pub(crate) enum ErrorKind {
     Overflow,
     DivideByZero,
     MalformedText,
+    NonDecimal,
     InvalidLiteral,
     Thrown(Option<String>),
 }
@@ -392,7 +408,8 @@ fn copy_value(fuel: &mut u32, value: &Value, span: &Range<usize>) -> Result<Valu
             Value::String(text)
             | Value::TextLiteral(text)
             | Value::Markdown(text)
-            | Value::Number { source: text, .. } => u32::try_from(text.len() / 64)
+            | Value::IntegerLiteral(text)
+            | Value::NumberLiteral(text) => u32::try_from(text.len() / 64)
                 .unwrap_or(u32::MAX)
                 .saturating_add(1),
             _ => 1,

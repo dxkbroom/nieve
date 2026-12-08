@@ -96,7 +96,13 @@ impl SemanticModel {
         body: Body<'_>,
         scope: Scope<'_>,
     ) -> Option<Type> {
-        let targets = scope.resolver.literal_targets(target.text);
+        let mut targets = scope.resolver.literal_targets(target.text);
+        if targets.is_empty()
+            && let Some(info) = self.core.info(target.text.as_str())
+            && let Some(key) = scope.resolver.numeric_literal(info.primitive)
+        {
+            targets.push(key);
+        }
         let [key] = targets.as_slice() else {
             let message = if targets.is_empty() {
                 format!("no visible literal callable named `{}`", target.text)
@@ -111,32 +117,36 @@ impl SemanticModel {
             return None;
         };
         let function = scope.resolver.function(*key);
-        let binding = match (function.parameters.as_slice(), arguments) {
-            (
-                [parameter],
-                [
-                    Argument {
-                        label: None,
-                        value: Some(Expr::String(source)),
-                        ..
-                    },
-                ],
-            ) if parameter.label.is_none()
-                && scope
-                    .resolver
-                    .lang_type(LangItem::TextLiteral)
-                    .is_some_and(|ty| parameter.ty.as_ref() == Some(ty)) =>
-            {
-                Value::TextLiteral(source.text.to_string())
+        let numeric = function.role == Some(CallableRole::NumericLiteral);
+        let binding = match arguments {
+            [
+                Argument {
+                    label: None,
+                    value: Some(token),
+                    ..
+                },
+            ] => {
+                let binding = bind_literal_source(scope.resolver, function, token);
+                if numeric && binding.is_none() && matches!(token, Expr::Float(_)) {
+                    self.report(
+                        "nv::semantic::numeric_literal",
+                        format!("`{}` requires an integer literal", target.text),
+                        expression_span(token),
+                    );
+                    return None;
+                }
+                binding.map(|binding| (binding, expression_span(token)))
             }
-            _ => {
-                self.report(
-                    "nv::semantic::literal_argument",
-                    "this literal callable needs one unlabeled source token of its declared input type".into(),
-                    span.clone(),
-                );
-                return None;
-            }
+            _ => None,
+        };
+        let Some((binding, input_span)) = binding else {
+            self.report(
+                "nv::semantic::literal_argument",
+                "this literal callable needs one unlabeled source token of its declared input type"
+                    .into(),
+                span.clone(),
+            );
+            return None;
         };
         let types = types.unwrap_or_default();
         if types.len() != function.type_parameters.len() {
@@ -164,23 +174,66 @@ impl SemanticModel {
             })
             .collect::<Option<Vec<_>>>()?;
         let returned = function.return_type.as_ref()?.substitute(&types)?;
-        self.references.push(Reference {
-            span: target.span.clone(),
-            target: function.definition,
-            kind: SymbolKind::Function,
-        });
-        self.literal_calls
-            .insert(span.clone(), (*key, binding.clone()));
-        if body.function.phase == ast::CallablePhase::Runtime
-            && let Some(Err(error)) = scope.resolver.evaluate_literal(Expression {
-                span: span.clone(),
-                kind: Kind::Literal(*key, binding),
-            })
-        {
-            self.diagnostics.push(literal_diagnostic(error));
-            return None;
+        if !numeric {
+            self.references.push(Reference {
+                span: target.span.clone(),
+                target: function.definition,
+                kind: SymbolKind::Function,
+            });
         }
-        Some(returned)
+        let call = LiteralCall {
+            key: *key,
+            input: binding,
+            numeric: numeric.then_some((target.text, input_span)),
+        };
+        self.check_literal(span, call, body, scope)
+            .then_some(returned)
+    }
+
+    pub(super) fn resolve_default_numeric_literal(
+        &mut self,
+        name: Name,
+        primitive: Primitive,
+        value: &Literal,
+        fractional: bool,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let key = scope.resolver.numeric_literal(primitive)?;
+        let token = if fractional {
+            Expr::Float(value.clone())
+        } else {
+            Expr::Integer(value.clone())
+        };
+        let input = bind_literal_source(scope.resolver, scope.resolver.function(key), &token)?;
+        let call = LiteralCall {
+            key,
+            input,
+            numeric: Some((name, value.span.clone())),
+        };
+        self.check_literal(&value.span, call, body, scope)
+            .then_some(Type::Builtin(primitive))
+    }
+
+    fn check_literal(
+        &mut self,
+        span: &Range<usize>,
+        call: LiteralCall,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> bool {
+        let checked = if body.function.phase == ast::CallablePhase::Runtime
+            && let Some(Err(error)) = scope
+                .resolver
+                .evaluate_literal(call.expression(span.clone()))
+        {
+            self.diagnostics.push(call.diagnostic(error));
+            false
+        } else {
+            true
+        };
+        self.literal_calls.insert(span.clone(), call);
+        checked
     }
 
     /// File-level expressions have their types checked while building scope. Evaluate their
@@ -189,26 +242,81 @@ impl SemanticModel {
         &self,
         evaluate: &eval::Evaluate<'_>,
     ) -> impl Iterator<Item = Diagnostic> {
-        self.literal_calls
-            .iter()
-            .filter_map(move |(span, (key, input))| {
-                evaluate(Expression {
-                    span: span.clone(),
-                    kind: Kind::Literal(*key, input.clone()),
-                })
+        self.literal_calls.iter().filter_map(move |(span, call)| {
+            evaluate(call.expression(span.clone()))
                 .err()
-                .map(literal_diagnostic)
-            })
+                .map(|error| call.diagnostic(error))
+        })
     }
 }
 
-fn literal_diagnostic(error: Error) -> Diagnostic {
-    let thrown = matches!(error.kind, ErrorKind::Thrown(_));
-    let mut diagnostic = diagnostic(error);
-    if thrown {
-        diagnostic.code = "nv::semantic::literal_thrown";
+fn bind_literal_source(
+    resolver: &dyn Resolver,
+    function: &FunctionInfo,
+    token: &Expr,
+) -> Option<Value> {
+    let [parameter] = function.parameters.as_slice() else {
+        return None;
+    };
+    let ty = parameter.ty.as_ref()?;
+    if parameter.label.is_some() {
+        return None;
     }
-    diagnostic
+    Some(match token {
+        Expr::String(source) if resolver.lang_type(LangItem::TextLiteral) == Some(ty) => {
+            Value::TextLiteral(source.text.to_string())
+        }
+        Expr::Integer(source) if resolver.lang_type(LangItem::IntegerLiteral) == Some(ty) => {
+            Value::IntegerLiteral(source.text.to_string())
+        }
+        Expr::Integer(source) | Expr::Float(source)
+            if resolver.lang_type(LangItem::NumberLiteral) == Some(ty) =>
+        {
+            Value::NumberLiteral(source.text.to_string())
+        }
+        _ => return None,
+    })
+}
+
+#[derive(Clone)]
+pub(in crate::semantic) struct LiteralCall {
+    key: BodyKey,
+    input: Value,
+    numeric: Option<(Name, Range<usize>)>,
+}
+
+impl LiteralCall {
+    fn expression(&self, span: Range<usize>) -> Expression {
+        Expression {
+            span,
+            kind: Kind::Literal(self.key, self.input.clone()),
+        }
+    }
+
+    fn diagnostic(&self, error: Error) -> Diagnostic {
+        if let Some((target, span)) = &self.numeric {
+            let message = match error.kind {
+                ErrorKind::Thrown(_) | ErrorKind::Overflow => {
+                    Some(format!("numeric literal is out of range for `{target}`"))
+                }
+                ErrorKind::NonDecimal => Some(format!("`{target}` requires decimal input")),
+                _ => None,
+            };
+            if let Some(message) = message {
+                return Diagnostic {
+                    code: "nv::semantic::numeric_literal",
+                    message,
+                    span: span.clone(),
+                };
+            }
+        }
+        let thrown = matches!(error.kind, ErrorKind::Thrown(_));
+        let mut diagnostic = diagnostic(error);
+        if thrown {
+            diagnostic.code = "nv::semantic::literal_thrown";
+        }
+        diagnostic
+    }
 }
 
 fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
@@ -236,6 +344,10 @@ fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
         ErrorKind::DivideByZero => (
             "nv::eval::arithmetic",
             "division by zero during compile-time evaluation".into(),
+        ),
+        ErrorKind::NonDecimal => (
+            "nv::semantic::numeric_literal",
+            "a floating-point literal requires decimal input".into(),
         ),
         ErrorKind::MalformedText => (
             "nv::eval::malformed_text",
@@ -265,7 +377,7 @@ struct Lowering<'a> {
     calls: HashMap<Range<usize>, &'a super::super::effects::Effect>,
     enumerations: HashMap<Range<usize>, ItemKey>,
     variants: HashMap<usize, (usize, ItemKey, Name)>,
-    literal_calls: &'a HashMap<Range<usize>, (BodyKey, Value)>,
+    literal_calls: &'a HashMap<Range<usize>, LiteralCall>,
     remaining: Cell<u32>,
 }
 
@@ -294,11 +406,8 @@ impl Lowering<'_> {
         }
         let next = depth + 1;
         let lower = |expression| self.expression(expression, next);
-        if let Some((key, value)) = self.literal_calls.get(&span) {
-            return Ok(Expression {
-                span,
-                kind: Kind::Literal(*key, value.clone()),
-            });
+        if let Some(call) = self.literal_calls.get(&span) {
+            return Ok(call.expression(span));
         }
         let kind = match term {
             Expr::Name(name) => {
@@ -430,16 +539,6 @@ impl Lowering<'_> {
                     variant,
                     self.arguments(arguments.as_deref().unwrap_or_default(), next, &span)?,
                 )
-            }
-            Expr::NumericLiteral {
-                value, fractional, ..
-            } => {
-                let term = if *fractional {
-                    Expr::Float(value.clone())
-                } else {
-                    Expr::Integer(value.clone())
-                };
-                Kind::Value(Value::read(&term, &|_| None).map_err(|_| unsupported())?)
             }
             Expr::Integer(_)
             | Expr::Float(_)

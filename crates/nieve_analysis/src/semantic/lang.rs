@@ -66,10 +66,15 @@ pub(crate) enum LangItem {
     ContractTypeTest,
     ProjectName,
     TextLiteral,
+    IntegerLiteral,
+    NumberLiteral,
     Reference(ReferenceKind),
 }
 
 impl LangItem {
+    pub(super) const LITERAL_INPUTS: [Self; 3] =
+        [Self::TextLiteral, Self::IntegerLiteral, Self::NumberLiteral];
+
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Result => "result",
@@ -88,6 +93,8 @@ impl LangItem {
             Self::ContractTypeTest => "contract_type_test",
             Self::ProjectName => "project_name",
             Self::TextLiteral => "text_literal",
+            Self::IntegerLiteral => "integer_literal",
+            Self::NumberLiteral => "number_literal",
             Self::Reference(kind) => kind.role(),
         }
     }
@@ -95,7 +102,13 @@ impl LangItem {
     pub(super) fn is_opaque(name: &str) -> bool {
         matches!(
             Self::parse(name),
-            Some(Self::ContractTypeTest | Self::ProjectName | Self::TextLiteral)
+            Some(
+                Self::ContractTypeTest
+                    | Self::ProjectName
+                    | Self::TextLiteral
+                    | Self::IntegerLiteral
+                    | Self::NumberLiteral
+            )
         )
     }
 
@@ -117,6 +130,8 @@ impl LangItem {
             Self::ContractTypeTest,
             Self::ProjectName,
             Self::TextLiteral,
+            Self::IntegerLiteral,
+            Self::NumberLiteral,
         ]
         .into_iter()
         .find(|role| role.name() == name)
@@ -144,9 +159,14 @@ impl LangItem {
                 Type::Trait(ty),
             ) => (ty.key, ty.arity),
             (Self::Entry, Type::Struct(ty)) => (ty.key, ty.arity),
-            (Self::ContractTypeTest | Self::ProjectName | Self::TextLiteral, Type::Opaque(key)) => {
-                (*key, 0)
-            }
+            (
+                Self::ContractTypeTest
+                | Self::ProjectName
+                | Self::TextLiteral
+                | Self::IntegerLiteral
+                | Self::NumberLiteral,
+                Type::Opaque(key),
+            ) => (*key, 0),
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
             _ => return false,
         };
@@ -161,6 +181,8 @@ impl LangItem {
             | Self::ContractTypeTest
             | Self::ProjectName
             | Self::TextLiteral
+            | Self::IntegerLiteral
+            | Self::NumberLiteral
             | Self::Reference(_) => 0,
             _ => 1,
         };
@@ -194,6 +216,7 @@ impl OperationRole {
 /// Callable roles used by semantic analysis independently of the execution hook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum CallableRole {
+    NumericLiteral,
     Try,
     TryReport,
     Is,
@@ -218,6 +241,7 @@ impl CallableRole {
             "result_map" => Self::ResultMap,
             "result_map_err" => Self::ResultMapErr,
             "iterator_next" => Self::IteratorNext,
+            "numeric_literal" => Self::NumericLiteral,
             _ => {
                 let annotation = annotations
                     .iter()

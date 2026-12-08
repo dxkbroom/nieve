@@ -13,10 +13,8 @@ pub(crate) enum ConstValue {
         magnitude: u128,
     },
     Float(u64),
-    Number {
-        target: Name,
-        source: String,
-    },
+    IntegerLiteral(String),
+    NumberLiteral(String),
     String(String),
     TextLiteral(String),
     Markdown(String),
@@ -73,10 +71,6 @@ impl ConstValue {
                     .map_err(|_| expression)?;
                 Self::Float(value.to_bits())
             }
-            Expr::NumericLiteral { target, value, .. } => Self::Number {
-                target: target.text,
-                source: value.text.to_string(),
-            },
             Expr::String(literal) => {
                 Self::String(literals::string_value(&literal.text).ok_or(expression)?)
             }
