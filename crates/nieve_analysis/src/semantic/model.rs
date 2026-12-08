@@ -226,6 +226,7 @@ pub(crate) struct AttributeValue {
     pub(crate) attribute: ItemKey,
     pub(crate) span: Range<usize>,
     pub(crate) value: super::constant::ConstValue,
+    pub(crate) value_type: Option<Type>,
     pub(crate) retention: AttributeRetention,
 }
 
@@ -236,17 +237,37 @@ pub(crate) enum AttributeRetention {
     Runtime,
 }
 
+fn documentation_text(value: &AttributeValue) -> Option<&str> {
+    use super::constant::ConstValue;
+    let ConstValue::Record { fields, .. } = &value.value else {
+        return None;
+    };
+    let [(_, text)] = fields.as_slice() else {
+        return None;
+    };
+    match text {
+        ConstValue::String(text) => Some(text),
+        ConstValue::Record { fields, .. } => match fields.as_slice() {
+            [(_, ConstValue::String(markdown))] => Some(markdown),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Resolved declarations, references and semantic diagnostics for one source file.
 #[derive(Clone)]
 pub struct SemanticModel {
     pub(crate) deferred_attributes: Vec<(super::AttributeTarget, Vec<crate::ast::Annotation>)>,
     pub(super) literal_calls: HashMap<Range<usize>, super::resolve::LiteralCall>,
+    pub(super) entity_values: HashMap<Range<usize>, super::constant::ConstValue>,
     /// Evaluated attribute values and their semantic attachment targets.
     pub(crate) attribute_values: Vec<(DefKey, AttributeValue)>,
     pub(crate) visible_attributes: Vec<super::AttributeCompletion>,
     pub(super) doc_attribute: Option<Arc<super::attributes::DocumentationAttribute>>,
     pub(super) declarations: Vec<Declaration>,
     pub(super) documentation: HashMap<DefKey, String>,
+    pub(super) documentation_sources: Vec<(DefKey, DefKey)>,
     pub(super) provenance: HashMap<DefKey, String>,
     pub(super) references: Vec<Reference>,
     pub(super) diagnostics: Vec<Diagnostic>,
@@ -353,30 +374,34 @@ impl SemanticModel {
         &self,
         values: &'a [AttributeValue],
     ) -> Option<&'a str> {
-        use super::constant::ConstValue;
         let key = self.doc_attribute.as_ref()?.key;
-        let value = values.iter().find(|value| value.attribute == key)?;
-        let ConstValue::Record { fields, .. } = &value.value else {
-            return None;
-        };
-        let [(_, text)] = fields.as_slice() else {
-            return None;
-        };
-        match text {
-            ConstValue::String(text) => Some(text),
-            ConstValue::Record { fields, .. } => match fields.as_slice() {
-                [(_, ConstValue::String(markdown))] => Some(markdown),
-                _ => None,
-            },
-            _ => None,
-        }
+        values
+            .iter()
+            .filter(|value| value.attribute == key)
+            .find_map(documentation_text)
     }
 
-    pub(super) fn annotation_documentation(
-        &self,
-        annotations: &[crate::ast::Annotation],
-    ) -> Option<String> {
-        self.documentation_signature()?.documentation(annotations)
+    pub(crate) fn read_documentation(&mut self, resolve: impl Fn(DefKey) -> Option<String>) {
+        let Some(key) = self.doc_attribute.as_ref().map(|attribute| attribute.key) else {
+            return;
+        };
+        for (owner, value) in &self.attribute_values {
+            if value.attribute == key
+                && let Some(text) = documentation_text(value)
+            {
+                self.documentation
+                    .entry(*owner)
+                    .or_insert_with(|| text.to_owned());
+            }
+        }
+        for &(owner, source) in &self.documentation_sources {
+            if let std::collections::hash_map::Entry::Vacant(entry) =
+                self.documentation.entry(owner)
+                && let Some(text) = resolve(source)
+            {
+                entry.insert(text);
+            }
+        }
     }
     pub(crate) fn effect_targets(
         &self,

@@ -117,6 +117,16 @@ pub(crate) struct DeclarationInfo {
     completion: AttributeCompletion,
 }
 
+impl DeclarationInfo {
+    fn value_type(&self) -> Option<&Type> {
+        if self.has_body {
+            self.callable.return_type.as_ref()
+        } else {
+            None
+        }
+    }
+}
+
 type Catalog = std::collections::BTreeMap<usize, VisibleAttributes>;
 pub(super) type VisibleAttributes = HashMap<Name, Vec<Arc<DeclarationInfo>>>;
 
@@ -146,21 +156,51 @@ pub(super) fn index(
     }
 }
 
-pub(super) fn check_file(
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Attachment {
+    target: AttributeTarget,
+    annotations: Vec<Annotation>,
+    context: Option<BodyKey>,
+}
+
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct AttributeIndex {
+    pub(crate) order: Vec<DefKey>,
+    pub(crate) sites: HashMap<DefKey, Vec<Attachment>>,
+}
+
+impl AttributeIndex {
+    fn insert(
+        &mut self,
+        owner: DefKey,
+        annotations: &[Annotation],
+        target: AttributeTarget,
+        context: Option<BodyKey>,
+    ) {
+        if annotations.is_empty() {
+            return;
+        }
+        self.sites
+            .entry(owner)
+            .or_insert_with(|| {
+                self.order.push(owner);
+                Vec::new()
+            })
+            .push(Attachment {
+                target,
+                annotations: annotations.to_vec(),
+                context,
+            });
+    }
+}
+
+pub(super) fn index_attachments(
     ast: &SourceFile,
     package: &PackageScope,
     file: usize,
     base: &SemanticModel,
-    evaluator: &crate::eval::Evaluate<'_>,
-) -> SemanticModel {
-    let mut result = empty_model(&base.core);
-    result.doc_attribute.clone_from(&base.doc_attribute);
-    result.diagnostics.clone_from(&base.diagnostics);
-    let model = &mut result;
-    let resolver = PackageResolver {
-        evaluator: Some(evaluator),
-        ..package.scope(file, None)
-    };
+) -> AttributeIndex {
+    let mut result = AttributeIndex::default();
     let positions = std::cell::OnceCell::<HashMap<usize, DefKey>>::new();
     let file_body = BodyKey::File(FileId::new(file));
     let owner_at = |annotations: &[Annotation], name: Option<&Text>| -> Option<DefKey> {
@@ -181,7 +221,7 @@ pub(super) fn check_file(
             return;
         };
         let owner = owner.unwrap_or_else(|| site_key(file_body, first));
-        check_uses(model, &resolver, file, annotations, target, owner);
+        result.insert(owner, annotations, target, None);
     };
     for annotation in &ast.inner_annotations {
         if !package
@@ -274,78 +314,105 @@ pub(super) fn check_file(
     let mut ordinals = HashMap::new();
     for item in &ast.attributes {
         let index = ordinals.entry(item.name.text).or_insert(0);
-        let owner = package
-            .attribute_family(file, item.name.text)
-            .iter()
-            .find(|declaration| {
-                declaration.key.file.index() == file && declaration.key.ordinal == *index
-            });
         let key = ItemKey::attribute(file, item.name.text, *index);
         *index += 1;
-        let resolver = PackageResolver {
-            attribute_owner: owner.map(|def| &def.callable),
-            evaluator: Some(evaluator),
-            ..package.scope(file, None)
-        };
-        check_uses(
-            model,
-            &resolver,
-            file,
+        let context = Some(BodyKey::Item(key));
+        result.insert(
+            DefKey::Item(key),
             &item.annotations,
             AttributeTarget::Attribute,
-            DefKey::Item(key),
+            context,
         );
+        let owner = FunctionKey {
+            attribute: true,
+            file: key.file,
+            name: key.name,
+            overload: key.ordinal,
+        };
         for (index, parameter) in item.parameters.iter().enumerate() {
-            let owner = FunctionKey {
-                attribute: true,
-                file: key.file,
-                name: key.name,
-                overload: key.ordinal,
-            };
-            check_uses(
-                model,
-                &resolver,
-                file,
+            result.insert(
+                DefKey::Parameter { owner, index },
                 &parameter.annotations,
                 AttributeTarget::Parameter,
-                DefKey::Parameter { owner, index },
+                context,
             );
         }
     }
     for &index in &package.annotated_functions[file] {
         let (_, function, _) = &package.declarations[index];
-        let resolver = PackageResolver {
-            evaluator: Some(evaluator),
-            ..package.scope(file, Some(index))
-        };
         let target = if matches!(package.paths[index], NodePath::Function(_)) {
             AttributeTarget::Function
         } else {
             AttributeTarget::Method
         };
         let info = &package.functions[index];
-        check_uses(
-            model,
-            &resolver,
-            file,
-            &function.annotations,
-            target,
-            info.definition,
-        );
-        for (index, parameter) in function.parameters.iter().enumerate() {
-            let Some(owner) = info.key() else { continue };
+        let context = Some(info.body);
+        result.insert(info.definition, &function.annotations, target, context);
+        if let Some(owner) = info.key() {
+            for (index, parameter) in function.parameters.iter().enumerate() {
+                result.insert(
+                    DefKey::Parameter { owner, index },
+                    &parameter.annotations,
+                    AttributeTarget::Parameter,
+                    context,
+                );
+            }
+        }
+    }
+    result
+}
+
+pub(super) fn check_attached(
+    package: &PackageScope,
+    file: usize,
+    base: &SemanticModel,
+    owner: DefKey,
+    sites: &[Attachment],
+    filter: Option<&Type>,
+    evaluator: &crate::eval::Evaluate<'_>,
+) -> SemanticModel {
+    let mut model = empty_model(&base.core);
+    model.doc_attribute.clone_from(&base.doc_attribute);
+    model.diagnostics.extend(
+        base.diagnostics
+            .iter()
+            .filter(|diagnostic| {
+                diagnostic.code == "nv::semantic::annotation"
+                    && sites.iter().any(|site| {
+                        site.annotations
+                            .iter()
+                            .any(|annotation| annotation.name.span == diagnostic.span)
+                    })
+            })
+            .cloned(),
+    );
+    let existing = model.diagnostics.len();
+    for site in sites {
+        let resolver = match site.context {
+            Some(BodyKey::Item(key)) if key.kind == ItemKind::Attribute => {
+                package.attribute_scope(key, Some(evaluator))
+            }
+            context => Some(PackageResolver {
+                evaluator: Some(evaluator),
+                ..package.scope(file, context.and_then(|key| package.callable_position(key)))
+            }),
+        };
+        if let Some(resolver) = resolver {
             check_uses(
-                model,
+                &mut model,
                 &resolver,
                 file,
-                &parameter.annotations,
-                AttributeTarget::Parameter,
-                DefKey::Parameter { owner, index },
+                &site.annotations,
+                Application {
+                    target: site.target,
+                    owner,
+                    filter,
+                },
             );
         }
     }
-    result.diagnostics.drain(..base.diagnostics.len());
-    result
+    model.diagnostics.drain(..existing);
+    model
 }
 
 fn site_key(body: BodyKey, first: &Annotation) -> DefKey {
@@ -369,23 +436,44 @@ pub(crate) fn check_site_uses(
             resolver,
             file,
             annotations,
-            target,
-            site_key(body, first),
+            Application {
+                target,
+                owner: site_key(body, first),
+                filter: None,
+            },
         );
     }
 }
 
-pub(crate) fn check_uses(
+#[derive(Clone, Copy)]
+struct Application<'a> {
+    target: AttributeTarget,
+    owner: DefKey,
+    filter: Option<&'a Type>,
+}
+
+fn accepts_reflected_type(filter: Option<&Type>, actual: Option<&Type>) -> bool {
+    filter.is_none_or(|filter| *filter == Type::Builtin(Primitive::Any) || Some(filter) == actual)
+}
+
+fn check_uses(
     model: &mut SemanticModel,
     resolver: &dyn Resolver,
     file: usize,
     annotations: &[Annotation],
-    target: AttributeTarget,
-    owner: DefKey,
+    application: Application<'_>,
 ) {
     for annotation in annotations {
         let path = normalize(annotation.name.text.as_str());
         let overloads = resolver.attribute_family(Name::new(&path));
+        if application.filter.is_some()
+            && !overloads.iter().any(|definition| {
+                accepts_reflected_type(application.filter, definition.value_type())
+                    || (definition.has_body && !definition.callable.type_parameters.is_empty())
+            })
+        {
+            continue;
+        }
         if overloads.is_empty() {
             let mut message = format!("unknown attribute `{path}`");
             if let Some(suggestion) =
@@ -422,7 +510,7 @@ pub(crate) fn check_uses(
             }
             continue;
         }
-        model.check_attribute(annotation, target, overloads, resolver, file, owner);
+        model.check_attribute(annotation, overloads, resolver, file, application);
     }
 }
 
@@ -501,9 +589,6 @@ fn declare(
     declaration.signature = signature.clone().into();
     declaration.id = DefKey::Item(key);
     declaration.kind = SymbolKind::Attribute;
-    if let Some(docs) = model.annotation_documentation(&item.annotations) {
-        model.documentation.insert(DefKey::Item(key), docs);
-    }
     let targets = declared_targets(item, model);
     let arguments = callable
         .parameters
@@ -738,12 +823,16 @@ impl SemanticModel {
     fn check_attribute(
         &mut self,
         annotation: &Annotation,
-        target: AttributeTarget,
         overloads: &[Arc<DeclarationInfo>],
         resolver: &dyn Resolver,
         file: usize,
-        owner: DefKey,
+        application: Application<'_>,
     ) {
+        let Application {
+            target,
+            owner,
+            filter,
+        } = application;
         let span = &annotation.name.span;
         let name = annotation.name.text;
         let arguments = match &annotation.content {
@@ -912,6 +1001,12 @@ impl SemanticModel {
         }
         match matches.as_slice() {
             [(definition, slots, substitutions, masked, values, references)] => {
+                let value_type = definition
+                    .value_type()
+                    .and_then(|ty| ty.substitute(substitutions));
+                if !accepts_reflected_type(filter, value_type.as_ref()) {
+                    return;
+                }
                 self.contextual_arguments(
                     masked,
                     body,
@@ -958,6 +1053,7 @@ impl SemanticModel {
                             attribute: definition.key,
                             span: span.clone(),
                             value,
+                            value_type,
                             retention: Default::default(),
                         },
                     )),

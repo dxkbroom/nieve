@@ -1,0 +1,41 @@
+struct Marker {
+    rank: Int,
+}
+
+attribute mark(_ rank: Int) -> Marker {
+    Marker(rank: rank)
+}
+
+attribute tagged(_ name: String);
+
+#[mark(42)]
+#[tagged("primary")]
+struct Subject {}
+
+attribute inspect() -> Vec<Marker> {
+    nv::lang::reflect::attributes<Marker>(of: Subject)
+}
+
+attribute inventory() -> Vec<TypeRef> {
+    nv::lang::reflect::items_with<Marker>()
+}
+
+attribute all() -> Vec<Any> {
+    nv::lang::reflect::attributes<Any>(of: Subject)
+}
+
+attribute total() -> Int {
+    var rank = 0;
+    for item in nv::lang::reflect::items_with<Marker>() {
+        for marker in nv::lang::reflect::attributes<Marker>(of: item) {
+            rank = add(rank, marker.rank);
+        }
+    }
+    rank
+}
+
+#[inspect]
+#[inventory]
+#[all]
+#[total]
+struct Catalog {}

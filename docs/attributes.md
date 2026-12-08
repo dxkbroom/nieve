@@ -188,6 +188,16 @@ order. `nv::lang::reflect::variants<T>()` returns an instantiated enum's variant
 fields. A field descriptor includes its name, rendered type, zero-based index, and opaque
 `FieldRef` identity. Positional enum payloads use `"0"` as the field name.
 
+`nv::lang::reflect::attributes<A>(of: Subject)` returns the values of `Subject`'s attributes
+whose declared result type is `A`. Use `Any` to read every stored value, including the argument
+records of bodyless attributes. The `of:` argument accepts a visible type name or a `TypeRef`
+value.
+
+`nv::lang::reflect::items_with<A>()` returns a `Vec<TypeRef>` for types with matching values in
+the package containing the reflection call. Pass those references to `attributes<A>` to read
+their values. If reaching a value requires evaluating an application that depends on that same
+value, the checker reports `nv::semantic::reflection_cycle`.
+
 For example, the field reported for `Box<String>` below has type `String`.
 
 ```nieve

@@ -4,7 +4,7 @@ mod annotation;
 mod entity;
 mod evaluation;
 pub(crate) use annotation::{
-    AttributeCompletion, AttributeParameterCompletion, AttributeTarget,
+    Attachment, AttributeCompletion, AttributeIndex, AttributeParameterCompletion, AttributeTarget,
     DeclarationInfo as AttributeDeclarationInfo, check_site_uses as check_attribute_uses,
 };
 pub(super) use evaluation::LiteralCall;
@@ -91,6 +91,7 @@ enum CallKind<'call> {
 }
 
 pub(crate) trait Resolver: TypeLookup {
+    fn source_file(&self) -> usize;
     fn evaluate_const(
         &self,
         expression: crate::eval::Expression,
@@ -186,6 +187,10 @@ impl TypeLookup for PackageResolver<'_> {
 }
 
 impl Resolver for PackageResolver<'_> {
+    fn source_file(&self) -> usize {
+        self.file
+    }
+
     fn evaluate_literal(
         &self,
         expression: crate::eval::Expression,
@@ -478,15 +483,17 @@ fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
     }
 }
 
-fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
+pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
         deferred_attributes: Vec::new(),
         literal_calls: HashMap::new(),
+        entity_values: HashMap::new(),
         doc_attribute: None,
         visible_attributes: Vec::new(),
         attribute_values: Vec::new(),
         declarations: Vec::new(),
         documentation: HashMap::new(),
+        documentation_sources: Vec::new(),
         provenance: HashMap::new(),
         references: Vec::new(),
         diagnostics: Vec::new(),
@@ -854,9 +861,6 @@ pub(crate) fn analyze_scope(
                     SymbolKind::BuiltinType
                 },
             });
-            if let Some(docs) = models[file].annotation_documentation(&ty.annotations) {
-                models[file].documentation.insert(id, docs);
-            }
             if let Some(path) = &modules.names[file] {
                 models[file]
                     .provenance
@@ -1849,14 +1853,25 @@ impl PackageScope {
     pub(crate) fn numeric_literal(&self, primitive: Primitive) -> Option<BodyKey> {
         self.numeric_literals.get(&primitive).copied()
     }
-    pub(crate) fn check_file_attributes(
+    pub(crate) fn index_attachments(
         &self,
         ast: &SourceFile,
         file: usize,
         base: &SemanticModel,
+    ) -> AttributeIndex {
+        annotation::index_attachments(ast, self, file, base)
+    }
+
+    pub(crate) fn check_attached_attributes(
+        &self,
+        file: usize,
+        base: &SemanticModel,
+        owner: DefKey,
+        sites: &[Attachment],
+        filter: Option<&Type>,
         evaluate: &crate::eval::Evaluate<'_>,
     ) -> SemanticModel {
-        annotation::check_file(ast, self, file, base, evaluate)
+        annotation::check_attached(self, file, base, owner, sites, filter, evaluate)
     }
     pub(crate) fn literal_targets(&self, file: usize, target: Name) -> Vec<BodyKey> {
         let path = normalize(target.as_str());
@@ -2162,6 +2177,96 @@ impl PackageScope {
         );
     }
 
+    pub(crate) fn label_contracts(&self, file: usize, model: &mut SemanticModel) {
+        use super::{attribute_render, constant::ConstValue};
+        use std::fmt::Write as _;
+
+        let Some((type_test, negation)) = self.contract_schema(file).predicates() else {
+            return;
+        };
+        let mut applications = HashMap::<DefKey, Vec<_>>::new();
+        for (owner, value) in &model.attribute_values {
+            let DefKey::Function(key) = *owner else {
+                continue;
+            };
+            let Some(index) = self.callable_position(BodyKey::Function(key)) else {
+                continue;
+            };
+            let function = &self.functions[index];
+            if let Some(contract) = function
+                .contracts
+                .iter()
+                .find(|contract| contract.span == value.span)
+            {
+                applications
+                    .entry(*owner)
+                    .or_default()
+                    .push((contract, function, value));
+            }
+        }
+        if applications.is_empty() {
+            return;
+        }
+        for declaration in &mut model.declarations {
+            let Some(mut values) = applications.remove(&declaration.id) else {
+                continue;
+            };
+            values.sort_by_cached_key(|(contract, _, _)| contract.contract.order_key());
+            let mut prefix = String::new();
+            for (_, function, value) in values {
+                let ConstValue::Record { fields, .. } = &value.value else {
+                    continue;
+                };
+                let Some(attribute) = self
+                    .attribute_family(value.attribute.file.index(), value.attribute.name)
+                    .iter()
+                    .find(|attribute| attribute.key == value.attribute)
+                else {
+                    continue;
+                };
+                let Some(namespace) = self.modules.names[value.attribute.file.index()]
+                    .as_deref()
+                    .and_then(|path| path.strip_prefix("nv::lang::"))
+                else {
+                    continue;
+                };
+                let name = format!("{namespace}::{}", value.attribute.name);
+                let binding = |parameter| {
+                    let DefKey::Parameter { index, .. } = parameter else {
+                        return None;
+                    };
+                    function
+                        .parameters
+                        .get(index)?
+                        .binding
+                        .as_ref()
+                        .map(|binding| binding.text)
+                };
+                let printer = attribute_render::Printer {
+                    binding: &binding,
+                    type_test,
+                    negation,
+                };
+                let Some(arguments) = fields
+                    .iter()
+                    .zip(&attribute.callable.parameters)
+                    .map(|((_, value), parameter)| Some((parameter.label, printer.value(value)?)))
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    continue;
+                };
+                attribute_render::write_application(&mut prefix, &name, arguments)
+                    .expect("writing to String");
+            }
+            if !prefix.is_empty() {
+                prefix
+                    .write_str(&declaration.signature)
+                    .expect("writing to String");
+                declaration.signature = prefix.into();
+            }
+        }
+    }
+
     /// The callables each initializer delegates to, from the effects of `models`: every file's
     /// model before bodies and every body.
     pub(crate) fn delegations<'a>(
@@ -2374,10 +2479,6 @@ fn build_function(
         intrinsics,
     } = source;
     let signature = header(function, source);
-    let declaration = model.declarations.len();
-    if let Some(docs) = model.annotation_documentation(&function.annotations) {
-        model.documentation.insert(DefKey::Function(key), docs);
-    }
     if let Some(name) = &function.name {
         model.declarations.push(Declaration {
             id: DefKey::Function(key),
@@ -2575,12 +2676,6 @@ fn build_function(
             |ty| model.resolve_type(ty, &type_parameters, Some(binder), types),
         );
         model.diagnostics.extend(diagnostics);
-        if function.name.is_some() && !contracts.is_empty() {
-            let metadata = Contracts::from_declarations(&contracts);
-            let attributes =
-                std::fmt::from_fn(|f| metadata.render(f, |slot| slots.get(slot)?.name));
-            model.declarations[declaration].signature = format!("{attributes}{signature}").into();
-        }
         contracts
     };
     let effect_clause = function
@@ -2884,6 +2979,67 @@ impl SemanticModel {
             })
             .collect();
         (true, types)
+    }
+
+    fn reflection_type_argument(
+        &mut self,
+        callee: &Expr,
+        arguments: &[Argument],
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let [argument] = arguments else { return None };
+        argument.label.as_ref()?;
+        let (Expr::Name(callee), Some(reference @ Expr::Name(name))) =
+            (callee, argument.value.as_ref())
+        else {
+            return None;
+        };
+        if self.has_local(callee.text.as_str(), callee.span.start)
+            || body.function.bindings.contains_key(&callee.text)
+        {
+            return None;
+        }
+        let family = if let Some((module, name)) = callee.text.as_str().rsplit_once("::") {
+            Cow::Owned(scope.resolver.qualified(module, name.trim())?)
+        } else {
+            scope.resolver.family(callee.text)?
+        };
+        let [target] = family.as_ref() else {
+            return None;
+        };
+        let function = scope.resolver.function(*target);
+        if function.const_intrinsic != Some(crate::eval::Intrinsic::ReflectAttributes)
+            || self.has_local(name.text.as_str(), name.span.start)
+            || body.function.bindings.contains_key(&name.text)
+            || scope.resolver.pattern_constant(name.text).is_some()
+            || scope.resolver.constant(name.text).is_some()
+        {
+            return None;
+        }
+        let [parameter] = function.parameters.as_slice() else {
+            return None;
+        };
+        if argument.label.as_ref().map(|label| label.text) != parameter.label {
+            return None;
+        }
+        let expected @ Type::EntityRef(super::ReferenceKind::Type, _) = parameter.ty.as_ref()?
+        else {
+            return None;
+        };
+        let mut references = Vec::new();
+        let value = entity::read(
+            self,
+            scope.resolver,
+            reference,
+            expected,
+            None,
+            &mut references,
+        )
+        .ok()?;
+        self.references.extend(references);
+        self.entity_values.insert(expression_span(reference), value);
+        Some(expected.clone())
     }
 
     fn argument_types(
@@ -4828,8 +4984,15 @@ impl SemanticModel {
                 {
                     return self.call_deferred(handler, name, span.clone(), arguments, body, scope);
                 }
-                let (contextual, mut argument_types) =
-                    self.prepare_arguments(arguments, body, scope);
+                let (contextual, mut argument_types) = callee
+                    .as_deref()
+                    .and_then(|callee| {
+                        self.reflection_type_argument(callee, arguments, body, scope)
+                    })
+                    .map_or_else(
+                        || self.prepare_arguments(arguments, body, scope),
+                        |ty| (false, vec![Some(ty)]),
+                    );
                 if !contextual
                     && let Some(Expr::Name(name)) = callee.as_deref()
                     && let Some(family) = scope.resolver.family(name.text)

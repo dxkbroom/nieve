@@ -70,6 +70,11 @@ Attribute bodies can call `nv::lang::reflect::fields<T>()` for a struct or
 `nv::lang::reflect::variants<T>()` for an enum. For a generic type such as `Box<String>`,
 reflection uses the member types after substituting the type arguments.
 
+Use `nv::lang::reflect::attributes<A>(of: Subject)` to read attribute values of type `A` from
+a type declaration. Use `nv::lang::reflect::items_with<A>()` to find matching types in the current
+package. Pass one of the returned `TypeRef` values as the `of:` argument to inspect that type.
+`Any` includes all stored values, including argument records from bodyless attributes.
+
 ## Entity references
 
 An attribute parameter can ask for a name in a particular namespace. Use `ModuleRef` for a

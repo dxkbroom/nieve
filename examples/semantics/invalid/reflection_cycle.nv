@@ -1,0 +1,6 @@
+attribute inspect() -> Vec<Any> {
+    nv::lang::reflect::attributes<Any>(of: Subject)
+}
+
+#[inspect]
+struct Subject {}

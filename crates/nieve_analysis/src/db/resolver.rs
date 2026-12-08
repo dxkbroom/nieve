@@ -74,6 +74,10 @@ impl TypeLookup for BodyResolver<'_> {
 }
 
 impl Resolver for BodyResolver<'_> {
+    fn source_file(&self) -> usize {
+        self.file
+    }
+
     fn evaluate_literal(
         &self,
         expression: crate::eval::Expression,

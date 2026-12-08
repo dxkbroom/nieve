@@ -20,3 +20,9 @@ pub function fields<T>() -> Vec<Field>;
 
 #[compiler::intrinsic("reflect.variants")]
 pub function variants<T>() -> Vec<Variant>;
+
+#[compiler::intrinsic("reflect.attributes")]
+pub function attributes<A>(of item: TypeRef) -> Vec<A>;
+
+#[compiler::intrinsic("reflect.items_with")]
+pub function items_with<A>() -> Vec<TypeRef>;

@@ -1,14 +1,11 @@
 use std::sync::Arc;
 
-use crate::ast::{
-    Annotation, AnnotationContent, Argument, AttributeDeclaration, CallablePhase, Expr, Literal,
-    ParameterLabel, SourceFile,
-};
+use crate::ast::{Annotation, AttributeDeclaration, CallablePhase, ParameterLabel, SourceFile};
 use nieve_base::Name;
 
 use super::{
-    DefKey, ItemKey, SemanticModel, Type, core, def_key::ItemKind, literals::string_value,
-    module::Modules, records::TypeScope, source_text::Input, types::Primitive,
+    ItemKey, ItemKind, SemanticModel, Type, core, module::Modules, records::TypeScope,
+    source_text::Input, types::Primitive,
 };
 
 const DOCUMENTATION_ROLE: &str = "documentation";
@@ -104,44 +101,6 @@ impl DocumentationSignature {
             .any(|name| name == item.name.text.as_str())
     }
 
-    pub(super) fn literal<'a>(&self, item: &'a Annotation) -> Option<&'a Literal> {
-        match (self.argument, &item.content) {
-            (TextArgument::Markdown(names), AnnotationContent::Arguments(arguments)) => {
-                let [
-                    Argument {
-                        label: None,
-                        value:
-                            Some(Expr::TypedLiteral {
-                                target,
-                                type_arguments: None,
-                                arguments,
-                                ..
-                            }),
-                        ..
-                    },
-                ] = arguments.as_slice()
-                else {
-                    return None;
-                };
-                if !names.contains(&target.text) {
-                    return None;
-                }
-                match arguments.as_slice() {
-                    [
-                        Argument {
-                            label: None,
-                            value: Some(Expr::String(literal)),
-                            ..
-                        },
-                    ] => Some(literal),
-                    _ => None,
-                }
-            }
-            (TextArgument::String, AnnotationContent::String(literal)) => Some(literal),
-            _ => None,
-        }
-    }
-
     pub(super) fn argument_error(&self) -> String {
         format!(
             "expected a {} literal such as `{}` for `{}`",
@@ -149,13 +108,6 @@ impl DocumentationSignature {
             self.argument.example("Description"),
             self.names[0],
         )
-    }
-
-    pub(super) fn documentation(&self, annotations: &[Annotation]) -> Option<String> {
-        annotations
-            .iter()
-            .filter(|item| self.matches(item))
-            .find_map(|item| string_value(&self.literal(item)?.text))
     }
 }
 
@@ -235,37 +187,18 @@ pub(super) fn collect(
     for (file, (ast, _)) in files.iter().enumerate() {
         let model = &mut models[file];
         model.doc_attribute = Some(Arc::clone(&documentation));
-        for (name, kind, annotations) in ast
+        for annotations in ast
             .enums
             .iter()
-            .map(|item| (item.name.as_ref(), ItemKind::Enum, &item.annotations))
-            .chain(
-                ast.structs
-                    .iter()
-                    .map(|item| (item.name.as_ref(), ItemKind::Struct, &item.annotations)),
-            )
-            .chain(
-                ast.traits
-                    .iter()
-                    .map(|item| (Some(&item.name), ItemKind::Trait, &item.annotations)),
-            )
+            .map(|item| &item.annotations)
+            .chain(ast.structs.iter().map(|item| &item.annotations))
+            .chain(ast.traits.iter().map(|item| &item.annotations))
         {
             core::check_documentation(annotations, model);
-            if let Some(name) = name
-                && let Some(text) = model.annotation_documentation(annotations)
-            {
-                let key = DefKey::Item(ItemKey::new(file, kind, name.text, 0));
-                model.documentation.entry(key).or_insert(text);
-            }
         }
     }
     let model = &mut models[documentation.key.file.index()];
     core::check_annotations(&declaration.annotations, &[super::lang::ATTRIBUTE], model);
-    if let Some(text) = model.annotation_documentation(&declaration.annotations) {
-        model
-            .documentation
-            .insert(DefKey::Item(documentation.key), text);
-    }
 }
 
 fn argument_type_matches(argument: TextArgument, ty: Option<Type>) -> bool {
@@ -439,6 +372,49 @@ mod tests {
                 "nv::semantic::ambiguous_call",
                 "nv::annotation::non_constant_argument"
             ]
+        );
+    }
+
+    #[test]
+    fn formats_the_stored_contract_in_declaration_hover() {
+        let source = indoc! {r#"
+            #[contract::calls_in_place(action, count: .ExactlyOnce)]
+            function run(_ action: function() -> Unit) -> Unit {
+                action();
+            }
+        "#};
+        let analyzed = Analyzed::source(source);
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let declaration = analyzed.symbol_at(source.find("run(").unwrap()).unwrap();
+        assert_eq!(
+            declaration.signature,
+            "#[contract::calls_in_place(action, count: .ExactlyOnce)] function run(_ action: function() -> Unit) -> Unit"
+        );
+    }
+
+    #[test]
+    fn documentation_is_read_from_the_evaluated_attribute() {
+        let source = indoc! {r#"
+            pub const DESCRIPTION = #:md("Expanded **documentation**.");
+            #[meta::doc(DESCRIPTION)]
+            function describe() -> Unit {}
+        "#};
+        let analyzed = Analyzed::source(source);
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let declaration = analyzed
+            .symbol_at(source.find("describe").unwrap())
+            .unwrap();
+        assert_eq!(
+            declaration.documentation.as_deref(),
+            Some("Expanded **documentation**.")
         );
     }
 

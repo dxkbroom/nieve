@@ -54,6 +54,7 @@ fn lowering<'a>(model: &'a SemanticModel, resolver: &'a dyn Resolver) -> Lowerin
         enumerations,
         variants,
         literal_calls: &model.literal_calls,
+        entity_values: &model.entity_values,
         remaining: Cell::new(eval::FUEL_LIMIT),
     }
 }
@@ -698,6 +699,10 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             "nv::semantic::reflection_target",
             "reflection requires a concrete type of the requested kind".into(),
         ),
+        ErrorKind::ReflectionCycle => (
+            eval::REFLECTION_CYCLE_DIAGNOSTIC,
+            "attribute reflection depends on its own result".into(),
+        ),
         ErrorKind::Thrown(message) => (
             "nv::eval::thrown",
             message.map_or_else(
@@ -719,6 +724,7 @@ struct Lowering<'a> {
     enumerations: HashMap<Range<usize>, ItemKey>,
     variants: HashMap<usize, (usize, ItemKey, Name)>,
     literal_calls: &'a HashMap<Range<usize>, LiteralCall>,
+    entity_values: &'a HashMap<Range<usize>, Value>,
     remaining: Cell<u32>,
 }
 
@@ -749,6 +755,12 @@ impl Lowering<'_> {
         let lower = |expression| self.expression(expression, next);
         if let Some(call) = self.literal_calls.get(&span) {
             return Ok(call.expression(span));
+        }
+        if let Some(value) = self.entity_values.get(&span) {
+            return Ok(Expression {
+                span,
+                kind: Kind::Value(value.clone()),
+            });
         }
         let kind = match term {
             Expr::Name(name) => {
@@ -849,12 +861,21 @@ impl Lowering<'_> {
                         let [Some(ty)] = target.target.substitutions.as_slice() else {
                             return Err(unsupported());
                         };
-                        if !arguments.is_empty() {
-                            return Err(unsupported());
-                        }
+                        let item = match (request, arguments.as_slice()) {
+                            (eval::Reflection::Attributes, [argument]) => Some(Box::new(lower(
+                                argument.value.as_ref().ok_or_else(unsupported)?,
+                            )?)),
+                            (_, []) if request != eval::Reflection::Attributes => None,
+                            _ => return Err(unsupported()),
+                        };
                         return Ok(Expression {
                             span,
-                            kind: Kind::Reflect(request, ty.clone()),
+                            kind: Kind::Reflect {
+                                request,
+                                ty: ty.clone(),
+                                item,
+                                from: self.resolver.source_file(),
+                            },
                         });
                     }
                     let receiver = if function.parameters.len() == arguments.len() + 1

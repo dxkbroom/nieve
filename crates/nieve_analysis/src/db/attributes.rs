@@ -3,12 +3,49 @@
 use std::sync::Arc;
 
 use crate::semantic::{
-    AttributeRetention, AttributeValue, BodyKey, DefKey, ItemKey, constant::ConstValue,
+    AttributeIndex, AttributeRetention, AttributeValue, BodyKey, DefKey, ItemKey, SemanticModel,
+    Type, constant::ConstValue,
 };
 
 use super::{
-    Db, PackageData, bodies, effects, file_attribute_model, items, package_inputs, package_scope,
+    Db, PackageData, SourceFile, bodies, effects, file_attribute_model, item_tree, items,
+    package_inputs, package_scope,
 };
+
+#[salsa::tracked(returns(ref))]
+pub(super) fn attachments(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    index: usize,
+) -> AttributeIndex {
+    let scoped = package_scope(db, package);
+    scoped
+        .scope
+        .index_attachments(&item_tree(db, file).ast, index, &scoped.models[index])
+}
+
+#[salsa::tracked(returns(ref), no_eq)]
+pub(super) fn declaration_attributes(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    index: usize,
+    owner: DefKey,
+    filter: Option<Type>,
+) -> Option<SemanticModel> {
+    let sites = attachments(db, package, file, index).sites.get(&owner)?;
+    let scoped = package_scope(db, package);
+    let evaluate = |expression| super::evaluation::evaluate_in_package(db, package, expression);
+    Some(scoped.scope.check_attached_attributes(
+        index,
+        &scoped.models[index],
+        owner,
+        sites,
+        filter.as_ref(),
+        &evaluate,
+    ))
+}
 
 #[salsa::tracked(returns(ref))]
 pub(super) fn attributes_of(
@@ -88,9 +125,19 @@ fn checked_values(db: &dyn Db, package: PackageData, owner: DefKey) -> Arc<[Attr
         {
             collect(&mut values, model);
         }
+    } else if matches!(
+        owner,
+        DefKey::AttributeSite {
+            owner: BodyKey::Item(_),
+            ..
+        }
+    ) {
+        collect(&mut values, file_attribute_model(db, package, file, index));
     } else {
         collect(&mut values, &package_scope(db, package).models[index]);
-        collect(&mut values, file_attribute_model(db, package, file, index));
+        if let Some(model) = declaration_attributes(db, package, file, index, owner, None) {
+            collect(&mut values, model);
+        }
     }
     if !values.is_empty() {
         let spans = items::item_span_map(db, file);
@@ -109,6 +156,54 @@ mod tests {
     use salsa::{Durability, Setter};
 
     use crate::db::{Database, PackageKind, SourceFile, file_diagnostics, file_model, load_core};
+
+    #[test]
+    fn reflects_the_values_and_identity_of_annotated_types() {
+        let mut db = Database::default();
+        let config = load_core(&mut db);
+        let source = include_str!("../../../../examples/semantics/valid/reflect_attributes.nv");
+        let file = SourceFile::parsed(
+            &db,
+            VfsPath::in_memory("/attributes/source.nv"),
+            source.into(),
+            Durability::LOW,
+        );
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/attributes"),
+            PackageKind::Detached,
+            None,
+            vec![file],
+        );
+        config.set_packages(&mut db).to(vec![package]);
+        let model = file_model(&db, package, file).as_ref().unwrap();
+        assert!(model.diagnostics().is_empty(), "{:?}", model.diagnostics());
+        let (catalog, _) = model
+            .occurrence_at(source.find("Catalog").unwrap())
+            .unwrap();
+        let (subject, _) = model
+            .occurrence_at(source.find("struct Subject").unwrap() + "struct ".len())
+            .unwrap();
+        let [inspect, inventory, all, total] = attributes_of(&db, package, catalog).as_ref() else {
+            panic!("expected the four reflection applications");
+        };
+        assert_eq!(
+            inventory.value,
+            ConstValue::List(vec![ConstValue::Type(subject)])
+        );
+        assert_eq!(
+            total.value,
+            ConstValue::Integer {
+                negative: false,
+                magnitude: 42
+            }
+        );
+        assert!(matches!(&inspect.value, ConstValue::List(values)
+            if matches!(values.as_slice(), [ConstValue::Record { owner, .. }] if owner.name == "Marker")));
+        assert!(matches!(&all.value, ConstValue::List(values)
+            if matches!(values.as_slice(), [ConstValue::Record { owner: first, .. }, ConstValue::Record { owner: second, .. }]
+                if first.name == "Marker" && second.name == "tagged")));
+    }
 
     #[test]
     fn projects_bound_arguments_and_returned_values_with_retention() {

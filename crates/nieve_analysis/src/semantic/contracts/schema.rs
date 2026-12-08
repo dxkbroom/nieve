@@ -55,6 +55,13 @@ pub(crate) struct Schema {
 }
 
 impl Schema {
+    pub(crate) fn predicates(&self) -> Option<(&str, &str)> {
+        Some((
+            self.type_tests.first()?.as_str(),
+            self.negations.first()?.as_str(),
+        ))
+    }
+
     pub(in crate::semantic) fn new<'a>(
         files: impl IntoIterator<Item = (usize, &'a str, &'a SourceFile)>,
     ) -> Self {

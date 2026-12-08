@@ -89,6 +89,7 @@ impl ModuleSelection {
                 attribute: self.attribute,
                 span: self.annotation_span.clone(),
                 retention: Default::default(),
+                value_type: None,
                 value: ConstValue::Record {
                     owner: self.attribute,
                     fields: self.fields.into_iter().zip([module, value]).collect(),

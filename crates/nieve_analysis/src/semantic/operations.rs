@@ -22,7 +22,6 @@ type OperationId = ItemKey;
 struct Operation {
     name: Name,
     public: bool,
-    documentation: Option<String>,
     functions: Vec<Contribution>,
 }
 
@@ -130,7 +129,6 @@ impl Operations {
                     Operation {
                         name: operation.name.text,
                         public: operation.public,
-                        documentation: model.annotation_documentation(&operation.annotations),
                         functions: Vec::new(),
                     },
                 );
@@ -145,9 +143,6 @@ impl Operations {
                     .into(),
                     kind: SymbolKind::Operation,
                 });
-                if let Some(docs) = model.annotation_documentation(&operation.annotations) {
-                    model.documentation.insert(declaration(id), docs);
-                }
             }
         }
         operations.bindings.clone_from(&operations.by_module);
@@ -266,12 +261,9 @@ impl Operations {
                 || modules.same_package(file, id.file.index()),
             public: function.public,
         });
-        if let Some(docs) = &operation.documentation {
-            model
-                .documentation
-                .entry(info.definition)
-                .or_insert_with(|| docs.clone());
-        }
+        model
+            .documentation_sources
+            .push((info.definition, declaration(id)));
         if let Some(provider) = &modules.names[file] {
             model.provenance.insert(
                 info.definition,

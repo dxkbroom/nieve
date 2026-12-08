@@ -12,10 +12,18 @@ use super::{core, module::normalize, types::Primitive};
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct BuiltinTypeInfo {
     pub(crate) parameters: Box<[Name]>,
-    pub(crate) description: String,
     pub(super) module: usize,
     pub(super) declaration: usize,
     pub(super) primitive: Primitive,
+}
+
+impl BuiltinTypeInfo {
+    pub(crate) fn key(&self) -> super::DefKey {
+        super::DefKey::BuiltinType {
+            module: self.module,
+            declaration: self.declaration,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -59,22 +67,6 @@ impl CoreTypes {
     /// Panics when the bundled package declares an unknown primitive or a duplicate name, which
     /// is a build defect.
     pub(crate) fn new(asts: &[SourceFile]) -> Self {
-        let doc_literal = super::attributes::documentation_literal(
-            core::SOURCES
-                .iter()
-                .zip(asts)
-                .map(|((module, _), ast)| (*module, ast)),
-        );
-        let documentation = core::SOURCES
-            .iter()
-            .zip(asts)
-            .find_map(|((module, _), ast)| {
-                let item = ast
-                    .attributes
-                    .iter()
-                    .find(|item| super::attributes::is_documentation_role(item))?;
-                super::DocumentationSignature::declared(module, item, doc_literal)
-            });
         let prelude = asts
             .iter()
             .position(super::lang::is_prelude)
@@ -130,10 +122,6 @@ impl CoreTypes {
                     .unwrap_or_else(|| panic!("unknown compiler primitive `{hook}`"));
                 let info = BuiltinTypeInfo {
                     parameters: ty.parameters.iter().map(|name| name.text).collect(),
-                    description: documentation
-                        .as_ref()
-                        .and_then(|doc| doc.documentation(&ty.annotations))
-                        .unwrap_or_default(),
                     primitive,
                     module,
                     declaration,
@@ -157,11 +145,6 @@ impl CoreTypes {
 
     pub(super) fn literal_default(&self, kind: LiteralDefault) -> Option<Name> {
         self.literal_defaults[kind as usize]
-    }
-
-    /// Parse the bundled package and index it. Prefer the analysis's own index when one exists.
-    pub(crate) fn bundled() -> Self {
-        Self::new(&core::CoreLibrary::parse().asts())
     }
 
     pub(crate) fn info(&self, name: &str) -> Option<&BuiltinTypeInfo> {

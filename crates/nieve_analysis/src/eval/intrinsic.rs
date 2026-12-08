@@ -26,6 +26,8 @@ pub(crate) enum Intrinsic {
     ModuleCodeObject,
     ReflectFields,
     ReflectVariants,
+    ReflectAttributes,
+    ReflectItemsWith,
     Throw,
 }
 
@@ -53,6 +55,8 @@ impl Intrinsic {
             "resource.module" => Self::ModuleCodeObject,
             "reflect.fields" => Self::ReflectFields,
             "reflect.variants" => Self::ReflectVariants,
+            "reflect.attributes" => Self::ReflectAttributes,
+            "reflect.items_with" => Self::ReflectItemsWith,
             "control.throw" => Self::Throw,
             _ => return None,
         })
@@ -62,6 +66,8 @@ impl Intrinsic {
         match self {
             Self::ReflectFields => Some(Reflection::Fields),
             Self::ReflectVariants => Some(Reflection::Variants),
+            Self::ReflectAttributes => Some(Reflection::Attributes),
+            Self::ReflectItemsWith => Some(Reflection::ItemsWith),
             _ => None,
         }
     }

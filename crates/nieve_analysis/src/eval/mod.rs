@@ -26,6 +26,7 @@ pub(crate) fn check_default_number(
 
 pub(crate) const FUEL_LIMIT: u32 = 10_000;
 pub(crate) const DEPTH_LIMIT: u16 = 128;
+pub(crate) const REFLECTION_CYCLE_DIAGNOSTIC: &str = "nv::semantic::reflection_cycle";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Expression {
@@ -45,7 +46,12 @@ pub(crate) enum Kind {
     },
     Match(Box<Expression>, Vec<Arm>),
     Invoke(Intrinsic, Vec<Expression>),
-    Reflect(Reflection, crate::semantic::Type),
+    Reflect {
+        request: Reflection,
+        ty: crate::semantic::Type,
+        item: Option<Box<Expression>>,
+        from: usize,
+    },
     Literal(crate::semantic::BodyKey, Value),
     Attribute(crate::semantic::ItemKey, Vec<Option<Value>>),
     Call {
@@ -114,6 +120,7 @@ pub(crate) enum ErrorKind {
     InvalidCallable,
     MissingResource(String),
     InvalidReflection,
+    ReflectionCycle,
     Thrown(Option<String>),
 }
 
@@ -123,6 +130,8 @@ pub(crate) type Evaluate<'a> = dyn Fn(Expression) -> Result<Value, Error> + 'a;
 pub(crate) enum Reflection {
     Fields,
     Variants,
+    Attributes,
+    ItemsWith,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,13 +159,13 @@ pub(crate) fn evaluate(expression: &Expression) -> Result<Value, Error> {
         expression,
         &|_| Err(ErrorKind::Unsupported),
         &|_| None,
-        &|_, _| None,
+        &|_, _, _, _| Err(ErrorKind::InvalidReflection),
     )
 }
 
 pub(crate) type ReadResource<'a> = dyn Fn(&str) -> Option<Arc<str>> + 'a;
-pub(crate) type InspectType<'a> =
-    dyn Fn(Reflection, &crate::semantic::Type) -> Option<Arc<Value>> + 'a;
+pub(crate) type InspectType<'a> = dyn Fn(Reflection, &crate::semantic::Type, Option<&Value>, usize) -> Result<Arc<Value>, ErrorKind>
+    + 'a;
 
 pub(crate) fn evaluate_with_programs(
     expression: &Expression,
@@ -272,9 +281,18 @@ impl Evaluator<'_> {
                     .collect::<Result<_, _>>()?;
                 intrinsic.execute(arguments, self.resource).map_err(error)
             }
-            Kind::Reflect(request, ty) => {
-                let value = (self.inspect_type)(*request, ty)
-                    .ok_or_else(|| error(ErrorKind::InvalidReflection))?;
+            Kind::Reflect {
+                request,
+                ty,
+                item,
+                from,
+            } => {
+                let item = item
+                    .as_deref()
+                    .map(|item| self.expression(item, next))
+                    .transpose()?;
+                let value =
+                    (self.inspect_type)(*request, ty, item.as_ref(), *from).map_err(error)?;
                 copy_value(&mut self.fuel, &value, &term.span)
             }
             Kind::List(items) => items

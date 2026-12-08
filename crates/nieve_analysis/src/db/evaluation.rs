@@ -13,7 +13,7 @@ struct ConstKey<'db> {
     expression: Arc<Expression>,
 }
 
-#[salsa::tracked(returns(ref))]
+#[salsa::tracked(returns(ref), cycle_initial = reflection_cycle, cycle_fn = finish_evaluation)]
 fn eval_const<'db>(
     db: &'db dyn Db,
     package: PackageData,
@@ -52,10 +52,37 @@ fn eval_const<'db>(
             )
             .clone()
         },
-        &|request, ty| super::reflection::reflect(db, package, request, ty.clone(), early).clone(),
+        &|request, ty, item, from| {
+            super::reflection::inspect(db, package, request, ty, item, from, early)
+        },
     )
 }
 
+fn reflection_cycle<'db>(
+    db: &'db dyn Db,
+    _id: salsa::Id,
+    _last: Option<&Result<Value, Error>>,
+    _package: PackageData,
+    key: ConstKey<'db>,
+    _early: bool,
+) -> Result<Value, Error> {
+    Err(Error {
+        kind: ErrorKind::ReflectionCycle,
+        span: key.expression(db).span.clone(),
+    })
+}
+
+fn finish_evaluation<'db>(
+    _db: &'db dyn Db,
+    _cycle: &salsa::Cycle,
+    _last: &Result<Value, Error>,
+    value: Result<Value, Error>,
+    _package: PackageData,
+    _key: ConstKey<'db>,
+    _early: bool,
+) -> Result<Value, Error> {
+    value
+}
 #[salsa::tracked(returns(ref))]
 fn resource(db: &dyn Db, config: super::SessionConfig, name: nieve_base::Name) -> Option<Arc<str>> {
     config.resources(db).get(name.as_str()).cloned()

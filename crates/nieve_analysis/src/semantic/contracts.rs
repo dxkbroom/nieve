@@ -60,6 +60,20 @@ pub(crate) enum Contract {
     },
 }
 
+impl Contract {
+    pub(super) fn order_key(&self) -> (u8, usize, Outcome, String) {
+        match self {
+            Self::CallsInPlace { slot, .. } => (0, *slot, Outcome::Normal, String::new()),
+            Self::Negates { slot } => (2, *slot, Outcome::Normal, String::new()),
+            Self::Implies {
+                outcome,
+                slot,
+                target,
+            } => (1, *slot, *outcome, target.to_string()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Contracts(Vec<Contract>);
 
@@ -74,15 +88,7 @@ impl Contracts {
 
     pub(super) fn push(&mut self, contract: Contract) {
         self.0.push(contract);
-        self.0.sort_by_cached_key(|contract| match contract {
-            Contract::CallsInPlace { slot, .. } => (0, *slot, Outcome::Normal, String::new()),
-            Contract::Negates { slot } => (2, *slot, Outcome::Normal, String::new()),
-            Contract::Implies {
-                outcome,
-                slot,
-                target,
-            } => (1, *slot, *outcome, target.to_string()),
-        });
+        self.0.sort_by_cached_key(Contract::order_key);
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -172,35 +178,39 @@ impl Contracts {
         binding: impl Fn(usize) -> Option<Name>,
     ) -> fmt::Result {
         for contract in &self.0 {
-            match contract {
-                Contract::CallsInPlace { slot, count } => {
-                    let name = slot_name(binding(*slot), *slot);
-                    write!(f, "#[contract::calls_in_place({name}, count: .{count:?})] ")?;
-                }
-                Contract::Negates { slot } => {
-                    let name = slot_name(binding(*slot), *slot);
-                    write!(
-                        f,
-                        "#[contract::implies(when: .Returned(true), condition: negated({name}))] "
-                    )?;
-                }
+            let outcome = |outcome| match outcome {
+                Outcome::Normal => ".ReturnedNormally".into(),
+                Outcome::Bool(value) => format!(".Returned({value})"),
+            };
+            let implies = |outcome, condition| {
+                (
+                    "contract::implies",
+                    [
+                        (Some(Name::new("when")), outcome),
+                        (Some(Name::new("condition")), condition),
+                    ],
+                )
+            };
+            let name = |slot| slot_name(binding(slot), slot);
+            let (path, arguments) = match contract {
+                Contract::CallsInPlace { slot, count } => (
+                    "contract::calls_in_place",
+                    [
+                        (None, name(*slot)),
+                        (Some(Name::new("count")), format!(".{count:?}")),
+                    ],
+                ),
+                Contract::Negates { slot } => implies(
+                    outcome(Outcome::Bool(true)),
+                    format!("negated({})", name(*slot)),
+                ),
                 Contract::Implies {
-                    outcome,
+                    outcome: result,
                     slot,
                     target,
-                } => {
-                    let name = slot_name(binding(*slot), *slot);
-                    let outcome = match outcome {
-                        Outcome::Normal => ".ReturnedNormally",
-                        Outcome::Bool(true) => ".Returned(true)",
-                        Outcome::Bool(false) => ".Returned(false)",
-                    };
-                    write!(
-                        f,
-                        "#[contract::implies(when: {outcome}, condition: is<{target}>({name}))] "
-                    )?;
-                }
-            }
+                } => implies(outcome(*result), format!("is<{target}>({})", name(*slot))),
+            };
+            super::attribute_render::write_application(f, path, arguments)?;
         }
         Ok(())
     }
@@ -214,6 +224,7 @@ fn slot_name(name: Option<Name>, slot: usize) -> String {
 pub(crate) struct DeclaredContract {
     pub(crate) contract: Contract,
     pub(crate) annotation: usize,
+    pub(super) span: std::ops::Range<usize>,
 }
 
 pub(super) struct Slot<'s> {
@@ -276,6 +287,7 @@ pub(super) fn decode(
                     contracts.push(DeclaredContract {
                         contract,
                         annotation: index,
+                        span: annotation.name.span.clone(),
                     });
                 }
             }

@@ -1,3 +1,4 @@
+mod attribute_render;
 mod attributes;
 mod binding_fix;
 mod builtins;
@@ -25,8 +26,8 @@ mod types;
 
 pub(crate) use attributes::DocumentationSignature;
 pub(crate) use resolve::{
-    AttributeCompletion, AttributeDeclarationInfo, AttributeParameterCompletion, AttributeTarget,
-    check_attribute_uses,
+    AttributeCompletion, AttributeDeclarationInfo, AttributeIndex, AttributeParameterCompletion,
+    AttributeTarget, check_attribute_uses, empty_model,
 };
 pub(crate) mod constant;
 pub use binding_fix::BindingFix;
@@ -34,7 +35,7 @@ pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
 pub use constant_name::ConstantNameFix;
 pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
-pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
+pub(crate) use def_key::{BodyKey, DefKey, ItemKey, ItemKind};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
 pub use import_fix::ImportFix;
 pub(crate) use lang::{LangItem, OperationRole, ReferenceKind};

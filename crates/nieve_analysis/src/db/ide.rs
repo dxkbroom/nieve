@@ -20,12 +20,30 @@ pub fn builtin_type_documentation(
     file: SourceFile,
     offset: usize,
 ) -> Option<crate::BuiltinTypeDocumentation> {
-    crate::syntax::builtin_type_documentation_with_core(
-        file.parse(db).source(),
-        file.text(db),
-        offset,
-        super::core_types(db),
-    )
+    builtin_type_documentation_at(db, file.parse(db).source(), file.text(db), offset)
+}
+
+pub(crate) fn builtin_type_documentation_at(
+    db: &dyn Db,
+    parsed: &ParsedSource,
+    source: &str,
+    offset: usize,
+) -> Option<crate::BuiltinTypeDocumentation> {
+    let (key, signature, span) =
+        crate::syntax::builtin_type_at(parsed, source, offset, super::core_types(db))?;
+    let package = super::SessionConfig::get(db).core(db);
+    let inputs = package_inputs(db, package);
+    let index = key.defining_file(&inputs.origins)?.index();
+    let model = &package_scope(db, package).models[index];
+    let description = model
+        .evaluated_documentation(super::attributes::attributes_of(db, package, key))
+        .unwrap_or_default()
+        .to_owned();
+    Some(crate::BuiltinTypeDocumentation {
+        signature,
+        description,
+        span,
+    })
 }
 
 pub fn symbol_at(

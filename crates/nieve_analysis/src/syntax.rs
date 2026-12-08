@@ -30,21 +30,23 @@ pub struct CallableDeclaration<'a> {
     pub declaration: Cow<'a, str>,
 }
 
-/// Documentation for the built-in type named at `offset`, from syntax alone.
+/// Documentation from the bundled declaration of the built-in type named at `offset`.
 pub fn builtin_type_documentation(
     parsed: &ParsedSource,
     source: &str,
     offset: usize,
 ) -> Option<BuiltinTypeDocumentation> {
-    builtin_type_documentation_with_core(parsed, source, offset, &semantic::CoreTypes::bundled())
+    let mut db = crate::db::Database::default();
+    crate::db::load_core(&mut db);
+    crate::db::builtin_type_documentation_at(&db, parsed, source, offset)
 }
 
-pub(crate) fn builtin_type_documentation_with_core(
+pub(crate) fn builtin_type_at(
     parsed: &ParsedSource,
     source: &str,
     offset: usize,
     core: &semantic::CoreTypes,
-) -> Option<BuiltinTypeDocumentation> {
+) -> Option<(semantic::DefKey, String, Range<usize>)> {
     let root = parsed.root();
     if offset >= root.end_byte() {
         return None;
@@ -94,11 +96,7 @@ pub(crate) fn builtin_type_documentation_with_core(
                 .join(", ")
         )
     };
-    Some(BuiltinTypeDocumentation {
-        signature,
-        description: info.description.clone(),
-        span,
-    })
+    Some((info.key(), signature, span))
 }
 
 impl<'a> ModuleAnalysis {

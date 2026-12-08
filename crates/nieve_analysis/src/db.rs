@@ -25,6 +25,7 @@ pub use graph::{
     package_inputs, package_manifest, workspace_packages,
 };
 pub use host::{function_host_calls, module_host_calls};
+pub(crate) use ide::builtin_type_documentation_at;
 pub use ide::{
     builtin_type_documentation, call_signature, completions, manifest_completions, references_at,
     symbol_at,
@@ -416,6 +417,12 @@ pub(crate) fn file_model(
             .unwrap_or_default()
     };
     scope.label_effects(index, &mut model, &escaping);
+    scope.label_contracts(index, &mut model);
+    model.read_documentation(|key| {
+        models[index]
+            .evaluated_documentation(attributes::attributes_of(db, package, key))
+            .map(str::to_owned)
+    });
     model.map_positions(index, &|owner, position| {
         items::item_span_map(db, inputs.files[owner]).absolute(position)
     });
@@ -439,10 +446,14 @@ fn file_attribute_model(
     let scoped = package_scope(db, package);
     let tree = item_tree(db, file);
     let evaluate = |expression| evaluation::evaluate_in_package(db, package, expression);
-    let mut model =
-        scoped
-            .scope
-            .check_file_attributes(&tree.ast, index, &scoped.models[index], &evaluate);
+    let mut model = crate::semantic::empty_model(core_types(db));
+    for &owner in &attributes::attachments(db, package, file, index).order {
+        if let Some(values) =
+            attributes::declaration_attributes(db, package, file, index, owner, None)
+        {
+            model.append_body(values);
+        }
+    }
     let mut ordinals = std::collections::HashMap::new();
     for attribute in &tree.ast.attributes {
         let name = attribute.name.text;

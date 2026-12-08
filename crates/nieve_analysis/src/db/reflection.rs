@@ -5,11 +5,128 @@ use std::sync::Arc;
 use nieve_base::Name;
 
 use crate::{
-    eval::{Reflection, Value},
-    semantic::{EnumShape, ItemKey, LangItem, PackageScope, Type, VariantShapePayload},
+    eval::{ErrorKind, REFLECTION_CYCLE_DIAGNOSTIC, Reflection, Value},
+    semantic::{
+        DefKey, EnumShape, ItemKey, ItemKind, LangItem, ModuleOrigin, PackageScope, Type,
+        VariantShapePayload,
+    },
 };
 
-use super::{Db, PackageData, bootstrap_scope, package_scope};
+use super::{Db, PackageData, attributes, bootstrap_scope, package_inputs, package_scope};
+
+pub(super) fn inspect(
+    db: &dyn Db,
+    package: PackageData,
+    request: Reflection,
+    ty: &Type,
+    item: Option<&Value>,
+    from: usize,
+    early: bool,
+) -> Result<Arc<Value>, ErrorKind> {
+    match (request, item) {
+        (Reflection::Attributes, Some(Value::Type(owner))) if !early => {
+            reflected_attributes(db, package, *owner, ty.clone()).clone()
+        }
+        (Reflection::ItemsWith, None) if !early => {
+            items_with(db, package, from, ty.clone()).clone()
+        }
+        (Reflection::Fields | Reflection::Variants, None) => {
+            reflect(db, package, request, ty.clone(), early)
+                .clone()
+                .ok_or(ErrorKind::InvalidReflection)
+        }
+        _ => Err(ErrorKind::InvalidReflection),
+    }
+}
+
+#[salsa::tracked(returns(ref))]
+fn reflected_attributes(
+    db: &dyn Db,
+    package: PackageData,
+    owner: DefKey,
+    ty: Type,
+) -> Result<Arc<Value>, ErrorKind> {
+    let inputs = package_inputs(db, package);
+    let index = owner
+        .defining_file(&inputs.origins)
+        .ok_or(ErrorKind::InvalidReflection)?
+        .index();
+    let file = *inputs
+        .files
+        .get(index)
+        .ok_or(ErrorKind::InvalidReflection)?;
+    let model = attributes::declaration_attributes(db, package, file, index, owner, Some(ty));
+    let mut values = Vec::new();
+    if let Some(model) = model {
+        if model
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == REFLECTION_CYCLE_DIAGNOSTIC)
+        {
+            return Err(ErrorKind::ReflectionCycle);
+        }
+        values.extend(
+            model
+                .attribute_values
+                .iter()
+                .map(|(_, entry)| entry.value.clone()),
+        );
+    }
+    Ok(Arc::new(Value::List(values)))
+}
+
+#[salsa::tracked(returns(ref))]
+fn items_with(
+    db: &dyn Db,
+    package: PackageData,
+    from: usize,
+    ty: Type,
+) -> Result<Arc<Value>, ErrorKind> {
+    let inputs = package_inputs(db, package);
+    let origin = inputs
+        .origins
+        .get(from)
+        .ok_or(ErrorKind::InvalidReflection)?;
+    let mut items = Vec::new();
+    for (index, (&file, target)) in inputs.files.iter().zip(&inputs.origins).enumerate() {
+        if !same_reflection_package(origin, target) {
+            continue;
+        }
+        for &owner in &attributes::attachments(db, package, file, index).order {
+            if !matches!(
+                owner,
+                DefKey::Item(ItemKey {
+                    kind: ItemKind::Struct | ItemKind::Enum | ItemKind::Trait | ItemKind::Type,
+                    ..
+                }) | DefKey::BuiltinType { .. }
+            ) {
+                continue;
+            }
+            let values = reflected_attributes(db, package, owner, ty.clone())
+                .as_ref()
+                .map_err(Clone::clone)?;
+            if matches!(values.as_ref(), Value::List(values) if !values.is_empty()) {
+                items.push(Value::Type(owner));
+            }
+        }
+    }
+    Ok(Arc::new(Value::List(items)))
+}
+
+fn same_reflection_package(left: &ModuleOrigin, right: &ModuleOrigin) -> bool {
+    match (left, right) {
+        (
+            ModuleOrigin::Package { package: left, .. },
+            ModuleOrigin::Package { package: right, .. },
+        ) => left.root == right.root,
+        (ModuleOrigin::Host { package: left, .. }, ModuleOrigin::Host { package: right, .. }) => {
+            left == right
+        }
+        (ModuleOrigin::Bundled(_), ModuleOrigin::Bundled(_))
+        | (ModuleOrigin::Detached, ModuleOrigin::Detached) => true,
+        _ => false,
+    }
+}
 
 fn scope(db: &dyn Db, package: PackageData, early: bool) -> &PackageScope {
     if early {
