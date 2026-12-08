@@ -4,6 +4,7 @@
 //! tree) and stores the parse next to the text as one input. Queries start from that parse.
 //! Nothing here reads the disk.
 
+mod attributes;
 mod bodies;
 mod diagnostics;
 mod effects;
@@ -13,6 +14,7 @@ mod host;
 mod ide;
 mod items;
 mod lookup;
+mod reflection;
 mod resolver;
 mod signatures;
 
@@ -447,7 +449,12 @@ fn file_attribute_model(
         let ordinal = ordinals.entry(name).or_insert(0);
         let key = crate::semantic::ItemKey::attribute(index, name, *ordinal);
         *ordinal += 1;
-        if attribute.body.is_none() {
+        if attribute.body.is_none()
+            && !attribute
+                .parameters
+                .iter()
+                .any(|param| param.default.is_some())
+        {
             continue;
         }
         let Some(body) = evaluation::attribute_body(db, package, key) else {
@@ -827,6 +834,70 @@ mod tests {
             text.into(),
             Durability::LOW,
         )
+    }
+
+    #[test]
+    fn reflected_shapes_specialize_fields_and_backdate_unrelated_types() {
+        use super::{PackageData, PackageKind, attributes, file_model};
+        use crate::eval::Value;
+        use salsa::Setter;
+        let log = Log::default();
+        let mut db = Database::with_event_log(log.clone());
+        let config = load_core(&mut db);
+        let text = include_str!("../../../examples/semantics/valid/reflect_shapes.nv");
+        let input = file(&db, "reflection.nv", text);
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            PackageKind::Detached,
+            None,
+            vec![input],
+        );
+        config.set_packages(&mut db).to(vec![package]);
+        let offset = text.find("describe").unwrap();
+        let fetch = |db: &Database, offset| {
+            let model = file_model(db, package, input).as_ref().unwrap();
+            assert!(model.diagnostics().is_empty(), "{:?}", model.diagnostics());
+            let (owner, _) = model.occurrence_at(offset).unwrap();
+            attributes::attributes_of(db, package, owner).clone()
+        };
+        let before = fetch(&db, offset);
+        let [fields, variants] = before.as_ref() else {
+            panic!("expected both reflections")
+        };
+        let Value::List(fields) = &fields.value else {
+            panic!("expected fields")
+        };
+        assert!(matches!(fields.as_slice(), [Value::Record { fields, .. }]
+            if matches!(&fields[1].1, Value::String(ty) if ty == "String")
+                && matches!(&fields[3].1, Value::FieldRef { owner: crate::semantic::Type::Struct(owner), index: 0, .. }
+                    if owner.arguments.len() == 1)));
+        let Value::List(variants) = &variants.value else {
+            panic!("expected variants")
+        };
+        assert_eq!(variants.len(), 3);
+        let Value::Record { fields, .. } = &variants[2] else {
+            panic!("expected a variant")
+        };
+        let Value::List(payload) = &fields[1].1 else {
+            panic!("expected a payload")
+        };
+        assert!(matches!(payload.as_slice(), [Value::Record { fields, .. }]
+            if matches!(&fields[1].1, Value::String(ty) if ty == "String")));
+        executed(&db, &log);
+
+        let member = text.find("value: T").unwrap() + "value: ".len();
+        assert!(input.edit_text(&mut db, member..member + 1, "Bool"));
+        let after = fetch(&db, offset + 3);
+        assert_ne!(before[0].value, after[0].value);
+        assert_eq!(before[1].value, after[1].value);
+        assert_eq!(
+            executed(&db, &log)
+                .iter()
+                .filter(|(name, _)| name == "reflect")
+                .count(),
+            1
+        );
     }
 
     #[test]

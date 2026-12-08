@@ -1,0 +1,22 @@
+#[compiler::lang("field_ref")]
+pub type FieldRef;
+
+#[compiler::lang("reflected_field")]
+pub struct Field {
+    name: String,
+    type_name: String,
+    index: UInt,
+    identity: FieldRef,
+}
+
+#[compiler::lang("reflected_variant")]
+pub struct Variant {
+    name: String,
+    fields: Vec<Field>,
+}
+
+#[compiler::intrinsic("reflect.fields")]
+pub function fields<T>() -> Vec<Field>;
+
+#[compiler::intrinsic("reflect.variants")]
+pub function variants<T>() -> Vec<Variant>;

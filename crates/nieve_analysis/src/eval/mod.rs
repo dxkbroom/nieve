@@ -45,6 +45,7 @@ pub(crate) enum Kind {
     },
     Match(Box<Expression>, Vec<Arm>),
     Invoke(Intrinsic, Vec<Expression>),
+    Reflect(Reflection, crate::semantic::Type),
     Literal(crate::semantic::BodyKey, Value),
     Attribute(crate::semantic::ItemKey, Vec<Option<Value>>),
     Call {
@@ -112,10 +113,17 @@ pub(crate) enum ErrorKind {
     InvalidAttribute,
     InvalidCallable,
     MissingResource(String),
+    InvalidReflection,
     Thrown(Option<String>),
 }
 
 pub(crate) type Evaluate<'a> = dyn Fn(Expression) -> Result<Value, Error> + 'a;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Reflection {
+    Fields,
+    Variants,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Program {
@@ -138,21 +146,30 @@ pub(crate) enum ProgramKey {
 }
 
 pub(crate) fn evaluate(expression: &Expression) -> Result<Value, Error> {
-    evaluate_with_programs(expression, &|_| Err(ErrorKind::Unsupported), &|_| None)
+    evaluate_with_programs(
+        expression,
+        &|_| Err(ErrorKind::Unsupported),
+        &|_| None,
+        &|_, _| None,
+    )
 }
 
 pub(crate) type ReadResource<'a> = dyn Fn(&str) -> Option<Arc<str>> + 'a;
+pub(crate) type InspectType<'a> =
+    dyn Fn(Reflection, &crate::semantic::Type) -> Option<Arc<Value>> + 'a;
 
 pub(crate) fn evaluate_with_programs(
     expression: &Expression,
     program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     resource: &ReadResource<'_>,
+    inspect_type: &InspectType<'_>,
 ) -> Result<Value, Error> {
     Evaluator {
         fuel: FUEL_LIMIT,
         locals: Vec::new(),
         program,
         resource,
+        inspect_type,
     }
     .expression(expression, 0)
 }
@@ -162,6 +179,7 @@ struct Evaluator<'a> {
     locals: Vec<(Name, Value)>,
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     resource: &'a ReadResource<'a>,
+    inspect_type: &'a InspectType<'a>,
 }
 
 impl Evaluator<'_> {
@@ -253,6 +271,11 @@ impl Evaluator<'_> {
                     .map(|argument| self.expression(argument, next))
                     .collect::<Result<_, _>>()?;
                 intrinsic.execute(arguments, self.resource).map_err(error)
+            }
+            Kind::Reflect(request, ty) => {
+                let value = (self.inspect_type)(*request, ty)
+                    .ok_or_else(|| error(ErrorKind::InvalidReflection))?;
+                copy_value(&mut self.fuel, &value, &term.span)
             }
             Kind::List(items) => items
                 .iter()

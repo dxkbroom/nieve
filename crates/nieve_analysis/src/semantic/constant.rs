@@ -19,6 +19,11 @@ pub(crate) enum ConstValue {
     TextLiteral(String),
     Resource(Name),
     CodeObject(String),
+    FieldRef {
+        owner: super::Type,
+        variant: Option<Name>,
+        index: usize,
+    },
     Boolean(bool),
     Unit,
     Constant(DefKey),
@@ -50,6 +55,23 @@ pub(crate) enum ConstValue {
 }
 
 impl ConstValue {
+    pub(super) fn contains_constant(&self) -> bool {
+        match self {
+            Self::Constant(_) => true,
+            Self::List(values) => values.iter().any(Self::contains_constant),
+            Self::Map(values) => values
+                .iter()
+                .any(|(key, value)| key.contains_constant() || value.contains_constant()),
+            Self::Variant { arguments, .. } | Self::TypedVariant { arguments, .. } => {
+                arguments.iter().any(|(_, value)| value.contains_constant())
+            }
+            Self::Record { fields, .. } => {
+                fields.iter().any(|(_, value)| value.contains_constant())
+            }
+            _ => false,
+        }
+    }
+
     /// Return the first subexpression that cannot be represented as a constant.
     pub(super) fn read<'a>(
         expression: &'a Expr,

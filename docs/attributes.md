@@ -155,6 +155,16 @@ The compiler, analyzer, custom lint rules, docs, LSP and host consume shared mat
 Schema identities must be meaningful across tool and artifact boundaries; raw process-local Rust
 TypeId alone is insufficient.
 
+## Values and retention
+
+Each checked application stores a value with the declaration or syntax it annotates. An attribute
+with a body stores its return value. A bodyless attribute stores a record of the bound arguments
+in declaration order, including defaults.
+
+`#[meta::retention(.Runtime)]` on the attribute declaration marks its values for runtime
+retention. The default is `.Compile`. Both levels are available during checking. Runtime
+execution and emission of retained metadata are future backend work.
+
 ## Documentation and reflection
 
 ```nieve
@@ -173,10 +183,25 @@ and bundled type declarations for symbol documentation. The signature supplies t
 identities; typed Markdown supplies prose. Do not require JSDoc/PHPDoc-style tags duplicating
 semantic information.
 
-Reflection may expose retained attribute arguments and effects on packages, modules, files and
-declarations. Compile-time reflection may see richer semantic information than runtime reflection.
-Candidate retention levels are source, analysis, artifact and runtime. Retaining an effect does not
-require re-executing its attribute.
+`nv::lang::reflect::fields<T>()` returns the fields of an instantiated struct in declaration
+order. `nv::lang::reflect::variants<T>()` returns an instantiated enum's variants and payload
+fields. A field descriptor includes its name, rendered type, zero-based index, and opaque
+`FieldRef` identity. Positional enum payloads use `"0"` as the field name.
+
+For example, the field reported for `Box<String>` below has type `String`.
+
+```nieve
+struct Box<T> {
+    value: T,
+}
+
+attribute describe() -> Vec<nv::lang::reflect::Field> {
+    nv::lang::reflect::fields<Box<String>>()
+}
+
+#[describe]
+function label() -> Unit {}
+```
 
 ## Ordering and inheritance
 

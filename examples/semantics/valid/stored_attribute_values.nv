@@ -1,0 +1,16 @@
+struct Capacity {
+    size: Int,
+}
+
+attribute capacity(_ base: Int, extra: Int = add(base, 1));
+
+#[meta::retention(.Runtime)]
+attribute limit(_ base: Int) -> Capacity {
+    Capacity(size: add(base, 1))
+}
+
+pub const BASE: Int = 4;
+
+#[capacity(BASE)]
+#[limit(BASE)]
+function reserve() -> Unit {}

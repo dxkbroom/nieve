@@ -94,6 +94,15 @@ pub(crate) struct AttributeCompilation {
     pub(crate) program: Option<Arc<Program>>,
 }
 
+pub(super) enum ProgramBody<'a> {
+    Block(&'a Block),
+    ArgumentRecord(ItemKey),
+}
+
+pub(super) fn argument_field(index: usize, binding: Option<Name>) -> Name {
+    binding.unwrap_or_else(|| Name::new(&format!("#{index}")))
+}
+
 pub(super) fn compile_constant(
     core: &Arc<CoreTypes>,
     file: usize,
@@ -131,14 +140,18 @@ pub(super) fn compile_constant(
 
 pub(super) fn compile_attribute_body(
     core: &Arc<CoreTypes>,
+    key: ItemKey,
     declaration: &ast::AttributeDeclaration,
     info: &FunctionInfo,
     resolver: &dyn Resolver,
 ) -> AttributeCompilation {
-    let block = declaration.body.as_ref().expect("bodyful attribute");
+    let body = declaration
+        .body
+        .as_ref()
+        .map_or(ProgramBody::ArgumentRecord(key), ProgramBody::Block);
     compile_program(
         core,
-        block,
+        body,
         &declaration.parameters,
         info,
         resolver,
@@ -148,12 +161,16 @@ pub(super) fn compile_attribute_body(
 
 pub(super) fn compile_program(
     core: &Arc<CoreTypes>,
-    block: &Block,
+    body: ProgramBody<'_>,
     parameters: &[ast::Parameter],
     info: &FunctionInfo,
     resolver: &dyn Resolver,
     unsupported: fn(Error) -> Diagnostic,
 ) -> AttributeCompilation {
+    let scope_end = match body {
+        ProgramBody::Block(block) => block.span.end,
+        ProgramBody::ArgumentRecord(_) => usize::MAX,
+    };
     let locals: Vec<_> = parameters
         .iter()
         .zip(&info.parameters)
@@ -161,7 +178,7 @@ pub(super) fn compile_program(
             Some(Local {
                 key: parameter.binding_id?,
                 name: parameter.binding.as_ref()?.text,
-                visible: syntax.span.end..block.span.end,
+                visible: syntax.span.end..scope_end,
                 declaration: 0,
                 ty: parameter.ty.clone(),
                 kind: if parameter.mutable {
@@ -176,7 +193,10 @@ pub(super) fn compile_program(
             })
         })
         .collect();
-    let mut model = infer_declared_body(core, &locals, info, block, resolver);
+    let mut model = match body {
+        ProgramBody::Block(block) => infer_declared_body(core, &locals, info, block, resolver),
+        ProgramBody::ArgumentRecord(_) => empty_model(core),
+    };
     let scope = Scope {
         resolver,
         pipe: None,
@@ -194,11 +214,16 @@ pub(super) fn compile_program(
     let program = if model.diagnostics.is_empty() {
         let lower = lowering(&model, resolver);
         let program = (|| {
-            let parameters = parameters
+            let parameters: Vec<_> = parameters
                 .iter()
-                .map(|parameter| {
+                .enumerate()
+                .map(|(index, parameter)| {
+                    let binding = parameter.binding.as_ref().map(|binding| binding.text);
                     Ok(eval::Parameter {
-                        name: parameter.binding.as_ref().map(|binding| binding.text),
+                        name: match body {
+                            ProgramBody::ArgumentRecord(_) => Some(argument_field(index, binding)),
+                            ProgramBody::Block(_) => binding,
+                        },
                         default: parameter
                             .default
                             .as_ref()
@@ -207,10 +232,29 @@ pub(super) fn compile_program(
                     })
                 })
                 .collect::<Result<_, Error>>()?;
-            Ok(Arc::new(Program {
-                parameters,
-                body: lower.block(block, 0)?,
-            }))
+            let body = match body {
+                ProgramBody::Block(block) => lower.block(block, 0)?,
+                ProgramBody::ArgumentRecord(key) => Expression {
+                    span: 0..0,
+                    kind: Kind::Record(
+                        key,
+                        parameters
+                            .iter()
+                            .filter_map(|parameter| {
+                                let name = parameter.name?;
+                                Some((
+                                    name,
+                                    Expression {
+                                        span: 0..0,
+                                        kind: Kind::Local(name, None),
+                                    },
+                                ))
+                            })
+                            .collect(),
+                    ),
+                },
+            };
+            Ok(Arc::new(Program { parameters, body }))
         })();
         match program {
             Ok(program) => Some(program),
@@ -650,6 +694,10 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             "nv::semantic::missing_resource",
             format!("the session did not supply resource `{name}`"),
         ),
+        ErrorKind::InvalidReflection => (
+            "nv::semantic::reflection_target",
+            "reflection requires a concrete type of the requested kind".into(),
+        ),
         ErrorKind::Thrown(message) => (
             "nv::eval::thrown",
             message.map_or_else(
@@ -796,6 +844,18 @@ impl Lowering<'_> {
                         effects.may_suspend() || !effects.projections.is_empty()
                     }) {
                         return Err(unsupported());
+                    }
+                    if let Some(request) = intrinsic.reflection() {
+                        let [Some(ty)] = target.target.substitutions.as_slice() else {
+                            return Err(unsupported());
+                        };
+                        if !arguments.is_empty() {
+                            return Err(unsupported());
+                        }
+                        return Ok(Expression {
+                            span,
+                            kind: Kind::Reflect(request, ty.clone()),
+                        });
                     }
                     let receiver = if function.parameters.len() == arguments.len() + 1
                         && let Expr::Field { base, .. } = callee.as_ref()

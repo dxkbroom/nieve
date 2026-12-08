@@ -38,11 +38,12 @@ pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
 pub use import_fix::ImportFix;
 pub(crate) use lang::{LangItem, OperationRole, ReferenceKind};
+pub(crate) use model::{AttributeRetention, AttributeValue};
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, normalize, with_syntax_errors};
 pub(crate) use operations::Candidates;
-pub(crate) use records::{EnumShape, TypeLookup};
+pub(crate) use records::{EnumShape, TypeLookup, VariantShapePayload};
 pub(crate) use resolve::traits::Conformance;
 pub(crate) use resolve::{
     AttributeCompilation, compile_literal_body, evaluation_diagnostic, expression_span,

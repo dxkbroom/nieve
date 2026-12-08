@@ -221,19 +221,28 @@ pub(crate) struct CallableParameter {
 /// One callable's associated effects, indexed by the callable's source span.
 pub(crate) type EffectCompletions = (Range<usize>, Vec<(Name, Name)>);
 
-type CheckedAttribute = (
-    ItemKey,
-    Range<usize>,
-    Vec<(super::constant::ConstValue, Option<Type>)>,
-);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AttributeValue {
+    pub(crate) attribute: ItemKey,
+    pub(crate) span: Range<usize>,
+    pub(crate) value: super::constant::ConstValue,
+    pub(crate) retention: AttributeRetention,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AttributeRetention {
+    #[default]
+    Compile,
+    Runtime,
+}
 
 /// Resolved declarations, references and semantic diagnostics for one source file.
 #[derive(Clone)]
 pub struct SemanticModel {
     pub(crate) deferred_attributes: Vec<(super::AttributeTarget, Vec<crate::ast::Annotation>)>,
     pub(super) literal_calls: HashMap<Range<usize>, super::resolve::LiteralCall>,
-    /// Selected declarations and typed arguments with their use-site spans.
-    pub(super) checked_attributes: Vec<CheckedAttribute>,
+    /// Evaluated attribute values and their semantic attachment targets.
+    pub(crate) attribute_values: Vec<(DefKey, AttributeValue)>,
     pub(crate) visible_attributes: Vec<super::AttributeCompletion>,
     pub(super) doc_attribute: Option<Arc<super::attributes::DocumentationAttribute>>,
     pub(super) declarations: Vec<Declaration>,
@@ -340,6 +349,29 @@ impl SemanticModel {
         Some(&self.doc_attribute.as_ref()?.signature)
     }
 
+    pub(crate) fn evaluated_documentation<'a>(
+        &self,
+        values: &'a [AttributeValue],
+    ) -> Option<&'a str> {
+        use super::constant::ConstValue;
+        let key = self.doc_attribute.as_ref()?.key;
+        let value = values.iter().find(|value| value.attribute == key)?;
+        let ConstValue::Record { fields, .. } = &value.value else {
+            return None;
+        };
+        let [(_, text)] = fields.as_slice() else {
+            return None;
+        };
+        match text {
+            ConstValue::String(text) => Some(text),
+            ConstValue::Record { fields, .. } => match fields.as_slice() {
+                [(_, ConstValue::String(markdown))] => Some(markdown),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub(super) fn annotation_documentation(
         &self,
         annotations: &[crate::ast::Annotation],
@@ -369,8 +401,8 @@ impl SemanticModel {
         self.references
             .iter_mut()
             .for_each(|item| range(&mut item.span));
-        for (_, span, _) in &mut self.checked_attributes {
-            range(span);
+        for (_, attribute) in &mut self.attribute_values {
+            range(&mut attribute.span);
         }
         self.diagnostics
             .iter_mut()
@@ -451,8 +483,8 @@ impl SemanticModel {
         let offset = self.declarations.len();
         self.declarations.extend(body.declarations.iter().cloned());
         self.references.extend(body.references.iter().cloned());
-        self.checked_attributes
-            .extend(body.checked_attributes.iter().cloned());
+        self.attribute_values
+            .extend(body.attribute_values.iter().cloned());
         self.diagnostics.extend(body.diagnostics.iter().cloned());
         self.locals.extend(body.locals.iter().map(|local| Local {
             declaration: local.declaration + offset,

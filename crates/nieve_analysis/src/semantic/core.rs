@@ -231,6 +231,8 @@ const INTRINSIC_NAMES: &[&str] = &[
     "option.map",
     "option.or_throw",
     "option.unwrap_or",
+    "reflect.fields",
+    "reflect.variants",
     "report.attach",
     "report.attach_opaque",
     "report.change_context",
@@ -314,6 +316,7 @@ mod tests {
 
     #[test]
     fn an_intrinsic_has_a_declared_signature_and_requires_a_known_hook_and_no_body() {
+        assert!(super::INTRINSIC_NAMES.windows(2).all(|pair| pair[0] < pair[1]));
         let mut analyzed = Analyzed::source("");
         analyzed.edit_bundled(|source| {
             if !source.contains("compiler::intrinsic(\"control.try\")") {

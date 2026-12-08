@@ -52,6 +52,7 @@ fn eval_const<'db>(
             )
             .clone()
         },
+        &|request, ty| super::reflection::reflect(db, package, request, ty.clone(), early).clone(),
     )
 }
 
@@ -139,7 +140,6 @@ pub(super) fn attribute_body(
     let crate::ast::Item::Attribute(declaration) = super::item_ast(db, item).as_deref()? else {
         return None;
     };
-    declaration.body.as_ref()?;
     super::package_scope(db, package)
         .scope
         .compile_attribute_body(key, declaration, super::core_types(db))

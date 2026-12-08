@@ -547,7 +547,7 @@ pub(super) fn collect(
                 }
             }
             if values.len() == import.members.len() {
-                import.store(model, ConstValue::List(values));
+                import.store(file, model, ConstValue::List(values));
             }
         }
     }
@@ -630,7 +630,7 @@ pub(super) fn collect(
                 }
             }
             if values.len() == export.members.len() {
-                export.store(model, ConstValue::List(values));
+                export.store(prelude, model, ConstValue::List(values));
             }
         }
     }

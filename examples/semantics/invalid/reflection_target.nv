@@ -1,0 +1,6 @@
+attribute fields() -> Vec<nv::lang::reflect::Field> {
+    nv::lang::reflect::fields<Int>()
+}
+
+#[fields]
+function describe() -> Unit {}

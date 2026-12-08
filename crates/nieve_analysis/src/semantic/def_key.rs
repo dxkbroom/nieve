@@ -85,6 +85,11 @@ pub(crate) enum BodyKey {
 pub(crate) enum DefKey {
     Item(ItemKey),
     Function(FunctionKey),
+    Module(FileId),
+    AttributeSite {
+        owner: BodyKey,
+        offset: usize,
+    },
     BuiltinType {
         module: usize,
         declaration: usize,
@@ -131,6 +136,7 @@ pub(crate) enum DefKey {
 impl DefKey {
     pub(crate) fn defining_file(self, origins: &[super::ModuleOrigin]) -> Option<FileId> {
         match self {
+            Self::Module(file) => Some(file),
             Self::Item(item)
             | Self::AssociatedEffect { owner: item, .. }
             | Self::Field { owner: item, .. }
@@ -140,7 +146,9 @@ impl DefKey {
             | Self::Parameter { owner, .. }
             | Self::Label { owner, .. }
             | Self::TypeParameter { owner, .. } => Some(owner.file),
-            Self::LoopLabel { owner, .. } | Self::Local { owner, .. } => Some(match owner {
+            Self::LoopLabel { owner, .. }
+            | Self::Local { owner, .. }
+            | Self::AttributeSite { owner, .. } => Some(match owner {
                 BodyKey::Function(function) => function.file,
                 BodyKey::Item(item) => item.file,
                 BodyKey::File(file) => file,

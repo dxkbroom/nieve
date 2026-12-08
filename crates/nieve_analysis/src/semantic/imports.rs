@@ -96,7 +96,7 @@ pub(super) fn resolve_imports(
                     alias.span.clone(),
                 );
             } else {
-                import.store(model, ConstValue::String(alias.text.to_string()));
+                import.store(file, model, ConstValue::String(alias.text.to_string()));
             }
             continue;
         }
@@ -159,7 +159,7 @@ pub(super) fn resolve_imports(
             values.push(ConstValue::Callables(keys));
         }
         if values.len() == import.members.len() {
-            import.store(model, ConstValue::List(values));
+            import.store(file, model, ConstValue::List(values));
         }
     }
     attribute_imports
@@ -318,7 +318,7 @@ pub(super) fn install_prelude(
             values.push(ConstValue::Callables(keys));
         }
         if values.len() == export.members.len() {
-            export.store(&mut models[prelude], ConstValue::List(values));
+            export.store(prelude, &mut models[prelude], ConstValue::List(values));
         }
     }
     exported
@@ -386,22 +386,29 @@ mod tests {
         let stored: Vec<_> = analyzed
             .analysis()
             .model(file.index())
-            .checked_attributes
+            .attribute_values
             .iter()
-            .filter(|(key, _, _)| key.name == "import")
-            .map(|(_, _, values)| values.as_slice())
+            .filter_map(|(owner, attribute)| {
+                if *owner != DefKey::Module(file) || attribute.attribute.name != "import" {
+                    return None;
+                }
+                let ConstValue::Record { fields, .. } = &attribute.value else {
+                    return None;
+                };
+                Some(fields.as_slice())
+            })
             .collect();
         assert_eq!(stored.len(), 3);
         assert!(stored.iter().all(|values| matches!(values,
-            [(ConstValue::Module(module), Some(_)), (_, Some(_))] if *module == config
+            [(_, ConstValue::Module(module)), _] if *module == config
         )));
-        assert!(stored.iter().any(|values| matches!(&values[1].0,
+        assert!(stored.iter().any(|values| matches!(&values[1].1,
             ConstValue::String(alias) if alias == "Config"
         )));
-        assert!(stored.iter().any(|values| matches!(&values[1].0,
+        assert!(stored.iter().any(|values| matches!(&values[1].1,
             ConstValue::List(list) if matches!(list.as_slice(), [ConstValue::Type(DefKey::Item(key))] if key.name == "Request" && key.file == config)
         )));
-        assert!(stored.iter().any(|values| matches!(&values[1].0,
+        assert!(stored.iter().any(|values| matches!(&values[1].1,
             ConstValue::List(list) if matches!(list.as_slice(),
                 [ConstValue::Callables(overloads), ConstValue::Callables(attributes)]
                 if matches!(overloads.as_slice(), [DefKey::Function(left), DefKey::Function(right)]

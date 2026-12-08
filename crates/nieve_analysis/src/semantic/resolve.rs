@@ -5,7 +5,7 @@ mod entity;
 mod evaluation;
 pub(crate) use annotation::{
     AttributeCompletion, AttributeParameterCompletion, AttributeTarget,
-    DeclarationInfo as AttributeDeclarationInfo, check_uses as check_attribute_uses,
+    DeclarationInfo as AttributeDeclarationInfo, check_site_uses as check_attribute_uses,
 };
 pub(super) use evaluation::LiteralCall;
 pub(crate) use evaluation::diagnostic as evaluation_diagnostic;
@@ -230,7 +230,13 @@ impl Resolver for PackageResolver<'_> {
                 .deferred_attributes
                 .push((target, annotations.to_vec()));
         } else {
-            annotation::check_uses(model, self, self.file, annotations, target);
+            let body = self
+                .attribute_owner
+                .or_else(|| self.callable.map(|index| &self.package.functions[index]))
+                .map_or(BodyKey::File(FileId::new(self.file)), |function| {
+                    function.body
+                });
+            annotation::check_site_uses(model, self, self.file, annotations, target, body);
         }
     }
 
@@ -478,7 +484,7 @@ fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         literal_calls: HashMap::new(),
         doc_attribute: None,
         visible_attributes: Vec::new(),
-        checked_attributes: Vec::new(),
+        attribute_values: Vec::new(),
         declarations: Vec::new(),
         documentation: HashMap::new(),
         provenance: HashMap::new(),
@@ -518,10 +524,11 @@ pub(crate) fn resolve_deferred_attributes(
     body: &SemanticModel,
     file: usize,
     resolver: &dyn Resolver,
+    owner: BodyKey,
 ) -> SemanticModel {
     let mut model = empty_model(&body.core);
     for (target, annotations) in &body.deferred_attributes {
-        check_attribute_uses(&mut model, resolver, file, annotations, *target);
+        check_attribute_uses(&mut model, resolver, file, annotations, *target, owner);
     }
     model
 }
@@ -1787,7 +1794,7 @@ impl PackageScope {
         };
         evaluation::compile_program(
             core,
-            declaration.body.as_ref()?,
+            evaluation::ProgramBody::Block(declaration.body.as_ref()?),
             &declaration.parameters,
             info,
             &resolver,
@@ -1979,6 +1986,13 @@ impl PackageScope {
         })
     }
 
+    pub(crate) fn attribute_role(&self, key: ItemKey) -> Option<Name> {
+        self.attribute_family(key.file.index(), key.name)
+            .iter()
+            .find(|entry| entry.key == key)?
+            .role
+    }
+
     pub(crate) fn compile_attribute_body(
         &self,
         key: ItemKey,
@@ -1988,6 +2002,7 @@ impl PackageScope {
         let resolver = self.attribute_scope(key, None)?;
         Some(evaluation::compile_attribute_body(
             core,
+            key,
             declaration,
             resolver.attribute_owner?,
             &resolver,
@@ -2028,6 +2043,7 @@ impl PackageScope {
             model,
             key.file.index(),
             &resolver,
+            BodyKey::Item(key),
         ))
     }
 
@@ -2072,6 +2088,15 @@ impl PackageScope {
 
     fn record_by_key(&self, key: ItemKey) -> Option<&Record> {
         self.records.get(*self.record_positions.get(&key)?)
+    }
+
+    pub(crate) fn declared_fields(&self, key: ItemKey) -> Option<Vec<(Name, Type)>> {
+        let record = self.record_by_key(key)?;
+        self.functions[record.builder]
+            .parameters
+            .iter()
+            .map(|parameter| Some((parameter.label?, parameter.ty.clone()?)))
+            .collect()
     }
 
     pub(crate) fn enumeration_by_key(&self, key: ItemKey) -> Option<&records::Enumeration> {

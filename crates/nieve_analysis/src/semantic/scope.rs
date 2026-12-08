@@ -16,7 +16,7 @@ use super::{
     lang,
     model::{Reference, SemanticModel, SymbolKind},
     module::normalize,
-    types::{Primitive, Type},
+    types::Type,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,7 +49,8 @@ struct Rule {
     role: Role,
     short_name: String,
     selector: Selector,
-    types: [Type; 2],
+    module_type: Type,
+    fields: [Name; 2],
     label: Name,
 }
 
@@ -63,7 +64,7 @@ pub(super) struct ScopeSchema {
 pub(super) struct ModuleSelection {
     attribute: ItemKey,
     annotation_span: Range<usize>,
-    argument_types: [Type; 2],
+    fields: [Name; 2],
     pub(super) span: Range<usize>,
     pub(super) module: Text,
     pub(super) loader: Option<Expr>,
@@ -75,22 +76,24 @@ pub(super) struct ModuleSelection {
 
 impl ModuleSelection {
     /// Keep the bootstrap result in the same table as ordinary checked attribute arguments.
-    pub(super) fn store(&self, model: &mut SemanticModel, value: ConstValue) {
+    pub(super) fn store(&self, file: usize, model: &mut SemanticModel, value: ConstValue) {
         let Some(module) = self.target else { return };
-        model.checked_attributes.push((
-            self.attribute,
-            self.annotation_span.clone(),
-            [
-                if self.loader.is_some() {
-                    ConstValue::CodeObject(self.module.text.to_string())
-                } else {
-                    ConstValue::Module(FileId::new(module))
+        let module = if self.loader.is_some() {
+            ConstValue::CodeObject(self.module.text.to_string())
+        } else {
+            ConstValue::Module(FileId::new(module))
+        };
+        model.attribute_values.push((
+            DefKey::Module(FileId::new(file)),
+            super::model::AttributeValue {
+                attribute: self.attribute,
+                span: self.annotation_span.clone(),
+                retention: Default::default(),
+                value: ConstValue::Record {
+                    owner: self.attribute,
+                    fields: self.fields.into_iter().zip([module, value]).collect(),
                 },
-                value,
-            ]
-            .into_iter()
-            .zip(self.argument_types.iter().cloned().map(Some))
-            .collect(),
+            },
         ));
         model.references.push(Reference {
             span: self.annotation_span.clone(),
@@ -171,22 +174,18 @@ impl ScopeSchema {
                 else {
                     continue;
                 };
-                let (kind, selector_type) = match (name.text.as_str(), arguments) {
+                let kind = match (name.text.as_str(), arguments) {
                     ("Vec", [element]) => {
-                        let Some(element @ Type::EntityRef(kind, _)) = reference_type(element)
-                        else {
+                        let Some(Type::EntityRef(kind, _)) = reference_type(element) else {
                             continue;
                         };
-                        let selector = match kind {
+                        match kind {
                             lang::ReferenceKind::Type => Selector::Types,
                             lang::ReferenceKind::Callable => Selector::Members,
                             _ => continue,
-                        };
-                        (selector, Type::Applied(Primitive::Vec, [element].into()))
+                        }
                     }
-                    ("String", []) if role == Role::Import => {
-                        (Selector::Alias, Type::Builtin(Primitive::String))
-                    }
+                    ("String", []) if role == Role::Import => Selector::Alias,
                     _ => continue,
                 };
                 let label = match &selector.external_label {
@@ -197,6 +196,11 @@ impl ScopeSchema {
                     ParameterLabel::Positional(_) => None,
                 };
                 let Some(label) = label else {
+                    continue;
+                };
+                let (Some(module_binding), Some(selector_binding)) =
+                    (&module_parameter.binding, &selector.binding)
+                else {
                     continue;
                 };
                 let name = declaration.name.text;
@@ -214,7 +218,8 @@ impl ScopeSchema {
                     role,
                     short_name,
                     selector: kind,
-                    types: [module_type, selector_type],
+                    module_type,
+                    fields: [module_binding.text, selector_binding.text],
                     label,
                 });
             }
@@ -290,7 +295,7 @@ impl Rule {
         if selector.label.as_ref()?.text != self.label {
             return None;
         }
-        let (module, loader) = match (&self.types[0], source) {
+        let (module, loader) = match (&self.module_type, source) {
             (Type::EntityRef(lang::ReferenceKind::Module, _), Expr::Name(module)) => {
                 (module.clone(), None)
             }
@@ -346,7 +351,7 @@ impl Rule {
         Some(ModuleSelection {
             attribute: self.key,
             annotation_span: item.annotation.name.span.clone(),
-            argument_types: self.types.clone(),
+            fields: self.fields,
             span: item.span.clone(),
             module,
             loader,

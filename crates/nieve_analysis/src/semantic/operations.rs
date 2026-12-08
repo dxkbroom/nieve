@@ -359,7 +359,7 @@ impl Operations {
                     }
                 }
                 if values.len() == activation.members.len() {
-                    activation.store(&mut models[file], ConstValue::List(values));
+                    activation.store(file, &mut models[file], ConstValue::List(values));
                 }
             }
         }

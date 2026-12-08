@@ -121,7 +121,14 @@ impl Resolver for BodyResolver<'_> {
                 .push((target, annotations.to_vec()));
             return;
         }
-        crate::semantic::check_attribute_uses(model, self, self.file, annotations, target);
+        crate::semantic::check_attribute_uses(
+            model,
+            self,
+            self.file,
+            annotations,
+            target,
+            self.owner,
+        );
     }
 
     fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>] {

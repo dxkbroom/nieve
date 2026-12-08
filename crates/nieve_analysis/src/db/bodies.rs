@@ -244,7 +244,7 @@ pub(super) fn deferred_body_attributes<'db>(
         ..body_resolver(db, function, key, file)
     };
     Some(crate::semantic::resolve_deferred_attributes(
-        body, file, &resolver,
+        body, file, &resolver, key,
     ))
 }
 

@@ -71,6 +71,9 @@ pub(crate) enum LangItem {
     NumberLiteral,
     Resource,
     CodeObject,
+    ReflectedField,
+    ReflectedVariant,
+    FieldRef,
     Reference(ReferenceKind),
 }
 
@@ -100,6 +103,9 @@ impl LangItem {
             Self::NumberLiteral => "number_literal",
             Self::Resource => "resource",
             Self::CodeObject => "code_object",
+            Self::ReflectedField => "reflected_field",
+            Self::ReflectedVariant => "reflected_variant",
+            Self::FieldRef => "field_ref",
             Self::Reference(kind) => kind.role(),
         }
     }
@@ -115,6 +121,7 @@ impl LangItem {
                     | Self::NumberLiteral
                     | Self::Resource
                     | Self::CodeObject
+                    | Self::FieldRef
             )
         )
     }
@@ -141,6 +148,9 @@ impl LangItem {
             Self::NumberLiteral,
             Self::Resource,
             Self::CodeObject,
+            Self::ReflectedField,
+            Self::ReflectedVariant,
+            Self::FieldRef,
         ]
         .into_iter()
         .find(|role| role.name() == name)
@@ -167,7 +177,9 @@ impl LangItem {
                 | Self::Infallible,
                 Type::Trait(ty),
             ) => (ty.key, ty.arity),
-            (Self::Entry, Type::Struct(ty)) => (ty.key, ty.arity),
+            (Self::Entry | Self::ReflectedField | Self::ReflectedVariant, Type::Struct(ty)) => {
+                (ty.key, ty.arity)
+            }
             (
                 Self::ContractTypeTest
                 | Self::ProjectName
@@ -175,7 +187,8 @@ impl LangItem {
                 | Self::IntegerLiteral
                 | Self::NumberLiteral
                 | Self::Resource
-                | Self::CodeObject,
+                | Self::CodeObject
+                | Self::FieldRef,
                 Type::Opaque(key),
             ) => (*key, 0),
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
@@ -196,6 +209,9 @@ impl LangItem {
             | Self::NumberLiteral
             | Self::Resource
             | Self::CodeObject
+            | Self::ReflectedField
+            | Self::ReflectedVariant
+            | Self::FieldRef
             | Self::Reference(_) => 0,
             _ => 1,
         };

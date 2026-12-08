@@ -1,0 +1,21 @@
+struct Box<T> {
+    value: T,
+}
+
+enum Payload<T> {
+    Empty,
+    Single(T),
+    Named { value: T },
+}
+
+attribute fields() -> Vec<nv::lang::reflect::Field> {
+    nv::lang::reflect::fields<Box<String>>()
+}
+
+attribute variants() -> Vec<nv::lang::reflect::Variant> {
+    nv::lang::reflect::variants<Payload<String>>()
+}
+
+#[fields]
+#[variants]
+function describe() -> Unit {}

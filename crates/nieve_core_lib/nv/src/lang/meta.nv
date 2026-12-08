@@ -35,3 +35,12 @@ pub attribute doc(_ text: Markdown);
 #[compiler::lang("comptime_function")]
 #[meta::targets([.Function])]
 pub attribute comptime();
+
+pub enum Retention {
+    Compile,
+    Runtime,
+}
+
+#[compiler::lang("attribute_retention")]
+#[meta::targets([.Attribute])]
+pub attribute retention(_ level: Retention);

@@ -31,6 +31,7 @@ pub const SOURCES: &[(&str, &str)] = &[
         "lang::resources",
         include_str!("../nv/src/lang/resources.nv"),
     ),
+    ("lang::reflect", include_str!("../nv/src/lang/reflect.nv")),
 ];
 
 /// The `package.nv` manifest of the bundled package.
@@ -61,6 +62,7 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/project.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/literals.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/resources.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/reflect.nv"),
 ];
 
 /// Paths of the bundled sources relative to the package root, in the order of [`SOURCES`].
@@ -85,4 +87,5 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/lang/project.nv",
     "src/lang/literals.nv",
     "src/lang/resources.nv",
+    "src/lang/reflect.nv",
 ];

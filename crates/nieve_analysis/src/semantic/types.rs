@@ -162,7 +162,7 @@ pub(crate) struct NominalType {
 }
 
 impl NominalType {
-    pub(super) fn member_type(&self, ty: Option<&Type>) -> Option<Type> {
+    pub(crate) fn member_type(&self, ty: Option<&Type>) -> Option<Type> {
         ty?.substitute(&self.arguments.iter().cloned().map(Some).collect::<Vec<_>>())
     }
 }

@@ -112,6 +112,7 @@ impl AttributeCompletion {
 pub(crate) struct DeclarationInfo {
     pub(super) key: ItemKey,
     pub(super) callable: FunctionInfo,
+    pub(super) role: Option<Name>,
     has_body: bool,
     completion: AttributeCompletion,
 }
@@ -160,8 +161,27 @@ pub(super) fn check_file(
         evaluator: Some(evaluator),
         ..package.scope(file, None)
     };
-    let mut check = |annotations: &[Annotation], target| {
-        check_uses(model, &resolver, file, annotations, target);
+    let positions = std::cell::OnceCell::<HashMap<usize, DefKey>>::new();
+    let file_body = BodyKey::File(FileId::new(file));
+    let owner_at = |annotations: &[Annotation], name: Option<&Text>| -> Option<DefKey> {
+        if annotations.is_empty() {
+            return None;
+        }
+        let name = name?;
+        let positions = positions.get_or_init(|| {
+            base.declarations
+                .iter()
+                .map(|decl| (decl.span.start, decl.id))
+                .collect()
+        });
+        positions.get(&name.span.start).copied()
+    };
+    let mut check = |annotations: &[Annotation], target, owner: Option<DefKey>| {
+        let Some(first) = annotations.first() else {
+            return;
+        };
+        let owner = owner.unwrap_or_else(|| site_key(file_body, first));
+        check_uses(model, &resolver, file, annotations, target, owner);
     };
     for annotation in &ast.inner_annotations {
         if !package
@@ -172,37 +192,74 @@ pub(super) fn check_file(
             check(
                 std::slice::from_ref(&annotation.annotation),
                 AttributeTarget::Module,
+                Some(DefKey::Module(FileId::new(file))),
             );
         }
     }
     for item in &ast.structs {
-        check(&item.annotations, AttributeTarget::Struct);
+        check(
+            &item.annotations,
+            AttributeTarget::Struct,
+            owner_at(&item.annotations, item.name.as_ref()),
+        );
         for field in &item.fields {
-            check(&field.annotations, AttributeTarget::Field);
+            check(
+                &field.annotations,
+                AttributeTarget::Field,
+                owner_at(&field.annotations, field.name.as_ref()),
+            );
         }
     }
     for item in &ast.enums {
-        check(&item.annotations, AttributeTarget::Enum);
+        check(
+            &item.annotations,
+            AttributeTarget::Enum,
+            owner_at(&item.annotations, item.name.as_ref()),
+        );
         for variant in &item.variants {
-            check(&variant.annotations, AttributeTarget::Variant);
+            check(
+                &variant.annotations,
+                AttributeTarget::Variant,
+                owner_at(&variant.annotations, variant.name.as_ref()),
+            );
             if let ast::EnumPayload::Named(fields) = &variant.payload {
                 for field in fields {
-                    check(&field.annotations, AttributeTarget::Field);
+                    check(
+                        &field.annotations,
+                        AttributeTarget::Field,
+                        owner_at(&field.annotations, field.name.as_ref()),
+                    );
                 }
             }
         }
     }
     for item in &ast.traits {
-        check(&item.annotations, AttributeTarget::Trait);
+        check(
+            &item.annotations,
+            AttributeTarget::Trait,
+            owner_at(&item.annotations, Some(&item.name)),
+        );
     }
     for item in &ast.types {
-        check(&item.annotations, AttributeTarget::TypeAlias);
+        check(
+            &item.annotations,
+            AttributeTarget::TypeAlias,
+            owner_at(&item.annotations, Some(&item.name)),
+        );
     }
     for item in &ast.operations {
-        check(&item.annotations, AttributeTarget::Operation);
+        check(
+            &item.annotations,
+            AttributeTarget::Operation,
+            owner_at(&item.annotations, Some(&item.name)),
+        );
     }
     for item in &ast.constants {
-        check(&item.annotations, AttributeTarget::Constant);
+        check(
+            &item.annotations,
+            AttributeTarget::Constant,
+            owner_at(&item.annotations, item.name.as_ref()),
+        );
     }
     for annotations in ast
         .inherent_impls
@@ -212,7 +269,7 @@ pub(super) fn check_file(
         .chain(ast.operation_impls.iter().map(|item| &item.annotations))
         .chain(ast.collection_impls.iter().map(|item| &item.annotations))
     {
-        check(annotations, AttributeTarget::Implementation);
+        check(annotations, AttributeTarget::Implementation, None);
     }
     let mut ordinals = HashMap::new();
     for item in &ast.attributes {
@@ -223,6 +280,7 @@ pub(super) fn check_file(
             .find(|declaration| {
                 declaration.key.file.index() == file && declaration.key.ordinal == *index
             });
+        let key = ItemKey::attribute(file, item.name.text, *index);
         *index += 1;
         let resolver = PackageResolver {
             attribute_owner: owner.map(|def| &def.callable),
@@ -235,14 +293,22 @@ pub(super) fn check_file(
             file,
             &item.annotations,
             AttributeTarget::Attribute,
+            DefKey::Item(key),
         );
-        for parameter in &item.parameters {
+        for (index, parameter) in item.parameters.iter().enumerate() {
+            let owner = FunctionKey {
+                attribute: true,
+                file: key.file,
+                name: key.name,
+                overload: key.ordinal,
+            };
             check_uses(
                 model,
                 &resolver,
                 file,
                 &parameter.annotations,
                 AttributeTarget::Parameter,
+                DefKey::Parameter { owner, index },
             );
         }
     }
@@ -257,19 +323,56 @@ pub(super) fn check_file(
         } else {
             AttributeTarget::Method
         };
-        check_uses(model, &resolver, file, &function.annotations, target);
-        for parameter in &function.parameters {
+        let info = &package.functions[index];
+        check_uses(
+            model,
+            &resolver,
+            file,
+            &function.annotations,
+            target,
+            info.definition,
+        );
+        for (index, parameter) in function.parameters.iter().enumerate() {
+            let Some(owner) = info.key() else { continue };
             check_uses(
                 model,
                 &resolver,
                 file,
                 &parameter.annotations,
                 AttributeTarget::Parameter,
+                DefKey::Parameter { owner, index },
             );
         }
     }
     result.diagnostics.drain(..base.diagnostics.len());
     result
+}
+
+fn site_key(body: BodyKey, first: &Annotation) -> DefKey {
+    DefKey::AttributeSite {
+        owner: body,
+        offset: first.name.span.start,
+    }
+}
+
+pub(crate) fn check_site_uses(
+    model: &mut SemanticModel,
+    resolver: &dyn Resolver,
+    file: usize,
+    annotations: &[Annotation],
+    target: AttributeTarget,
+    body: BodyKey,
+) {
+    if let Some(first) = annotations.first() {
+        check_uses(
+            model,
+            resolver,
+            file,
+            annotations,
+            target,
+            site_key(body, first),
+        );
+    }
 }
 
 pub(crate) fn check_uses(
@@ -278,6 +381,7 @@ pub(crate) fn check_uses(
     file: usize,
     annotations: &[Annotation],
     target: AttributeTarget,
+    owner: DefKey,
 ) {
     for annotation in annotations {
         let path = normalize(annotation.name.text.as_str());
@@ -318,7 +422,7 @@ pub(crate) fn check_uses(
             }
             continue;
         }
-        model.check_attribute(annotation, target, overloads, resolver, file);
+        model.check_attribute(annotation, target, overloads, resolver, file, owner);
     }
 }
 
@@ -428,6 +532,13 @@ fn declare(
     DeclarationInfo {
         key,
         callable,
+        role: package
+            .modules
+            .has_permission(key.file.index(), ProjectPermission::LangItems)
+            .then(|| {
+                core::annotation(&item.annotations, super::super::lang::ATTRIBUTE).map(Name::new)
+            })
+            .flatten(),
         has_body: item.body.is_some(),
         completion: AttributeCompletion {
             name: String::new(),
@@ -631,6 +742,7 @@ impl SemanticModel {
         overloads: &[Arc<DeclarationInfo>],
         resolver: &dyn Resolver,
         file: usize,
+        owner: DefKey,
     ) {
         let span = &annotation.name.span;
         let name = annotation.name.text;
@@ -792,20 +904,14 @@ impl SemanticModel {
             match super::super::inference::match_call(
                 callable, None, &types, &slots, &arguments, &coerce,
             ) {
-                Ok(substitutions) => matches.push((
-                    definition,
-                    slots,
-                    substitutions,
-                    masked,
-                    values,
-                    types,
-                    references,
-                )),
+                Ok(substitutions) => {
+                    matches.push((definition, slots, substitutions, masked, values, references))
+                }
                 Err(error) => errors.extend(error.diagnostic(callable, span, &arguments)),
             }
         }
         match matches.as_slice() {
-            [(definition, slots, substitutions, masked, values, types, references)] => {
+            [(definition, slots, substitutions, masked, values, references)] => {
                 self.contextual_arguments(
                     masked,
                     body,
@@ -815,28 +921,50 @@ impl SemanticModel {
                     substitutions,
                 );
                 self.references.extend(references.iter().cloned());
-                if definition.has_body {
-                    let mut bound = vec![None; definition.callable.parameters.len()];
-                    for (&slot, value) in slots.iter().zip(values) {
-                        bound[slot].clone_from(value);
-                    }
-                    if let Err(error) = resolver.evaluate_const(crate::eval::Expression {
+                let mut bound = vec![None; definition.callable.parameters.len()];
+                for (&slot, value) in slots.iter().zip(values) {
+                    bound[slot].clone_from(value);
+                }
+                let requires_evaluation = definition.has_body
+                    || bound
+                        .iter()
+                        .any(|value| value.as_ref().is_none_or(ConstValue::contains_constant));
+                let evaluated = if requires_evaluation {
+                    resolver.evaluate_const(crate::eval::Expression {
                         span: span.clone(),
                         kind: crate::eval::Kind::Attribute(definition.key, bound),
-                    }) {
-                        self.diagnostics
-                            .push(super::evaluation::attribute_diagnostic(error));
-                    }
+                    })
+                } else {
+                    Ok(ConstValue::Record {
+                        owner: definition.key,
+                        fields: definition
+                            .callable
+                            .parameters
+                            .iter()
+                            .zip(bound)
+                            .enumerate()
+                            .filter_map(|(index, (parameter, value))| {
+                                let binding =
+                                    parameter.binding.as_ref().map(|binding| binding.text);
+                                Some((super::evaluation::argument_field(index, binding), value?))
+                            })
+                            .collect(),
+                    })
+                };
+                match evaluated {
+                    Ok(value) => self.attribute_values.push((
+                        owner,
+                        super::super::model::AttributeValue {
+                            attribute: definition.key,
+                            span: span.clone(),
+                            value,
+                            retention: Default::default(),
+                        },
+                    )),
+                    Err(error) => self
+                        .diagnostics
+                        .push(super::evaluation::attribute_diagnostic(error)),
                 }
-                self.checked_attributes.push((
-                    definition.key,
-                    span.clone(),
-                    values
-                        .iter()
-                        .zip(types)
-                        .filter_map(|(value, ty)| Some((value.as_ref()?.clone(), ty.clone())))
-                        .collect(),
-                ));
                 self.bind_argument_labels(&arguments, &definition.callable, slots);
                 self.references.push(Reference {
                     span: span.clone(),

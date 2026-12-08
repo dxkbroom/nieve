@@ -60,6 +60,16 @@ function checked() -> Unit {}
 The checker type-checks the body against its declared return type and evaluates it for each
 matching use. An evaluation error is reported at that attribute use.
 
+## Values and retention
+
+An attribute with a body stores its return value. A bodyless attribute stores a record of
+its bound arguments, including defaults. Attach `#[meta::retention(.Runtime)]` to an attribute
+declaration to mark its values for runtime retention. The default is `.Compile`.
+
+Attribute bodies can call `nv::lang::reflect::fields<T>()` for a struct or
+`nv::lang::reflect::variants<T>()` for an enum. For a generic type such as `Box<String>`,
+reflection uses the member types after substituting the type arguments.
+
 ## Entity references
 
 An attribute parameter can ask for a name in a particular namespace. Use `ModuleRef` for a

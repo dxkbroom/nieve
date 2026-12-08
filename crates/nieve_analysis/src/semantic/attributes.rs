@@ -298,9 +298,11 @@ mod tests {
                 analyzed.diagnostics()
             );
             assert!(matches!(
-                analyzed.model().checked_attributes.as_slice(),
-                [(_, _, values)] if matches!(
-                    values.as_slice(), [(ConstValue::String(text), Some(_))] if text == expected
+                analyzed.model().attribute_values.as_slice(),
+                [(_, stored)] if matches!(
+                    &stored.value, ConstValue::Record { fields, .. } if matches!(
+                        fields.as_slice(), [(_, ConstValue::String(text))] if text == expected
+                    )
                 )
             ));
         };
@@ -336,9 +338,11 @@ mod tests {
             analyzed.diagnostics()
         );
         assert!(matches!(
-            analyzed.model().checked_attributes.as_slice(),
-            [(_, _, values)] if matches!(
-                values.as_slice(), [(ConstValue::Integer { negative: false, magnitude: 12 }, Some(_))]
+            analyzed.model().attribute_values.as_slice(),
+            [(_, stored)] if matches!(
+                &stored.value, ConstValue::Record { fields, .. } if matches!(
+                    fields.as_slice(), [(_, ConstValue::Integer { negative: false, magnitude: 12 })]
+                )
             )
         ));
     }
@@ -399,15 +403,17 @@ mod tests {
                 .iter()
                 .any(|item| item.name == "label")
         );
-        let (_, _, values) = analyzed
+        let (_, stored) = analyzed
             .model()
-            .checked_attributes
+            .attribute_values
             .iter()
-            .find(|(attribute, _, _)| attribute.name == "label")
+            .find(|(_, application)| application.attribute.name == "label")
             .expect("the imported attribute was checked");
         assert!(matches!(
-            values.as_slice(),
-            [(super::super::constant::ConstValue::Constant(_), Some(_))]
+            &stored.value, super::super::constant::ConstValue::Record { fields, .. }
+            if matches!(fields.as_slice(),
+                [(_, super::super::constant::ConstValue::String(value))] if value == "count"
+            )
         ));
     }
 

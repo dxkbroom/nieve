@@ -41,9 +41,12 @@ pub fn symbol_at(
     }
     let inputs = package_inputs(db, package);
     let target = inputs.files[key.defining_file(&inputs.origins)?.index()];
-    let declaration = file_model(db, package, target)
-        .as_ref()?
-        .symbol_for(key, kind)?;
+    let target_model = file_model(db, package, target).as_ref()?;
+    let mut declaration = target_model.symbol_for(key, kind)?;
+    let attributes = super::attributes::attributes_of(db, package, key);
+    if let Some(documentation) = target_model.evaluated_documentation(attributes) {
+        declaration.documentation = Some(documentation.to_owned());
+    }
     Some((target, model.with_occurrence_signature(offset, declaration)))
 }
 

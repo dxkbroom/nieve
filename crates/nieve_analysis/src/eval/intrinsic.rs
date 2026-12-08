@@ -1,6 +1,6 @@
 //! Implementations explicitly available in the compile-time phase.
 
-use super::{ErrorKind, ReadResource, Value};
+use super::{ErrorKind, ReadResource, Reflection, Value};
 use crate::semantic::literals;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -24,6 +24,8 @@ pub(crate) enum Intrinsic {
     FindResource,
     ReadResource,
     ModuleCodeObject,
+    ReflectFields,
+    ReflectVariants,
     Throw,
 }
 
@@ -49,9 +51,19 @@ impl Intrinsic {
             "resource.find" => Self::FindResource,
             "resource.read" => Self::ReadResource,
             "resource.module" => Self::ModuleCodeObject,
+            "reflect.fields" => Self::ReflectFields,
+            "reflect.variants" => Self::ReflectVariants,
             "control.throw" => Self::Throw,
             _ => return None,
         })
+    }
+
+    pub(crate) fn reflection(self) -> Option<Reflection> {
+        match self {
+            Self::ReflectFields => Some(Reflection::Fields),
+            Self::ReflectVariants => Some(Reflection::Variants),
+            _ => None,
+        }
     }
 
     pub(super) fn execute(
