@@ -379,12 +379,44 @@ fn file_attribute_model(
     index: usize,
 ) -> crate::semantic::SemanticModel {
     let scoped = package_scope(db, package);
-    scoped.scope.check_file_attributes(
-        &item_tree(db, file).ast,
-        index,
-        &scoped.models[index],
-        &|expression| evaluation::evaluate_in_package(db, package, expression),
-    )
+    let tree = item_tree(db, file);
+    let evaluate = |expression| evaluation::evaluate_in_package(db, package, expression);
+    let mut model =
+        scoped
+            .scope
+            .check_file_attributes(&tree.ast, index, &scoped.models[index], &evaluate);
+    let mut ordinals = std::collections::HashMap::new();
+    for attribute in &tree.ast.attributes {
+        let name = attribute.name.text;
+        let ordinal = ordinals.entry(name).or_insert(0);
+        let key = crate::semantic::ItemKey::attribute(index, name, *ordinal);
+        *ordinal += 1;
+        if attribute.body.is_none() {
+            continue;
+        }
+        let Some(body) = evaluation::attribute_body(db, package, key) else {
+            continue;
+        };
+        let Some(start) = tree
+            .attribute_item(name, key.ordinal)
+            .and_then(|item| items::item_start(db, file, item))
+        else {
+            continue;
+        };
+        let mut body_model = body.model.clone();
+        if !body.model.deferred_attributes.is_empty()
+            && let Some(annotations) =
+                scoped
+                    .scope
+                    .check_attribute_body_annotations(key, &body.model, &evaluate)
+        {
+            body_model.append_body(&annotations);
+        }
+        let spans = items::item_span_map(db, file);
+        body_model.map_positions(index, &|_, position| spans.relative(start + position));
+        model.append_body(&body_model);
+    }
+    model
 }
 
 /// Interface occurrences in the requesting file, with declaration flags.
@@ -736,6 +768,99 @@ mod tests {
             text.into(),
             Durability::LOW,
         )
+    }
+
+    #[test]
+    fn attribute_bodies_run_with_constants_and_defaults_and_recheck_after_edits() {
+        use crate::eval::{Expression, Kind, Value};
+        let log = Log::default();
+        let mut db = Database::with_event_log(log.clone());
+        let config = load_core(&mut db);
+        let text = indoc! {r#"
+            pub const BASE = 40;
+            attribute score(_ base: Int, bonus value: Int = add(base, 2)) -> Int {
+                value
+            }
+            #[score(BASE)]
+            function checked() -> Unit {}
+            function unrelated() -> Int { 0 }
+        "#};
+        let input = file(&db, "score.nv", text);
+        let package = super::PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            super::PackageKind::Detached,
+            None,
+            vec![input],
+        );
+        use salsa::Setter as _;
+        config.set_packages(&mut db).to(vec![package]);
+        let name = nieve_base::Name::new("score");
+        let attribute = crate::semantic::ItemKey::attribute(0, name, 0);
+        let value = super::evaluation::evaluate_in_package(
+            &db,
+            package,
+            Expression {
+                span: 0..0,
+                kind: Kind::Attribute(
+                    attribute,
+                    vec![
+                        Some(Value::Integer {
+                            negative: false,
+                            magnitude: 40,
+                        }),
+                        None,
+                    ],
+                ),
+            },
+        );
+        assert_eq!(
+            value,
+            Ok(Value::Integer {
+                negative: false,
+                magnitude: 42
+            })
+        );
+        assert!(
+            super::file_diagnostics(&db, package, input)
+                .as_ref()
+                .unwrap()
+                .is_empty()
+        );
+        executed(&db, &log);
+
+        let text = text.replace(
+            "function unrelated() -> Int { 0 }",
+            "function unrelated() -> Int { 1 }",
+        );
+        input.set_parsed_text(&mut db, text.clone().into());
+        assert!(
+            super::file_diagnostics(&db, package, input)
+                .as_ref()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !executed(&db, &log)
+                .iter()
+                .any(|(query, _)| query == "attribute_body")
+        );
+
+        let edited = text.replace("    value", "    divide(value, 0)");
+        input.set_parsed_text(&mut db, edited.clone().into());
+        let diagnostics = super::file_diagnostics(&db, package, input)
+            .as_ref()
+            .unwrap();
+        let [diagnostic] = diagnostics.as_slice() else {
+            panic!("{diagnostics:?}")
+        };
+        assert_eq!(diagnostic.code, "nv::eval::arithmetic");
+        assert_eq!(&edited[diagnostic.span.clone()], "score");
+        assert!(
+            executed(&db, &log)
+                .iter()
+                .any(|(query, _)| query == "attribute_body")
+        );
     }
 
     #[test]

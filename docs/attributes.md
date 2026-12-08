@@ -6,9 +6,9 @@ documentation, diagnostics and framework metadata use the same mechanism rather 
 statement or comment DSLs.
 
 The [attributes reference](reference/syntax/attribute.md) describes the current frontend,
-including declared signatures, constant arguments, checked targets, and typed entity references.
-`refs::within` ties a reference parameter to an earlier module parameter. The sections below
-also describe proposed execution and reflection behavior.
+including declared signatures, constant arguments, evaluated bodies, checked targets, and typed
+entity references. `refs::within` ties a reference parameter to an earlier module parameter.
+The sections below also describe proposed reflection behavior.
 
 ## Attachment
 
@@ -92,10 +92,9 @@ functions, loaders and searchers. They can themselves have meta-attributes. Comp
 facilities establish the primitive contract without circular self-definition.
 
 The foundational namespaces belong to the bundled `nv::lang` hierarchy. The frontend reads the
-[documentation attribute](reference/syntax/documentation.md) from `nv::lang::meta` and recognizes
-the other built-in attributes directly. The implemented `attribute` form is a bodyless bundled
-declaration with one positional text parameter. The remaining namespaces and user-defined
-attributes are part of the design below.
+[documentation attribute](reference/syntax/documentation.md) from `nv::lang::meta`. User-defined
+attributes resolve through the same callable declarations, with an optional body evaluated for
+each use. The remaining namespaces follow the design below.
 
 | Namespace | Proposed core facilities |
 | --- | --- |

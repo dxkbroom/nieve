@@ -112,6 +112,7 @@ impl AttributeCompletion {
 pub(crate) struct DeclarationInfo {
     pub(super) key: ItemKey,
     pub(super) callable: FunctionInfo,
+    has_body: bool,
     completion: AttributeCompletion,
 }
 
@@ -335,7 +336,7 @@ fn declarations(
             let mut catalog = VisibleAttributes::new();
             for item in &ast.attributes {
                 let family = catalog.entry(item.name.text).or_default();
-                let key = ItemKey::new(file, ItemKind::Attribute, item.name.text, family.len());
+                let key = ItemKey::attribute(file, item.name.text, family.len());
                 family.push(Arc::new(declare(item, key, *source, package, model)));
             }
             (file, catalog)
@@ -427,6 +428,7 @@ fn declare(
     DeclarationInfo {
         key,
         callable,
+        has_body: item.body.is_some(),
         completion: AttributeCompletion {
             name: String::new(),
             signature,
@@ -690,6 +692,9 @@ impl SemanticModel {
                         message: "an attribute argument needs a value".into(),
                         span: argument.span.clone(),
                     })?;
+                    if matches!(value, Expr::DefaultArgument(_)) {
+                        return Ok(None);
+                    }
                     if let Some(expected) = &callable.parameters[slot].ty
                         && entity::expects_reference(expected)
                     {
@@ -718,7 +723,7 @@ impl SemanticModel {
                         }
                         masked.to_mut()[index].value = None;
                         entity_types[index] = Some(expected.clone());
-                        Ok(resolved)
+                        Ok(Some(resolved))
                     } else if let Some(expected) = &callable.parameters[slot].ty
                         && matches!(value, Expr::Call { .. })
                         && resolver.lang_type(LangItem::ContractTypeTest) == Some(expected)
@@ -727,7 +732,7 @@ impl SemanticModel {
                             read_type_test(&mut probe, resolver, value, &mut references)?;
                         masked.to_mut()[index].value = None;
                         entity_types[index] = Some(expected.clone());
-                        Ok(resolved)
+                        Ok(Some(resolved))
                     } else {
                         read_constant(
                             &mut probe,
@@ -736,6 +741,7 @@ impl SemanticModel {
                             callable.parameters[slot].ty.as_ref(),
                             value,
                         )
+                        .map(Some)
                     }
                 })
                 .collect();
@@ -809,10 +815,27 @@ impl SemanticModel {
                     substitutions,
                 );
                 self.references.extend(references.iter().cloned());
+                if definition.has_body {
+                    let mut bound = vec![None; definition.callable.parameters.len()];
+                    for (&slot, value) in slots.iter().zip(values) {
+                        bound[slot].clone_from(value);
+                    }
+                    if let Err(error) = resolver.evaluate_const(crate::eval::Expression {
+                        span: span.clone(),
+                        kind: crate::eval::Kind::Attribute(definition.key, bound),
+                    }) {
+                        self.diagnostics
+                            .push(super::evaluation::attribute_diagnostic(error));
+                    }
+                }
                 self.checked_attributes.push((
                     definition.key,
                     span.clone(),
-                    values.iter().cloned().zip(types.iter().cloned()).collect(),
+                    values
+                        .iter()
+                        .zip(types)
+                        .filter_map(|(value, ty)| Some((value.as_ref()?.clone(), ty.clone())))
+                        .collect(),
                 ));
                 self.bind_argument_labels(&arguments, &definition.callable, slots);
                 self.references.push(Reference {

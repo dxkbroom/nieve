@@ -39,6 +39,26 @@ checks those placements and uses them for completion.
 
 See [declaration documentation](documentation.md) for `meta::doc`.
 
+## Attribute bodies
+
+An attribute can evaluate a body after its arguments have been checked and bound. Defaults
+can refer to earlier parameters. The body can use the same operations as other compile-time
+expressions, including checked arithmetic and typed literals.
+
+```nieve
+pub const BASE = 40;
+
+attribute score(_ base: Int, bonus value: Int = 2) -> Int {
+    add(base, value)
+}
+
+#[score(BASE)]
+function checked() -> Unit {}
+```
+
+The checker type-checks the body against its declared return type and evaluates it for each
+matching use. An evaluation error is reported at that attribute use.
+
 ## Entity references
 
 An attribute parameter can ask for a name in a particular namespace. Use `ModuleRef` for a

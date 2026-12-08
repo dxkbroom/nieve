@@ -46,6 +46,7 @@ pub(crate) enum Kind {
     Match(Box<Expression>, Vec<Arm>),
     Invoke(Intrinsic, Vec<Expression>),
     Literal(crate::semantic::BodyKey, Value),
+    Attribute(crate::semantic::ItemKey, Vec<Option<Value>>),
     List(Vec<Expression>),
     Map(Vec<(Expression, Expression)>),
     Variant(
@@ -103,29 +104,43 @@ pub(crate) enum ErrorKind {
     MalformedText,
     NonDecimal,
     InvalidLiteral,
+    InvalidAttribute,
     Thrown(Option<String>),
 }
 
 pub(crate) type Evaluate<'a> = dyn Fn(Expression) -> Result<Value, Error> + 'a;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LiteralBody {
-    pub(crate) parameter: Name,
+pub(crate) struct Program {
+    pub(crate) parameters: Vec<Parameter>,
     pub(crate) body: Expression,
 }
 
-pub(crate) fn evaluate(expression: &Expression) -> Result<Value, Error> {
-    evaluate_with_literals(expression, &|_| Err(ErrorKind::Unsupported))
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Parameter {
+    pub(crate) name: Option<Name>,
+    pub(crate) default: Option<Expression>,
 }
 
-pub(crate) fn evaluate_with_literals(
+#[derive(Clone, Copy)]
+pub(crate) enum ProgramKey {
+    Literal(crate::semantic::BodyKey),
+    Attribute(crate::semantic::ItemKey),
+    Constant(crate::semantic::ItemKey),
+}
+
+pub(crate) fn evaluate(expression: &Expression) -> Result<Value, Error> {
+    evaluate_with_programs(expression, &|_| Err(ErrorKind::Unsupported))
+}
+
+pub(crate) fn evaluate_with_programs(
     expression: &Expression,
-    literal: &dyn Fn(crate::semantic::BodyKey) -> Result<Arc<LiteralBody>, ErrorKind>,
+    program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
 ) -> Result<Value, Error> {
     Evaluator {
         fuel: FUEL_LIMIT,
         locals: Vec::new(),
-        literal,
+        program,
     }
     .expression(expression, 0)
 }
@@ -133,7 +148,7 @@ pub(crate) fn evaluate_with_literals(
 struct Evaluator<'a> {
     fuel: u32,
     locals: Vec<(Name, Value)>,
-    literal: &'a dyn Fn(crate::semantic::BodyKey) -> Result<Arc<LiteralBody>, ErrorKind>,
+    program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
 }
 
 impl Evaluator<'_> {
@@ -158,13 +173,14 @@ impl Evaluator<'_> {
         match &term.kind {
             Kind::Value(value) => copy_value(&mut self.fuel, value, &term.span),
             Kind::Literal(key, source) => {
-                let program = (self.literal)(*key).map_err(error)?;
-                let source = copy_value(&mut self.fuel, source, &term.span)?;
-                let prior = std::mem::replace(&mut self.locals, vec![(program.parameter, source)]);
-                let result = self.expression(&program.body, next);
-                self.locals = prior;
-                result.map_err(|failure| error(failure.kind))
+                self.invoke(ProgramKey::Literal(*key), [Some(source)], &term.span, next)
             }
+            Kind::Attribute(key, arguments) => self.invoke(
+                ProgramKey::Attribute(*key),
+                arguments.iter().map(Option::as_ref),
+                &term.span,
+                next,
+            ),
             Kind::Local(name, fallback) => match self
                 .locals
                 .iter()
@@ -172,9 +188,12 @@ impl Evaluator<'_> {
                 .find(|(binding, _)| binding == name)
             {
                 Some((_, value)) => copy_value(&mut self.fuel, value, &term.span),
-                None => fallback
-                    .map(Value::Constant)
-                    .ok_or_else(|| error(ErrorKind::Unsupported)),
+                None => match fallback {
+                    Some(crate::semantic::DefKey::Item(key)) => {
+                        self.invoke(ProgramKey::Constant(*key), [], &term.span, next)
+                    }
+                    _ => Err(error(ErrorKind::Unsupported)),
+                },
             },
             Kind::Block(statements, tail) => {
                 let start = self.locals.len();
@@ -342,6 +361,85 @@ impl Evaluator<'_> {
 
     fn optional(&mut self, term: Option<&Expression>, depth: u16) -> Result<Value, Error> {
         term.map_or(Ok(Value::Unit), |term| self.expression(term, depth))
+    }
+
+    fn invoke<'value>(
+        &mut self,
+        key: ProgramKey,
+        arguments: impl IntoIterator<Item = Option<&'value Value>, IntoIter: ExactSizeIterator>,
+        span: &Range<usize>,
+        depth: u16,
+    ) -> Result<Value, Error> {
+        let error = |kind| Error {
+            kind,
+            span: span.clone(),
+        };
+        let program = (self.program)(key).map_err(error)?;
+        let arguments = arguments.into_iter();
+        if arguments.len() != program.parameters.len() {
+            return Err(error(ErrorKind::Unsupported));
+        }
+        let prior = std::mem::take(&mut self.locals);
+        let result = (|| {
+            for (parameter, argument) in program.parameters.iter().zip(arguments) {
+                let value = match argument {
+                    Some(value) => {
+                        let mut value = copy_value(&mut self.fuel, value, span)?;
+                        self.resolve_constants(&mut value, span, depth)?;
+                        value
+                    }
+                    None => self.expression(
+                        parameter
+                            .default
+                            .as_ref()
+                            .ok_or_else(|| error(ErrorKind::Unsupported))?,
+                        depth,
+                    )?,
+                };
+                if let Some(name) = parameter.name {
+                    self.locals.push((name, value));
+                }
+            }
+            self.expression(&program.body, depth)
+        })();
+        self.locals = prior;
+        result.map_err(|failure| error(failure.kind))
+    }
+
+    fn resolve_constants(
+        &mut self,
+        value: &mut Value,
+        span: &Range<usize>,
+        depth: u16,
+    ) -> Result<(), Error> {
+        match value {
+            Value::Constant(crate::semantic::DefKey::Item(key)) => {
+                *value = self.invoke(ProgramKey::Constant(*key), [], span, depth + 1)?;
+            }
+            Value::List(items) => {
+                for item in items {
+                    self.resolve_constants(item, span, depth + 1)?;
+                }
+            }
+            Value::Map(items) => {
+                for (key, value) in items {
+                    self.resolve_constants(key, span, depth + 1)?;
+                    self.resolve_constants(value, span, depth + 1)?;
+                }
+            }
+            Value::Variant { arguments, .. } | Value::TypedVariant { arguments, .. } => {
+                for (_, argument) in arguments {
+                    self.resolve_constants(argument, span, depth + 1)?;
+                }
+            }
+            Value::Record { fields, .. } => {
+                for (_, field) in fields {
+                    self.resolve_constants(field, span, depth + 1)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     fn block(

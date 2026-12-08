@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use crate::eval::{self, Error, ErrorKind, Expression, LiteralBody, Value};
+use crate::eval::{self, Error, ErrorKind, Expression, Program, ProgramKey, Value};
+use crate::semantic::{AttributeCompilation, ItemKey};
 
 use super::{Db, FunctionId, PackageData};
 
@@ -18,10 +19,18 @@ fn eval_const<'db>(
     package: PackageData,
     key: ConstKey<'db>,
 ) -> Result<Value, Error> {
-    eval::evaluate_with_literals(key.expression(db), &|key| {
-        let function =
-            super::effects::function_for_body(db, package, key).ok_or(ErrorKind::InvalidLiteral)?;
-        literal_body(db, function).clone()
+    eval::evaluate_with_programs(key.expression(db), &|key| match key {
+        ProgramKey::Literal(key) => {
+            let function = super::effects::function_for_body(db, package, key)
+                .ok_or(ErrorKind::InvalidLiteral)?;
+            literal_body(db, function).clone()
+        }
+        ProgramKey::Attribute(key) => attribute_program(db, package, key)
+            .clone()
+            .ok_or(ErrorKind::InvalidAttribute),
+        ProgramKey::Constant(key) => constant_program(db, package, key)
+            .clone()
+            .ok_or(ErrorKind::Unsupported),
     })
 }
 
@@ -37,7 +46,7 @@ pub(super) fn evaluate_in_package(
 fn literal_body<'db>(
     db: &'db dyn Db,
     function: FunctionId<'db>,
-) -> Result<Arc<LiteralBody>, ErrorKind> {
+) -> Result<Arc<Program>, ErrorKind> {
     use super::bodies::{body_callable, body_owner, body_resolver, function_body, infer_body};
     let info = body_callable(db, function)
         .as_ref()
@@ -54,4 +63,49 @@ fn literal_body<'db>(
         .ok_or(ErrorKind::InvalidLiteral)?;
     let resolver = body_resolver(db, function, key, file);
     crate::semantic::compile_literal_body(block, model, info, &resolver)
+}
+
+#[salsa::tracked(returns(ref))]
+fn attribute_program(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Arc<Program>> {
+    attribute_body(db, package, key).as_ref()?.program.clone()
+}
+
+#[salsa::tracked(returns(ref), no_eq)]
+pub(super) fn attribute_body(
+    db: &dyn Db,
+    package: PackageData,
+    key: ItemKey,
+) -> Option<AttributeCompilation> {
+    let file = *super::package_inputs(db, package)
+        .files
+        .get(key.file.index())?;
+    let item = super::item_tree(db, file).attribute_item(key.name, key.ordinal)?;
+    let crate::ast::Item::Attribute(declaration) = super::item_ast(db, item).as_deref()? else {
+        return None;
+    };
+    declaration.body.as_ref()?;
+    super::package_scope(db, package)
+        .scope
+        .compile_attribute_body(key, declaration, super::core_types(db))
+}
+
+#[salsa::tracked(returns(ref))]
+fn constant_program(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Arc<Program>> {
+    let file = *super::package_inputs(db, package)
+        .files
+        .get(key.file.index())?;
+    let binding = super::item_tree(db, file)
+        .ast
+        .constants
+        .iter()
+        .filter(|binding| {
+            binding
+                .name
+                .as_ref()
+                .is_some_and(|name| name.text == key.name)
+        })
+        .nth(key.ordinal)?;
+    super::package_scope(db, package)
+        .scope
+        .compile_constant(key, binding, super::core_types(db))
 }

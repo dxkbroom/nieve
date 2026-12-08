@@ -43,8 +43,8 @@ pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, normalize, with_syntax_errors};
 pub(crate) use operations::Candidates;
 pub(crate) use records::{EnumShape, TypeLookup};
-pub(crate) use resolve::compile_literal_body;
 pub(crate) use resolve::traits::Conformance;
+pub(crate) use resolve::{AttributeCompilation, compile_literal_body};
 pub(crate) use resolve::{
     CollectionImpl, MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
     resolve_deferred_attributes,

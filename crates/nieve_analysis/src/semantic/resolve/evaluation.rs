@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use crate::eval::{self, Arm, Error, ErrorKind, Expression, Kind, LiteralBody, Statement, Value};
+use crate::eval::{self, Arm, Error, ErrorKind, Expression, Kind, Program, Statement, Value};
 
 use super::*;
 
@@ -63,7 +63,7 @@ pub(crate) fn compile_literal_body(
     model: &SemanticModel,
     info: &FunctionInfo,
     resolver: &dyn Resolver,
-) -> Result<Arc<LiteralBody>, ErrorKind> {
+) -> Result<Arc<Program>, ErrorKind> {
     let [parameter] = info.parameters.as_slice() else {
         return Err(ErrorKind::InvalidLiteral);
     };
@@ -80,10 +80,147 @@ pub(crate) fn compile_literal_body(
             ErrorKind::Unsupported => ErrorKind::InvalidLiteral,
             other => other,
         })?;
-    Ok(Arc::new(LiteralBody {
-        parameter: parameter.text,
+    Ok(Arc::new(Program {
+        parameters: vec![eval::Parameter {
+            name: Some(parameter.text),
+            default: None,
+        }],
         body,
     }))
+}
+
+pub(crate) struct AttributeCompilation {
+    pub(crate) model: SemanticModel,
+    pub(crate) program: Option<Arc<Program>>,
+}
+
+pub(super) fn compile_constant(
+    core: &Arc<CoreTypes>,
+    file: usize,
+    value: &Expr,
+    expected: Option<&Type>,
+    resolver: &dyn Resolver,
+) -> Option<Arc<Program>> {
+    let function = empty_function(file);
+    let body = Body {
+        function: &function,
+        parameters: 0,
+        initializer_body: false,
+        pure: true,
+        unreachable: false,
+        loop_frame: None,
+        lambda: None,
+        defer_depth: 0,
+    };
+    let mut model = empty_model(core);
+    let scope = Scope {
+        resolver,
+        pipe: None,
+        refinements: &[],
+    };
+    model.resolve_expected(value, expected, body, scope)?;
+    if !model.diagnostics.is_empty() {
+        return None;
+    }
+    let body = lowering(&model, resolver).expression(value, 0).ok()?;
+    Some(Arc::new(Program {
+        parameters: Vec::new(),
+        body,
+    }))
+}
+
+pub(super) fn compile_attribute_body(
+    core: &Arc<CoreTypes>,
+    declaration: &ast::AttributeDeclaration,
+    info: &FunctionInfo,
+    resolver: &dyn Resolver,
+) -> AttributeCompilation {
+    let block = declaration.body.as_ref().expect("bodyful attribute");
+    let locals: Vec<_> = declaration
+        .parameters
+        .iter()
+        .zip(&info.parameters)
+        .filter_map(|(syntax, parameter)| {
+            Some(Local {
+                key: parameter.binding_id?,
+                name: parameter.binding.as_ref()?.text,
+                visible: syntax.span.end..block.span.end,
+                declaration: 0,
+                ty: parameter.ty.clone(),
+                kind: if parameter.mutable {
+                    BindingKind::Var
+                } else {
+                    BindingKind::Let
+                },
+                var_parameter_depth: parameter.mutable.then_some(0),
+                let_keyword: None,
+                type_annotation: None,
+                show_type_hint: false,
+            })
+        })
+        .collect();
+    let mut model = infer_declared_body(core, &locals, info, block, resolver);
+    let scope = Scope {
+        resolver,
+        pipe: None,
+        refinements: &[],
+    };
+    let default_info = info.clone();
+    let body_locals = model.locals.len();
+    model.locals.extend(locals);
+    for (index, parameter) in declaration.parameters.iter().enumerate() {
+        if let Some(default) = &parameter.default {
+            model.check_default(default, &default_info, index, index, scope);
+        }
+    }
+    model.locals.truncate(body_locals);
+    let program = if model.diagnostics.is_empty() {
+        let lower = lowering(&model, resolver);
+        let program = (|| {
+            let parameters = declaration
+                .parameters
+                .iter()
+                .map(|parameter| {
+                    Ok(eval::Parameter {
+                        name: parameter.binding.as_ref().map(|binding| binding.text),
+                        default: parameter
+                            .default
+                            .as_ref()
+                            .map(|term| lower.expression(term, 0))
+                            .transpose()?,
+                    })
+                })
+                .collect::<Result<_, Error>>()?;
+            Ok(Arc::new(Program {
+                parameters,
+                body: lower.block(block, 0)?,
+            }))
+        })();
+        match program {
+            Ok(program) => Some(program),
+            Err(error) => {
+                model.diagnostics.push(attribute_diagnostic(error));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    AttributeCompilation { model, program }
+}
+
+pub(super) fn attribute_diagnostic(error: Error) -> Diagnostic {
+    if matches!(
+        error.kind,
+        ErrorKind::Unsupported | ErrorKind::InvalidAttribute
+    ) {
+        return Diagnostic {
+            code: "nv::semantic::attribute_body",
+            message: "attribute body must use supported compile-time expressions".into(),
+            span: error.span,
+        };
+    }
+    diagnostic(error)
 }
 
 impl SemanticModel {
@@ -436,6 +573,10 @@ fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             "nv::semantic::literal_body",
             "the literal callable has no valid compile-time body".into(),
         ),
+        ErrorKind::InvalidAttribute => (
+            "nv::semantic::attribute_body",
+            "the attribute has no valid compile-time body".into(),
+        ),
         ErrorKind::Thrown(message) => (
             "nv::eval::thrown",
             message.map_or_else(
@@ -495,7 +636,10 @@ impl Lowering<'_> {
                 } else {
                     Kind::Local(
                         name.text,
-                        self.resolver.public_constant_reference(name.text),
+                        self.resolver
+                            .constant(name.text)
+                            .or_else(|| self.resolver.pattern_constant(name.text))
+                            .map(|(key, _)| *key),
                     )
                 }
             }

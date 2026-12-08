@@ -45,7 +45,7 @@ explicitly selects literal interpretation inside such contexts.
 The attributes above illustrate separate attachment modes, not a valid combined attachment sequence
 on their own.
 
-## Attribute argument evaluation
+## Attribute evaluation
 
 Nieve checks the argument with ordinary name, overload, and type resolution before evaluating it.
 Integer arithmetic, Boolean and string comparisons, string concatenation, conditionals, matches,
@@ -55,14 +55,18 @@ compiler intrinsic selected by overload resolution. Attribute arguments can invo
 compiler intrinsics whose only declared effect is throwing.
 
 ```nieve
-attribute estimate(_ value: Int);
+attribute estimate(_ value: Int, bonus extra: Int = 2) -> Int {
+    add(value, extra)
+}
 
-#[estimate(if less_than(2, 3) { add(10, 2) } else { 0 })]
+#[estimate(if less_than(2, 3) { 10 } else { 0 })]
 function conduct() -> Int { 12 }
 ```
 
-Evaluation has an execution budget and a nesting limit. Integer overflow, division by zero,
-and a thrown value report diagnostics on the expression being evaluated.
+An attribute body uses the evaluated arguments as parameters. Omitted arguments are evaluated
+from their defaults in parameter order. The body runs in the declaration's scope and can read
+compile-time constants. Evaluation has an execution budget and a nesting limit. Integer overflow,
+division by zero, and throws report diagnostics at the use that triggered evaluation.
 
 ## Macro direction
 

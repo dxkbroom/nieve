@@ -33,6 +33,10 @@ pub(crate) struct ItemKey {
 }
 
 impl ItemKey {
+    pub(crate) fn attribute(file: usize, name: Name, ordinal: usize) -> Self {
+        Self::new(file, ItemKind::Attribute, name, ordinal)
+    }
+
     /// Give the struct's type parameters an identity shared by its fields and initializers.
     pub(super) fn struct_binder(self) -> FunctionKey {
         debug_assert_eq!(self.kind, ItemKind::Struct);

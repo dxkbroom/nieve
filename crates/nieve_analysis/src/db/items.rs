@@ -259,6 +259,7 @@ pub struct ItemTree {
     pub(crate) ast: ast::SourceFile,
     pub(crate) text: Vec<SourcePiece>,
     functions: Vec<(usize, ItemId)>,
+    attributes: Vec<ItemId>,
     structs: Vec<(usize, ItemId)>,
     collections: Vec<(usize, ItemId)>,
     operations: Vec<(usize, ItemId)>,
@@ -268,6 +269,16 @@ pub struct ItemTree {
 }
 
 impl ItemTree {
+    pub(super) fn attribute_item(&self, name: nieve_base::Name, ordinal: usize) -> Option<ItemId> {
+        self.ast
+            .attributes
+            .iter()
+            .zip(&self.attributes)
+            .filter(|(attribute, _)| attribute.name.text == name)
+            .nth(ordinal)
+            .map(|(_, &id)| id)
+    }
+
     pub(crate) fn callable_item(&self, path: NodePath) -> Option<(usize, ItemId)> {
         match path {
             NodePath::Function(index) => self.functions.get(index),
@@ -295,6 +306,7 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
         ast: ast::SourceFile::default(),
         text: scope_text(db, file).clone(),
         functions: Vec::new(),
+        attributes: Vec::new(),
         structs: Vec::new(),
         collections: Vec::new(),
         operations: Vec::new(),
@@ -308,6 +320,7 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
         };
         let item = (index, location.id);
         match &header {
+            ast::Item::Attribute(_) => tree.attributes.push(location.id),
             ast::Item::Function(_) => tree.functions.push(item),
             ast::Item::Struct(_) => tree.structs.push(item),
             ast::Item::CollectionImpl(_) => tree.collections.push(item),

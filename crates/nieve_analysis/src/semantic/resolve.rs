@@ -8,7 +8,7 @@ pub(crate) use annotation::{
     DeclarationInfo as AttributeDeclarationInfo, check_uses as check_attribute_uses,
 };
 pub(super) use evaluation::LiteralCall;
-pub(crate) use evaluation::compile_literal_body;
+pub(crate) use evaluation::{AttributeCompilation, compile_literal_body};
 mod collections;
 mod control_flow;
 mod defer;
@@ -146,6 +146,7 @@ pub(crate) struct PackageResolver<'s> {
     callable: Option<usize>,
     attribute_owner: Option<&'s FunctionInfo>,
     evaluator: Option<&'s crate::eval::Evaluate<'s>>,
+    defer_attributes: bool,
 }
 
 impl PackageResolver<'_> {
@@ -222,7 +223,13 @@ impl Resolver for PackageResolver<'_> {
         annotations: &[ast::Annotation],
         target: AttributeTarget,
     ) {
-        annotation::check_uses(model, self, self.file, annotations, target);
+        if !annotations.is_empty() && self.defer_attributes {
+            model
+                .deferred_attributes
+                .push((target, annotations.to_vec()));
+        } else {
+            annotation::check_uses(model, self, self.file, annotations, target);
+        }
     }
 
     fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>] {
@@ -507,9 +514,18 @@ pub(crate) fn infer_callable(
     block: &Block,
     resolver: &dyn Resolver,
 ) -> SemanticModel {
+    infer_declared_body(core, locals, resolver.function(key), block, resolver)
+}
+
+fn infer_declared_body(
+    core: &Arc<CoreTypes>,
+    locals: &[Local],
+    function: &FunctionInfo,
+    block: &Block,
+    resolver: &dyn Resolver,
+) -> SemanticModel {
     let mut model = empty_model(core);
     model.locals.extend_from_slice(locals);
-    let function = resolver.function(key);
     let body = Body {
         function,
         parameters: function.parameters.len(),
@@ -1813,7 +1829,78 @@ impl PackageScope {
             callable,
             attribute_owner: None,
             evaluator: None,
+            defer_attributes: false,
         }
+    }
+
+    fn attribute_scope<'a>(
+        &'a self,
+        key: ItemKey,
+        evaluator: Option<&'a crate::eval::Evaluate<'a>>,
+    ) -> Option<PackageResolver<'a>> {
+        let file = key.file.index();
+        let definition = self
+            .attribute_family(file, key.name)
+            .iter()
+            .find(|entry| entry.key == key)?;
+        Some(PackageResolver {
+            attribute_owner: Some(&definition.callable),
+            defer_attributes: evaluator.is_none(),
+            evaluator,
+            ..self.scope(file, None)
+        })
+    }
+
+    pub(crate) fn compile_attribute_body(
+        &self,
+        key: ItemKey,
+        declaration: &ast::AttributeDeclaration,
+        core: &Arc<CoreTypes>,
+    ) -> Option<AttributeCompilation> {
+        let resolver = self.attribute_scope(key, None)?;
+        Some(evaluation::compile_attribute_body(
+            core,
+            declaration,
+            resolver.attribute_owner?,
+            &resolver,
+        ))
+    }
+
+    pub(crate) fn compile_constant(
+        &self,
+        key: ItemKey,
+        binding: &Binding,
+        core: &Arc<CoreTypes>,
+    ) -> Option<Arc<crate::eval::Program>> {
+        let file = key.file.index();
+        let expected = self
+            .constants
+            .get(file)?
+            .get(&key.name)?
+            .definition
+            .1
+            .as_ref();
+        evaluation::compile_constant(
+            core,
+            file,
+            binding.value.as_ref()?,
+            expected,
+            &self.scope(file, None),
+        )
+    }
+
+    pub(crate) fn check_attribute_body_annotations(
+        &self,
+        key: ItemKey,
+        model: &SemanticModel,
+        evaluator: &crate::eval::Evaluate<'_>,
+    ) -> Option<SemanticModel> {
+        let resolver = self.attribute_scope(key, Some(evaluator))?;
+        Some(resolve_deferred_attributes(
+            model,
+            key.file.index(),
+            &resolver,
+        ))
     }
 
     /// Operation implementations in resolver order, preserving provider visibility rules.

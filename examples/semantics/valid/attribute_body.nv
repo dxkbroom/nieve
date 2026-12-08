@@ -1,0 +1,11 @@
+attribute score(_ base: Int, bonus value: Int = 2) -> Int {
+    add(base, value)
+}
+
+pub const BASE = 40;
+
+#[score(BASE)]
+function default_score() -> Unit {}
+
+#[score(38, bonus: 4)]
+function explicit_score() -> Unit {}
