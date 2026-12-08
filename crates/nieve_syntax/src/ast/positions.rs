@@ -273,6 +273,17 @@ impl MapPositions for Expr {
                 target.map_positions(map);
                 value.map_positions(map);
             }
+            Self::TypedLiteral {
+                span,
+                target,
+                type_arguments,
+                arguments,
+            } => {
+                span.map_positions(map);
+                target.map_positions(map);
+                type_arguments.map_positions(map);
+                arguments.map_positions(map);
+            }
             Self::Collection {
                 span,
                 target,

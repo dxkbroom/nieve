@@ -96,6 +96,7 @@ impl Eq for Parameter {}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct FunctionInfo {
+    pub(crate) phase: crate::ast::CallablePhase,
     pub(super) public: bool,
     pub(super) type_parameters: Vec<Name>,
     pub(super) parameters: Vec<Parameter>,
@@ -220,6 +221,7 @@ type CheckedAttribute = (
 /// Resolved declarations, references and semantic diagnostics for one source file.
 #[derive(Clone)]
 pub struct SemanticModel {
+    pub(super) literal_calls: HashMap<Range<usize>, (BodyKey, crate::eval::Value)>,
     /// Selected declarations and typed arguments with their use-site spans.
     pub(super) checked_attributes: Vec<CheckedAttribute>,
     pub(crate) visible_attributes: Vec<super::AttributeCompletion>,

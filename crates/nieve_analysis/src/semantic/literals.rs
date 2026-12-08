@@ -72,7 +72,7 @@ pub(super) fn integer_value(source: &str) -> Option<(bool, u128)> {
     Some((negative && magnitude != 0, magnitude))
 }
 
-pub(super) fn string_value(source: &str) -> Option<String> {
+pub(crate) fn string_value(source: &str) -> Option<String> {
     let mut value = String::new();
     decode_string(source, |character| value.push(character)).ok()?;
     Some(value)
@@ -83,7 +83,11 @@ pub(super) fn string_escape_error(source: &str) -> Option<std::ops::Range<usize>
 }
 
 fn decode_string(source: &str, mut push: impl FnMut(char)) -> Result<(), std::ops::Range<usize>> {
-    let mut characters = source[1..source.len() - 1].char_indices().peekable();
+    let contents = source
+        .strip_prefix('"')
+        .and_then(|source| source.strip_suffix('"'))
+        .ok_or(0..source.len())?;
+    let mut characters = contents.char_indices().peekable();
     while let Some((offset, character)) = characters.next() {
         if character != '\\' {
             push(character);

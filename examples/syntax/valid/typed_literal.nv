@@ -1,0 +1,7 @@
+literal flag<T>(_ source: nv::lang::literals::TextLiteral) -> Bool {
+    true
+}
+
+function enabled() -> Bool {
+    #:flag<Int>("on")
+}

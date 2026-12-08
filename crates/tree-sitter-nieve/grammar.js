@@ -30,7 +30,8 @@ module.exports = grammar({
       optional(field('arguments', $.argument_list)),
     )),
 
-    markdown_literal: $ => seq('#:', 'md', '(', field('text', $.string), ')'),
+    typed_literal: $ => seq('#:', field('target', choice($._identifier, $.qualified_name)),
+      optional(field('type_arguments', $.type_arguments)), field('arguments', $.argument_list)),
 
     attribute_declaration: $ => seq(
       repeat($.annotation), optional(field('visibility', 'pub')), 'attribute',
@@ -112,7 +113,8 @@ module.exports = grammar({
     qualified_name: $ => seq($._identifier, repeat1(seq('::', $._identifier))),
 
     function_declaration: $ => seq(
-      repeat($.annotation), optional(field('visibility', 'pub')), 'function',
+      repeat($.annotation), optional(field('visibility', 'pub')),
+      field('kind', choice('function', 'literal', 'loader', 'searcher')),
       field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
@@ -297,7 +299,7 @@ module.exports = grammar({
     _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
       $.if_expression, $.match_expression, $.jump_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
-      $.numeric_literal, $.markdown_literal, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
+      $.typed_literal, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
       $.implicit_parameter, $.pipeline_topic, $.partial_hole,
     ),
 
@@ -439,8 +441,6 @@ module.exports = grammar({
     integer: _ => /-?(0[xX][0-9a-fA-F](_?[0-9a-fA-F])*|0[bB][01](_?[01])*|0[oO][0-7](_?[0-7])*|[0-9](_?[0-9])*)/,
     float: _ => /-?[0-9](_?[0-9])*(\.[0-9](_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?|[eE][+-]?[0-9](_?[0-9])*)/,
     string: _ => token(seq('"', repeat(choice(/[^"\\\r\n]+/, /\\[^\r\n]/)), '"')),
-    numeric_literal: $ => seq('#:', field('type', $._identifier), '(',
-      field('value', choice($.integer, $.float)), ')'),
 
     collection: $ => seq('[', optional(choice(
       field('empty_entries', ':'),

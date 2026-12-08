@@ -202,7 +202,7 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
     }))
 }
 
-fn body_resolver<'db>(
+pub(super) fn body_resolver<'db>(
     db: &'db dyn Db,
     function: FunctionId<'db>,
     key: BodyKey,

@@ -347,6 +347,7 @@ fn declare(
             .trim_end()
     );
     let function = Function {
+        phase: ast::CallablePhase::Runtime,
         header_start: item.name.span.start,
         annotations: Vec::new(),
         span: item.name.span.start..item.header_end,

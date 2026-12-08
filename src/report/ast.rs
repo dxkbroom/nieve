@@ -198,9 +198,15 @@ fn callable(
 ) -> fmt::Result {
     let indent = depth * 2;
     let visibility = if function.public { "Public " } else { "" };
+    let label = match function.phase {
+        nieve_analysis::ast::CallablePhase::Runtime => kind,
+        nieve_analysis::ast::CallablePhase::Literal => "Literal",
+        nieve_analysis::ast::CallablePhase::Loader => "Loader",
+        nieve_analysis::ast::CallablePhase::Searcher => "Searcher",
+    };
     writeln!(
         f,
-        "{:indent$}{visibility}{kind} {} {}",
+        "{:indent$}{visibility}{label} {} {}",
         "",
         text(function.name.as_ref()),
         span(&function.span)
@@ -388,6 +394,14 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
                 value.text,
                 span(range)
             )
+        }
+        Some(Expr::TypedLiteral {
+            target,
+            arguments: values,
+            ..
+        }) => {
+            writeln!(f, "{:indent$}TypedLiteral {}", "", target.text)?;
+            arguments(f, values, depth + 1)
         }
         Some(Expr::Collection {
             span: range,

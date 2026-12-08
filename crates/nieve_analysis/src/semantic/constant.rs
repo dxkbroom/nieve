@@ -18,6 +18,7 @@ pub(crate) enum ConstValue {
         source: String,
     },
     String(String),
+    TextLiteral(String),
     Markdown(String),
     Boolean(bool),
     Unit,

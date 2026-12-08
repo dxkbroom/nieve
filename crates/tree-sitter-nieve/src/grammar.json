@@ -216,7 +216,7 @@
         ]
       }
     },
-    "markdown_literal": {
+    "typed_literal": {
       "type": "SEQ",
       "members": [
         {
@@ -224,24 +224,45 @@
           "value": "#:"
         },
         {
-          "type": "STRING",
-          "value": "md"
-        },
-        {
-          "type": "STRING",
-          "value": "("
-        },
-        {
           "type": "FIELD",
-          "name": "text",
+          "name": "target",
           "content": {
-            "type": "SYMBOL",
-            "name": "string"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_identifier"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "qualified_name"
+              }
+            ]
           }
         },
         {
-          "type": "STRING",
-          "value": ")"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "type_arguments",
+              "content": {
+                "type": "SYMBOL",
+                "name": "type_arguments"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "FIELD",
+          "name": "arguments",
+          "content": {
+            "type": "SYMBOL",
+            "name": "argument_list"
+          }
         }
       ]
     },
@@ -1455,8 +1476,29 @@
           ]
         },
         {
-          "type": "STRING",
-          "value": "function"
+          "type": "FIELD",
+          "name": "kind",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "function"
+              },
+              {
+                "type": "STRING",
+                "value": "literal"
+              },
+              {
+                "type": "STRING",
+                "value": "loader"
+              },
+              {
+                "type": "STRING",
+                "value": "searcher"
+              }
+            ]
+          }
         },
         {
           "type": "FIELD",
@@ -3469,11 +3511,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "numeric_literal"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "markdown_literal"
+          "name": "typed_literal"
         },
         {
           "type": "SYMBOL",
@@ -5172,48 +5210,6 @@
           }
         ]
       }
-    },
-    "numeric_literal": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "STRING",
-          "value": "#:"
-        },
-        {
-          "type": "FIELD",
-          "name": "type",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_identifier"
-          }
-        },
-        {
-          "type": "STRING",
-          "value": "("
-        },
-        {
-          "type": "FIELD",
-          "name": "value",
-          "content": {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "SYMBOL",
-                "name": "integer"
-              },
-              {
-                "type": "SYMBOL",
-                "name": "float"
-              }
-            ]
-          }
-        },
-        {
-          "type": "STRING",
-          "value": ")"
-        }
-      ]
     },
     "collection": {
       "type": "SEQ",

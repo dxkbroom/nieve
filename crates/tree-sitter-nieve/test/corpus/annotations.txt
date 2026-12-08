@@ -60,8 +60,11 @@ function count() -> Int { 4 }
         (identifier))
       (argument_list
         (argument
-          (markdown_literal
-            (string)))))
+          (typed_literal
+            (identifier)
+            (argument_list
+              (argument
+                (string)))))))
     (identifier)
     (parameter_list)
     (type_name

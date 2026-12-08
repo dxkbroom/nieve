@@ -15,6 +15,7 @@ pub(crate) enum Intrinsic {
     Concatenate,
     EqualString,
     LessString,
+    DecodeText,
     Throw,
 }
 
@@ -32,6 +33,7 @@ impl Intrinsic {
             "string.concat" => Self::Concatenate,
             "string.equals" => Self::EqualString,
             "string.less_than" => Self::LessString,
+            "literal.decode_text" => Self::DecodeText,
             "control.throw" => Self::Throw,
             _ => return None,
         })
@@ -51,6 +53,11 @@ impl Intrinsic {
                 Err(ErrorKind::Thrown(message))
             }
             (Self::Not, [Value::Boolean(value)]) => Ok(Value::Boolean(!value)),
+            (Self::DecodeText, [Value::TextLiteral(source)]) => {
+                crate::semantic::literals::string_value(source)
+                    .map(Value::String)
+                    .ok_or(ErrorKind::MalformedText)
+            }
             (Self::EqualBool, [Value::Boolean(left), Value::Boolean(right)]) => {
                 Ok(Value::Boolean(left == right))
             }

@@ -65,6 +65,7 @@ pub(crate) enum LangItem {
     ContractOutcome,
     ContractTypeTest,
     ProjectName,
+    TextLiteral,
     Reference(ReferenceKind),
 }
 
@@ -86,6 +87,7 @@ impl LangItem {
             Self::ContractOutcome => "contract_outcome",
             Self::ContractTypeTest => "contract_type_test",
             Self::ProjectName => "project_name",
+            Self::TextLiteral => "text_literal",
             Self::Reference(kind) => kind.role(),
         }
     }
@@ -93,7 +95,7 @@ impl LangItem {
     pub(super) fn is_opaque(name: &str) -> bool {
         matches!(
             Self::parse(name),
-            Some(Self::ContractTypeTest | Self::ProjectName)
+            Some(Self::ContractTypeTest | Self::ProjectName | Self::TextLiteral)
         )
     }
 
@@ -114,6 +116,7 @@ impl LangItem {
             Self::ContractOutcome,
             Self::ContractTypeTest,
             Self::ProjectName,
+            Self::TextLiteral,
         ]
         .into_iter()
         .find(|role| role.name() == name)
@@ -141,7 +144,9 @@ impl LangItem {
                 Type::Trait(ty),
             ) => (ty.key, ty.arity),
             (Self::Entry, Type::Struct(ty)) => (ty.key, ty.arity),
-            (Self::ContractTypeTest | Self::ProjectName, Type::Opaque(key)) => (*key, 0),
+            (Self::ContractTypeTest | Self::ProjectName | Self::TextLiteral, Type::Opaque(key)) => {
+                (*key, 0)
+            }
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
             _ => return false,
         };
@@ -155,6 +160,7 @@ impl LangItem {
             | Self::ContractOutcome
             | Self::ContractTypeTest
             | Self::ProjectName
+            | Self::TextLiteral
             | Self::Reference(_) => 0,
             _ => 1,
         };

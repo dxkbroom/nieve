@@ -230,6 +230,108 @@ fn an_unrelated_signature_change_reuses_the_constant_evaluation() {
 }
 
 #[test]
+fn a_literal_rechecks_only_when_its_compile_time_body_changes() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = |body: &str, other: &str| {
+        formatdoc! {r#"
+            literal message(_ source: nv::lang::literals::TextLiteral) -> String throws String {{
+                {body}
+            }}
+
+            function greeting() -> String {{ #:message("hello") }}
+            {other}
+        "#}
+    };
+    let file = session.set_file_text(
+        path.clone(),
+        source(
+            "nv::lang::literals::decode_text(source)",
+            "function other() -> Int { 1 }",
+        )
+        .into(),
+    );
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let read = |session: &Session| {
+        let diagnostics = session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap();
+        let evaluated = std::mem::take(&mut *log.lock().unwrap())
+            .into_iter()
+            .any(|event| match event.kind {
+                EventKind::WillExecute { database_key } => {
+                    salsa::Database::ingredient_debug_name(
+                        &session.db,
+                        database_key.ingredient_index(),
+                    ) == "eval_const"
+                }
+                _ => false,
+            });
+        (diagnostics, evaluated)
+    };
+    let (diagnostics, evaluated) = read(&session);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert!(evaluated);
+
+    let other = "function other() -> Bool { true }";
+    session.set_file_text(
+        path.clone(),
+        source("nv::lang::literals::decode_text(source)", other).into(),
+    );
+    let (diagnostics, evaluated) = read(&session);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert!(!evaluated);
+
+    let edited = source(r#"throw("invalid input")"#, other);
+    session.set_file_text(path, edited.clone().into());
+    let (diagnostics, evaluated) = read(&session);
+    assert!(evaluated);
+    let [diagnostic] = diagnostics.as_slice() else {
+        panic!("{diagnostics:?}");
+    };
+    assert_eq!(diagnostic.code, "nv::semantic::literal_thrown");
+    assert!(diagnostic.message.contains("invalid input"));
+    assert_eq!(&edited[diagnostic.span.clone()], r#"#:message("hello")"#);
+}
+
+#[test]
+fn recursive_literal_evaluation_reports_the_limit_at_the_caller() {
+    let mut session = Session::new();
+    let source = indoc! {r#"
+        literal looping(_ source: nv::lang::literals::TextLiteral) -> String {
+            #:looping("inside")
+        }
+
+        function read() -> String { #:looping("outside") }
+    "#};
+    let file = session.set_file_text(VfsPath::in_memory("/memory/main.nv"), source.into());
+    let package = session.set_package(
+        VfsPath::in_memory("/memory"),
+        PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let diagnostics = session
+        .snapshot()
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap();
+    let [diagnostic] = diagnostics.as_slice() else {
+        panic!("{diagnostics:?}");
+    };
+    assert_eq!(diagnostic.code, "nv::eval::limit");
+    assert_eq!(&source[diagnostic.span.clone()], r#"#:looping("outside")"#);
+}
+
+#[test]
 fn editing_a_body_leaves_signatures_cached() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());

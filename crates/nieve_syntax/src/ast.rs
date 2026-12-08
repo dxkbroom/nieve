@@ -306,8 +306,17 @@ pub struct Field {
     pub default: Option<Expr>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallablePhase {
+    Runtime,
+    Literal,
+    Loader,
+    Searcher,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
+    pub phase: CallablePhase,
     pub header_start: usize,
     pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
@@ -442,6 +451,12 @@ pub enum Expr {
         target: Text,
         value: Literal,
         fractional: bool,
+    },
+    TypedLiteral {
+        span: Range<usize>,
+        target: Text,
+        type_arguments: Option<Vec<TypeName>>,
+        arguments: Vec<Argument>,
     },
     Collection {
         span: Range<usize>,

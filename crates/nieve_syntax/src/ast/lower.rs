@@ -6,10 +6,10 @@ use tree_sitter::Node;
 
 use super::{
     Annotation, AnnotationContent, Argument, AttributeDeclaration, Binding, BindingKind, Block,
-    CollectionImpl, CollectionItem, DollarKind, Enum, EnumField, EnumPayload, EnumVariant, Expr,
-    Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation, OperationImpl,
-    Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement,
-    Struct, Text, TypeDeclaration, TypeKind, TypeName,
+    CallablePhase, CollectionImpl, CollectionItem, DollarKind, Enum, EnumField, EnumPayload,
+    EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation,
+    OperationImpl, Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile,
+    Statement, Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -439,9 +439,20 @@ fn function(node: Node<'_>, source: &str) -> Function {
     let mut cursor = node.walk();
     let header_start = node
         .children(&mut cursor)
-        .find(|child| matches!(child.kind(), "pub" | "function" | "init"))
+        .find(|child| {
+            matches!(
+                child.kind(),
+                "pub" | "function" | "init" | "literal" | "loader" | "searcher"
+            )
+        })
         .map_or(node.start_byte(), |child| child.start_byte());
     Function {
+        phase: match node.child_by_field_name("kind").map(|node| node.kind()) {
+            Some("literal") => CallablePhase::Literal,
+            Some("loader") => CallablePhase::Loader,
+            Some("searcher") => CallablePhase::Searcher,
+            _ => CallablePhase::Runtime,
+        },
         header_start,
         annotations: annotations(node, source),
         span: node.byte_range(),
@@ -623,16 +634,49 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "integer" => literal(node, source).map(Expr::Integer),
         "float" => literal(node, source).map(Expr::Float),
         "string" => literal(node, source).map(Expr::String),
-        "markdown_literal" => {
-            literal(node.child_by_field_name("text")?, source).map(Expr::Markdown)
-        }
-        "numeric_literal" => {
-            let value = node.child_by_field_name("value")?;
-            Some(Expr::NumericLiteral {
+        "typed_literal" => {
+            let target = field(node, "target", source)?;
+            let types = node.child_by_field_name("type_arguments").map(|args| {
+                children(args, "type_name", |item| type_name(item, source))
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            });
+            let arguments = arguments(node.child_by_field_name("arguments")?, source);
+            // Numeric and documentation bootstrap consumers still use their original AST
+            // forms. All typed literal spellings share the same concrete rule.
+            if types.is_none()
+                && let [
+                    Argument {
+                        label: None,
+                        value: Some(value),
+                        ..
+                    },
+                ] = arguments.as_slice()
+            {
+                match value {
+                    Expr::String(value) if target.text == "md" => {
+                        return Some(Expr::Markdown(value.clone()));
+                    }
+                    Expr::Integer(value) | Expr::Float(value)
+                        if !target.text.as_str().contains("::") =>
+                    {
+                        let fractional = matches!(&arguments[0].value, Some(Expr::Float(_)));
+                        return Some(Expr::NumericLiteral {
+                            span: node.byte_range(),
+                            target,
+                            value: value.clone(),
+                            fractional,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            Some(Expr::TypedLiteral {
                 span: node.byte_range(),
-                target: field(node, "type", source)?,
-                value: literal(value, source)?,
-                fractional: value.kind() == "float",
+                target,
+                type_arguments: types,
+                arguments,
             })
         }
         "collection" | "typed_collection" => {
@@ -935,6 +979,7 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         Expr::Lambda { span, .. }
         | Expr::Collection { span, .. }
         | Expr::NumericLiteral { span, .. }
+        | Expr::TypedLiteral { span, .. }
         | Expr::Call { span, .. }
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }

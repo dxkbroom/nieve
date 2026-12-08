@@ -72,11 +72,26 @@ impl TypeLookup for BodyResolver<'_> {
 }
 
 impl Resolver for BodyResolver<'_> {
+    fn evaluate_literal(
+        &self,
+        expression: crate::eval::Expression,
+    ) -> Option<Result<crate::eval::Value, crate::eval::Error>> {
+        Some(self.evaluate_const(expression))
+    }
+
     fn evaluate_const(
         &self,
         expression: crate::eval::Expression,
     ) -> Result<crate::eval::Value, crate::eval::Error> {
-        super::evaluation::evaluate(self.db, expression)
+        if self.function(self.owner).phase == crate::ast::CallablePhase::Runtime {
+            super::evaluation::evaluate_in_package(self.db, self.package, expression)
+        } else {
+            super::evaluation::evaluate(self.db, expression)
+        }
+    }
+
+    fn literal_targets(&self, name: Name) -> Vec<BodyKey> {
+        literal_targets(self.db, self.package, self.file, name).clone()
     }
 
     fn check_attributes(
@@ -222,6 +237,11 @@ impl Resolver for BodyResolver<'_> {
     fn trait_implementations(&self, receiver: &Type) -> Vec<Conformance> {
         trait_implementations(self.db, self.package, self.file, receiver.clone()).clone()
     }
+}
+
+#[salsa::tracked(returns(ref))]
+fn literal_targets(db: &dyn Db, package: PackageData, file: usize, name: Name) -> Vec<BodyKey> {
+    package_scope(db, package).scope.literal_targets(file, name)
 }
 
 #[salsa::tracked(returns(copy))]

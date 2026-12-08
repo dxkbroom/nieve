@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use crate::eval::{self, Arm, Error, ErrorKind, Expression, Kind, Statement, Value};
+use crate::eval::{self, Arm, Error, ErrorKind, Expression, Kind, LiteralBody, Statement, Value};
 
 use super::*;
 
@@ -15,8 +15,8 @@ pub(super) fn constant_expression(
 ) -> Result<Value, Diagnostic> {
     let mut model = empty_model(core);
     let resolved = model.resolve_expected(value, expected, body, scope);
-    if let Some(error) = model.diagnostics.into_iter().next() {
-        return Err(error);
+    if let Some(error) = model.diagnostics.first() {
+        return Err(error.clone());
     }
     if resolved.is_none() {
         return Err(diagnostic(Error {
@@ -24,6 +24,13 @@ pub(super) fn constant_expression(
             span: expression_span(value),
         }));
     }
+    lowering(&model, scope.resolver)
+        .expression(value, 0)
+        .and_then(|expression| scope.resolver.evaluate_const(expression))
+        .map_err(diagnostic)
+}
+
+fn lowering<'a>(model: &'a SemanticModel, resolver: &'a dyn Resolver) -> Lowering<'a> {
     let mut calls = HashMap::new();
     for call in &model.effects {
         calls.entry(call.span.clone()).or_insert(call);
@@ -41,17 +48,167 @@ pub(super) fn constant_expression(
             _ => {}
         }
     }
-    let lowering = Lowering {
-        resolver: scope.resolver,
+    Lowering {
+        resolver,
         calls,
         enumerations,
         variants,
+        literal_calls: &model.literal_calls,
         remaining: Cell::new(eval::FUEL_LIMIT),
+    }
+}
+
+pub(crate) fn compile_literal_body(
+    block: &Block,
+    model: &SemanticModel,
+    info: &FunctionInfo,
+    resolver: &dyn Resolver,
+) -> Result<Arc<LiteralBody>, ErrorKind> {
+    let [parameter] = info.parameters.as_slice() else {
+        return Err(ErrorKind::InvalidLiteral);
     };
-    lowering
-        .expression(value, 0)
-        .and_then(|expression| scope.resolver.evaluate_const(expression))
-        .map_err(diagnostic)
+    let parameter = parameter
+        .binding
+        .as_ref()
+        .ok_or(ErrorKind::InvalidLiteral)?;
+    if !model.diagnostics.is_empty() {
+        return Err(ErrorKind::InvalidLiteral);
+    }
+    let body = lowering(model, resolver)
+        .block(block, 0)
+        .map_err(|error| match error.kind {
+            ErrorKind::Unsupported => ErrorKind::InvalidLiteral,
+            other => other,
+        })?;
+    Ok(Arc::new(LiteralBody {
+        parameter: parameter.text,
+        body,
+    }))
+}
+
+impl SemanticModel {
+    pub(super) fn resolve_typed_literal(
+        &mut self,
+        target: &Text,
+        types: Option<&[TypeName]>,
+        arguments: &[Argument],
+        span: &Range<usize>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let targets = scope.resolver.literal_targets(target.text);
+        let [key] = targets.as_slice() else {
+            let message = if targets.is_empty() {
+                format!("no visible literal callable named `{}`", target.text)
+            } else {
+                format!("literal callable `{}` is ambiguous", target.text)
+            };
+            self.report(
+                "nv::semantic::unknown_literal",
+                message,
+                target.span.clone(),
+            );
+            return None;
+        };
+        let function = scope.resolver.function(*key);
+        let binding = match (function.parameters.as_slice(), arguments) {
+            (
+                [parameter],
+                [
+                    Argument {
+                        label: None,
+                        value: Some(Expr::String(source)),
+                        ..
+                    },
+                ],
+            ) if parameter.label.is_none()
+                && scope
+                    .resolver
+                    .lang_type(LangItem::TextLiteral)
+                    .is_some_and(|ty| parameter.ty.as_ref() == Some(ty)) =>
+            {
+                Value::TextLiteral(source.text.to_string())
+            }
+            _ => {
+                self.report(
+                    "nv::semantic::literal_argument",
+                    "this literal callable needs one unlabeled source token of its declared input type".into(),
+                    span.clone(),
+                );
+                return None;
+            }
+        };
+        let types = types.unwrap_or_default();
+        if types.len() != function.type_parameters.len() {
+            self.report(
+                "nv::semantic::literal_argument",
+                format!(
+                    "expected {} literal type arguments, found {}",
+                    function.type_parameters.len(),
+                    types.len()
+                ),
+                target.span.clone(),
+            );
+            return None;
+        }
+        let types = types
+            .iter()
+            .map(|ty| {
+                self.resolve_type(
+                    ty,
+                    &body.function.type_parameters,
+                    body.function.type_parameter_owner(),
+                    scope.resolver,
+                )
+                .map(Some)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let returned = function.return_type.as_ref()?.substitute(&types)?;
+        self.references.push(Reference {
+            span: target.span.clone(),
+            target: function.definition,
+            kind: SymbolKind::Function,
+        });
+        self.literal_calls
+            .insert(span.clone(), (*key, binding.clone()));
+        if body.function.phase == ast::CallablePhase::Runtime
+            && let Some(Err(error)) = scope.resolver.evaluate_literal(Expression {
+                span: span.clone(),
+                kind: Kind::Literal(*key, binding),
+            })
+        {
+            self.diagnostics.push(literal_diagnostic(error));
+            return None;
+        }
+        Some(returned)
+    }
+
+    /// File-level expressions have their types checked while building scope. Evaluate their
+    /// literals after scope is available so callable bodies can resolve against it.
+    pub(crate) fn scoped_literal_diagnostics(
+        &self,
+        evaluate: &eval::Evaluate<'_>,
+    ) -> impl Iterator<Item = Diagnostic> {
+        self.literal_calls
+            .iter()
+            .filter_map(move |(span, (key, input))| {
+                evaluate(Expression {
+                    span: span.clone(),
+                    kind: Kind::Literal(*key, input.clone()),
+                })
+                .err()
+                .map(literal_diagnostic)
+            })
+    }
+}
+
+fn literal_diagnostic(error: Error) -> Diagnostic {
+    let thrown = matches!(error.kind, ErrorKind::Thrown(_));
+    let mut diagnostic = diagnostic(error);
+    if thrown {
+        diagnostic.code = "nv::semantic::literal_thrown";
+    }
+    diagnostic
 }
 
 fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
@@ -80,6 +237,14 @@ fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             "nv::eval::arithmetic",
             "division by zero during compile-time evaluation".into(),
         ),
+        ErrorKind::MalformedText => (
+            "nv::eval::malformed_text",
+            "cannot decode the string literal".into(),
+        ),
+        ErrorKind::InvalidLiteral => (
+            "nv::semantic::literal_body",
+            "the literal callable has no valid compile-time body".into(),
+        ),
         ErrorKind::Thrown(message) => (
             "nv::eval::thrown",
             message.map_or_else(
@@ -100,6 +265,7 @@ struct Lowering<'a> {
     calls: HashMap<Range<usize>, &'a super::super::effects::Effect>,
     enumerations: HashMap<Range<usize>, ItemKey>,
     variants: HashMap<usize, (usize, ItemKey, Name)>,
+    literal_calls: &'a HashMap<Range<usize>, (BodyKey, Value)>,
     remaining: Cell<u32>,
 }
 
@@ -128,6 +294,12 @@ impl Lowering<'_> {
         }
         let next = depth + 1;
         let lower = |expression| self.expression(expression, next);
+        if let Some((key, value)) = self.literal_calls.get(&span) {
+            return Ok(Expression {
+                span,
+                kind: Kind::Literal(*key, value.clone()),
+            });
+        }
         let kind = match term {
             Expr::Name(name) => {
                 if let Some((owner, variant)) = self.enum_value(name) {

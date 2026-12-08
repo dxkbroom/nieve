@@ -92,7 +92,10 @@ pub(super) fn function_for_body(
 }
 
 #[salsa::tracked(returns(copy))]
-fn callable_body_key<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<BodyKey> {
+pub(super) fn callable_body_key<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<BodyKey> {
     let index = function.position(db)?;
     Some(
         package_scope(db, function.package(db))

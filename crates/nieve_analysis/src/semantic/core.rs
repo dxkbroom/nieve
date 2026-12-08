@@ -221,6 +221,7 @@ const INTRINSIC_NAMES: &[&str] = &[
     "int64.less_than",
     "int64.multiply",
     "int64.subtract",
+    "literal.decode_text",
     "option.is_none",
     "option.is_some",
     "option.map",

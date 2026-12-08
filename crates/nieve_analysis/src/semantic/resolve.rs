@@ -7,6 +7,7 @@ pub(crate) use annotation::{
     AttributeCompletion, AttributeParameterCompletion, AttributeTarget,
     DeclarationInfo as AttributeDeclarationInfo, check_uses as check_attribute_uses,
 };
+pub(crate) use evaluation::compile_literal_body;
 mod collections;
 mod control_flow;
 mod defer;
@@ -94,12 +95,19 @@ pub(crate) trait Resolver: TypeLookup {
     ) -> Result<crate::eval::Value, crate::eval::Error> {
         crate::eval::evaluate(&expression)
     }
+    fn evaluate_literal(
+        &self,
+        _expression: crate::eval::Expression,
+    ) -> Option<Result<crate::eval::Value, crate::eval::Error>> {
+        None
+    }
     fn check_attributes(
         &self,
         model: &mut SemanticModel,
         annotations: &[ast::Annotation],
         target: AttributeTarget,
     );
+    fn literal_targets(&self, name: Name) -> Vec<BodyKey>;
     fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>];
     fn attribute_names(&self) -> Vec<Name>;
     fn allows_compiler_attributes(&self, permission: ProjectPermission) -> bool;
@@ -179,6 +187,10 @@ impl Resolver for PackageResolver<'_> {
             Some(evaluate) => evaluate(expression),
             None => crate::eval::evaluate(&expression),
         }
+    }
+
+    fn literal_targets(&self, name: Name) -> Vec<BodyKey> {
+        self.package.literal_targets(self.file, name)
     }
 
     fn check_attributes(
@@ -413,6 +425,7 @@ fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
 
 fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
+        literal_calls: HashMap::new(),
         doc_attribute: None,
         visible_attributes: Vec::new(),
         checked_attributes: Vec::new(),
@@ -500,6 +513,7 @@ pub(crate) fn infer_callable(
 fn empty_function(file: usize) -> FunctionInfo {
     let file = FileId::new(file);
     FunctionInfo {
+        phase: ast::CallablePhase::Runtime,
         public: false,
         type_parameters: Vec::new(),
         parameters: Vec::new(),
@@ -942,6 +956,7 @@ pub(crate) fn analyze_scope(
     );
     let lang_items = super::lang::collect(files, &modules, &types, &mut models);
     let mut names = vec![Families::new(); files.len()];
+    let mut literals = HashMap::<(usize, Name), Vec<BodyKey>>::new();
     // Initializers take their struct's name; unnamed callables share the empty name.
     let function_keys =
         super::def_key::function_keys(declarations.iter().map(|&(file, function, owner)| {
@@ -959,12 +974,36 @@ pub(crate) fn analyze_scope(
                 .and_then(|owner| records[owner].declaration.name.as_ref())
                 .or(function.name.as_ref());
             let intrinsics = modules.has_permission(file, ProjectPermission::Intrinsics);
+            let top_level = owner.is_none()
+                && !implementations.contains_key(&index)
+                && !operation_functions.contains_key(&index)
+                && !inherent_functions.contains_key(&index)
+                && !trait_functions.contains(&index);
+            if let Some(name) =
+                name.filter(|_| top_level && function.phase == ast::CallablePhase::Literal)
+            {
+                literals
+                    .entry((file, name.text))
+                    .or_default()
+                    .push(BodyKey::Function(function_keys[index]));
+            }
+            if !top_level && function.phase != ast::CallablePhase::Runtime {
+                models[file].report(
+                    "nv::semantic::compile_callable_owner",
+                    "compile-time callables must be declared at module scope".into(),
+                    function
+                        .name
+                        .as_ref()
+                        .map_or(function.span.clone(), |name| name.span.clone()),
+                );
+            }
             if let Some(name) = name.filter(|_| {
                 !(intrinsics && core::is_contract_constructor(function))
                     && !implementations.contains_key(&index)
                     && !operation_functions.contains_key(&index)
                     && !inherent_functions.contains_key(&index)
                     && !trait_functions.contains(&index)
+                    && function.phase == ast::CallablePhase::Runtime
             }) {
                 names[file].entry(name.text).or_default().push(index);
             }
@@ -1300,6 +1339,7 @@ pub(crate) fn analyze_scope(
         modules,
         families,
         names,
+        literals,
         types,
         records,
         record_positions,
@@ -1469,6 +1509,7 @@ pub(crate) struct PackageScope {
     modules: Modules,
     pub(super) families: Vec<Families>,
     names: Vec<Families>,
+    literals: HashMap<(usize, Name), Vec<BodyKey>>,
     pub(super) types: Vec<TypeScope>,
     pub(super) records: Vec<Record>,
     record_positions: HashMap<ItemKey, usize>,
@@ -1491,6 +1532,25 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn literal_targets(&self, file: usize, target: Name) -> Vec<BodyKey> {
+        let path = normalize(target.as_str());
+        let (owner, name) = match path.rsplit_once("::") {
+            Some((module, name)) => {
+                let Some(owner) = self.modules.resolve(file, module) else {
+                    return Vec::new();
+                };
+                (owner, Name::new(name))
+            }
+            None => (file, target),
+        };
+        self.literals
+            .get(&(owner, name))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|key| owner == file || self.functions[self.callable_positions[key]].public)
+            .collect()
+    }
     pub(crate) fn contract_schema(&self, file: usize) -> &contracts::Schema {
         self.types[file].contract_schema()
     }
@@ -2100,6 +2160,23 @@ fn build_function(
         .effects
         .as_ref()
         .map(|effects| model.resolve_effects(effects, &type_parameters, Some(binder), types));
+    if function.phase == ast::CallablePhase::Literal
+        && (!matches!(parameters.as_slice(), [parameter]
+            if parameter.label.is_none() && parameter.binding.is_some()
+                && !parameter.mutable && !parameter.has_default
+                && lang_items.get(&LangItem::TextLiteral).is_some_and(|ty| parameter.ty.as_ref() == Some(ty)))
+            || return_type.is_none()
+            || function.body.is_none()
+            || effect_clause
+                .as_ref()
+                .is_some_and(|effects| effects.may_suspend() || !effects.projections.is_empty()))
+    {
+        model.report(
+            "nv::semantic::literal_declaration",
+            "a literal callable requires a body, a return type, and one unlabeled source literal parameter; only throws are allowed".into(),
+            function.name.as_ref().map_or(function.span.clone(), |name| name.span.clone()),
+        );
+    }
     let projections: Vec<_> = bounds.effect_projections(&type_parameters).collect();
     if !projections.is_empty() {
         model.effect_completions.push((
@@ -2151,6 +2228,7 @@ fn build_function(
         })
         .or(return_type);
     FunctionInfo {
+        phase: function.phase,
         public: function.public,
         type_parameters,
         parameters,
@@ -3435,7 +3513,12 @@ impl SemanticModel {
                     self.effects.push(effect);
                 }
             } else {
-                if binding.ty.is_some() && matches!(value, Expr::NumericLiteral { .. }) {
+                if binding.ty.is_some()
+                    && matches!(
+                        value,
+                        Expr::NumericLiteral { .. } | Expr::TypedLiteral { .. }
+                    )
+                {
                     self.report("nv::semantic::typed_literal_annotation", "a binding initialized directly by a typed literal cannot have a type annotation".into(), expression_span(value));
                 }
                 actual = self.resolve_expected(value, expected.as_ref(), body, scope);
@@ -3484,6 +3567,7 @@ impl SemanticModel {
             | Expr::String(_)
             | Expr::Markdown(_)
             | Expr::NumericLiteral { .. }
+            | Expr::TypedLiteral { .. }
             | Expr::Boolean(_)
             | Expr::Unit(_) => true,
             Expr::Name(name) => self
@@ -4037,6 +4121,19 @@ impl SemanticModel {
                 fractional,
                 ..
             } => self.number(target.text, value, *fractional),
+            Expr::TypedLiteral {
+                target,
+                type_arguments,
+                arguments,
+                span,
+            } => self.resolve_typed_literal(
+                target,
+                type_arguments.as_deref(),
+                arguments,
+                span,
+                body,
+                scope,
+            ),
             Expr::String(value) => self.string(value),
             Expr::Markdown(value) => {
                 self.string(value)?;
@@ -6711,6 +6808,7 @@ pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::Dollar { span, .. }
         | Expr::Collection { span, .. }
         | Expr::NumericLiteral { span, .. }
+        | Expr::TypedLiteral { span, .. }
         | Expr::Call { span, .. }
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }

@@ -2,7 +2,7 @@
 
 mod intrinsic;
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use nieve_base::Name;
 
@@ -30,6 +30,7 @@ pub(crate) enum Kind {
     },
     Match(Box<Expression>, Vec<Arm>),
     Invoke(Intrinsic, Vec<Expression>),
+    Literal(crate::semantic::BodyKey, Value),
     List(Vec<Expression>),
     Map(Vec<(Expression, Expression)>),
     Variant(
@@ -84,25 +85,42 @@ pub(crate) enum ErrorKind {
     ValueLimit,
     Overflow,
     DivideByZero,
+    MalformedText,
+    InvalidLiteral,
     Thrown(Option<String>),
 }
 
 pub(crate) type Evaluate<'a> = dyn Fn(Expression) -> Result<Value, Error> + 'a;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LiteralBody {
+    pub(crate) parameter: Name,
+    pub(crate) body: Expression,
+}
+
 pub(crate) fn evaluate(expression: &Expression) -> Result<Value, Error> {
+    evaluate_with_literals(expression, &|_| Err(ErrorKind::Unsupported))
+}
+
+pub(crate) fn evaluate_with_literals(
+    expression: &Expression,
+    literal: &dyn Fn(crate::semantic::BodyKey) -> Result<Arc<LiteralBody>, ErrorKind>,
+) -> Result<Value, Error> {
     Evaluator {
         fuel: FUEL_LIMIT,
         locals: Vec::new(),
+        literal,
     }
     .expression(expression, 0)
 }
 
-struct Evaluator {
+struct Evaluator<'a> {
     fuel: u32,
     locals: Vec<(Name, Value)>,
+    literal: &'a dyn Fn(crate::semantic::BodyKey) -> Result<Arc<LiteralBody>, ErrorKind>,
 }
 
-impl Evaluator {
+impl Evaluator<'_> {
     fn tick(&mut self, span: &Range<usize>) -> Result<(), Error> {
         self.fuel = self.fuel.checked_sub(1).ok_or_else(|| Error {
             kind: ErrorKind::FuelLimit,
@@ -123,6 +141,14 @@ impl Evaluator {
         let next = depth + 1;
         match &term.kind {
             Kind::Value(value) => copy_value(&mut self.fuel, value, &term.span),
+            Kind::Literal(key, source) => {
+                let program = (self.literal)(*key).map_err(error)?;
+                let source = copy_value(&mut self.fuel, source, &term.span)?;
+                let prior = std::mem::replace(&mut self.locals, vec![(program.parameter, source)]);
+                let result = self.expression(&program.body, next);
+                self.locals = prior;
+                result.map_err(|failure| error(failure.kind))
+            }
             Kind::Local(name, fallback) => match self
                 .locals
                 .iter()
@@ -363,11 +389,12 @@ fn copy_value(fuel: &mut u32, value: &Value, span: &Range<usize>) -> Result<Valu
             });
         }
         let cost = match value {
-            Value::String(text) | Value::Markdown(text) | Value::Number { source: text, .. } => {
-                u32::try_from(text.len() / 64)
-                    .unwrap_or(u32::MAX)
-                    .saturating_add(1)
-            }
+            Value::String(text)
+            | Value::TextLiteral(text)
+            | Value::Markdown(text)
+            | Value::Number { source: text, .. } => u32::try_from(text.len() / 64)
+                .unwrap_or(u32::MAX)
+                .saturating_add(1),
             _ => 1,
         };
         *fuel = fuel.checked_sub(cost).ok_or_else(|| Error {

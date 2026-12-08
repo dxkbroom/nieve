@@ -137,7 +137,7 @@ pub(super) fn missing_part(node: Node<'_>) -> Option<(usize, &'static str)> {
             let open = next?;
             match open
                 .next_sibling()
-                .filter(|child| matches!(child.kind(), "string" | "markdown_literal"))
+                .filter(|child| matches!(child.kind(), "string" | "typed_literal"))
             {
                 Some(argument)
                     if argument

@@ -53,7 +53,20 @@ pub(crate) fn builtin_type_documentation_with_core(
     let parent = token.parent()?;
     let field = match parent.kind() {
         "type_name" => "name",
-        "numeric_literal" => "type",
+        "typed_literal" if parent.child_by_field_name("type_arguments").is_none() => {
+            let arguments = parent.child_by_field_name("arguments")?;
+            let argument = arguments.named_child(0)?;
+            if arguments.named_child_count() != 1
+                || argument.child_by_field_name("label").is_some()
+                || !matches!(
+                    argument.child_by_field_name("value")?.kind(),
+                    "integer" | "float"
+                )
+            {
+                return None;
+            }
+            "target"
+        }
         _ => return None,
     };
     if token.is_missing() || parent.child_by_field_name(field)? != token {

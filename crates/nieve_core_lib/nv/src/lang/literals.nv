@@ -1,0 +1,5 @@
+#[compiler::lang("text_literal")]
+pub type TextLiteral;
+
+#[compiler::intrinsic("literal.decode_text")]
+pub function decode_text(_ source: TextLiteral) -> String;

@@ -884,6 +884,7 @@ pub(super) fn builder(
         })
         .collect();
     FunctionInfo {
+        phase: crate::ast::CallablePhase::Runtime,
         public: record.declaration.public,
         type_parameters,
         parameters,

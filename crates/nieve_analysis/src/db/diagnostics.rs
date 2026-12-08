@@ -72,6 +72,8 @@ pub fn file_diagnostics(
         initializer_delegations(db, package),
         &escaping,
     );
+    let evaluate = |expression| super::evaluation::evaluate_in_package(db, package, expression);
+    diagnostics.extend(scoped.models[index].scoped_literal_diagnostics(&evaluate));
     let spans = item_span_map(db, file);
     for diagnostic in &mut diagnostics {
         diagnostic.span =

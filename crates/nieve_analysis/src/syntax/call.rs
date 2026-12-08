@@ -373,7 +373,9 @@ pub(super) fn argument_context_for<'tree, 'a>(
                 if !accepts_callee(callee) {
                     return None;
                 }
-                if previous.is_some_and(|node| node.kind() == "function") {
+                if previous.is_some_and(|node| {
+                    matches!(node.kind(), "function" | "literal" | "loader" | "searcher")
+                }) {
                     return None;
                 }
                 labels_rev.reverse();

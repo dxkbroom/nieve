@@ -1,5 +1,5 @@
 "function" @keyword.function
-"attribute" @keyword.function
+["attribute" "literal" "loader" "searcher"] @keyword.function
 "let" @keyword
 "var" @keyword
 "const" @keyword
@@ -18,7 +18,7 @@
 [(integer) (float)] @number
 (string) @string
 ["impl" "for" "type"] @keyword
-(numeric_literal type: (identifier) @type)
+(typed_literal target: [(identifier) (qualified_name)] @type)
 (collection_impl trait: (identifier) @type target: (identifier) @type)
 (type_name name: (identifier) @type)
 (struct_declaration name: (identifier) @type)

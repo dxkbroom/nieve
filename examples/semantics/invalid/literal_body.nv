@@ -1,0 +1,11 @@
+function runtime_only() -> String {
+    "s"
+}
+
+literal example(_ source: nv::lang::literals::TextLiteral) -> String {
+    runtime_only()
+}
+
+function use_literal() -> String {
+    #:example("s")
+}

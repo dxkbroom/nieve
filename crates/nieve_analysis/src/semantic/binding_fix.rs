@@ -173,6 +173,7 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
             }
         }
         Expr::Construct { arguments, .. }
+        | Expr::TypedLiteral { arguments, .. }
         | Expr::VariantShorthand {
             arguments: Some(arguments),
             ..
