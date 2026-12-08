@@ -44,11 +44,14 @@ pub(crate) use module::{module_path, normalize, with_syntax_errors};
 pub(crate) use operations::Candidates;
 pub(crate) use records::{EnumShape, TypeLookup};
 pub(crate) use resolve::traits::Conformance;
-pub(crate) use resolve::{AttributeCompilation, compile_literal_body};
+pub(crate) use resolve::{
+    AttributeCompilation, compile_literal_body, evaluation_diagnostic, expression_span,
+};
 pub(crate) use resolve::{
     CollectionImpl, MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
     resolve_deferred_attributes,
 };
+pub(crate) use scope::{LoadedImport, LoadedImports};
 pub(crate) use signature::ScopeKeys;
 pub use signature::{
     CallableKey, CallableKind, EnumData, EnumKey, FieldData, FunctionSignature, ModuleScope,

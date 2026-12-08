@@ -47,6 +47,11 @@ pub(crate) enum Kind {
     Invoke(Intrinsic, Vec<Expression>),
     Literal(crate::semantic::BodyKey, Value),
     Attribute(crate::semantic::ItemKey, Vec<Option<Value>>),
+    Call {
+        target: crate::semantic::BodyKey,
+        parameter_count: usize,
+        arguments: Vec<(usize, Expression)>,
+    },
     List(Vec<Expression>),
     Map(Vec<(Expression, Expression)>),
     Variant(
@@ -105,6 +110,8 @@ pub(crate) enum ErrorKind {
     NonDecimal,
     InvalidLiteral,
     InvalidAttribute,
+    InvalidCallable,
+    MissingResource(String),
     Thrown(Option<String>),
 }
 
@@ -127,20 +134,25 @@ pub(crate) enum ProgramKey {
     Literal(crate::semantic::BodyKey),
     Attribute(crate::semantic::ItemKey),
     Constant(crate::semantic::ItemKey),
+    Callable(crate::semantic::BodyKey),
 }
 
 pub(crate) fn evaluate(expression: &Expression) -> Result<Value, Error> {
-    evaluate_with_programs(expression, &|_| Err(ErrorKind::Unsupported))
+    evaluate_with_programs(expression, &|_| Err(ErrorKind::Unsupported), &|_| None)
 }
+
+pub(crate) type ReadResource<'a> = dyn Fn(&str) -> Option<Arc<str>> + 'a;
 
 pub(crate) fn evaluate_with_programs(
     expression: &Expression,
     program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
+    resource: &ReadResource<'_>,
 ) -> Result<Value, Error> {
     Evaluator {
         fuel: FUEL_LIMIT,
         locals: Vec::new(),
         program,
+        resource,
     }
     .expression(expression, 0)
 }
@@ -149,6 +161,7 @@ struct Evaluator<'a> {
     fuel: u32,
     locals: Vec<(Name, Value)>,
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
+    resource: &'a ReadResource<'a>,
 }
 
 impl Evaluator<'_> {
@@ -181,6 +194,22 @@ impl Evaluator<'_> {
                 &term.span,
                 next,
             ),
+            Kind::Call {
+                target,
+                parameter_count,
+                arguments,
+            } => {
+                let mut values = vec![None; *parameter_count];
+                for (slot, argument) in arguments {
+                    values[*slot] = Some(self.expression(argument, next)?);
+                }
+                self.invoke(
+                    ProgramKey::Callable(*target),
+                    values.iter().map(Option::as_ref),
+                    &term.span,
+                    next,
+                )
+            }
             Kind::Local(name, fallback) => match self
                 .locals
                 .iter()
@@ -223,7 +252,7 @@ impl Evaluator<'_> {
                     .iter()
                     .map(|argument| self.expression(argument, next))
                     .collect::<Result<_, _>>()?;
-                intrinsic.execute(arguments).map_err(error)
+                intrinsic.execute(arguments, self.resource).map_err(error)
             }
             Kind::List(items) => items
                 .iter()
@@ -505,6 +534,7 @@ fn copy_value(fuel: &mut u32, value: &Value, span: &Range<usize>) -> Result<Valu
         let cost = match value {
             Value::String(text)
             | Value::TextLiteral(text)
+            | Value::CodeObject(text)
             | Value::IntegerLiteral(text)
             | Value::NumberLiteral(text) => u32::try_from(text.len() / 64)
                 .unwrap_or(u32::MAX)

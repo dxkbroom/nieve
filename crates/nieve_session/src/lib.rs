@@ -90,6 +90,29 @@ impl Session {
         self.config.core(&self.db)
     }
 
+    /// Supply the contents of a named compile-time resource. A name is looked up in this
+    /// session and does not grant access to a filesystem path.
+    pub fn set_resource(&mut self, name: String, text: Arc<str>) {
+        let current = self.config.resources(&self.db);
+        if current.get(&name) == Some(&text) {
+            return;
+        }
+        let mut resources = current.clone();
+        resources.insert(name, text);
+        self.config.set_resources(&mut self.db).to(resources);
+    }
+
+    /// Remove a resource so future searches report it as missing.
+    pub fn remove_resource(&mut self, name: &str) {
+        let current = self.config.resources(&self.db);
+        if !current.contains_key(name) {
+            return;
+        }
+        let mut resources = current.clone();
+        resources.remove(name);
+        self.config.set_resources(&mut self.db).to(resources);
+    }
+
     /// Set the text of `path`, creating the file input on first use. The session parses the text.
     /// Setting the same text again changes nothing.
     pub fn set_file_text(&mut self, path: VfsPath, text: Arc<str>) -> SourceFile {

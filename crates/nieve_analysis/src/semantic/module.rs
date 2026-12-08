@@ -302,6 +302,7 @@ pub(super) struct Modules {
     attributes_by_role: std::collections::HashMap<nieve_base::Name, nieve_base::Name>,
     pub(super) scope_schema: super::scope::ScopeSchema,
     pub(super) selections: Vec<super::scope::ScopeSelections>,
+    pub(super) loaders: Vec<(usize, crate::ast::Expr)>,
 }
 
 impl Modules {
@@ -313,6 +314,7 @@ impl Modules {
             std::sync::Arc<str>,
             Vec<nieve_syntax::ProjectPermission>,
         >,
+        loaded: Option<&super::scope::LoadedImports>,
     ) -> Self {
         let core_capabilities = Permissions::new(core_permissions);
         let mut permissions = vec![Permissions::default(); files.len()];
@@ -382,10 +384,35 @@ impl Modules {
                     )
                 }),
         );
-        let selections = files
+        let mut selections: Vec<_> = files
             .iter()
             .map(|(ast, _)| scope_schema.decode(ast))
             .collect();
+        let mut loaders = Vec::new();
+        for (file, selections) in selections.iter_mut().enumerate() {
+            selections.imports.retain_mut(|import| {
+                let Some(expression) = &import.loader else {
+                    return true;
+                };
+                match loaded
+                    .and_then(|loaded| loaded.get(&(file, import.module.span.start)))
+                    .map(|import| &import.module)
+                {
+                    Some(Ok(module)) => {
+                        import.module.text = nieve_base::Name::new(module);
+                        true
+                    }
+                    Some(Err(diagnostic)) => {
+                        selections.diagnostics.push(diagnostic.clone());
+                        false
+                    }
+                    None => {
+                        loaders.push((file, expression.clone()));
+                        false
+                    }
+                }
+            });
+        }
         let mut attributes_by_role = std::collections::HashMap::new();
         if core_permissions.contains(&nieve_syntax::ProjectPermission::LangItems) {
             for &file in &core_files {
@@ -424,6 +451,7 @@ impl Modules {
             scope_schema,
             attributes_by_role,
             selections,
+            loaders,
         };
         for file in 0..files.len() {
             for import in &modules.selections[file].imports {

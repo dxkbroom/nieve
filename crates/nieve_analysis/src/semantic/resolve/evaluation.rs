@@ -136,8 +136,25 @@ pub(super) fn compile_attribute_body(
     resolver: &dyn Resolver,
 ) -> AttributeCompilation {
     let block = declaration.body.as_ref().expect("bodyful attribute");
-    let locals: Vec<_> = declaration
-        .parameters
+    compile_program(
+        core,
+        block,
+        &declaration.parameters,
+        info,
+        resolver,
+        attribute_diagnostic,
+    )
+}
+
+pub(super) fn compile_program(
+    core: &Arc<CoreTypes>,
+    block: &Block,
+    parameters: &[ast::Parameter],
+    info: &FunctionInfo,
+    resolver: &dyn Resolver,
+    unsupported: fn(Error) -> Diagnostic,
+) -> AttributeCompilation {
+    let locals: Vec<_> = parameters
         .iter()
         .zip(&info.parameters)
         .filter_map(|(syntax, parameter)| {
@@ -168,7 +185,7 @@ pub(super) fn compile_attribute_body(
     let default_info = info.clone();
     let body_locals = model.locals.len();
     model.locals.extend(locals);
-    for (index, parameter) in declaration.parameters.iter().enumerate() {
+    for (index, parameter) in parameters.iter().enumerate() {
         if let Some(default) = &parameter.default {
             model.check_default(default, &default_info, index, index, scope);
         }
@@ -177,8 +194,7 @@ pub(super) fn compile_attribute_body(
     let program = if model.diagnostics.is_empty() {
         let lower = lowering(&model, resolver);
         let program = (|| {
-            let parameters = declaration
-                .parameters
+            let parameters = parameters
                 .iter()
                 .map(|parameter| {
                     Ok(eval::Parameter {
@@ -199,7 +215,7 @@ pub(super) fn compile_attribute_body(
         match program {
             Ok(program) => Some(program),
             Err(error) => {
-                model.diagnostics.push(attribute_diagnostic(error));
+                model.diagnostics.push(unsupported(error));
                 None
             }
         }
@@ -207,6 +223,55 @@ pub(super) fn compile_attribute_body(
         None
     };
     AttributeCompilation { model, program }
+}
+
+pub(super) fn compile_loader_call(
+    core: &Arc<CoreTypes>,
+    file: usize,
+    value: &Expr,
+    resolver: &dyn Resolver,
+) -> (Result<Expression, Diagnostic>, SemanticModel) {
+    let span = expression_span(value);
+    let invalid = || Diagnostic {
+        code: "nv::semantic::loader_import",
+        message: "expected a loader call returning a CodeObject".into(),
+        span: span.clone(),
+    };
+    let function = empty_function(file);
+    let body = Body {
+        function: &function,
+        parameters: 0,
+        initializer_body: false,
+        pure: true,
+        unreachable: false,
+        loop_frame: None,
+        lambda: None,
+        defer_depth: 0,
+    };
+    let mut model = empty_model(core);
+    let scope = Scope {
+        resolver,
+        pipe: None,
+        refinements: &[],
+    };
+    let actual =
+        model.resolve_expected(value, resolver.lang_type(LangItem::CodeObject), body, scope);
+    let result = (|| {
+        if let Some(error) = model.diagnostics.first() {
+            return Err(error.clone());
+        }
+        let expression = lowering(&model, resolver)
+            .expression(value, 0)
+            .map_err(|_| invalid())?;
+        if !matches!(&expression.kind, Kind::Call { target, .. } if resolver.function(*target).phase == ast::CallablePhase::Loader)
+            || actual.as_ref() != resolver.lang_type(LangItem::CodeObject)
+            || actual.is_none()
+        {
+            return Err(invalid());
+        }
+        Ok(expression)
+    })();
+    (result, model)
 }
 
 pub(super) fn attribute_diagnostic(error: Error) -> Diagnostic {
@@ -535,7 +600,7 @@ impl LiteralCall {
     }
 }
 
-fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
+pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
     let (code, message) = match kind {
         ErrorKind::Unsupported => (
             "nv::annotation::non_constant_argument",
@@ -576,6 +641,14 @@ fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
         ErrorKind::InvalidAttribute => (
             "nv::semantic::attribute_body",
             "the attribute has no valid compile-time body".into(),
+        ),
+        ErrorKind::InvalidCallable => (
+            "nv::semantic::callable_body",
+            "the callable has no valid compile-time body".into(),
+        ),
+        ErrorKind::MissingResource(name) => (
+            "nv::semantic::missing_resource",
+            format!("the session did not supply resource `{name}`"),
         ),
         ErrorKind::Thrown(message) => (
             "nv::eval::thrown",
@@ -703,6 +776,20 @@ impl Lowering<'_> {
                         .map(|(label, term)| Ok((label.ok_or_else(unsupported)?, term)))
                         .collect::<Result<_, _>>()?;
                     Kind::Record(owner, fields)
+                } else if function.has_compile_time_body() {
+                    let slots = argument_slots(arguments, function).ok_or_else(unsupported)?;
+                    let mut bound = Vec::with_capacity(arguments.len());
+                    for (&slot, argument) in slots.iter().zip(arguments) {
+                        let source = argument.value.as_ref().ok_or_else(unsupported)?;
+                        if !matches!(source, Expr::DefaultArgument(_)) {
+                            bound.push((slot, lower(source)?));
+                        }
+                    }
+                    Kind::Call {
+                        target: target.target.id,
+                        parameter_count: function.parameters.len(),
+                        arguments: bound,
+                    }
                 } else {
                     let intrinsic = function.const_intrinsic.ok_or_else(unsupported)?;
                     if function.effect_clause.as_ref().is_some_and(|effects| {

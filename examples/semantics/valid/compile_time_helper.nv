@@ -1,0 +1,21 @@
+#[meta::comptime]
+function double(_ value: Int, bonus: Int = 0) -> Int {
+    add(add(value, value), bonus)
+}
+
+#[meta::comptime]
+function total(_ value: Int) -> Int {
+    add(double(value), double(value, bonus: 3))
+}
+
+attribute score(_ value: Int) -> Int {
+    match total(value) {
+        35 -> 35,
+        _ -> divide(1, 0),
+    }
+}
+
+#[score(double(4))]
+function check() -> Int {
+    total(8)
+}

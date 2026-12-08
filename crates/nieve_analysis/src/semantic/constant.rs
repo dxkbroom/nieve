@@ -17,6 +17,8 @@ pub(crate) enum ConstValue {
     NumberLiteral(String),
     String(String),
     TextLiteral(String),
+    Resource(Name),
+    CodeObject(String),
     Boolean(bool),
     Unit,
     Constant(DefKey),

@@ -222,6 +222,8 @@ pub struct SessionConfig {
     pub packages: Vec<PackageData>,
     #[returns(ref)]
     pub workspaces: Vec<WorkspaceData>,
+    #[returns(ref)]
+    pub resources: HashMap<String, Arc<str>>,
 }
 
 /// A package a host application provides under a name it chooses. Its modules are ordinary
@@ -273,6 +275,59 @@ pub(crate) fn core_types(_db: &dyn Db) -> Arc<crate::semantic::CoreTypes> {
 /// Item trees leave bodies out, so editing inside a body does not re-run this query.
 #[salsa::tracked(returns(ref), no_eq)]
 pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage {
+    let has_loader = package_inputs(db, package).files.iter().any(|&file| {
+        item_tree(db, file).ast.inner_annotations.iter().any(|attribute| {
+            matches!(&attribute.annotation.content, crate::ast::AnnotationContent::Arguments(arguments)
+                if arguments.first().is_some_and(|arg| matches!(arg.value, Some(crate::ast::Expr::Call { .. }))))
+        })
+    });
+    if !has_loader {
+        return assemble_package_scope(db, package, None);
+    }
+    let bootstrap = bootstrap_scope(db, package);
+    let loaded = bootstrap
+        .scope
+        .loader_imports()
+        .iter()
+        .map(|(file, expression)| {
+            let span = crate::semantic::expression_span(expression);
+            let (program, call) =
+                bootstrap
+                    .scope
+                    .compile_loader_call(core_types(db), *file, expression);
+            let module = program
+                .and_then(|program| {
+                    evaluation::evaluate_loader(db, package, program)
+                        .map_err(crate::semantic::evaluation_diagnostic)
+                })
+                .and_then(|value| match value {
+                    crate::eval::Value::CodeObject(module) => Ok(module),
+                    _ => Err(crate::Diagnostic {
+                        code: "nv::semantic::loader_import",
+                        message: "a loader must return a CodeObject".into(),
+                        span: span.clone(),
+                    }),
+                });
+            (
+                (*file, span.start),
+                crate::semantic::LoadedImport { module, call },
+            )
+        })
+        .collect();
+    assemble_package_scope(db, package, Some(&loaded))
+}
+
+/// The early scope includes ordinary imports but excludes every loader-backed import.
+#[salsa::tracked(returns(ref), no_eq)]
+fn bootstrap_scope(db: &dyn Db, package: PackageData) -> ScopedPackage {
+    assemble_package_scope(db, package, None)
+}
+
+fn assemble_package_scope(
+    db: &dyn Db,
+    package: PackageData,
+    imports: Option<&crate::semantic::LoadedImports>,
+) -> ScopedPackage {
     let inputs = package_inputs(db, package);
     let trees: Vec<_> = inputs
         .files
@@ -290,6 +345,7 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
         &inputs.core_permissions,
         &inputs.host_permissions,
         &core,
+        imports,
     );
     let modules = module_paths(db, package).clone();
     let keys = scope.keys(modules);
@@ -576,6 +632,9 @@ impl Scratch {
             .collect();
         config.set_packages(&mut scratch).to(packages);
         config.set_workspaces(&mut scratch).to(workspaces);
+        config
+            .set_resources(&mut scratch)
+            .to(original.resources(db).clone());
         HostApi::get(&scratch).set_packages(&mut scratch).to(hosts);
         debug_assert_eq!(inputs, package_inputs(&scratch, target).files);
         let texts = inputs
@@ -692,7 +751,7 @@ pub fn load_core(db: &mut dyn Db) -> SessionConfig {
     let _host = HostApi::builder(Vec::new())
         .durability(Durability::HIGH)
         .new(db);
-    SessionConfig::builder(core, Vec::new(), Vec::new())
+    SessionConfig::builder(core, Vec::new(), Vec::new(), HashMap::new())
         .durability(Durability::HIGH)
         .new(db)
 }

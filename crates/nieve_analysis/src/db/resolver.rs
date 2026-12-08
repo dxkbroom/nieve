@@ -22,6 +22,7 @@ pub(super) struct BodyResolver<'db> {
     pub(super) owner: BodyKey,
     pub(super) implementation: Option<BodyKey>,
     pub(super) defer_compile_attributes: bool,
+    pub(super) compiling_resources: bool,
 }
 
 impl TypeLookup for BodyResolver<'_> {
@@ -200,18 +201,39 @@ impl Resolver for BodyResolver<'_> {
     }
 
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
+        if self.compiling_resources
+            && let Some(keys) = resource_family(self.db, self.package, self.file, None, name)
+        {
+            return Some(Cow::Borrowed(keys));
+        }
         family(self.db, self.package, self.file, name)
             .as_deref()
             .map(Cow::Borrowed)
     }
 
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
+        if self.compiling_resources
+            && let Some(keys) = resource_family(self.db, self.package, self.file, None, name)
+        {
+            return Some(Cow::Borrowed(keys));
+        }
         value_family(self.db, self.package, self.file, name)
             .as_deref()
             .map(Cow::Borrowed)
     }
 
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>> {
+        if self.compiling_resources
+            && let Some(keys) = resource_family(
+                self.db,
+                self.package,
+                self.file,
+                Some(Name::new(module)),
+                Name::new(member),
+            )
+        {
+            return Some(keys.clone());
+        }
         qualified_family(
             self.db,
             self.package,
@@ -257,6 +279,19 @@ impl Resolver for BodyResolver<'_> {
     fn trait_implementations(&self, receiver: &Type) -> Vec<Conformance> {
         trait_implementations(self.db, self.package, self.file, receiver.clone()).clone()
     }
+}
+
+#[salsa::tracked(returns(ref))]
+fn resource_family(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    module: Option<Name>,
+    name: Name,
+) -> Option<Vec<BodyKey>> {
+    package_scope(db, package)
+        .scope
+        .compile_family(file, module, name)
 }
 
 #[salsa::tracked(returns(ref))]

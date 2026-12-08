@@ -31,3 +31,7 @@ pub attribute targets(_ targets: Vec<AttributeTarget>);
     .TypeAlias, .Constant, .Attribute, .Module])]
 #[meta::doc(#:md("Attaches Markdown documentation to a declaration."))]
 pub attribute doc(_ text: Markdown);
+
+#[compiler::lang("comptime_function")]
+#[meta::targets([.Function])]
+pub attribute comptime();

@@ -10,6 +10,18 @@ pub attribute import(_ module: ModuleRef, #[refs::within(module)] members: Vec<C
 #[meta::targets([.Module])]
 pub attribute import(_ module: ModuleRef, as alias: String);
 
+#[compiler::lang("scope_import")]
+#[meta::targets([.Module])]
+pub attribute import(_ object: nv::lang::resources::CodeObject, types: Vec<TypeRef>);
+
+#[compiler::lang("scope_import")]
+#[meta::targets([.Module])]
+pub attribute import(_ object: nv::lang::resources::CodeObject, members: Vec<CallableRef>);
+
+#[compiler::lang("scope_import")]
+#[meta::targets([.Module])]
+pub attribute import(_ object: nv::lang::resources::CodeObject, as alias: String);
+
 #[compiler::lang("scope_export")]
 #[meta::targets([.Module])]
 pub attribute export(_ module: ModuleRef, #[refs::within(module)] types: Vec<TypeRef>);

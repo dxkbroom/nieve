@@ -69,6 +69,8 @@ pub(crate) enum LangItem {
     TextLiteral,
     IntegerLiteral,
     NumberLiteral,
+    Resource,
+    CodeObject,
     Reference(ReferenceKind),
 }
 
@@ -96,6 +98,8 @@ impl LangItem {
             Self::TextLiteral => "text_literal",
             Self::IntegerLiteral => "integer_literal",
             Self::NumberLiteral => "number_literal",
+            Self::Resource => "resource",
+            Self::CodeObject => "code_object",
             Self::Reference(kind) => kind.role(),
         }
     }
@@ -109,6 +113,8 @@ impl LangItem {
                     | Self::TextLiteral
                     | Self::IntegerLiteral
                     | Self::NumberLiteral
+                    | Self::Resource
+                    | Self::CodeObject
             )
         )
     }
@@ -133,6 +139,8 @@ impl LangItem {
             Self::TextLiteral,
             Self::IntegerLiteral,
             Self::NumberLiteral,
+            Self::Resource,
+            Self::CodeObject,
         ]
         .into_iter()
         .find(|role| role.name() == name)
@@ -165,7 +173,9 @@ impl LangItem {
                 | Self::ProjectName
                 | Self::TextLiteral
                 | Self::IntegerLiteral
-                | Self::NumberLiteral,
+                | Self::NumberLiteral
+                | Self::Resource
+                | Self::CodeObject,
                 Type::Opaque(key),
             ) => (*key, 0),
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
@@ -184,6 +194,8 @@ impl LangItem {
             | Self::TextLiteral
             | Self::IntegerLiteral
             | Self::NumberLiteral
+            | Self::Resource
+            | Self::CodeObject
             | Self::Reference(_) => 0,
             _ => 1,
         };

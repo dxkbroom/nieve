@@ -215,6 +215,10 @@ pub(super) fn body_resolver<'db>(
         function,
         owner: key,
         defer_compile_attributes: true,
+        compiling_resources: matches!(
+            function.key(db).kind,
+            super::CallableKind::Loader | super::CallableKind::Searcher
+        ),
         implementation: matches!(
             function.key(db).kind,
             super::CallableKind::CollectionConstructor

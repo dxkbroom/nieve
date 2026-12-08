@@ -11,7 +11,7 @@ use nieve_analysis::{Package, db::codes};
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
-use super::{PackageData, PackageKind, Session, Snapshot, SourceFile, WorkspaceData};
+use super::{FilePosition, PackageData, PackageKind, Session, Snapshot, SourceFile, WorkspaceData};
 
 fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -216,6 +216,91 @@ fn an_unsaved_manifest_edit_changes_the_graph() {
         "#},
     );
     assert!(codes_of(&project.session.snapshot(), app).is_empty());
+}
+
+#[test]
+fn a_session_resource_can_select_the_module_a_loader_imports() {
+    let mut project = Project::new();
+    let app = project.package(
+        "app",
+        "#![project::package(app)]",
+        &[
+            ("main.nv", indoc! {r#"
+                #![scope::import(load(find("catalog")), members: [value])]
+                #![scope::import(load(find("catalog")), as: Selected)]
+
+                searcher find(_ name: String) -> nv::lang::resources::Resource {
+                    nv::lang::resources::find(name)
+                }
+
+                loader load(_ source: nv::lang::resources::Resource) -> nv::lang::resources::CodeObject {
+                    nv::lang::resources::module(nv::lang::resources::read(source))
+                }
+
+                function main() -> Int { value() }
+                function imported() -> Int { Selected::value() }
+            "#}),
+            ("first.nv", "pub function value() -> Int { 1 }"),
+            ("second.nv", r#"pub function value() -> String { "second" }"#),
+        ],
+    );
+    let diagnostics = codes_of(&project.session.snapshot(), app);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|(_, code)| *code == "nv::semantic::missing_resource"),
+        "{diagnostics:?}"
+    );
+    let main = project
+        .session
+        .file(&VfsPath::in_memory("/memory/app/src/main.nv"))
+        .unwrap();
+    {
+        let snapshot = project.session.snapshot();
+        let text = snapshot.text(main);
+        for (call, declaration) in [
+            ("load(find", "loader load"),
+            ("find(\"catalog\"", "searcher find"),
+        ] {
+            let definition = snapshot
+                .definition(FilePosition {
+                    package: app,
+                    file: main,
+                    offset: text.find(call).unwrap(),
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(definition.file, main);
+            assert_eq!(
+                definition.span.start,
+                text.find(declaration).unwrap() + declaration.find(' ').unwrap() + 1,
+            );
+        }
+    }
+
+    project
+        .session
+        .set_resource("catalog".into(), "app::first".into());
+    let diagnostics = codes_of(&project.session.snapshot(), app);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+    project
+        .session
+        .set_resource("catalog".into(), "app::second".into());
+    let diagnostics = codes_of(&project.session.snapshot(), app);
+    assert_eq!(
+        diagnostics,
+        vec![("main.nv".into(), "nv::semantic::return_type"); 2],
+    );
+
+    project.session.remove_resource("catalog");
+    let diagnostics = codes_of(&project.session.snapshot(), app);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|(_, code)| *code == "nv::semantic::missing_resource"),
+        "{diagnostics:?}"
+    );
 }
 
 #[test]

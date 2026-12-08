@@ -50,9 +50,8 @@ on their own.
 Nieve checks the argument with ordinary name, overload, and type resolution before evaluating it.
 Integer arithmetic, Boolean and string comparisons, string concatenation, conditionals, matches,
 local bindings, and loops over list values are supported. Expressions can construct enum values,
-construct records by supplying every field, and read fields of those records. A call uses the
-compiler intrinsic selected by overload resolution. Attribute arguments can invoke supported
-compiler intrinsics whose only declared effect is throwing.
+construct records by supplying every field, and read fields of those records. Calls use either a
+supported compiler intrinsic or a compile-time helper selected by overload resolution.
 
 ```nieve
 attribute estimate(_ value: Int, bonus extra: Int = 2) -> Int {
@@ -67,6 +66,28 @@ An attribute body uses the evaluated arguments as parameters. Omitted arguments 
 from their defaults in parameter order. The body runs in the declaration's scope and can read
 compile-time constants. Evaluation has an execution budget and a nesting limit. Integer overflow,
 division by zero, and throws report diagnostics at the use that triggered evaluation.
+
+## Compile-time helpers
+
+Mark a module-level function with `#[meta::comptime]` to let compile-time expressions call it.
+Its body must use the supported evaluator constructs, and its parameters must be immutable.
+It can declare `throws`. The evaluator has no host callbacks or suspension.
+
+```nieve
+#[meta::comptime]
+function doubled(_ value: Int) -> Int {
+    add(value, value)
+}
+
+attribute capacity(_ value: Int);
+
+#[capacity(doubled(4))]
+function configure() -> Unit {}
+```
+
+Calls in ordinary function bodies still use normal function resolution. The same helper can be
+called from a literal interpreter, an attribute expression, or a resource loader. Nested
+compile-time calls share the invoking expression's execution budget and nesting limit.
 
 ## Macro direction
 

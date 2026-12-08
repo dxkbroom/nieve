@@ -18,20 +18,46 @@ fn eval_const<'db>(
     db: &'db dyn Db,
     package: PackageData,
     key: ConstKey<'db>,
+    early: bool,
 ) -> Result<Value, Error> {
-    eval::evaluate_with_programs(key.expression(db), &|key| match key {
-        ProgramKey::Literal(key) => {
-            let function = super::effects::function_for_body(db, package, key)
-                .ok_or(ErrorKind::InvalidLiteral)?;
-            literal_body(db, function).clone()
-        }
-        ProgramKey::Attribute(key) => attribute_program(db, package, key)
+    eval::evaluate_with_programs(
+        key.expression(db),
+        &|key| match key {
+            ProgramKey::Literal(key) => {
+                if early {
+                    return callable_program(db, package, key, early)
+                        .clone()
+                        .ok_or(ErrorKind::InvalidLiteral);
+                }
+                let function = super::effects::function_for_body(db, package, key)
+                    .ok_or(ErrorKind::InvalidLiteral)?;
+                literal_body(db, function).clone()
+            }
+            ProgramKey::Attribute(key) if !early => attribute_program(db, package, key)
+                .clone()
+                .ok_or(ErrorKind::InvalidAttribute),
+            ProgramKey::Constant(key) => constant_program(db, package, key, early)
+                .clone()
+                .ok_or(ErrorKind::Unsupported),
+            ProgramKey::Callable(key) => callable_program(db, package, key, early)
+                .clone()
+                .ok_or(ErrorKind::InvalidCallable),
+            ProgramKey::Attribute(_) => Err(ErrorKind::Unsupported),
+        },
+        &|name| {
+            resource(
+                db,
+                super::SessionConfig::get(db),
+                nieve_base::Name::new(name),
+            )
             .clone()
-            .ok_or(ErrorKind::InvalidAttribute),
-        ProgramKey::Constant(key) => constant_program(db, package, key)
-            .clone()
-            .ok_or(ErrorKind::Unsupported),
-    })
+        },
+    )
+}
+
+#[salsa::tracked(returns(ref))]
+fn resource(db: &dyn Db, config: super::SessionConfig, name: nieve_base::Name) -> Option<Arc<str>> {
+    config.resources(db).get(name.as_str()).cloned()
 }
 
 pub(super) fn evaluate_in_package(
@@ -39,7 +65,37 @@ pub(super) fn evaluate_in_package(
     package: PackageData,
     expression: Expression,
 ) -> Result<Value, Error> {
-    eval_const(db, package, ConstKey::new(db, Arc::new(expression))).clone()
+    eval_const(db, package, ConstKey::new(db, Arc::new(expression)), false).clone()
+}
+
+pub(super) fn evaluate_loader(
+    db: &dyn Db,
+    package: PackageData,
+    expression: Expression,
+) -> Result<Value, Error> {
+    eval_const(db, package, ConstKey::new(db, Arc::new(expression)), true).clone()
+}
+
+#[salsa::tracked(returns(ref))]
+fn callable_program(
+    db: &dyn Db,
+    package: PackageData,
+    key: crate::semantic::BodyKey,
+    early: bool,
+) -> Option<Arc<Program>> {
+    let scoped = if early {
+        super::bootstrap_scope(db, package)
+    } else {
+        super::package_scope(db, package)
+    };
+    let index = scoped.scope.callable_position(key)?;
+    let file = super::package_inputs(db, package).files[scoped.scope.declaration_file(index)];
+    let path = scoped.scope.paths[index];
+    let (_, item) = super::item_tree(db, file).callable_item(path)?;
+    let declaration = path.item_function(super::item_ast(db, item).as_deref()?)?;
+    scoped
+        .scope
+        .compile_bootstrap_callable(super::core_types(db), key, declaration)
 }
 
 #[salsa::tracked(returns(ref))]
@@ -90,7 +146,12 @@ pub(super) fn attribute_body(
 }
 
 #[salsa::tracked(returns(ref))]
-fn constant_program(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Arc<Program>> {
+fn constant_program(
+    db: &dyn Db,
+    package: PackageData,
+    key: ItemKey,
+    early: bool,
+) -> Option<Arc<Program>> {
     let file = *super::package_inputs(db, package)
         .files
         .get(key.file.index())?;
@@ -105,7 +166,12 @@ fn constant_program(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<A
                 .is_some_and(|name| name.text == key.name)
         })
         .nth(key.ordinal)?;
-    super::package_scope(db, package)
+    let scoped = if early {
+        super::bootstrap_scope(db, package)
+    } else {
+        super::package_scope(db, package)
+    };
+    scoped
         .scope
         .compile_constant(key, binding, super::core_types(db))
 }

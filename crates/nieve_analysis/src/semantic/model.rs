@@ -97,6 +97,7 @@ impl Eq for Parameter {}
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct FunctionInfo {
     pub(crate) phase: crate::ast::CallablePhase,
+    pub(super) comptime: bool,
     pub(super) public: bool,
     pub(super) type_parameters: Vec<Name>,
     pub(super) parameters: Vec<Parameter>,
@@ -116,6 +117,14 @@ pub(crate) struct FunctionInfo {
 }
 
 impl FunctionInfo {
+    pub(super) fn has_compile_time_body(&self) -> bool {
+        self.comptime
+            || matches!(
+                self.phase,
+                crate::ast::CallablePhase::Loader | crate::ast::CallablePhase::Searcher
+            )
+    }
+
     pub(crate) fn parameter_reference(&self, name: Name) -> Option<DefKey> {
         self.parameters[*self.bindings.get(&name)?.as_ref()?].binding_id
     }

@@ -360,8 +360,11 @@ local edit = qualified[1].textEdit
 assert(edit.newText == 'nv::meta::doc(#:md("$1"))$0' and edit.range.start.character == 2
     and edit.range["end"].character == 16, vim.inspect(edit))
 local existing_call = attribute_items('#[meta::doc(#:md("Keep this"))]', 8)
-assert(#existing_call == 1 and existing_call[1].textEdit.newText == "meta::doc"
-    and existing_call[1].insertTextFormat == nil, vim.inspect(existing_call))
+local existing_doc = assert(vim.iter(existing_call):find(function(item)
+    return item.label == "meta::doc"
+end), vim.inspect(existing_call))
+assert(existing_doc.textEdit.newText == "meta::doc"
+    and existing_doc.insertTextFormat == nil, vim.inspect(existing_doc))
 local unclosed = attribute_items("#[", 2)
 assert(vim.iter(unclosed):any(function(item)
     return item.label == "meta::doc" and item.textEdit.newText == 'meta::doc(#:md("$1"))]$0'

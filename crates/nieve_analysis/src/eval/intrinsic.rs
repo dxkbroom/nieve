@@ -1,6 +1,6 @@
 //! Implementations explicitly available in the compile-time phase.
 
-use super::{ErrorKind, Value};
+use super::{ErrorKind, ReadResource, Value};
 use crate::semantic::literals;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -21,6 +21,9 @@ pub(crate) enum Intrinsic {
     IntegerValue,
     Float32Value,
     Float64Value,
+    FindResource,
+    ReadResource,
+    ModuleCodeObject,
     Throw,
 }
 
@@ -43,13 +46,35 @@ impl Intrinsic {
             "literal.integer_value" => Self::IntegerValue,
             "literal.float32_value" => Self::Float32Value,
             "literal.float64_value" => Self::Float64Value,
+            "resource.find" => Self::FindResource,
+            "resource.read" => Self::ReadResource,
+            "resource.module" => Self::ModuleCodeObject,
             "control.throw" => Self::Throw,
             _ => return None,
         })
     }
 
-    pub(super) fn execute(self, arguments: Vec<Value>) -> Result<Value, ErrorKind> {
+    pub(super) fn execute(
+        self,
+        arguments: Vec<Value>,
+        resource: &ReadResource<'_>,
+    ) -> Result<Value, ErrorKind> {
         match (self, arguments.as_slice()) {
+            (Self::FindResource, [Value::String(name)]) => {
+                resource(name).ok_or_else(|| ErrorKind::MissingResource(name.clone()))?;
+                Ok(Value::Resource(nieve_base::Name::new(name)))
+            }
+            (Self::ReadResource, [Value::Resource(name)]) => {
+                let text = resource(name.as_str())
+                    .ok_or_else(|| ErrorKind::MissingResource(name.to_string()))?;
+                if text.len() > 1_048_576 {
+                    return Err(ErrorKind::ValueLimit);
+                }
+                Ok(Value::String(text.to_string()))
+            }
+            (Self::ModuleCodeObject, [Value::String(module)]) => {
+                Ok(Value::CodeObject(module.clone()))
+            }
             (Self::Throw, [value]) => {
                 let message = match value {
                     Value::String(message) => Some(message.clone()),

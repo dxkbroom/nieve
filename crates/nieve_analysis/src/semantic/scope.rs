@@ -66,6 +66,7 @@ pub(super) struct ModuleSelection {
     argument_types: [Type; 2],
     pub(super) span: Range<usize>,
     pub(super) module: Text,
+    pub(super) loader: Option<Expr>,
     pub(super) target: Option<usize>,
     pub(super) members: Vec<Text>,
     pub(super) alias: Option<Text>,
@@ -79,10 +80,17 @@ impl ModuleSelection {
         model.checked_attributes.push((
             self.attribute,
             self.annotation_span.clone(),
-            [ConstValue::Module(FileId::new(module)), value]
-                .into_iter()
-                .zip(self.argument_types.iter().cloned().map(Some))
-                .collect(),
+            [
+                if self.loader.is_some() {
+                    ConstValue::CodeObject(self.module.text.to_string())
+                } else {
+                    ConstValue::Module(FileId::new(module))
+                },
+                value,
+            ]
+            .into_iter()
+            .zip(self.argument_types.iter().cloned().map(Some))
+            .collect(),
         ));
         model.references.push(Reference {
             span: self.annotation_span.clone(),
@@ -100,6 +108,13 @@ pub(super) struct ScopeSelections {
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
+pub(crate) struct LoadedImport {
+    pub(crate) module: Result<String, Diagnostic>,
+    pub(crate) call: SemanticModel,
+}
+
+pub(crate) type LoadedImports = HashMap<(usize, usize), LoadedImport>;
+
 impl ScopeSchema {
     pub(super) fn new<'a>(
         files: impl IntoIterator<Item = (usize, &'a str, &'a SourceFile)> + Clone,
@@ -110,9 +125,13 @@ impl ScopeSchema {
             .flat_map(|(file, _, ast)| ast.types.iter().map(move |item| (file, item)))
             .filter_map(|(file, item)| {
                 let role = core::annotation(&item.annotations, lang::ATTRIBUTE)?;
-                let kind = lang::ReferenceKind::parse(role)?;
                 let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
-                Some((item.name.text, Type::EntityRef(kind, key)))
+                let ty = if role == lang::LangItem::CodeObject.name() {
+                    Type::Opaque(key)
+                } else {
+                    Type::EntityRef(lang::ReferenceKind::parse(role)?, key)
+                };
+                Some((item.name.text, ty))
             })
             .collect();
         let reference_type = |ty: &crate::ast::TypeName| {
@@ -138,11 +157,15 @@ impl ScopeSchema {
                 let [module_parameter, selector] = declaration.parameters.as_slice() else {
                     continue;
                 };
-                let Some(module_type @ Type::EntityRef(lang::ReferenceKind::Module, _)) =
-                    module_parameter.ty.as_ref().and_then(reference_type)
+                let Some(module_type) = module_parameter.ty.as_ref().and_then(reference_type)
                 else {
                     continue;
                 };
+                if !matches!(module_type, Type::EntityRef(lang::ReferenceKind::Module, _))
+                    && !(role == Role::Import && matches!(module_type, Type::Opaque(_)))
+                {
+                    continue;
+                }
                 let Some((name, arguments)) =
                     selector.ty.as_ref().and_then(crate::ast::TypeName::named)
                 else {
@@ -256,7 +279,7 @@ impl Rule {
         let [
             Argument {
                 label: None,
-                value: Some(Expr::Name(module)),
+                value: Some(source),
                 ..
             },
             selector,
@@ -267,6 +290,19 @@ impl Rule {
         if selector.label.as_ref()?.text != self.label {
             return None;
         }
+        let (module, loader) = match (&self.types[0], source) {
+            (Type::EntityRef(lang::ReferenceKind::Module, _), Expr::Name(module)) => {
+                (module.clone(), None)
+            }
+            (Type::Opaque(_), Expr::Call { span, .. }) => (
+                Text {
+                    text: Name::new(""),
+                    span: span.clone(),
+                },
+                Some(source.clone()),
+            ),
+            _ => return None,
+        };
         let (members, alias) = match (self.selector, selector.value.as_ref()?) {
             // An unquoted alias is the historical spelling accepted by existing source files.
             (Selector::Alias, Expr::Name(alias)) if identifier(alias.text.as_str()) => {
@@ -312,7 +348,8 @@ impl Rule {
             annotation_span: item.annotation.name.span.clone(),
             argument_types: self.types.clone(),
             span: item.span.clone(),
-            module: module.clone(),
+            module,
+            loader,
             target: None,
             members,
             alias,

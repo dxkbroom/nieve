@@ -8,6 +8,7 @@ pub(crate) use annotation::{
     DeclarationInfo as AttributeDeclarationInfo, check_uses as check_attribute_uses,
 };
 pub(super) use evaluation::LiteralCall;
+pub(crate) use evaluation::diagnostic as evaluation_diagnostic;
 pub(crate) use evaluation::{AttributeCompilation, compile_literal_body};
 mod collections;
 mod control_flow;
@@ -147,6 +148,7 @@ pub(crate) struct PackageResolver<'s> {
     attribute_owner: Option<&'s FunctionInfo>,
     evaluator: Option<&'s crate::eval::Evaluate<'s>>,
     defer_attributes: bool,
+    compiling: bool,
 }
 
 impl PackageResolver<'_> {
@@ -300,6 +302,11 @@ impl Resolver for PackageResolver<'_> {
     }
 
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
+        if self.compiling
+            && let Some(family) = self.package.compile_family(self.file, None, name)
+        {
+            return Some(Cow::Owned(family));
+        }
         self.package.families[self.file].get(&name).map(|indices| {
             Cow::Owned(
                 indices
@@ -311,6 +318,11 @@ impl Resolver for PackageResolver<'_> {
     }
 
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
+        if self.compiling
+            && let Some(family) = self.package.compile_family(self.file, None, name)
+        {
+            return Some(Cow::Owned(family));
+        }
         self.package.names[self.file].get(&name).map(|indices| {
             Cow::Owned(
                 indices
@@ -322,6 +334,13 @@ impl Resolver for PackageResolver<'_> {
     }
 
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>> {
+        if self.compiling
+            && let Some(family) =
+                self.package
+                    .compile_family(self.file, Some(Name::new(module)), Name::new(member))
+        {
+            return Some(family);
+        }
         let target = self.package.modules.resolve(self.file, module)?;
         Some(
             self.package.families[target]
@@ -566,6 +585,7 @@ fn empty_function(file: usize) -> FunctionInfo {
     let file = FileId::new(file);
     FunctionInfo {
         phase: ast::CallablePhase::Runtime,
+        comptime: false,
         public: false,
         type_parameters: Vec::new(),
         parameters: Vec::new(),
@@ -769,9 +789,20 @@ pub(crate) fn analyze_scope(
     core_permissions: &[ProjectPermission],
     host_permissions: &HashMap<Arc<str>, Vec<ProjectPermission>>,
     core: &Arc<CoreTypes>,
+    loaded: Option<&super::scope::LoadedImports>,
 ) -> (PackageScope, Vec<SemanticModel>) {
     let mut models: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
-    let modules = Modules::new(files, origins, core_permissions, host_permissions);
+    if let Some(imports) = loaded {
+        let mut calls: Vec<_> = imports.iter().collect();
+        calls.sort_unstable_by_key(|(location, _)| **location);
+        for (&(file, _), import) in calls {
+            models[file]
+                .references
+                .extend(import.call.references.iter().cloned());
+            models[file].calls.extend(import.call.calls.iter().cloned());
+        }
+    }
+    let modules = Modules::new(files, origins, core_permissions, host_permissions, loaded);
     let collected = records::collect(files, &modules, &mut models);
     let types = collected.scopes;
     super::attributes::collect(files, &modules, &types, &mut models);
@@ -1008,6 +1039,7 @@ pub(crate) fn analyze_scope(
     let lang_items = super::lang::collect(files, &modules, &types, &mut models);
     let mut names = vec![Families::new(); files.len()];
     let mut literals = HashMap::<(usize, Name), Vec<BodyKey>>::new();
+    let mut resource_callables = HashMap::<(usize, Name), Vec<BodyKey>>::new();
     // Initializers take their struct's name; unnamed callables share the empty name.
     let function_keys =
         super::def_key::function_keys(declarations.iter().map(|&(file, function, owner)| {
@@ -1038,6 +1070,12 @@ pub(crate) fn analyze_scope(
                     .or_default()
                     .push(BodyKey::Function(function_keys[index]));
             }
+            if let Some(name) = name.filter(|_| top_level
+                && matches!(function.phase, ast::CallablePhase::Loader | ast::CallablePhase::Searcher))
+            {
+                resource_callables.entry((file, name.text)).or_default()
+                    .push(BodyKey::Function(function_keys[index]));
+            }
             if !top_level && function.phase != ast::CallablePhase::Runtime {
                 models[file].report(
                     "nv::semantic::compile_callable_owner",
@@ -1059,7 +1097,7 @@ pub(crate) fn analyze_scope(
                 names[file].entry(name.text).or_default().push(index);
             }
             let owner = owner.map(|owner| &records[owner]);
-            build_function(
+            let mut info = build_function(
                 function_keys[index],
                 function,
                 FunctionSource {
@@ -1071,7 +1109,29 @@ pub(crate) fn analyze_scope(
                 implementation_scopes.get(&index).unwrap_or(&types[file]),
                 owner,
                 &lang_items,
-            )
+            );
+            if function.phase == ast::CallablePhase::Runtime
+                && let Some(marker) = function.annotations.iter().find(|annotation| {
+                    modules.has_attribute_role(annotation, "comptime_function")
+                })
+            {
+                if top_level
+                    && function.body.is_some()
+                    && info.parameters.iter().all(|parameter| !parameter.mutable)
+                    && info.effect_clause.as_ref().is_none_or(|effects| {
+                        !effects.may_suspend() && effects.projections.is_empty()
+                    })
+                {
+                    info.comptime = true;
+                } else {
+                    models[file].report(
+                        "nv::semantic::compile_time_helper",
+                        "a compile-time helper needs a module-level body, immutable parameters, and may only throw".into(),
+                        marker.name.span.clone(),
+                    );
+                }
+            }
+            info
         })
         .collect();
     let mut traits = traits::finish(
@@ -1484,6 +1544,7 @@ pub(crate) fn analyze_scope(
         families,
         names,
         literals,
+        resource_callables,
         numeric_literals,
         text_literals,
         bundled_text_literals,
@@ -1659,6 +1720,7 @@ pub(crate) struct PackageScope {
     pub(super) families: Vec<Families>,
     names: Vec<Families>,
     literals: HashMap<(usize, Name), Vec<BodyKey>>,
+    resource_callables: HashMap<(usize, Name), Vec<BodyKey>>,
     numeric_literals: HashMap<Primitive, BodyKey>,
     text_literals: HashMap<MethodOwner, Vec<BodyKey>>,
     bundled_text_literals: HashMap<Name, BodyKey>,
@@ -1686,6 +1748,71 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn loader_imports(&self) -> &[(usize, Expr)] {
+        &self.modules.loaders
+    }
+
+    pub(crate) fn compile_loader_call(
+        &self,
+        core: &Arc<CoreTypes>,
+        file: usize,
+        expression: &Expr,
+    ) -> (Result<crate::eval::Expression, Diagnostic>, SemanticModel) {
+        let resolver = PackageResolver {
+            compiling: true,
+            ..self.scope(file, None)
+        };
+        evaluation::compile_loader_call(core, file, expression, &resolver)
+    }
+
+    pub(crate) fn compile_bootstrap_callable(
+        &self,
+        core: &Arc<CoreTypes>,
+        key: BodyKey,
+        declaration: &Function,
+    ) -> Option<Arc<crate::eval::Program>> {
+        let index = self.callable_position(key)?;
+        let info = self.callable(index)?;
+        if !info.has_compile_time_body() && info.phase != ast::CallablePhase::Literal {
+            return None;
+        }
+        let file = self.declaration_file(index);
+        let resolver = PackageResolver {
+            compiling: matches!(
+                info.phase,
+                ast::CallablePhase::Loader | ast::CallablePhase::Searcher
+            ),
+            defer_attributes: true,
+            ..self.scope(file, Some(index))
+        };
+        evaluation::compile_program(
+            core,
+            declaration.body.as_ref()?,
+            &declaration.parameters,
+            info,
+            &resolver,
+            evaluation::diagnostic,
+        )
+        .program
+    }
+    pub(crate) fn compile_family(
+        &self,
+        file: usize,
+        module: Option<Name>,
+        name: Name,
+    ) -> Option<Vec<BodyKey>> {
+        let owner = match module {
+            Some(module) => self.modules.resolve(file, module.as_str())?,
+            None => file,
+        };
+        let keys = self.resource_callables.get(&(owner, name))?;
+        let visible: Vec<_> = keys
+            .iter()
+            .copied()
+            .filter(|key| owner == file || self.functions[self.callable_positions[key]].public)
+            .collect();
+        (!visible.is_empty()).then_some(visible)
+    }
     pub(crate) fn default_text_literal(&self) -> Option<BodyKey> {
         self.default_text_literal
     }
@@ -1830,6 +1957,7 @@ impl PackageScope {
             attribute_owner: None,
             evaluator: None,
             defer_attributes: false,
+            compiling: false,
         }
     }
 
@@ -2434,6 +2562,25 @@ fn build_function(
         .effects
         .as_ref()
         .map(|effects| model.resolve_effects(effects, &type_parameters, Some(binder), types));
+    let resource_result = match function.phase {
+        ast::CallablePhase::Loader => Some(LangItem::CodeObject),
+        ast::CallablePhase::Searcher => Some(LangItem::Resource),
+        _ => None,
+    };
+    if let Some(role) = resource_result
+        && (return_type.as_ref() != lang_items.get(&role)
+            || return_type.is_none()
+            || function.body.is_none()
+            || effect_clause
+                .as_ref()
+                .is_some_and(|effects| effects.may_suspend() || !effects.projections.is_empty()))
+    {
+        model.report(
+            "nv::semantic::resource_callable",
+            format!("a resource callable requires a body returning its declared `{}` role and may only throw", role.name()),
+            function.name.as_ref().map_or(function.span.clone(), |name| name.span.clone()),
+        );
+    }
     if function.phase == ast::CallablePhase::Literal
         && (!matches!(parameters.as_slice(), [parameter]
             if parameter.label.is_none() && parameter.binding.is_some()
@@ -2504,6 +2651,7 @@ fn build_function(
         .or(return_type);
     FunctionInfo {
         phase: function.phase,
+        comptime: false,
         public: function.public,
         type_parameters,
         parameters,
@@ -7062,7 +7210,7 @@ fn needs_collection_context(expression: &Expr) -> bool {
     }
 }
 
-pub(super) fn expression_span(expression: &Expr) -> Range<usize> {
+pub(crate) fn expression_span(expression: &Expr) -> Range<usize> {
     match expression {
         Expr::Name(name) => name.span.clone(),
         Expr::DefaultArgument(span)

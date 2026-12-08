@@ -28,9 +28,10 @@ function tiles() -> Int { 4 }
 
 Arguments can use literals, Markdown literals, enum cases, lists and maps of constants, and public
 constants. Arguments can also use compile-time expressions such as `add(1, 2)` and
-`if less_than(1, 2) { 3 } else { 4 }`. Calls in these expressions must resolve to supported compiler
-intrinsics. Parameter labels work as they do in calls. Attributes with no arguments can omit the
-parentheses. Hover and go to definition on an attribute use the selected declaration.
+`if less_than(1, 2) { 3 } else { 4 }`. Calls can use supported compiler intrinsics or functions
+marked with `#[meta::comptime]`. Parameter labels work as they do in calls. Attributes with no
+arguments can omit the parentheses. Hover and go to definition on an attribute use the selected
+declaration.
 
 `meta::targets` takes a list of cases from `nv::lang::meta::AttributeTarget`. For example,
 `.Parameter` allows placement before a parameter, `.MatchArm` before a match arm, and `.Lambda`
@@ -76,3 +77,16 @@ function count() -> Int { 4 }
 
 `refs::within(source)` limits the names to the module provided by the earlier parameter
 `source`. Completion uses the expected reference type and this module.
+
+## Loader imports
+
+A module import can call a `loader` returning a `CodeObject` in place of writing a module
+path. A `searcher` can supply the loader with a named resource from the current session.
+
+```nieve
+#![scope::import(load(find("catalog")), members: [value])]
+```
+
+The loader selects a visible module. Use `members:` to select public callables, `types:` to
+select public types, or `as:` to bind a module alias. The checker reports an error at the import
+if the session has no matching resource.
