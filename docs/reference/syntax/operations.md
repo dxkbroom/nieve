@@ -137,5 +137,7 @@ providers. [Function calls](call.md) explains explicit defaults.
 The frontend checks these signatures. See [numeric literals](numeric.md) for the built-in numeric
 types and aliases.
 
-Use `hash(value)` from `nv::op` to obtain a hash that agrees with `equals`. Hash-based
-[collections](collection.md) require both operations on keys or elements.
+The bundled `equals(left, right)` operation uses the receiver’s `nv::op::Equatable`
+conformance via `#[op::provided_by(Equatable)]`. Use `value.hash()` on a `Hashable` value
+to obtain a hash that agrees with its equality. Hash-based [collections](collection.md)
+declare a `Hashable` bound on keys or elements.

@@ -283,11 +283,11 @@ vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
 local map_hover = "A hash-based map in insertion order and the default for entry literals."
 local list_hover = "A contiguous list and the default storage for element literals."
 local unsigned_hover = "An unsigned integer with the width given in bits by its type name."
-assert_hover({ 2, 21 }, map_hover, " Built-in type ", "@type.nieve", true, true)
+assert_hover({ 2, 21 }, map_hover, " Declaration ", "@type.nieve", true, true)
 assert_hover({ 2, 38 }, list_hover, " Built-in type ", "@type.nieve", true, true)
-assert_hover({ 3, 4 }, map_hover, " Built-in type ", "@type.nieve", true, true)
+assert_hover({ 3, 4 }, map_hover, " Declaration ", "@type.nieve", true, true)
 assert_hover({ 1, 15 }, unsigned_hover, " Built-in type ", "@type.nieve", true, true)
-assert_hover({ 2, 21 }, "nv::collections::IndexMap", " Built-in type ", "@type.nieve", true, true)
+assert_hover({ 2, 21 }, "nv::collections::IndexMap", " Declaration ", "@type.nieve", true, true)
 
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
     "struct Option { value: Int }",

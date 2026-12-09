@@ -59,6 +59,8 @@ pub(crate) enum LangItem {
     Collection,
     FromElements,
     FromEntries,
+    Equatable,
+    Hashable,
     Entry,
     NonSuspending,
     Infallible,
@@ -91,6 +93,8 @@ impl LangItem {
             Self::Collection => "collection",
             Self::FromElements => "from_elements",
             Self::FromEntries => "from_entries",
+            Self::Equatable => "equatable",
+            Self::Hashable => "hashable",
             Self::Entry => "entry",
             Self::NonSuspending => "non_suspending",
             Self::Infallible => "infallible",
@@ -136,6 +140,8 @@ impl LangItem {
             Self::Collection,
             Self::FromElements,
             Self::FromEntries,
+            Self::Equatable,
+            Self::Hashable,
             Self::Entry,
             Self::NonSuspending,
             Self::Infallible,
@@ -173,6 +179,8 @@ impl LangItem {
                 | Self::Collection
                 | Self::FromElements
                 | Self::FromEntries
+                | Self::Equatable
+                | Self::Hashable
                 | Self::NonSuspending
                 | Self::Infallible,
                 Type::Trait(ty),
@@ -198,6 +206,8 @@ impl LangItem {
             Self::Result | Self::Entry => 2,
             Self::FromElements
             | Self::FromEntries
+            | Self::Equatable
+            | Self::Hashable
             | Self::NonSuspending
             | Self::Infallible
             | Self::ContractCallCount
@@ -222,7 +232,6 @@ impl LangItem {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum OperationRole {
     Equals,
-    Hash,
     LessThan,
 }
 
@@ -230,13 +239,12 @@ impl OperationRole {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Equals => "equals",
-            Self::Hash => "hash",
             Self::LessThan => "less_than",
         }
     }
 
     pub(super) fn parse(name: &str) -> Option<Self> {
-        [Self::Equals, Self::Hash, Self::LessThan]
+        [Self::Equals, Self::LessThan]
             .into_iter()
             .find(|role| role.name() == name)
     }

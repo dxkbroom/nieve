@@ -228,6 +228,7 @@ pub struct TypeDeclaration {
     pub name: Text,
     pub public: bool,
     pub parameters: Vec<Text>,
+    pub constraints: Vec<Constraint>,
     pub target: Option<TypeName>,
     pub annotations: Vec<Annotation>,
 }

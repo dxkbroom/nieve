@@ -189,8 +189,10 @@ used directly. See [loops](reference/syntax/loops.md#iterate-with-for) and
 [traits and effects](reference/syntax/traits.md).
 
 Operations select overloads by verb and provider. Traits supply named signatures and
-associated items. A `when T: equals` bound asks for the `equals` operation on the type
-parameter. Hash-based storage requires `equals` and `hash`; tree storage uses `less_than`.
+associated items. The bundled `equals` operation links to `Equatable` through
+`#[op::provided_by(Equatable)]`. Calls can use the equality method of a concrete receiver
+or the method guaranteed by a type parameter’s `Equatable` bound. Hash-based storage
+declares a `Hashable` bound and tree storage declares an `Ordered` bound.
 See [operation calls](reference/syntax/operations.md) and
 [collection initializers](reference/syntax/collection.md).
 

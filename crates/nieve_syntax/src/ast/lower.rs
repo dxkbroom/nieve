@@ -55,6 +55,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             name: field(node, "name", source)?,
             public: node.child_by_field_name("visibility").is_some(),
             parameters: type_parameters(node, source),
+            constraints: constraints(node, source),
             target: type_field(node, "target", source),
             annotations: annotations(node, source),
         }),
@@ -407,6 +408,7 @@ fn operation_impl(node: Node<'_>, source: &str) -> Option<OperationImpl> {
             let mut function = function(item, source);
             function.public = node.child_by_field_name("visibility").is_some();
             function.type_parameters = type_parameters(node, source);
+            function.constraints = constraints(node, source);
             function.parameters = children(item, "parameter", |arg| parameter(arg, source));
             if let Some(receiver) = field(item, "receiver", source) {
                 function.parameters.insert(

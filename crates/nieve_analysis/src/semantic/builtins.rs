@@ -57,6 +57,7 @@ pub(crate) struct CoreTypes {
     types: HashMap<String, BuiltinTypeInfo>,
     prelude_types: HashMap<String, String>,
     literal_defaults: [Option<Name>; 4],
+    boolean_type: Option<Primitive>,
 }
 
 impl CoreTypes {
@@ -101,7 +102,12 @@ impl CoreTypes {
                         .iter()
                         .position(|item| item.role() == role)
                 {
-                    literal_defaults[slot] = Some(ty.name.text);
+                    literal_defaults[slot] = Some(match LiteralDefault::ALL[slot] {
+                        LiteralDefault::Elements | LiteralDefault::Entries => {
+                            Name::new(&format!("{path}::{}", ty.name.text))
+                        }
+                        _ => ty.name.text,
+                    });
                 }
                 let primitive = ty.target.as_ref().map_or(ty, |target| {
                     let target_name = target
@@ -136,11 +142,40 @@ impl CoreTypes {
                 }
             }
         }
+        let mut boolean_cases = [None; 2];
+        for (module, ast) in asts.iter().enumerate() {
+            let path = format!("nv::{}", core::SOURCES[module].0);
+            for constant in &ast.constants {
+                let role = core::annotation(&constant.annotations, super::lang::ATTRIBUTE);
+                let (index, spelling) = match role {
+                    Some("bool_false") => (0, "false"),
+                    Some("bool_true") => (1, "true"),
+                    _ => continue,
+                };
+                let Some(crate::ast::Expr::Boolean(value)) = &constant.value else {
+                    continue;
+                };
+                let Some((name, [])) = constant.ty.as_ref().and_then(|ty| ty.named()) else {
+                    continue;
+                };
+                if value.text.as_str() == spelling {
+                    boolean_cases[index] = types
+                        .get(&format!("{path}::{}", name.text))
+                        .map(|info| info.primitive);
+                }
+            }
+        }
+        let boolean_type = boolean_cases[0].filter(|ty| Some(*ty) == boolean_cases[1]);
         Self {
             types,
             prelude_types,
             literal_defaults,
+            boolean_type,
         }
+    }
+
+    pub(super) fn boolean_type(&self) -> Option<Primitive> {
+        self.boolean_type
     }
 
     pub(super) fn literal_default(&self, kind: LiteralDefault) -> Option<Name> {

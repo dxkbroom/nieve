@@ -417,21 +417,22 @@ impl Modules {
         if core_permissions.contains(&nieve_syntax::ProjectPermission::LangItems) {
             for &file in &core_files {
                 let module = local_names[file].as_deref().expect("bundled module name");
-                let Some(namespace) = module.strip_prefix("lang::") else {
-                    continue;
-                };
+                let namespace = module.strip_prefix("lang::");
                 for declaration in &files[file].0.attributes {
                     if let Some(role) =
                         super::core::annotation(&declaration.annotations, super::lang::ATTRIBUTE)
                     {
                         let role = nieve_base::Name::new(role);
-                        let short = format!("{namespace}::{}", declaration.name.text);
-                        for path in [
-                            &short,
-                            &format!("nv::{short}"),
-                            &format!("nv::lang::{short}"),
-                        ] {
-                            attributes_by_role.insert(nieve_base::Name::new(path), role);
+                        let canonical = format!("nv::{module}::{}", declaration.name.text);
+                        attributes_by_role.insert(nieve_base::Name::new(&canonical), role);
+                        if let Some(namespace) = namespace {
+                            let short = format!("{namespace}::{}", declaration.name.text);
+                            attributes_by_role.insert(nieve_base::Name::new(&short), role);
+                            attributes_by_role
+                                .insert(nieve_base::Name::new(&format!("nv::{short}")), role);
+                        } else {
+                            let short = format!("{module}::{}", declaration.name.text);
+                            attributes_by_role.insert(nieve_base::Name::new(&short), role);
                         }
                     }
                 }
@@ -533,12 +534,13 @@ impl Modules {
             .is_some_and(|name| *name == role)
     }
 
-    pub(super) fn default_storage(
+    pub(super) fn type_attribute(
         &self,
         annotations: &[crate::ast::Annotation],
+        role: &str,
     ) -> Option<nieve_base::Name> {
         annotations.iter().find_map(|annotation| {
-            if !self.has_attribute_role(annotation, "default_storage") {
+            if !self.has_attribute_role(annotation, role) {
                 return None;
             }
             let crate::ast::AnnotationContent::Arguments(arguments) = &annotation.content else {

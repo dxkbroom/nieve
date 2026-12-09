@@ -259,6 +259,7 @@ fn documentation_text(value: &AttributeValue) -> Option<&str> {
 #[derive(Clone)]
 pub struct SemanticModel {
     pub(crate) deferred_attributes: Vec<(super::AttributeTarget, Vec<crate::ast::Annotation>)>,
+    pub(super) opaque_type_uses: Vec<(Type, Range<usize>, Option<FunctionKey>)>,
     pub(super) literal_calls: HashMap<Range<usize>, super::resolve::LiteralCall>,
     pub(super) entity_values: HashMap<Range<usize>, super::constant::ConstValue>,
     /// Evaluated attribute values and their semantic attachment targets.

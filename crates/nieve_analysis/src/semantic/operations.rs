@@ -22,6 +22,7 @@ type OperationId = ItemKey;
 struct Operation {
     name: Name,
     public: bool,
+    provided_by: Option<ItemKey>,
     functions: Vec<Contribution>,
 }
 
@@ -45,6 +46,8 @@ pub(crate) struct Candidates {
     pub(super) functions: Vec<BodyKey>,
     pub(super) providers: HashMap<BodyKey, String>,
     pub(super) operation: DefKey,
+    pub(super) provided_by: Option<ItemKey>,
+    pub(super) specialized: Vec<FunctionInfo>,
 }
 
 impl Candidates {
@@ -71,6 +74,7 @@ impl Operations {
     pub(super) fn collect(
         files: &[super::source_text::Input<'_>],
         modules: &Modules,
+        types: &[super::records::TypeScope],
         models: &mut [SemanticModel],
     ) -> Self {
         let mut operations = Self {
@@ -123,12 +127,29 @@ impl Operations {
                         ),
                     }
                 }
+                let provided_by = modules
+                    .type_attribute(&operation.annotations, "provided_by")
+                    .and_then(|provider| {
+                        if let (true, Some(Type::Trait(trait_type))) =
+                            (trusted, types[file].get(provider.as_str()))
+                        {
+                            Some(trait_type.key)
+                        } else {
+                            model.report(
+                                "nv::semantic::annotation",
+                                "a bundled operation provider must name a trait".into(),
+                                operation.name.span.clone(),
+                            );
+                            None
+                        }
+                    });
                 operations.by_module[file].insert(operation.name.text, id);
                 operations.declarations.insert(
                     id,
                     Operation {
                         name: operation.name.text,
                         public: operation.public,
+                        provided_by,
                         functions: Vec::new(),
                     },
                 );
@@ -416,6 +437,10 @@ impl Operations {
             functions: Vec::new(),
             providers: HashMap::new(),
             operation: declaration(operation),
+            provided_by: (!provider_only)
+                .then_some(self.declarations[&operation].provided_by)
+                .flatten(),
+            specialized: Vec::new(),
         };
         for contribution in &self.declarations[&operation].functions {
             let visible = if provider_only {

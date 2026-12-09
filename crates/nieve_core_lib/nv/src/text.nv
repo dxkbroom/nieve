@@ -4,7 +4,7 @@
 #[compiler::primitive("string")]
 pub type String;
 
-pub impl nv::op::equals for String {
+pub impl nv::op::Equatable for String {
     #[compiler::intrinsic("string.equals")]
     function equals(self, _ rhs: String) -> Bool;
 }
@@ -19,7 +19,7 @@ pub struct Text {
     value: String,
 }
 
-pub impl nv::op::hash for String {
+pub impl nv::op::Hashable for String {
     #[compiler::intrinsic("string.hash")]
     function hash(self) -> UInt;
 }
@@ -46,4 +46,10 @@ pub literal String(_ source: nv::lang::literals::TextLiteral) -> String {
 #[compiler::lang("documentation_literal")]
 pub literal md(_ source: nv::lang::literals::TextLiteral) -> Markdown {
     Markdown(source: nv::lang::literals::decode_text(source))
+}
+
+pub impl nv::op::Ordered for String {
+    function less_than(self, _ rhs: String) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
 }

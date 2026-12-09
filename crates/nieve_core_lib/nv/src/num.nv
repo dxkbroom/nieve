@@ -94,13 +94,13 @@ pub impl nv::op::multiply for Int64 {
     function multiply(self, _ rhs: Int64) -> Int64;
 }
 
-pub impl nv::op::equals for Int64 {
+pub impl nv::op::Equatable for Int64 {
     #[meta::doc(#:md("Tests whether two signed 64-bit integers have the same value."))]
     #[compiler::intrinsic("int64.equals")]
     function equals(self, _ rhs: Int64) -> Bool;
 }
 
-pub impl nv::op::hash for Int64 {
+pub impl nv::op::Hashable for Int64 {
     #[compiler::intrinsic("int64.hash")]
     function hash(self) -> UInt;
 }
@@ -262,4 +262,10 @@ function float64_literal_value(_ source: nv::lang::literals::NumberLiteral) -> F
 #[compiler::lang("numeric_literal")]
 pub literal Float64(_ source: nv::lang::literals::NumberLiteral) -> Float64 throws nv::lang::literals::LiteralError {
     float64_literal_value(source)
+}
+
+pub impl nv::op::Ordered for Int64 {
+    function less_than(self, _ rhs: Int64) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
 }

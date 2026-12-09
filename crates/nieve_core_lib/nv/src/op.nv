@@ -16,6 +16,7 @@ pub operation multiply;
 
 #[meta::doc(#:md("Tests whether two values are equal."))]
 #[compiler::lang("equals")]
+#[op::provided_by(Equatable)]
 pub operation equals;
 
 #[meta::doc(#:md("Joins values in order."))]
@@ -24,6 +25,23 @@ pub operation concat;
 #[meta::doc(#:md("Retrieves a value by index or key."))]
 pub operation get;
 
-#[meta::doc(#:md("Computes a hash compatible with equality for a value."))]
-#[compiler::lang("hash")]
-pub operation hash;
+#[meta::doc(#:md("Values that can be compared for equality."))]
+#[compiler::lang("equatable")]
+pub trait Equatable {
+    function equals(self, _ rhs: Self) -> Bool;
+}
+
+#[meta::doc(#:md("Values with a hash compatible with equality."))]
+#[compiler::lang("hashable")]
+pub trait Hashable: Equatable {
+    function hash(self) -> UInt;
+}
+
+#[meta::doc(#:md("Values with a total order."))]
+pub trait Ordered: Equatable {
+    function less_than(self, _ rhs: Self) -> Bool;
+}
+
+#[compiler::lang("provided_by")]
+#[meta::targets([.Operation])]
+pub attribute provided_by(_ provider: TypeRef);

@@ -145,6 +145,48 @@ fn syntax_examples_report_errors_and_keep_the_parse_tree() {
 }
 
 #[test]
+fn collection_key_constraints_apply_to_types_and_literals() {
+    let file = "examples/semantics/invalid/trait_bound.nv";
+    let output = nieve(&["check", file, "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let source = fs::read_to_string(file).unwrap();
+    let bounds: Vec<_> = diagnostics
+        .iter()
+        .filter_map(|diagnostic| {
+            if diagnostic["code"] != "nv::semantic::trait_bound" {
+                return None;
+            }
+            let start = diagnostic["span"]["start"].as_u64().unwrap() as usize;
+            let end = diagnostic["span"]["end"].as_u64().unwrap() as usize;
+            Some((&source[start..end], diagnostic["message"].as_str().unwrap()))
+        })
+        .collect();
+    assert_eq!(
+        bounds,
+        [
+            ("read(Empty())", "`Empty` does not satisfy `Source`"),
+            (
+                "HashMap<Unkeyed, Int>",
+                "`Unkeyed` does not satisfy `Hashable`"
+            ),
+            (
+                "TreeSet [Unkeyed()]",
+                "`Unkeyed` does not satisfy `Ordered`"
+            ),
+            (
+                "HashSet [Unkeyed()]",
+                "`Unkeyed` does not satisfy `Hashable`"
+            ),
+            (
+                "TreeMap [Unkeyed(): 1]",
+                "`Unkeyed` does not satisfy `Ordered`"
+            ),
+        ],
+    );
+}
+
+#[test]
 fn lsp_probes_query_a_stdio_server() {
     let file = "examples/syntax/valid/function_syntax.nv";
     let hover = nieve(&["lsp", "hover", file, "6:5"]);

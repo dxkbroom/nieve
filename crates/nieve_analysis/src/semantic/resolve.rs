@@ -141,6 +141,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn trait_parents(&self, owner: ItemKey) -> Vec<Type>;
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type>;
     fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance>;
+    fn opaque_bounds(&self, key: ItemKey) -> Option<&traits::Bounds>;
 }
 
 pub(crate) struct PackageResolver<'s> {
@@ -412,6 +413,10 @@ impl Resolver for PackageResolver<'_> {
             .traits
             .implementations(receiver, self.file, &self.package.modules)
     }
+
+    fn opaque_bounds(&self, key: ItemKey) -> Option<&traits::Bounds> {
+        self.package.opaque_bounds(key)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -422,9 +427,22 @@ struct Scope<'s> {
 }
 
 impl Scope<'_> {
-    fn operation(self, name: &str, receiver: Option<&Type>) -> Option<Candidates> {
+    fn operation(
+        self,
+        name: &str,
+        receiver: Option<&Type>,
+        caller: &FunctionInfo,
+    ) -> Option<Candidates> {
         let mut candidates = self.resolver.operation(name)?;
         candidates.filter_receiver(receiver, self.resolver);
+        if let (Some(receiver), Some(provider), DefKey::Item(operation)) =
+            (receiver, candidates.provided_by, candidates.operation)
+        {
+            let (methods, specialized) =
+                self.dispatch_trait(receiver, operation.name, caller, Some(provider));
+            candidates.functions.extend(methods);
+            candidates.specialized = specialized;
+        }
         Some(candidates)
     }
 }
@@ -488,6 +506,7 @@ fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
 pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
         deferred_attributes: Vec::new(),
+        opaque_type_uses: Vec::new(),
         literal_calls: HashMap::new(),
         entity_values: HashMap::new(),
         doc_attribute: None,
@@ -588,6 +607,9 @@ fn infer_declared_body(
                 .as_ref()
                 .map_or_else(|| block.span.clone(), expression_span),
         );
+    }
+    for (ty, span, _) in std::mem::take(&mut model.opaque_type_uses) {
+        model.check_opaque_bounds(&ty, span, scope, function);
     }
     model.locals.drain(..locals.len());
     model.refinement_calls.clear();
@@ -871,7 +893,7 @@ pub(crate) fn analyze_scope(
             }
         }
     }
-    let mut operations = Operations::collect(files, &modules, &mut models);
+    let mut operations = Operations::collect(files, &modules, &types, &mut models);
     let mut records = collected.records;
     let mut enumerations = collected.enumerations;
     let record_positions = collected.positions;
@@ -1060,6 +1082,65 @@ pub(crate) fn analyze_scope(
         &mut implementation_scopes,
     );
     let lang_items = super::lang::collect(files, &modules, &types, &mut models);
+    let mut opaque_bounds = HashMap::new();
+    let mut implementation_bounds = HashMap::new();
+    for (file, (ast, _)) in files.iter().enumerate() {
+        for declaration in &ast.types {
+            if declaration.constraints.is_empty() {
+                continue;
+            }
+            let Some(Type::Opaque(shape)) = types[file].type_named(declaration.name.text.as_str())
+            else {
+                models[file].report(
+                    "nv::semantic::trait_bound",
+                    "type declaration bounds require an opaque type".into(),
+                    declaration.name.span.clone(),
+                );
+                continue;
+            };
+            let binder = FunctionKey {
+                attribute: false,
+                file: shape.key.file,
+                name: shape.key.name,
+                overload: usize::MAX,
+            };
+            let parameters = declaration
+                .parameters
+                .iter()
+                .map(|name| name.text)
+                .collect::<Vec<_>>();
+            let bounds = traits::Bounds::resolve(
+                &declaration.constraints,
+                &parameters,
+                binder,
+                &mut models[file],
+                &types[file],
+                &lang_items,
+            );
+            opaque_bounds.insert(shape.key, bounds);
+        }
+        for (ordinal, declaration) in ast.trait_impls.iter().enumerate() {
+            if declaration.constraints.is_empty() {
+                continue;
+            }
+            let binder = traits::implementation_binder(file, ordinal);
+            let parameters = declaration
+                .type_parameters
+                .iter()
+                .map(|name| name.text)
+                .collect::<Vec<_>>();
+            let mut context = empty_function(file);
+            context.bounds = traits::Bounds::resolve(
+                &declaration.constraints,
+                &parameters,
+                binder,
+                &mut models[file],
+                &types[file],
+                &lang_items,
+            );
+            implementation_bounds.insert(binder, context);
+        }
+    }
     let mut names = vec![Families::new(); files.len()];
     let mut literals = HashMap::<(usize, Name), Vec<BodyKey>>::new();
     let mut resource_callables = HashMap::<(usize, Name), Vec<BodyKey>>::new();
@@ -1584,6 +1665,7 @@ pub(crate) fn analyze_scope(
         inherent_named,
         traits,
         lang_items,
+        opaque_bounds,
         constants: vec![HashMap::new(); files.len()],
         attributes: Vec::new(),
     };
@@ -1640,6 +1722,27 @@ pub(crate) fn analyze_scope(
     let mut scratch: Vec<_> = files.iter().map(|_| empty_model(core)).collect();
     check_defaults(&declarations, &scope.records, scope_for, &mut scratch);
     check_defaults(&declarations, &scope.records, scope_for, &mut models);
+    for (file, model) in models.iter_mut().enumerate() {
+        let resolver = scope.scope(file, None);
+        let context = Scope {
+            resolver: &resolver,
+            pipe: None,
+            refinements: &[],
+        };
+        let dummy = empty_function(file);
+        for (ty, span, binder) in std::mem::take(&mut model.opaque_type_uses) {
+            let caller = binder
+                .and_then(|key| {
+                    scope
+                        .callable_positions
+                        .get(&BodyKey::Function(key))
+                        .map(|&index| &scope.functions[index])
+                        .or_else(|| implementation_bounds.get(&key))
+                })
+                .unwrap_or(&dummy);
+            model.check_opaque_bounds(&ty, span, context, caller);
+        }
+    }
     (scope, models)
 }
 
@@ -1760,6 +1863,7 @@ pub(crate) struct PackageScope {
     inherent_named: HashMap<(MethodOwner, Name), Vec<usize>>,
     traits: traits::Traits,
     lang_items: HashMap<LangItem, Type>,
+    opaque_bounds: HashMap<ItemKey, traits::Bounds>,
     pub(super) constants: Vec<HashMap<Name, ModuleConstant>>,
     attributes: Vec<annotation::VisibleAttributes>,
 }
@@ -2128,6 +2232,10 @@ impl PackageScope {
 
     pub(crate) fn enumeration_by_key(&self, key: ItemKey) -> Option<&records::Enumeration> {
         self.enumerations.get(*self.enum_positions.get(&key)?)
+    }
+
+    pub(crate) fn opaque_bounds(&self, key: ItemKey) -> Option<&traits::Bounds> {
+        self.opaque_bounds.get(&key)
     }
 
     pub(crate) fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape> {
@@ -3553,7 +3661,12 @@ impl SemanticModel {
                     .iter()
                     .map(|argument| self.resolve_type(argument, parameters, owner, types))
                     .collect::<Option<_>>()?;
-                Some(found.with_nominal_arguments(arguments))
+                let result = found.with_nominal_arguments(arguments);
+                if matches!(result, Type::Opaque(_)) {
+                    self.opaque_type_uses
+                        .push((result.clone(), ty.span.clone(), owner));
+                }
+                Some(result)
             }
             _ => Some(found.clone()),
         }
@@ -5649,6 +5762,7 @@ impl SemanticModel {
             scope.operation(
                 callee.text.as_str(),
                 call.argument_types.first().and_then(Option::as_ref),
+                body.function,
             )
         };
         if let Some(operation) = &operation {
@@ -5674,7 +5788,7 @@ impl SemanticModel {
                 scope,
                 &operation.functions,
                 CallKind::Operation(operation),
-                &[],
+                &operation.specialized,
             );
         }
         let family = if callee.text == "Self" {
@@ -6007,8 +6121,9 @@ impl SemanticModel {
                                 .as_ref()?
                                 .substitute(substitutions)?;
                             match &ty {
-                                Type::Applied(primitive, _)
-                                    if primitive.collection_arity().is_some() => {}
+                                Type::Applied(Primitive::Vec, _) => {}
+                                Type::Opaque(shape)
+                                    if matches!(scope.resolver.type_named(shape.key.name.as_str()), Some(Type::Opaque(visible)) if visible.key == shape.key) => {}
                                 Type::Trait(trait_type) if trait_type.default_storage.is_some() => {
                                 }
                                 Type::Struct(shape)
@@ -6078,6 +6193,7 @@ impl SemanticModel {
                         let selection = scope.operation(
                             &qualifier,
                             argument_types.first().and_then(Option::as_ref),
+                            body.function,
                         )?;
                         if applicable
                             .iter()
@@ -7139,10 +7255,23 @@ fn bind_type(
     actual: &Type,
     substitutions: &mut [Option<Type>],
 ) -> Result<(), (Type, Type)> {
+    bind_type_parameters(expected, actual, substitutions, None)
+}
+
+fn bind_type_parameters(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut [Option<Type>],
+    binder: Option<&FunctionKey>,
+) -> Result<(), (Type, Type)> {
     if actual.is_never() {
         return Ok(());
     }
-    if let Type::Parameter { index, .. } = expected {
+    if let Type::Parameter {
+        function, index, ..
+    } = expected
+        && binder.is_none_or(|binder| binder == function.as_ref())
+    {
         if let Some(previous) = &substitutions[*index] {
             if actual != previous && !actual.inhabits(previous) {
                 return Err((previous.clone(), actual.clone()));
@@ -7159,7 +7288,7 @@ fn bind_type(
         && left.arguments.len() == right.arguments.len()
     {
         for (expected, actual) in left.arguments.iter().zip(right.arguments.iter()) {
-            bind_type(expected, actual, substitutions)?;
+            bind_type_parameters(expected, actual, substitutions, binder)?;
         }
         return Ok(());
     }
@@ -7168,7 +7297,7 @@ fn bind_type(
         && left == right
     {
         for (expected, actual) in expected_args.iter().zip(actual_args.iter()) {
-            bind_type(expected, actual, substitutions)?;
+            bind_type_parameters(expected, actual, substitutions, binder)?;
         }
         return Ok(());
     }

@@ -18,7 +18,11 @@ The role follows the declaration if its name changes. User packages cannot suppl
 | `from_elements` | Collection construction from elements |
 | `from_entries` | Collection construction from key-value entries |
 | `entry` | The type of a key-value entry |
-| `equals`, `hash`, `less_than` | Constant patterns and collection key requirements |
+| `equals` | The operation used by constant patterns |
+| `less_than` | The bundled ordering operation |
+| `equatable`, `hashable` | Traits for equality and hashing |
+| `provided_by` | The attribute that links an operation to a trait |
+| `bool_true`, `bool_false` | The declared cases used by Boolean match coverage |
 | `non_suspending`, `infallible` | Bounds on a trait's associated effects |
 | `default_integer` | The default type of an integer literal |
 | `default_fractional` | The default type of a fractional literal |

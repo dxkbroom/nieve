@@ -126,7 +126,10 @@ impl SemanticModel {
             unreachable: body.unreachable || diverges,
             ..body
         };
-        let coverage = Coverage { scope };
+        let coverage = Coverage {
+            scope,
+            boolean_type: self.core.boolean_type(),
+        };
         let mut covered = Vec::new();
         let candidates = input
             .as_ref()
@@ -279,6 +282,7 @@ impl SemanticModel {
         }) {
             let coverage = Coverage {
                 scope: context.scope,
+                boolean_type: self.core.boolean_type(),
             };
             let mut covered = Vec::new();
             if checked.proves_coverage() {
@@ -403,7 +407,11 @@ impl SemanticModel {
             }
         };
         if let Some(alias) = &pattern.alias {
-            self.bind_pattern_name(alias, checked.member(expected), context);
+            self.bind_pattern_name(
+                alias,
+                checked.member(expected, self.core.boolean_type()),
+                context,
+            );
         }
         checked
     }
@@ -518,9 +526,10 @@ impl SemanticModel {
             text: equals,
             span: name.span.start..name.span.start,
         };
-        let Some(operation) = context
-            .scope
-            .operation(callee.text.as_str(), Some(expected))
+        let Some(operation) =
+            context
+                .scope
+                .operation(callee.text.as_str(), Some(expected), context.body.function)
         else {
             return;
         };
@@ -550,7 +559,7 @@ impl SemanticModel {
             context.scope,
             &operation.functions,
             CallKind::Operation(&operation),
-            &[],
+            &operation.specialized,
         );
         self.check_pattern_type(
             Some(&Type::Builtin(Primitive::Bool)),

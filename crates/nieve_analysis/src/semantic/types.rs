@@ -29,14 +29,7 @@ pub(crate) enum Primitive {
     Float32,
     Float64,
     Vec,
-    LinkedList,
-    Deque,
-    HashSet,
-    TreeSet,
-    IndexSet,
-    HashMap,
-    IndexMap,
-    TreeMap,
+
     Any,
     Bool,
     Never,
@@ -59,14 +52,6 @@ impl Primitive {
         Self::Float32,
         Self::Float64,
         Self::Vec,
-        Self::LinkedList,
-        Self::Deque,
-        Self::HashSet,
-        Self::TreeSet,
-        Self::IndexSet,
-        Self::HashMap,
-        Self::IndexMap,
-        Self::TreeMap,
         Self::Any,
         Self::Bool,
         Self::Never,
@@ -97,32 +82,11 @@ impl Primitive {
             Self::Float32 => "float32",
             Self::Float64 => "float64",
             Self::Vec => "list",
-            Self::HashSet => "set",
-            Self::HashMap => "map",
-            Self::IndexMap => "index_map",
             Self::Any => "any",
             Self::Bool => "bool",
             Self::Never => "never",
             Self::String => "string",
             Self::Unit => "unit",
-            Self::Deque => "deque",
-            Self::LinkedList => "linked_list",
-            Self::TreeMap => "tree_map",
-            Self::IndexSet => "index_set",
-            Self::TreeSet => "tree_set",
-        }
-    }
-
-    pub(super) fn collection_arity(self) -> Option<usize> {
-        match self {
-            Self::Vec
-            | Self::Deque
-            | Self::LinkedList
-            | Self::HashSet
-            | Self::IndexSet
-            | Self::TreeSet => Some(1),
-            Self::HashMap | Self::IndexMap | Self::TreeMap => Some(2),
-            _ => None,
         }
     }
 }
@@ -292,12 +256,12 @@ impl FunctionParam {
         })
     }
 
-    fn partially_substitute(&self, types: &[Option<Type>]) -> Self {
+    fn substitute_partial(&self, types: &[Option<Type>], binder: Option<&FunctionKey>) -> Self {
         Self {
             mutable: self.mutable,
             label: self.label,
             binding: self.binding,
-            ty: self.ty.partially_substitute(types),
+            ty: self.ty.substitute_partial(types, binder),
             has_default: self.has_default,
         }
     }
@@ -689,19 +653,29 @@ impl Type {
 
 impl Type {
     pub(super) fn partially_substitute(&self, types: &[Option<Self>]) -> Self {
+        self.substitute_partial(types, None)
+    }
+
+    pub(super) fn substitute_partial(
+        &self,
+        types: &[Option<Self>],
+        binder: Option<&FunctionKey>,
+    ) -> Self {
         match self {
-            Self::Parameter { index, .. } => {
+            Self::Parameter {
+                function, index, ..
+            } if binder.is_none_or(|binder| binder == function.as_ref()) => {
                 types.get(*index).cloned().flatten().unwrap_or(Self::Hole)
             }
             Self::Trait(trait_type) => Self::Trait(Arc::new(
                 trait_type
-                    .map_types(|ty| Some(ty.partially_substitute(types)))
+                    .map_types(|ty| Some(ty.substitute_partial(types, binder)))
                     .unwrap(),
             )),
             Self::Associated { subject, name } => Self::Associated {
                 subject: subject
                     .as_deref()
-                    .map(|ty| Box::new(ty.partially_substitute(types))),
+                    .map(|ty| Box::new(ty.substitute_partial(types, binder))),
                 name: *name,
             },
             Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => self
@@ -709,39 +683,41 @@ impl Type {
                     shape
                         .arguments
                         .iter()
-                        .map(|ty| ty.partially_substitute(types))
+                        .map(|ty| ty.substitute_partial(types, binder))
                         .collect(),
                 ),
             Self::Applied(name, arguments) => Self::Applied(
                 *name,
                 arguments
                     .iter()
-                    .map(|ty| ty.partially_substitute(types))
+                    .map(|ty| ty.substitute_partial(types, binder))
                     .collect(),
             ),
             Self::Function(function) => Self::function(
                 function
                     .parameters
                     .iter()
-                    .map(|parameter| parameter.partially_substitute(types))
+                    .map(|parameter| parameter.substitute_partial(types, binder))
                     .collect(),
-                function.return_type.partially_substitute(types),
+                function.return_type.substitute_partial(types, binder),
                 function.effects.clone().with_errors(
                     function
                         .effects
                         .iter()
-                        .map(|ty| ty.partially_substitute(types)),
+                        .map(|ty| ty.substitute_partial(types, binder)),
                 ),
             )
             .with_contracts(
                 function
                     .contracts
-                    .map_types(|ty| Some(ty.partially_substitute(types)))
+                    .map_types(|ty| Some(ty.substitute_partial(types, binder)))
                     .expect("partial substitution always produces a type"),
             ),
-            Self::Union(members) => {
-                Self::union(members.iter().map(|ty| ty.partially_substitute(types)))
-            }
+            Self::Union(members) => Self::union(
+                members
+                    .iter()
+                    .map(|ty| ty.substitute_partial(types, binder)),
+            ),
             _ => self.clone(),
         }
     }

@@ -4,7 +4,13 @@
 #[compiler::primitive("bool")]
 pub type Bool;
 
-pub impl nv::op::equals for Bool {
+#[compiler::lang("bool_false")]
+pub const FALSE: Bool = false;
+
+#[compiler::lang("bool_true")]
+pub const TRUE: Bool = true;
+
+pub impl nv::op::Equatable for Bool {
     #[compiler::intrinsic("bool.equals")]
     function equals(self, _ rhs: Bool) -> Bool;
 }
@@ -21,7 +27,7 @@ pub type Never;
 #[compiler::primitive("any")]
 pub type Any;
 
-pub impl nv::op::hash for Bool {
+pub impl nv::op::Hashable for Bool {
     #[compiler::intrinsic("bool.hash")]
     function hash(self) -> UInt;
 }

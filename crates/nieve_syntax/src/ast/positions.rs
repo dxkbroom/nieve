@@ -87,7 +87,7 @@ fields! {
     Operation { name, annotations }
     OperationImpl { annotations, name, target, functions }
     InherentImpl { span, type_parameters, target, functions, annotations }
-    TypeDeclaration { name, parameters, target, annotations }
+    TypeDeclaration { name, parameters, constraints, target, annotations }
     CollectionImpl { annotations, trait_name, target, associated_types, constructor }
     Struct { span, name, type_parameters, fields, initializers, annotations }
     Enum { span, name, type_parameters, variants, annotations }

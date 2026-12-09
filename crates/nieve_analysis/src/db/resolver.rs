@@ -287,6 +287,10 @@ impl Resolver for BodyResolver<'_> {
         associated_bound(self.db, self.package, self.file, owner, name).clone()
     }
 
+    fn opaque_bounds(&self, key: ItemKey) -> Option<&crate::semantic::Bounds> {
+        opaque_bounds(self.db, self.package, key).as_ref()
+    }
+
     fn trait_implementations(&self, receiver: &Type) -> Vec<Conformance> {
         trait_implementations(self.db, self.package, self.file, receiver.clone()).clone()
     }
@@ -676,4 +680,13 @@ fn inherent_methods(
         return Vec::new();
     }
     scoped.scope.inherent_methods(file, owner, name)
+}
+
+#[salsa::tracked(returns(ref))]
+fn opaque_bounds(
+    db: &dyn Db,
+    package: PackageData,
+    key: ItemKey,
+) -> Option<crate::semantic::Bounds> {
+    package_scope(db, package).scope.opaque_bounds(key).cloned()
 }

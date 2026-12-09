@@ -374,7 +374,8 @@ pub(super) fn collect(
             let ty = Type::Trait(Arc::new(TraitType {
                 key,
                 public: declaration.public,
-                default_storage: modules.default_storage(&declaration.annotations),
+                default_storage: modules
+                    .type_attribute(&declaration.annotations, "default_storage"),
                 arity: declaration.type_parameters.len(),
                 arguments: Vec::new(),
                 type_slots: declaration

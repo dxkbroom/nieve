@@ -76,10 +76,10 @@ impl Bounds {
                 bounds.effects.push((slot, projection, bound));
             } else if let Some((name, arguments)) = constraint.bound.named()
                 && arguments.is_empty()
-                && name
-                    .text
-                    .as_str()
-                    .starts_with(|character: char| character.is_ascii_lowercase())
+                && name.text.as_str().rsplit("::").next().is_some_and(|name| {
+                    name.trim_start()
+                        .starts_with(|character: char| character.is_ascii_lowercase())
+                })
             {
                 bounds.operations.push((slot, name.text));
             } else if let Some(Type::Trait(ty)) =
@@ -321,6 +321,15 @@ type Pending<'a> = (
     std::collections::HashSet<usize>,
 );
 
+pub(super) fn implementation_binder(file: usize, ordinal: usize) -> FunctionKey {
+    FunctionKey {
+        attribute: false,
+        file: crate::FileId::new(file),
+        name: Name::new("impl"),
+        overload: ordinal,
+    }
+}
+
 pub(super) fn collect<'a>(
     files: &[Input<'a>],
     types: &[TypeScope],
@@ -435,12 +444,7 @@ pub(super) fn collect<'a>(
                 .iter()
                 .map(|parameter| parameter.text)
                 .collect::<Vec<_>>();
-            let binder = FunctionKey {
-                attribute: false,
-                file: crate::FileId::new(file),
-                name: Name::new("impl"),
-                overload: ordinal,
-            };
+            let binder = implementation_binder(file, ordinal);
             let model = &mut models[file];
             let Some(Type::Trait(trait_type)) =
                 model.resolve_type(&declaration.trait_type, &parameters, Some(binder), &scope)
@@ -969,11 +973,24 @@ impl Scope<'_> {
         name: Name,
         caller: &FunctionInfo,
     ) -> (Vec<BodyKey>, Vec<FunctionInfo>) {
+        self.dispatch_trait(receiver, name, caller, None)
+    }
+
+    pub(super) fn dispatch_trait(
+        self,
+        receiver: &Type,
+        name: Name,
+        caller: &FunctionInfo,
+        provider: Option<ItemKey>,
+    ) -> (Vec<BodyKey>, Vec<FunctionInfo>) {
         if !matches!(receiver, Type::Trait(_) | Type::Parameter { .. }) {
             let methods = self
                 .resolver
                 .trait_implementations(receiver)
                 .into_iter()
+                .filter(|implementation| {
+                    provider.is_none_or(|key| implementation.trait_type.key == key)
+                })
                 .flat_map(|implementation| implementation.methods)
                 .filter_map(|(method, key)| (name == method).then_some(key))
                 .collect();
@@ -982,6 +999,9 @@ impl Scope<'_> {
         let mut methods = Vec::new();
         let mut specialized = Vec::new();
         for instance in self.instances(receiver, caller) {
+            if provider.is_some_and(|key| instance.key != key) {
+                continue;
+            }
             for method in self.resolver.trait_methods(instance.key, name) {
                 methods.push(method);
                 specialized.push(specialize_method(
@@ -995,13 +1015,13 @@ impl Scope<'_> {
         (methods, specialized)
     }
 
-    pub(super) fn bound_failure(
+    pub(super) fn type_bound_failure(
         self,
-        target: &FunctionInfo,
+        bounds: &Bounds,
         substitutions: &[Option<Type>],
         caller: &FunctionInfo,
-    ) -> Option<(&'static str, String)> {
-        for (slot, expected) in &target.bounds.traits {
+    ) -> Option<String> {
+        for (slot, expected) in &bounds.traits {
             let actual = substitutions.get(*slot)?.as_ref()?;
             let Type::Trait(expected) = Type::Trait(expected.clone()).substitute(substitutions)?
             else {
@@ -1011,11 +1031,20 @@ impl Scope<'_> {
                 .instances(actual, caller)
                 .any(|instance| satisfies(&instance, &expected, false))
             {
-                return Some((
-                    "nv::semantic::trait_bound",
-                    format!("`{actual}` does not satisfy `{expected}`"),
-                ));
+                return Some(format!("`{actual}` does not satisfy `{expected}`"));
             }
+        }
+        None
+    }
+
+    pub(super) fn bound_failure(
+        self,
+        target: &FunctionInfo,
+        substitutions: &[Option<Type>],
+        caller: &FunctionInfo,
+    ) -> Option<(&'static str, String)> {
+        if let Some(message) = self.type_bound_failure(&target.bounds, substitutions, caller) {
+            return Some(("nv::semantic::trait_bound", message));
         }
         for &(slot, name, bound) in &target.bounds.effects {
             let actual = substitutions.get(slot)?.as_ref()?;
@@ -1066,15 +1095,18 @@ impl Scope<'_> {
         operation: Name,
         caller: &FunctionInfo,
     ) -> bool {
-        if let Type::Parameter { index, .. } = actual {
-            return caller.bounds.operation(*index, operation);
+        if let Type::Parameter { index, .. } = actual
+            && caller.bounds.operation(*index, operation)
+        {
+            return true;
         }
-        self.operation(operation.as_str(), Some(actual))
+        self.operation(operation.as_str(), Some(actual), caller)
             .or_else(|| {
                 let role = super::OperationRole::parse(operation.as_str())?;
                 self.operation(
                     self.resolver.operation_role_name(role)?.as_str(),
                     Some(actual),
+                    caller,
                 )
             })
             .is_some_and(|operation| !operation.functions.is_empty())

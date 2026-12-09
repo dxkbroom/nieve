@@ -1,7 +1,7 @@
 #[meta::targets([.Function, .Method, .Attribute])]
 pub attribute intrinsic(_ name: String);
 
-#[meta::targets([.Struct, .Enum, .Variant, .Trait, .TypeAlias, .Function, .Method, .Operation, .Attribute, .Module])]
+#[meta::targets([.Struct, .Enum, .Variant, .Trait, .TypeAlias, .Function, .Method, .Operation, .Attribute, .Module, .Constant])]
 pub attribute lang(_ role: String);
 
 #[meta::targets([.TypeAlias])]

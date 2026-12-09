@@ -170,46 +170,118 @@ impl SemanticModel {
         let selected = explicit
             .as_ref()
             .or_else(|| prefix.is_none().then_some(expected).flatten());
-        let arity = if *entries { 2 } else { 1 };
-        let literal_name = if let Some(prefix) = prefix {
-            prefix.text
-        } else if let Some(selected) = selected {
-            Name::new(&selected.to_string())
+        let (role, associated, method): (_, &[_], _) = if *entries {
+            (
+                super::LangItem::FromEntries,
+                &["Key", "Value"],
+                "from_entries",
+            )
         } else {
-            let kind = if *entries {
-                super::LiteralDefault::Entries
-            } else {
-                super::LiteralDefault::Elements
-            };
-            self.literal_default(kind, span)?
+            (super::LangItem::FromElements, &["Element"], "from_elements")
         };
-        let primitive = match selected {
-            Some(Type::Applied(primitive, _)) => Some(*primitive),
-            Some(Type::Trait(ty)) => ty
-                .default_storage
-                .and_then(|name| self.core.info(name.as_str()))
-                .map(|info| info.primitive),
-            Some(_) => None,
-            None => {
-                let name = super::normalize(literal_name.as_str());
-                scope
-                    .resolver
-                    .builtin_alias(&name)
-                    .or_else(|| self.core.info(&name))
-                    .map(|info| info.primitive)
+        let default = match selected {
+            Some(Type::Trait(trait_type)) => trait_type.default_storage,
+            None if prefix.is_none() => {
+                let kind = if *entries {
+                    super::LiteralDefault::Entries
+                } else {
+                    super::LiteralDefault::Elements
+                };
+                Some(self.literal_default(kind, span)?)
             }
-        }
-        .filter(|primitive| primitive.collection_arity() == Some(arity));
+            _ => None,
+        };
+        let storage = if let Some(path) = default.or_else(|| {
+            selected
+                .is_none()
+                .then(|| prefix.map(|name| name.text))
+                .flatten()
+        }) {
+            collection_type(path, scope, &self.core)
+        } else {
+            selected.cloned()
+        };
+        let name = prefix.map_or_else(
+            || {
+                storage
+                    .as_ref()
+                    .or(selected)
+                    .map_or_else(|| "collection".to_owned(), ToString::to_string)
+            },
+            |name| name.text.to_string(),
+        );
         let custom = if let Some(Type::Struct(shape)) = selected {
-            scope
-                .resolver
-                .collection(shape.key, *entries)
-                .map(|implementation| (implementation, shape.key))
+            scope.resolver.collection(shape.key, *entries)
         } else {
             None
         };
-        let name = literal_name;
-        if primitive.is_none() && custom.is_none() {
+        let construction = storage.and_then(|storage| {
+            let Type::Trait(construction) = scope.resolver.lang_type(role)? else {
+                return None;
+            };
+            let arguments = storage_arguments(&storage)?;
+            let mut substitutions: Vec<_> = arguments
+                .into_iter()
+                .map(|ty| (!ty.contains_hole()).then_some(ty))
+                .collect();
+            if let Some(Type::Trait(expected)) = selected
+                && substitutions.len() == expected.arguments.len()
+            {
+                for (slot, ty) in substitutions.iter_mut().zip(&expected.arguments) {
+                    *slot = (!ty.contains_hole()).then(|| ty.clone());
+                }
+            } else if let Some(expected) = expected
+                && super::method_owner(Some(&storage)) == super::method_owner(Some(expected))
+                && let Some(arguments) = storage_arguments(expected)
+            {
+                for (slot, ty) in substitutions.iter_mut().zip(arguments) {
+                    if slot.is_none() && !ty.contains_hole() {
+                        *slot = Some(ty);
+                    }
+                }
+            }
+            // Bind the unresolved storage parameters through the associated input types.
+            // A callable cannot have this synthetic name, so its type parameters stay distinct
+            // from the actual type arguments supplied by the caller.
+            let binder = std::sync::Arc::new(super::FunctionKey {
+                attribute: false,
+                file: nieve_base::FileId::new(scope.resolver.source_file()),
+                name: Name::new("<collection literal>"),
+                overload: 0,
+            });
+            let arguments = substitutions
+                .iter()
+                .enumerate()
+                .map(|(index, ty)| {
+                    ty.clone().unwrap_or_else(|| Type::Parameter {
+                        function: binder.clone(),
+                        index,
+                        name: Name::new("_"),
+                    })
+                })
+                .collect();
+            let receiver = apply_storage(&storage, arguments);
+            let conformance = scope
+                .resolver
+                .trait_implementations(&receiver)
+                .into_iter()
+                .find(|conformance| conformance.trait_type.key == construction.key)?;
+            let inputs = associated
+                .iter()
+                .map(|name| {
+                    conformance
+                        .trait_type
+                        .associated_type(Name::new(name))
+                        .cloned()
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let constructor = conformance
+                .methods
+                .into_iter()
+                .find_map(|(name, key)| (name == method).then_some(key))?;
+            Some((storage, binder, substitutions, inputs, constructor))
+        });
+        if construction.is_none() && custom.is_none() {
             self.report(
                 "nv::semantic::collection_target",
                 format!(
@@ -226,6 +298,7 @@ impl SemanticModel {
                     Some((DefKey::Item(trait_type.key), SymbolKind::Trait))
                 }
                 Some(Type::Struct(shape)) => Some((DefKey::Item(shape.key), SymbolKind::Struct)),
+                Some(Type::Opaque(shape)) => Some((DefKey::Item(shape.key), SymbolKind::TypeAlias)),
                 _ => {
                     let name = super::normalize(prefix.text.as_str());
                     scope
@@ -256,26 +329,15 @@ impl SemanticModel {
                 });
             }
         }
-        let mut types = custom.map_or_else(
-            || vec![None; arity],
-            |(implementation, _)| implementation.inputs.iter().cloned().map(Some).collect(),
-        );
-        let context = match selected.or(expected) {
-            Some(Type::Applied(primitive, arguments))
-                if primitive.collection_arity() == Some(arity) =>
-            {
-                Some(arguments.as_ref())
-            }
-            Some(Type::Trait(trait_type)) if trait_type.arguments.len() == arity => {
-                Some(trait_type.arguments.as_slice())
-            }
-            _ => None,
-        };
-        if let Some(context) = context {
-            for (ty, expected) in types.iter_mut().zip(context) {
-                *ty = (!expected.contains_hole()).then(|| expected.clone());
-            }
-        }
+        let mut construction = construction;
+        let inputs = custom
+            .map(|implementation| implementation.inputs.clone())
+            .or_else(|| {
+                construction
+                    .as_ref()
+                    .map(|(_, _, _, inputs, _)| inputs.clone())
+            })
+            .expect("the literal target was checked before its elements");
         let errors = self.diagnostics.len();
         let mut diverges = false;
         for item in items {
@@ -285,29 +347,39 @@ impl SemanticModel {
                 .chain(std::iter::once(&item.value))
                 .enumerate()
             {
+                let input = &inputs[index];
+                let expected = if let Some((_, binder, substitutions, _, _)) = &construction {
+                    input.substitute_partial(substitutions, Some(binder))
+                } else {
+                    input.clone()
+                };
                 let actual = self.resolve_expected(
                     value,
-                    types[index].as_ref(),
+                    (!matches!(expected, Type::Hole)).then_some(&expected),
                     Body {
                         unreachable: body.unreachable || diverges,
                         ..body
                     },
                     scope,
                 );
-                match (types[index].as_ref(), actual) {
-                    (_, Some(Type::Builtin(Primitive::Never))) => diverges = true,
-                    (Some(want), Some(actual)) if want.contains_hole() => {
-                        types[index] = Some(actual)
-                    }
-                    (Some(want), Some(actual)) if !scope.accepts(&actual, want, body.function) => {
-                        self.report(
-                            "nv::semantic::collection_item_type",
-                            format!("expected `{want}`, found `{actual}`"),
-                            expression_span(value),
-                        );
-                    }
-                    (None, Some(actual)) => types[index] = Some(actual),
-                    _ => {}
+                let Some(actual) = actual else { continue };
+                if actual.is_never() {
+                    diverges = true;
+                    continue;
+                }
+                let accepted = if expected.contains_hole()
+                    && let Some((_, binder, substitutions, _, _)) = &mut construction
+                {
+                    super::bind_type_parameters(input, &actual, substitutions, Some(binder)).is_ok()
+                } else {
+                    scope.accepts(&actual, &expected, body.function)
+                };
+                if !accepted {
+                    self.report(
+                        "nv::semantic::collection_item_type",
+                        format!("expected `{expected}`, found `{actual}`"),
+                        expression_span(value),
+                    );
                 }
             }
         }
@@ -317,15 +389,13 @@ impl SemanticModel {
         if diverges {
             return Some(Type::Builtin(Primitive::Never));
         }
-        if let Some((implementation, key)) = custom {
+        if let Some(implementation) = custom {
             self.record_collection_constructor(implementation.function, Vec::new(), body, span);
-            return selected.cloned().or_else(|| Some(Type::record(key, 0)));
+            return selected.cloned();
         }
-        let Some(types): Option<Vec<Type>> = types
-            .into_iter()
-            .map(|ty| ty.filter(|ty| !ty.contains_hole()))
-            .collect::<Option<_>>()
-        else {
+        let (storage, _, substitutions, _, constructor) =
+            construction.expect("the literal target was checked before its elements");
+        let Some(arguments) = substitutions.iter().cloned().collect::<Option<Vec<_>>>() else {
             self.report(
                 "nv::semantic::collection_inference",
                 format!("cannot infer type arguments for `{name}`; supply a collection type"),
@@ -333,70 +403,39 @@ impl SemanticModel {
             );
             return None;
         };
-        let primitive = primitive.expect("the literal target was checked before its elements");
-        use super::OperationRole;
-        let operations: &[OperationRole] = match primitive {
-            Primitive::HashMap | Primitive::IndexMap | Primitive::HashSet | Primitive::IndexSet => {
-                &[OperationRole::Equals, OperationRole::Hash]
-            }
-            Primitive::TreeMap | Primitive::TreeSet => &[OperationRole::LessThan],
-            _ => &[],
-        };
-        for &role in operations {
-            let Some(path) = scope.resolver.operation_role_name(role) else {
-                self.report(
-                    "nv::semantic::lang_item",
-                    format!("missing bundled lang item `{}`", role.name()),
-                    span.clone(),
-                );
-                continue;
-            };
-            let operation = path.as_str().rsplit("::").next().unwrap_or(path.as_str());
-            let key = &types[0];
-            let supported = if matches!(key, Type::Parameter { .. }) {
-                scope.supports_operation(key, Name::new(operation), body.function)
-            } else {
-                scope
-                    .operation(path.as_str(), Some(key))
-                    .is_some_and(|candidates| !candidates.functions.is_empty())
-            };
-            if !supported {
-                self.report(
-                    "nv::semantic::collection_key_bound",
-                    format!(
-                        "`{}` needs the `{operation}` operation to be used in `{primitive_name}`",
-                        types[0],
-                        primitive_name = Type::Builtin(primitive)
-                    ),
-                    span.clone(),
-                );
-            }
+        let result = apply_storage(&storage, arguments.into());
+        self.check_opaque_bounds(&result, span.clone(), scope, body.function);
+        let function = scope.resolver.function(constructor);
+        let mut arguments = vec![None; function.type_parameters.len()];
+        if let Some(receiver) = &function.return_type {
+            let _ = super::bind_type(receiver, &result, &mut arguments);
         }
-        let ty = Type::Applied(primitive, types.clone().into());
-        let (role, method) = if *entries {
-            (super::LangItem::FromEntries, "from_entries")
-        } else {
-            (super::LangItem::FromElements, "from_elements")
-        };
-        if let Some(Type::Trait(construction)) = scope.resolver.lang_type(role)
-            && let Some(conformance) = scope
-                .resolver
-                .trait_implementations(&ty)
-                .into_iter()
-                .find(|conformance| conformance.trait_type.key == construction.key)
-            && let Some((_, constructor)) = conformance
-                .methods
-                .into_iter()
-                .find(|(name, _)| *name == method)
+        self.record_collection_constructor(constructor, arguments, body, span);
+        Some(result)
+    }
+
+    pub(super) fn check_opaque_bounds(
+        &mut self,
+        ty: &Type,
+        span: std::ops::Range<usize>,
+        scope: Scope<'_>,
+        caller: &FunctionInfo,
+    ) {
+        if let Type::Opaque(shape) = ty
+            && let Some(bounds) = scope.resolver.opaque_bounds(shape.key)
+            && let Some(message) = scope.type_bound_failure(
+                bounds,
+                &shape
+                    .arguments
+                    .iter()
+                    .cloned()
+                    .map(Some)
+                    .collect::<Vec<_>>(),
+                caller,
+            )
         {
-            self.record_collection_constructor(
-                constructor,
-                types.into_iter().map(Some).collect(),
-                body,
-                span,
-            );
+            self.report("nv::semantic::trait_bound", message, span);
         }
-        Some(ty)
     }
 
     pub(super) fn collection_storage_fix(
@@ -409,14 +448,14 @@ impl SemanticModel {
     ) {
         let Some(storage) = trait_type
             .default_storage
-            .and_then(|name| self.core.info(name.as_str()))
-            .map(|info| info.primitive)
+            .and_then(|name| collection_type(name, scope, &self.core))
         else {
             return;
         };
-        let methods = scope
-            .resolver
-            .inherent_methods(super::MethodOwner::Builtin(storage), method);
+        let Some(owner) = super::method_owner(Some(&storage)) else {
+            return;
+        };
+        let methods = scope.resolver.inherent_methods(owner, method);
         if methods.is_empty() {
             return;
         }
@@ -433,7 +472,7 @@ impl SemanticModel {
         else {
             return;
         };
-        let concrete = Type::Applied(storage, trait_type.arguments.clone().into()).to_string();
+        let concrete = apply_storage(&storage, trait_type.arguments.clone().into()).to_string();
         let mut edits = vec![(annotation, concrete.clone())];
         if !mutable
             && methods.iter().all(|&key| {
@@ -477,5 +516,40 @@ impl SemanticModel {
                 delegation: false,
             });
         }
+    }
+}
+
+fn collection_type(name: Name, scope: Scope<'_>, core: &super::CoreTypes) -> Option<Type> {
+    let name = super::normalize(name.as_str());
+    scope.resolver.type_named(&name).cloned().or_else(|| {
+        let info = scope
+            .resolver
+            .builtin_alias(&name)
+            .or_else(|| core.info(&name))?;
+        Some(Type::Applied(
+            info.primitive,
+            vec![Type::Hole; info.parameters.len()].into(),
+        ))
+    })
+}
+
+fn storage_arguments(storage: &Type) -> Option<Vec<Type>> {
+    match storage {
+        Type::Applied(_, arguments) => Some(arguments.to_vec()),
+        Type::Struct(shape) | Type::Enum(shape) | Type::Opaque(shape) => {
+            if shape.arguments.is_empty() {
+                Some(vec![Type::Hole; shape.arity])
+            } else {
+                Some(shape.arguments.to_vec())
+            }
+        }
+        _ => None,
+    }
+}
+
+fn apply_storage(storage: &Type, arguments: std::sync::Arc<[Type]>) -> Type {
+    match storage {
+        Type::Applied(primitive, _) => Type::Applied(*primitive, arguments),
+        _ => storage.with_nominal_arguments(arguments),
     }
 }

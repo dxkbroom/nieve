@@ -45,7 +45,7 @@ pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
 pub(crate) use module::{module_path, normalize, with_syntax_errors};
 pub(crate) use operations::Candidates;
 pub(crate) use records::{EnumShape, TypeLookup, VariantShapePayload};
-pub(crate) use resolve::traits::Conformance;
+pub(crate) use resolve::traits::{Bounds, Conformance};
 pub(crate) use resolve::{
     AttributeCompilation, compile_literal_body, evaluation_diagnostic, expression_span,
 };
