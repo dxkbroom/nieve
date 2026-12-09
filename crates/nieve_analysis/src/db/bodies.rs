@@ -39,6 +39,24 @@ fn body_source<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<BodySo
 #[salsa::tracked(returns(ref))]
 pub fn function_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<ast::Block> {
     let source = body_source(db, function)?;
+    if let NodePath::Derived {
+        template_file,
+        template_impl,
+        index,
+        ..
+    } = source.path
+    {
+        let file = package_inputs(db, function.package(db)).files[template_file];
+        let path = NodePath::TraitFunction {
+            implementation: template_impl,
+            index,
+        };
+        let (_, item) = item_tree(db, file).callable_item(path)?;
+        return path
+            .item_function(item_ast(db, item).as_deref()?)?
+            .body
+            .clone();
+    }
     let item = item_ast(db, source.item).as_deref()?;
     source.path.item_function(item)?.body.clone()
 }
@@ -198,6 +216,12 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
         {
             model.extend_diagnostics(contract_proof(db, function).diagnostics.iter().cloned());
         }
+        if let Some(source) = body_source(db, function)
+            && matches!(source.path, NodePath::Derived { .. })
+            && let Some(ast::Item::TraitImpl(implementation)) = item_ast(db, source.item).as_deref()
+        {
+            model.anchor_derived_body(file, &implementation.target.span);
+        }
         model
     }))
 }
@@ -214,6 +238,10 @@ pub(super) fn body_resolver<'db>(
         file,
         function,
         owner: key,
+        template_file: match body_source(db, function).map(|source| source.path) {
+            Some(NodePath::Derived { template_file, .. }) => Some(template_file),
+            _ => None,
+        },
         defer_compile_attributes: true,
         compiling_resources: matches!(
             function.key(db).kind,

@@ -231,7 +231,8 @@ impl PackageScope {
                             NodePath::OperationFunction { .. } => CallableKind::OperationFunction,
                             NodePath::InherentFunction { .. }
                             | NodePath::TraitMethod { .. }
-                            | NodePath::TraitFunction { .. } => {
+                            | NodePath::TraitFunction { .. }
+                            | NodePath::Derived { .. } => {
                                 if is_self_receiver(declaration) {
                                     CallableKind::Method
                                 } else {

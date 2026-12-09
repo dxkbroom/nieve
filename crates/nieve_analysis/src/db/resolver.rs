@@ -20,9 +20,16 @@ pub(super) struct BodyResolver<'db> {
     pub(super) file: usize,
     pub(super) function: FunctionId<'db>,
     pub(super) owner: BodyKey,
+    pub(super) template_file: Option<usize>,
     pub(super) implementation: Option<BodyKey>,
     pub(super) defer_compile_attributes: bool,
     pub(super) compiling_resources: bool,
+}
+
+impl BodyResolver<'_> {
+    fn lexical_file(&self) -> usize {
+        self.template_file.unwrap_or(self.file)
+    }
 }
 
 impl TypeLookup for BodyResolver<'_> {
@@ -74,6 +81,10 @@ impl TypeLookup for BodyResolver<'_> {
 }
 
 impl Resolver for BodyResolver<'_> {
+    fn in_derive(&self) -> bool {
+        self.template_file.is_some()
+    }
+
     fn source_file(&self) -> usize {
         self.file
     }
@@ -200,11 +211,11 @@ impl Resolver for BodyResolver<'_> {
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
-        constant(self.db, self.package, self.file, name).as_ref()
+        constant(self.db, self.package, self.lexical_file(), name).as_ref()
     }
 
     fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)> {
-        pattern_constant(self.db, self.package, self.file, path).as_ref()
+        pattern_constant(self.db, self.package, self.lexical_file(), path).as_ref()
     }
 
     fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
@@ -213,22 +224,24 @@ impl Resolver for BodyResolver<'_> {
 
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
         if self.compiling_resources
-            && let Some(keys) = resource_family(self.db, self.package, self.file, None, name)
+            && let Some(keys) =
+                resource_family(self.db, self.package, self.lexical_file(), None, name)
         {
             return Some(Cow::Borrowed(keys));
         }
-        family(self.db, self.package, self.file, name)
+        family(self.db, self.package, self.lexical_file(), name)
             .as_deref()
             .map(Cow::Borrowed)
     }
 
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
         if self.compiling_resources
-            && let Some(keys) = resource_family(self.db, self.package, self.file, None, name)
+            && let Some(keys) =
+                resource_family(self.db, self.package, self.lexical_file(), None, name)
         {
             return Some(Cow::Borrowed(keys));
         }
-        value_family(self.db, self.package, self.file, name)
+        value_family(self.db, self.package, self.lexical_file(), name)
             .as_deref()
             .map(Cow::Borrowed)
     }
@@ -238,7 +251,7 @@ impl Resolver for BodyResolver<'_> {
             && let Some(keys) = resource_family(
                 self.db,
                 self.package,
-                self.file,
+                self.lexical_file(),
                 Some(Name::new(module)),
                 Name::new(member),
             )
@@ -248,7 +261,7 @@ impl Resolver for BodyResolver<'_> {
         qualified_family(
             self.db,
             self.package,
-            self.file,
+            self.lexical_file(),
             Name::new(module),
             Name::new(member),
         )
@@ -260,7 +273,7 @@ impl Resolver for BodyResolver<'_> {
     }
 
     fn operation(&self, name: &str) -> Option<Candidates> {
-        operation(self.db, self.package, self.file, Name::new(name)).clone()
+        operation(self.db, self.package, self.lexical_file(), Name::new(name)).clone()
     }
 
     fn enum_shape(&self, key: ItemKey) -> Option<EnumShape> {

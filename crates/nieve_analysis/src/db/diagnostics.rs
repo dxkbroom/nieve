@@ -80,6 +80,17 @@ pub fn file_diagnostics(
             .iter()
             .cloned(),
     );
+    let derives = scope.derives_for_subject_file(index);
+    if !derives.is_empty() {
+        let functions = package_functions(db, package);
+        for &method in derives {
+            if let BodyInference(Some(body)) = infer_body(db, functions[method]) {
+                diagnostics.extend(
+                    scoped.models[index].derived_field_diagnostics(body.derived_field_failures()),
+                );
+            }
+        }
+    }
     let spans = item_span_map(db, file);
     for diagnostic in &mut diagnostics {
         diagnostic.span =

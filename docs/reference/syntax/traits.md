@@ -35,6 +35,35 @@ neither errors nor suspension.
 Use `type Name: Bound;` to declare an associated type with a trait bound. In the implementation,
 choose its type with `type Name = Type;`. An associated type can also be declared without a bound.
 
+## Derived conformances
+
+An empty implementation of `nv::op::Equatable` or `nv::op::Hashable` for a concrete
+struct or enum asks the bundled template to supply its methods.
+
+```nieve
+struct GridKey {
+    column: Int,
+    row: Int,
+}
+
+impl nv::op::Equatable for GridKey {}
+impl nv::op::Hashable for GridKey {}
+
+function tile_names() -> HashMap<GridKey, String> {
+    [GridKey(column: 2, row: 6): "saved"]
+}
+```
+
+The equality template compares each struct field, or the enum variant and its payload.
+The hashing template combines field hashes and includes the active variant for enum values.
+Deriving `Hashable` requires an `Equatable` conformance and fields that implement `Hashable`.
+A field that fails the template's requirements is named in the diagnostic at the impl.
+
+Trusted library templates use `#[derive::template]` on a generic implementation. The checker
+evaluates reflected field and variant lists during specialization and type-checks each loop
+iteration with a compile-time member binding. The derive design uses typed reflection and
+excludes token macros.
+
 ## Generic bounds
 
 A `when` clause can require a trait on a type parameter. Use `T::Item` for an associated type

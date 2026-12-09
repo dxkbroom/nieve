@@ -45,3 +45,49 @@ pub trait Ordered: Equatable {
 #[compiler::lang("provided_by")]
 #[meta::targets([.Operation])]
 pub attribute provided_by(_ provider: TypeRef);
+
+#[compiler::intrinsic("uint64.hash_mix")]
+function combine_hash(_ state: UInt, _ value: UInt) -> UInt;
+
+#[derive::template]
+impl<T> Equatable for T {
+    function equals(self, _ rhs: Self) -> Bool {
+        for field in nv::lang::reflect::fields<Self>() {
+            if not(nv::op::equals(nv::lang::reflect::get(self, field), nv::lang::reflect::get(rhs, field))) {
+                return false
+            }
+        }
+        for variant in nv::lang::reflect::variants<Self>() {
+            if nv::lang::reflect::is_variant(self, variant) {
+                if not(nv::lang::reflect::is_variant(rhs, variant)) {
+                    return false
+                };
+                for field in variant.fields {
+                    if not(nv::op::equals(nv::lang::reflect::get(self, field), nv::lang::reflect::get(rhs, field))) {
+                        return false
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+#[derive::template]
+impl<T> Hashable for T {
+    function hash(self) -> UInt {
+        var state = #:UInt64(0);
+        for field in nv::lang::reflect::fields<Self>() {
+            state = nv::op::combine_hash(state, nv::lang::reflect::get(self, field).hash());
+        }
+        for variant in nv::lang::reflect::variants<Self>() {
+            if nv::lang::reflect::is_variant(self, variant) {
+                state = nv::op::combine_hash(state, variant.name.hash());
+                for field in variant.fields {
+                    state = nv::op::combine_hash(state, nv::lang::reflect::get(self, field).hash());
+                }
+            }
+        }
+        state
+    }
+}

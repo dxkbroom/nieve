@@ -1,0 +1,7 @@
+struct Uncomparable {}
+
+struct RejectedKey {
+    payload: Uncomparable,
+}
+
+impl nv::op::Equatable for RejectedKey {}

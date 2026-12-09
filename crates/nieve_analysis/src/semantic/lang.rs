@@ -265,6 +265,7 @@ pub(super) enum CallableRole {
     ResultMap,
     ResultMapErr,
     IteratorNext,
+    MemberwiseInitializer,
 }
 
 impl CallableRole {
@@ -280,6 +281,7 @@ impl CallableRole {
             "result_map" => Self::ResultMap,
             "result_map_err" => Self::ResultMapErr,
             "iterator_next" => Self::IteratorNext,
+            "memberwise_initializer" => Self::MemberwiseInitializer,
             "numeric_literal" => Self::NumericLiteral,
             "default_text_literal" => Self::DefaultTextLiteral,
             DOCUMENTATION_LITERAL_ROLE => Self::DocumentationLiteral,

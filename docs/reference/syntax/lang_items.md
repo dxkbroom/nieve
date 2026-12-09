@@ -22,6 +22,8 @@ The role follows the declaration if its name changes. User packages cannot suppl
 | `less_than` | The bundled ordering operation |
 | `equatable`, `hashable` | Traits for equality and hashing |
 | `provided_by` | The attribute that links an operation to a trait |
+| `derive_template` | The attribute that marks a trusted template for an empty trait impl |
+| `memberwise_initializer` | The template that provides a constructor from a struct's fields |
 | `bool_true`, `bool_false` | The declared cases used by Boolean match coverage |
 | `non_suspending`, `infallible` | Bounds on a trait's associated effects |
 | `default_integer` | The default type of an integer literal |

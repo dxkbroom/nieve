@@ -319,6 +319,7 @@ type Pending<'a> = (
     Vec<PendingTrait>,
     Vec<PendingImpl<'a>>,
     std::collections::HashSet<usize>,
+    HashMap<usize, super::NodePath>,
 );
 
 pub(super) fn implementation_binder(file: usize, ordinal: usize) -> FunctionKey {
@@ -337,10 +338,12 @@ pub(super) fn collect<'a>(
     models: &mut [SemanticModel],
     declarations: &mut Vec<(usize, &'a Function, Option<usize>)>,
     function_scopes: &mut HashMap<usize, TypeScope>,
+    derived: &'a HashMap<(usize, usize), super::derive::Instance>,
 ) -> Pending<'a> {
     let mut definitions = Vec::new();
     let mut implementations = Vec::new();
     let mut functions = std::collections::HashSet::new();
+    let mut derived_paths = HashMap::new();
     for (file, (ast, _)) in files.iter().enumerate() {
         for declaration in &ast.traits {
             let Some(Type::Trait(ty)) = types[file].type_named(declaration.name.text.as_str())
@@ -438,6 +441,9 @@ pub(super) fn collect<'a>(
             });
         }
         for (ordinal, declaration) in ast.trait_impls.iter().enumerate() {
+            if super::derive::marked(declaration, modules) {
+                continue;
+            }
             let mut scope = types[file].clone();
             let parameters = declaration
                 .type_parameters
@@ -527,9 +533,32 @@ pub(super) fn collect<'a>(
                     );
                 }
             }
+            let derived = derived.get(&(file, ordinal));
             let mut methods = Vec::new();
-            for method in &declaration.functions {
+            let declarations_to_add = if let Some(derived) = derived {
+                scope = types[derived.template_file].clone();
+                scope.insert("Self".into(), receiver.clone());
+                scope.insert(derived.parameter.to_string(), receiver.clone());
+                if !matches!(
+                    model.resolve_type(&derived.trait_type, &[], None, &scope),
+                    Some(Type::Trait(template)) if template.arguments == trait_type.arguments
+                ) {
+                    model.report(
+                        "nv::semantic::trait_impl",
+                        "the derive template does not apply to these trait arguments".into(),
+                        declaration.trait_type.span.clone(),
+                    );
+                    continue;
+                }
+                &derived.methods
+            } else {
+                &declaration.functions
+            };
+            for (slot, method) in declarations_to_add.iter().enumerate() {
                 let index = declarations.len();
+                if let Some(derived) = derived {
+                    derived_paths.insert(index, derived.path(ordinal, slot));
+                }
                 methods.push(index);
                 functions.insert(index);
                 declarations.push((file, method, None));
@@ -544,7 +573,7 @@ pub(super) fn collect<'a>(
             });
         }
     }
-    (definitions, implementations, functions)
+    (definitions, implementations, functions, derived_paths)
 }
 
 pub(super) fn finish(

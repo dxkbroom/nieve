@@ -214,6 +214,7 @@ const INTRINSIC_NAMES: &[&str] = &[
     "control.throw",
     "control.try",
     "control.try_report",
+    "derive.memberwise",
     "int64.add",
     "int64.divide",
     "int64.equals",
@@ -233,6 +234,8 @@ const INTRINSIC_NAMES: &[&str] = &[
     "option.unwrap_or",
     "reflect.attributes",
     "reflect.fields",
+    "reflect.get",
+    "reflect.is_variant",
     "reflect.items_with",
     "reflect.variants",
     "report.attach",
@@ -251,6 +254,7 @@ const INTRINSIC_NAMES: &[&str] = &[
     "string.equals",
     "string.hash",
     "string.less_than",
+    "uint64.hash_mix",
 ];
 
 /// Callables with compiler or host implementations have no Nieve body.
@@ -278,6 +282,15 @@ pub(super) fn bodyless_kind(
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+
+    #[test]
+    fn intrinsic_names_are_sorted_for_lookup() {
+        assert!(
+            super::INTRINSIC_NAMES
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+        );
+    }
 
     use indoc::indoc;
 

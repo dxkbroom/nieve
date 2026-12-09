@@ -6,8 +6,8 @@ use std::{
 
 use super::{
     constant::ConstValue,
-    def_key::{BodyKey, ItemKey, ItemKind},
-    model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
+    def_key::{ItemKey, ItemKind},
+    model::{Declaration, DefKey, Parameter, SemanticModel, SymbolKind},
     module::{Modules, normalize},
     source_text::{Input, SourceText},
     types::{NominalType, TraitType, Type},
@@ -805,12 +805,12 @@ pub(super) fn resolve_payloads(
     }
 }
 
-pub(super) fn builder(
+pub(super) fn register_fields(
     record: &Record,
     scope: &TypeScope,
     model: &mut SemanticModel,
     source: SourceText<'_>,
-) -> FunctionInfo {
+) -> (Vec<nieve_base::Name>, Vec<Parameter>) {
     let mut seen = HashSet::new();
     let binder = record.key.struct_binder();
     let type_parameters: Vec<_> = record
@@ -839,15 +839,6 @@ pub(super) fn builder(
                 kind: SymbolKind::TypeParameter,
             });
             parameter.text
-        })
-        .collect();
-    let arguments = type_parameters
-        .iter()
-        .enumerate()
-        .map(|(index, name)| Type::Parameter {
-            function: Arc::new(binder),
-            index,
-            name: *name,
         })
         .collect();
     let mut seen = HashSet::new();
@@ -908,23 +899,5 @@ pub(super) fn builder(
             }
         })
         .collect();
-    FunctionInfo {
-        phase: crate::ast::CallablePhase::Runtime,
-        comptime: false,
-        public: record.declaration.public,
-        type_parameters,
-        parameters,
-        bindings: HashMap::new(),
-        return_type: Some(record.ty.with_nominal_arguments(arguments)),
-        owner: None,
-        definition: DefKey::Item(record.key),
-        body: BodyKey::Item(record.key),
-        error_type: None,
-        effect_clause: None,
-        trait_effect_bound: None,
-        bounds: Default::default(),
-        role: None,
-        const_intrinsic: None,
-        contracts: Vec::new(),
-    }
+    (type_parameters, parameters)
 }

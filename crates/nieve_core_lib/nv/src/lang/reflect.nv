@@ -26,3 +26,9 @@ pub function attributes<A>(of item: TypeRef) -> Vec<A>;
 
 #[compiler::intrinsic("reflect.items_with")]
 pub function items_with<A>() -> Vec<TypeRef>;
+
+#[compiler::intrinsic("reflect.get")]
+pub function get<T>(_ value: T, _ field: Field) -> Any;
+
+#[compiler::intrinsic("reflect.is_variant")]
+pub function is_variant<T>(_ value: T, _ variant: Variant) -> Bool;

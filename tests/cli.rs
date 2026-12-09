@@ -187,6 +187,31 @@ fn collection_key_constraints_apply_to_types_and_literals() {
 }
 
 #[test]
+fn derived_field_errors_point_at_the_field_and_the_impl() {
+    let file = "examples/semantics/invalid/derive_field.nv";
+    let output = nieve(&["check", file, "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let source = fs::read_to_string(file).unwrap();
+    let mut anchors: Vec<_> = diagnostics
+        .iter()
+        .filter_map(|diagnostic| {
+            let message = diagnostic["message"].as_str()?;
+            if diagnostic["code"] != "nv::semantic::derive_field"
+                || !message.starts_with("cannot derive for field `payload`")
+            {
+                return None;
+            }
+            let start = diagnostic["span"]["start"].as_u64()? as usize;
+            let end = diagnostic["span"]["end"].as_u64()? as usize;
+            Some(&source[start..end])
+        })
+        .collect();
+    anchors.sort_unstable();
+    assert_eq!(anchors, ["RejectedKey", "payload"]);
+}
+
+#[test]
 fn lsp_probes_query_a_stdio_server() {
     let file = "examples/syntax/valid/function_syntax.nv";
     let hover = nieve(&["lsp", "hover", file, "6:5"]);

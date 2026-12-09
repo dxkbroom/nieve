@@ -13,6 +13,7 @@ pub(crate) use evaluation::{AttributeCompilation, compile_literal_body};
 mod collections;
 mod control_flow;
 mod defer;
+pub(super) mod derive;
 mod iteration;
 mod mutation;
 pub(super) mod narrowing;
@@ -92,6 +93,9 @@ enum CallKind<'call> {
 }
 
 pub(crate) trait Resolver: TypeLookup {
+    fn in_derive(&self) -> bool {
+        false
+    }
     fn source_file(&self) -> usize;
     fn evaluate_const(
         &self,
@@ -506,6 +510,7 @@ fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
 pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
     SemanticModel {
         deferred_attributes: Vec::new(),
+        derive: None,
         opaque_type_uses: Vec::new(),
         literal_calls: HashMap::new(),
         entity_values: HashMap::new(),
@@ -579,6 +584,9 @@ fn infer_declared_body(
     resolver: &dyn Resolver,
 ) -> SemanticModel {
     let mut model = empty_model(core);
+    if resolver.in_derive() {
+        model.derive = Some(Box::default());
+    }
     model.locals.extend_from_slice(locals);
     let body = Body {
         function,
@@ -1073,13 +1081,15 @@ pub(crate) fn analyze_scope(
             }
         }
     }
-    let (trait_definitions, trait_impls, trait_functions) = traits::collect(
+    let derived = derive::instantiate(files, &types, &modules, &mut models);
+    let (trait_definitions, trait_impls, trait_functions, derived_paths) = traits::collect(
         files,
         &types,
         &modules,
         &mut models,
         &mut declarations,
         &mut implementation_scopes,
+        &derived,
     );
     let lang_items = super::lang::collect(files, &modules, &types, &mut models);
     let mut opaque_bounds = HashMap::new();
@@ -1214,6 +1224,9 @@ pub(crate) fn analyze_scope(
                 owner,
                 &lang_items,
             );
+            if derived_paths.contains_key(&index) {
+                derive::describe_method(function, &mut info, &mut models[file]);
+            }
             if function.phase == ast::CallablePhase::Runtime
                 && let Some(marker) = function.annotations.iter().find(|annotation| {
                     modules.has_attribute_role(annotation, "comptime_function")
@@ -1431,9 +1444,17 @@ pub(crate) fn analyze_scope(
         }
     }
     operations.activate(&modules, &mut models);
+    let memberwise = derive::memberwise_template(
+        &functions,
+        &declarations,
+        lang_items.get(&LangItem::ReflectedField),
+        &mut models,
+    )
+    .cloned();
     for record in &mut records {
         record.builder = functions.len();
-        functions.push(records::builder(
+        functions.push(derive::memberwise(
+            memberwise.as_ref(),
             record,
             &types[record.file],
             &mut models[record.file],
@@ -1450,8 +1471,12 @@ pub(crate) fn analyze_scope(
             };
             let owner = shape.key;
             let record = &records[record_positions[&owner]];
-            let constructors = if record.declaration.initializers.is_empty() {
-                vec![record.builder]
+            let constructors: Vec<_> = if record.declaration.initializers.is_empty() {
+                memberwise
+                    .as_ref()
+                    .map(|_| record.builder)
+                    .into_iter()
+                    .collect()
             } else {
                 families[record.file]
                     .get(name.as_str())
@@ -1627,16 +1652,29 @@ pub(crate) fn analyze_scope(
             annotated_functions[file].push(index);
         }
     }
-    paths.extend(
-        declarations[paths.len()..]
-            .iter()
-            .map(|&(file, function, _)| {
+    paths.extend(declarations.iter().enumerate().skip(paths.len()).map(
+        |(index, &(file, function, _))| {
+            derived_paths.get(&index).copied().unwrap_or_else(|| {
                 NodePath::find_nested(files[file].0, function)
                     .expect("nested callables come from the AST")
-            }),
-    );
+            })
+        },
+    ));
+    let mut derives_by_subject_file = HashMap::<usize, Vec<usize>>::new();
+    for &index in derived_paths.keys() {
+        if let Some(subject) = inherent_owner(implementation_scopes[&index].get("Self")) {
+            derives_by_subject_file
+                .entry(subject.file.index())
+                .or_default()
+                .push(index);
+        }
+    }
+    for methods in derives_by_subject_file.values_mut() {
+        methods.sort_unstable();
+    }
     let mut scope = PackageScope {
         callable_positions,
+        derives_by_subject_file,
         declarations: declarations
             .iter()
             .map(|&(file, function, owner)| (file, Arc::new(function.clone()), owner))
@@ -1750,12 +1788,33 @@ pub(crate) fn analyze_scope(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum NodePath {
     Function(usize),
-    Initializer { owner: usize, index: usize },
+    Initializer {
+        owner: usize,
+        index: usize,
+    },
     CollectionConstructor(usize),
-    OperationFunction { implementation: usize, index: usize },
-    InherentFunction { implementation: usize, index: usize },
-    TraitMethod { declaration: usize, index: usize },
-    TraitFunction { implementation: usize, index: usize },
+    OperationFunction {
+        implementation: usize,
+        index: usize,
+    },
+    InherentFunction {
+        implementation: usize,
+        index: usize,
+    },
+    TraitMethod {
+        declaration: usize,
+        index: usize,
+    },
+    TraitFunction {
+        implementation: usize,
+        index: usize,
+    },
+    Derived {
+        implementation: usize,
+        template_file: usize,
+        template_impl: usize,
+        index: usize,
+    },
 }
 
 impl NodePath {
@@ -1837,6 +1896,7 @@ pub(super) type Declared = (usize, Arc<Function>, Option<usize>);
 /// bodies, so it can be cached while bodies change.
 pub(crate) struct PackageScope {
     callable_positions: HashMap<BodyKey, usize>,
+    derives_by_subject_file: HashMap<usize, Vec<usize>>,
     pub(super) declarations: Vec<Declared>,
     /// The AST location of each declared callable, parallel to `declarations`.
     pub(crate) paths: Vec<NodePath>,
@@ -2198,6 +2258,12 @@ impl PackageScope {
     /// The number of declared callables, which is the range of body indices.
     pub(crate) fn declaration_count(&self) -> usize {
         self.declarations.len()
+    }
+
+    pub(crate) fn derives_for_subject_file(&self, file: usize) -> &[usize] {
+        self.derives_by_subject_file
+            .get(&file)
+            .map_or(&[], Vec::as_slice)
     }
 
     /// The file that declares callable `index`.
@@ -5114,6 +5180,12 @@ impl SemanticModel {
                 {
                     return self.call_deferred(handler, name, span.clone(), arguments, body, scope);
                 }
+                if scope.resolver.in_derive()
+                    && let Some(Expr::Name(name)) = callee.as_deref()
+                    && let Some(result) = self.reflected_projection(name, arguments, body, scope)
+                {
+                    return result;
+                }
                 let (contextual, mut argument_types) = callee
                     .as_deref()
                     .and_then(|callee| {
@@ -6309,6 +6381,17 @@ impl SemanticModel {
 
         let (index, substitutions, slots) = by_types.pop()?;
         let target = &functions[index];
+        if matches!(
+            target.const_intrinsic,
+            Some(crate::eval::Intrinsic::ReflectGet | crate::eval::Intrinsic::ReflectIsVariant)
+        ) {
+            self.report(
+                "nv::semantic::trait_impl",
+                "reflected projections require a compile-time member in a derive template".into(),
+                callee.span.clone(),
+            );
+            return None;
+        }
         let needs_function_expected = arguments.iter().any(|argument| {
             matches!(
                 &argument.value,
@@ -7578,6 +7661,98 @@ pub(crate) fn expression_span(expression: &Expr) -> Range<usize> {
 mod tests {
     use crate::test_support::{Analyzed, diagnostics as check};
     use indoc::{formatdoc, indoc};
+
+    #[test]
+    fn derives_a_body_from_a_trusted_template() {
+        let source = indoc! {r#"
+            struct Token {}
+            impl nv::op::Flag for Token {}
+
+            function test(_ token: Token) -> Bool {
+                token.flag()
+            }
+        "#};
+        let mut analyzed = Analyzed::source(source);
+        analyzed.edit_bundled(|text| {
+            if text.contains("pub trait Equatable") {
+                formatdoc! {r#"
+                    {text}
+                    pub trait Flag {{
+                        function flag(self) -> Bool;
+                    }}
+
+                    #[derive::template]
+                    impl<T> Flag for T {{
+                        function flag(self) -> Bool {{ true }}
+                    }}
+                "#}
+            } else {
+                text.to_owned()
+            }
+        });
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let member = source.find("token.flag()").unwrap() + "token.".len();
+        let implementation = source.find("for Token").unwrap() + "for ".len();
+        assert_eq!(
+            analyzed.symbol_at(member).unwrap().definition.start,
+            implementation
+        );
+        analyzed.edit_bundled(|text| {
+            text.replace(
+                "function flag(self) -> Bool { true }",
+                "function flag(self) -> Bool { 0 }",
+            )
+        });
+        let diagnostics = analyzed.diagnostics();
+        assert!(
+            diagnostics.iter().any(|diagnostic| {
+                diagnostic.code == "nv::semantic::return_type"
+                    && diagnostic.span == (implementation..implementation + "Token".len())
+            }),
+            "{diagnostics:?}"
+        );
+    }
+
+    #[test]
+    fn derive_diagnostics_follow_a_field_into_another_module() {
+        let fields = indoc! {r#"
+            pub struct Uncomparable {}
+
+            pub struct Key {
+                payload: Uncomparable,
+            }
+        "#};
+        let implementation = indoc! {r#"
+            #![scope::import(derive_check::keys, types: [Key])]
+
+            impl nv::op::Equatable for Key {}
+        "#};
+        let analyzed = Analyzed::package(
+            &[
+                ("/derive/package.nv", "#![project::package(derive_check)]"),
+                ("/derive/src/keys.nv", fields),
+                ("/derive/src/equality.nv", implementation),
+            ],
+            "/derive",
+        );
+        for (path, text, expected) in [
+            ("src/keys.nv", fields, "payload"),
+            ("src/equality.nv", implementation, "Key"),
+        ] {
+            let diagnostics = analyzed.analysis().diagnostics(analyzed.file(path));
+            assert!(
+                diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "nv::semantic::derive_field"
+                        && &text[diagnostic.span.clone()] == expected
+                }),
+                "{path}: {diagnostics:?}"
+            );
+        }
+    }
 
     #[test]
     fn substitutes_arguments_of_a_trusted_opaque_type() {

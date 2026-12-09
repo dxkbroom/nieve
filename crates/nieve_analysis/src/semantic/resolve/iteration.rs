@@ -30,6 +30,9 @@ impl SemanticModel {
         body: Body<'_>,
         scope: Scope<'_>,
     ) -> Option<Type> {
+        if scope.resolver.in_derive() && self.resolve_reflected_loop(loop_, body, scope) {
+            return Some(Type::Builtin(Primitive::Unit));
+        }
         let iterable = loop_.iterable.as_ref().and_then(|iterable| {
             self.resolve_expression(iterable, body, scope)
                 .map(|ty| (ty, expression_span(iterable)))

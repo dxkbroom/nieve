@@ -285,7 +285,8 @@ impl ItemTree {
             NodePath::Initializer { owner, .. } => self.structs.get(owner),
             NodePath::CollectionConstructor(index) => self.collections.get(index),
             NodePath::TraitMethod { declaration, .. } => self.traits.get(declaration),
-            NodePath::TraitFunction { implementation, .. } => self.trait_impls.get(implementation),
+            NodePath::TraitFunction { implementation, .. }
+            | NodePath::Derived { implementation, .. } => self.trait_impls.get(implementation),
             NodePath::OperationFunction { implementation, .. } => {
                 self.operations.get(implementation)
             }

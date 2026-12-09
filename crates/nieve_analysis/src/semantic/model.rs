@@ -259,6 +259,7 @@ fn documentation_text(value: &AttributeValue) -> Option<&str> {
 #[derive(Clone)]
 pub struct SemanticModel {
     pub(crate) deferred_attributes: Vec<(super::AttributeTarget, Vec<crate::ast::Annotation>)>,
+    pub(super) derive: Option<Box<super::resolve::derive::State>>,
     pub(super) opaque_type_uses: Vec<(Type, Range<usize>, Option<FunctionKey>)>,
     pub(super) literal_calls: HashMap<Range<usize>, super::resolve::LiteralCall>,
     pub(super) entity_values: HashMap<Range<usize>, super::constant::ConstValue>,
@@ -411,6 +412,43 @@ impl SemanticModel {
         self.effects
             .iter()
             .filter_map(move |effect| (effect.caller == Some(caller)).then_some(&effect.target))
+    }
+
+    /// Generated expressions have no source positions in the implementing module.
+    pub(crate) fn anchor_derived_body(&mut self, file: usize, anchor: &Range<usize>) {
+        self.references.clear();
+        self.locals.clear();
+        self.map_positions(file, &|_, _| anchor.start);
+        for diagnostic in &mut self.diagnostics {
+            diagnostic.span = anchor.clone();
+        }
+        for effect in &mut self.effects {
+            effect.span = anchor.clone();
+        }
+    }
+
+    pub(crate) fn derived_field_failures(&self) -> &[(DefKey, Diagnostic)] {
+        self.derive
+            .as_ref()
+            .map_or(&[], |state| state.failures.as_slice())
+    }
+
+    pub(crate) fn derived_field_diagnostics(
+        &self,
+        failures: &[(DefKey, Diagnostic)],
+    ) -> Vec<Diagnostic> {
+        failures
+            .iter()
+            .filter_map(|(key, diagnostic)| {
+                let declaration = self
+                    .declarations
+                    .iter()
+                    .find(|declaration| declaration.id == *key)?;
+                let mut diagnostic = diagnostic.clone();
+                diagnostic.span = declaration.span.clone();
+                Some(diagnostic)
+            })
+            .collect()
     }
 
     /// Rewrite every byte position, for results computed in other coordinates. `map` takes the
