@@ -34,6 +34,14 @@ fn body_source<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<BodySo
     Some(BodySource { file, item, path })
 }
 
+#[salsa::tracked(returns(copy))]
+fn template_file<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<usize> {
+    match body_source(db, function)?.path {
+        NodePath::Derived { template_file, .. } => Some(template_file),
+        _ => None,
+    }
+}
+
 /// The body syntax of a callable, in coordinates relative to its owning item. Missing when the
 /// declaration has no body.
 #[salsa::tracked(returns(ref))]
@@ -216,8 +224,8 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
         {
             model.extend_diagnostics(contract_proof(db, function).diagnostics.iter().cloned());
         }
-        if let Some(source) = body_source(db, function)
-            && matches!(source.path, NodePath::Derived { .. })
+        if resolver.template_file.is_some()
+            && let Some(source) = body_source(db, function)
             && let Some(ast::Item::TraitImpl(implementation)) = item_ast(db, source.item).as_deref()
         {
             model.anchor_derived_body(file, &implementation.target.span);
@@ -238,10 +246,7 @@ pub(super) fn body_resolver<'db>(
         file,
         function,
         owner: key,
-        template_file: match body_source(db, function).map(|source| source.path) {
-            Some(NodePath::Derived { template_file, .. }) => Some(template_file),
-            _ => None,
-        },
+        template_file: template_file(db, function),
         defer_compile_attributes: true,
         compiling_resources: matches!(
             function.key(db).kind,
