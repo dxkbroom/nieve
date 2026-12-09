@@ -189,8 +189,8 @@ impl LangItem {
                 | Self::Resource
                 | Self::CodeObject
                 | Self::FieldRef,
-                Type::Opaque(key),
-            ) => (*key, 0),
+                Type::Opaque(shape),
+            ) => (shape.key, shape.arity),
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
             _ => return false,
         };

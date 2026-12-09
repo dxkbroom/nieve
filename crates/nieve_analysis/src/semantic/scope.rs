@@ -131,7 +131,7 @@ impl ScopeSchema {
                 let role = core::annotation(&item.annotations, lang::ATTRIBUTE)?;
                 let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
                 let ty = if role == lang::LangItem::CodeObject.name() {
-                    Type::Opaque(key)
+                    Type::opaque(key, 0)
                 } else {
                     Type::EntityRef(lang::ReferenceKind::parse(role)?, key)
                 };

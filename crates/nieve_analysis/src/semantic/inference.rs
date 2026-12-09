@@ -211,8 +211,9 @@ fn match_argument(
         }
         return Ok(());
     }
-    if let (Type::Struct(left), Type::Struct(right)) | (Type::Enum(left), Type::Enum(right)) =
-        (expected, actual)
+    if let (Type::Struct(left), Type::Struct(right))
+    | (Type::Enum(left), Type::Enum(right))
+    | (Type::Opaque(left), Type::Opaque(right)) = (expected, actual)
         && left.key == right.key
         && left.arguments.len() == right.arguments.len()
     {

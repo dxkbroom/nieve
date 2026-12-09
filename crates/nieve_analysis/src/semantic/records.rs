@@ -412,28 +412,44 @@ pub(super) fn collect(
         }
     }
     let mut exports = scopes.clone();
-    for (file, (ast, _)) in files.iter().enumerate() {
+    for (file, (ast, source)) in files.iter().enumerate() {
         if !modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems) {
             continue;
         }
         for item in &ast.types {
-            let Some(role) = super::core::annotation(&item.annotations, super::lang::ATTRIBUTE)
-            else {
+            if item.target.is_some()
+                || scopes[file].contains_key(item.name.text.as_str())
+                || super::core::annotation(&item.annotations, "compiler::primitive").is_some()
+            {
                 continue;
-            };
+            }
+            let role = super::core::annotation(&item.annotations, super::lang::ATTRIBUTE);
             let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
-            let ty = if let Some(kind) = super::lang::ReferenceKind::parse(role) {
+            let ty = if let Some(kind) = role.and_then(super::lang::ReferenceKind::parse) {
+                if !item.parameters.is_empty() {
+                    continue;
+                }
                 Type::EntityRef(kind, key)
-            } else if super::lang::LangItem::is_opaque(role) {
-                Type::Opaque(key)
+            } else if !item.parameters.is_empty()
+                || role.is_some_and(super::lang::LangItem::is_opaque)
+            {
+                Type::opaque(key, item.parameters.len())
             } else {
                 continue;
             };
-            if item.target.is_some()
-                || !item.parameters.is_empty()
-                || scopes[file].contains_key(item.name.text.as_str())
-            {
-                continue;
+            if modules.core_module(file).is_none() {
+                let tail = source.tail(item.name.span.start).unwrap_or_default();
+                let header = tail
+                    .split_once(';')
+                    .map_or(tail, |(header, _)| header)
+                    .trim_end();
+                let visibility = if item.public { "pub " } else { "" };
+                models[file].declarations.push(Declaration {
+                    id: DefKey::Item(key),
+                    span: item.name.span.clone(),
+                    signature: format!("{visibility}type {header};").into(),
+                    kind: SymbolKind::TypeAlias,
+                });
             }
             let name = item.name.text.to_string();
             scopes[file].aliases.insert(name.clone(), key);
@@ -450,6 +466,14 @@ pub(super) fn collect(
         }
         for declaration in &ast.types {
             let Some(target) = &declaration.target else {
+                if modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems)
+                    && matches!(
+                        scopes[file].get(declaration.name.text.as_str()),
+                        Some(Type::Opaque(_) | Type::EntityRef(..))
+                    )
+                {
+                    continue;
+                }
                 models[file].diagnostics.push(Diagnostic {
                     code: "nv::semantic::type_declaration",
                     message: "a type alias needs a right-hand type".into(),

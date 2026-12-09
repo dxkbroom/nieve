@@ -138,7 +138,7 @@ pub(crate) enum Type {
     Enum(Arc<NominalType>),
     Trait(Arc<TraitType>),
     EntityRef(super::lang::ReferenceKind, ItemKey),
-    Opaque(ItemKey),
+    Opaque(Arc<NominalType>),
     Associated {
         subject: Option<Box<Type>>,
         name: Name,
@@ -610,6 +610,14 @@ impl Type {
         }))
     }
 
+    pub(super) fn opaque(key: ItemKey, arity: usize) -> Self {
+        Self::Opaque(Arc::new(NominalType {
+            key,
+            arity,
+            arguments: Arc::new([]),
+        }))
+    }
+
     pub(super) fn with_nominal_arguments(&self, arguments: Arc<[Type]>) -> Self {
         let with = |shape: &NominalType| {
             Arc::new(NominalType {
@@ -621,15 +629,14 @@ impl Type {
         match self {
             Self::Struct(shape) => Self::Struct(with(shape)),
             Self::Enum(shape) => Self::Enum(with(shape)),
-            _ => unreachable!("only structs and enums have nominal arguments"),
+            Self::Opaque(shape) => Self::Opaque(with(shape)),
+            _ => unreachable!("only nominal types have nominal arguments"),
         }
     }
 
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
-            Self::Builtin(_) | Self::Hole | Self::EntityRef(..) | Self::Opaque(_) => {
-                Some(self.clone())
-            }
+            Self::Builtin(_) | Self::Hole | Self::EntityRef(..) => Some(self.clone()),
             Self::Trait(trait_type) => trait_type
                 .map_types(|ty| ty.substitute(types))
                 .map(|ty| Self::Trait(Arc::new(ty))),
@@ -640,7 +647,7 @@ impl Type {
                 },
                 name: *name,
             }),
-            Self::Struct(shape) | Self::Enum(shape) => Some(
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => Some(
                 self.with_nominal_arguments(
                     shape
                         .arguments
@@ -697,13 +704,14 @@ impl Type {
                     .map(|ty| Box::new(ty.partially_substitute(types))),
                 name: *name,
             },
-            Self::Struct(shape) | Self::Enum(shape) => self.with_nominal_arguments(
-                shape
-                    .arguments
-                    .iter()
-                    .map(|ty| ty.partially_substitute(types))
-                    .collect(),
-            ),
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => self
+                .with_nominal_arguments(
+                    shape
+                        .arguments
+                        .iter()
+                        .map(|ty| ty.partially_substitute(types))
+                        .collect(),
+                ),
             Self::Applied(name, arguments) => Self::Applied(
                 *name,
                 arguments
@@ -743,7 +751,7 @@ impl Type {
             Self::Hole => true,
             Self::Trait(trait_type) => trait_type.arguments.iter().any(Self::contains_hole),
             Self::Associated { subject, .. } => subject.as_deref().is_some_and(Self::contains_hole),
-            Self::Struct(shape) | Self::Enum(shape) => {
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => {
                 shape.arguments.iter().any(Self::contains_hole)
             }
             Self::Applied(_, args) => args.iter().any(Self::contains_hole),
@@ -773,7 +781,8 @@ impl Display for Type {
             }
             return f.write_str(">");
         }
-        if let Self::Struct(enumeration) | Self::Enum(enumeration) = self
+        if let Self::Struct(enumeration) | Self::Enum(enumeration) | Self::Opaque(enumeration) =
+            self
             && !enumeration.arguments.is_empty()
         {
             write!(f, "{}<", enumeration.key.name)?;
@@ -822,9 +831,11 @@ impl Display for Type {
         }
         f.write_str(match self {
             Self::Builtin(primitive) => primitive_display_name(primitive.hook()),
-            Self::Struct(shape) | Self::Enum(shape) => shape.key.name.as_str(),
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => {
+                shape.key.name.as_str()
+            }
             Self::Parameter { name, .. } => name.as_str(),
-            Self::EntityRef(_, key) | Self::Opaque(key) => key.name.as_str(),
+            Self::EntityRef(_, key) => key.name.as_str(),
             Self::Hole => "?",
             Self::Applied(..)
             | Self::Function(_)

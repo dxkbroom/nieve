@@ -306,7 +306,9 @@ fn match_receiver(pattern: &Type, receiver: &Type, arguments: &mut [Option<Type>
         (Type::Applied(left, left_arguments), Type::Applied(right, right_arguments)) => {
             left == right && recurse(left_arguments, right_arguments, arguments)
         }
-        (Type::Struct(left), Type::Struct(right)) | (Type::Enum(left), Type::Enum(right)) => {
+        (Type::Struct(left), Type::Struct(right))
+        | (Type::Enum(left), Type::Enum(right))
+        | (Type::Opaque(left), Type::Opaque(right)) => {
             left.key == right.key && recurse(&left.arguments, &right.arguments, arguments)
         }
         (pattern, receiver) => pattern == receiver,
@@ -813,7 +815,7 @@ fn replace_associated(value: &Type, receiver: &Type, trait_type: &TraitType) -> 
         Type::Applied(name, args) => {
             Type::Applied(*name, args.iter().map(replace).collect::<Option<_>>()?)
         }
-        Type::Struct(shape) | Type::Enum(shape) => value
+        Type::Struct(shape) | Type::Enum(shape) | Type::Opaque(shape) => value
             .with_nominal_arguments(shape.arguments.iter().map(replace).collect::<Option<_>>()?),
         Type::Union(members) => {
             Type::union(members.iter().map(replace).collect::<Option<Vec<_>>>()?)
@@ -1129,13 +1131,14 @@ impl Scope<'_> {
                 .instances(subject, caller)
                 .find_map(|instance| instance.associated_type(name).cloned())
                 .unwrap_or(ty),
-            Type::Struct(ref shape) | Type::Enum(ref shape) => ty.with_nominal_arguments(
-                shape
-                    .arguments
-                    .iter()
-                    .map(|arg| self.materialize(arg.clone(), caller))
-                    .collect(),
-            ),
+            Type::Struct(ref shape) | Type::Enum(ref shape) | Type::Opaque(ref shape) => ty
+                .with_nominal_arguments(
+                    shape
+                        .arguments
+                        .iter()
+                        .map(|arg| self.materialize(arg.clone(), caller))
+                        .collect(),
+                ),
             Type::Applied(primitive, arguments) => Type::Applied(
                 primitive,
                 arguments

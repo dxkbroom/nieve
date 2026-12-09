@@ -63,6 +63,7 @@ pub(super) enum ShapeType {
     Builtin(Primitive),
     Parameter(usize),
     Struct(ItemKey, Vec<ShapeType>),
+    Opaque(ItemKey, Vec<ShapeType>),
     Enum(ItemKey, Vec<ShapeType>),
     Other(Type),
     Applied(Primitive, Vec<ShapeType>),
@@ -467,6 +468,7 @@ fn method_owner(ty: Option<&Type>) -> Option<MethodOwner> {
         Type::Builtin(primitive) | Type::Applied(primitive, _) => {
             Some(MethodOwner::Builtin(*primitive))
         }
+        Type::Opaque(shape) => Some(MethodOwner::Item(shape.key)),
         nominal => inherent_owner(Some(nominal)).map(MethodOwner::Item),
     }
 }
@@ -839,7 +841,8 @@ pub(crate) fn analyze_scope(
             .collect();
             core::check_annotations(&ty.annotations, &allowed, &mut models[file]);
             let reference = match types[file].get(ty.name.text.as_str()) {
-                Some(Type::EntityRef(_, key) | Type::Opaque(key)) => Some(*key),
+                Some(Type::EntityRef(_, key)) => Some(*key),
+                Some(Type::Opaque(shape)) => Some(shape.key),
                 _ => None,
             };
             let id = reference.map_or(
@@ -989,7 +992,16 @@ pub(crate) fn analyze_scope(
                         enumeration.file,
                     )
                 }
-                (_, Some(primitive)) => {
+                (Some(Type::Opaque(_)), _) | (_, Some(_)) => {
+                    let (method_owner, type_file) = match nominal {
+                        Some(Type::Opaque(shape)) => {
+                            (MethodOwner::Item(shape.key), shape.key.file.index())
+                        }
+                        _ => (
+                            MethodOwner::Builtin(primitive.expect("primitive impl target")),
+                            file,
+                        ),
+                    };
                     let parameters = implementation
                         .type_parameters
                         .iter()
@@ -1009,7 +1021,7 @@ pub(crate) fn analyze_scope(
                     ) else {
                         continue;
                     };
-                    (MethodOwner::Builtin(primitive), ty, file)
+                    (method_owner, ty, type_file)
                 }
                 _ => {
                     models[file].report(
@@ -2452,7 +2464,10 @@ pub(super) fn shape_type(ty: &Type) -> ShapeType {
             Box::new(shape_type(&function.return_type)),
         ),
         Type::Union(members) => ShapeType::Union(members.iter().map(shape_type).collect()),
-        Type::Trait(_) | Type::Associated { .. } | Type::EntityRef(..) | Type::Opaque(_) => {
+        Type::Opaque(shape) => {
+            ShapeType::Opaque(shape.key, shape.arguments.iter().map(shape_type).collect())
+        }
+        Type::Trait(_) | Type::Associated { .. } | Type::EntityRef(..) => {
             ShapeType::Other(ty.clone())
         }
     }
@@ -3394,7 +3409,9 @@ impl SemanticModel {
             });
         }
         if let Some(found) = types.type_named(&normalized) {
-            if let Some(key) = types.type_alias(&normalized) {
+            if let Some(key) = types.type_alias(&normalized)
+                && !matches!(found, Type::Opaque(shape) if shape.key == key)
+            {
                 if !arguments.is_empty() {
                     self.report(
                         "nv::semantic::type_argument_count",
@@ -3508,7 +3525,7 @@ impl SemanticModel {
                     .sort_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()));
                 Some(Type::Trait(Arc::new(trait_type)))
             }
-            Type::Struct(enumeration) | Type::Enum(enumeration) => {
+            Type::Struct(enumeration) | Type::Enum(enumeration) | Type::Opaque(enumeration) => {
                 if arguments.is_empty() && !enumeration.arguments.is_empty() {
                     return Some(found.clone());
                 }
@@ -3526,10 +3543,10 @@ impl SemanticModel {
                 self.references.push(Reference {
                     span: name.span.clone(),
                     target: DefKey::Item(enumeration.key),
-                    kind: if matches!(found, Type::Struct(_)) {
-                        SymbolKind::Struct
-                    } else {
-                        SymbolKind::Enum
+                    kind: match found {
+                        Type::Struct(_) => SymbolKind::Struct,
+                        Type::Enum(_) => SymbolKind::Enum,
+                        _ => SymbolKind::TypeAlias,
                     },
                 });
                 let arguments = arguments
@@ -6599,6 +6616,7 @@ fn specificity(left: &ShapeType, right: &ShapeType) -> Option<bool> {
             }),
         (ShapeType::Struct(a, left), ShapeType::Struct(b, right))
         | (ShapeType::Enum(a, left), ShapeType::Enum(b, right))
+        | (ShapeType::Opaque(a, left), ShapeType::Opaque(b, right))
             if a == b =>
         {
             left.iter()
@@ -7134,8 +7152,9 @@ fn bind_type(
         }
         return Ok(());
     }
-    if let (Type::Struct(left), Type::Struct(right)) | (Type::Enum(left), Type::Enum(right)) =
-        (expected, actual)
+    if let (Type::Struct(left), Type::Struct(right))
+    | (Type::Enum(left), Type::Enum(right))
+    | (Type::Opaque(left), Type::Opaque(right)) = (expected, actual)
         && left.key == right.key
         && left.arguments.len() == right.arguments.len()
     {
@@ -7431,6 +7450,44 @@ mod tests {
     use crate::test_support::{Analyzed, diagnostics as check};
     use indoc::{formatdoc, indoc};
 
+    #[test]
+    fn substitutes_arguments_of_a_trusted_opaque_type() {
+        let source = indoc! {r#"
+            #![scope::import(nv::collections, types: [OpaqueToken])]
+
+            function same<T>(_ input: OpaqueToken<T>) -> OpaqueToken<T> {
+                input
+            }
+
+            function use_token(_ input: OpaqueToken<Int>) -> OpaqueToken<Int> {
+                same(input)
+            }
+        "#};
+        let mut analyzed = Analyzed::source(source);
+        analyzed.edit_bundled(|text| {
+            if text.contains("pub type Vec<T>;") {
+                formatdoc! {r#"
+                    {text}
+                    pub type OpaqueToken<T>;
+                "#}
+            } else {
+                text.to_owned()
+            }
+        });
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let call = analyzed
+            .symbol_at(source.find("same(input)").unwrap())
+            .unwrap();
+        assert!(
+            call.signature.ends_with("-> OpaqueToken<Int>"),
+            "{}",
+            call.signature
+        );
+    }
     #[test]
     fn infers_and_forwards_scoped_type_parameters() {
         let source = "function select<T, U>(_ primary: T, _ context: U) -> T { primary }

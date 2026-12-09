@@ -233,7 +233,7 @@ impl Operations {
         }
         let receiver = info.parameters.first()?.ty.as_ref()?;
         let owner = match receiver {
-            Type::Struct(shape) => shape.key.file.index(),
+            Type::Struct(shape) | Type::Opaque(shape) => shape.key.file.index(),
             Type::Enum(enumeration) => enumeration.key.file.index(),
             Type::Trait(trait_type) => trait_type.key.file.index(),
             Type::Builtin(_) | Type::Applied(..) => modules.core_file(),
@@ -249,8 +249,7 @@ impl Operations {
             | Type::Function(_)
             | Type::Union(_)
             | Type::Associated { .. }
-            | Type::EntityRef(..)
-            | Type::Opaque(_) => {
+            | Type::EntityRef(..) => {
                 return None;
             }
         };
@@ -455,6 +454,15 @@ fn receiver_matches(pattern: &Type, actual: &Type) -> bool {
                 && lhs
                     .iter()
                     .zip(rhs.iter())
+                    .all(|(left, right)| receiver_matches(left, right))
+        }
+        (Type::Opaque(left), Type::Opaque(right)) => {
+            left.key == right.key
+                && left.arguments.len() == right.arguments.len()
+                && left
+                    .arguments
+                    .iter()
+                    .zip(right.arguments.iter())
                     .all(|(left, right)| receiver_matches(left, right))
         }
         (Type::Trait(left), Type::Trait(right)) => {
