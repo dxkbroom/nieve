@@ -1,9 +1,10 @@
 //! Project an entry function's signature to a usage spec and bind argv to typed values.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use nieve_analysis::ast::{self, Expr};
+use nieve_analysis::ast::{self, AnnotationContent, Expr};
 use nieve_analysis::db::{FunctionSignature, ParameterSignature};
 use nieve_session::RunValue;
 use usage::docs::cli::render_help;
@@ -33,14 +34,19 @@ struct ProjectedParam {
     name: String,
     kind: ParamKind,
     default: Option<RunValue>,
+    choices: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum ParamKind {
     PositionalString,
+    PositionalEnum,
     FlagString,
     FlagBool,
     FlagInt,
+    FlagEnum,
+    OptionalString,
+    StringList,
 }
 
 #[derive(Debug)]
@@ -56,6 +62,7 @@ impl EntryCli {
         function: &ast::Function,
         source: &str,
         bin: &str,
+        enums: &HashMap<String, Vec<String>>,
     ) -> Result<Self, String> {
         if signature.parameters.is_empty() {
             return Ok(Self::Empty);
@@ -67,14 +74,23 @@ impl EntryCli {
         let mut args = Vec::new();
         let mut flags = Vec::new();
         for (index, parameter) in signature.parameters.iter().enumerate() {
-            let projected = project_parameter(parameter, function.parameters.get(index), source)?;
-            match projected.kind {
-                ParamKind::PositionalString => {
+            let syntax = function.parameters.get(index);
+            let projected = project_parameter(parameter, syntax, source, enums)?;
+            let short = syntax.and_then(cli_short);
+            let help = syntax.and_then(|parameter| doc_help(parameter, source));
+            match &projected.kind {
+                ParamKind::PositionalString | ParamKind::PositionalEnum => {
                     let mut builder = SpecArgBuilder::new()
                         .name(projected.name.clone())
                         .required(projected.default.is_none());
                     if let Some(RunValue::String(default)) = &projected.default {
                         builder = builder.default_value(default.clone());
+                    }
+                    if !projected.choices.is_empty() {
+                        builder = builder.choices(projected.choices.clone());
+                    }
+                    if let Some(help) = help {
+                        builder = builder.help(help);
                     }
                     args.push(builder.build());
                 }
@@ -82,6 +98,12 @@ impl EntryCli {
                     let mut builder = SpecFlagBuilder::new()
                         .name(projected.name.clone())
                         .long(kebab(&projected.name));
+                    if let Some(letter) = short {
+                        builder = builder.short(letter);
+                    }
+                    if let Some(help) = help {
+                        builder = builder.help(help);
+                    }
                     if let Some(RunValue::Bool(true)) = projected.default {
                         builder = builder
                             .default_value("true")
@@ -89,23 +111,49 @@ impl EntryCli {
                     }
                     flags.push(builder.build());
                 }
-                ParamKind::FlagString | ParamKind::FlagInt => {
+                ParamKind::FlagString
+                | ParamKind::FlagInt
+                | ParamKind::FlagEnum
+                | ParamKind::OptionalString
+                | ParamKind::StringList => {
+                    let mut arg = SpecArgBuilder::new().name(projected.name.clone());
+                    if !projected.choices.is_empty() {
+                        arg = arg.choices(projected.choices.clone());
+                    }
                     let mut builder = SpecFlagBuilder::new()
                         .name(projected.name.clone())
                         .long(kebab(&projected.name))
-                        .arg(SpecArgBuilder::new().name(projected.name.clone()).build());
-                    match &projected.default {
-                        Some(RunValue::String(default)) => {
+                        .arg(arg.build());
+                    if let Some(letter) = short {
+                        builder = builder.short(letter);
+                    }
+                    if let Some(help) = help {
+                        builder = builder.help(help);
+                    }
+                    match &projected.kind {
+                        ParamKind::StringList => {
+                            builder = builder.var(true).var_min(0);
+                        }
+                        ParamKind::OptionalString => {}
+                        _ if projected.default.is_none() => {
+                            builder = builder.required(true);
+                        }
+                        _ => {}
+                    }
+                    match (&projected.kind, &projected.default) {
+                        (_, Some(RunValue::String(default))) => {
                             builder = builder.default_value(default.clone());
                         }
-                        Some(RunValue::Int(default)) => {
+                        (_, Some(RunValue::Int(default))) => {
                             builder = builder.default_value(default.to_string());
                         }
-                        Some(RunValue::Bool(_)) | Some(_) | None => {
-                            if projected.default.is_none() {
-                                builder = builder.required(true);
-                            }
+                        (ParamKind::FlagEnum, Some(RunValue::Variant { name, .. })) => {
+                            builder = builder.default_value(snake(name));
                         }
+                        (ParamKind::OptionalString, Some(RunValue::Variant { name, .. }))
+                            if name == "None" => {}
+                        (_, Some(RunValue::List(_))) => {}
+                        _ => {}
                     }
                     flags.push(builder.build());
                 }
@@ -117,6 +165,9 @@ impl EntryCli {
         cmd.full_cmd = vec![bin.to_owned()];
         cmd.args = args;
         cmd.flags = flags;
+        if let Some(about) = doc_help_from_annotations(&function.annotations, source) {
+            cmd.help = Some(about);
+        }
         let mut spec = Spec::default();
         spec.bin = bin.to_owned();
         spec.name = bin.to_owned();
@@ -214,10 +265,12 @@ fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<Run
     let mut values = Vec::with_capacity(cli.parameters.len());
     for parameter in &cli.parameters {
         let value = match parameter.kind {
-            ParamKind::PositionalString => {
-                let bound = find_arg(output.args.iter(), &parameter.name);
-                match bound {
-                    Some(ParseValue::String(text)) => RunValue::String(text.clone()),
+            ParamKind::PositionalString | ParamKind::PositionalEnum => {
+                match find_arg(output.args.iter(), &parameter.name) {
+                    Some(ParseValue::String(text)) => match parameter.kind {
+                        ParamKind::PositionalEnum => enum_value(parameter, text)?,
+                        _ => RunValue::String(text.clone()),
+                    },
                     Some(other) => {
                         return Err(format!(
                             "internal: unexpected value for `{}`: {other:?}",
@@ -241,18 +294,35 @@ fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<Run
                     ));
                 }
             },
-            ParamKind::FlagString => match find_flag(output.flags.iter(), &parameter.name) {
-                Some(ParseValue::String(text)) => RunValue::String(text.clone()),
-                None => parameter.default.clone().ok_or_else(|| {
-                    format!("missing required flag `--{}`", kebab(&parameter.name))
-                })?,
-                Some(other) => {
-                    return Err(format!(
-                        "internal: unexpected value for `--{}`: {other:?}",
-                        kebab(&parameter.name)
-                    ));
+            ParamKind::FlagString | ParamKind::OptionalString => {
+                match find_flag(output.flags.iter(), &parameter.name) {
+                    Some(ParseValue::String(text)) => {
+                        if parameter.kind == ParamKind::OptionalString {
+                            RunValue::Variant {
+                                name: "Some".into(),
+                                arguments: vec![(None, RunValue::String(text.clone()))],
+                            }
+                        } else {
+                            RunValue::String(text.clone())
+                        }
+                    }
+                    None if parameter.kind == ParamKind::OptionalString => {
+                        parameter.default.clone().unwrap_or(RunValue::Variant {
+                            name: "None".into(),
+                            arguments: Vec::new(),
+                        })
+                    }
+                    None => parameter.default.clone().ok_or_else(|| {
+                        format!("missing required flag `--{}`", kebab(&parameter.name))
+                    })?,
+                    Some(other) => {
+                        return Err(format!(
+                            "internal: unexpected value for `--{}`: {other:?}",
+                            kebab(&parameter.name)
+                        ));
+                    }
                 }
-            },
+            }
             ParamKind::FlagInt => match find_flag(output.flags.iter(), &parameter.name) {
                 Some(ParseValue::String(text)) => {
                     let number: i64 = text.parse().map_err(|_| {
@@ -270,10 +340,59 @@ fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<Run
                     ));
                 }
             },
+            ParamKind::FlagEnum => match find_flag(output.flags.iter(), &parameter.name) {
+                Some(ParseValue::String(text)) => enum_value(parameter, text)?,
+                None => parameter.default.clone().ok_or_else(|| {
+                    format!("missing required flag `--{}`", kebab(&parameter.name))
+                })?,
+                Some(other) => {
+                    return Err(format!(
+                        "internal: unexpected value for `--{}`: {other:?}",
+                        kebab(&parameter.name)
+                    ));
+                }
+            },
+            ParamKind::StringList => match find_flag(output.flags.iter(), &parameter.name) {
+                Some(ParseValue::MultiString(texts)) => {
+                    RunValue::List(texts.iter().cloned().map(RunValue::String).collect())
+                }
+                Some(ParseValue::String(text)) => {
+                    RunValue::List(vec![RunValue::String(text.clone())])
+                }
+                None => parameter
+                    .default
+                    .clone()
+                    .unwrap_or_else(|| RunValue::List(Vec::new())),
+                Some(other) => {
+                    return Err(format!(
+                        "internal: unexpected value for `--{}`: {other:?}",
+                        kebab(&parameter.name)
+                    ));
+                }
+            },
         };
         values.push(value);
     }
     Ok(values)
+}
+
+fn enum_value(parameter: &ProjectedParam, text: &str) -> Result<RunValue, String> {
+    let choice = parameter
+        .choices
+        .iter()
+        .find(|choice| choice.eq_ignore_ascii_case(text))
+        .ok_or_else(|| format!("invalid value `{text}` for `--{}`", kebab(&parameter.name)))?;
+    let variant = parameter
+        .choices
+        .iter()
+        .zip(parameter.choices.iter().map(|c| pascal_from_snake(c)))
+        .find(|(snake, _)| *snake == choice)
+        .map(|(_, pascal)| pascal)
+        .unwrap_or_else(|| pascal_from_snake(choice));
+    Ok(RunValue::Variant {
+        name: variant,
+        arguments: Vec::new(),
+    })
 }
 
 fn find_arg<'a, I>(args: I, name: &str) -> Option<&'a ParseValue>
@@ -299,6 +418,7 @@ fn project_parameter(
     signature: &ParameterSignature,
     syntax: Option<&ast::Parameter>,
     source: &str,
+    enums: &HashMap<String, Vec<String>>,
 ) -> Result<ProjectedParam, String> {
     let name = signature
         .binding
@@ -314,37 +434,40 @@ fn project_parameter(
         .and_then(|parameter| parameter.default.as_ref())
         .map(|expr| literal_default(expr, source))
         .transpose()?;
-    let kind = match (positional, ty) {
-        (true, "String") => ParamKind::PositionalString,
-        (false, "String") => ParamKind::FlagString,
-        (false, "Bool") => ParamKind::FlagBool,
-        (false, "Int") => ParamKind::FlagInt,
-        (true, other) => {
-            return Err(format!(
-                "unsupported positional entry type `{other}`; use `String` or `List<String>`"
-            ));
-        }
-        (false, other) => {
-            return Err(format!(
-                "unsupported flag entry type `{other}`; use `Bool`, `String` or `Int`"
-            ));
+    let (kind, choices) = match (positional, ty) {
+        (true, "String") => (ParamKind::PositionalString, Vec::new()),
+        (false, "String") => (ParamKind::FlagString, Vec::new()),
+        (false, "Bool") => (ParamKind::FlagBool, Vec::new()),
+        (false, "Int") => (ParamKind::FlagInt, Vec::new()),
+        (false, "Option<String>") => (ParamKind::OptionalString, Vec::new()),
+        (false, "Vec<String>" | "List<String>") => (ParamKind::StringList, Vec::new()),
+        (positional, other) => {
+            if let Some(variants) = enums.get(other) {
+                let choices = variants.iter().map(|name| snake(name)).collect();
+                (
+                    if positional {
+                        ParamKind::PositionalEnum
+                    } else {
+                        ParamKind::FlagEnum
+                    },
+                    choices,
+                )
+            } else if positional {
+                return Err(format!(
+                    "unsupported positional entry type `{other}`; use String or an enum"
+                ));
+            } else {
+                return Err(format!(
+                    "unsupported flag entry type `{other}`; use Bool, String, Int, Option<String>, Vec<String>, or an enum"
+                ));
+            }
         }
     };
-    if positional
-        && matches!(
-            kind,
-            ParamKind::FlagBool | ParamKind::FlagInt | ParamKind::FlagString
-        )
-    {
-        unreachable!("positional mapping only yields PositionalString");
-    }
-    if !positional && kind == ParamKind::PositionalString {
-        unreachable!("flag mapping does not yield PositionalString");
-    }
     Ok(ProjectedParam {
         name,
         kind,
         default,
+        choices,
     })
 }
 
@@ -363,7 +486,21 @@ fn literal_default(expr: &Expr, source: &str) -> Result<RunValue, String> {
                 .ok_or_else(|| "entry default string is out of range".to_owned())?;
             Ok(RunValue::String(unescape_string_literal(raw)?))
         }
-        _ => Err("entry defaults must be constant Bool, Int or String literals".to_owned()),
+        Expr::VariantShorthand { name, .. } => Ok(RunValue::Variant {
+            name: name.text.to_string(),
+            arguments: Vec::new(),
+        }),
+        Expr::Collection { items, .. } if items.is_empty() => Ok(RunValue::List(Vec::new())),
+        Expr::TypedLiteral {
+            target, arguments, ..
+        } if arguments.is_empty() => Ok(RunValue::Variant {
+            name: target.text.to_string(),
+            arguments: Vec::new(),
+        }),
+        _ => Err(
+            "entry defaults must be constant Bool, Int, String, enum, or empty list literals"
+                .to_owned(),
+        ),
     }
 }
 
@@ -394,6 +531,84 @@ fn unescape_string_literal(raw: &str) -> Result<String, String> {
     Ok(out)
 }
 
+fn cli_short(parameter: &ast::Parameter) -> Option<char> {
+    for annotation in &parameter.annotations {
+        let name = annotation.name.text.as_str();
+        if name != "cli::short" && !name.ends_with("::short") && name != "short" {
+            continue;
+        }
+        let text = match &annotation.content {
+            AnnotationContent::String(literal) => literal.text.as_str(),
+            AnnotationContent::Arguments(arguments) => {
+                let Some(argument) = arguments.first() else {
+                    continue;
+                };
+                match argument.value.as_ref() {
+                    Some(Expr::String(literal)) => literal.text.as_str(),
+                    _ => continue,
+                }
+            }
+        };
+        let letter = text.trim_matches('"').trim();
+        if let Some(ch) = letter
+            .chars()
+            .next()
+            .filter(|ch| ch.is_ascii_alphanumeric())
+        {
+            return Some(ch);
+        }
+    }
+    None
+}
+
+fn doc_help(parameter: &ast::Parameter, source: &str) -> Option<String> {
+    doc_help_from_annotations(&parameter.annotations, source)
+}
+
+fn doc_help_from_annotations(annotations: &[ast::Annotation], source: &str) -> Option<String> {
+    for annotation in annotations {
+        let name = annotation.name.text.as_str();
+        if name != "meta::doc" && !name.ends_with("::doc") && name != "doc" {
+            continue;
+        }
+        let AnnotationContent::Arguments(arguments) = &annotation.content else {
+            continue;
+        };
+        let Some(argument) = arguments.first() else {
+            continue;
+        };
+        let Some(expr) = argument.value.as_ref() else {
+            continue;
+        };
+        if let Some(text) = markdown_doc_text(expr, source) {
+            return Some(text);
+        }
+    }
+    None
+}
+
+fn markdown_doc_text(expr: &Expr, source: &str) -> Option<String> {
+    match expr {
+        Expr::TypedText { value, .. } => {
+            let raw = source.get(value.span.clone())?;
+            unescape_string_literal(raw).ok()
+        }
+        Expr::String(literal) => {
+            let raw = source.get(literal.span.clone())?;
+            unescape_string_literal(raw).ok()
+        }
+        Expr::TypedLiteral { arguments, .. } => {
+            let argument = arguments.first()?;
+            let Expr::String(literal) = argument.value.as_ref()? else {
+                return None;
+            };
+            let raw = source.get(literal.span.clone())?;
+            unescape_string_literal(raw).ok()
+        }
+        _ => None,
+    }
+}
+
 fn is_argv_list(signature: &FunctionSignature) -> bool {
     matches!(
         signature.parameters.as_slice(),
@@ -407,6 +622,34 @@ fn is_argv_list(signature: &FunctionSignature) -> bool {
 
 fn kebab(name: &str) -> String {
     name.replace('_', "-")
+}
+
+fn snake(name: &str) -> String {
+    let mut out = String::new();
+    for (index, ch) in name.chars().enumerate() {
+        if ch.is_uppercase() {
+            if index > 0 {
+                out.push('_');
+            }
+            out.extend(ch.to_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn pascal_from_snake(name: &str) -> String {
+    name.split('_')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
 }
 
 pub(super) fn bin_name(path: &Path) -> String {

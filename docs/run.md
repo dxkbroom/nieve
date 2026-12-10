@@ -14,13 +14,20 @@ parameters are flags. In this slice:
 | `flag: Bool = false` | `--flag` |
 | `name: String` | `--name <name>` (required when there is no default) |
 | `count: Int = 0` | `--count <count>` |
+| unit enum | choices from the cases (`snake_case`) |
+| `tag: Option<String> = .None` | optional `--tag <tag>` |
+| `include: Vec<String> = []` | repeatable `--include <include>` |
+| `#[cli::short("e")]` | short spelling (for example `-e`) |
+| `#[meta::doc(..)]` | help text on the function or a parameter |
 
 `nieve` projects those parameters to a [usage](https://usage.jdx.dev) spec, parses argv with usage's
-parser, and converts bound values to typed Nieve arguments before the entry runs.
+parser, and converts bound values to typed Nieve arguments before the entry runs. Scripts may import
+`cli::api` for the `cli::*` attributes and the `FromArg` trait declaration used by later slices.
 
 ```text
 nieve run echo.nv -- hi --loud --times 2
 nieve run echo.nv -- --help
+nieve run deploy.nv -- api -e staging --include a --include b
 nieve spec echo.nv
 ```
 
