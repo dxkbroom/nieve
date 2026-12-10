@@ -1,0 +1,60 @@
+// Interpolated literals evaluate in constants, attribute arguments and literal bodies.
+
+const PORT = 8080;
+const ROOT = "http://localhost:\(PORT)/v1";
+const PADDED = "port \(PORT, width: 6, fill: '0')";
+const MASK = "\(255, radix: .Hex, prefix: true)";
+const SHOWN = "\(true) \(2.5) \(-3, sign: true)";
+
+#[meta::doc(Markdown "Listens on **\(PORT)**.")]
+function serve() -> Unit {}
+
+pub struct Checked {}
+
+#[meta::comptime]
+function expect(_ actual: String, _ wanted: String) -> Checked throws nv::lang::literals::LiteralError {
+    if nv::op::equals(actual, wanted) {
+        Checked()
+    } else {
+        throw(nv::lang::literals::LiteralError::Malformed("got \(nv::text::quoted(actual))"))
+    }
+}
+
+// Each check throws, and so fails to compile, unless the constant has the expected value.
+pub literal check(_ source: nv::lang::literals::TextLiteral) -> Checked
+    throws nv::lang::literals::LiteralError
+{
+    let name = nv::lang::literals::decode_text(source);
+    if nv::op::equals(name, "root") {
+        expect(ROOT, "http://localhost:8080/v1")
+    } else if nv::op::equals(name, "padded") {
+        expect(PADDED, "port 008080")
+    } else if nv::op::equals(name, "mask") {
+        expect(MASK, "0xff")
+    } else {
+        expect(SHOWN, "true 2.5 -3")
+    }
+}
+
+pub struct Version {
+    text: String,
+}
+
+pub literal version(_ source: nv::lang::literals::TextLiteral) -> Version
+    throws nv::lang::literals::LiteralError
+{
+    let text = nv::lang::literals::decode_text(source);
+    if text.starts_with("1.") {
+        Version(text: text)
+    } else {
+        throw(nv::lang::literals::LiteralError::Malformed("not a version: \(nv::text::quoted(text))"))
+    }
+}
+
+function checks() -> Unit {
+    let _root = #:check("root");
+    let _padded = #:check("padded");
+    let _mask = #:check("mask");
+    let _shown = #:check("shown");
+    let _version = #:version("1.2");
+}

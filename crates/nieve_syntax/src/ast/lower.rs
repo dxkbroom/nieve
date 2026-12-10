@@ -1201,7 +1201,8 @@ fn interpolated(
         None => (method(close..close, "build", Vec::new()), span.clone()),
         Some((path, prefix, whole)) => (
             Expr::Call {
-                span: prefix.clone(),
+                // Its own span, so the begin and finish calls are recorded apart.
+                span: whole.clone(),
                 callee: Some(Box::new(Expr::Name(Text {
                     text: Name::new(&format!("{path}::finish")),
                     span: prefix,

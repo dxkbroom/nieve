@@ -668,6 +668,7 @@ pub struct Quoted {
 }
 
 #[meta::doc(#:md("Wraps `text` so that `Display` writes it as a quoted literal."))]
+#[meta::comptime]
 pub function quoted(_ text: String) -> Quoted {
     Quoted(text: text)
 }
@@ -1118,76 +1119,109 @@ pub enum Align {
 // `width`, `fill` and `align`, integers `radix`, `prefix` and `sign`, and floats `places`. `width`
 // counts graphemes, and a longer value is never truncated.
 pub impl nv::op::interpolate for StringBuilder {
+    // Bool and Quoted have concrete overloads so the evaluator, which does not dispatch
+    // `Display` on a generic value, runs them in constants and attributes.
+    #[meta::comptime]
+    function interpolate(var self, _ value: Bool) -> Unit {
+        if value {
+            self.append("true");
+        } else {
+            self.append("false");
+        }
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Quoted) -> Unit {
+        self.append(quote_string(value.text));
+    }
+
     function interpolate<T>(var self, _ value: T) -> Unit when T: Display {
         value.display(into: &self);
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Int8, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Int16, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Int32, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Int64, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Int128, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: UInt8, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: UInt16, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: UInt32, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: UInt64, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: UInt128, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Float32, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(float32_text(value, debug: false), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Float32, places: Int, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(float32_places(value, places), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Float64, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(float64_text(value, debug: false), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Float64, places: Int, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
         self.append(pad(float64_places(value, places), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: String, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
         self.append(pad(value, width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Char, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
         var text = StringBuilder::new();
         text.append_char(value);
         self.append(pad(text.build(), width, fill, align));
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ value: Grapheme, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
         self.append(pad(value.string(), width, fill, align));
     }
@@ -1226,6 +1260,7 @@ pub trait FromInterpolation {
 }
 
 pub impl InterpolationBuilder for StringBuilder {
+    #[meta::comptime]
     function append_literal(var self, _ text: String) -> Unit {
         self.append(text);
     }
@@ -1235,10 +1270,12 @@ pub impl FromInterpolation for String {
     type Builder = StringBuilder;
     effect Build = ;
 
+    #[meta::comptime]
     function begin(literal_length: Int, interpolations: Int) -> StringBuilder {
         StringBuilder::new(capacity: add(literal_length, nv::op::multiply(8, interpolations)))
     }
 
+    #[meta::comptime]
     function finish(_ builder: StringBuilder) -> String {
         builder.build()
     }
@@ -1251,6 +1288,7 @@ pub struct MarkdownBuilder {
 }
 
 impl MarkdownBuilder {
+    #[meta::comptime]
     function write_escaped(var self, _ text: String) -> Unit {
         self.source.append(markdown_escape(text, line_start: self.line_start));
         self.line_start = ends_line(text, otherwise: self.line_start);
@@ -1258,6 +1296,7 @@ impl MarkdownBuilder {
 }
 
 pub impl InterpolationBuilder for MarkdownBuilder {
+    #[meta::comptime]
     function append_literal(var self, _ text: String) -> Unit {
         self.source.append(text);
         self.line_start = ends_line(text, otherwise: self.line_start);
@@ -1268,6 +1307,7 @@ pub impl FromInterpolation for Markdown {
     type Builder = MarkdownBuilder;
     effect Build = ;
 
+    #[meta::comptime]
     function begin(literal_length: Int, interpolations: Int) -> MarkdownBuilder {
         MarkdownBuilder(
             source: StringBuilder::new(capacity: add(literal_length, nv::op::multiply(16, interpolations))),
@@ -1275,16 +1315,26 @@ pub impl FromInterpolation for Markdown {
         )
     }
 
+    #[meta::comptime]
     function finish(_ builder: MarkdownBuilder) -> Markdown {
         Markdown(source: builder.source.build())
     }
 }
 
 pub impl nv::op::interpolate for MarkdownBuilder {
+    #[meta::comptime]
+    function interpolate(var self, _ value: Int) -> Unit {
+        var text = StringBuilder::new();
+        nv::op::interpolate(&text, value);
+        self.write_escaped(text.build());
+    }
+
+    #[meta::comptime]
     function interpolate(var self, _ text: String) -> Unit {
         self.write_escaped(text);
     }
 
+    #[meta::comptime]
     function interpolate(var self, _ markdown: Markdown) -> Unit {
         self.source.append(markdown.source);
         self.line_start = ends_line(markdown.source, otherwise: self.line_start);

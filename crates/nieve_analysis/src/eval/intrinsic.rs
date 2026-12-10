@@ -33,6 +33,30 @@ pub(crate) enum Intrinsic {
     QuoteBytes,
     IsPositional,
     StringIsEmpty,
+    BuilderNew,
+    BuilderAppend,
+    BuilderAppendChar,
+    BuilderByteCount,
+    BuilderIsEmpty,
+    BuilderClear,
+    BuilderBuild,
+    StringGraphemeCount,
+    StringLines,
+    StringSplit,
+    StringTrim,
+    StringUpper,
+    StringLower,
+    CharUpper,
+    CharLower,
+    CharIsAscii,
+    CharIsAlphabetic,
+    CharIsNumeric,
+    CharIsWhitespace,
+    CharScalar,
+    FormatPad,
+    FormatRadix,
+    FormatFloat32Places,
+    FormatFloat64Places,
     StringByteCount,
     StringCharCount,
     StringContains,
@@ -73,6 +97,30 @@ impl Intrinsic {
             "string.equals" => Self::EqualString,
             "string.less_than" => Self::LessString,
             "string.is_empty" => Self::StringIsEmpty,
+            "string_builder.new" => Self::BuilderNew,
+            "string_builder.append" => Self::BuilderAppend,
+            "string_builder.append_char" => Self::BuilderAppendChar,
+            "string_builder.byte_count" => Self::BuilderByteCount,
+            "string_builder.is_empty" => Self::BuilderIsEmpty,
+            "string_builder.clear" => Self::BuilderClear,
+            "string_builder.build" => Self::BuilderBuild,
+            "string.grapheme_count" => Self::StringGraphemeCount,
+            "string.lines" => Self::StringLines,
+            "string.split" => Self::StringSplit,
+            "string.trim" => Self::StringTrim,
+            "string.upper" => Self::StringUpper,
+            "string.lower" => Self::StringLower,
+            "char.upper" => Self::CharUpper,
+            "char.lower" => Self::CharLower,
+            "char.is_ascii" => Self::CharIsAscii,
+            "char.is_alphabetic" => Self::CharIsAlphabetic,
+            "char.is_numeric" => Self::CharIsNumeric,
+            "char.is_whitespace" => Self::CharIsWhitespace,
+            "char.scalar" => Self::CharScalar,
+            "format.pad" => Self::FormatPad,
+            "format.radix" => Self::FormatRadix,
+            "format.float32_places" => Self::FormatFloat32Places,
+            "format.float64_places" => Self::FormatFloat64Places,
             "string.byte_count" => Self::StringByteCount,
             "string.char_count" => Self::StringCharCount,
             "string.contains" => Self::StringContains,
@@ -252,6 +300,92 @@ impl Intrinsic {
             (Self::QuoteBytes, [Value::Bytes(bytes)]) => {
                 Ok(Value::String(super::format::quote_bytes(bytes)))
             }
+            (Self::BuilderNew, [..]) => Ok(Value::String(String::new())),
+            (Self::BuilderAppend, [Value::String(built), Value::String(text)]) => {
+                limited(format!("{built}{text}"))
+            }
+            (Self::BuilderAppendChar, [Value::String(built), Value::Char(value)]) => {
+                limited(format!("{built}{value}"))
+            }
+            (Self::BuilderByteCount, [Value::String(built)]) => Ok(count_value(built.len())),
+            (Self::BuilderIsEmpty, [Value::String(built)]) => Ok(Value::Boolean(built.is_empty())),
+            (Self::BuilderClear, [Value::String(_)]) => Ok(Value::String(String::new())),
+            (Self::BuilderBuild, [Value::String(built)]) => Ok(Value::String(built.clone())),
+            (Self::StringGraphemeCount, [Value::String(text)]) => {
+                use unicode_segmentation::UnicodeSegmentation;
+                Ok(count_value(text.graphemes(true).count()))
+            }
+            (Self::StringLines, [Value::String(text)]) => Ok(Value::List(
+                text.lines().map(|line| Value::String(line.to_owned())).collect(),
+            )),
+            (Self::StringSplit, [Value::String(text), Value::String(separator)]) => {
+                Ok(Value::List(if separator.is_empty() {
+                    vec![Value::String(text.clone())]
+                } else {
+                    text.split(separator.as_str())
+                        .map(|part| Value::String(part.to_owned()))
+                        .collect()
+                }))
+            }
+            (Self::StringTrim, [Value::String(text)]) => Ok(Value::String(text.trim().to_owned())),
+            (Self::StringUpper, [Value::String(text)]) => limited(text.to_uppercase()),
+            (Self::StringLower, [Value::String(text)]) => limited(text.to_lowercase()),
+            (Self::CharUpper, [Value::Char(value)]) => {
+                Ok(Value::String(value.to_uppercase().collect()))
+            }
+            (Self::CharLower, [Value::Char(value)]) => {
+                Ok(Value::String(value.to_lowercase().collect()))
+            }
+            (Self::CharIsAscii, [Value::Char(value)]) => Ok(Value::Boolean(value.is_ascii())),
+            (Self::CharIsAlphabetic, [Value::Char(value)]) => {
+                Ok(Value::Boolean(value.is_alphabetic()))
+            }
+            (Self::CharIsNumeric, [Value::Char(value)]) => Ok(Value::Boolean(value.is_numeric())),
+            (Self::CharIsWhitespace, [Value::Char(value)]) => {
+                Ok(Value::Boolean(value.is_whitespace()))
+            }
+            (Self::CharScalar, [Value::Char(value)]) => Ok(count_value(*value as usize)),
+            (
+                Self::FormatPad,
+                [
+                    Value::String(text),
+                    Value::Integer { negative, magnitude },
+                    Value::Char(fill),
+                    align,
+                ],
+            ) => {
+                let width = if *negative { 0 } else { usize::try_from(*magnitude).unwrap_or(usize::MAX) };
+                if width > 1_048_576 {
+                    return Err(ErrorKind::ValueLimit);
+                }
+                let align = variant_name(align).ok_or(ErrorKind::Unsupported)?;
+                limited(super::format::pad(text, width, *fill, align))
+            }
+            (
+                Self::FormatRadix,
+                [
+                    Value::Integer { negative, magnitude },
+                    radix,
+                    Value::Boolean(prefix),
+                    Value::Boolean(sign),
+                ],
+            ) => {
+                let radix = variant_name(radix).ok_or(ErrorKind::Unsupported)?;
+                Ok(Value::String(super::format::radix(
+                    *negative, *magnitude, radix, *prefix, *sign,
+                )))
+            }
+            (Self::FormatFloat32Places, [Value::Float(bits), Value::Integer { negative: false, magnitude }]) => {
+                let places = usize::try_from(*magnitude).map_err(|_| ErrorKind::ValueLimit)?.min(100);
+                // Float32 values are held widened.
+                #[allow(clippy::cast_possible_truncation)]
+                let value = f64::from_bits(*bits) as f32;
+                Ok(Value::String(format!("{value:.places$}")))
+            }
+            (Self::FormatFloat64Places, [Value::Float(bits), Value::Integer { negative: false, magnitude }]) => {
+                let places = usize::try_from(*magnitude).map_err(|_| ErrorKind::ValueLimit)?.min(100);
+                Ok(Value::String(format!("{:.places$}", f64::from_bits(*bits))))
+            }
             (Self::StringIsEmpty, [Value::String(text)]) => Ok(Value::Boolean(text.is_empty())),
             (Self::StringByteCount, [Value::String(text)]) => Ok(count_value(text.len())),
             (Self::StringCharCount, [Value::String(text)]) => Ok(count_value(text.chars().count())),
@@ -396,6 +530,23 @@ fn compare_integers(
 }
 
 /// Hexadecimal byte pairs, optionally separated by single spaces between pairs.
+/// A string result, held to the 1 MiB value limit.
+fn limited(text: String) -> Result<Value, ErrorKind> {
+    if text.len() > 1_048_576 {
+        Err(ErrorKind::ValueLimit)
+    } else {
+        Ok(Value::String(text))
+    }
+}
+
+/// The variant name of an enum value such as `.Hex`.
+fn variant_name(value: &Value) -> Option<&str> {
+    match value {
+        Value::Variant { name, .. } | Value::TypedVariant { name, .. } => Some(name.as_str()),
+        _ => None,
+    }
+}
+
 /// A non-negative count as an `Int` value.
 fn count_value(count: usize) -> Value {
     Value::Integer {

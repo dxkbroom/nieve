@@ -78,6 +78,22 @@ pub(crate) enum Kind {
     /// A call the host implements: a bodyless function declared in a host package. Only
     /// runtime programs contain it; compile-time evaluation has no host.
     Host(crate::semantic::BodyKey, Vec<Expression>),
+    /// A call of a compile-time callable whose `var` parameters are written back to the caller's
+    /// places when it returns. `call` is a `Kind::Call`.
+    WriteBack {
+        call: Box<Expression>,
+        writes: Vec<(usize, Place)>,
+    },
+    /// Evaluates the expression and stores it in the place; the result is `()`. A mutating
+    /// intrinsic such as `StringBuilder.append` returns its new receiver this way.
+    Mutate(Place, Box<Expression>),
+}
+
+/// A local, or a field path inside one, that a `var` argument names.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Place {
+    pub(crate) name: Name,
+    pub(crate) fields: Vec<Name>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -294,6 +310,8 @@ impl Evaluator<'_> {
                     next,
                 )
             }
+            Kind::WriteBack { call, writes } => self.write_back(call, writes, &term.span, next),
+            Kind::Mutate(place, value) => self.mutate(place, value, &term.span, next),
             Kind::Local(name, fallback) => match self
                 .locals
                 .iter()
@@ -405,6 +423,58 @@ impl Evaluator<'_> {
         }
     }
 
+    /// A call whose writable arguments are stored back into their places.
+    /// Kept out of line so the recursive expression frame stays small.
+    #[inline(never)]
+    fn write_back(
+        &mut self,
+        call: &Expression,
+        writes: &[(usize, Place)],
+        span: &Range<usize>,
+        depth: u16,
+    ) -> Result<Value, Error> {
+        let Kind::Call {
+            target,
+            parameter_count,
+            arguments,
+        } = &call.kind
+        else {
+            return Err(Error {
+                kind: ErrorKind::Unsupported,
+                span: span.clone(),
+            });
+        };
+        let mut values = vec![None; *parameter_count];
+        for (slot, argument) in arguments {
+            values[*slot] = Some(self.expression(argument, depth)?);
+        }
+        let keep: Vec<usize> = writes.iter().map(|(slot, _)| *slot).collect();
+        let (result, finals) = self.invoke_keeping(
+            ProgramKey::Callable(*target),
+            values.iter().map(Option::as_ref),
+            &keep,
+            span,
+            depth,
+        )?;
+        for ((_, place), value) in writes.iter().zip(finals) {
+            self.assign(place, value, span)?;
+        }
+        Ok(result)
+    }
+
+    #[inline(never)]
+    fn mutate(
+        &mut self,
+        place: &Place,
+        value: &Expression,
+        span: &Range<usize>,
+        depth: u16,
+    ) -> Result<Value, Error> {
+        let value = self.expression(value, depth)?;
+        self.assign(place, value, span)?;
+        Ok(Value::Unit)
+    }
+
     fn arm(&mut self, arm: &Arm, value: &Value, depth: u16) -> Result<Option<Value>, Error> {
         if !self.matches(&arm.pattern, value, &arm.value.span, depth)? {
             return Ok(None);
@@ -497,6 +567,33 @@ impl Evaluator<'_> {
         term.map_or(Ok(Value::Unit), |term| self.expression(term, depth))
     }
 
+    /// Store `value` in a local or a field path inside one.
+    fn assign(&mut self, place: &Place, value: Value, span: &Range<usize>) -> Result<(), Error> {
+        let unsupported = || Error {
+            kind: ErrorKind::Unsupported,
+            span: span.clone(),
+        };
+        let mut target: &mut Value = self
+            .locals
+            .iter_mut()
+            .rev()
+            .find(|(binding, _)| *binding == place.name)
+            .map(|(_, value)| value)
+            .ok_or_else(unsupported)?;
+        for field in &place.fields {
+            let Value::Record { fields, .. } = target else {
+                return Err(unsupported());
+            };
+            target = fields
+                .iter_mut()
+                .find(|(name, _)| name == field)
+                .map(|(_, value)| value)
+                .ok_or_else(unsupported)?;
+        }
+        *target = value;
+        Ok(())
+    }
+
     fn invoke<'value>(
         &mut self,
         key: ProgramKey,
@@ -504,6 +601,20 @@ impl Evaluator<'_> {
         span: &Range<usize>,
         depth: u16,
     ) -> Result<Value, Error> {
+        self.invoke_keeping(key, arguments, &[], span, depth)
+            .map(|(value, _)| value)
+    }
+
+    /// Invoke a program and also return the final values of the parameters in `keep`, for
+    /// `var` write-back. Nieve's exclusive access makes copying in and out exact.
+    fn invoke_keeping<'value>(
+        &mut self,
+        key: ProgramKey,
+        arguments: impl IntoIterator<Item = Option<&'value Value>, IntoIter: ExactSizeIterator>,
+        keep: &[usize],
+        span: &Range<usize>,
+        depth: u16,
+    ) -> Result<(Value, Vec<Value>), Error> {
         let error = |kind| Error {
             kind,
             span: span.clone(),
@@ -514,8 +625,11 @@ impl Evaluator<'_> {
             return Err(error(ErrorKind::Unsupported));
         }
         let prior = std::mem::take(&mut self.locals);
-        let result = (|| {
-            for (parameter, argument) in program.parameters.iter().zip(arguments) {
+        let mut positions = vec![None; program.parameters.len()];
+        let result = (|| -> Result<(Value, Vec<Value>), Error> {
+            for (index, (parameter, argument)) in
+                program.parameters.iter().zip(arguments).enumerate()
+            {
                 let value = match argument {
                     Some(value) => {
                         let mut value = copy_value(&mut self.fuel, value, span)?;
@@ -531,10 +645,24 @@ impl Evaluator<'_> {
                     )?,
                 };
                 if let Some(name) = parameter.name {
+                    positions[index] = Some(self.locals.len());
                     self.locals.push((name, value));
                 }
             }
-            self.expression(&program.body, depth)
+            let value = self.expression(&program.body, depth)?;
+            let finals = keep
+                .iter()
+                .map(|&slot| {
+                    positions
+                        .get(slot)
+                        .copied()
+                        .flatten()
+                        .and_then(|position| self.locals.get(position))
+                        .map(|(_, value)| value.clone())
+                        .ok_or_else(|| error(ErrorKind::Unsupported))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((value, finals))
         })();
         self.locals = prior;
         result.map_err(|failure| error(failure.kind))

@@ -166,6 +166,42 @@ pub(crate) fn quote_bytes(value: &[u8]) -> String {
     text
 }
 
+/// Pad `text` to `width` graphemes with `fill`; a longer text is never truncated.
+pub(super) fn pad(text: &str, width: usize, fill: char, align: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    let length = text.graphemes(true).count();
+    let missing = width.saturating_sub(length);
+    let (before, after) = match align {
+        "Left" => (0, missing),
+        "Center" => (missing / 2, missing - missing / 2),
+        _ => (missing, 0),
+    };
+    let mut out = String::with_capacity(text.len() + missing * fill.len_utf8());
+    out.extend(std::iter::repeat_n(fill, before));
+    out.push_str(text);
+    out.extend(std::iter::repeat_n(fill, after));
+    out
+}
+
+/// An integer in `radix` (a `Radix` variant name), with an optional base prefix and sign.
+pub(super) fn radix(negative: bool, magnitude: u128, radix: &str, prefix: bool, sign: bool) -> String {
+    let (marker, digits) = match radix {
+        "Binary" => ("0b", format!("{magnitude:b}")),
+        "Octal" => ("0o", format!("{magnitude:o}")),
+        "Hex" => ("0x", format!("{magnitude:x}")),
+        "HexUpper" => ("0x", format!("{magnitude:X}")),
+        _ => ("", magnitude.to_string()),
+    };
+    let sign = if negative {
+        "-"
+    } else if sign {
+        "+"
+    } else {
+        ""
+    };
+    format!("{sign}{}{digits}", if prefix { marker } else { "" })
+}
+
 /// Escape `text` for Markdown: a backslash before `\`, a backtick, `*`, `_`, `[`, `]`, `<`, `>`,
 /// `&`, `~` and `|` anywhere, and before a leading `#`, `-`, `+` or the dot of `digits.` at the
 /// start of a line. `line_start` says whether `text` begins a line.
@@ -265,5 +301,16 @@ mod tests {
         assert_eq!(markdown_escape("1. a\n- b", false), "1. a\n\\- b");
         assert_eq!(markdown_escape("12. a", true), "12\\. a");
         assert_eq!(markdown_escape("`x` <b>", false), "\\`x\\` \\<b\\>");
+    }
+
+    #[test]
+    fn pads_by_graphemes_and_formats_radixes() {
+        assert_eq!(pad("8080", 6, '0', "Right"), "008080");
+        assert_eq!(pad("ab", 5, '*', "Center"), "*ab**");
+        assert_eq!(pad("e\u{301}", 3, '.', "Left"), "e\u{301}..");
+        assert_eq!(pad("long", 2, ' ', "Right"), "long");
+        assert_eq!(radix(false, 255, "Hex", true, false), "0xff");
+        assert_eq!(radix(true, 5, "Binary", false, false), "-101");
+        assert_eq!(radix(false, 7, "Decimal", false, true), "+7");
     }
 }

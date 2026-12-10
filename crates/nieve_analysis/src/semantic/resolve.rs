@@ -1223,9 +1223,9 @@ pub(crate) fn analyze_scope(
                 })
             {
                 // A method in an impl may be a helper too, such as a target's `check_segment`.
+                // `var` parameters are allowed: the evaluator writes them back to the caller.
                 if owner.is_none()
                     && function.body.is_some()
-                    && info.parameters.iter().all(|parameter| !parameter.mutable)
                     && info.effect_clause.as_ref().is_none_or(|effects| {
                         !effects.may_suspend() && effects.projections.is_empty()
                     })
@@ -1234,7 +1234,7 @@ pub(crate) fn analyze_scope(
                 } else {
                     models[file].report(
                         Code::CompileTimeHelper,
-                        "a compile-time helper needs a body outside an initializer, immutable parameters, and may only throw".into(),
+                        "a compile-time helper needs a body outside an initializer and may only throw".into(),
                         marker.name.span.clone(),
                     );
                 }
@@ -4478,6 +4478,31 @@ impl SemanticModel {
                     },
                     |local| local.kind == BindingKind::Const,
                 ),
+            Expr::VariantShorthand {
+                arguments: None, ..
+            } => true,
+            // An interpolated literal is constant when every hole and label is; its overloads
+            // must then be evaluable, which evaluation checks.
+            Expr::Block(block) if block.is_interpolation() => {
+                block.statements.iter().all(|statement| match statement {
+                    Statement::Expression {
+                        value: Some(Expr::Call {
+                            callee: Some(callee),
+                            arguments,
+                            ..
+                        }),
+                        ..
+                    } if matches!(callee.as_ref(), Expr::Name(name) if name.text == ast::INTERPOLATE_CALLEE) => {
+                        arguments.iter().skip(1).all(|argument| {
+                            argument
+                                .value
+                                .as_ref()
+                                .is_some_and(|value| self.constant_expression(value, body, scope))
+                        })
+                    }
+                    _ => true,
+                })
+            }
             _ => false,
         }
     }
