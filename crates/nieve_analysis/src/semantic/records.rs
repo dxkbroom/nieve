@@ -442,6 +442,8 @@ pub(super) fn collect(
                 Type::EntityRef(kind, key)
             } else if !item.parameters.is_empty()
                 || role.is_some_and(super::lang::LangItem::is_opaque)
+                // A bundled `pub type Name;` is an opaque type whose values only intrinsics make.
+                || modules.core_module(file).is_some()
             {
                 Type::opaque(key, item.parameters.len())
             } else {

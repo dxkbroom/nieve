@@ -516,19 +516,19 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
 
 #[test]
 fn bundled_types_outside_the_prelude_are_imported_or_qualified() {
-    let source = "#![scope::import(nv::text, types: [Text])]
+    let source = "#![scope::import(nv::text, types: [Utf8Error])]
 #![scope::import(nv::fs, as: files)]
-function name(_ value: Text, at path: files::Path) -> nv::text::Text { value }
+function name(_ value: Utf8Error, at path: files::Path) -> nv::text::Utf8Error { value }
 ";
     assert_eq!(codes(source), [] as [&str; 0]);
     assert_eq!(
-        codes("function name(_ value: Text) -> Path { value }"),
+        codes("function name(_ value: Utf8Error) -> Path { value }"),
         [Code::UnknownType, Code::UnknownType]
     );
     assert_eq!(
         codes(indoc! {r#"
-            #![scope::import(nv::text, types: [Text])]
-            struct Text { value: Int }"#}),
+            #![scope::import(nv::text, types: [Utf8Error])]
+            struct Utf8Error { value: Int }"#}),
         [Code::ImportConflict]
     );
     assert_eq!(

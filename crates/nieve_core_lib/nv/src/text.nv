@@ -1,6 +1,7 @@
-// Text types: `String` for quoted literals and `Text` for text values.
+// Text types. `String` is the one text storage type. `Char`, `Grapheme` and `Bytes` are distinct
+// types for scalar values, clusters and raw bytes; nothing converts between them implicitly.
 
-#[meta::doc(#:md("The type of double-quoted string literals. Strings accept Unicode characters and escapes."))]
+#[meta::doc(#:md("Immutable UTF-8 text. It is not iterable: read it through `chars()`, `graphemes()` or `bytes()`."))]
 #[compiler::primitive("string")]
 pub type String;
 
@@ -12,11 +13,6 @@ pub impl nv::op::Equatable for String {
 pub impl nv::op::concat for String {
     #[compiler::intrinsic("string.concat")]
     function concat(self, _ rhs: String) -> String;
-}
-
-#[meta::doc(#:md("A wrapper for text values. Quoted literals have type `String`."))]
-pub struct Text {
-    value: String,
 }
 
 pub impl nv::op::Hashable for String {
@@ -33,27 +29,442 @@ pub impl nv::op::less_than for String {
     function less_than(self, _ rhs: String) -> Bool;
 }
 
-// Markdown text for declaration documentation.
+pub impl nv::op::Ordered for String {
+    function less_than(self, _ rhs: String) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+#[meta::doc(#:md("A Unicode normalization form for `String.normalize`."))]
+pub enum NormalForm {
+    Nfc,
+    Nfd,
+    Nfkc,
+    Nfkd,
+}
+
+#[meta::doc(#:md("A position in a `String`: a byte offset that always lands on a scalar boundary. Only the string methods produce one."))]
+pub type StringIndex;
+
+pub impl nv::op::Equatable for StringIndex {
+    #[compiler::intrinsic("string_index.equals")]
+    function equals(self, _ rhs: StringIndex) -> Bool;
+}
+
+pub impl nv::op::less_than for StringIndex {
+    #[compiler::intrinsic("string_index.less_than")]
+    function less_than(self, _ rhs: StringIndex) -> Bool;
+}
+
+pub impl nv::op::Ordered for StringIndex {
+    function less_than(self, _ rhs: StringIndex) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+impl String {
+    #[meta::doc(#:md("The number of UTF-8 bytes. O(1)."))]
+    #[compiler::intrinsic("string.byte_count")]
+    pub function byte_count(self) -> Int;
+
+    #[meta::doc(#:md("The number of Unicode scalar values. O(n)."))]
+    #[compiler::intrinsic("string.char_count")]
+    pub function char_count(self) -> Int;
+
+    #[meta::doc(#:md("The number of extended grapheme clusters. O(n)."))]
+    #[compiler::intrinsic("string.grapheme_count")]
+    pub function grapheme_count(self) -> Int;
+
+    #[compiler::intrinsic("string.is_empty")]
+    pub function is_empty(self) -> Bool;
+
+    #[meta::doc(#:md("The scalar values, in order."))]
+    #[compiler::intrinsic("string.chars")]
+    pub function chars(self) -> Chars;
+
+    #[meta::doc(#:md("The extended grapheme clusters, in order."))]
+    #[compiler::intrinsic("string.graphemes")]
+    pub function graphemes(self) -> Graphemes;
+
+    #[meta::doc(#:md("The UTF-8 encoding."))]
+    #[compiler::intrinsic("string.bytes")]
+    pub function bytes(self) -> Bytes;
+
+    #[compiler::intrinsic("string.contains")]
+    pub function contains(self, _ needle: String) -> Bool;
+
+    #[compiler::intrinsic("string.starts_with")]
+    pub function starts_with(self, _ prefix: String) -> Bool;
+
+    #[compiler::intrinsic("string.ends_with")]
+    pub function ends_with(self, _ suffix: String) -> Bool;
+
+    #[meta::doc(#:md("The index of the first occurrence of `needle`."))]
+    #[compiler::intrinsic("string.find")]
+    pub function find(self, _ needle: String) -> Option<StringIndex>;
+
+    #[compiler::intrinsic("string.start_index")]
+    pub function start_index(self) -> StringIndex;
+
+    #[compiler::intrinsic("string.end_index")]
+    pub function end_index(self) -> StringIndex;
+
+    #[meta::doc(#:md("The text between two indexes, or `.None` when they are out of order or do not fall on scalar boundaries of this string."))]
+    #[compiler::intrinsic("string.slice")]
+    pub function slice(self, from start: StringIndex, to end: StringIndex) -> Option<String>;
+
+    #[compiler::intrinsic("string.split")]
+    pub function split(self, by separator: String) -> Vec<String>;
+
+    #[meta::doc(#:md("Splits on `\\n` and `\\r\\n` and drops one trailing empty line."))]
+    #[compiler::intrinsic("string.lines")]
+    pub function lines(self) -> Vec<String>;
+
+    #[meta::doc(#:md("Removes Unicode `White_Space` at both ends."))]
+    #[compiler::intrinsic("string.trim")]
+    pub function trim(self) -> String;
+
+    #[meta::doc(#:md("Unicode default case mapping, with no locale. The length may change."))]
+    #[compiler::intrinsic("string.upper")]
+    pub function upper(self) -> String;
+
+    #[meta::doc(#:md("Unicode default case mapping, with no locale. The length may change."))]
+    #[compiler::intrinsic("string.lower")]
+    pub function lower(self) -> String;
+
+    #[compiler::intrinsic("string.normalize")]
+    pub function normalize(self, _ form: NormalForm) -> String;
+}
+
+#[meta::doc(#:md("One Unicode scalar value, written `'a'`. Never a surrogate."))]
+#[compiler::primitive("char")]
+pub type Char;
+
+pub impl nv::op::Equatable for Char {
+    #[compiler::intrinsic("char.equals")]
+    function equals(self, _ rhs: Char) -> Bool;
+}
+
+pub impl nv::op::Hashable for Char {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(char_word(self));
+    }
+}
+
+#[compiler::intrinsic("char.hash")]
+function char_word(_ value: Char) -> nv::num::UInt;
+
+pub impl nv::op::less_than for Char {
+    #[compiler::intrinsic("char.less_than")]
+    function less_than(self, _ rhs: Char) -> Bool;
+}
+
+pub impl nv::op::Ordered for Char {
+    function less_than(self, _ rhs: Char) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+impl Char {
+    #[compiler::intrinsic("char.scalar")]
+    pub function scalar(self) -> UInt32;
+
+    #[meta::doc(#:md("The char for a scalar value, or `.None` for a surrogate or a value above `0x10FFFF`."))]
+    #[compiler::intrinsic("char.from_scalar")]
+    pub function from_scalar(_ value: UInt32) -> Option<Char>;
+
+    #[compiler::intrinsic("char.utf8_length")]
+    pub function utf8_length(self) -> Int;
+
+    #[compiler::intrinsic("char.is_ascii")]
+    pub function is_ascii(self) -> Bool;
+
+    #[compiler::intrinsic("char.is_alphabetic")]
+    pub function is_alphabetic(self) -> Bool;
+
+    #[compiler::intrinsic("char.is_numeric")]
+    pub function is_numeric(self) -> Bool;
+
+    #[compiler::intrinsic("char.is_whitespace")]
+    pub function is_whitespace(self) -> Bool;
+
+    #[compiler::intrinsic("char.digit_value")]
+    pub function digit_value(self, radix: Int = 10) -> Option<Int>;
+
+    #[meta::doc(#:md("A mapping can produce several scalar values, so the result is a `String`."))]
+    #[compiler::intrinsic("char.upper")]
+    pub function upper(self) -> String;
+
+    #[compiler::intrinsic("char.lower")]
+    pub function lower(self) -> String;
+}
+
+// Iteration over the views of a string, and over bytes.
+enum TextIterator<T> {
+    End,
+}
+
+pub impl<T> Iterator<T> for TextIterator<T> {
+    effect Next = ;
+
+    #[compiler::intrinsic("collection.next")]
+    function next(var self) -> Option<T>;
+}
+
+#[meta::doc(#:md("The scalar values of a `String`, from `String.chars`."))]
+pub type Chars;
+
+pub impl Iterable<Char> for Chars {
+    type Iter = TextIterator<Char>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+#[meta::doc(#:md("Exactly one extended grapheme cluster (UAX #29), written `Grapheme \"e\\u{301}\"`. The literal and `Grapheme::of` are the only constructors."))]
+pub type Grapheme;
+
+pub impl nv::op::Equatable for Grapheme {
+    #[compiler::intrinsic("string.equals")]
+    function equals(self, _ rhs: Grapheme) -> Bool;
+}
+
+pub impl nv::op::Hashable for Grapheme {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(hash_word(self.string()));
+    }
+}
+
+pub impl nv::op::less_than for Grapheme {
+    #[compiler::intrinsic("string.less_than")]
+    function less_than(self, _ rhs: Grapheme) -> Bool;
+}
+
+pub impl nv::op::Ordered for Grapheme {
+    function less_than(self, _ rhs: Grapheme) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+impl Grapheme {
+    #[meta::doc(#:md("The cluster, or `.None` unless `text` is exactly one grapheme cluster."))]
+    #[compiler::intrinsic("grapheme.of")]
+    pub function of(_ text: String) -> Option<Grapheme>;
+
+    #[compiler::intrinsic("grapheme.string")]
+    pub function string(self) -> String;
+
+    #[compiler::intrinsic("grapheme.scalars")]
+    pub function scalars(self) -> Vec<Char>;
+}
+
+#[meta::doc(#:md("The grapheme clusters of a `String`, from `String.graphemes`."))]
+pub type Graphemes;
+
+pub impl Iterable<Grapheme> for Graphemes {
+    type Iter = TextIterator<Grapheme>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+#[compiler::intrinsic("grapheme.is_single")]
+function is_single_grapheme(_ text: String) -> Bool;
+
+#[compiler::intrinsic("grapheme.of_checked")]
+function grapheme_unchecked(_ text: String) -> Grapheme;
+
+#[meta::doc(#:md("Builds a `Grapheme` from text that is exactly one cluster."))]
+pub literal Grapheme(_ source: nv::lang::literals::TextLiteral) -> nv::text::Grapheme
+    throws nv::lang::literals::LiteralError
+{
+    let text = nv::lang::literals::decode_text(source);
+    if is_single_grapheme(text) {
+        grapheme_unchecked(text)
+    } else {
+        throw(nv::lang::literals::LiteralError::Malformed("expected exactly one grapheme"))
+    }
+}
+
+#[meta::doc(#:md("An immutable sequence of bytes with no UTF-8 promise, written `b\"ELF\"`. It is not `Display`."))]
+#[compiler::primitive("bytes")]
+pub type Bytes;
+
+#[meta::doc(#:md("Bytes that are not valid UTF-8. `valid_up_to` is the length of the valid prefix."))]
+pub struct Utf8Error {
+    valid_up_to: Int,
+}
+
+pub impl Iterable<Byte> for Bytes {
+    type Iter = TextIterator<Byte>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl Collection<Byte> for Bytes {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: Byte) -> Bool;
+}
+
+pub impl List<Byte> for Bytes {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, at index: Int) -> Option<Byte>;
+}
+
+pub impl FromElements for Bytes {
+    type Element = Byte;
+
+    #[compiler::intrinsic("bytes.from_elements")]
+    function from_elements(_ input: Vec<Byte>) -> Self;
+}
+
+pub impl nv::op::Equatable for Bytes {
+    #[compiler::intrinsic("bytes.equals")]
+    function equals(self, _ rhs: Bytes) -> Bool;
+}
+
+pub impl nv::op::Hashable for Bytes {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(bytes_word(self));
+    }
+}
+
+#[compiler::intrinsic("bytes.hash")]
+function bytes_word(_ value: Bytes) -> nv::num::UInt;
+
+pub impl nv::op::less_than for Bytes {
+    #[compiler::intrinsic("bytes.less_than")]
+    function less_than(self, _ rhs: Bytes) -> Bool;
+}
+
+pub impl nv::op::Ordered for Bytes {
+    function less_than(self, _ rhs: Bytes) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+pub impl nv::op::concat for Bytes {
+    #[compiler::intrinsic("bytes.concat")]
+    function concat(self, _ rhs: Bytes) -> Bytes;
+}
+
+impl Bytes {
+    #[compiler::intrinsic("bytes.from_elements")]
+    pub function from(_ values: Vec<Byte>) -> Bytes;
+
+    #[meta::doc(#:md("The bytes in `[from, to)`, or `.None` when the range is out of bounds or reversed."))]
+    #[compiler::intrinsic("bytes.slice")]
+    pub function slice(self, from start: Int, to end: Int) -> Option<Bytes>;
+
+    #[compiler::intrinsic("bytes.decode_utf8")]
+    pub function decode_utf8(self) -> Result<String, Utf8Error>;
+}
+
+#[compiler::intrinsic("bytes.is_hex")]
+function is_hex(_ text: String) -> Bool;
+
+#[compiler::intrinsic("bytes.from_hex")]
+function bytes_from_hex(_ text: String) -> Bytes;
+
+#[compiler::intrinsic("bytes.is_base64")]
+function is_base64(_ text: String) -> Bool;
+
+#[compiler::intrinsic("bytes.from_base64")]
+function bytes_from_base64(_ text: String) -> Bytes;
+
+#[meta::doc(#:md("Bytes from hexadecimal pairs, such as `#:hex(\"7f 45 4c 46\")`. Spaces between pairs are allowed."))]
+pub literal hex(_ source: nv::lang::literals::TextLiteral) -> Bytes
+    throws nv::lang::literals::LiteralError
+{
+    let text = nv::lang::literals::decode_text(source);
+    if is_hex(text) {
+        bytes_from_hex(text)
+    } else {
+        throw(nv::lang::literals::LiteralError::Malformed("not hexadecimal byte pairs"))
+    }
+}
+
+#[meta::doc(#:md("Bytes from standard base64 with padding (RFC 4648)."))]
+pub literal base64(_ source: nv::lang::literals::TextLiteral) -> Bytes
+    throws nv::lang::literals::LiteralError
+{
+    let text = nv::lang::literals::decode_text(source);
+    if is_base64(text) {
+        bytes_from_base64(text)
+    } else {
+        throw(nv::lang::literals::LiteralError::Malformed("not base64"))
+    }
+}
+
+#[meta::doc(#:md("Markdown source. Written `Markdown \"...\"` or `#:md(\"...\")`. It has no `concat`: join fragments with interpolation."))]
 pub struct Markdown {
     source: String,
 }
 
-pub struct StringBuilder {
-    parts: Vec<String>,
+pub impl nv::op::Equatable for Markdown {
+    function equals(self, _ rhs: Markdown) -> Bool {
+        nv::op::equals(self.source, rhs.source)
+    }
+}
+
+pub impl nv::op::Hashable for Markdown {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(hash_word(self.source));
+    }
+}
+
+pub impl nv::op::less_than for Markdown {
+    function less_than(self, _ rhs: Markdown) -> Bool {
+        nv::op::less_than(self.source, rhs.source)
+    }
+}
+
+pub impl nv::op::Ordered for Markdown {
+    function less_than(self, _ rhs: Markdown) -> Bool {
+        nv::op::less_than(self.source, rhs.source)
+    }
+}
+
+impl Markdown {
+    #[meta::doc(#:md("Markdown that shows `text` literally: Markdown punctuation is backslash-escaped."))]
+    #[compiler::intrinsic("markdown.plain")]
+    pub function plain(_ text: String) -> Markdown;
+}
+
+#[meta::doc(#:md("A growable UTF-8 buffer. `build` shares the buffer with the result; a later write copies first."))]
+pub type StringBuilder;
+
+impl StringBuilder {
+    #[compiler::intrinsic("string_builder.new")]
+    pub function new(capacity: Int = 0) -> StringBuilder;
+
+    #[compiler::intrinsic("string_builder.append")]
+    pub function append(var self, _ text: String) -> Unit;
+
+    #[compiler::intrinsic("string_builder.append_char")]
+    pub function append_char(var self, _ char: Char) -> Unit;
+
+    #[compiler::intrinsic("string_builder.byte_count")]
+    pub function byte_count(self) -> Int;
+
+    #[compiler::intrinsic("string_builder.is_empty")]
+    pub function is_empty(self) -> Bool;
+
+    #[compiler::intrinsic("string_builder.clear")]
+    pub function clear(var self) -> Unit;
+
+    #[compiler::intrinsic("string_builder.build")]
+    pub function build(self) -> String;
 }
 
 #[compiler::lang("default_text_literal")]
 pub literal String(_ source: nv::lang::literals::TextLiteral) -> String {
     nv::lang::literals::decode_text(source)
 }
-
-#[meta::doc(#:md("One Unicode scalar value, written `'a'`."))]
-#[compiler::primitive("char")]
-pub type Char;
-
-#[meta::doc(#:md("An immutable sequence of bytes with no UTF-8 promise, written `b\"ELF\"`."))]
-#[compiler::primitive("bytes")]
-pub type Bytes;
 
 #[compiler::lang("default_char_literal")]
 pub literal Char(_ source: nv::lang::literals::CharLiteral) -> nv::text::Char {
@@ -68,10 +479,4 @@ pub literal Bytes(_ source: nv::lang::literals::BytesLiteral) -> nv::text::Bytes
 #[compiler::lang("documentation_literal")]
 pub literal md(_ source: nv::lang::literals::TextLiteral) -> Markdown {
     Markdown(source: nv::lang::literals::decode_text(source))
-}
-
-pub impl nv::op::Ordered for String {
-    function less_than(self, _ rhs: String) -> Bool {
-        nv::op::less_than(self, rhs)
-    }
 }

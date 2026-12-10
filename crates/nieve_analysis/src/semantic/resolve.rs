@@ -1254,6 +1254,8 @@ pub(crate) fn analyze_scope(
     let mut numeric_literals = HashMap::new();
     let mut text_literals = HashMap::<MethodOwner, Vec<BodyKey>>::new();
     let mut bundled_text_literals = HashMap::new();
+    // Public bundled literal callables such as `hex` are visible by their bare name, as `md` is.
+    let mut public_bundled_literals = Vec::new();
     let mut default_text_literal = None;
     let mut default_char_literal = None;
     let mut default_bytes_literal = None;
@@ -1278,6 +1280,13 @@ pub(crate) fn analyze_scope(
         });
         if let Some(owner) = text_owner {
             text_literals.entry(owner).or_default().push(function.body);
+            if function.public
+                && modules.core_module(file).is_some()
+                && function.type_parameters.is_empty()
+                && let Some(name) = &declaration.name
+            {
+                public_bundled_literals.push((name.text, function.body));
+            }
         }
         let text_role = match function.role {
             Some(CallableRole::DefaultTextLiteral) => Some((
@@ -1367,6 +1376,9 @@ pub(crate) fn analyze_scope(
                     .map_or(declaration.span.clone(), |name| name.span.clone()),
             );
         }
+    }
+    for (name, body) in public_bundled_literals {
+        bundled_text_literals.entry(name).or_insert(body);
     }
     let attribute_imports = super::imports::resolve_imports(
         &modules,

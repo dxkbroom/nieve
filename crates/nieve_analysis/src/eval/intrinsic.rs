@@ -19,6 +19,12 @@ pub(crate) enum Intrinsic {
     DecodeText,
     DecodeChar,
     DecodeBytes,
+    GraphemeIsSingle,
+    GraphemeOf,
+    BytesIsHex,
+    BytesFromHex,
+    BytesIsBase64,
+    BytesFromBase64,
     IntegerFits,
     IntegerValue,
     Float32Value,
@@ -54,6 +60,12 @@ impl Intrinsic {
             "literal.decode_text" => Self::DecodeText,
             "literal.decode_char" => Self::DecodeChar,
             "literal.decode_bytes" => Self::DecodeBytes,
+            "grapheme.is_single" => Self::GraphemeIsSingle,
+            "grapheme.of_checked" => Self::GraphemeOf,
+            "bytes.is_hex" => Self::BytesIsHex,
+            "bytes.from_hex" => Self::BytesFromHex,
+            "bytes.is_base64" => Self::BytesIsBase64,
+            "bytes.from_base64" => Self::BytesFromBase64,
             "literal.integer_fits" => Self::IntegerFits,
             "literal.integer_value" => Self::IntegerValue,
             "literal.float32_value" => Self::Float32Value,
@@ -109,9 +121,16 @@ impl Intrinsic {
             (Self::Throw, [value]) => {
                 let message = match value {
                     Value::String(message) => Some(message.clone()),
-                    Value::Variant { name, .. } | Value::TypedVariant { name, .. } => {
-                        Some(name.to_string())
+                    Value::Variant {
+                        name, arguments, ..
                     }
+                    | Value::TypedVariant {
+                        name, arguments, ..
+                    } => Some(match arguments.as_slice() {
+                        // A variant carrying one message, such as `Malformed("...")`, shows it.
+                        [(_, Value::String(detail))] => format!("{name}: {detail}"),
+                        _ => name.to_string(),
+                    }),
                     Value::Record { owner, .. } => Some(owner.name.to_string()),
                     _ => None,
                 };
@@ -135,6 +154,24 @@ impl Intrinsic {
                     _ => Err(ErrorKind::MalformedText),
                 }
             }
+            (Self::GraphemeIsSingle, [Value::String(text)]) => {
+                use unicode_segmentation::UnicodeSegmentation;
+                Ok(Value::Boolean(text.graphemes(true).count() == 1))
+            }
+            // A grapheme is held as its text; the type keeps it apart from `String`.
+            (Self::GraphemeOf, [Value::String(text)]) => Ok(Value::String(text.clone())),
+            (Self::BytesIsHex, [Value::String(text)]) => {
+                Ok(Value::Boolean(hex_bytes(text).is_some()))
+            }
+            (Self::BytesFromHex, [Value::String(text)]) => hex_bytes(text)
+                .map(Value::Bytes)
+                .ok_or(ErrorKind::MalformedText),
+            (Self::BytesIsBase64, [Value::String(text)]) => {
+                Ok(Value::Boolean(base64_bytes(text).is_some()))
+            }
+            (Self::BytesFromBase64, [Value::String(text)]) => base64_bytes(text)
+                .map(Value::Bytes)
+                .ok_or(ErrorKind::MalformedText),
             (
                 Self::IntegerFits,
                 [
@@ -250,5 +287,91 @@ fn compare_integers(
         (false, true) => std::cmp::Ordering::Greater,
         (true, true) => right.cmp(&left),
         (false, false) => left.cmp(&right),
+    }
+}
+
+/// Hexadecimal byte pairs, optionally separated by single spaces between pairs.
+fn hex_bytes(text: &str) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(text.len() / 2);
+    let mut rest = text.as_bytes();
+    while !rest.is_empty() {
+        if !bytes.is_empty() && rest[0] == b' ' {
+            rest = &rest[1..];
+        }
+        let [high, low, tail @ ..] = rest else {
+            return None;
+        };
+        let high = char::from(*high).to_digit(16)?;
+        let low = char::from(*low).to_digit(16)?;
+        bytes.push(u8::try_from(high * 16 + low).ok()?);
+        rest = tail;
+    }
+    Some(bytes)
+}
+
+/// Standard base64 with padding (RFC 4648, section 4).
+fn base64_bytes(text: &str) -> Option<Vec<u8>> {
+    fn digit(byte: u8) -> Option<u32> {
+        Some(u32::from(match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        }))
+    }
+    let input = text.as_bytes();
+    if !input.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(input.len() / 4 * 3);
+    let (chunks, _) = input.as_chunks::<4>();
+    let last = chunks.len().saturating_sub(1);
+    for (index, chunk) in chunks.iter().enumerate() {
+        let padding = chunk.iter().rev().take_while(|byte| **byte == b'=').count();
+        if padding > 2 || (padding > 0 && index != last) {
+            return None;
+        }
+        let mut group = 0u32;
+        for &byte in &chunk[..4 - padding] {
+            group = group << 6 | digit(byte)?;
+        }
+        group <<= 6 * padding;
+        let [_, first, second, third] = group.to_be_bytes();
+        let decoded = [first, second, third];
+        let kept = 3 - padding;
+        // Canonical form: bits dropped by padding must be zero.
+        if decoded[kept..].iter().any(|byte| *byte != 0) {
+            return None;
+        }
+        bytes.extend_from_slice(&decoded[..kept]);
+    }
+    Some(bytes)
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::{base64_bytes, hex_bytes};
+
+    #[test]
+    fn hex_pairs() {
+        assert_eq!(hex_bytes("7f 45 4c 46"), Some(vec![0x7f, 0x45, 0x4c, 0x46]));
+        assert_eq!(hex_bytes("7f454C46"), Some(vec![0x7f, 0x45, 0x4c, 0x46]));
+        assert_eq!(hex_bytes(""), Some(Vec::new()));
+        assert_eq!(hex_bytes("7g"), None);
+        assert_eq!(hex_bytes("7"), None);
+        assert_eq!(hex_bytes(" 7f"), None);
+    }
+
+    #[test]
+    fn base64_padded() {
+        assert_eq!(base64_bytes("TWFu"), Some(b"Man".to_vec()));
+        assert_eq!(base64_bytes("TWE="), Some(b"Ma".to_vec()));
+        assert_eq!(base64_bytes("TQ=="), Some(b"M".to_vec()));
+        assert_eq!(base64_bytes(""), Some(Vec::new()));
+        assert_eq!(base64_bytes("TQ"), None);
+        assert_eq!(base64_bytes("TR=="), None);
+        assert_eq!(base64_bytes("TQ==TWFu"), None);
     }
 }
