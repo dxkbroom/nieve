@@ -46,3 +46,18 @@ pub attribute command(path: Vec<String> = []);
 pub trait FromArg {
     function from_arg(_ text: String) -> Self;
 }
+
+/// Map an entry return value to a process exit status.
+pub trait ExitStatus {
+    function exit_status(self) -> Int;
+}
+
+impl ExitStatus for Int {
+    function exit_status(self) -> Int { self }
+}
+
+impl ExitStatus for Bool {
+    function exit_status(self) -> Int {
+        if self { 0 } else { 1 }
+    }
+}
