@@ -1,0 +1,25 @@
+{
+  "$schema": "./schema/nieve.schema.json",
+  "root": true,
+  "files": {
+    "ignore": [
+      "target/**",
+      "site/**",
+      "examples/syntax/invalid/**",
+      "examples/**/invalid/**",
+    ],
+  },
+  "hosts": {
+    "engine": "examples/host/engine",
+    "files": "examples/host/files",
+    "net": "examples/host/net",
+  },
+  "lint": {
+    "rules": {
+      "recommended": true,
+    },
+  },
+  "format": {
+    "line_width": 100,
+  },
+}

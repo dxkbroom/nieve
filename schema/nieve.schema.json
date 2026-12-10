@@ -1,0 +1,466 @@
+{
+  "$defs": {
+    "AnalyzeConfig": {
+      "additionalProperties": false,
+      "description": "Workspace-wide analysis settings (consumed later by `nieve lint`).",
+      "properties": {
+        "layers": {
+          "items": true,
+          "type": "array"
+        },
+        "unused_pub": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "CheckConfig": {
+      "additionalProperties": false,
+      "description": "Levels for the compiler's own diagnostics.",
+      "properties": {
+        "rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleGroups"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "FilesConfig": {
+      "additionalProperties": false,
+      "description": "Include / ignore globs for tools that process source files.",
+      "properties": {
+        "ignore": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "include": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "FixKind": {
+      "description": "How far a rule's fixes may go under `--write`.",
+      "enum": [
+        "none",
+        "safe",
+        "unsafe"
+      ],
+      "type": "string"
+    },
+    "FormatConfig": {
+      "additionalProperties": false,
+      "description": "Formatter options (schema only until `nieve fmt`).",
+      "properties": {
+        "indent_style": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "indent_width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "line_ending": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line_width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LintConfig": {
+      "additionalProperties": false,
+      "description": "Lint rule configuration: groups, categories, and plugin paths.",
+      "properties": {
+        "categories": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RuleLevel"
+          },
+          "description": "Category → level overrides (oxc-style tags).",
+          "type": "object"
+        },
+        "plugins": {
+          "description": "Opt-in directories or packages that contribute lint rules (Q9).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleGroups"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LspConfig": {
+      "additionalProperties": false,
+      "description": "Language server preferences.",
+      "properties": {
+        "inlay_hints": true
+      },
+      "type": "object"
+    },
+    "OverrideConfig": {
+      "additionalProperties": false,
+      "description": "Per-glob section overrides applied in order.",
+      "properties": {
+        "analyze": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnalyzeConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FormatConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ignore": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "include": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "lint": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LintConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RuleConfiguration": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RuleLevel"
+        },
+        {
+          "$ref": "#/$defs/RuleOptions"
+        }
+      ],
+      "description": "A rule level string or a full options object."
+    },
+    "RuleGroups": {
+      "additionalProperties": {
+        "additionalProperties": {
+          "$ref": "#/$defs/RuleConfiguration"
+        },
+        "type": "object"
+      },
+      "description": "Named rule groups (`nv`, plugin groups, …) plus the `recommended` toggle.",
+      "properties": {
+        "recommended": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RuleLevel": {
+      "description": "Diagnostic level for a lint or check rule.",
+      "enum": [
+        "off",
+        "info",
+        "warn",
+        "error"
+      ],
+      "type": "string"
+    },
+    "RuleOptions": {
+      "additionalProperties": false,
+      "description": "Full per-rule configuration.",
+      "properties": {
+        "fix": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "level": {
+          "$ref": "#/$defs/RuleLevel"
+        },
+        "options": true
+      },
+      "required": [
+        "level"
+      ],
+      "type": "object"
+    },
+    "RunConfig": {
+      "additionalProperties": false,
+      "description": "Run ceilings and trust mode.",
+      "properties": {
+        "grants": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "trust": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ShellConfig": {
+      "additionalProperties": false,
+      "description": "Interactive shell preferences (usually in the user file).",
+      "properties": {
+        "completion": true,
+        "edit_mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt": true,
+        "usage_path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "TestConfig": {
+      "additionalProperties": false,
+      "description": "Test discovery and runner settings.",
+      "properties": {
+        "include": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "retries": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timeout": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "nieve.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Project configuration loaded from `nieve.jsonc` / `nieve.json`.",
+  "properties": {
+    "$schema": {
+      "description": "JSON Schema URL or path for editor validation.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "analyze": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AnalyzeConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "check": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CheckConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extends": {
+      "description": "Config files or presets merged before this file.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "files": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FilesConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "format": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FormatConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hosts": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Host packages by import name → directory path.",
+      "type": "object"
+    },
+    "lint": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LintConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "lsp": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LspConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "overrides": {
+      "items": {
+        "$ref": "#/$defs/OverrideConfig"
+      },
+      "type": "array"
+    },
+    "root": {
+      "description": "When true, stop walking parent directories for more config files.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "run": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "shell": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShellConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TestConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "title": "Configuration",
+  "type": "object"
+}

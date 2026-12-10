@@ -172,6 +172,14 @@ cmd lsp help="Start or query the language server" subcommand_required=#true {
     example "nieve lsp completion examples/syntax/valid/function_syntax.nv 2:7" help="Inspect completion candidates from the terminal"
     example "nieve lsp symbols examples/syntax/valid/function_syntax.nv" help="List functions and parameters from the terminal"
 }
+cmd schema help="Print generated JSON Schemas" subcommand_required=#true {
+    flag "-h --help" help="Print help" action=help builtin=#true
+    cmd config help="Print the JSON Schema for `nieve.jsonc` / `nieve.json`" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        example "nieve schema config" help="Write the schema that editors resolve from $schema"
+    }
+    example "nieve schema config" help="Print the JSON Schema for nieve.jsonc"
+}
 cmd completion help="Print a shell completion script" {
     flag "-h --help" help="Print help" action=help builtin=#true
     arg <SHELL> help="Shell to generate completions for" {

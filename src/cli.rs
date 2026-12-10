@@ -4,6 +4,7 @@ mod completion;
 mod docs;
 mod lsp;
 mod run;
+mod schema;
 mod tree;
 
 use std::process::ExitCode;
@@ -14,6 +15,7 @@ use completion::Completion;
 use docs::Docs;
 use lsp::Lsp;
 use run::Run;
+use schema::Schema;
 use tree::Tree;
 
 /// Inspect and check Nieve source code
@@ -40,6 +42,8 @@ enum Commands {
     Docs(Docs),
     /// Start or query the language server
     Lsp(Lsp),
+    /// Print generated JSON Schemas
+    Schema(Schema),
     /// Print a shell completion script
     Completion(Completion),
 }
@@ -63,6 +67,7 @@ impl Cli {
             Commands::Run(command) => return command.run(),
             Commands::Docs(command) => command.run()?,
             Commands::Lsp(command) => command.run()?,
+            Commands::Schema(command) => command.run()?,
             Commands::Completion(command) => command.run(),
         }
         Ok(ExitCode::SUCCESS)
