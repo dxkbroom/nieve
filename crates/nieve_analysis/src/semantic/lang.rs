@@ -83,6 +83,7 @@ roles! {
     Display => "display",
     InterpolationBuilder => "interpolation_builder",
     FromInterpolation => "from_interpolation",
+    InterpolationSegments => "interpolation_segments",
     Debug => "debug",
     Infallible => "infallible",
     IntegerLiteral => "integer_literal",
@@ -186,6 +187,7 @@ pub(crate) enum LangItem {
     Display,
     InterpolationBuilder,
     FromInterpolation,
+    InterpolationSegments,
     Debug,
     Entry,
     NonSuspending,
@@ -235,6 +237,7 @@ impl LangItem {
             Self::Display => "display",
             Self::InterpolationBuilder => "interpolation_builder",
             Self::FromInterpolation => "from_interpolation",
+            Self::InterpolationSegments => "interpolation_segments",
             Self::Debug => "debug",
             Self::Entry => "entry",
             Self::NonSuspending => "non_suspending",
@@ -296,6 +299,7 @@ impl LangItem {
             Role::Display => Self::Display,
             Role::InterpolationBuilder => Self::InterpolationBuilder,
             Role::FromInterpolation => Self::FromInterpolation,
+            Role::InterpolationSegments => Self::InterpolationSegments,
             Role::Debug => Self::Debug,
             Role::Entry => Self::Entry,
             Role::NonSuspending => Self::NonSuspending,
@@ -343,6 +347,7 @@ impl LangItem {
                 | Self::Display
                 | Self::InterpolationBuilder
                 | Self::FromInterpolation
+                | Self::InterpolationSegments
                 | Self::Debug
                 | Self::NonSuspending
                 | Self::Infallible,
@@ -378,6 +383,7 @@ impl LangItem {
             | Self::Display
             | Self::InterpolationBuilder
             | Self::FromInterpolation
+            | Self::InterpolationSegments
             | Self::Debug
             | Self::NonSuspending
             | Self::Infallible

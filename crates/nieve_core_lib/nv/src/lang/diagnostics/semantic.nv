@@ -5,6 +5,10 @@
 #[diagnostic::level(.Error)]
 pub diagnostic ambiguous_call;
 
+#[meta::doc(#:md("A target's `check_segment` rejected a fixed text part of a prefixed literal."))]
+#[diagnostic::level(.Error)]
+pub diagnostic interpolation_segment;
+
 #[meta::doc(#:md("A prefixed interpolated literal names a type that does not implement `FromInterpolation`. Literal callables run at compile time and cannot take `\\(...)`."))]
 #[diagnostic::level(.Error)]
 pub diagnostic interpolation_target;

@@ -48,6 +48,8 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 ## `nv::semantic`
 
 - `nv::semantic::ambiguous_call` (error): More than one overload matches a call equally well.
+- `nv::semantic::interpolation_segment` (error): A target's `check_segment` rejected a fixed text
+  part of a prefixed literal.
 - `nv::semantic::interpolation_target` (error): A prefixed interpolated literal names a type that
   does not implement `FromInterpolation`. Literal callables run at compile time and cannot take
   `\(...)`.

@@ -43,7 +43,117 @@ pub(super) fn typed_target(block: &Block) -> Option<(&str, Range<usize>)> {
     Some((path, span.clone()))
 }
 
+/// One decoded text part of a prefixed literal, for `InterpolationSegments`.
+pub(super) struct Segment<'a> {
+    pub(super) span: Range<usize>,
+    /// The part as written, to map a decoded range back when the two agree.
+    pub(super) raw: &'a str,
+    pub(super) decoded: String,
+    /// The `SegmentPosition` variant.
+    pub(super) position: &'static str,
+}
+
 impl SemanticModel {
+    /// Run `check_segment` on each part when `target` implements `InterpolationSegments`, and
+    /// report a thrown `SegmentError` at its range. A part whose written form differs from its
+    /// decoded text, because of escapes or a margin, reports on the whole part.
+    pub(super) fn check_segments(
+        &mut self,
+        target: &Type,
+        segments: &[Segment<'_>],
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) {
+        if segments.is_empty() || body.function.phase != crate::ast::CallablePhase::Runtime {
+            return;
+        }
+        let Some(Type::Trait(role)) = scope
+            .resolver
+            .lang_type(super::LangItem::InterpolationSegments)
+        else {
+            return;
+        };
+        let role = role.key;
+        let Some(check) = scope
+            .resolver
+            .trait_implementations(target)
+            .into_iter()
+            .find(|conformance| conformance.trait_type.key == role)
+            .and_then(|conformance| {
+                conformance
+                    .methods
+                    .into_iter()
+                    .find_map(|(name, key)| (name.as_str() == "check_segment").then_some(key))
+            })
+        else {
+            return;
+        };
+        let Some(Type::Enum(positions)) = scope
+            .resolver
+            .function(check)
+            .parameters
+            .get(1)
+            .and_then(|parameter| parameter.ty.clone())
+        else {
+            return;
+        };
+        for segment in segments {
+            let at = |kind| crate::eval::Expression {
+                span: segment.span.clone(),
+                kind,
+            };
+            let call = at(crate::eval::Kind::Call {
+                target: check,
+                parameter_count: 2,
+                arguments: vec![
+                    (
+                        0,
+                        at(crate::eval::Kind::Value(crate::eval::Value::TextLiteral(
+                            crate::eval::quote_text(&segment.decoded),
+                        ))),
+                    ),
+                    (
+                        1,
+                        at(crate::eval::Kind::Variant(
+                            positions.key,
+                            super::Name::new(segment.position),
+                            Vec::new(),
+                        )),
+                    ),
+                ],
+            });
+            let Some(Err(error)) = scope.resolver.evaluate_literal(call) else {
+                continue;
+            };
+            let diagnostic = match error.kind {
+                crate::eval::ErrorKind::ThrownRange(message, start, length) => {
+                    let span = if segment.raw == segment.decoded {
+                        let offset = |chars: usize| {
+                            segment
+                                .decoded
+                                .char_indices()
+                                .nth(chars)
+                                .map_or(segment.decoded.len(), |(at, _)| at)
+                        };
+                        let from = offset(start);
+                        let to = offset(start.saturating_add(length)).max(from);
+                        segment.span.start + from..segment.span.start + to
+                    } else {
+                        segment.span.clone()
+                    };
+                    Code::InterpolationSegment.diagnostic(message, span)
+                }
+                // Other throws and limits are the check's own failures; a body the evaluator
+                // cannot run yet is not the literal's fault, so it reports nothing.
+                crate::eval::ErrorKind::InvalidCallable | crate::eval::ErrorKind::Unsupported => {
+                    continue;
+                }
+                _ => super::evaluation::diagnostic(error),
+            };
+            self.diagnostics.push(diagnostic);
+        }
+    }
+
     /// Check that the prefix of `T "...\\(x)..."` implements `FromInterpolation` before the
     /// lowered `T::begin` ... `T::finish` block resolves, so a missing impl is one diagnostic.
     pub(super) fn resolve_interpolation_target(
@@ -65,15 +175,14 @@ impl SemanticModel {
             Some(if info.parameters.is_empty() {
                 Type::Builtin(info.primitive)
             } else {
-                Type::Applied(info.primitive, vec![Type::Hole; info.parameters.len()].into())
+                Type::Applied(
+                    info.primitive,
+                    vec![Type::Hole; info.parameters.len()].into(),
+                )
             })
         });
         let Some(target) = target else {
-            self.report(
-                Code::UnknownType,
-                format!("unknown type `{path}`"),
-                prefix,
-            );
+            self.report(Code::UnknownType, format!("unknown type `{path}`"), prefix);
             return None;
         };
         let conforms = match scope.resolver.lang_type(super::LangItem::FromInterpolation) {
@@ -96,6 +205,58 @@ impl SemanticModel {
                 prefix,
             );
             return None;
+        }
+        let parts: Vec<_> = block
+            .statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Expression {
+                    value: Some(Expr::Call { arguments, .. }),
+                    ..
+                } => match arguments
+                    .first()
+                    .and_then(|argument| argument.value.as_ref())
+                {
+                    Some(Expr::InterpolationText {
+                        span,
+                        literal,
+                        holes,
+                        index,
+                        ..
+                    }) => Some((span.clone(), literal, holes, *index)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        if let Some((_, literal, holes, _)) = parts.first()
+            && let Ok(decoded) =
+                crate::semantic::literals::interpolation_parts(&literal.text, holes)
+        {
+            let count = holes.len();
+            let segments = parts
+                .iter()
+                .map(|(span, literal, _, index)| {
+                    let position = match *index {
+                        _ if count == 0 => "Only",
+                        0 => "First",
+                        index if index == count => "Last",
+                        _ => "Between",
+                    };
+                    let raw = span
+                        .start
+                        .checked_sub(literal.span.start)
+                        .and_then(|start| literal.text.get(start..start + span.len()))
+                        .unwrap_or_default();
+                    Segment {
+                        span: span.clone(),
+                        raw,
+                        decoded: decoded.get(*index).cloned().unwrap_or_default(),
+                        position,
+                    }
+                })
+                .collect::<Vec<_>>();
+            self.check_segments(&target, &segments, body, scope);
         }
         let span = block.span.clone();
         let outer = self.hooked_expression.replace(span);
@@ -171,7 +332,10 @@ impl SemanticModel {
                 span.clone(),
             );
         }
-        let target = match arguments.first().and_then(|argument| argument.value.as_ref()) {
+        let target = match arguments
+            .first()
+            .and_then(|argument| argument.value.as_ref())
+        {
             Some(Expr::Borrow { target, .. }) => match target.as_ref() {
                 Expr::Name(name) => name
                     .text

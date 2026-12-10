@@ -11,6 +11,11 @@ use nieve_base::Name;
 pub(crate) use crate::semantic::constant::ConstValue as Value;
 pub(crate) use intrinsic::Intrinsic;
 
+/// A plain string literal whose decoded text is `text`, for checks that take a `TextLiteral`.
+pub(crate) fn quote_text(text: &str) -> String {
+    format::quote_string(text)
+}
+
 pub(crate) fn check_default_number(
     primitive: crate::semantic::Primitive,
     source: &str,
@@ -129,6 +134,9 @@ pub(crate) enum ErrorKind {
     Thrown(Option<String>),
     /// The host refused or failed a call.
     Host(String),
+    /// A thrown record with `message`, `start` and `length` fields, such as `SegmentError`:
+    /// the message and a range of decoded characters.
+    ThrownRange(String, usize, usize),
 }
 
 pub(crate) type Evaluate<'a> = dyn Fn(Expression) -> Result<Value, Error> + 'a;

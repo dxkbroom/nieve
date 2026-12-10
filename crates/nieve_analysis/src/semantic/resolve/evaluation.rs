@@ -595,12 +595,23 @@ impl SemanticModel {
             _ => None,
         };
         let Some((binding, input_span)) = binding else {
-            self.report(
-                Code::LiteralArgument,
-                "this literal callable needs one unlabeled source token of its declared input type"
-                    .into(),
-                span.clone(),
+            let interpolated = matches!(
+                arguments,
+                [Argument { value: Some(Expr::Block(block)), .. }] if block.is_interpolation()
             );
+            let message = if interpolated {
+                format!(
+                    "a literal callable receives source text at compile time and cannot take `\\(...)`; write `{0} \"...\"` when `{0}` implements `FromInterpolation`",
+                    function
+                        .return_type
+                        .as_ref()
+                        .map_or_else(|| "T".to_owned(), ToString::to_string)
+                )
+            } else {
+                "this literal callable needs one unlabeled source token of its declared input type"
+                    .into()
+            };
+            self.report(Code::LiteralArgument, message, span.clone());
             return None;
         };
         let types = types.unwrap_or_default();
@@ -792,7 +803,7 @@ impl LiteralCall {
         }
         if let Some((target, span)) = &self.numeric {
             let message = match error.kind {
-                ErrorKind::Thrown(_) | ErrorKind::Overflow => {
+                ErrorKind::Thrown(_) | ErrorKind::ThrownRange(..) | ErrorKind::Overflow => {
                     Some(format!("numeric literal is out of range for `{target}`"))
                 }
                 ErrorKind::NonDecimal => Some(format!("`{target}` requires decimal input")),
@@ -802,7 +813,10 @@ impl LiteralCall {
                 return Code::NumericLiteral.diagnostic(message, span.clone());
             }
         }
-        let thrown = matches!(error.kind, ErrorKind::Thrown(_));
+        let thrown = matches!(
+            error.kind,
+            ErrorKind::Thrown(_) | ErrorKind::ThrownRange(..)
+        );
         let mut diagnostic = diagnostic(error);
         if thrown {
             diagnostic.code = Code::LiteralThrown.as_str();
@@ -870,6 +884,10 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             "attribute reflection depends on its own result".into(),
         ),
         ErrorKind::Host(message) => (Code::EvalThrown, format!("host call failed: {message}")),
+        ErrorKind::ThrownRange(message, ..) => (
+            Code::EvalThrown,
+            format!("compile-time expression threw: {message}"),
+        ),
         ErrorKind::Thrown(message) => (
             Code::EvalThrown,
             message.map_or_else(

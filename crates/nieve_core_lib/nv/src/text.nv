@@ -1305,3 +1305,24 @@ function markdown_escape(_ text: String, line_start: Bool) -> String;
 // Whether `text` ends with a line break; `otherwise` when it is empty.
 #[compiler::intrinsic("format.ends_line")]
 function ends_line(_ text: String, otherwise: Bool) -> Bool;
+
+#[meta::doc(#:md("Checks the fixed text of a `T \"...\"` literal at compile time. The checker calls `check_segment` once per decoded text part and reports a thrown `SegmentError` at its range."))]
+#[compiler::lang("interpolation_segments")]
+pub trait InterpolationSegments {
+    function check_segment(_ text: nv::lang::literals::TextLiteral, at position: SegmentPosition) -> Unit throws SegmentError;
+}
+
+#[meta::doc(#:md("Where a text part sits among the holes. `Only` is a literal with no holes."))]
+pub enum SegmentPosition {
+    Only,
+    First,
+    Between,
+    Last,
+}
+
+#[meta::doc(#:md("A malformed text part: `start` and `length` count decoded characters within it."))]
+pub struct SegmentError {
+    message: String,
+    start: Int,
+    length: Int,
+}

@@ -137,6 +137,27 @@ impl Intrinsic {
                 Ok(Value::CodeObject(module.clone()))
             }
             (Self::Throw, [value]) => {
+                if let Value::Record { fields, .. } = value {
+                    let field = |wanted: &str| {
+                        fields
+                            .iter()
+                            .find(|(name, _)| name.as_str() == wanted)
+                            .map(|(_, value)| value)
+                    };
+                    let count = |value: Option<&Value>| match value {
+                        Some(Value::Integer {
+                            negative: false,
+                            magnitude,
+                        }) => usize::try_from(*magnitude).ok(),
+                        _ => None,
+                    };
+                    if let Some(Value::String(message)) = field("message")
+                        && let Some(start) = count(field("start"))
+                        && let Some(length) = count(field("length"))
+                    {
+                        return Err(ErrorKind::ThrownRange(message.to_string(), start, length));
+                    }
+                }
                 let message = match value {
                     Value::String(message) => Some(message.clone()),
                     Value::Variant {
