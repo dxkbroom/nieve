@@ -376,6 +376,20 @@ impl SemanticModel {
                 "interpolating a `String` alone copies it; use the value".into(),
                 span.clone(),
             );
+            // `"\(s)"` becomes `s`: drop the quote and `\(` before the value and `)"` after it.
+            if let Some(value) = arguments[1].value.as_ref()
+                && let Some(diagnostic) = self.diagnostics.last().cloned()
+            {
+                let value = super::expression_span(value);
+                self.call_fixes.push(super::super::model::CallFix {
+                    diagnostic,
+                    label: "the value itself".into(),
+                    edits: vec![
+                        (span.start.saturating_sub(1)..value.start, String::new()),
+                        (value.end..span.end + 1, String::new()),
+                    ],
+                });
+            }
         }
         let target = match arguments
             .first()
@@ -441,7 +455,32 @@ impl SemanticModel {
                 };
             }
         }
+        self.debug_fixes(first, arguments);
         result
+    }
+
+    /// Offers `\(debug(value))` for each `not_interpolatable` diagnostic of this hole.
+    fn debug_fixes(&mut self, first: usize, arguments: &[Argument]) {
+        let Some(value) = arguments
+            .get(1)
+            .and_then(|argument| argument.value.as_ref())
+        else {
+            return;
+        };
+        let value = super::expression_span(value);
+        let fixes: Vec<_> = self.diagnostics[first..]
+            .iter()
+            .filter(|diagnostic| diagnostic.code == Code::NotInterpolatable.as_str())
+            .map(|diagnostic| super::super::model::CallFix {
+                diagnostic: diagnostic.clone(),
+                label: "`debug(...)`".into(),
+                edits: vec![
+                    (value.start..value.start, "debug(".into()),
+                    (value.end..value.end, ")".into()),
+                ],
+            })
+            .collect();
+        self.call_fixes.extend(fixes);
     }
 }
 
