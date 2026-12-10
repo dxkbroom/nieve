@@ -48,7 +48,27 @@ nieve complete echo.nv -- echo --l
 `nieve complete` prints one candidate per line for a partial script command line, using the same
 projected spec that parsing and help use.
 
+## Subcommands
+
+A `#[cli::subcommands]` enum parameter of `main` becomes the command tree: each variant is a
+`cmd`, `#[cli::args]` structs and inline fields become that command's flags and positionals,
+`#[cli::subcommand]` nests another group (`Option<E>` optional, bare `E` required),
+`#[cli::default]` sets the root `default_subcommand`, and `#[cli::flatten]` /
+`#[cli::global]` splice shared flags. Dispatch is an ordinary exhaustive `match` on the bound
+enum value.
+
+```text
+nieve run tool.nv -- status --verbose
+nieve run tool.nv -- sw main --create
+nieve run nested.nv -- -q config -f a.toml --long
+nieve run nested.nv -- sync apply
+nieve spec tool.nv
+```
+
+`#[cli::command]` functions are flat sugar: with a parameterless `main`, sibling command functions
+project as the root tree and `nieve run` dispatches to the selected function.
+
 ## Host package
 
 Scripts may import `sys::io`, `sys::env` and `sys::process`. `nieve run` implements their bodyless
-functions for the current process.
+functions for the current process. Scripts that use `cli::*` attributes also import `cli::api`.

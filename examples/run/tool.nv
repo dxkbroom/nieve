@@ -1,0 +1,41 @@
+// Subcommand enums project to usage `cmd` nodes; dispatch is an ordinary match.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(cli::api, as: cli)]
+
+#[cli::args]
+pub struct Status {
+    verbose: Bool = false,
+}
+
+#[cli::args]
+pub struct Switch {
+    #[cli::arg]
+    branch: String,
+    create: Bool = false,
+}
+
+#[cli::subcommands]
+pub enum Command {
+    #[cli::default]
+    Status(Status),
+    #[cli::alias("sw")]
+    Switch(Switch),
+    Version,
+}
+
+function main(_ command: Command) -> Unit {
+    match command {
+        .Status(args) -> {
+            if args.verbose {
+                println("status: verbose");
+            } else {
+                println("status");
+            };
+        },
+        .Switch(args) -> {
+            println(args.branch);
+            println(args.create);
+        },
+        .Version -> println("0.1.0"),
+    }
+}

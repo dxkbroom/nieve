@@ -530,15 +530,20 @@ impl Evaluator<'_> {
                 fields,
                 rest,
             } => {
-                let Value::TypedVariant {
-                    owner: actual_owner,
-                    name: actual,
-                    arguments,
-                } = value
-                else {
-                    return Ok(false);
+                let (actual_owner, actual, arguments) = match value {
+                    Value::TypedVariant {
+                        owner: actual_owner,
+                        name: actual,
+                        arguments,
+                    } => (Some(actual_owner), actual, arguments.as_slice()),
+                    // Host / `nieve run` injects untyped variants (name + payload only).
+                    Value::Variant {
+                        name: actual,
+                        arguments,
+                    } => (None, actual, arguments.as_slice()),
+                    _ => return Ok(false),
                 };
-                if owner != actual_owner
+                if actual_owner.is_some_and(|actual_owner| owner != actual_owner)
                     || name != actual
                     || !rest && fields.len() != arguments.len()
                 {
