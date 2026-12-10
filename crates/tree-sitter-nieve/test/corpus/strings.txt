@@ -127,3 +127,42 @@ function f() -> String {
     (block
       (string
         (string_content)))))
+
+================================================================================
+Interpolations with labels and nested strings
+================================================================================
+
+const A = "a \(b, width: 3) \("x\(y)")";
+const B = """
+    Dear \(name),
+    """;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)
+      (interpolation
+        (argument
+          (identifier))
+        (argument
+          (identifier)
+          (integer)))
+      (string_content)
+      (interpolation
+        (argument
+          (string
+            (string_content)
+            (interpolation
+              (argument
+                (identifier))))))))
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)
+      (interpolation
+        (argument
+          (identifier)))
+      (string_content))))

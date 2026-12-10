@@ -1,0 +1,3 @@
+function labeled() -> String {
+    "x \(label: 3)"
+}

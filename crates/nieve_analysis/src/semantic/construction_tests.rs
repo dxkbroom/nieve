@@ -1127,3 +1127,19 @@ fn type_aliases_have_declaration_and_use_symbols() {
     assert_eq!(use_site.1.signature, "type Errors = Int | String");
     assert_eq!(use_site.1.definition, declaration.1.definition);
 }
+
+#[test]
+fn a_parameter_type_owner_supplies_its_interpolate_overload() {
+    use std::path::Path;
+
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/workspaces/money")
+        .canonicalize()
+        .unwrap();
+    let app = workspace.join("packages/app");
+    let files = crate::test_support::read_tree(&workspace);
+    let analyzed = crate::test_support::Analyzed::tree(&files, &app);
+    let file = analyzed.file("app/src/main.nv");
+    let diagnostics = analyzed.analysis().diagnostics(file);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}

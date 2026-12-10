@@ -1094,3 +1094,113 @@ impl<T> Debug for T {
         }
     }
 }
+
+// Interpolation: `\(value, label: x)` in a string is a call to `nv::op::interpolate` with the
+// builder as receiver.
+
+#[meta::doc(#:md("How `\\(n, radix: ...)` writes an integer."))]
+pub enum Radix {
+    Binary,
+    Octal,
+    Decimal,
+    Hex,
+    HexUpper,
+}
+
+#[meta::doc(#:md("Where padding goes when a value is shorter than `width`."))]
+pub enum Align {
+    Left,
+    Right,
+    Center,
+}
+
+// The bundled interpolation overloads. Any `Display` value interpolates. Numbers and text also take
+// `width`, `fill` and `align`, integers `radix`, `prefix` and `sign`, and floats `places`. `width`
+// counts graphemes, and a longer value is never truncated.
+pub impl nv::op::interpolate for StringBuilder {
+    function interpolate<T>(var self, _ value: T) -> Unit when T: Display {
+        value.display(into: &self);
+    }
+
+    function interpolate(var self, _ value: Int8, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Int16, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Int32, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Int64, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Int128, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: UInt8, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: UInt16, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: UInt32, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: UInt64, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: UInt128, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Float32, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(float32_text(value, debug: false), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Float32, places: Int, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(float32_places(value, places), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Float64, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(float64_text(value, debug: false), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Float64, places: Int, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(float64_places(value, places), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: String, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
+        self.append(pad(value, width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Char, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
+        var text = StringBuilder::new();
+        text.append_char(value);
+        self.append(pad(text.build(), width, fill, align));
+    }
+
+    function interpolate(var self, _ value: Grapheme, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
+        self.append(pad(value.string(), width, fill, align));
+    }
+}
+
+#[compiler::intrinsic("format.radix")]
+function radix_text<T>(_ value: T, _ radix: Radix, _ prefix: Bool, _ sign: Bool) -> String;
+
+#[compiler::intrinsic("format.float32_places")]
+function float32_places(_ value: Float32, _ places: Int) -> String;
+
+#[compiler::intrinsic("format.float64_places")]
+function float64_places(_ value: Float64, _ places: Int) -> String;
+
+#[compiler::intrinsic("format.pad")]
+function pad(_ text: String, _ width: Int, _ fill: Char, _ align: Align) -> String;

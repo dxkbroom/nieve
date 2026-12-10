@@ -460,7 +460,13 @@ module.exports = grammar({
     integer: _ => /-?(0[xX][0-9a-fA-F](_?[0-9a-fA-F])*|0[bB][01](_?[01])*|0[oO][0-7](_?[0-7])*|[0-9](_?[0-9])*)/,
     float: _ => /-?[0-9](_?[0-9])*(\.[0-9](_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?|[eE][+-]?[0-9](_?[0-9])*)/,
     // One delimiter is one line and three are many; the scanner tells them apart.
-    string: $ => seq($._string_start, repeat(choice($.string_content, $.escape_sequence)), $._string_end),
+    string: $ => seq($._string_start, repeat(choice($.string_content, $.escape_sequence, $.interpolation)), $._string_end),
+    // `\(value, label: x)`: the value and labeled arguments, in the grammar of call arguments.
+    interpolation: $ => seq(
+      field('open', alias($._interpolation_start, '\\(')),
+      optional(commaList1($.argument)),
+      field('close', ')'),
+    ),
     byte_string: $ => choice(
       seq($._byte_string_start, repeat(choice($.string_content, $.escape_sequence)), $._string_end),
       $._raw_byte_string,

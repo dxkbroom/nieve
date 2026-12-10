@@ -11,6 +11,7 @@ const classes: Record<string, string> = {
   string: 'nv-string',
   character: 'nv-string',
   'string.escape': 'nv-string-escape',
+  none: 'nv-plain',
   type: 'nv-type',
   'type.interface': 'nv-type-interface',
   function: 'nv-function',

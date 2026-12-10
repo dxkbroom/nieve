@@ -1,0 +1,28 @@
+#![scope::import(nv::op, members: [interpolate])]
+
+pub enum Currency {
+    Usd,
+    Eur,
+}
+
+pub struct Money {
+    cents: Int,
+}
+
+pub impl Display for Money {
+    function display(self, into var out: StringBuilder) -> Unit {
+        interpolate(&out, self.cents);
+    }
+}
+
+// The owner of Money adds a labeled overload to a builder it does not own. Because Money is a
+// parameter type of this package, every importer gets the overload without scope::operations.
+pub impl interpolate for StringBuilder {
+    function interpolate(var self, _ value: Money, currency: Currency = .Usd) -> Unit {
+        match currency {
+            .Usd -> self.append("USD "),
+            .Eur -> self.append("EUR "),
+        }
+        value.display(into: &self);
+    }
+}

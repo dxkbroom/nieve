@@ -3320,6 +3320,42 @@
     }
   },
   {
+    "type": "interpolation",
+    "named": true,
+    "fields": {
+      "close": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "open": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "\\(",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "argument",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "jump_expression",
     "named": true,
     "fields": {
@@ -5258,6 +5294,10 @@
           "named": true
         },
         {
+          "type": "interpolation",
+          "named": true
+        },
+        {
           "type": "string_content",
           "named": true
         }
@@ -6311,6 +6351,10 @@
   },
   {
     "type": "[",
+    "named": false
+  },
+  {
+    "type": "\\(",
     "named": false
   },
   {

@@ -1,0 +1,5 @@
+#![scope::import(ledger::money, types: [Money])]
+
+function label(_ price: Money) -> String {
+    "total: \(price, currency: .Eur)"
+}

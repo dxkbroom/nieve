@@ -20,6 +20,11 @@ A code at level `error` reports a language error. Any other level marks a lint, 
   Write the byte with `\xHH`, or use the UTF-8 bytes of a string.
 - `nv::syntax::char_literal_length` (error): A char literal holds no scalar value or more than one.
   A `Char` is exactly one Unicode scalar value.
+- `nv::syntax::interpolation_empty` (error): An interpolation `\()` has no value.
+- `nv::syntax::interpolation_in_pattern` (error): A string pattern contains an interpolation.
+  Patterns match fixed text only.
+- `nv::syntax::interpolation_value` (error): The first entry of an interpolation has a label. The
+  value comes first and has none.
 - `nv::syntax::missing_token` (error): The parser expected a token or construct that is not there.
 - `nv::syntax::multiline_close` (error): Something other than whitespace precedes the closing
   delimiter of a multiline string on its line.
@@ -78,6 +83,8 @@ A code at level `error` reports a language error. Any other level marks a lint, 
   body.
 - `nv::semantic::composition_stage` (error): A composition stage is not a callable that accepts the
   previous result.
+- `nv::semantic::concat_chain` (warn): Three or more strings are joined with nested `concat` calls.
+  One interpolated literal is clearer.
 - `nv::semantic::condition_type` (error): A condition is not `Bool`.
 - `nv::semantic::constant_name` (warn): Constant names use `UPPER_SNAKE_CASE`.
 - `nv::semantic::continue_outside_loop` (error): `continue` is used outside a loop.
@@ -153,6 +160,8 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 - `nv::semantic::nonconstant_initializer` (error): A constant is initialized from something other
   than a literal or an earlier constant.
 - `nv::semantic::not_callable` (error): A called expression is not callable.
+- `nv::semantic::not_interpolatable` (error): No `interpolate` overload of the target builder
+  accepts the value. Implement `Display` for its type, or write `\(debug(value))`.
 - `nv::semantic::not_iterable` (error): A `for` loop subject implements neither `Iterable` nor
   `Iterator`.
 - `nv::semantic::not_writable_place` (error): `&` is applied to an expression that is not a writable
@@ -175,6 +184,8 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 - `nv::semantic::pipeline_var_slot` (error): A pipeline passes a value to a slot that needs a
   writable place.
 - `nv::semantic::private_member` (error): A private member is used from another module.
+- `nv::semantic::redundant_interpolation` (warn): A string literal holds one interpolated `String`
+  and no text. Use the value itself.
 - `nv::semantic::reflection_cycle` (error): Reflecting an attribute value requires evaluating that
   same value.
 - `nv::semantic::reflection_target` (error): Reflection is applied to a type that is not concrete or

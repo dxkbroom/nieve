@@ -299,6 +299,9 @@ pub struct SemanticModel {
     pub(super) derive: Option<Box<super::resolve::derive::State>>,
     pub(super) opaque_type_uses: Vec<(Type, Range<usize>, Option<FunctionKey>)>,
     pub(super) literal_calls: HashMap<Range<usize>, super::resolve::LiteralCall>,
+    /// The expression whose resolution a check such as an interpolation hole is wrapping, so
+    /// that the check does not run on it again.
+    pub(super) hooked_expression: Option<Range<usize>>,
     pub(super) entity_values: HashMap<Range<usize>, super::constant::ConstValue>,
     /// Evaluated attribute values and their semantic attachment targets.
     pub(crate) attribute_values: Vec<(DefKey, AttributeValue)>,

@@ -4,6 +4,8 @@ use super::{
 };
 use tree_sitter::Node;
 
+use super::{INTERPOLATE_CALLEE, INTERPOLATION_LOCAL};
+
 use super::{
     Annotation, AnnotationContent, Argument, AttributeDeclaration, Binding, BindingKind, Block,
     CallablePhase, CollectionItem, DiagnosticDeclaration, DollarKind, Enum, EnumField, EnumPayload,
@@ -568,6 +570,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "identifier" | "self" | "qualified_name" => text(node, source).map(Expr::Name),
         "integer" => literal(node, source).map(Expr::Integer),
         "float" => literal(node, source).map(Expr::Float),
+        "string" if has_child_kind(node, "interpolation") => interpolated(node, source),
         "string" | "raw_string" => literal(node, source).map(Expr::String),
         "char" => literal(node, source).map(Expr::Char),
         "byte" => literal(node, source).map(Expr::Byte),
@@ -891,6 +894,7 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::Byte(value)
         | Expr::Bytes(value)
         | Expr::Boolean(value) => value.span.clone(),
+        Expr::InterpolationText { span, .. } => span.clone(),
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Collection { span, .. }
@@ -979,6 +983,164 @@ fn arguments(node: Node<'_>, source: &str) -> Vec<Argument> {
             value,
         }
     })
+}
+
+/// Lower `"a \(x, width: 3) b"` to the block that builds it:
+///
+/// ```text
+/// {
+///     var $interpolation = nv::text::StringBuilder::new(capacity: <hint>);
+///     $interpolation.append(<text part 0>);
+///     nv::op::interpolate(&$interpolation, x, width: 3);
+///     $interpolation.append(<text part 1>);
+///     $interpolation.build()
+/// }
+/// ```
+///
+/// Text parts with no source emit nothing. Each hole call is spanned by its hole and its callee
+/// by the `\(`, so hover and diagnostics land on the hole.
+fn interpolated(node: Node<'_>, source: &str) -> Option<Expr> {
+    let literal = literal(node, source)?;
+    let span = literal.span.clone();
+    let start = span.start;
+    let mut cursor = node.walk();
+    let holes: Vec<Node<'_>> = node
+        .named_children(&mut cursor)
+        .filter(|child| child.kind() == "interpolation")
+        .collect();
+    let multiline = literal.text.starts_with("\"\"\"");
+    let delimiter = if multiline { 3 } else { 1 };
+    let open = start + delimiter;
+    let close = span.end.saturating_sub(delimiter).max(open);
+    // Each literal has its own hidden local, so a nested literal never aliases its parent's. A
+    // literal that is one hole and no text, `"\(x)"`, is marked with `~` for the
+    // `redundant_interpolation` check.
+    let lone = holes.len() == 1 && holes[0].start_byte() == open && holes[0].end_byte() == close;
+    let hidden = format!(
+        "{INTERPOLATION_LOCAL}{start}{}",
+        if lone { "~" } else { "" }
+    );
+    let local = |at: usize| {
+        Expr::Name(Text {
+            text: Name::new(&hidden),
+            span: at..at,
+        })
+    };
+    let method = |at: std::ops::Range<usize>, name: &str, arguments: Vec<Argument>| Expr::Call {
+        span: at.clone(),
+        callee: Some(Box::new(Expr::Field {
+            span: at.clone(),
+            base: Box::new(local(at.start)),
+            name: Text {
+                text: Name::new(name),
+                span: at.start..at.start,
+            },
+        })),
+        type_arguments: None,
+        arguments,
+    };
+    // The text runs between the opening delimiter, the holes, and the closing delimiter.
+    let mut boundaries = vec![open];
+    for hole in &holes {
+        boundaries.push(hole.start_byte());
+        boundaries.push(hole.end_byte());
+    }
+    boundaries.push(close);
+    let relative: Vec<_> = holes
+        .iter()
+        .map(|hole| hole.start_byte() - start..hole.end_byte() - start)
+        .collect();
+    let text_length: usize = boundaries
+        .chunks(2)
+        .map(|pair| pair[1].saturating_sub(pair[0]))
+        .sum();
+    let name = |text: &str, at: usize| Text {
+        text: Name::new(text),
+        span: at..at,
+    };
+    let mut statements = vec![Statement::Binding(Binding {
+        annotations: Vec::new(),
+        span: start..start,
+        kind: BindingKind::Var,
+        public: false,
+        name: Some(name(&hidden, start)),
+        ty: None,
+        value: Some(Expr::Call {
+            span: start..start,
+            callee: Some(Box::new(Expr::Name(name(
+                "nv::text::StringBuilder::new",
+                start,
+            )))),
+            type_arguments: None,
+            arguments: vec![Argument {
+                span: start..start,
+                label: Some(name("capacity", start)),
+                value: Some(Expr::Integer(Literal {
+                    text: (text_length + 8 * holes.len()).to_string().into(),
+                    span: start..start,
+                })),
+            }],
+        }),
+        pattern: None,
+        else_branch: None,
+    })];
+    let mut first = true;
+    for (index, pair) in boundaries.chunks(2).enumerate() {
+        let part = pair[0]..pair[1];
+        if !part.is_empty() {
+            let text = Expr::InterpolationText {
+                span: part.clone(),
+                literal: literal.clone(),
+                holes: relative.clone(),
+                index,
+                first,
+            };
+            first = false;
+            let argument = Argument {
+                span: part.clone(),
+                label: None,
+                value: Some(text),
+            };
+            statements.push(Statement::Expression {
+                span: part.clone(),
+                value: Some(method(part.clone(), "append", vec![argument])),
+            });
+        }
+        let Some(hole) = holes.get(index) else {
+            continue;
+        };
+        let range = hole.byte_range();
+        let opener = range.start..(range.start + 2).min(range.end);
+        let mut arguments = vec![Argument {
+            span: opener.clone(),
+            label: None,
+            value: Some(Expr::Borrow {
+                span: opener.clone(),
+                target: Box::new(local(range.start)),
+            }),
+        }];
+        arguments.extend(self::arguments(*hole, source));
+        statements.push(Statement::Expression {
+            span: range.clone(),
+            value: Some(Expr::Call {
+                span: range,
+                callee: Some(Box::new(Expr::Name(Text {
+                    text: Name::new(INTERPOLATE_CALLEE),
+                    span: opener,
+                }))),
+                type_arguments: None,
+                arguments,
+            }),
+        });
+    }
+    Some(Expr::Block(Box::new(Block {
+        statement_annotations: Vec::new(),
+        span: span.clone(),
+        statements,
+        // Inside the closing delimiter, where the hidden local is still in scope.
+        tail: Some(method(close..close, "build", Vec::new())),
+        scope_end: span.end,
+    })))
 }
 
 fn has_child_kind(node: Node<'_>, kind: &str) -> bool {

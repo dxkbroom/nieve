@@ -1,0 +1,8 @@
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+function at(_ point: Point) -> String {
+    "at \(point)"
+}

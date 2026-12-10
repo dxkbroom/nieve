@@ -93,6 +93,10 @@ pub diagnostic compile_time_helper;
 #[diagnostic::level(.Error)]
 pub diagnostic composition_stage;
 
+#[meta::doc(#:md("Three or more strings are joined with nested `concat` calls. One interpolated literal is clearer."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic concat_chain;
+
 #[meta::doc(#:md("A condition is not `Bool`."))]
 #[diagnostic::level(.Error)]
 pub diagnostic condition_type;
@@ -297,6 +301,10 @@ pub diagnostic nonconstant_initializer;
 #[diagnostic::level(.Error)]
 pub diagnostic not_callable;
 
+#[meta::doc(#:md("No `interpolate` overload of the target builder accepts the value. Implement `Display` for its type, or write `\\(debug(value))`."))]
+#[diagnostic::level(.Error)]
+pub diagnostic not_interpolatable;
+
 #[meta::doc(#:md("A `for` loop subject implements neither `Iterable` nor `Iterator`."))]
 #[diagnostic::level(.Error)]
 pub diagnostic not_iterable;
@@ -356,6 +364,10 @@ pub diagnostic pipeline_var_slot;
 #[meta::doc(#:md("A private member is used from another module."))]
 #[diagnostic::level(.Error)]
 pub diagnostic private_member;
+
+#[meta::doc(#:md("A string literal holds one interpolated `String` and no text. Use the value itself."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic redundant_interpolation;
 
 #[meta::doc(#:md("Reflecting an attribute value requires evaluating that same value."))]
 #[diagnostic::level(.Error)]

@@ -25,6 +25,9 @@ pub operation concat;
 #[meta::doc(#:md("Retrieves a value by index or key."))]
 pub operation get;
 
+#[meta::doc(#:md("Writes a value into an interpolation builder. Each `\\(value, label: x)` hole in a string is the call `interpolate(&builder, value, label: x)`. Packages add overloads for their own types and builders."))]
+pub operation interpolate;
+
 #[meta::doc(#:md("Values that can be compared for equality."))]
 #[compiler::lang("equatable")]
 pub trait Equatable {

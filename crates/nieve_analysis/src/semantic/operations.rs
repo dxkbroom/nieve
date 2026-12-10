@@ -310,8 +310,19 @@ impl Operations {
         operation.functions.push(Contribution {
             function: index,
             provider: file,
+            // The package that owns the receiver type, the operation, or the type of any
+            // non-generic parameter supplies the overload automatically.
             default_provider: modules.same_package(file, owner)
-                || modules.same_package(file, id.file.index()),
+                || modules.same_package(file, id.file.index())
+                || info.parameters[1..].iter().any(|parameter| {
+                    let owner = match parameter.ty.as_ref() {
+                        Some(Type::Struct(shape) | Type::Opaque(shape)) => shape.key.file.index(),
+                        Some(Type::Enum(enumeration)) => enumeration.key.file.index(),
+                        Some(Type::Trait(trait_type)) => trait_type.key.file.index(),
+                        _ => return false,
+                    };
+                    modules.same_package(file, owner)
+                }),
             public: info.public,
         });
         model

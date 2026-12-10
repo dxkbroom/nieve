@@ -578,6 +578,86 @@ pub(crate) fn string_value(source: &str) -> Option<String> {
 }
 
 /// The first problem in a literal token.
+/// Decode the text parts of an interpolated string. `holes` are the `\(...)` ranges relative to
+/// `source`. The holes are set aside before decoding, so escapes, the multiline margin and the raw
+/// character checks apply to the text exactly as they do to a literal with no holes, and the
+/// source inside a hole is never subject to them. An error's range points into `source`.
+pub(crate) fn interpolation_parts(
+    source: &str,
+    holes: &[std::ops::Range<usize>],
+) -> Result<Vec<String>, LiteralError> {
+    // A noncharacter stands in for each hole; pick one the source does not contain.
+    let sentinel = ['\u{10ffff}', '\u{10fffe}', '\u{ffff}', '\u{fffe}']
+        .into_iter()
+        .find(|c| !source.contains(*c))
+        .unwrap_or('\u{10ffff}');
+    let mut text = String::with_capacity(source.len());
+    let mut shifts = Vec::with_capacity(holes.len());
+    let mut last = 0;
+    for hole in holes {
+        let Some(part) = source.get(last..hole.start) else {
+            break;
+        };
+        text.push_str(part);
+        text.push(sentinel);
+        shifts.push((text.len(), hole.end));
+        last = hole.end;
+    }
+    text.push_str(source.get(last..).unwrap_or_default());
+    let map = |at: usize| {
+        let (text_base, source_base) = shifts
+            .iter()
+            .rev()
+            .find(|(text_at, _)| at >= *text_at)
+            .copied()
+            .unwrap_or((0, 0));
+        source_base + (at - text_base)
+    };
+    match decode(&text) {
+        Ok(Decoded::Text(value)) => {
+            let parts: Vec<String> = value.split(sentinel).map(str::to_owned).collect();
+            if parts.len() == holes.len() + 1 {
+                Ok(parts)
+            } else {
+                Err(LiteralError::new(
+                    crate::Code::SyntaxStringEscape,
+                    "cannot separate the text of this interpolated string",
+                    0..source.len(),
+                ))
+            }
+        }
+        Ok(_) => Err(LiteralError::new(
+            crate::Code::SyntaxStringEscape,
+            "only strings can interpolate",
+            0..source.len(),
+        )),
+        Err(mut error) => {
+            error.range = map(error.range.start)..map(error.range.end);
+            Err(error)
+        }
+    }
+}
+
+/// Whether an escaped string literal contains a `\(` hole. Raw strings have none.
+pub(crate) fn has_interpolation(source: &str) -> bool {
+    if source.starts_with('r') || source.starts_with('b') {
+        return false;
+    }
+    let bytes = source.as_bytes();
+    let mut index = 0;
+    while index + 1 < bytes.len() {
+        if bytes[index] == b'\\' {
+            if bytes[index + 1] == b'(' {
+                return true;
+            }
+            index += 2;
+        } else {
+            index += 1;
+        }
+    }
+    false
+}
+
 pub(crate) fn literal_error(source: &str) -> Option<LiteralError> {
     decode(source).err()
 }
