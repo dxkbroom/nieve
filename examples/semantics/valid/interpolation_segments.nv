@@ -27,7 +27,7 @@ pub impl FromInterpolation for Path {
     }
 }
 
-pub impl interpolate for PathBuilder {
+pub impl nv::op::interpolate for PathBuilder {
     function interpolate(var self, _ part: String) -> Unit {
         self.text.append(part);
     }

@@ -34,7 +34,7 @@ pub impl FromInterpolation for Sql {
     }
 }
 
-pub impl interpolate for SqlBuilder {
+pub impl nv::op::interpolate for SqlBuilder {
     function interpolate(var self, _ value: String) -> Unit {
         self.text.append("?");
         self.binds.push(SqlValue::Text(value));

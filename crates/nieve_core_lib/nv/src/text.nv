@@ -1236,7 +1236,7 @@ pub impl FromInterpolation for String {
     effect Build = ;
 
     function begin(literal_length: Int, interpolations: Int) -> StringBuilder {
-        StringBuilder::new(capacity: add(literal_length, multiply(8, interpolations)))
+        StringBuilder::new(capacity: add(literal_length, nv::op::multiply(8, interpolations)))
     }
 
     function finish(_ builder: StringBuilder) -> String {
@@ -1270,7 +1270,7 @@ pub impl FromInterpolation for Markdown {
 
     function begin(literal_length: Int, interpolations: Int) -> MarkdownBuilder {
         MarkdownBuilder(
-            source: StringBuilder::new(capacity: add(literal_length, multiply(16, interpolations))),
+            source: StringBuilder::new(capacity: add(literal_length, nv::op::multiply(16, interpolations))),
             line_start: true,
         )
     }
