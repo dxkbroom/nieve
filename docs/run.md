@@ -1,0 +1,35 @@
+# Running scripts
+
+`nieve run` executes a detached script's entry function with the tree evaluator and a provisional
+`sys` host package. There is no Nieve IR, FuseVM backend or suspension yet.
+
+## Signature as CLI
+
+An entry function's parameters are the script's CLI. Unlabeled parameters are positionals; labeled
+parameters are flags. In this slice:
+
+| Parameter | CLI |
+| --- | --- |
+| `_ name: String` | positional `<name>` |
+| `flag: Bool = false` | `--flag` |
+| `name: String` | `--name <name>` (required when there is no default) |
+| `count: Int = 0` | `--count <count>` |
+
+`nieve` projects those parameters to a [usage](https://usage.jdx.dev) spec, parses argv with usage's
+parser, and converts bound values to typed Nieve arguments before the entry runs.
+
+```text
+nieve run echo.nv -- hi --loud --times 2
+nieve run echo.nv -- --help
+nieve spec echo.nv
+```
+
+Argument errors exit 2 and print the synopsis. `--help` / `-h` on the script argv print help from
+the projected spec and exit 0.
+
+The earlier `main(args: List<String>)` form still works: every word after `--` arrives as one list.
+
+## Host package
+
+Scripts may import `sys::io`, `sys::env` and `sys::process`. `nieve run` implements their bodyless
+functions for the current process.

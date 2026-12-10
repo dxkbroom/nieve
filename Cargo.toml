@@ -20,6 +20,7 @@ nieve_session = { path = "crates/nieve_session" }
 owo-colors = "4"
 serde_json = "1"
 terminal_size = "0.4"
+usage = { package = "usage-lib", version = "7.3", features = ["docs", "miette"] }
 usage-rs = { version = "7.3", features = ["completions"] }
 
 [dev-dependencies]
