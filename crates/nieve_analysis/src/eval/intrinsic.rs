@@ -241,7 +241,7 @@ impl Intrinsic {
                 Ok(Value::String(super::format::quote_bytes(bytes)))
             }
             (Self::MarkdownEscape, [Value::String(text), Value::Boolean(line_start)]) => Ok(
-                Value::String(super::format::markdown_escape(text, *line_start).into()),
+                Value::String(super::format::markdown_escape(text, *line_start)),
             ),
             (Self::EndsLine, [Value::String(text), Value::Boolean(otherwise)]) => {
                 Ok(Value::Boolean(if text.is_empty() {
