@@ -588,7 +588,7 @@ impl Bench {
 #[ignore = "timing probe; compares interpolated bodies with the plain input"]
 fn large_interpolation_report() {
     let functions = 8_000;
-    let mut cold = |source: &str| {
+    let cold = |source: &str| {
         let path = VfsPath::in_memory("/large/main.nv");
         let mut times: Vec<f64> = (0..5)
             .map(|_| {
