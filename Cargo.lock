@@ -594,6 +594,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "dissimilar"
+version = "1.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeda16ab4059c5fd2a83f2b9c9e9c981327b18aa8e3b313f7e6563799d4f093e"
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -619,6 +625,16 @@ checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "expect-test"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63af43ff4431e848fb47472a920f14fa71c24de13255a5692e93d4e90302acb0"
+dependencies = [
+ "dissimilar",
+ "once_cell",
 ]
 
 [[package]]
@@ -1222,6 +1238,7 @@ dependencies = [
  "nieve_base",
  "nieve_core_lib",
  "nieve_docs",
+ "nieve_ir",
  "nieve_syntax",
  "salsa",
  "smol_str",
@@ -1268,6 +1285,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nieve_ir"
+version = "0.0.0"
+dependencies = [
+ "expect-test",
+ "indoc",
+ "nieve_analysis",
+ "nieve_base",
+ "nieve_session",
+ "smol_str",
+]
+
+[[package]]
 name = "nieve_lsp"
 version = "0.0.0"
 dependencies = [
@@ -1300,6 +1329,7 @@ dependencies = [
  "indoc",
  "nieve_analysis",
  "nieve_base",
+ "nieve_ir",
  "salsa",
 ]
 
