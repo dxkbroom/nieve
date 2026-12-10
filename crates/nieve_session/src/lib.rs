@@ -407,6 +407,8 @@ pub use ide::{ConstantRename, Declaration, FilePosition, Location};
 pub use nieve_analysis::db::{CallableKey, CallableKind};
 
 #[cfg(test)]
+mod bundled_copy_tests;
+#[cfg(test)]
 mod corpus_tests;
 #[cfg(test)]
 mod diagnostics_tests;

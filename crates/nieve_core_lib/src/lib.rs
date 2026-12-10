@@ -75,8 +75,8 @@ pub const MANIFEST: &str = include_str!("../nv/package.nv");
 
 /// Paths of the bundled sources in the checkout that built this binary.
 ///
-/// Analysis treats a package file at one of these paths as the bundled module it defines, so the
-/// `nv` package can be edited in place.
+/// A session that loads the package at their common root, whose `package.nv` is [`MANIFEST`],
+/// analyzes it as the bundled package itself, so the `nv` package can be edited in place.
 pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/op.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/num.nv"),

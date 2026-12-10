@@ -102,7 +102,11 @@ among the packages of the same workspace, and every package depends on the bundl
 implicitly. Try `nieve check examples/workspaces/resize/packages/app`. `nieve check` reports these
 manifest errors on `package.nv` and `workspace.nv`:
 
-- `nv::project::reserved_package_name`: a package named `nv`.
+- `nv::project::reserved_package_name`: a package named `nv`. The one exception is a copy of the
+  bundled package's own sources: the checkout the `nieve` binary was built from, and the read-only
+  copy the language server opens for go-to-definition. Those files are analyzed as the bundled
+  package, with its permissions, so opening or checking them in an editor reports no false errors.
+  A package elsewhere that is named `nv` or asks for those permissions is still rejected.
 - `nv::project::unknown_dependency`: no package of that name in the workspace, or the package is not
   in a workspace.
 - `nv::project::duplicate_package_name`: two packages with the same name in one workspace.

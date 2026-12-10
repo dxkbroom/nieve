@@ -78,7 +78,56 @@ impl Session {
             .iter()
             .map(|path| self.load_file(path))
             .collect::<io::Result<_>>()?;
-        Ok(self.set_package(root.clone(), PackageKind::User, Some(manifest), files))
+        let kind = if self.is_bundled_copy(root) {
+            PackageKind::BundledCopy
+        } else {
+            PackageKind::User
+        };
+        Ok(self.set_package(root.clone(), kind, Some(manifest), files))
+    }
+
+    /// Whether the package at `root` is an on-disk copy of the bundled `nv` package, which
+    /// analysis then treats as the bundled package itself rather than as a user package that
+    /// happens to be called `nv`.
+    ///
+    /// The manifest must be the bundled one, and the location must be one the bundle can be
+    /// found at:
+    ///
+    /// - The checkout that built this binary. Its sources are meant to be edited in place, so
+    ///   their text is not compared.
+    /// - A cache copy laid out as `.../nieve/core/<build>/`. Nothing stops another package from
+    ///   living at a path like that, so every source must also match the compiled-in text.
+    ///
+    /// Any other package named `nv`, or one that asks for the bundled permissions, stays a user
+    /// package and is rejected as before.
+    fn is_bundled_copy(&self, root: &VfsPath) -> bool {
+        let bundle = nieve_analysis::bundled_package();
+        let root = root.as_path();
+        let reads = |relative: &str, expected: &str| {
+            self.vfs
+                .read_to_string(&root.join(relative))
+                .is_ok_and(|text| text == expected)
+        };
+        if !reads(PACKAGE_MANIFEST, bundle.manifest) {
+            return false;
+        }
+        let checkout = bundle.sources.first().and_then(|source| {
+            let depth = Path::new(source.relative_path).components().count();
+            source.development_path.ancestors().nth(depth)
+        });
+        if checkout
+            .and_then(|path| path.canonicalize().ok())
+            .as_deref()
+            == Some(root)
+        {
+            return true;
+        }
+        root.parent()
+            .is_some_and(|parent| parent.ends_with("nieve/core"))
+            && bundle
+                .sources
+                .iter()
+                .all(|source| reads(source.relative_path, source.text))
     }
 }
 

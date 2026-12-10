@@ -407,6 +407,9 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
     let config = SessionConfig::get(db);
     let core = config.core(db);
     let mut files = Vec::new();
+    if package.kind(db) == PackageKind::BundledCopy {
+        return bundled_copy_inputs(db, package, core);
+    }
     if package.kind(db) == PackageKind::Detached {
         files.extend(
             package
@@ -487,6 +490,39 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
         origins,
         core_permissions: package_manifest(db, core).requested_permissions.clone(),
         host_permissions,
+    }
+}
+
+/// The inputs of an on-disk copy of the bundled package: the bundled modules in their usual
+/// order, each taken from the copy when it has a file at the module's relative path and from the
+/// compiled-in sources otherwise. Files of the copy that are not bundled modules are not read,
+/// because this binary has no module of that name. Like the bundled package itself, the copy
+/// sees no host packages and gets the permissions of the bundled manifest, not of its own.
+fn bundled_copy_inputs(db: &dyn Db, package: PackageData, core: PackageData) -> PackageInputs {
+    let root = package.root(db).as_path();
+    let own: HashMap<_, _> = package
+        .files(db)
+        .iter()
+        .filter_map(|&file| {
+            let relative = file.path(db).as_path().strip_prefix(root).ok()?;
+            Some((relative.to_owned(), file))
+        })
+        .collect();
+    let (files, origins) = core
+        .files(db)
+        .iter()
+        .zip(nieve_core_lib::RELATIVE_PATHS)
+        .enumerate()
+        .map(|(module, (&compiled, relative))| {
+            let file = own.get(Path::new(relative)).copied().unwrap_or(compiled);
+            (file, ModuleOrigin::Bundled(module))
+        })
+        .unzip();
+    PackageInputs {
+        files,
+        origins,
+        core_permissions: package_manifest(db, core).requested_permissions.clone(),
+        host_permissions: HashMap::new(),
     }
 }
 
