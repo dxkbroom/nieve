@@ -13,10 +13,10 @@ use super::{
 /// The analysis of one package's inputs, in input order, as the `package_analysis` query
 /// builds it.
 pub struct ModuleAnalysis {
-    models: Vec<std::sync::Arc<SemanticModel>>,
+    pub(crate) models: Vec<std::sync::Arc<SemanticModel>>,
     pub(crate) scope: std::sync::Arc<super::PackageScope>,
     /// The origin of every input.
-    origins: Vec<ModuleOrigin>,
+    pub(crate) origins: Vec<ModuleOrigin>,
     /// Input paths and the current package's source root, which import completion and fixes
     /// read. `None` for detached files.
     paths: Option<(Vec<PathBuf>, PathBuf)>,

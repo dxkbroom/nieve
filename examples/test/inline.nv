@@ -1,0 +1,12 @@
+#![scope::import(nv::test, members: [test, fixture])]
+#![scope::import(nv::test, types: [Scope])]
+
+#[fixture(scope: .File)]
+function config() -> Int {
+    9000
+}
+
+#[test]
+function reads_config() -> Unit {
+    ()
+}

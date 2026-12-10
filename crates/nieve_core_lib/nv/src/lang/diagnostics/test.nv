@@ -1,0 +1,6 @@
+// Diagnostics for the test runner and `#[test]` attributes.
+// The analyzer reports each one as `nv::test::<name>`.
+
+#[meta::doc(#:md("A test is marked `only: true`. Remove the flag before committing; `nieve test --ci` will fail the run while any remain."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic only;

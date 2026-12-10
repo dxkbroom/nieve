@@ -5,6 +5,7 @@ mod docs;
 mod lsp;
 mod run;
 mod schema;
+mod test;
 mod tree;
 
 use std::process::ExitCode;
@@ -16,6 +17,7 @@ use docs::Docs;
 use lsp::Lsp;
 use run::Run;
 use schema::Schema;
+use test::Test;
 use tree::Tree;
 
 /// Inspect and check Nieve source code
@@ -38,6 +40,8 @@ enum Commands {
     Check(Check),
     /// Run a script's entry function
     Run(Run),
+    /// List or run tests
+    Test(Test),
     /// Read the embedded Nieve language reference
     Docs(Docs),
     /// Start or query the language server
@@ -65,6 +69,7 @@ impl Cli {
             Commands::Ast(command) => command.run()?,
             Commands::Check(command) => return command.run(),
             Commands::Run(command) => return command.run(),
+            Commands::Test(command) => return command.run(),
             Commands::Docs(command) => command.run()?,
             Commands::Lsp(command) => command.run()?,
             Commands::Schema(command) => command.run()?,

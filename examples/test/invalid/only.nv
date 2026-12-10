@@ -1,0 +1,6 @@
+#![scope::import(nv::test, members: [test])]
+
+#[test(only: true)]
+function focused() -> Unit {
+    ()
+}

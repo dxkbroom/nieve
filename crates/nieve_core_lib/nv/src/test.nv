@@ -1,0 +1,48 @@
+// Attributes and types for `nieve test`. A test is an ordinary function with `#[test]`; fixtures
+// and case expansion use `#[fixture]` and `#[each]`. Discovery reads these attributes; running
+// tests is later.
+
+#![scope::import(nv::lang::refs, types: [ModuleRef, CallableRef])]
+
+#[meta::doc(#:md("A span of time. Attribute durations such as `timeout:` take this type."))]
+pub struct Duration {
+    millis: Int,
+}
+
+#[meta::doc(#:md("How long a fixture value lives."))]
+pub enum Scope {
+    Test,
+    File,
+    Package,
+    Session,
+}
+
+#[meta::doc(#:md("Marks a function as a test. Options configure display name, grouping, skip, and run policy."))]
+#[meta::targets([.Function])]
+pub attribute test(
+    name: String = "",
+    group: String = "",
+    skip: String = "",
+    todo: Bool = false,
+    only: Bool = false,
+    fails: Bool = false,
+    concurrent: Bool = false,
+    retry: Int = 0,
+    timeout: Duration = Duration(millis: 0)
+);
+
+#[meta::doc(#:md("Expands a test once per case from a compile-time case list function."))]
+#[meta::targets([.Function])]
+pub attribute each(_ cases: CallableRef);
+
+#[meta::doc(#:md("Marks a function as a fixture that tests request by parameter name."))]
+#[meta::targets([.Function])]
+pub attribute fixture(
+    scope: Scope = .Test,
+    auto: Bool = false,
+    overrides: Bool = false
+);
+
+#[meta::doc(#:md("Marks a `*_test.nv` companion file as sharing private items with another module. Design spelling is `#![test::for(module)]`; `for` is reserved today, so this ships as `companion` until attribute names can use that word."))]
+#[meta::targets([.Module])]
+pub attribute companion(_ module: ModuleRef);

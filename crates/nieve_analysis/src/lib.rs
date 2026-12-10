@@ -21,9 +21,9 @@ pub use nieve_base::{Diagnostic, FileId, Severity, VfsPath};
 pub use nieve_docs as documentation;
 pub use package::{Package, is_source_directory};
 pub use semantic::{
-    BindingFix, BundledPackage, BundledSource, CallFix, ConstantNameFix, ImportFix, InferredThrows,
-    ModuleAnalysis, ModuleOrigin, PackageOrigin, SemanticModel, Speculation, Symbol, SymbolKind,
-    ThrowsFix, bundled_package,
+    BindingFix, BundledPackage, BundledSource, CallFix, ConstantNameFix, DiscoveredTest, ImportFix,
+    InferredThrows, ModuleAnalysis, ModuleOrigin, PackageOrigin, SemanticModel, Speculation,
+    Symbol, SymbolKind, TestCompanion, ThrowsFix, bundled_package,
 };
 pub use source_files::{is_source_file, source_files_in_directory};
 pub use syntax::{

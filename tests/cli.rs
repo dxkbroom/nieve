@@ -1660,3 +1660,52 @@ fn run_reports_exit_status_and_failures() {
             .contains("nv::semantic::unknown_function")
     );
 }
+
+#[test]
+fn test_lists_discovered_tests_in_text_and_json() {
+    for path in example_nv_files("examples/test") {
+        let file = path.to_str().unwrap();
+        let clean = nieve(&["check", file, "--format", "json"]);
+        assert!(clean.status.success(), "{file}: {clean:?}");
+        assert_eq!(clean.stdout, b"[]\n", "{file}");
+    }
+    let package = nieve(&["check", "examples/test/package", "--format", "json"]);
+    assert!(package.status.success(), "{package:?}");
+    assert_eq!(package.stdout, b"[]\n", "{package:?}");
+
+    let list = nieve(&["test", "examples/test", "--list"]);
+    assert!(list.status.success(), "{list:?}");
+    let text = String::from_utf8_lossy(&list.stdout);
+    assert!(text.contains("parser_test.nv::parses_a_port"), "{text}");
+    assert!(
+        text.contains("parser_test.nv::strings::escapes::escapes_decode"),
+        "{text}"
+    );
+
+    let json = nieve(&["test", "examples/test", "--list", "--format", "json"]);
+    assert!(json.status.success(), "{json:?}");
+    let listed: Vec<serde_json::Value> = serde_json::from_slice(&json.stdout).unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|test| test["function"] == "rejects_garbage" && test["name"] == "rejects garbage"),
+        "{listed:?}"
+    );
+
+    let only = nieve(&["check", "examples/test/invalid/only.nv", "--format", "json"]);
+    assert!(only.status.success(), "{only:?}");
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&only.stdout).unwrap();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic["code"] == "nv::test::only"),
+        "{diagnostics:?}"
+    );
+
+    let run = nieve(&["test", "examples/test"]);
+    assert_eq!(run.status.code(), Some(2), "{run:?}");
+    assert!(
+        String::from_utf8_lossy(&run.stderr).contains("not implemented"),
+        "{run:?}"
+    );
+}
