@@ -1,6 +1,6 @@
 ---
 id: nv::syntax::text
-aliases: [text, char, grapheme, bytes, display, debug, string-builder, formatting]
+aliases: [text, grapheme, display, debug, string-builder, formatting]
 title: Text types
 description: Count, search and build text, and show values with Display and Debug.
 ---
