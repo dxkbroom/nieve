@@ -1,4 +1,4 @@
-//! Nieve IR dumps for a few `examples/run` programs.
+//! Nieve IR dumps for a few `examples/ir` programs.
 
 use std::path::{Path, PathBuf};
 
@@ -8,7 +8,7 @@ use nieve_session::Session;
 
 fn example(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/run")
+        .join("../../examples/ir")
         .join(name)
 }
 
