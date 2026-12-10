@@ -207,4 +207,3 @@ fn a_value_without_display_is_not_interpolatable() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "nv::semantic::not_interpolatable", "{found:?}");
 }
-

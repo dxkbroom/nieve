@@ -569,7 +569,11 @@ fn decode_multiline(
                 range,
             ));
         }
-        let skip = if text.starts_with(margin) { margin.len() } else { 0 };
+        let skip = if text.starts_with(margin) {
+            margin.len()
+        } else {
+            0
+        };
         let body = line.start + skip..line.end;
         if escaped {
             join = decode_line(source, body, Escapes::Text, &mut |c| value.push(c))?;
@@ -613,7 +617,14 @@ pub(crate) fn interpolation_parts(
     // `\u{...}` escape in it can produce, or the split below would find a part that is not a hole.
     let escaped = escaped_scalars(source);
     let Some(sentinel) = ('\u{fdd0}'..='\u{fdef}')
-        .chain(['\u{fffe}', '\u{ffff}', '\u{1fffe}', '\u{1ffff}', '\u{10fffe}', '\u{10ffff}'])
+        .chain([
+            '\u{fffe}',
+            '\u{ffff}',
+            '\u{1fffe}',
+            '\u{1ffff}',
+            '\u{10fffe}',
+            '\u{10ffff}',
+        ])
         .find(|c| !source.contains(*c) && !escaped.contains(&(*c as u32)))
     else {
         return Err(LiteralError::new(
@@ -740,10 +751,7 @@ mod tests {
         assert_eq!(text(r#"r"C:\""#), "C:\\");
         assert_eq!(text(r#"r"\\""#), "\\\\");
         assert_eq!(text(r###"r#"a\"#"###), "a\\");
-        assert_eq!(
-            decode(r#"br"\""#).ok(),
-            Some(Decoded::Bytes(vec![b'\\']))
-        );
+        assert_eq!(decode(r#"br"\""#).ok(), Some(Decoded::Bytes(vec![b'\\'])));
         // A cooked literal still treats the backslash as escaping the quote.
         assert_eq!(error(r#""\""#).0, Code::SyntaxUnterminatedString);
     }
@@ -753,7 +761,10 @@ mod tests {
         let source = r#""a \u{fdd0} \u{10ffff} \(x) b""#;
         let hole = source.find("\\(").unwrap()..source.find(") b").unwrap() + 1;
         let parts = interpolation_parts(source, &[hole]).unwrap();
-        assert_eq!(parts, vec!["a \u{fdd0} \u{10ffff} ".to_owned(), " b".to_owned()]);
+        assert_eq!(
+            parts,
+            vec!["a \u{fdd0} \u{10ffff} ".to_owned(), " b".to_owned()]
+        );
     }
 
     #[test]
@@ -766,7 +777,9 @@ mod tests {
         let bad = "\"\"\"\n    one\nx\\(name)\n    \"\"\"";
         let start = bad.find("\\(").unwrap();
         assert_eq!(
-            interpolation_parts(bad, &[start..start + 7]).unwrap_err().code,
+            interpolation_parts(bad, &[start..start + 7])
+                .unwrap_err()
+                .code,
             Code::SyntaxStringIndent
         );
     }

@@ -594,7 +594,9 @@ fn hex_bytes(text: &str) -> Option<Vec<u8>> {
     let mut rest = text.as_bytes();
     while !rest.is_empty() {
         if !bytes.is_empty() && rest[0] == b' ' {
-            rest = &rest[1..];
+            // A run of spaces separates pairs; it cannot end the text.
+            let spaces = rest.iter().take_while(|byte| **byte == b' ').count();
+            rest = &rest[spaces..];
         }
         let [high, low, tail @ ..] = rest else {
             return None;
@@ -657,6 +659,10 @@ mod text_tests {
         assert_eq!(hex_bytes("7f 45 4c 46"), Some(vec![0x7f, 0x45, 0x4c, 0x46]));
         assert_eq!(hex_bytes("7f454C46"), Some(vec![0x7f, 0x45, 0x4c, 0x46]));
         assert_eq!(hex_bytes(""), Some(Vec::new()));
+        assert_eq!(hex_bytes("7f   45"), Some(vec![0x7f, 0x45]));
+        assert_eq!(hex_bytes("7f 45 "), None);
+        assert_eq!(hex_bytes(" 7f"), None);
+        assert_eq!(hex_bytes("7f\n45"), None);
         assert_eq!(hex_bytes("7g"), None);
         assert_eq!(hex_bytes("7"), None);
         assert_eq!(hex_bytes(" 7f"), None);
