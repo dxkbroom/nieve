@@ -4,7 +4,9 @@
 #![scope::import(nv::op, members: [concat])]
 
 function greeting(_ name: String) -> String {
-    concat(concat(var_or("NIEVE_GREETING", fallback: "Hello"), ", "), concat(name, "!"))
+    let prefix = concat(var_or("NIEVE_GREETING", fallback: "Hello"), ", ");
+    let suffix = concat(name, "!");
+    concat(prefix, suffix)
 }
 
 function main(args: List<String>) -> Unit {
