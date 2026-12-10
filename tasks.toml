@@ -72,13 +72,21 @@ depends = ["site:install"]
 run = "npm run build"
 
 [render]
-description = "Regenerate the Usage spec, shell completions, and man page"
+description = "Regenerate the Usage spec, shell completions, man page, and schemas"
 depends = ["render:*"]
 
 ["render:usage"]
 description = "Generate the Usage KDL spec"
 depends = ["build"]
 run = "cargo run --locked --quiet -- __usage_spec__ > nieve.usage.kdl"
+
+["render:schema"]
+description = "Generate the JSON Schema for nieve.jsonc"
+depends = ["build"]
+run = [
+  "mkdir -p schema",
+  "cargo run --locked --quiet -- schema config > schema/nieve.schema.json",
+]
 
 ["render:completions"]
 description = "Generate shell completion scripts"

@@ -908,9 +908,19 @@ fn help_lists_the_playground_commands() {
     let output = nieve(&["--help"]);
     assert!(output.status.success(), "{output:?}");
     let help = String::from_utf8_lossy(&output.stdout);
-    for command in ["tree", "ast", "check", "docs", "lsp"] {
+    for command in ["tree", "ast", "check", "docs", "lsp", "schema"] {
         assert!(help.contains(command), "{command} missing from {help}");
     }
+}
+
+#[test]
+fn schema_config_prints_nieve_jsonc_schema() {
+    let output = nieve(&["schema", "config"]);
+    assert!(output.status.success(), "{output:?}");
+    let schema = String::from_utf8_lossy(&output.stdout);
+    assert!(schema.contains("$schema"), "{schema}");
+    assert!(schema.contains("lint"), "{schema}");
+    assert!(schema.contains("plugins"), "{schema}");
 }
 
 #[test]

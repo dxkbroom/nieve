@@ -74,6 +74,12 @@ Request expected argument type hints from a fresh language server
 \fBlsp signature\-help\fR
 Request signature help from a fresh language server
 .TP
+\fBschema\fR
+Print generated JSON Schemas
+.TP
+\fBschema config\fR
+Print the JSON Schema for `nieve.jsonc` / `nieve.json`
+.TP
 \fBcompletion\fR
 Print a shell completion script
 .SH "NIEVE TREE"
@@ -672,6 +678,40 @@ Inspect identity's parameters at a call site
 .PP
 .RS 4
 nieve lsp signature\-help examples/syntax/valid/function_syntax.nv 6:16
+.RE
+.SH "NIEVE SCHEMA"
+Print generated JSON Schemas
+.PP
+\fBUsage:\fR nieve schema [OPTIONS] <COMMAND>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Print the JSON Schema for nieve.jsonc
+.PP
+.RS 4
+nieve schema config
+.RE
+.SH "NIEVE SCHEMA CONFIG"
+Print the JSON Schema for `nieve.jsonc` / `nieve.json`
+.PP
+\fBUsage:\fR nieve schema config [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBExamples:\fR
+.PP
+Write the schema that editors resolve from $schema
+.PP
+.RS 4
+nieve schema config
 .RE
 .SH "NIEVE COMPLETION"
 Print a shell completion script
