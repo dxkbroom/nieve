@@ -4,13 +4,18 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use nieve_analysis::ast::{self, AnnotationContent, Expr};
+use nieve_analysis::ast::{self, Annotation, AnnotationContent, Expr};
 use nieve_analysis::db::{FunctionSignature, ParameterSignature};
 use nieve_session::RunValue;
 use usage::docs::cli::render_help;
 use usage::error::UsageErr;
 use usage::parse::{ParseOutput, ParseValue};
 use usage::{Spec, SpecArg, SpecArgBuilder, SpecFlag, SpecFlagBuilder, parse};
+
+use super::subcommands::{
+    FieldInfo, TypeIndex, apply_struct_parameter, bind_subcommand, project_command_functions,
+    project_subcommand_enum,
+};
 
 /// How an entry's parameters become a CLI.
 #[derive(Clone, Debug)]
@@ -26,6 +31,15 @@ pub(super) enum EntryCli {
 #[derive(Clone, Debug)]
 pub(super) struct ProjectedCli {
     pub(super) spec: Spec,
+    parameters: Vec<ProjectedParam>,
+    types: TypeIndex,
+    /// Flat `#[cli::command]` dispatch: command path → function name and parameters.
+    commands: HashMap<Vec<String>, CommandTarget>,
+}
+
+#[derive(Clone, Debug)]
+struct CommandTarget {
+    entry: String,
     parameters: Vec<ProjectedParam>,
 }
 
@@ -47,35 +61,86 @@ enum ParamKind {
     FlagEnum,
     OptionalString,
     StringList,
+    /// Root `#[cli::subcommands]` enum parameter.
+    Subcommand {
+        enum_name: String,
+        optional: bool,
+    },
+    /// Struct parameter projected as (possibly global) flags.
+    StructFlags {
+        struct_name: String,
+        global: bool,
+    },
 }
 
 #[derive(Debug)]
 pub(super) enum BindOutcome {
-    Values(Vec<RunValue>),
+    Values {
+        values: Vec<RunValue>,
+        /// When set, call this entry instead of the requested one (command sugar).
+        entry: Option<String>,
+    },
     Help(String),
-    Error { message: String, synopsis: String },
+    Error {
+        message: String,
+        synopsis: String,
+    },
 }
 
 impl EntryCli {
     pub(super) fn from_signature(
         signature: &FunctionSignature,
         function: &ast::Function,
+        ast: &ast::SourceFile,
         source: &str,
         bin: &str,
         enums: &HashMap<String, Vec<String>>,
     ) -> Result<Self, String> {
         if signature.parameters.is_empty() {
+            // Flat `#[cli::command]` sugar: sibling command functions become the root tree and
+            // `main` (or the named entry) is only a placeholder with no parameters.
+            if let Some(projected) = project_command_functions(ast, source)? {
+                let mut cmd = usage::SpecCommand::default();
+                cmd.name = bin.to_owned();
+                cmd.full_cmd = vec![bin.to_owned()];
+                cmd.subcommands = projected.holder.subcommands;
+                cmd.subcommand_required = projected.default.is_none();
+                let mut spec = Spec::default();
+                spec.bin = bin.to_owned();
+                spec.name = bin.to_owned();
+                spec.default_subcommand = projected.default;
+                spec.cmd = cmd;
+                let commands = projected
+                    .targets
+                    .into_iter()
+                    .map(|(path, (entry, fields))| {
+                        let parameters =
+                            fields.into_iter().map(projected_param_from_field).collect();
+                        (path, CommandTarget { entry, parameters })
+                    })
+                    .collect();
+                return Ok(Self::Projected(Box::new(ProjectedCli {
+                    spec,
+                    parameters: Vec::new(),
+                    types: TypeIndex::from_ast(ast, source),
+                    commands,
+                })));
+            }
             return Ok(Self::Empty);
         }
         if is_argv_list(signature) {
             return Ok(Self::ArgvList);
         }
+        let types = TypeIndex::from_ast(ast, source);
         let mut parameters = Vec::with_capacity(signature.parameters.len());
         let mut args = Vec::new();
         let mut flags = Vec::new();
+        let mut subcommands = None;
+        let mut default_subcommand = None;
+        let mut subcommand_required = false;
         for (index, parameter) in signature.parameters.iter().enumerate() {
             let syntax = function.parameters.get(index);
-            let projected = project_parameter(parameter, syntax, source, enums)?;
+            let projected = project_parameter(parameter, syntax, source, enums, &types)?;
             let short = syntax.and_then(cli_short);
             let help = syntax.and_then(|parameter| doc_help(parameter, source));
             match &projected.kind {
@@ -157,6 +222,22 @@ impl EntryCli {
                     }
                     flags.push(builder.build());
                 }
+                ParamKind::Subcommand {
+                    enum_name,
+                    optional,
+                } => {
+                    let (holder, default) = project_subcommand_enum(&types, enum_name)?;
+                    subcommands = Some(holder.subcommands);
+                    default_subcommand = default;
+                    subcommand_required = !optional && default_subcommand.is_none();
+                }
+                ParamKind::StructFlags {
+                    struct_name,
+                    global,
+                } => {
+                    // Applied after the root command shell exists.
+                    let _ = (struct_name, global);
+                }
             }
             parameters.push(projected);
         }
@@ -165,21 +246,43 @@ impl EntryCli {
         cmd.full_cmd = vec![bin.to_owned()];
         cmd.args = args;
         cmd.flags = flags;
+        if let Some(subs) = subcommands {
+            cmd.subcommands = subs;
+            cmd.subcommand_required = subcommand_required;
+        }
+        for parameter in &parameters {
+            if let ParamKind::StructFlags {
+                struct_name,
+                global,
+            } = &parameter.kind
+            {
+                apply_struct_parameter(&types, struct_name, &mut cmd, *global)?;
+            }
+        }
         if let Some(about) = doc_help_from_annotations(&function.annotations, source) {
             cmd.help = Some(about);
         }
         let mut spec = Spec::default();
         spec.bin = bin.to_owned();
         spec.name = bin.to_owned();
+        spec.default_subcommand = default_subcommand;
         spec.cmd = cmd;
-        Ok(Self::Projected(Box::new(ProjectedCli { spec, parameters })))
+        Ok(Self::Projected(Box::new(ProjectedCli {
+            spec,
+            parameters,
+            types,
+            commands: HashMap::new(),
+        })))
     }
 
     pub(super) fn bind_argv(&self, bin: &str, argv: &[String]) -> BindOutcome {
         match self {
             Self::Empty => {
                 if argv.is_empty() {
-                    BindOutcome::Values(Vec::new())
+                    BindOutcome::Values {
+                        values: Vec::new(),
+                        entry: None,
+                    }
                 } else {
                     BindOutcome::Error {
                         message: format!("unexpected argument `{}`", argv[0]),
@@ -187,9 +290,12 @@ impl EntryCli {
                     }
                 }
             }
-            Self::ArgvList => BindOutcome::Values(vec![RunValue::List(
-                argv.iter().cloned().map(RunValue::String).collect(),
-            )]),
+            Self::ArgvList => BindOutcome::Values {
+                values: vec![RunValue::List(
+                    argv.iter().cloned().map(RunValue::String).collect(),
+                )],
+                entry: None,
+            },
             Self::Projected(projected) => projected.bind(bin, argv),
         }
     }
@@ -233,13 +339,21 @@ impl ProjectedCli {
         input.push(bin.to_owned());
         input.extend(argv.iter().cloned());
         match parse(&self.spec, &input) {
-            Ok(output) => match values_from_parse(self, &output) {
-                Ok(values) => BindOutcome::Values(values),
-                Err(message) => BindOutcome::Error {
-                    message,
-                    synopsis: synopsis(&self.spec),
-                },
-            },
+            Ok(output) => {
+                if !self.commands.is_empty() {
+                    return self.bind_command(&output);
+                }
+                match values_from_parse(self, &output) {
+                    Ok(values) => BindOutcome::Values {
+                        values,
+                        entry: None,
+                    },
+                    Err(message) => BindOutcome::Error {
+                        message,
+                        synopsis: synopsis(&self.spec),
+                    },
+                }
+            }
             Err(error) => match error.downcast_ref::<UsageErr>() {
                 Some(UsageErr::Help(help)) | Some(UsageErr::Version(help)) => {
                     BindOutcome::Help(help.clone())
@@ -248,6 +362,37 @@ impl ProjectedCli {
                     message: error.to_string(),
                     synopsis: synopsis(&self.spec),
                 },
+            },
+        }
+    }
+
+    fn bind_command(&self, output: &ParseOutput) -> BindOutcome {
+        let path: Vec<String> = output
+            .cmds
+            .iter()
+            .skip(1)
+            .map(|cmd| cmd.name.clone())
+            .collect();
+        let Some(target) = self.commands.get(&path) else {
+            return BindOutcome::Error {
+                message: if path.is_empty() {
+                    "missing required subcommand".to_owned()
+                } else {
+                    format!("unknown command `{}`", path.join(" "))
+                },
+                synopsis: synopsis(&self.spec),
+            };
+        };
+        let mut cli = self.clone();
+        cli.parameters = target.parameters.clone();
+        match values_from_parse(&cli, output) {
+            Ok(values) => BindOutcome::Values {
+                values,
+                entry: Some(target.entry.clone()),
+            },
+            Err(message) => BindOutcome::Error {
+                message,
+                synopsis: synopsis(&self.spec),
             },
         }
     }
@@ -264,10 +409,10 @@ fn synopsis(spec: &Spec) -> String {
 fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<RunValue>, String> {
     let mut values = Vec::with_capacity(cli.parameters.len());
     for parameter in &cli.parameters {
-        let value = match parameter.kind {
+        let value = match &parameter.kind {
             ParamKind::PositionalString | ParamKind::PositionalEnum => {
                 match find_arg(output.args.iter(), &parameter.name) {
-                    Some(ParseValue::String(text)) => match parameter.kind {
+                    Some(ParseValue::String(text)) => match &parameter.kind {
                         ParamKind::PositionalEnum => enum_value(parameter, text)?,
                         _ => RunValue::String(text.clone()),
                     },
@@ -297,7 +442,7 @@ fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<Run
             ParamKind::FlagString | ParamKind::OptionalString => {
                 match find_flag(output.flags.iter(), &parameter.name) {
                     Some(ParseValue::String(text)) => {
-                        if parameter.kind == ParamKind::OptionalString {
+                        if matches!(parameter.kind, ParamKind::OptionalString) {
                             RunValue::Variant {
                                 name: "Some".into(),
                                 arguments: vec![(None, RunValue::String(text.clone()))],
@@ -306,7 +451,7 @@ fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<Run
                             RunValue::String(text.clone())
                         }
                     }
-                    None if parameter.kind == ParamKind::OptionalString => {
+                    None if matches!(parameter.kind, ParamKind::OptionalString) => {
                         parameter.default.clone().unwrap_or(RunValue::Variant {
                             name: "None".into(),
                             arguments: Vec::new(),
@@ -370,6 +515,14 @@ fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<Run
                     ));
                 }
             },
+            ParamKind::Subcommand {
+                enum_name,
+                optional,
+            } => bind_subcommand(&cli.types, enum_name, output, *optional, 0)?,
+            ParamKind::StructFlags {
+                struct_name,
+                global: _,
+            } => super::subcommands::bind_struct_root(&cli.types, struct_name, output)?,
         };
         values.push(value);
     }
@@ -419,6 +572,7 @@ fn project_parameter(
     syntax: Option<&ast::Parameter>,
     source: &str,
     enums: &HashMap<String, Vec<String>>,
+    types: &TypeIndex,
 ) -> Result<ProjectedParam, String> {
     let name = signature
         .binding
@@ -434,6 +588,43 @@ fn project_parameter(
         .and_then(|parameter| parameter.default.as_ref())
         .map(|expr| literal_default(expr, source))
         .transpose()?;
+    let global = syntax.is_some_and(|parameter| annotation_named(&parameter.annotations, "global"));
+    if let Some(inner) = ty.strip_prefix("Option<") {
+        let enum_name = inner.trim_end_matches('>');
+        if types.is_subcommand_enum(enum_name) {
+            return Ok(ProjectedParam {
+                name,
+                kind: ParamKind::Subcommand {
+                    enum_name: enum_name.to_owned(),
+                    optional: true,
+                },
+                default,
+                choices: Vec::new(),
+            });
+        }
+    }
+    if types.is_subcommand_enum(ty) {
+        return Ok(ProjectedParam {
+            name,
+            kind: ParamKind::Subcommand {
+                enum_name: ty.to_owned(),
+                optional: false,
+            },
+            default,
+            choices: Vec::new(),
+        });
+    }
+    if types.structs.contains_key(ty) {
+        return Ok(ProjectedParam {
+            name,
+            kind: ParamKind::StructFlags {
+                struct_name: ty.to_owned(),
+                global,
+            },
+            default,
+            choices: Vec::new(),
+        });
+    }
     let (kind, choices) = match (positional, ty) {
         (true, "String") => (ParamKind::PositionalString, Vec::new()),
         (false, "String") => (ParamKind::FlagString, Vec::new()),
@@ -454,11 +645,11 @@ fn project_parameter(
                 )
             } else if positional {
                 return Err(format!(
-                    "unsupported positional entry type `{other}`; use String or an enum"
+                    "unsupported positional entry type `{other}`; use String, a subcommand enum, or an enum"
                 ));
             } else {
                 return Err(format!(
-                    "unsupported flag entry type `{other}`; use Bool, String, Int, Option<String>, Vec<String>, or an enum"
+                    "unsupported flag entry type `{other}`; use Bool, String, Int, Option<String>, Vec<String>, a struct, or an enum"
                 ));
             }
         }
@@ -471,7 +662,7 @@ fn project_parameter(
     })
 }
 
-fn literal_default(expr: &Expr, source: &str) -> Result<RunValue, String> {
+pub(super) fn literal_default(expr: &Expr, source: &str) -> Result<RunValue, String> {
     match expr {
         Expr::Boolean(literal) => Ok(RunValue::Bool(literal.text.as_str() == "true")),
         Expr::Integer(literal) => {
@@ -565,7 +756,17 @@ fn doc_help(parameter: &ast::Parameter, source: &str) -> Option<String> {
     doc_help_from_annotations(&parameter.annotations, source)
 }
 
-fn doc_help_from_annotations(annotations: &[ast::Annotation], source: &str) -> Option<String> {
+pub(super) fn annotation_named(annotations: &[Annotation], leaf: &str) -> bool {
+    annotations.iter().any(|annotation| {
+        let name = annotation.name.text.as_str();
+        name == leaf || name.ends_with(&format!("::{leaf}"))
+    })
+}
+
+pub(super) fn doc_help_from_annotations(
+    annotations: &[ast::Annotation],
+    source: &str,
+) -> Option<String> {
     for annotation in annotations {
         let name = annotation.name.text.as_str();
         if name != "meta::doc" && !name.ends_with("::doc") && name != "doc" {
@@ -587,7 +788,7 @@ fn doc_help_from_annotations(annotations: &[ast::Annotation], source: &str) -> O
     None
 }
 
-fn markdown_doc_text(expr: &Expr, source: &str) -> Option<String> {
+pub(super) fn markdown_doc_text(expr: &Expr, source: &str) -> Option<String> {
     match expr {
         Expr::TypedText { value, .. } => {
             let raw = source.get(value.span.clone())?;
@@ -609,6 +810,26 @@ fn markdown_doc_text(expr: &Expr, source: &str) -> Option<String> {
     }
 }
 
+fn projected_param_from_field(field: FieldInfo) -> ProjectedParam {
+    let kind = if field.positional {
+        ParamKind::PositionalString
+    } else {
+        match field.ty.as_str() {
+            "Bool" => ParamKind::FlagBool,
+            "Int" => ParamKind::FlagInt,
+            "Option<String>" => ParamKind::OptionalString,
+            "Vec<String>" | "List<String>" => ParamKind::StringList,
+            _ => ParamKind::FlagString,
+        }
+    };
+    ProjectedParam {
+        name: field.name,
+        kind,
+        default: field.default,
+        choices: Vec::new(),
+    }
+}
+
 fn is_argv_list(signature: &FunctionSignature) -> bool {
     matches!(
         signature.parameters.as_slice(),
@@ -620,11 +841,11 @@ fn is_argv_list(signature: &FunctionSignature) -> bool {
     )
 }
 
-fn kebab(name: &str) -> String {
+pub(super) fn kebab(name: &str) -> String {
     name.replace('_', "-")
 }
 
-fn snake(name: &str) -> String {
+pub(super) fn snake(name: &str) -> String {
     let mut out = String::new();
     for (index, ch) in name.chars().enumerate() {
         if ch.is_uppercase() {

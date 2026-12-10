@@ -1,0 +1,19 @@
+// Flat `#[cli::command]` sugar: sibling command functions become the root tree.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(cli::api, as: cli)]
+
+#[cli::command]
+function build(release: Bool = false) -> Unit {
+    if release {
+        println("release");
+    } else {
+        println("debug");
+    };
+}
+
+#[cli::command(path: ["db", "migrate"])]
+function migrate(_ steps: Int = 1) -> Unit {
+    println(steps);
+}
+
+function main() -> Unit {}

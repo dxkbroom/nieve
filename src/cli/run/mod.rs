@@ -1,6 +1,7 @@
 mod cli_spec;
 mod complete_word;
 pub(crate) mod shebang;
+mod subcommands;
 
 use std::{
     io::{self, Write},
@@ -74,8 +75,10 @@ impl Run {
             }
             Err(message) => return Err(message),
         };
-        let values = match cli.bind_argv(&prepared.bin, &self.arguments) {
-            BindOutcome::Values(values) => values,
+        let (values, entry) = match cli.bind_argv(&prepared.bin, &self.arguments) {
+            BindOutcome::Values { values, entry } => {
+                (values, entry.unwrap_or_else(|| self.entry.clone()))
+            }
             BindOutcome::Help(help) => {
                 print!("{help}");
                 return Ok(ExitCode::SUCCESS);
@@ -86,7 +89,7 @@ impl Run {
                 return Ok(ExitCode::from(2));
             }
         };
-        execute(&prepared, &self.entry, values, self.arguments)
+        execute(&prepared, &entry, values, self.arguments)
     }
 }
 
@@ -156,7 +159,7 @@ fn entry_cli(prepared: &PreparedScript, entry: &str) -> Result<EntryCli, String>
         .ok_or_else(|| format!("no entry function `{entry}` in this file"))?;
     let text = snapshot.source_text(prepared.source);
     let enums = entry_enums(&snapshot, prepared.package)?;
-    EntryCli::from_signature(&signature, function, text, &prepared.bin, &enums)
+    EntryCli::from_signature(&signature, function, ast, text, &prepared.bin, &enums)
 }
 
 fn entry_enums(

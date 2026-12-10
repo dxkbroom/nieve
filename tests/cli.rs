@@ -1668,6 +1668,58 @@ fn run_projects_typed_signature_arguments() {
 }
 
 #[test]
+fn run_projects_subcommand_enums_and_command_sugar() {
+    assert_eq!(
+        run_example("examples/run/tool.nv", &["status", "--verbose"]),
+        ("status: verbose\n".into(), String::new(), Some(0))
+    );
+    assert_eq!(
+        run_example("examples/run/tool.nv", &[]),
+        ("status\n".into(), String::new(), Some(0))
+    );
+    assert_eq!(
+        run_example("examples/run/tool.nv", &["sw", "main", "--create"]),
+        ("main\ntrue\n".into(), String::new(), Some(0))
+    );
+    let spec = nieve(&["spec", "examples/run/tool.nv"]);
+    assert!(spec.status.success(), "{spec:?}");
+    let kdl = String::from_utf8(spec.stdout).unwrap();
+    assert!(kdl.contains("default_subcommand status"), "{kdl}");
+    assert!(kdl.contains("cmd switch"), "{kdl}");
+    assert!(kdl.contains("alias sw"), "{kdl}");
+
+    assert_eq!(
+        run_example("examples/run/tasks_cmds.nv", &["build", "--release"]),
+        ("release\n".into(), String::new(), Some(0))
+    );
+    assert_eq!(
+        run_example("examples/run/tasks_cmds.nv", &["db", "migrate", "2"]),
+        ("2\n".into(), String::new(), Some(0))
+    );
+    let sugar = nieve(&["spec", "examples/run/tasks_cmds.nv"]);
+    assert!(sugar.status.success(), "{sugar:?}");
+    let kdl = String::from_utf8(sugar.stdout).unwrap();
+    assert!(kdl.contains("flag --release"), "{kdl}");
+    assert!(kdl.contains("cmd migrate"), "{kdl}");
+
+    assert_eq!(
+        run_example(
+            "examples/run/nested.nv",
+            &["-q", "config", "-f", "a.toml", "--long"]
+        ),
+        (
+            "true\n.Some(\"a.toml\")\ntrue\n".into(),
+            String::new(),
+            Some(0)
+        )
+    );
+    assert_eq!(
+        run_example("examples/run/nested.nv", &["sync", "apply"]),
+        ("false\n.Some(.Apply)\n".into(), String::new(), Some(0))
+    );
+}
+
+#[test]
 fn run_projects_enums_option_vec_and_short_flags() {
     assert_eq!(
         run_example(
