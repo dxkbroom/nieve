@@ -1762,6 +1762,38 @@ fn run_projects_enums_option_vec_and_short_flags() {
 }
 
 #[test]
+fn run_expr_json_errors_and_task_commands() {
+    let expr = nieve(&["run", "-e", "println(\"hi\")"]);
+    assert_eq!(expr.status.code(), Some(0));
+    assert_eq!(String::from_utf8(expr.stdout).unwrap(), "hi\n");
+    let json = nieve(&["run", "examples/run/unsupported_lambda.nv", "--json-errors"]);
+    assert_eq!(json.status.code(), Some(70));
+    let stderr = String::from_utf8(json.stderr).unwrap();
+    assert!(stderr.contains("\"error\""), "{stderr}");
+    let root = std::env::temp_dir().join(format!(
+        "nieve-task-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::copy("examples/run/tasks_cmds.nv", root.join("tasks.nv")).unwrap();
+    let task = nieve(&[
+        "task",
+        "--dir",
+        root.to_str().unwrap(),
+        "build",
+        "--",
+        "--release",
+    ]);
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(task.status.code(), Some(0));
+    assert_eq!(String::from_utf8(task.stdout).unwrap(), "release\n");
+}
+
+#[test]
 fn run_reports_exit_status_and_failures() {
     assert_eq!(
         run_example("examples/run/exit_status.nv", &[]),
@@ -1776,7 +1808,7 @@ fn run_reports_exit_status_and_failures() {
         (
             String::new(),
             "error: `main` uses a construct the interpreter cannot run yet\n".into(),
-            Some(1)
+            Some(70)
         )
     );
     let missing = nieve(&["run", "examples/run/hello.nv", "--entry", "start"]);
