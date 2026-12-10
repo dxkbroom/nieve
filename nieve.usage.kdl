@@ -61,9 +61,10 @@ cmd run help="Run a script's entry function" {
     arg "[ARGUMENTS]..." help="Arguments for the entry function, after `--`"
     example "nieve run hello.nv" help="Run the `main` function of a script"
     example "nieve run greet.nv -- ada grace" help="Pass arguments to a `main(args: List<String>)` entry"
+    example "nieve run echo.nv -- hi --loud" help="Pass typed flags and positionals from `main`'s signature"
     exit_code 0 "The entry returned `Unit`, a non-integer value, or 0"
     exit_code 1 "The file has error diagnostics, the run failed, or the entry returned 1"
-    exit_code 2 "Invalid invocation or analysis could not be completed"
+    exit_code 2 "Invalid invocation, argument error, or analysis could not be completed"
 }
 cmd test help="List or run tests" {
     flag --list help="Print discovered test ids and exit without running"
@@ -83,6 +84,17 @@ cmd test help="List or run tests" {
     exit_code 0 "Listed tests, or no tests found with --pass-with-no-tests"
     exit_code 1 "No tests found"
     exit_code 2 "Invalid invocation, analysis failed, or running is not implemented"
+}
+cmd spec help="Print the usage-spec KDL projected from an entry signature" {
+    flag --entry help="Name of the entry function" default=main {
+        arg <NAME>
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file whose entry signature is projected"
+    example "nieve spec echo.nv" help="Print the usage KDL projected from `main`"
+    exit_code 0 "The projected spec was printed"
+    exit_code 1 "The file has error diagnostics"
+    exit_code 2 "Invalid invocation or the entry has no projected spec"
 }
 cmd docs help="Read the embedded Nieve language reference" {
     flag --format help="Output format" global=#true default=terminal {

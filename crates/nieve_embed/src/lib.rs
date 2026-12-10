@@ -274,7 +274,7 @@ impl Engine {
         }
         self.session
             .snapshot()
-            .run(script.unit, script.file, entry, arguments, host, limits)
+            .run_argv(script.unit, script.file, entry, arguments, host, limits)
             .unwrap_or_else(|_| unreachable!("the engine is the only writer"))
             .map_err(Error::Run)
     }
