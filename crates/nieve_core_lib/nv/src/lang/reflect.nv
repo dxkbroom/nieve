@@ -24,6 +24,14 @@ pub function variants<T>() -> Vec<Variant>;
 #[compiler::intrinsic("reflect.attributes")]
 pub function attributes<A>(of item: TypeRef) -> Vec<A>;
 
+#[meta::doc(#:md("The attributes of type `A` on a field, such as `#[debug::redact]`."))]
+#[compiler::intrinsic("reflect.field_attributes")]
+pub function field_attributes<A>(of field: Field) -> Vec<A>;
+
+#[meta::doc(#:md("The name of `T` without its type arguments, such as `Option`."))]
+#[compiler::intrinsic("reflect.type_name")]
+pub function type_name<T>() -> String;
+
 #[compiler::intrinsic("reflect.items_with")]
 pub function items_with<A>() -> Vec<TypeRef>;
 

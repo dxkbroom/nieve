@@ -1,5 +1,6 @@
 //! Evaluate checked compile-time expressions without a session, host, or runtime environment.
 
+mod format;
 mod intrinsic;
 
 use std::{ops::Range, sync::Arc};

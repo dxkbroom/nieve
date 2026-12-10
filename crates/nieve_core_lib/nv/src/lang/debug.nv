@@ -1,0 +1,18 @@
+// Attributes read by the bundled `Debug` derive.
+
+#[meta::doc(#:md("The marker value of `#[debug::redact]`."))]
+pub struct Redacted {}
+
+#[meta::doc(#:md("Hides a field in derived `Debug` output, which writes `<redacted>` in its place."))]
+#[meta::targets([.Field])]
+pub attribute redact() -> Redacted {
+    Redacted()
+}
+
+#[meta::doc(#:md("Whether `field` carries `#[debug::redact]`."))]
+pub function is_redacted(_ field: nv::lang::reflect::Field) -> Bool {
+    for _ in nv::lang::reflect::field_attributes<Redacted>(of: field) {
+        return true
+    }
+    false
+}

@@ -25,6 +25,13 @@ pub(crate) enum Intrinsic {
     BytesFromHex,
     BytesIsBase64,
     BytesFromBase64,
+    FormatInteger,
+    FormatFloat32,
+    FormatFloat64,
+    QuoteString,
+    QuoteChar,
+    QuoteBytes,
+    IsPositional,
     IntegerFits,
     IntegerValue,
     Float32Value,
@@ -66,6 +73,13 @@ impl Intrinsic {
             "bytes.from_hex" => Self::BytesFromHex,
             "bytes.is_base64" => Self::BytesIsBase64,
             "bytes.from_base64" => Self::BytesFromBase64,
+            "format.integer" => Self::FormatInteger,
+            "format.float32" => Self::FormatFloat32,
+            "format.float64" => Self::FormatFloat64,
+            "format.quote_string" => Self::QuoteString,
+            "format.quote_char" => Self::QuoteChar,
+            "format.quote_bytes" => Self::QuoteBytes,
+            "format.is_positional" => Self::IsPositional,
             "literal.integer_fits" => Self::IntegerFits,
             "literal.integer_value" => Self::IntegerValue,
             "literal.float32_value" => Self::Float32Value,
@@ -172,6 +186,38 @@ impl Intrinsic {
             (Self::BytesFromBase64, [Value::String(text)]) => base64_bytes(text)
                 .map(Value::Bytes)
                 .ok_or(ErrorKind::MalformedText),
+            (
+                Self::FormatInteger,
+                [
+                    Value::Integer {
+                        negative,
+                        magnitude,
+                    },
+                ],
+            ) => Ok(Value::String(super::format::integer(*negative, *magnitude))),
+            (Self::FormatFloat32, [Value::Float(bits), Value::Boolean(debug)]) => {
+                let value = f64::from_bits(*bits);
+                // Float32 values are held widened; print the shortest text that reads back as
+                // the same Float32.
+                #[allow(clippy::cast_possible_truncation)]
+                let narrow = value as f32;
+                Ok(Value::String(super::format::float32(narrow, *debug)))
+            }
+            (Self::FormatFloat64, [Value::Float(bits), Value::Boolean(debug)]) => Ok(
+                Value::String(super::format::float64(f64::from_bits(*bits), *debug)),
+            ),
+            (Self::QuoteString, [Value::String(text)]) => {
+                Ok(Value::String(super::format::quote_string(text)))
+            }
+            (Self::QuoteChar, [Value::Char(value)]) => {
+                Ok(Value::String(super::format::quote_char(*value)))
+            }
+            (Self::QuoteBytes, [Value::Bytes(bytes)]) => {
+                Ok(Value::String(super::format::quote_bytes(bytes)))
+            }
+            (Self::IsPositional, [Value::String(name)]) => Ok(Value::Boolean(
+                !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()),
+            )),
             (
                 Self::IntegerFits,
                 [

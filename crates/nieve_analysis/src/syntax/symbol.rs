@@ -1162,7 +1162,15 @@ function sample() -> Point {
             let analyzed = crate::test_support::Analyzed::source(&source);
             let items = analyzed.completions(offset);
             let signatures: Vec<_> = items.iter().map(|item| item.signature.as_ref()).collect();
-            assert_eq!(signatures, ["let key: String", "let value: Int"]);
+            // `Entry` is `Debug`, so its trait method follows the fields.
+            assert_eq!(
+                signatures,
+                [
+                    "let key: String",
+                    "let value: Int",
+                    "function debug<K, V>(_ self: Entry<K, V>, into var out: DebugWriter) -> Unit",
+                ]
+            );
             let (_, hover) = analyzed
                 .analysis()
                 .symbol_at(crate::FileId::new(0), offset)

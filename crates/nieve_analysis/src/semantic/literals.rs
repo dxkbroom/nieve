@@ -479,7 +479,7 @@ fn find_close(source: &str, open: usize, close: &str, escaped: bool) -> Option<u
             index += 2;
             continue;
         }
-        if source[index..].starts_with(close) {
+        if bytes[index..].starts_with(close.as_bytes()) {
             return Some(index);
         }
         index += 1;

@@ -33,6 +33,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ),
     ("lang::reflect", include_str!("../nv/src/lang/reflect.nv")),
     ("lang::derive", include_str!("../nv/src/lang/derive.nv")),
+    ("lang::debug", include_str!("../nv/src/lang/debug.nv")),
     ("lang::effects", include_str!("../nv/src/lang/effects.nv")),
     (
         "lang::diagnostic",
@@ -105,6 +106,7 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/resources.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/reflect.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/derive.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/debug.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/effects.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/diagnostic.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/lint.nv"),
@@ -165,6 +167,7 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/lang/resources.nv",
     "src/lang/reflect.nv",
     "src/lang/derive.nv",
+    "src/lang/debug.nv",
     "src/lang/effects.nv",
     "src/lang/diagnostic.nv",
     "src/lang/lint.nv",

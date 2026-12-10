@@ -1,0 +1,55 @@
+pub struct Point {
+    x: Int,
+    y: Int,
+}
+
+pub enum Event {
+    Started,
+    Tagged(String),
+    Moved { x: Int, y: Int },
+}
+
+pub impl Debug for Point {}
+pub impl Debug for Event {}
+
+pub struct Login {
+    user: String,
+    #[debug::redact]
+    token: String,
+}
+
+pub impl Debug for Login {}
+
+pub struct Money {
+    major: Int,
+    minor: Int,
+}
+
+pub impl Display for Money {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append("EUR ");
+        self.major.display(into: &out);
+        out.append(".");
+        self.minor.display(into: &out);
+    }
+}
+
+function render(_ p: Point, _ e: Event) -> String {
+    var out = StringBuilder::new();
+    debug(p).display(into: &out);
+    debug(e, pretty: true).display(into: &out);
+    nv::text::quoted("a").display(into: &out);
+    let o: Option<Vec<Int>> = .Some([1, 2]);
+    debug(o).display(into: &out);
+    out.build()
+}
+
+function bound<T>(_ value: T) -> String when T: Display {
+    var out = StringBuilder::new();
+    value.display(into: &out);
+    out.build()
+}
+
+function call() -> String {
+    bound(nv::text::quoted("ok"))
+}

@@ -80,6 +80,8 @@ roles! {
     FromElements => "from_elements",
     FromEntries => "from_entries",
     Hashable => "hashable",
+    Display => "display",
+    Debug => "debug",
     Infallible => "infallible",
     IntegerLiteral => "integer_literal",
     Iterable => "iterable",
@@ -179,6 +181,8 @@ pub(crate) enum LangItem {
     FromEntries,
     Equatable,
     Hashable,
+    Display,
+    Debug,
     Entry,
     NonSuspending,
     Infallible,
@@ -224,6 +228,8 @@ impl LangItem {
             Self::FromEntries => "from_entries",
             Self::Equatable => "equatable",
             Self::Hashable => "hashable",
+            Self::Display => "display",
+            Self::Debug => "debug",
             Self::Entry => "entry",
             Self::NonSuspending => "non_suspending",
             Self::Infallible => "infallible",
@@ -281,6 +287,8 @@ impl LangItem {
             Role::FromEntries => Self::FromEntries,
             Role::Equatable => Self::Equatable,
             Role::Hashable => Self::Hashable,
+            Role::Display => Self::Display,
+            Role::Debug => Self::Debug,
             Role::Entry => Self::Entry,
             Role::NonSuspending => Self::NonSuspending,
             Role::Infallible => Self::Infallible,
@@ -324,6 +332,8 @@ impl LangItem {
                 | Self::FromEntries
                 | Self::Equatable
                 | Self::Hashable
+                | Self::Display
+                | Self::Debug
                 | Self::NonSuspending
                 | Self::Infallible,
                 Type::Trait(ty),
@@ -355,6 +365,8 @@ impl LangItem {
             | Self::FromEntries
             | Self::Equatable
             | Self::Hashable
+            | Self::Display
+            | Self::Debug
             | Self::NonSuspending
             | Self::Infallible
             | Self::ContractCallCount
