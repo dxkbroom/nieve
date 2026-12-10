@@ -21,7 +21,8 @@ impl ShebangVfs {
 impl Vfs for ShebangVfs {
     fn read_to_string(&self, path: &Path) -> io::Result<String> {
         let mut text = self.inner.read_to_string(path)?;
-        if text.starts_with("#!") {
+        // Real shebangs are `#!…`; `#![…]` is an inner annotation and must stay intact.
+        if text.starts_with("#!") && !text.starts_with("#![") {
             text.replace_range(..2, "//");
         }
         Ok(text)
