@@ -1222,7 +1222,8 @@ pub(crate) fn analyze_scope(
                     modules.has_attribute_role(annotation, super::lang::Role::ComptimeFunction)
                 })
             {
-                if top_level
+                // A method in an impl may be a helper too, such as a target's `check_segment`.
+                if owner.is_none()
                     && function.body.is_some()
                     && info.parameters.iter().all(|parameter| !parameter.mutable)
                     && info.effect_clause.as_ref().is_none_or(|effects| {
@@ -1233,7 +1234,7 @@ pub(crate) fn analyze_scope(
                 } else {
                     models[file].report(
                         Code::CompileTimeHelper,
-                        "a compile-time helper needs a module-level body, immutable parameters, and may only throw".into(),
+                        "a compile-time helper needs a body outside an initializer, immutable parameters, and may only throw".into(),
                         marker.name.span.clone(),
                     );
                 }

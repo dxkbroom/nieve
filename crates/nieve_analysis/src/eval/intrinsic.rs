@@ -32,6 +32,12 @@ pub(crate) enum Intrinsic {
     QuoteChar,
     QuoteBytes,
     IsPositional,
+    StringIsEmpty,
+    StringByteCount,
+    StringCharCount,
+    StringContains,
+    StringStartsWith,
+    StringEndsWith,
     MarkdownEscape,
     EndsLine,
     IntegerFits,
@@ -66,6 +72,12 @@ impl Intrinsic {
             "string.concat" => Self::Concatenate,
             "string.equals" => Self::EqualString,
             "string.less_than" => Self::LessString,
+            "string.is_empty" => Self::StringIsEmpty,
+            "string.byte_count" => Self::StringByteCount,
+            "string.char_count" => Self::StringCharCount,
+            "string.contains" => Self::StringContains,
+            "string.starts_with" => Self::StringStartsWith,
+            "string.ends_with" => Self::StringEndsWith,
             "literal.decode_text" => Self::DecodeText,
             "literal.decode_char" => Self::DecodeChar,
             "literal.decode_bytes" => Self::DecodeBytes,
@@ -240,6 +252,18 @@ impl Intrinsic {
             (Self::QuoteBytes, [Value::Bytes(bytes)]) => {
                 Ok(Value::String(super::format::quote_bytes(bytes)))
             }
+            (Self::StringIsEmpty, [Value::String(text)]) => Ok(Value::Boolean(text.is_empty())),
+            (Self::StringByteCount, [Value::String(text)]) => Ok(count_value(text.len())),
+            (Self::StringCharCount, [Value::String(text)]) => Ok(count_value(text.chars().count())),
+            (Self::StringContains, [Value::String(text), Value::String(needle)]) => {
+                Ok(Value::Boolean(text.contains(needle.as_str())))
+            }
+            (Self::StringStartsWith, [Value::String(text), Value::String(prefix)]) => {
+                Ok(Value::Boolean(text.starts_with(prefix.as_str())))
+            }
+            (Self::StringEndsWith, [Value::String(text), Value::String(suffix)]) => {
+                Ok(Value::Boolean(text.ends_with(suffix.as_str())))
+            }
             (Self::MarkdownEscape, [Value::String(text), Value::Boolean(line_start)]) => Ok(
                 Value::String(super::format::markdown_escape(text, *line_start)),
             ),
@@ -372,6 +396,14 @@ fn compare_integers(
 }
 
 /// Hexadecimal byte pairs, optionally separated by single spaces between pairs.
+/// A non-negative count as an `Int` value.
+fn count_value(count: usize) -> Value {
+    Value::Integer {
+        negative: false,
+        magnitude: u128::try_from(count).unwrap_or(u128::MAX),
+    }
+}
+
 fn hex_bytes(text: &str) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(text.len() / 2);
     let mut rest = text.as_bytes();

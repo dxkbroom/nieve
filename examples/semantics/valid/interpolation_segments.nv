@@ -35,6 +35,7 @@ pub impl nv::op::interpolate for PathBuilder {
 
 // Paths are relative: the fixed text of the first part may not start with a slash.
 pub impl InterpolationSegments for Path {
+    #[meta::comptime]
     function check_segment(_ text: nv::lang::literals::TextLiteral, at position: SegmentPosition) -> Unit throws SegmentError {
         let value = nv::lang::literals::decode_text(text);
         let opening = match position {
