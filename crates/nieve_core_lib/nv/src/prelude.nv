@@ -2,7 +2,7 @@
 #![compiler::lang("prelude")]
 #![scope::export(nv::num, types: [Int, UInt, Float, Byte, Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, Float32, Float64])]
 #![scope::export(nv::core, types: [Bool, Unit, Never, Any, NonSuspending, Infallible])]
-#![scope::export(nv::text, types: [String, Char, Grapheme, Bytes, Markdown, StringBuilder, Display, Debug, InterpolationBuilder, FromInterpolation, InterpolationSegments, SegmentPosition, SegmentError])]
+#![scope::export(nv::text, types: [String, Char, Grapheme, Bytes, Markdown, Display, Debug, InterpolationBuilder, FromInterpolation, InterpolationSegments, SegmentPosition, SegmentError])]
 #![scope::export(nv::text, members: [debug])]
 #![scope::export(nv::collections, types: [Collection, List, Set, Map, FromElements, FromEntries, Vec, Deque, LinkedList, HashMap, IndexMap, TreeMap, HashSet, IndexSet, TreeSet, Entry])]
 #![scope::export(nv::iter, types: [Iterator, Iterable])]

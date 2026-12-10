@@ -1,5 +1,7 @@
 // A target can check the fixed text of a prefixed literal at compile time.
 
+#![scope::import(nv::text, types: [StringBuilder])]
+
 pub struct Path {
     text: String,
 }

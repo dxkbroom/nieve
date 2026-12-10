@@ -1,4 +1,5 @@
 #![scope::import(nv::op, members: [interpolate])]
+#![scope::import(nv::text, types: [StringBuilder])]
 
 pub enum Currency {
     Usd,
@@ -22,7 +23,7 @@ pub impl interpolate for StringBuilder {
         match currency {
             .Usd -> self.append("USD "),
             .Eur -> self.append("EUR "),
-        }
+        };
         value.display(into: &self);
     }
 }

@@ -128,3 +128,82 @@ fn signature_help_in_a_hole_shows_the_overloads() {
         .expect("signature help in a hole");
     assert!(!help.signatures.is_empty());
 }
+
+fn codes(text: &str) -> Vec<(String, String)> {
+    let (session, package, file) = open(text);
+    session
+        .snapshot()
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|diagnostic| (diagnostic.code.to_owned(), diagnostic.message))
+        .collect()
+}
+
+#[test]
+fn labels_that_no_overload_takes_report_argument_label() {
+    let text = indoc! {r#"
+        function f(_ n: Int) -> String {
+            "\(n, radix: .Hex, places: 2)"
+        }
+    "#};
+    let found = codes(text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "nv::semantic::argument_label", "{found:?}");
+    assert!(found[0].1.contains("places"), "{found:?}");
+}
+
+#[test]
+fn a_tie_between_unlabeled_overloads_stays_ambiguous() {
+    let text = indoc! {r#"
+        #![scope::import(nv::text, types: [StringBuilder])]
+
+        struct Tag {
+            name: String,
+        }
+
+        pub impl nv::op::interpolate for StringBuilder {
+            function interpolate(var self, _ value: Tag, first: Int = 0) -> Unit {
+                self.append(value.name);
+            }
+
+            function interpolate(var self, _ value: Tag, second: Int = 0) -> Unit {
+                self.append("tag");
+            }
+        }
+
+        function f(_ tag: Tag) -> String {
+            "\(tag)"
+        }
+    "#};
+    let found = codes(text);
+    assert!(
+        found
+            .iter()
+            .any(|(code, _)| code == "nv::semantic::ambiguous_call"),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .all(|(code, _)| code != "nv::semantic::not_interpolatable"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_value_without_display_is_not_interpolatable() {
+    let text = indoc! {r#"
+        struct Point {
+            x: Int,
+        }
+
+        function f(_ point: Point) -> String {
+            "\(point)"
+        }
+    "#};
+    let found = codes(text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "nv::semantic::not_interpolatable", "{found:?}");
+}

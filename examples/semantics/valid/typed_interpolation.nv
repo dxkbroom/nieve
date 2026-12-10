@@ -1,5 +1,7 @@
 // A prefixed interpolated literal builds its type through FromInterpolation.
 
+#![scope::import(nv::text, types: [StringBuilder])]
+
 pub enum SqlValue {
     Text(String),
     Number(Int),
