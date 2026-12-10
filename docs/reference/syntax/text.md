@@ -70,8 +70,8 @@ function render(_ rows: Vec<String>) -> String {
 
 `Display` is how a value reads in text meant for people, and it is what a plain hole uses.
 `display` writes into a `StringBuilder`. `Debug` is the structural view for developers, written
-through a `DebugWriter`; `#[derive(Debug)]` writes it for structs and enums, and
-`#[debug::redact]` hides a field.
+through a `DebugWriter`. An empty `impl Debug for T {}` derives it for a struct or enum, and
+`#[debug::redact]` on a field shows `<redacted>` instead of its value.
 
 ```nieve
 #![scope::import(nv::text, types: [StringBuilder])]

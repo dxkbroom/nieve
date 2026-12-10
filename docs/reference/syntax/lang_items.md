@@ -33,6 +33,11 @@ The role follows the declaration if its name changes. User packages cannot suppl
 | `documentation` | The attribute that supplies declaration documentation |
 | `lint_allow`, `lint_warn`, `lint_deny` | The attributes that change a lint's level |
 | `diagnostic_level` | The attribute that sets a diagnostic declaration's default level |
+| `default_text_literal`, `default_char_literal`, `default_bytes_literal` | The literals behind `"..."`, `'c'` and `b"..."` |
+| `documentation_literal` | The `Markdown` literal used by documentation attributes |
+| `display`, `debug` | The traits a plain hole and `debug(value)` use |
+| `interpolation_builder`, `from_interpolation` | The builder and target traits of interpolated literals |
+| `interpolation_segments` | The trait that checks a typed literal's fixed text at compile time |
 
 The bundled operators `errors_of` and `without_errors` describe callback effects in
 signatures. The `most_specific_overload` attribute enables specificity ranking for

@@ -126,3 +126,6 @@ function zone_report() -> ZoneReport {
 
 Read an entry’s fields with `entry.key` and `entry.value`. The collection determines what to do with
 equal elements or keys. A custom construction function can declare a typed error.
+
+`Bytes` is a `List<Byte>` with its own literal, `b"..."`; see [text types](text.md). `String` is not
+a collection and is not iterable: read it with `chars()`, `graphemes()` or `bytes()`.

@@ -63,6 +63,11 @@ for enum values, into the hasher. `nv::op::hash_of(value)` hashes one value with
 Deriving `Hashable` requires an `Equatable` conformance and fields that implement `Hashable`.
 A field that fails the template's requirements is named in the diagnostic at the impl.
 
+`Display` and `Debug` from `nv::text` describe how a value reads as text. An empty
+`impl Debug for T {}` derives `Debug` for a struct or enum from its fields, and
+`#[debug::redact]` on a field shows `<redacted>` in its place. `Display` has no derive; write it
+by hand. See [text types](text.md#display-and-debug).
+
 Trusted library templates use `#[derive::template]` on a generic implementation. The checker
 evaluates reflected field and variant lists during specialization and type-checks each loop
 iteration with a compile-time member binding. The derive design uses typed reflection and
