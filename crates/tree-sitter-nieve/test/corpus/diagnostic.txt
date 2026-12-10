@@ -22,7 +22,8 @@ diagnostic internal;
             (identifier)
             (argument_list
               (argument
-                (string)))))))
+                (string
+                  (string_content))))))))
     (annotation
       (module_path
         (identifier)

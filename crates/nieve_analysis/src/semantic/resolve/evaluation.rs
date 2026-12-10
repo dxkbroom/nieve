@@ -417,6 +417,71 @@ impl SemanticModel {
             .then_some(Type::Builtin(Primitive::String))
     }
 
+    /// A char literal: decode it, then call the bundled `default_char_literal` callable, whose
+    /// result type is the literal's type.
+    pub(super) fn resolve_char_literal(
+        &mut self,
+        value: &Literal,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        self.resolve_source_literal(
+            value,
+            scope.resolver.default_char_literal(),
+            "default_char_literal",
+            LiteralCall::source(value, Value::CharLiteral(value.text.to_string())),
+            body,
+            scope,
+        )
+    }
+
+    /// A byte string: decode it, then call the bundled `default_bytes_literal` callable.
+    pub(super) fn resolve_bytes_literal(
+        &mut self,
+        value: &Literal,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        self.resolve_source_literal(
+            value,
+            scope.resolver.default_bytes_literal(),
+            "default_bytes_literal",
+            LiteralCall::source(value, Value::BytesLiteral(value.text.to_string())),
+            body,
+            scope,
+        )
+    }
+
+    /// A byte literal, `b'A'`, is a `Byte` (`UInt8`) constant.
+    pub(super) fn resolve_byte_literal(&mut self, value: &Literal) -> Option<Type> {
+        self.check_literal_token(value)?;
+        Some(Type::Builtin(Primitive::UInt8))
+    }
+
+    fn resolve_source_literal(
+        &mut self,
+        value: &Literal,
+        key: Option<BodyKey>,
+        role: &str,
+        call: impl FnOnce(BodyKey) -> LiteralCall,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        self.check_literal_token(value)?;
+        let Some(key) = key else {
+            self.report(
+                Code::LangItem,
+                format!("missing bundled lang item `{role}`"),
+                value.span.clone(),
+            );
+            return None;
+        };
+        let result = scope.resolver.function(key).return_type.clone();
+        self.check_literal(&value.span, call(key), body, scope)
+            .then_some(result)
+            .flatten()
+    }
+
     pub(super) fn resolve_prefixed_text(
         &mut self,
         target: &TypeName,
@@ -431,11 +496,21 @@ impl SemanticModel {
             body.function.type_parameter_owner(),
             scope.resolver,
         )?;
+        let bytes = super::super::literals::LiteralForm::of(&value.text)
+            .is_some_and(|form| !form.is_text());
+        let input = scope.resolver.lang_type(if bytes {
+            LangItem::BytesLiteral
+        } else {
+            LangItem::TextLiteral
+        });
         let candidates: Vec<_> = method_owner(Some(&ty))
             .into_iter()
             .flat_map(|owner| scope.resolver.prefixed_text_literals(owner))
             .filter(|&key| {
-                super::super::inference::matches_literal_result(scope.resolver.function(key), &ty)
+                let function = scope.resolver.function(key);
+                super::super::inference::matches_literal_result(function, &ty)
+                    && matches!(function.parameters.as_slice(), [parameter]
+                        if input.is_some() && parameter.ty.as_ref() == input)
             })
             .collect();
         let [key] = candidates.as_slice() else {
@@ -447,8 +522,12 @@ impl SemanticModel {
             self.report(Code::UnknownLiteral, message, target.span.clone());
             return None;
         };
-        self.check_literal(span, LiteralCall::text(*key, value), body, scope)
-            .then_some(ty)
+        let call = if bytes {
+            LiteralCall::source(value, Value::BytesLiteral(value.text.to_string()))(*key)
+        } else {
+            LiteralCall::text(*key, value)
+        };
+        self.check_literal(span, call, body, scope).then_some(ty)
     }
 
     pub(super) fn resolve_typed_literal(
@@ -628,6 +707,12 @@ fn bind_literal_source(
         Expr::String(source) if resolver.lang_type(LangItem::TextLiteral) == Some(ty) => {
             Value::TextLiteral(source.text.to_string())
         }
+        Expr::Char(source) if resolver.lang_type(LangItem::CharLiteral) == Some(ty) => {
+            Value::CharLiteral(source.text.to_string())
+        }
+        Expr::Bytes(source) if resolver.lang_type(LangItem::BytesLiteral) == Some(ty) => {
+            Value::BytesLiteral(source.text.to_string())
+        }
         Expr::Integer(source) if resolver.lang_type(LangItem::IntegerLiteral) == Some(ty) => {
             Value::IntegerLiteral(source.text.to_string())
         }
@@ -658,6 +743,17 @@ impl LiteralCall {
         }
     }
 
+    /// A call of a char or bytes literal callable on the token `value`.
+    fn source(value: &Literal, input: Value) -> impl FnOnce(BodyKey) -> Self {
+        let span = value.span.clone();
+        move |key| Self {
+            key,
+            input,
+            numeric: None,
+            text_span: Some(span),
+        }
+    }
+
     fn expression(&self, span: Range<usize>) -> Expression {
         Expression {
             span,
@@ -668,12 +764,14 @@ impl LiteralCall {
     fn diagnostic(&self, error: Error) -> Diagnostic {
         if matches!(error.kind, ErrorKind::MalformedText)
             && let Some(span) = &self.text_span
-            && let Value::TextLiteral(source) = &self.input
-            && let Some(escape) = super::super::literals::string_escape_error(source)
+            && let Value::TextLiteral(source)
+            | Value::CharLiteral(source)
+            | Value::BytesLiteral(source) = &self.input
+            && let Some(error) = super::super::literals::literal_error(source)
         {
-            return Code::SyntaxStringEscape.diagnostic(
-                "invalid string escape",
-                span.start + escape.start..span.start + escape.end,
+            return error.code.diagnostic(
+                error.message,
+                span.start + error.range.start..span.start + error.range.end,
             );
         }
         if let Some((target, span)) = &self.numeric {
@@ -1009,7 +1107,11 @@ impl Lowering<'_> {
                     self.arguments(arguments.as_deref().unwrap_or_default(), next, &span)?,
                 )
             }
-            Expr::Integer(_) | Expr::Float(_) | Expr::Boolean(_) | Expr::Unit(_) => {
+            Expr::Integer(_)
+            | Expr::Float(_)
+            | Expr::Boolean(_)
+            | Expr::Unit(_)
+            | Expr::Byte(_) => {
                 Kind::Value(Value::read(term, &|_| None).map_err(|_| unsupported())?)
             }
             _ => return Err(unsupported()),

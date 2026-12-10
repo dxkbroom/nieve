@@ -630,9 +630,14 @@ fn copy_value(fuel: &mut u32, value: &Value, span: &Range<usize>) -> Result<Valu
         let cost = match value {
             Value::String(text)
             | Value::TextLiteral(text)
+            | Value::CharLiteral(text)
+            | Value::BytesLiteral(text)
             | Value::CodeObject(text)
             | Value::IntegerLiteral(text)
             | Value::NumberLiteral(text) => u32::try_from(text.len() / 64)
+                .unwrap_or(u32::MAX)
+                .saturating_add(1),
+            Value::Bytes(bytes) => u32::try_from(bytes.len() / 64)
                 .unwrap_or(u32::MAX)
                 .saturating_add(1),
             _ => 1,

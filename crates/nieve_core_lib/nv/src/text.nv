@@ -47,6 +47,24 @@ pub literal String(_ source: nv::lang::literals::TextLiteral) -> String {
     nv::lang::literals::decode_text(source)
 }
 
+#[meta::doc(#:md("One Unicode scalar value, written `'a'`."))]
+#[compiler::primitive("char")]
+pub type Char;
+
+#[meta::doc(#:md("An immutable sequence of bytes with no UTF-8 promise, written `b\"ELF\"`."))]
+#[compiler::primitive("bytes")]
+pub type Bytes;
+
+#[compiler::lang("default_char_literal")]
+pub literal Char(_ source: nv::lang::literals::CharLiteral) -> nv::text::Char {
+    nv::lang::literals::decode_char(source)
+}
+
+#[compiler::lang("default_bytes_literal")]
+pub literal Bytes(_ source: nv::lang::literals::BytesLiteral) -> nv::text::Bytes {
+    nv::lang::literals::decode_bytes(source)
+}
+
 #[compiler::lang("documentation_literal")]
 pub literal md(_ source: nv::lang::literals::TextLiteral) -> Markdown {
     Markdown(source: nv::lang::literals::decode_text(source))

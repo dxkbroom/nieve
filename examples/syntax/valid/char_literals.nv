@@ -1,0 +1,10 @@
+// A char literal holds exactly one Unicode scalar value.
+const LETTER = 'a';
+const QUOTE = '\'';
+const DOUBLE_QUOTE = '"';
+const TAB = '\t';
+const SNOWFLAKE = '\u{2744}';
+
+function letter() -> Char {
+    LETTER
+}

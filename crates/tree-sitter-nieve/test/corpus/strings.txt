@@ -1,0 +1,129 @@
+================================================================================
+Plain strings with escapes
+================================================================================
+
+const A = "a\n\u{2744}\"";
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence))))
+
+================================================================================
+Multiline strings
+================================================================================
+
+const POEM = """
+    Roses "are" red,
+    \"""
+    """;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (string
+      (string_content)
+      (escape_sequence)
+      (string_content))))
+
+================================================================================
+Raw strings with hashes
+================================================================================
+
+const A = r"C:\temp";
+const B = r#"say "hi""#;
+const C = r##"a "# b"##;
+const D = r#"""
+    raw "quoted"
+    """#;
+const E = r "typed";
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (raw_string))
+  (const_declaration
+    (identifier)
+    (raw_string))
+  (const_declaration
+    (identifier)
+    (raw_string))
+  (const_declaration
+    (identifier)
+    (raw_string))
+  (const_declaration
+    (identifier)
+    (typed_text
+      (type_name
+        (identifier))
+      (string
+        (string_content)))))
+
+================================================================================
+Chars, bytes and byte strings
+================================================================================
+
+const A = 'a';
+const B = '\'';
+const C = b'A';
+const D = b"\x7fELF";
+const E = br#"\x00"#;
+const F = Digest b"ok";
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (char))
+  (const_declaration
+    (identifier)
+    (char))
+  (const_declaration
+    (identifier)
+    (byte))
+  (const_declaration
+    (identifier)
+    (byte_string
+      (escape_sequence)
+      (string_content)))
+  (const_declaration
+    (identifier)
+    (byte_string))
+  (const_declaration
+    (identifier)
+    (typed_text
+      (type_name
+        (identifier))
+      (byte_string
+        (string_content)))))
+
+================================================================================
+An unterminated string ends at its line
+================================================================================
+
+function f() -> String {
+    "open
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (type_name
+      (identifier))
+    (block
+      (string
+        (string_content)))))

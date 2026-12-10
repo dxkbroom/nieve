@@ -125,6 +125,14 @@ impl Resolver for BodyResolver<'_> {
         default_text_literal(self.db, self.package)
     }
 
+    fn default_char_literal(&self) -> Option<BodyKey> {
+        default_char_literal(self.db, self.package)
+    }
+
+    fn default_bytes_literal(&self) -> Option<BodyKey> {
+        default_bytes_literal(self.db, self.package)
+    }
+
     fn prefixed_text_literals(&self, owner: MethodOwner) -> Vec<BodyKey> {
         prefixed_text_literals(self.db, self.package, self.file, owner).clone()
     }
@@ -345,6 +353,16 @@ fn numeric_literal(
 #[salsa::tracked(returns(copy))]
 fn default_text_literal(db: &dyn Db, package: PackageData) -> Option<BodyKey> {
     package_scope(db, package).scope.default_text_literal()
+}
+
+#[salsa::tracked(returns(copy))]
+fn default_char_literal(db: &dyn Db, package: PackageData) -> Option<BodyKey> {
+    package_scope(db, package).scope.default_char_literal()
+}
+
+#[salsa::tracked(returns(copy))]
+fn default_bytes_literal(db: &dyn Db, package: PackageData) -> Option<BodyKey> {
+    package_scope(db, package).scope.default_bytes_literal()
 }
 
 #[salsa::tracked(returns(ref))]

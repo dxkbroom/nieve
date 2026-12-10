@@ -1,0 +1,13 @@
+// Raw strings process no escapes. Hashes let the text contain quotes.
+const WINDOWS_PATH = r"C:\temp\new";
+const PATTERN = r#"say "hi" \d+"#;
+const BLOCK = r#"""
+    a "quoted" \n stays as written
+    """#;
+
+function matches(_ text: String) -> Int {
+    match text {
+        r"\d" -> 1,
+        _ -> 0,
+    }
+}

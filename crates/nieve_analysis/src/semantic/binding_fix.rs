@@ -201,6 +201,9 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
         | Expr::Integer(_)
         | Expr::Float(_)
         | Expr::String(_)
+        | Expr::Char(_)
+        | Expr::Byte(_)
+        | Expr::Bytes(_)
         | Expr::TypedText { .. }
         | Expr::Unit(_)
         | Expr::Boolean(_)

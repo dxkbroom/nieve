@@ -2,6 +2,20 @@ module.exports = grammar({
   name: 'nieve',
 
   extras: $ => [/\s/, $.comment],
+  // String, char and byte literals come from src/scanner.c, which tracks open literals.
+  externals: $ => [
+    $._string_start,
+    $._byte_string_start,
+    $.string_content,
+    $.escape_sequence,
+    $._string_end,
+    $.raw_string,
+    $._raw_byte_string,
+    $.char,
+    $.byte,
+    $._interpolation_start,
+    $._error_sentinel,
+  ],
   word: $ => $.identifier,
   conflicts: $ => [
     [$._effect_clause],
@@ -303,7 +317,7 @@ module.exports = grammar({
 
     _primary_expression: $ => choice(
       $.call_expression, $.field_expression, $.variant_shorthand, $.field_construction,
-      $.if_expression, $.match_expression, $.jump_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string,
+      $.if_expression, $.match_expression, $.jump_expression, $._identifier, 'self', $.qualified_name, $.integer, $.float, $.string, $.raw_string, $.char, $.byte_string, $.byte,
       $.typed_literal, $.typed_text, $.boolean, $.unit, $.lambda_expression, $.block, $.collection, $.typed_collection,
       $.implicit_parameter, $.pipeline_topic, $.partial_hole,
     ),
@@ -445,7 +459,12 @@ module.exports = grammar({
     identifier: _ => /[a-zA-Z_][a-zA-Z_0-9]*/,
     integer: _ => /-?(0[xX][0-9a-fA-F](_?[0-9a-fA-F])*|0[bB][01](_?[01])*|0[oO][0-7](_?[0-7])*|[0-9](_?[0-9])*)/,
     float: _ => /-?[0-9](_?[0-9])*(\.[0-9](_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?|[eE][+-]?[0-9](_?[0-9])*)/,
-    string: _ => token(seq('"', repeat(choice(/[^"\\\r\n]+/, /\\[^\r\n]/)), '"')),
+    // One delimiter is one line and three are many; the scanner tells them apart.
+    string: $ => seq($._string_start, repeat(choice($.string_content, $.escape_sequence)), $._string_end),
+    byte_string: $ => choice(
+      seq($._byte_string_start, repeat(choice($.string_content, $.escape_sequence)), $._string_end),
+      $._raw_byte_string,
+    ),
 
     collection: $ => seq('[', optional(choice(
       field('empty_entries', ':'),
@@ -454,7 +473,7 @@ module.exports = grammar({
     )), ']'),
     entry: $ => seq(field('key', $._expression), ':', field('value', $._expression)),
     typed_collection: $ => seq(field('type', $.type_name), field('value', $.collection)),
-    typed_text: $ => seq(field('type', $.type_name), field('value', $.string)),
+    typed_text: $ => seq(field('type', $.type_name), field('value', choice($.string, $.raw_string, $.byte_string))),
     unit: _ => seq('(', ')'),
     boolean: _ => choice('true', 'false'),
     comment: _ => token(seq('//', /[^\r\n]*/)),
@@ -462,7 +481,7 @@ module.exports = grammar({
 });
 
 function patternForms($) {
-  return ['_', $.pattern_path, $.integer, $.string, $.boolean, $.unit, $.constructor_pattern];
+  return ['_', $.pattern_path, $.integer, $.string, $.raw_string, $.boolean, $.unit, $.constructor_pattern];
 }
 
 function patternAlias($) {

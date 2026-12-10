@@ -34,6 +34,8 @@ pub(crate) enum Primitive {
     Bool,
     Never,
     String,
+    Char,
+    Bytes,
     Unit,
 }
 
@@ -56,6 +58,8 @@ impl Primitive {
         Self::Bool,
         Self::Never,
         Self::String,
+        Self::Char,
+        Self::Bytes,
         Self::Unit,
     ];
 
@@ -86,6 +90,8 @@ impl Primitive {
             Self::Bool => "bool",
             Self::Never => "never",
             Self::String => "string",
+            Self::Char => "char",
+            Self::Bytes => "bytes",
             Self::Unit => "unit",
         }
     }

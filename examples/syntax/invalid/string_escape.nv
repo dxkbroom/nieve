@@ -1,2 +1,3 @@
 const VALUE = "\u{d800}";
 const NOTES = #:md("\k");
+const QUOTE = 'it\"s';

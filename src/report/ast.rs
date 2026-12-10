@@ -369,6 +369,9 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
         Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", literal(value)),
         Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", literal(value)),
         Some(Expr::String(value)) => writeln!(f, "{:indent$}String {}", "", literal(value)),
+        Some(Expr::Char(value)) => writeln!(f, "{:indent$}Char {}", "", literal(value)),
+        Some(Expr::Byte(value)) => writeln!(f, "{:indent$}Byte {}", "", literal(value)),
+        Some(Expr::Bytes(value)) => writeln!(f, "{:indent$}Bytes {}", "", literal(value)),
         Some(Expr::TypedText {
             span: range,
             target,

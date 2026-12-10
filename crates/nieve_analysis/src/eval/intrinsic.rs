@@ -17,6 +17,8 @@ pub(crate) enum Intrinsic {
     EqualString,
     LessString,
     DecodeText,
+    DecodeChar,
+    DecodeBytes,
     IntegerFits,
     IntegerValue,
     Float32Value,
@@ -50,6 +52,8 @@ impl Intrinsic {
             "string.equals" => Self::EqualString,
             "string.less_than" => Self::LessString,
             "literal.decode_text" => Self::DecodeText,
+            "literal.decode_char" => Self::DecodeChar,
+            "literal.decode_bytes" => Self::DecodeBytes,
             "literal.integer_fits" => Self::IntegerFits,
             "literal.integer_value" => Self::IntegerValue,
             "literal.float32_value" => Self::Float32Value,
@@ -118,6 +122,18 @@ impl Intrinsic {
                 crate::semantic::literals::string_value(source)
                     .map(Value::String)
                     .ok_or(ErrorKind::MalformedText)
+            }
+            (Self::DecodeChar, [Value::CharLiteral(source)]) => {
+                match crate::semantic::literals::decode(source) {
+                    Ok(crate::semantic::literals::Decoded::Char(value)) => Ok(Value::Char(value)),
+                    _ => Err(ErrorKind::MalformedText),
+                }
+            }
+            (Self::DecodeBytes, [Value::BytesLiteral(source)]) => {
+                match crate::semantic::literals::decode(source) {
+                    Ok(crate::semantic::literals::Decoded::Bytes(value)) => Ok(Value::Bytes(value)),
+                    _ => Err(ErrorKind::MalformedText),
+                }
             }
             (
                 Self::IntegerFits,
