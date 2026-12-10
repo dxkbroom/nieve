@@ -1,0 +1,12 @@
+// Byte strings hold ASCII and \xHH escapes; a byte literal is one Byte.
+const ELF_MAGIC = b"\x7fELF";
+const FIRST_BYTE = b'A';
+const ESCAPES_STAY = br#"\x00"#;
+
+function magic() -> Bytes {
+    ELF_MAGIC
+}
+
+function first() -> Byte {
+    FIRST_BYTE
+}

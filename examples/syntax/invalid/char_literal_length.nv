@@ -1,0 +1,3 @@
+const TWO = 'ab';
+const EMPTY = '';
+const COMBINING = 'e\u{301}';

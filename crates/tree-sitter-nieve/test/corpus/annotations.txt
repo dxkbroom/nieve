@@ -64,7 +64,8 @@ function count() -> Int { 4 }
             (identifier)
             (argument_list
               (argument
-                (string)))))))
+                (string
+                  (string_content))))))))
     (identifier)
     (parameter_list)
     (type_name
@@ -124,7 +125,8 @@ function measure(#[tag("input")] _ width: Int) -> Int {
             (identifier))
           (argument_list
             (argument
-              (string))))
+              (string
+                (string_content)))))
         (identifier)
         (type_name
           (identifier))))
@@ -136,7 +138,8 @@ function measure(#[tag("input")] _ width: Int) -> Int {
           (identifier))
         (argument_list
           (argument
-            (string))))
+            (string
+              (string_content)))))
       (let_statement
         (identifier)
         (type_name
@@ -153,7 +156,8 @@ function measure(#[tag("input")] _ width: Int) -> Int {
               (identifier))
             (argument_list
               (argument
-                (string))))
+                (string
+                  (string_content)))))
           (lambda_parameters
             (lambda_parameter
               (identifier)
@@ -172,7 +176,8 @@ function measure(#[tag("input")] _ width: Int) -> Int {
               (identifier))
             (argument_list
               (argument
-                (string))))
+                (string
+                  (string_content)))))
           (pattern
             (integer))
           (integer))
@@ -197,7 +202,8 @@ function measure() -> Int { 4 }
         (identifier))
       (argument_list
         (argument
-          (string))))
+          (string
+            (string_content)))))
     (identifier)
     (parameter_list)
     (type_name

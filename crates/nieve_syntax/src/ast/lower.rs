@@ -568,7 +568,10 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "identifier" | "self" | "qualified_name" => text(node, source).map(Expr::Name),
         "integer" => literal(node, source).map(Expr::Integer),
         "float" => literal(node, source).map(Expr::Float),
-        "string" => literal(node, source).map(Expr::String),
+        "string" | "raw_string" => literal(node, source).map(Expr::String),
+        "char" => literal(node, source).map(Expr::Char),
+        "byte" => literal(node, source).map(Expr::Byte),
+        "byte_string" => literal(node, source).map(Expr::Bytes),
         "typed_literal" => {
             let target = field(node, "target", source)?;
             let types = node.child_by_field_name("type_arguments").map(|args| {
@@ -881,9 +884,13 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         | Expr::Pipeline { span, .. }
         | Expr::Compose { span, .. }
         | Expr::Dollar { span, .. } => span.clone(),
-        Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
-            value.span.clone()
-        }
+        Expr::Integer(value)
+        | Expr::Float(value)
+        | Expr::String(value)
+        | Expr::Char(value)
+        | Expr::Byte(value)
+        | Expr::Bytes(value)
+        | Expr::Boolean(value) => value.span.clone(),
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Collection { span, .. }
@@ -910,7 +917,7 @@ fn pattern(node: Node<'_>, source: &str) -> Option<Pattern> {
         "unit" => PatternKind::Unit,
         "boolean" => PatternKind::Boolean(source.get(value.byte_range())? == "true"),
         "integer" => PatternKind::Integer(literal(value, source)?),
-        "string" => PatternKind::String(literal(value, source)?),
+        "string" | "raw_string" => PatternKind::String(literal(value, source)?),
         "constructor_pattern" => {
             let arguments = value.child_by_field_name("arguments");
             let dot = value.child_by_field_name("dot");

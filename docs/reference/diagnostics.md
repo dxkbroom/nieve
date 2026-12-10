@@ -14,13 +14,31 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 
 ## `nv::syntax`
 
+- `nv::syntax::byte_literal_escape` (error): A byte literal uses an escape that only text has, such
+  as `\u{...}`. Write the byte with `\xHH`.
+- `nv::syntax::byte_literal_non_ascii` (error): A byte literal contains a character outside ASCII.
+  Write the byte with `\xHH`, or use the UTF-8 bytes of a string.
+- `nv::syntax::char_literal_length` (error): A char literal holds no scalar value or more than one.
+  A `Char` is exactly one Unicode scalar value.
 - `nv::syntax::missing_token` (error): The parser expected a token or construct that is not there.
+- `nv::syntax::multiline_close` (error): Something other than whitespace precedes the closing
+  delimiter of a multiline string on its line.
+- `nv::syntax::multiline_open` (error): Something follows the opening delimiter of a multiline
+  string on its line. Only a line break may follow it.
 - `nv::syntax::reserved_keyword` (error): A reserved word is written where an identifier is
   expected.
+- `nv::syntax::string_bidi_control` (error): A literal contains a raw bidirectional control
+  character. Write it as an escape so the source shows what the literal holds.
+- `nv::syntax::string_control_character` (error): A literal contains a raw control character other
+  than tab. Write it as an escape.
 - `nv::syntax::string_escape` (error): A string literal contains an escape sequence that does not
   denote a character.
+- `nv::syntax::string_indent` (error): A line of a multiline string does not begin with the margin
+  set by the closing delimiter.
 - `nv::syntax::unexpected_input` (error): The parser cannot fit this input into the surrounding
   construct.
+- `nv::syntax::unterminated_string` (error): A string, char or byte literal has no closing
+  delimiter.
 
 ## `nv::semantic`
 

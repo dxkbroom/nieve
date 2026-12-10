@@ -13,7 +13,8 @@ const NOTES = nv::text::Markdown "**Ready**";
     (typed_text
       (type_name
         (identifier))
-      (string)))
+      (string
+        (string_content))))
   (const_declaration
     (identifier)
     (typed_text
@@ -22,4 +23,5 @@ const NOTES = nv::text::Markdown "**Ready**";
           (identifier)
           (identifier)
           (identifier)))
-      (string))))
+      (string
+        (string_content)))))

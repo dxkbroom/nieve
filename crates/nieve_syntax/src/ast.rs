@@ -446,7 +446,15 @@ pub enum Expr {
     },
     Integer(Literal),
     Float(Literal),
+    /// Any string form: `"..."`, a multiline string, or a raw string. The text keeps the prefix
+    /// and the delimiters.
     String(Literal),
+    /// A char literal, `'c'`.
+    Char(Literal),
+    /// A byte literal, `b'c'`.
+    Byte(Literal),
+    /// A byte string, `b"..."` or raw `br"..."`.
+    Bytes(Literal),
     TypedText {
         span: Range<usize>,
         target: TypeName,

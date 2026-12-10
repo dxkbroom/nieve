@@ -17,6 +17,10 @@ pub(crate) enum ConstValue {
     NumberLiteral(String),
     String(String),
     TextLiteral(String),
+    CharLiteral(String),
+    BytesLiteral(String),
+    Char(char),
+    Bytes(Vec<u8>),
     Resource(Name),
     CodeObject(String),
     FieldRef {
@@ -95,6 +99,13 @@ impl ConstValue {
                 Self::Float(value.to_bits())
             }
             Expr::Boolean(value) => Self::Boolean(value.text == "true"),
+            Expr::Byte(literal) => match literals::decode(&literal.text) {
+                Ok(literals::Decoded::Byte(byte)) => Self::Integer {
+                    negative: false,
+                    magnitude: u128::from(byte),
+                },
+                _ => return Err(expression),
+            },
             Expr::Unit(_) => Self::Unit,
             Expr::Name(name) => Self::Constant(constant(name.text).ok_or(expression)?),
             Expr::VariantShorthand {

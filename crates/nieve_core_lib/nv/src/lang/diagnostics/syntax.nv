@@ -1,18 +1,54 @@
 // Diagnostics the parser reports while recovering from invalid source.
 // The analyzer reports each one as `nv::syntax::<name>`.
 
+#[meta::doc(#:md("A byte literal uses an escape that only text has, such as `\\u{...}`. Write the byte with `\\xHH`."))]
+#[diagnostic::level(.Error)]
+pub diagnostic byte_literal_escape;
+
+#[meta::doc(#:md("A byte literal contains a character outside ASCII. Write the byte with `\\xHH`, or use the UTF-8 bytes of a string."))]
+#[diagnostic::level(.Error)]
+pub diagnostic byte_literal_non_ascii;
+
+#[meta::doc(#:md("A char literal holds no scalar value or more than one. A `Char` is exactly one Unicode scalar value."))]
+#[diagnostic::level(.Error)]
+pub diagnostic char_literal_length;
+
 #[meta::doc(#:md("The parser expected a token or construct that is not there."))]
 #[diagnostic::level(.Error)]
 pub diagnostic missing_token;
+
+#[meta::doc(#:md("Something other than whitespace precedes the closing delimiter of a multiline string on its line."))]
+#[diagnostic::level(.Error)]
+pub diagnostic multiline_close;
+
+#[meta::doc(#:md("Something follows the opening delimiter of a multiline string on its line. Only a line break may follow it."))]
+#[diagnostic::level(.Error)]
+pub diagnostic multiline_open;
 
 #[meta::doc(#:md("A reserved word is written where an identifier is expected."))]
 #[diagnostic::level(.Error)]
 pub diagnostic reserved_keyword;
 
+#[meta::doc(#:md("A literal contains a raw bidirectional control character. Write it as an escape so the source shows what the literal holds."))]
+#[diagnostic::level(.Error)]
+pub diagnostic string_bidi_control;
+
+#[meta::doc(#:md("A literal contains a raw control character other than tab. Write it as an escape."))]
+#[diagnostic::level(.Error)]
+pub diagnostic string_control_character;
+
 #[meta::doc(#:md("A string literal contains an escape sequence that does not denote a character."))]
 #[diagnostic::level(.Error)]
 pub diagnostic string_escape;
 
+#[meta::doc(#:md("A line of a multiline string does not begin with the margin set by the closing delimiter."))]
+#[diagnostic::level(.Error)]
+pub diagnostic string_indent;
+
 #[meta::doc(#:md("The parser cannot fit this input into the surrounding construct."))]
 #[diagnostic::level(.Error)]
 pub diagnostic unexpected_input;
+
+#[meta::doc(#:md("A string, char or byte literal has no closing delimiter."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unterminated_string;

@@ -40,7 +40,9 @@ roles! {
     AttributeTargets => "attribute_targets",
     BoolFalse => "bool_false",
     BoolTrue => "bool_true",
+    BytesLiteral => "bytes_literal",
     CallableRef => "callable_ref",
+    CharLiteral => "char_literal",
     Cause => "cause",
     CodeObject => "code_object",
     Collection => "collection",
@@ -57,6 +59,8 @@ roles! {
     ContractTypeTest => "contract_type_test",
     ContractUnknownCount => "contract_unknown_count",
     Convert => "convert",
+    DefaultBytesLiteral => "default_bytes_literal",
+    DefaultCharLiteral => "default_char_literal",
     DefaultElements => "default_elements",
     DefaultEntries => "default_entries",
     DefaultFractional => "default_fractional",
@@ -183,6 +187,8 @@ pub(crate) enum LangItem {
     ContractTypeTest,
     ProjectName,
     TextLiteral,
+    CharLiteral,
+    BytesLiteral,
     IntegerLiteral,
     NumberLiteral,
     Resource,
@@ -196,8 +202,13 @@ pub(crate) enum LangItem {
 }
 
 impl LangItem {
-    pub(super) const LITERAL_INPUTS: [Self; 3] =
-        [Self::TextLiteral, Self::IntegerLiteral, Self::NumberLiteral];
+    pub(super) const LITERAL_INPUTS: [Self; 5] = [
+        Self::TextLiteral,
+        Self::CharLiteral,
+        Self::BytesLiteral,
+        Self::IntegerLiteral,
+        Self::NumberLiteral,
+    ];
 
     pub(super) fn name(self) -> &'static str {
         match self {
@@ -221,6 +232,8 @@ impl LangItem {
             Self::ContractTypeTest => "contract_type_test",
             Self::ProjectName => "project_name",
             Self::TextLiteral => "text_literal",
+            Self::CharLiteral => "char_literal",
+            Self::BytesLiteral => "bytes_literal",
             Self::IntegerLiteral => "integer_literal",
             Self::NumberLiteral => "number_literal",
             Self::Resource => "resource",
@@ -241,6 +254,8 @@ impl LangItem {
                 Self::ContractTypeTest
                     | Self::ProjectName
                     | Self::TextLiteral
+                    | Self::CharLiteral
+                    | Self::BytesLiteral
                     | Self::IntegerLiteral
                     | Self::NumberLiteral
                     | Self::Resource
@@ -274,6 +289,8 @@ impl LangItem {
             Role::ContractTypeTest => Self::ContractTypeTest,
             Role::ProjectName => Self::ProjectName,
             Role::TextLiteral => Self::TextLiteral,
+            Role::CharLiteral => Self::CharLiteral,
+            Role::BytesLiteral => Self::BytesLiteral,
             Role::IntegerLiteral => Self::IntegerLiteral,
             Role::NumberLiteral => Self::NumberLiteral,
             Role::Resource => Self::Resource,
@@ -318,6 +335,8 @@ impl LangItem {
                 Self::ContractTypeTest
                 | Self::ProjectName
                 | Self::TextLiteral
+                | Self::CharLiteral
+                | Self::BytesLiteral
                 | Self::IntegerLiteral
                 | Self::NumberLiteral
                 | Self::Resource
@@ -343,6 +362,8 @@ impl LangItem {
             | Self::ContractTypeTest
             | Self::ProjectName
             | Self::TextLiteral
+            | Self::CharLiteral
+            | Self::BytesLiteral
             | Self::IntegerLiteral
             | Self::NumberLiteral
             | Self::Resource
@@ -378,6 +399,8 @@ impl OperationRole {
 pub(super) enum CallableRole {
     NumericLiteral,
     DefaultTextLiteral,
+    DefaultCharLiteral,
+    DefaultBytesLiteral,
     DocumentationLiteral,
     IteratorNext,
     Widen,
@@ -399,6 +422,8 @@ impl CallableRole {
             Some(Role::MemberwiseInitializer) => Self::MemberwiseInitializer,
             Some(Role::NumericLiteral) => Self::NumericLiteral,
             Some(Role::DefaultTextLiteral) => Self::DefaultTextLiteral,
+            Some(Role::DefaultCharLiteral) => Self::DefaultCharLiteral,
+            Some(Role::DefaultBytesLiteral) => Self::DefaultBytesLiteral,
             Some(Role::DocumentationLiteral) => Self::DocumentationLiteral,
             _ => {
                 let annotation = annotations

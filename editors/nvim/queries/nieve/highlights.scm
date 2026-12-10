@@ -16,7 +16,9 @@
 "pub" @keyword
 (comment) @comment
 [(integer) (float)] @number
-(string) @string
+[(string) (raw_string) (byte_string)] @string
+[(char) (byte)] @character
+(escape_sequence) @string.escape
 ["impl" "for" "type"] @keyword
 (typed_literal target: [(identifier) (qualified_name)] @type)
 (type_name name: (identifier) @type)

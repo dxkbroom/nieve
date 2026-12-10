@@ -1,6 +1,14 @@
 #[compiler::lang("text_literal")]
 pub type TextLiteral;
 
+#[meta::doc(#:md("The source of a char literal such as `'a'`, before decoding."))]
+#[compiler::lang("char_literal")]
+pub type CharLiteral;
+
+#[meta::doc(#:md("The source of a byte string such as `b\"ELF\"`, before decoding."))]
+#[compiler::lang("bytes_literal")]
+pub type BytesLiteral;
+
 #[compiler::lang("integer_literal")]
 pub type IntegerLiteral;
 
@@ -14,6 +22,12 @@ pub enum LiteralError {
 
 #[compiler::intrinsic("literal.decode_text")]
 pub function decode_text(_ source: TextLiteral) -> String;
+
+#[compiler::intrinsic("literal.decode_char")]
+pub function decode_char(_ source: CharLiteral) -> nv::text::Char;
+
+#[compiler::intrinsic("literal.decode_bytes")]
+pub function decode_bytes(_ source: BytesLiteral) -> nv::text::Bytes;
 
 #[compiler::intrinsic("literal.integer_fits")]
 pub function integer_fits(_ source: IntegerLiteral, _ min: String, _ max: String) -> Bool;

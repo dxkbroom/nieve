@@ -63,7 +63,8 @@ pub(super) fn collect(root: Node<'_>, source: &str) -> Vec<Highlight> {
             "keyword" | "keyword.function" | "constant.builtin" => HighlightKind::Keyword,
             "comment" => HighlightKind::Comment,
             "number" => HighlightKind::Number,
-            "string" => HighlightKind::String,
+            // The terminal palette has one text color, so chars and escapes share it.
+            "string" | "character" | "string.escape" => HighlightKind::String,
             "type" => HighlightKind::Type,
             "function" | "function.call" | "attribute" => HighlightKind::Function,
             "variable.parameter" => HighlightKind::Parameter,

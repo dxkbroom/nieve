@@ -151,11 +151,11 @@ pub(super) fn check_documentation(annotations: &[Annotation], model: &mut Semant
 }
 
 fn check_annotation_escape(value: &crate::ast::Literal, model: &mut SemanticModel) {
-    if let Some(span) = super::literals::string_escape_error(&value.text) {
+    if let Some(error) = super::literals::literal_error(&value.text) {
         model.report(
-            Code::SyntaxStringEscape,
-            "invalid string escape".into(),
-            value.span.start + span.start..value.span.start + span.end,
+            error.code,
+            error.message,
+            value.span.start + error.range.start..value.span.start + error.range.end,
         );
     }
 }
@@ -222,6 +222,8 @@ const INTRINSIC_NAMES: &[&str] = &[
     "int64.less_than",
     "int64.multiply",
     "int64.subtract",
+    "literal.decode_bytes",
+    "literal.decode_char",
     "literal.decode_text",
     "literal.float32_value",
     "literal.float64_value",

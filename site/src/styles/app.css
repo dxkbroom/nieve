@@ -16,6 +16,7 @@ html > body[data-scroll-locked] {
   --nv-comment: #546170;
   --nv-number: #995107;
   --nv-string: #216138;
+  --nv-string-escape: #0b5f4f;
   --nv-type: #6f5000;
   --nv-type-interface: #005c67;
   --nv-function: #155ab5;
@@ -28,6 +29,7 @@ html > body[data-scroll-locked] {
   --nv-comment: #a6b2c0;
   --nv-number: #ffba7a;
   --nv-string: #9bd3aa;
+  --nv-string-escape: #6fe0c8;
   --nv-type: #efcf85;
   --nv-type-interface: #91d5df;
   --nv-function: #8fbaff;
@@ -49,6 +51,9 @@ pre code span.nv-number { color: var(--nv-number) !important; }
 .dark .shiki code span.nv-string,
 .shiki code span.nv-string,
 pre code span.nv-string { color: var(--nv-string) !important; }
+.dark .shiki code span.nv-string-escape,
+.shiki code span.nv-string-escape,
+pre code span.nv-string-escape { color: var(--nv-string-escape) !important; font-weight: 600; }
 .dark .shiki code span.nv-type,
 .shiki code span.nv-type,
 pre code span.nv-type { color: var(--nv-type) !important; }

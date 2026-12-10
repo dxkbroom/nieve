@@ -129,6 +129,8 @@ pub(crate) trait Resolver: TypeLookup {
     fn literal_targets(&self, name: Name) -> Vec<BodyKey>;
     fn numeric_literal(&self, primitive: Primitive) -> Option<BodyKey>;
     fn default_text_literal(&self) -> Option<BodyKey>;
+    fn default_char_literal(&self) -> Option<BodyKey>;
+    fn default_bytes_literal(&self) -> Option<BodyKey>;
     fn prefixed_text_literals(&self, owner: MethodOwner) -> Vec<BodyKey>;
     fn attribute_family(&self, name: Name) -> &[Arc<AttributeDeclarationInfo>];
     fn attribute_names(&self) -> Vec<Name>;
@@ -237,6 +239,14 @@ impl Resolver for PackageResolver<'_> {
 
     fn default_text_literal(&self) -> Option<BodyKey> {
         self.package.default_text_literal()
+    }
+
+    fn default_char_literal(&self) -> Option<BodyKey> {
+        self.package.default_char_literal()
+    }
+
+    fn default_bytes_literal(&self) -> Option<BodyKey> {
+        self.package.default_bytes_literal()
     }
 
     fn prefixed_text_literals(&self, owner: MethodOwner) -> Vec<BodyKey> {
@@ -1245,15 +1255,21 @@ pub(crate) fn analyze_scope(
     let mut text_literals = HashMap::<MethodOwner, Vec<BodyKey>>::new();
     let mut bundled_text_literals = HashMap::new();
     let mut default_text_literal = None;
+    let mut default_char_literal = None;
+    let mut default_bytes_literal = None;
     let mut documentation_literal = None;
     let text_input = lang_items.get(&LangItem::TextLiteral);
+    let bytes_input = lang_items.get(&LangItem::BytesLiteral);
     for (&(file, declaration, _), function) in declarations.iter().zip(&functions) {
         if declaration.phase != ast::CallablePhase::Literal {
             continue;
         }
         let text_owner = method_owner(function.return_type.as_ref()).filter(|_| {
             matches!(function.parameters.as_slice(), [parameter] if parameter.label.is_none()
-                && text_input.is_some_and(|ty| parameter.ty.as_ref() == Some(ty)))
+                && [text_input, bytes_input]
+                    .into_iter()
+                    .flatten()
+                    .any(|ty| parameter.ty.as_ref() == Some(ty)))
                 && declaration.name.as_ref().is_some_and(|name| {
                     literals
                         .get(&(file, name.text))
@@ -1293,6 +1309,35 @@ pub(crate) fn analyze_scope(
                     declaration.name.as_ref().map_or(declaration.span.clone(), |name| name.span.clone()),
                 );
             }
+        }
+        let source_role = match function.role {
+            Some(CallableRole::DefaultCharLiteral) => {
+                Some((&mut default_char_literal, LangItem::CharLiteral))
+            }
+            Some(CallableRole::DefaultBytesLiteral) => {
+                Some((&mut default_bytes_literal, LangItem::BytesLiteral))
+            }
+            _ => None,
+        };
+        if let Some((slot, input)) = source_role {
+            let input = lang_items.get(&input);
+            if function.public
+                && modules.core_module(file).is_some()
+                && function.type_parameters.is_empty()
+                && function.return_type.is_some()
+                && slot.is_none()
+                && matches!(function.parameters.as_slice(), [parameter] if parameter.label.is_none()
+                    && input.is_some_and(|ty| parameter.ty.as_ref() == Some(ty)))
+            {
+                *slot = Some(function.body);
+            } else {
+                models[file].report(
+                    Code::LangItem,
+                    "a default char or bytes literal role needs a unique public bundled literal taking its source type".into(),
+                    declaration.name.as_ref().map_or(declaration.span.clone(), |name| name.span.clone()),
+                );
+            }
+            continue;
         }
         if function.role != Some(CallableRole::NumericLiteral) {
             continue;
@@ -1664,6 +1709,8 @@ pub(crate) fn analyze_scope(
         text_literals,
         bundled_text_literals,
         default_text_literal,
+        default_char_literal,
+        default_bytes_literal,
         types,
         records,
         record_positions,
@@ -1864,6 +1911,8 @@ pub(crate) struct PackageScope {
     text_literals: HashMap<MethodOwner, Vec<BodyKey>>,
     bundled_text_literals: HashMap<Name, BodyKey>,
     default_text_literal: Option<BodyKey>,
+    default_char_literal: Option<BodyKey>,
+    default_bytes_literal: Option<BodyKey>,
     pub(super) types: Vec<TypeScope>,
     pub(super) records: Vec<Record>,
     record_positions: HashMap<ItemKey, usize>,
@@ -1954,6 +2003,14 @@ impl PackageScope {
     }
     pub(crate) fn default_text_literal(&self) -> Option<BodyKey> {
         self.default_text_literal
+    }
+
+    pub(crate) fn default_char_literal(&self) -> Option<BodyKey> {
+        self.default_char_literal
+    }
+
+    pub(crate) fn default_bytes_literal(&self) -> Option<BodyKey> {
+        self.default_bytes_literal
     }
 
     pub(crate) fn prefixed_text_literals(&self, file: usize, owner: MethodOwner) -> Vec<BodyKey> {
@@ -4389,6 +4446,9 @@ impl SemanticModel {
             Expr::Integer(_)
             | Expr::Float(_)
             | Expr::String(_)
+            | Expr::Char(_)
+            | Expr::Byte(_)
+            | Expr::Bytes(_)
             | Expr::TypedText { .. }
             | Expr::TypedLiteral { .. }
             | Expr::Boolean(_)
@@ -4808,15 +4868,26 @@ impl SemanticModel {
     }
 
     fn string(&mut self, value: &Literal) -> Option<Type> {
-        if let Some(span) = super::literals::string_escape_error(value.text.as_str()) {
-            self.report(
-                Code::SyntaxStringEscape,
-                "invalid string escape".into(),
-                value.span.start + span.start..value.span.start + span.end,
-            );
-            return None;
-        }
+        self.check_literal_token(value)?;
         Some(Type::Builtin(Primitive::String))
+    }
+
+    /// Decode a literal token and report its first problem at the exact range.
+    pub(super) fn check_literal_token(
+        &mut self,
+        value: &Literal,
+    ) -> Option<super::literals::Decoded> {
+        match super::literals::decode(value.text.as_str()) {
+            Ok(decoded) => Some(decoded),
+            Err(error) => {
+                self.report(
+                    error.code,
+                    error.message,
+                    value.span.start + error.range.start..value.span.start + error.range.end,
+                );
+                None
+            }
+        }
     }
 
     fn apply_pipeline_stage(
@@ -4952,6 +5023,9 @@ impl SemanticModel {
                 scope,
             ),
             Expr::String(value) => self.resolve_text_literal(value, body, scope),
+            Expr::Char(value) => self.resolve_char_literal(value, body, scope),
+            Expr::Bytes(value) => self.resolve_bytes_literal(value, body, scope),
+            Expr::Byte(value) => self.resolve_byte_literal(value),
             Expr::TypedText {
                 span,
                 target,
@@ -7710,9 +7784,13 @@ pub(crate) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::Unit(span)
         | Expr::Pipeline { span, .. }
         | Expr::Compose { span, .. } => span.clone(),
-        Expr::Integer(value) | Expr::Float(value) | Expr::String(value) | Expr::Boolean(value) => {
-            value.span.clone()
-        }
+        Expr::Integer(value)
+        | Expr::Float(value)
+        | Expr::String(value)
+        | Expr::Char(value)
+        | Expr::Byte(value)
+        | Expr::Bytes(value)
+        | Expr::Boolean(value) => value.span.clone(),
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Dollar { span, .. }

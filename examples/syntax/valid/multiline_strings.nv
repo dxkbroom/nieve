@@ -1,0 +1,16 @@
+// A multiline string starts with """ on its own line. The closing delimiter sets the margin,
+// which comes off every line; the line breaks next to the delimiters are not part of the value.
+const POEM = """
+    Roses are red,
+      violets are blue.
+    """;
+
+// A backslash before a line break joins the lines, and an escaped quote breaks up a run of three.
+const JOINED = """
+    one \
+    line with \""" inside
+    """;
+
+function poem() -> String {
+    POEM
+}
