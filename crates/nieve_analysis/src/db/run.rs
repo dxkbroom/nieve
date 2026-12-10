@@ -454,6 +454,19 @@ fn from_run_value(value: &RunValue) -> Option<Value> {
                 })
                 .collect::<Option<_>>()?,
         },
-        RunValue::Record { .. } | RunValue::Other(_) => return None,
+        RunValue::Record { name, fields } => Value::Record {
+            // Synthetic owner: field access and wildcard matches key by name, not file identity.
+            owner: crate::semantic::ItemKey::new(
+                0,
+                crate::semantic::ItemKind::Struct,
+                nieve_base::Name::new(name),
+                0,
+            ),
+            fields: fields
+                .iter()
+                .map(|(field, value)| Some((nieve_base::Name::new(field), from_run_value(value)?)))
+                .collect::<Option<_>>()?,
+        },
+        RunValue::Other(_) => return None,
     })
 }

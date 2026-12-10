@@ -1,0 +1,51 @@
+// Nested `#[cli::subcommand]`, flatten, and global flags.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(cli::api, as: cli)]
+
+#[cli::global]
+pub struct Output {
+    #[cli::short("q")]
+    quiet: Bool = false,
+}
+
+#[cli::args]
+pub struct Listing {
+    long: Bool = false,
+}
+
+#[cli::args]
+pub struct Config {
+    #[cli::short("f")]
+    file: Option<String> = .None,
+    #[cli::flatten]
+    listing: Listing,
+}
+
+#[cli::subcommands]
+pub enum Inner {
+    Apply,
+    Diff,
+}
+
+#[cli::args]
+pub struct Sync {
+    #[cli::subcommand]
+    command: Option<Inner>,
+}
+
+#[cli::subcommands]
+pub enum Command {
+    Config(Config),
+    Sync(Sync),
+}
+
+function main(output: Output, _ command: Command) -> Unit {
+    println(output.quiet);
+    match command {
+        .Config(args) -> {
+            println(args.file);
+            println(args.listing.long);
+        },
+        .Sync(args) -> println(args.command),
+    }
+}
