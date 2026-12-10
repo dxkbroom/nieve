@@ -1,6 +1,6 @@
 mod cli_spec;
 mod complete_word;
-mod shebang;
+pub(crate) mod shebang;
 
 use std::{
     io::{self, Write},
