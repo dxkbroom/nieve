@@ -68,6 +68,28 @@ nieve spec tool.nv
 `#[cli::command]` functions are flat sugar: with a parameterless `main`, sibling command functions
 project as the root tree and `nieve run` dispatches to the selected function.
 
+## Entry points and exits
+
+| Entry | How |
+| --- | --- |
+| Script | `nieve run file.nv` |
+| Package default | `nieve run` with `src/main.nv` in the package |
+| Package binary | `nieve run --bin NAME` reading `#![project::bin(name: "…", entry: "…")]` from `package.nv` |
+| One-liner | `nieve run -e 'println(1)'` |
+| Task | `nieve task build` over `tasks.nv` (`#[cli::command]` sugar) |
+
+| Outcome | Status |
+| --- | --- |
+| `Unit` / `true` / `0` | 0 |
+| `false` / `1` / typed run failure | 1 |
+| Argument error | 2 |
+| Unsupported construct / defect | 70 |
+| SIGINT (reserved) | 130 |
+| Missing host op / denial (host/07) | 69 / 77 |
+
+`--json-errors` prints `{ "error": … }` on stderr for run failures. The `cli::api` host package
+declares `ExitStatus` for `Int` and `Bool`; `nieve run` maps those return shapes today.
+
 ## Host package
 
 Scripts may import `sys::io`, `sys::env` and `sys::process`. `nieve run` implements their bodyless

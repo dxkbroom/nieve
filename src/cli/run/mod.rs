@@ -9,6 +9,7 @@ use std::{
     process::ExitCode,
 };
 
+use nieve_analysis::db::RunError;
 use nieve_session::{
     CallableKey, Host, HostModuleSource, HostPackageSource, RunLimits, RunValue, Session,
 };
@@ -39,58 +40,203 @@ const CLI_MODULES: [(&str, &str); 1] = [("api", include_str!("cli/api.nv"))];
         "nieve run echo.nv -- hi --loud",
         help = "Pass typed flags and positionals from `main`'s signature"
     ),
-    exit_code(0, "The entry returned `Unit`, a non-integer value, or 0"),
+    example(
+        "nieve run -e 'println(1)'",
+        help = "Evaluate a one-liner as a synthetic main"
+    ),
+    exit_code(0, "The entry returned Unit, true, or 0"),
     exit_code(
         1,
-        "The file has error diagnostics, the run failed, or the entry returned 1"
+        "The file has error diagnostics, a typed error escaped, or the entry returned 1"
     ),
     exit_code(
         2,
         "Invalid invocation, argument error, or analysis could not be completed"
-    )
+    ),
+    exit_code(70, "A defect or unsupported construct stopped the run (EX_SOFTWARE)"),
+    exit_code(130, "Reserved for SIGINT cancellation"),
+    exit_code(69, "Reserved for a missing host operation (host/07)"),
+    exit_code(77, "Reserved for Cause::Denied (host/07)")
 )]
 pub(super) struct Run {
-    /// Nieve source file to run. It can import the `sys::io`, `sys::env` and `sys::process` host
-    /// modules
-    file: PathBuf,
+    /// Nieve source file to run. Defaults to `src/main.nv` in the nearest package
+    file: Option<PathBuf>,
     /// Arguments for the entry function, after `--`
     arguments: Vec<String>,
     /// Name of the entry function
     #[usage(long, default = "main", value_name = "NAME")]
     entry: String,
+    /// Evaluate an expression as a synthetic `main` body
+    #[usage(short = 'e', long = "expr", value_name = "EXPR")]
+    expr: Option<String>,
+    /// Package binary name from `#![project::bin(..)]` in `package.nv`
+    #[usage(long, value_name = "NAME")]
+    bin: Option<String>,
+    /// Render run failures as JSON on stderr
+    #[usage(long)]
+    json_errors: bool,
 }
 
 impl Run {
     pub(super) fn run(self) -> Result<ExitCode, String> {
-        let prepared = match prepare_script(&self.file) {
-            Ok(prepared) => prepared,
-            Err(PrepareError::Diagnostics) => return Ok(ExitCode::from(1)),
-            Err(PrepareError::Message(message)) => return Err(message),
+        if let Some(expr) = &self.expr {
+            return run_expr(expr, self.json_errors);
+        }
+        let file = resolve_run_file(self.file.as_deref(), self.bin.as_deref())?;
+        let entry = if let Some(bin) = &self.bin {
+            let root = find_package_root(Path::new("."))?;
+            resolve_bin_entry(&root.join("package.nv"), bin)?
+        } else {
+            self.entry
         };
-        let cli = match entry_cli(&prepared, &self.entry) {
-            Ok(cli) => cli,
-            Err(message) if message.starts_with("no entry function") => {
-                eprintln!("error: {message}");
-                return Ok(ExitCode::from(1));
-            }
-            Err(message) => return Err(message),
-        };
-        let (values, entry) = match cli.bind_argv(&prepared.bin, &self.arguments) {
-            BindOutcome::Values { values, entry } => {
-                (values, entry.unwrap_or_else(|| self.entry.clone()))
-            }
-            BindOutcome::Help(help) => {
-                print!("{help}");
-                return Ok(ExitCode::SUCCESS);
-            }
-            BindOutcome::Error { message, synopsis } => {
+        run_script(&file, &entry, &self.arguments, self.json_errors)
+    }
+}
+
+/// Shared entry used by `nieve run` and `nieve task`.
+pub(crate) fn run_script(
+    file: &Path,
+    entry: &str,
+    arguments: &[String],
+    json_errors: bool,
+) -> Result<ExitCode, String> {
+    let prepared = match prepare_script(file) {
+        Ok(prepared) => prepared,
+        Err(PrepareError::Diagnostics) => return Ok(ExitCode::from(1)),
+        Err(PrepareError::Message(message)) => {
+            return report_failure(&message, json_errors, 2);
+        }
+    };
+    let cli = match entry_cli(&prepared, entry) {
+        Ok(cli) => cli,
+        Err(message) if message.starts_with("no entry function") => {
+            return report_failure(&message, json_errors, 1);
+        }
+        Err(message) => return report_failure(&message, json_errors, 2),
+    };
+    let (values, entry) = match cli.bind_argv(&prepared.bin, arguments) {
+        BindOutcome::Values {
+            values,
+            entry: override_entry,
+        } => (values, override_entry.unwrap_or_else(|| entry.to_owned())),
+        BindOutcome::Help(help) => {
+            print!("{help}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        BindOutcome::Error { message, synopsis } => {
+            if json_errors {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({ "error": message, "synopsis": synopsis })
+                );
+            } else {
                 eprintln!("error: {message}");
                 eprintln!("{synopsis}");
-                return Ok(ExitCode::from(2));
             }
-        };
-        execute(&prepared, &entry, values, self.arguments)
+            return Ok(ExitCode::from(2));
+        }
+    };
+    execute(&prepared, &entry, values, arguments.to_vec(), json_errors)
+}
+
+fn run_expr(expr: &str, json_errors: bool) -> Result<ExitCode, String> {
+    let dir = std::env::temp_dir().join(format!("nieve-expr-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let file = dir.join("expr.nv");
+    let source = format!(
+        "// Generated by `nieve run -e`\n#![scope::import(sys::io, members: [print, println])]\n\
+         function main() -> Unit {{\n    {expr};\n}}\n"
+    );
+    std::fs::write(&file, source).map_err(|error| error.to_string())?;
+    let status = run_script(&file, "main", &[], json_errors);
+    let _ = std::fs::remove_dir_all(&dir);
+    status
+}
+
+fn resolve_run_file(file: Option<&Path>, bin: Option<&str>) -> Result<PathBuf, String> {
+    if let Some(file) = file {
+        return Ok(file.to_path_buf());
     }
+    let root = find_package_root(Path::new(".")).ok();
+    if bin.is_some() {
+        let root = root.ok_or_else(|| {
+            "no package.nv found; `--bin` needs a package with `#![project::bin(..)]`".to_owned()
+        })?;
+        let main = root.join("src/main.nv");
+        if main.is_file() {
+            return Ok(main);
+        }
+        return Err(format!(
+            "package binary needs {}/src/main.nv",
+            root.display()
+        ));
+    }
+    let main = Path::new("src/main.nv");
+    if main.is_file() {
+        return Ok(main.to_path_buf());
+    }
+    if let Some(root) = root {
+        let candidate = root.join("src/main.nv");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    Err(
+        "missing script path; pass a `.nv` file, use `-e`, or run in a package with `src/main.nv`"
+            .to_owned(),
+    )
+}
+
+fn find_package_root(start: &Path) -> Result<PathBuf, String> {
+    let mut current = start.canonicalize().unwrap_or_else(|_| start.to_path_buf());
+    loop {
+        if current.join("package.nv").is_file() {
+            return Ok(current);
+        }
+        if !current.pop() {
+            return Err("no package.nv found above the current directory".to_owned());
+        }
+    }
+}
+
+fn resolve_bin_entry(package_nv: &Path, bin: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(package_nv).map_err(|error| error.to_string())?;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !trimmed.contains("project::bin") || !trimmed.contains(bin) {
+            continue;
+        }
+        if let Some(entry) = extract_named_string(trimmed, "entry") {
+            return Ok(entry
+                .replace("::", "/")
+                .split('/')
+                .next_back()
+                .unwrap_or(&entry)
+                .to_owned());
+        }
+    }
+    Err(format!(
+        "no `#![project::bin(name: \"{bin}\", ...)]` in {}",
+        package_nv.display()
+    ))
+}
+
+fn extract_named_string(text: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}:");
+    let start = text.find(&needle)? + needle.len();
+    let rest = text[start..].trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    Some(rest[..end].to_owned())
+}
+
+fn report_failure(message: &str, json_errors: bool, code: u8) -> Result<ExitCode, String> {
+    if json_errors {
+        eprintln!("{}", serde_json::json!({ "error": message }));
+    } else {
+        eprintln!("error: {message}");
+    }
+    Ok(ExitCode::from(code))
 }
 
 pub(crate) enum PrepareError {
@@ -184,8 +330,6 @@ pub(crate) fn complete_script(
     };
     let cli = entry_cli(&prepared, entry)?;
     let EntryCli::Projected(projected) = &cli else {
-        // Empty and List<String> entries still complete help and bare words via a projected
-        // empty/variadic spec rebuilt for completion.
         let kdl = cli.to_kdl(&prepared.bin);
         let spec: usage::Spec = kdl
             .parse()
@@ -221,12 +365,12 @@ fn execute(
     entry: &str,
     values: Vec<RunValue>,
     argv: Vec<String>,
+    json_errors: bool,
 ) -> Result<ExitCode, String> {
     let snapshot = prepared.session.snapshot();
     let package = prepared.package;
     let file = prepared.source;
     let entry = entry.to_owned();
-    // Calls nest as Rust recursion in the tree evaluator, so give the run a deep stack.
     let outcome = std::thread::Builder::new()
         .name("nieve-run".into())
         .stack_size(512 * 1024 * 1024)
@@ -252,15 +396,21 @@ fn execute(
         .map_err(|_| "analysis was cancelled".to_owned())?;
     match outcome {
         Ok(RunValue::Unit) => Ok(ExitCode::SUCCESS),
+        Ok(RunValue::Bool(true)) => Ok(ExitCode::SUCCESS),
+        Ok(RunValue::Bool(false)) => Ok(ExitCode::from(1)),
         Ok(RunValue::Int(code)) => Ok(ExitCode::from(u8::try_from(code).unwrap_or(1))),
         Ok(value) => {
             println!("{value}");
             Ok(ExitCode::SUCCESS)
         }
-        Err(error) => {
-            eprintln!("error: {error}");
-            Ok(ExitCode::from(1))
+        Err(RunError::Unsupported { function }) => {
+            let message = match function {
+                Some(name) => format!("`{name}` uses a construct the interpreter cannot run yet"),
+                None => "the program uses a construct the interpreter cannot run yet".to_owned(),
+            };
+            report_failure(&message, json_errors, 70)
         }
+        Err(error) => report_failure(&error.to_string(), json_errors, 1),
     }
 }
 

@@ -56,15 +56,27 @@ cmd run help="Run a script's entry function" {
     flag --entry help="Name of the entry function" default=main {
         arg <NAME>
     }
+    flag "-e --expr" help="Evaluate an expression as a synthetic `main` body" {
+        arg <EXPR>
+    }
+    flag --bin help="Package binary name from `#![project::bin(..)]` in `package.nv`" {
+        arg <NAME>
+    }
+    flag --json-errors help="Render run failures as JSON on stderr"
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg <FILE> help="Nieve source file to run. It can import the `sys::io`, `sys::env` and `sys::process` host modules"
+    arg "[FILE]" help="Nieve source file to run. Defaults to `src/main.nv` in the nearest package"
     arg "[ARGUMENTS]..." help="Arguments for the entry function, after `--`"
     example "nieve run hello.nv" help="Run the `main` function of a script"
     example "nieve run greet.nv -- ada grace" help="Pass arguments to a `main(args: List<String>)` entry"
     example "nieve run echo.nv -- hi --loud" help="Pass typed flags and positionals from `main`'s signature"
-    exit_code 0 "The entry returned `Unit`, a non-integer value, or 0"
-    exit_code 1 "The file has error diagnostics, the run failed, or the entry returned 1"
+    example "nieve run -e 'println(1)'" help="Evaluate a one-liner as a synthetic main"
+    exit_code 0 "The entry returned Unit, true, or 0"
+    exit_code 1 "The file has error diagnostics, a typed error escaped, or the entry returned 1"
     exit_code 2 "Invalid invocation, argument error, or analysis could not be completed"
+    exit_code 70 "A defect or unsupported construct stopped the run (EX_SOFTWARE)"
+    exit_code 130 "Reserved for SIGINT cancellation"
+    exit_code 69 "Reserved for a missing host operation (host/07)"
+    exit_code 77 "Reserved for Cause::Denied (host/07)"
 }
 cmd test help="List or run tests" {
     flag --list help="Print discovered test ids and exit without running"
@@ -110,6 +122,19 @@ cmd complete help="Complete a script's projected CLI" {
     exit_code 0 "Candidates were printed"
     exit_code 1 "The file has error diagnostics"
     exit_code 2 "Invalid invocation or analysis could not be completed"
+}
+cmd task help="Run a `#[cli::command]` task from tasks.nv" {
+    flag --dir help="Directory containing `tasks.nv` (defaults to the current directory)" {
+        arg <DIR>
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <NAME> help="Task command name (use nested paths as `db.migrate` or repeated `--path` later)"
+    arg "[ARGUMENTS]..." help="Arguments for the task after `--`"
+    example "nieve task build" help="Run the `build` command from tasks.nv"
+    example "nieve task migrate -- 2" help="Pass task arguments after `--`"
+    exit_code 0 "The task returned Unit or 0"
+    exit_code 1 "The task failed or returned a non-zero status"
+    exit_code 2 "Invalid invocation or argument error"
 }
 cmd docs help="Read the embedded Nieve language reference" {
     flag --format help="Output format" global=#true default=terminal {

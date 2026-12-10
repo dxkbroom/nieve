@@ -7,6 +7,7 @@ mod lsp;
 mod run;
 mod schema;
 mod spec;
+mod task;
 mod test;
 mod tree;
 
@@ -21,6 +22,7 @@ use lsp::Lsp;
 use run::Run;
 use schema::Schema;
 use spec::Spec;
+use task::Task;
 use test::Test;
 use tree::Tree;
 
@@ -50,6 +52,8 @@ enum Commands {
     Spec(Spec),
     /// Complete a script's projected CLI
     Complete(CompleteScript),
+    /// Run a `#[cli::command]` task from tasks.nv
+    Task(Task),
     /// Read the embedded Nieve language reference
     Docs(Docs),
     /// Start or query the language server
@@ -80,6 +84,7 @@ impl Cli {
             Commands::Test(command) => return command.run(),
             Commands::Spec(command) => return command.run(),
             Commands::Complete(command) => return command.run(),
+            Commands::Task(command) => return command.run(),
             Commands::Docs(command) => command.run()?,
             Commands::Lsp(command) => command.run()?,
             Commands::Schema(command) => command.run()?,
