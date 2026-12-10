@@ -1629,6 +1629,18 @@ fn run_executes_the_entry_function() {
 }
 
 #[test]
+fn run_accepts_a_shebang_and_completes_script_flags() {
+    assert_eq!(
+        run_example("examples/run/shebang_echo.nv", &["hi"]),
+        ("hi\n".into(), String::new(), Some(0))
+    );
+    let complete = nieve(&["complete", "examples/run/echo.nv", "--", "echo", "--l"]);
+    assert!(complete.status.success(), "{complete:?}");
+    let stdout = String::from_utf8(complete.stdout).unwrap();
+    assert!(stdout.lines().any(|line| line == "--loud"), "{stdout}");
+}
+
+#[test]
 fn run_projects_typed_signature_arguments() {
     assert_eq!(
         run_example("examples/run/echo.nv", &["hi", "--loud", "--times", "3"]),

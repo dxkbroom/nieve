@@ -1,5 +1,6 @@
 mod ast;
 mod check;
+mod complete_script;
 mod completion;
 mod docs;
 mod lsp;
@@ -13,6 +14,7 @@ use std::process::ExitCode;
 
 use ast::Ast;
 use check::Check;
+use complete_script::CompleteScript;
 use completion::Completion;
 use docs::Docs;
 use lsp::Lsp;
@@ -46,6 +48,8 @@ enum Commands {
     Test(Test),
     /// Print the usage-spec KDL projected from an entry signature
     Spec(Spec),
+    /// Complete a script's projected CLI
+    Complete(CompleteScript),
     /// Read the embedded Nieve language reference
     Docs(Docs),
     /// Start or query the language server
@@ -75,6 +79,7 @@ impl Cli {
             Commands::Run(command) => return command.run(),
             Commands::Test(command) => return command.run(),
             Commands::Spec(command) => return command.run(),
+            Commands::Complete(command) => return command.run(),
             Commands::Docs(command) => command.run()?,
             Commands::Lsp(command) => command.run()?,
             Commands::Schema(command) => command.run()?,

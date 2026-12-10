@@ -1,4 +1,6 @@
 mod cli_spec;
+mod complete_word;
+mod shebang;
 
 use std::{
     io::{self, Write},
@@ -13,6 +15,7 @@ use nieve_session::{
 use crate::report;
 
 use self::cli_spec::{BindOutcome, EntryCli, bin_name, find_entry_function};
+use self::shebang::ShebangVfs;
 
 /// The host package `nieve run` provides. Scripts import its modules as `sys::io`, `sys::env` and
 /// `sys::process`; this command implements their bodyless functions.
@@ -99,7 +102,7 @@ pub(crate) struct PreparedScript {
 }
 
 pub(crate) fn prepare_script(path: &Path) -> Result<PreparedScript, PrepareError> {
-    let mut session = Session::new();
+    let mut session = Session::with_vfs(Box::new(ShebangVfs::std()));
     session
         .set_host_api(vec![sys_package()])
         .map_err(|error| PrepareError::Message(error.to_string()))?;
@@ -151,6 +154,36 @@ fn entry_cli(prepared: &PreparedScript, entry: &str) -> Result<EntryCli, String>
         .ok_or_else(|| format!("no entry function `{entry}` in this file"))?;
     let text = snapshot.source_text(prepared.source);
     EntryCli::from_signature(&signature, function, text, &prepared.bin)
+}
+
+pub(crate) fn complete_script(
+    path: &Path,
+    entry: &str,
+    words: &[String],
+    cword: Option<usize>,
+) -> Result<ExitCode, String> {
+    let prepared = match prepare_script(path) {
+        Ok(prepared) => prepared,
+        Err(PrepareError::Diagnostics) => return Ok(ExitCode::from(1)),
+        Err(PrepareError::Message(message)) => return Err(message),
+    };
+    let cli = entry_cli(&prepared, entry)?;
+    let EntryCli::Projected(projected) = &cli else {
+        // Empty and List<String> entries still complete help and bare words via a projected
+        // empty/variadic spec rebuilt for completion.
+        let kdl = cli.to_kdl(&prepared.bin);
+        let spec: usage::Spec = kdl
+            .parse()
+            .map_err(|error| format!("projected spec did not parse: {error}"))?;
+        for candidate in complete_word::complete_word(&spec, words, cword) {
+            println!("{candidate}");
+        }
+        return Ok(ExitCode::SUCCESS);
+    };
+    for candidate in complete_word::complete_word(&projected.spec, words, cword) {
+        println!("{candidate}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 pub(crate) fn print_projected_spec(path: &Path, entry: &str) -> Result<ExitCode, String> {

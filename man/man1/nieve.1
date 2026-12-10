@@ -35,6 +35,9 @@ List or run tests
 \fBspec\fR
 Print the usage\-spec KDL projected from an entry signature
 .TP
+\fBcomplete\fR
+Complete a script's projected CLI
+.TP
 \fBdocs\fR
 Read the embedded Nieve language reference
 .TP
@@ -349,6 +352,51 @@ Print the usage KDL projected from `main`
 .PP
 .RS 4
 nieve spec echo.nv
+.RE
+.SH "NIEVE COMPLETE"
+Complete a script's projected CLI
+.PP
+\fBUsage:\fR nieve complete [OPTIONS] <FILE> [<WORDS>] ...
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-entry\fR \fI<NAME>\fR
+Name of the entry function
+.RS
+\fIDefault: \fRmain
+.RE
+.TP
+\fB\-\-cword\fR \fI<CWORD>\fR
+Index of the word being completed; defaults to the last word
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file whose entry signature is completed
+.TP
+\fB<WORDS>\fR
+Words typed so far, starting with the program name
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+Candidates were printed
+.TP
+\fB1\fR
+The file has error diagnostics
+.TP
+\fB2\fR
+Invalid invocation or analysis could not be completed
+\fBExamples:\fR
+.PP
+List candidates for a partial script command line
+.PP
+.RS 4
+nieve complete echo.nv \-\- echo \-\-l
 .RE
 .SH "NIEVE DOCS"
 Read the embedded Nieve language reference
