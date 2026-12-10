@@ -101,9 +101,13 @@ pub impl nv::op::Equatable for Int64 {
 }
 
 pub impl nv::op::Hashable for Int64 {
-    #[compiler::intrinsic("int64.hash")]
-    function hash(self) -> UInt;
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(hash_word(self));
+    }
 }
+
+#[compiler::intrinsic("int64.hash")]
+function hash_word(_ value: Int64) -> UInt;
 
 // The literal declarations own integer bounds. The conversion hook materializes a checked
 // source integer in the return type of its declaration.

@@ -207,42 +207,37 @@ fn attribute_completions<'a>(
     bundled: bool,
     target: Option<semantic::AttributeTarget>,
 ) -> Vec<Completion<'a>> {
-    let mut items = Vec::new();
-    if model
-        .visible_attributes
-        .iter()
-        .any(|entry| entry.documentation && target.is_none_or(|target| entry.allows(target)))
-        && let Some(signature) = model.documentation_signature()
-    {
-        let snippet = signature.snippet();
-        items.extend(
-            signature
-                .names(!prefix.is_empty())
-                .filter(|name| name.starts_with(prefix))
-                .map(|name| {
-                    let mut item = attribute::call_completion(
-                        name.to_owned(),
-                        signature.signature(name),
-                        &snippet,
-                        source,
-                        range.clone(),
-                    );
-                    item.kind = SymbolKind::Attribute;
-                    item
-                }),
-        );
+    // One declaration is visible under several paths (`column`, `web::column`,
+    // `app::web::column`). Offer each declaration once, under the shortest matching path, with
+    // the same rule for bundled and package attributes.
+    let candidates = || {
+        model.visible_attributes.iter().filter(|entry| {
+            (!entry.trusted_only || bundled)
+                && entry.name.starts_with(prefix)
+                && target.is_none_or(|target| entry.allows(target))
+        })
+    };
+    let rank = |entry: &semantic::AttributeCompletion| {
+        (entry.name.matches("::").count(), entry.name.len())
+    };
+    let mut preferred = std::collections::HashMap::new();
+    for entry in candidates() {
+        preferred
+            .entry(entry.key)
+            .and_modify(|best: &mut &semantic::AttributeCompletion| {
+                if rank(entry) < rank(best) {
+                    *best = entry;
+                }
+            })
+            .or_insert(entry);
     }
+    let mut items = Vec::new();
     items.extend(
-        model
-            .visible_attributes
-            .iter()
+        candidates()
             .filter(|entry| {
-                (!entry.trusted_only || bundled)
-                    && !entry.documentation
-                    && entry.name.starts_with(prefix)
-                    && (!prefix.is_empty()
-                        || (!entry.name.starts_with("nv::") && !entry.name.starts_with("lang::")))
-                    && target.is_none_or(|target| entry.allows(target))
+                preferred
+                    .get(&entry.key)
+                    .is_some_and(|best| std::ptr::eq(*best, *entry))
             })
             .map(|entry| {
                 let mut item = attribute::call_completion(

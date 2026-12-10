@@ -162,6 +162,7 @@ The frontend checks these signatures. See [numeric literals](numeric.md) for the
 types and aliases.
 
 The bundled `equals(left, right)` operation uses the receiver’s `nv::op::Equatable`
-conformance via `#[op::provided_by(Equatable)]`. Use `value.hash()` on a `Hashable` value
-to obtain a hash that agrees with its equality. Hash-based [collections](collection.md)
+conformance via `#[op::provided_by(Equatable)]`. A `Hashable` value writes the parts its
+equality compares into a hasher with `value.hash(into: &hasher)`, and `nv::op::hash_of(value)`
+returns a hash that agrees with its equality. Hash-based [collections](collection.md)
 declare a `Hashable` bound on keys or elements.

@@ -9,8 +9,6 @@ use super::{
 };
 use crate::Code;
 
-const DOCUMENTATION_ROLE: &str = "documentation";
-
 /// The two literal forms understood by the annotation bootstrap.
 #[derive(Clone, Copy)]
 enum TextArgument {
@@ -34,20 +32,22 @@ impl TextArgument {
     }
 }
 
-/// The signature, annotation spellings, and supported argument from the bundled declaration.
+/// The annotation spellings and argument form of the bundled documentation attribute.
 pub(crate) struct DocumentationSignature {
-    names: [String; 3],
-    parameter: String,
+    names: Vec<String>,
     argument: TextArgument,
 }
 
 impl DocumentationSignature {
+    /// Read the declaration with the `documentation` role. The argument form follows the
+    /// resolved parameter type: a struct is written with the documentation literal and `String`
+    /// with a quoted string. The spellings follow the bundled path rule.
     pub(super) fn declared(
         module: &str,
         item: &AttributeDeclaration,
         literal: Option<[Name; 2]>,
+        parameter_type: Option<Type>,
     ) -> Option<Self> {
-        let namespace = module.strip_prefix("lang::")?;
         let [parameter] = item.parameters.as_slice() else {
             return None;
         };
@@ -61,35 +61,23 @@ impl DocumentationSignature {
         {
             return None;
         }
-        let binding = parameter.binding.as_ref()?;
-        let (ty, []) = parameter.ty.as_ref()?.named()? else {
-            return None;
-        };
-        let argument = match ty.text.as_str() {
-            "Markdown" => TextArgument::Markdown(literal?),
-            "String" => TextArgument::String,
+        let argument = match parameter_type? {
+            Type::Struct(_) => TextArgument::Markdown(literal?),
+            Type::Builtin(Primitive::String) => TextArgument::String,
             _ => return None,
         };
-        let name = item.name.text;
-        let short = format!("{namespace}::{name}");
-        let legacy = format!("nv::{short}");
-        let qualified = format!("nv::{module}::{name}");
+        let mut prefixes = super::module::bundled_prefixes(module);
+        // The short spelling comes first, so messages name the form completion offers.
+        if prefixes.len() > 1 {
+            prefixes.swap(0, 1);
+        }
         Some(Self {
-            names: [short, legacy, qualified],
-            parameter: format!("_ {}: {}", binding.text, argument.name()),
+            names: prefixes
+                .into_iter()
+                .map(|prefix| format!("{prefix}::{}", item.name.text))
+                .collect(),
             argument,
         })
-    }
-
-    pub(crate) fn names(&self, qualified: bool) -> impl Iterator<Item = &str> {
-        self.names
-            .iter()
-            .take(if qualified { self.names.len() } else { 1 })
-            .map(String::as_str)
-    }
-
-    pub(crate) fn signature(&self, name: &str) -> String {
-        format!("attribute {name}({})", self.parameter)
     }
 
     pub(crate) fn snippet(&self) -> String {
@@ -118,7 +106,7 @@ pub(super) struct DocumentationAttribute {
 }
 
 pub(super) fn is_documentation_role(item: &AttributeDeclaration) -> bool {
-    core::annotation(&item.annotations, super::lang::ATTRIBUTE) == Some(DOCUMENTATION_ROLE)
+    super::lang::role_of(&item.annotations) == Some(super::lang::Role::Documentation)
 }
 
 /// The documentation literal name is needed before the bundled scopes have been checked.
@@ -128,8 +116,8 @@ pub(super) fn documentation_literal<'a>(
     modules.into_iter().find_map(|(module, ast)| {
         let function = ast.functions.iter().find(|function| {
             function.phase == CallablePhase::Literal
-                && core::annotation(&function.annotations, super::lang::ATTRIBUTE)
-                    == Some(super::lang::DOCUMENTATION_LITERAL_ROLE)
+                && super::lang::role_of(&function.annotations)
+                    == Some(super::lang::Role::DocumentationLiteral)
         })?;
         let name = function.name.as_ref()?.text;
         Some([name, Name::new(&format!("nv::{module}::{name}"))])
@@ -156,14 +144,17 @@ pub(super) fn collect(
             });
             let diagnostic = match (module, is_documentation_role(item)) {
                 (Some(module), true) => {
-                    if let Some(signature) =
-                        DocumentationSignature::declared(core::SOURCES[module].0, item, literal)
-                        && documentation.is_none()
-                        && let Some(ty) = item.parameters[0].ty.as_ref()
-                        && argument_type_matches(
-                            signature.argument,
-                            model.resolve_type(ty, &[], None, &types[file]),
-                        )
+                    let parameter_type = item
+                        .parameters
+                        .first()
+                        .and_then(|parameter| parameter.ty.as_ref())
+                        .and_then(|ty| model.resolve_type(ty, &[], None, &types[file]));
+                    if let Some(signature) = DocumentationSignature::declared(
+                        core::SOURCES[module].0,
+                        item,
+                        literal,
+                        parameter_type,
+                    ) && documentation.is_none()
                     {
                         let key = ItemKey::new(file, ItemKind::Attribute, item.name.text, 0);
                         documentation =
@@ -200,14 +191,6 @@ pub(super) fn collect(
     }
     let model = &mut models[documentation.key.file.index()];
     core::check_annotations(&declaration.annotations, &[super::lang::ATTRIBUTE], model);
-}
-
-fn argument_type_matches(argument: TextArgument, ty: Option<Type>) -> bool {
-    matches!(
-        (argument, ty),
-        (TextArgument::Markdown(_), Some(Type::Struct(_)))
-            | (TextArgument::String, Some(Type::Builtin(Primitive::String)))
-    )
 }
 
 #[cfg(test)]
@@ -448,7 +431,7 @@ mod tests {
         let completions = analyzed.completions(offset + "doc".len());
         assert_eq!(
             completions[0].signature,
-            "attribute nv::lang::meta::doc(_ prose: String)"
+            "pub attribute doc(_ prose: String);"
         );
         assert_eq!(
             analyzed

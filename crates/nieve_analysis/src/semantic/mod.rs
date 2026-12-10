@@ -25,7 +25,7 @@ mod source_text;
 mod throws_fix;
 mod types;
 
-pub(crate) use attributes::DocumentationSignature;
+pub(crate) use lang::Role;
 pub(crate) use resolve::{
     AttributeCompletion, AttributeDeclarationInfo, AttributeIndex, AttributeParameterCompletion,
     AttributeTarget, check_attribute_uses, empty_model,
@@ -75,6 +75,8 @@ mod lambda_tests;
 mod partial_tests;
 #[cfg(test)]
 mod pipeline_tests;
+#[cfg(test)]
+mod scope_tests;
 
 #[cfg(test)]
 mod purity_tests {

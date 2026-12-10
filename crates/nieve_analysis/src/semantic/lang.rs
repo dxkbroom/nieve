@@ -8,13 +8,125 @@ use super::{
 use crate::Code;
 
 pub(super) const ATTRIBUTE: &str = "compiler::lang";
-pub(super) const DOCUMENTATION_LITERAL_ROLE: &str = "documentation_literal";
+
+macro_rules! roles {
+    ($($variant:ident => $name:literal,)*) => {
+        /// Every role a `compiler::lang("role")` annotation can name. The role string is resolved
+        /// into this closed enum once, where the annotation is read, so use sites match variants.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub(crate) enum Role {
+            $($variant,)*
+        }
+
+        impl Role {
+            pub(crate) fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)*
+                }
+            }
+
+            pub(crate) fn parse(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$variant),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+roles! {
+    AttributeRetention => "attribute_retention",
+    AttributeTargets => "attribute_targets",
+    BoolFalse => "bool_false",
+    BoolTrue => "bool_true",
+    CallableRef => "callable_ref",
+    Cause => "cause",
+    CodeObject => "code_object",
+    Collection => "collection",
+    ComptimeFunction => "comptime_function",
+    ContractAtLeastOnce => "contract_at_least_once",
+    ContractAtMostOnce => "contract_at_most_once",
+    ContractCallCount => "contract_call_count",
+    ContractCallsInPlace => "contract_calls_in_place",
+    ContractExactlyOnce => "contract_exactly_once",
+    ContractImplies => "contract_implies",
+    ContractOutcome => "contract_outcome",
+    ContractReturned => "contract_returned",
+    ContractReturnedNormally => "contract_returned_normally",
+    ContractTypeTest => "contract_type_test",
+    ContractUnknownCount => "contract_unknown_count",
+    Convert => "convert",
+    DefaultElements => "default_elements",
+    DefaultEntries => "default_entries",
+    DefaultFractional => "default_fractional",
+    DefaultInteger => "default_integer",
+    DefaultStorage => "default_storage",
+    DefaultTextLiteral => "default_text_literal",
+    DeriveTemplate => "derive_template",
+    DiagnosticLevel => "diagnostic_level",
+    Documentation => "documentation",
+    DocumentationLiteral => "documentation_literal",
+    Entry => "entry",
+    Equals => "equals",
+    Equatable => "equatable",
+    ErrorsOf => "errors_of",
+    Exit => "exit",
+    FieldRef => "field_ref",
+    FromElements => "from_elements",
+    FromEntries => "from_entries",
+    Hashable => "hashable",
+    Infallible => "infallible",
+    IntegerLiteral => "integer_literal",
+    Iterable => "iterable",
+    Iterator => "iterator",
+    IteratorNext => "iterator_next",
+    LessThan => "less_than",
+    LintAllow => "lint_allow",
+    LintDeny => "lint_deny",
+    LintRef => "lint_ref",
+    LintWarn => "lint_warn",
+    MemberwiseInitializer => "memberwise_initializer",
+    ModuleRef => "module_ref",
+    MostSpecificOverload => "most_specific_overload",
+    Narrow => "narrow",
+    NonSuspending => "non_suspending",
+    NumberLiteral => "number_literal",
+    NumericLiteral => "numeric_literal",
+    Option => "option",
+    ParamRef => "param_ref",
+    PreferredUnsigned => "preferred_unsigned",
+    Prelude => "prelude",
+    ProjectDependency => "project_dependency",
+    ProjectName => "project_name",
+    ProjectPackage => "project_package",
+    Provide => "provide",
+    ProvidedBy => "provided_by",
+    ReflectedField => "reflected_field",
+    ReflectedVariant => "reflected_variant",
+    Report => "report",
+    Resource => "resource",
+    Result => "result",
+    ScopeEffect => "scope_effect",
+    ScopeExport => "scope_export",
+    ScopeImport => "scope_import",
+    ScopeOperations => "scope_operations",
+    TextLiteral => "text_literal",
+    TypeRef => "type_ref",
+    Widen => "widen",
+    Within => "within",
+    WithoutErrors => "without_errors",
+}
+
+/// The role named by a `compiler::lang` annotation in `annotations`, if it is a known role.
+pub(super) fn role_of(annotations: &[Annotation]) -> Option<Role> {
+    super::core::annotation(annotations, ATTRIBUTE).and_then(Role::parse)
+}
 
 pub(super) fn is_prelude(ast: &crate::ast::SourceFile) -> bool {
-    ast.inner_annotations.iter().any(|item| {
-        super::core::annotation(std::slice::from_ref(&item.annotation), ATTRIBUTE)
-            == Some("prelude")
-    })
+    ast.inner_annotations
+        .iter()
+        .any(|item| role_of(std::slice::from_ref(&item.annotation)) == Some(Role::Prelude))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -37,16 +149,15 @@ impl ReferenceKind {
         }
     }
 
-    pub(super) fn parse(role: &str) -> Option<Self> {
-        [
-            Self::Module,
-            Self::Type,
-            Self::Callable,
-            Self::Parameter,
-            Self::Lint,
-        ]
-        .into_iter()
-        .find(|kind| kind.role() == role)
+    pub(super) fn from_role(role: Role) -> Option<Self> {
+        Some(match role {
+            Role::ModuleRef => Self::Module,
+            Role::TypeRef => Self::Type,
+            Role::CallableRef => Self::Callable,
+            Role::ParamRef => Self::Parameter,
+            Role::LintRef => Self::Lint,
+            _ => return None,
+        })
     }
 }
 
@@ -79,6 +190,8 @@ pub(crate) enum LangItem {
     ReflectedField,
     ReflectedVariant,
     FieldRef,
+    ErrorsOf,
+    WithoutErrors,
     Reference(ReferenceKind),
 }
 
@@ -115,13 +228,15 @@ impl LangItem {
             Self::ReflectedField => "reflected_field",
             Self::ReflectedVariant => "reflected_variant",
             Self::FieldRef => "field_ref",
+            Self::ErrorsOf => "errors_of",
+            Self::WithoutErrors => "without_errors",
             Self::Reference(kind) => kind.role(),
         }
     }
 
-    pub(super) fn is_opaque(name: &str) -> bool {
+    pub(super) fn is_opaque(role: Role) -> bool {
         matches!(
-            Self::parse(name),
+            Self::from_role(role),
             Some(
                 Self::ContractTypeTest
                     | Self::ProjectName
@@ -131,43 +246,45 @@ impl LangItem {
                     | Self::Resource
                     | Self::CodeObject
                     | Self::FieldRef
+                    | Self::ErrorsOf
+                    | Self::WithoutErrors
             )
         )
     }
 
-    fn parse(name: &str) -> Option<Self> {
-        [
-            Self::Result,
-            Self::Report,
-            Self::Exit,
-            Self::Cause,
-            Self::Iterator,
-            Self::Iterable,
-            Self::Option,
-            Self::Collection,
-            Self::FromElements,
-            Self::FromEntries,
-            Self::Equatable,
-            Self::Hashable,
-            Self::Entry,
-            Self::NonSuspending,
-            Self::Infallible,
-            Self::ContractCallCount,
-            Self::ContractOutcome,
-            Self::ContractTypeTest,
-            Self::ProjectName,
-            Self::TextLiteral,
-            Self::IntegerLiteral,
-            Self::NumberLiteral,
-            Self::Resource,
-            Self::CodeObject,
-            Self::ReflectedField,
-            Self::ReflectedVariant,
-            Self::FieldRef,
-        ]
-        .into_iter()
-        .find(|role| role.name() == name)
-        .or_else(|| ReferenceKind::parse(name).map(Self::Reference))
+    fn from_role(role: Role) -> Option<Self> {
+        Some(match role {
+            Role::Result => Self::Result,
+            Role::Report => Self::Report,
+            Role::Exit => Self::Exit,
+            Role::Cause => Self::Cause,
+            Role::Iterator => Self::Iterator,
+            Role::Iterable => Self::Iterable,
+            Role::Option => Self::Option,
+            Role::Collection => Self::Collection,
+            Role::FromElements => Self::FromElements,
+            Role::FromEntries => Self::FromEntries,
+            Role::Equatable => Self::Equatable,
+            Role::Hashable => Self::Hashable,
+            Role::Entry => Self::Entry,
+            Role::NonSuspending => Self::NonSuspending,
+            Role::Infallible => Self::Infallible,
+            Role::ContractCallCount => Self::ContractCallCount,
+            Role::ContractOutcome => Self::ContractOutcome,
+            Role::ContractTypeTest => Self::ContractTypeTest,
+            Role::ProjectName => Self::ProjectName,
+            Role::TextLiteral => Self::TextLiteral,
+            Role::IntegerLiteral => Self::IntegerLiteral,
+            Role::NumberLiteral => Self::NumberLiteral,
+            Role::Resource => Self::Resource,
+            Role::CodeObject => Self::CodeObject,
+            Role::ReflectedField => Self::ReflectedField,
+            Role::ReflectedVariant => Self::ReflectedVariant,
+            Role::FieldRef => Self::FieldRef,
+            Role::ErrorsOf => Self::ErrorsOf,
+            Role::WithoutErrors => Self::WithoutErrors,
+            role => Self::Reference(ReferenceKind::from_role(role)?),
+        })
     }
 
     fn accepts(self, ty: &Type, file: usize) -> bool {
@@ -205,7 +322,9 @@ impl LangItem {
                 | Self::NumberLiteral
                 | Self::Resource
                 | Self::CodeObject
-                | Self::FieldRef,
+                | Self::FieldRef
+                | Self::ErrorsOf
+                | Self::WithoutErrors,
                 Type::Opaque(shape),
             ) => (shape.key, shape.arity),
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
@@ -245,17 +364,12 @@ pub(crate) enum OperationRole {
 }
 
 impl OperationRole {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Equals => "equals",
-            Self::LessThan => "less_than",
+    pub(super) fn from_role(role: Role) -> Option<Self> {
+        match role {
+            Role::Equals => Some(Self::Equals),
+            Role::LessThan => Some(Self::LessThan),
+            _ => None,
         }
-    }
-
-    pub(super) fn parse(name: &str) -> Option<Self> {
-        [Self::Equals, Self::LessThan]
-            .into_iter()
-            .find(|role| role.name() == name)
     }
 }
 
@@ -276,16 +390,16 @@ pub(super) enum CallableRole {
 impl CallableRole {
     pub(super) fn resolve(annotations: &[Annotation], model: &mut SemanticModel) -> Option<Self> {
         let name = super::core::annotation(annotations, ATTRIBUTE)?;
-        let role = match name {
-            "iterator_next" => Self::IteratorNext,
-            "widen" => Self::Widen,
-            "convert" => Self::Convert,
-            "narrow" => Self::Narrow,
-            "provide" => Self::Provide,
-            "memberwise_initializer" => Self::MemberwiseInitializer,
-            "numeric_literal" => Self::NumericLiteral,
-            "default_text_literal" => Self::DefaultTextLiteral,
-            DOCUMENTATION_LITERAL_ROLE => Self::DocumentationLiteral,
+        let role = match Role::parse(name) {
+            Some(Role::IteratorNext) => Self::IteratorNext,
+            Some(Role::Widen) => Self::Widen,
+            Some(Role::Convert) => Self::Convert,
+            Some(Role::Narrow) => Self::Narrow,
+            Some(Role::Provide) => Self::Provide,
+            Some(Role::MemberwiseInitializer) => Self::MemberwiseInitializer,
+            Some(Role::NumericLiteral) => Self::NumericLiteral,
+            Some(Role::DefaultTextLiteral) => Self::DefaultTextLiteral,
+            Some(Role::DocumentationLiteral) => Self::DocumentationLiteral,
             _ => {
                 let annotation = annotations
                     .iter()
@@ -340,8 +454,8 @@ pub(super) fn collect(
                 ast.types
                     .iter()
                     .filter(|item| {
-                        super::core::annotation(&item.annotations, ATTRIBUTE).is_some_and(|role| {
-                            ReferenceKind::parse(role).is_some() || LangItem::is_opaque(role)
+                        role_of(&item.annotations).is_some_and(|role| {
+                            ReferenceKind::from_role(role).is_some() || LangItem::is_opaque(role)
                         })
                     })
                     .map(|item| {
@@ -394,7 +508,7 @@ fn role(annotation: &Annotation, model: &mut SemanticModel) -> Option<LangItem> 
         return None;
     };
     let spelling = value.text.trim_matches('"');
-    let role = LangItem::parse(spelling);
+    let role = Role::parse(spelling).and_then(LangItem::from_role);
     if role.is_none() {
         model.report(
             Code::LangItem,

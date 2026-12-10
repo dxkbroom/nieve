@@ -13,9 +13,11 @@ pub enum DependencySource {
 pub function workspace() -> DependencySource { .Workspace }
 
 #[meta::doc(#:md("Declares the identity and requested compiler permissions of a package."))]
+#[compiler::lang("project_package")]
 #[meta::targets([.Package])]
 pub attribute package(_ name: Name, permissions: Vec<Permission> = []);
 
 #[meta::doc(#:md("Adds a dependency on a package in the same workspace."))]
+#[compiler::lang("project_dependency")]
 #[meta::targets([.Package])]
 pub attribute dependency(_ name: Name, source: DependencySource);

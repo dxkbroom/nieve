@@ -28,9 +28,13 @@ pub type Never;
 pub type Any;
 
 pub impl nv::op::Hashable for Bool {
-    #[compiler::intrinsic("bool.hash")]
-    function hash(self) -> UInt;
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(hash_word(self));
+    }
 }
+
+#[compiler::intrinsic("bool.hash")]
+function hash_word(_ value: Bool) -> nv::num::UInt;
 
 // Bounds that can be placed on a trait's associated effects.
 #[compiler::lang("non_suspending")]

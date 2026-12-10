@@ -108,7 +108,7 @@ impl Operations {
                     && let Some(role) =
                         core::annotation(&operation.annotations, super::lang::ATTRIBUTE)
                 {
-                    match OperationRole::parse(role) {
+                    match super::lang::Role::parse(role).and_then(OperationRole::from_role) {
                         Some(role) => match operations.roles.entry(role) {
                             std::collections::hash_map::Entry::Vacant(entry) => {
                                 entry.insert(id);
@@ -127,7 +127,7 @@ impl Operations {
                     }
                 }
                 let provided_by = modules
-                    .type_attribute(&operation.annotations, "provided_by")
+                    .type_attribute(&operation.annotations, super::lang::Role::ProvidedBy)
                     .and_then(|provider| {
                         if let (true, Some(Type::Trait(trait_type))) =
                             (trusted, types[file].get(provider.as_str()))

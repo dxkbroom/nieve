@@ -1,8 +1,11 @@
-// These declarations identify compile-time operators used in callable signatures.
-#[compiler::lang("errors_of")]
-#[meta::targets([])]
-pub attribute errors_of();
+// Type-level operators over an effect parameter, written in callable signatures such as
+// `Result<T, errors_of(E)>` and `effects without_errors(E)`. Each one is a lang item: a bodyless
+// type constructor whose role tells the checker how to project the effect set.
 
+#[meta::doc(#:md("The error types an effect parameter may throw."))]
+#[compiler::lang("errors_of")]
+pub type errors_of<E>;
+
+#[meta::doc(#:md("The effects of an effect parameter after its errors are handled."))]
 #[compiler::lang("without_errors")]
-#[meta::targets([])]
-pub attribute without_errors();
+pub type without_errors<E>;

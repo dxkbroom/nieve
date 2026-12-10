@@ -36,10 +36,9 @@ impl Instance {
 }
 
 pub(super) fn marked(declaration: &ImplDeclaration, modules: &Modules) -> bool {
-    declaration
-        .annotations
-        .iter()
-        .any(|annotation| modules.has_attribute_role(annotation, "derive_template"))
+    declaration.annotations.iter().any(|annotation| {
+        modules.has_attribute_role(annotation, super::super::lang::Role::DeriveTemplate)
+    })
 }
 
 fn trait_key(implementation: &ImplDeclaration, scope: &TypeScope) -> Option<ItemKey> {

@@ -69,7 +69,7 @@ function run() -> Int {
 }
 
 function fingerprint(_ key: String) -> UInt {
-    key.hash()
+    nv::op::hash_of(key)
 }
 
 function concrete_iteration(_ values: Vec<Int>) -> Int {
@@ -91,8 +91,8 @@ impl Equatable for CustomerKey {
 }
 
 impl Hashable for CustomerKey {
-    function hash(self) -> UInt {
-        self.value.hash()
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        self.value.hash(into: &hasher);
     }
 }
 

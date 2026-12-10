@@ -93,6 +93,31 @@ function count() -> Int { 4 }
 `refs::within(source)` limits the names to the module provided by the earlier parameter
 `source`. Completion uses the expected reference type and this module.
 
+## Scope rules
+
+Mark an attribute declaration with `#[scope::rule(.Import)]`, `.Export` or `.Operations` to make
+it change the names visible in the module that writes it, the same way `scope::import`,
+`scope::export` and `scope::operations` do. The first parameter is a `ModuleRef`. The second
+selects `types: Vec<TypeRef>`, `members: Vec<CallableRef>` or, for an import, an `as` alias of
+type `String`. Any package can declare a scope rule.
+
+```nieve
+#![bring(nv::op, members: [hash_of])]
+
+#[scope::rule(.Import)]
+#[meta::targets([.Module])]
+attribute bring(_ module: ModuleRef, #[refs::within(module)] members: Vec<CallableRef>);
+
+function fingerprint(_ key: String) -> UInt {
+    hash_of(key)
+}
+```
+
+A scope rule is found through the imports and module paths that bundled scope attributes set
+up, so another module reaches `bring` after `#![scope::import(tools, members: [bring])]` or as
+`tools::bring`. A declaration that is marked as a rule but has another parameter shape reports
+`nv::semantic::attribute_declaration`.
+
 ## Declared tooling attributes
 
 The bundled package declares attributes that tools and hosts will read. The checker validates

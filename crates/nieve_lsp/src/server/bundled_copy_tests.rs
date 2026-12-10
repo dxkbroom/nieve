@@ -197,7 +197,7 @@ fn navigation_in_the_checkout_copy_stays_in_the_checkout() {
     let refs = checkout().join("src/lang/refs.nv");
     let (text, _) = editor.open(&scope);
     let refs_text = fs::read_to_string(&refs).unwrap();
-    let at = find(&text, "ModuleRef", 0, 3);
+    let at = find(&text, ": ModuleRef", 0, 5);
 
     let definition = editor.request("textDocument/definition", &scope, at.clone(), json!({}));
     let target = definition
@@ -234,7 +234,7 @@ fn navigation_in_the_checkout_copy_stays_in_the_checkout() {
     let completion = editor.request(
         "textDocument/completion",
         &scope,
-        find(&text, "ModuleRef", 0, "ModuleRef".len()),
+        find(&text, ": ModuleRef", 0, ": ModuleRef".len()),
         json!({}),
     );
     let items = completion
@@ -289,7 +289,7 @@ fn edits_in_a_checkout_copy_are_analyzed_as_the_bundled_module() {
     let remote = editor.request(
         "textDocument/definition",
         &scope,
-        find(&edited, "ModuleRef", 0, 3),
+        find(&edited, ": ModuleRef", 0, 5),
         json!({}),
     );
     let remote = remote
@@ -312,7 +312,7 @@ fn renaming_bundled_declarations_through_a_copy_is_refused() {
     let rename = editor.request(
         "textDocument/rename",
         &scope,
-        find(&text, "ModuleRef", 0, 3),
+        find(&text, ": ModuleRef", 0, 5),
         json!({ "newName": "ModuleHandle" }),
     );
     assert!(
@@ -334,7 +334,7 @@ fn a_cache_layout_copy_opens_clean_and_navigates_within_itself() {
     let definition = editor.request(
         "textDocument/definition",
         &scope,
-        find(&text, "ModuleRef", 0, 3),
+        find(&text, ": ModuleRef", 0, 5),
         json!({}),
     );
     let target = definition

@@ -6,6 +6,7 @@ mod evaluation;
 pub(crate) use annotation::{
     Attachment, AttributeCompletion, AttributeIndex, AttributeParameterCompletion, AttributeTarget,
     DeclarationInfo as AttributeDeclarationInfo, check_site_uses as check_attribute_uses,
+    target_list,
 };
 pub(super) use evaluation::LiteralCall;
 pub(crate) use evaluation::diagnostic as evaluation_diagnostic;
@@ -1187,7 +1188,7 @@ pub(crate) fn analyze_scope(
                 info.public |= implementation.public;
             }
             if let Some(marker) = function.annotations.iter().find(|annotation| {
-                modules.has_attribute_role(annotation, "most_specific_overload")
+                modules.has_attribute_role(annotation, super::lang::Role::MostSpecificOverload)
             }) {
                 if modules.has_permission(file, ProjectPermission::LangItems) {
                     info.prefers_specific_overload = true;
@@ -1204,7 +1205,7 @@ pub(crate) fn analyze_scope(
             }
             if function.phase == ast::CallablePhase::Runtime
                 && let Some(marker) = function.annotations.iter().find(|annotation| {
-                    modules.has_attribute_role(annotation, "comptime_function")
+                    modules.has_attribute_role(annotation, super::lang::Role::ComptimeFunction)
                 })
             {
                 if top_level
@@ -2064,7 +2065,7 @@ impl PackageScope {
     }
 
     /// The `compiler::lang` role of the bundled attribute `name` names, as written.
-    pub(crate) fn attribute_name_role(&self, name: &str) -> Option<Name> {
+    pub(crate) fn attribute_name_role(&self, name: &str) -> Option<super::lang::Role> {
         self.modules.attribute_role(name)
     }
 
@@ -2131,7 +2132,7 @@ impl PackageScope {
         })
     }
 
-    pub(crate) fn attribute_role(&self, key: ItemKey) -> Option<Name> {
+    pub(crate) fn attribute_role(&self, key: ItemKey) -> Option<super::lang::Role> {
         self.attribute_family(key.file.index(), key.name)
             .iter()
             .find(|entry| entry.key == key)?
@@ -4768,7 +4769,7 @@ impl SemanticModel {
         if default.is_none() {
             self.report(
                 Code::LangItem,
-                format!("missing bundled lang item `{}`", kind.role()),
+                format!("missing bundled lang item `{}`", kind.role().name()),
                 span.clone(),
             );
         }
