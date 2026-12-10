@@ -41,6 +41,28 @@ impl Snapshot {
         }))
     }
 
+    /// Unit enum variants by type name, for projecting choice flags.
+    pub fn enum_variants(
+        &self,
+        package: PackageData,
+    ) -> Result<std::collections::HashMap<String, Vec<String>>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            let mut enums = std::collections::HashMap::new();
+            for &id in db::package_enums(&self.db, package) {
+                let Some(data) = db::enum_data(&self.db, id).clone() else {
+                    continue;
+                };
+                let variants = data
+                    .variants
+                    .iter()
+                    .filter_map(|variant| variant.name.clone())
+                    .collect();
+                enums.insert(data.name, variants);
+            }
+            enums
+        }))
+    }
+
     /// Run `entry` with the legacy argv convention: no parameters, or one `List<String>`.
     pub fn run_argv(
         &self,
