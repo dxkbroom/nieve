@@ -13,11 +13,6 @@ use crate::{
 
 use super::{Body, Primitive, Scope, SemanticModel, Type};
 
-/// The labels of the bundled overloads, for did-you-mean suggestions.
-const BUNDLED_LABELS: &[&str] = &[
-    "align", "fill", "places", "prefix", "radix", "sign", "width",
-];
-
 /// Whether a call is a lowered hole: the bundled callee with the hidden builder as receiver.
 pub(super) fn is_hole(callee: Option<&Expr>, arguments: &[Argument]) -> bool {
     matches!(callee, Some(Expr::Name(name)) if name.text == INTERPOLATE_CALLEE)
@@ -406,10 +401,15 @@ impl SemanticModel {
             },
             _ => "String".to_owned(),
         };
-        let typed = target != "String";
         let labels: Vec<_> = arguments[2..]
             .iter()
             .filter_map(|argument| argument.label.as_ref())
+            .collect();
+        let accepted: Vec<_> = self
+            .hole_signatures
+            .iter()
+            .filter(|(hole, _)| *hole == *span || *hole == opener)
+            .flat_map(|(_, signatures)| signatures.iter().cloned())
             .collect();
         for diagnostic in &mut self.diagnostics[first..] {
             if diagnostic.span != *span && diagnostic.span != opener {
@@ -430,17 +430,20 @@ impl SemanticModel {
                     ),
                     span.clone(),
                 );
-            } else if diagnostic.code == Code::NoMatch.as_str()
-                || diagnostic.code == Code::AmbiguousCall.as_str() && labels.is_empty()
-            {
+            } else if diagnostic.code == Code::NoMatch.as_str() {
+                // No overload takes this call. Name a written label that the value's type does
+                // not take; without labels, the value has no overload at all.
+                let accepted: Vec<&str> = accepted
+                    .iter()
+                    .flat_map(|signature| &signature.parameters)
+                    .filter_map(|parameter| parameter.label.as_ref().map(|label| label.as_str()))
+                    .collect();
                 let unknown = labels
                     .iter()
-                    .find(|label| typed || !BUNDLED_LABELS.contains(&label.text.as_str()));
-                *diagnostic = match unknown {
-                    Some(label) => {
-                        let suggestion = (!typed)
-                            .then(|| closest(label.text.as_str()))
-                            .flatten()
+                    .find(|label| !accepted.contains(&label.text.as_str()));
+                *diagnostic = match (unknown, labels.first()) {
+                    (Some(label), _) => {
+                        let suggestion = closest(label.text.as_str(), &accepted)
                             .map(|known| format!(", try `{known}`"))
                             .unwrap_or_default();
                         Code::ArgumentLabel.diagnostic(
@@ -448,8 +451,15 @@ impl SemanticModel {
                             label.span.clone(),
                         )
                     }
-                    None => Code::NotInterpolatable.diagnostic(
-                        format!("this value cannot be interpolated into `{target}` with these labels; implement `Display` for its type, or write `\\(debug(value))`"),
+                    (None, Some(label)) => Code::ArgumentLabel.diagnostic(
+                        format!(
+                            "no interpolation of this value takes `{}` together with the other labels",
+                            label.text
+                        ),
+                        label.span.clone(),
+                    ),
+                    (None, None) => Code::NotInterpolatable.diagnostic(
+                        format!("this value cannot be interpolated into `{target}`; implement `Display` for its type, or write `\\(debug(value))`"),
                         span.clone(),
                     ),
                 };
@@ -540,8 +550,8 @@ pub(super) fn concat_operands(expression: &Expr) -> usize {
     }
 }
 
-fn closest(label: &str) -> Option<&'static str> {
-    BUNDLED_LABELS
+fn closest<'a>(label: &str, known: &[&'a str]) -> Option<&'a str> {
+    known
         .iter()
         .copied()
         .map(|known| (distance(label, known), known))
