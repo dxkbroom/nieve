@@ -11,6 +11,8 @@ const classes: Record<string, string> = {
   string: 'nv-string',
   character: 'nv-string',
   'string.escape': 'nv-string-escape',
+  // The delimiters of an interpolation hole, `\(` and `)`, share the escape color.
+  'punctuation.special': 'nv-string-escape',
   none: 'nv-plain',
   type: 'nv-type',
   'type.interface': 'nv-type-interface',

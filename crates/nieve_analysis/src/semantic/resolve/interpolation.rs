@@ -28,6 +28,51 @@ pub(super) fn is_hole(callee: Option<&Expr>, arguments: &[Argument]) -> bool {
         )
 }
 
+/// Whether a call's callee text and arguments are a lowered hole.
+pub(super) fn is_hole_call(callee: &str, arguments: &[Argument]) -> bool {
+    callee == INTERPOLATE_CALLEE
+        && matches!(
+            arguments.first().and_then(|argument| argument.value.as_ref()),
+            Some(Expr::Borrow { target, .. })
+                if matches!(target.as_ref(), Expr::Name(name) if name.text.as_str().starts_with(INTERPOLATION_LOCAL))
+        )
+}
+
+impl SemanticModel {
+    /// Records the overloads a hole could use, for completion and signature help: those that
+    /// accept the builder, and whose value parameter accepts the value's type when it is known.
+    pub(super) fn record_hole_signatures(
+        &mut self,
+        call: super::CallSite<'_>,
+        scope: Scope<'_>,
+        operation: &crate::semantic::operations::Candidates,
+    ) {
+        let value = call.argument_types.get(1).and_then(Option::as_ref);
+        let functions = super::Functions {
+            resolver: scope.resolver,
+            specialized: &operation.specialized,
+        };
+        let signatures = operation
+            .functions
+            .iter()
+            .filter_map(|&key| {
+                let target = &functions[key];
+                let parameter = target.parameters.get(1)?;
+                if target.type_parameters.is_empty()
+                    && let (Some(actual), Some(expected)) = (value, parameter.ty.as_ref())
+                    && !actual.inhabits(expected)
+                {
+                    return None;
+                }
+                let mut signature = super::callable_signature("interpolate", target, None);
+                signature.parameters.remove(0);
+                Some(signature)
+            })
+            .collect();
+        self.hole_signatures.push((call.span.clone(), signatures));
+    }
+}
+
 /// The target path and prefix span of a lowered prefixed literal, `T "...\\(x)..."`.
 pub(super) fn typed_target(block: &Block) -> Option<(&str, Range<usize>)> {
     if !block.is_interpolation() {
@@ -331,6 +376,20 @@ impl SemanticModel {
                 "interpolating a `String` alone copies it; use the value".into(),
                 span.clone(),
             );
+            // `"\(s)"` becomes `s`: drop the quote and `\(` before the value and `)"` after it.
+            if let Some(value) = arguments[1].value.as_ref()
+                && let Some(diagnostic) = self.diagnostics.last().cloned()
+            {
+                let value = super::expression_span(value);
+                self.call_fixes.push(super::super::model::CallFix {
+                    diagnostic,
+                    label: "the value itself".into(),
+                    edits: vec![
+                        (span.start.saturating_sub(1)..value.start, String::new()),
+                        (value.end..span.end + 1, String::new()),
+                    ],
+                });
+            }
         }
         let target = match arguments
             .first()
@@ -396,7 +455,32 @@ impl SemanticModel {
                 };
             }
         }
+        self.debug_fixes(first, arguments);
         result
+    }
+
+    /// Offers `\(debug(value))` for each `not_interpolatable` diagnostic of this hole.
+    fn debug_fixes(&mut self, first: usize, arguments: &[Argument]) {
+        let Some(value) = arguments
+            .get(1)
+            .and_then(|argument| argument.value.as_ref())
+        else {
+            return;
+        };
+        let value = super::expression_span(value);
+        let fixes: Vec<_> = self.diagnostics[first..]
+            .iter()
+            .filter(|diagnostic| diagnostic.code == Code::NotInterpolatable.as_str())
+            .map(|diagnostic| super::super::model::CallFix {
+                diagnostic: diagnostic.clone(),
+                label: "`debug(...)`".into(),
+                edits: vec![
+                    (value.start..value.start, "debug(".into()),
+                    (value.end..value.end, ")".into()),
+                ],
+            })
+            .collect();
+        self.call_fixes.extend(fixes);
     }
 }
 

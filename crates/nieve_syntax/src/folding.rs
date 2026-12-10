@@ -20,7 +20,9 @@ pub(super) fn collect(root: Node<'_>, source: &str) -> Vec<Fold> {
     let mut pending = vec![root];
     while let Some(node) = pending.pop() {
         match node.kind() {
-            "block" | "lambda_expression" | "parameter_list" | "argument_list" => {
+            // A multiline string literal folds to its first line.
+            "block" | "lambda_expression" | "parameter_list" | "argument_list" | "string"
+            | "raw_string" => {
                 push(node.byte_range(), FoldKind::Region, source, &mut folds);
             }
             "comment" => comments.push(node),
@@ -103,5 +105,18 @@ function choose(
                 .any(|(text, kind)| { *kind == FoldKind::Comment && text.contains("// one") })
         );
         assert!(texts.iter().all(|(text, _)| text.contains('\n')));
+    }
+
+    #[test]
+    fn folds_a_multiline_string_literal() {
+        let source = "const TEXT: String = \"\"\"\n    one\n    two\n    \"\"\";\n";
+        let parsed = parse(source).unwrap();
+        let folds = parsed.folding_ranges(source);
+        assert!(
+            folds
+                .iter()
+                .any(|fold| source[fold.span.clone()].starts_with("\"\"\"")),
+            "{folds:?}"
+        );
     }
 }

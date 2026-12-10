@@ -59,4 +59,15 @@ mod tests {
 
         assert_eq!(ranges.last(), Some(&(0..source.len())));
     }
+
+    #[test]
+    fn selection_ranges_expand_from_a_hole_to_the_literal() {
+        let source = "function f(x: Int) -> String { \"a \\(x, width: 3) b\" }";
+        let parsed = parse(source).unwrap();
+        let offset = source.find("width").unwrap();
+        let ranges = parsed.selection_ranges(offset);
+        let texts: Vec<_> = ranges.iter().map(|range| &source[range.clone()]).collect();
+        assert!(texts.contains(&"\\(x, width: 3)"), "{texts:?}");
+        assert!(texts.contains(&"\"a \\(x, width: 3) b\""), "{texts:?}");
+    }
 }

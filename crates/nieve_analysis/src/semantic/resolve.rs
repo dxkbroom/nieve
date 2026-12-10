@@ -595,6 +595,7 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         fields: Default::default(),
         methods: Default::default(),
         callable_signatures: HashMap::new(),
+        hole_signatures: Vec::new(),
         effects: Vec::new(),
         function_uses: Vec::new(),
         inferred_throws: Vec::new(),
@@ -6049,6 +6050,9 @@ impl SemanticModel {
                     callee.span.clone(),
                 );
                 return None;
+            }
+            if interpolation::is_hole_call(callee.text.as_str(), call.arguments) {
+                self.record_hole_signatures(call, scope, operation);
             }
             return self.resolve_candidates(
                 call,

@@ -357,4 +357,38 @@ function fail() -> Int {
             ": Int"
         );
     }
+
+    #[test]
+    fn replaces_a_redundant_interpolation_with_its_value() {
+        let source = "function f(_ name: String) -> String {\n    \"\\(name)\"\n}\n";
+        let offset = source.find("name)").unwrap();
+        let fixes = fixes_at(source, offset);
+        let fix = fixes
+            .iter()
+            .find(|fix| fix["diagnostics"][0]["code"] == "nv::semantic::redundant_interpolation")
+            .unwrap_or_else(|| panic!("{fixes:?}"));
+        assert_eq!(fix["title"], "Use the value itself");
+        let edits = fix["edit"]["changes"]["file:///constant_name.nv"]
+            .as_array()
+            .unwrap();
+        assert_eq!(edits.len(), 2);
+        assert!(edits.iter().all(|edit| edit["newText"] == ""));
+    }
+
+    #[test]
+    fn wraps_a_value_that_cannot_be_interpolated_in_debug() {
+        let source = "struct Point { x: Int }\n\nfunction f(_ point: Point) -> String {\n    \"at \\(point)\"\n}\n";
+        let offset = source.find("point)").unwrap();
+        let fixes = fixes_at(source, offset);
+        let fix = fixes
+            .iter()
+            .find(|fix| fix["diagnostics"][0]["code"] == "nv::semantic::not_interpolatable")
+            .unwrap_or_else(|| panic!("{fixes:?}"));
+        assert_eq!(fix["title"], "Use `debug(...)`");
+        let edits = fix["edit"]["changes"]["file:///constant_name.nv"]
+            .as_array()
+            .unwrap();
+        let texts: Vec<_> = edits.iter().map(|edit| edit["newText"].clone()).collect();
+        assert_eq!(texts, vec!["debug(", ")"]);
+    }
 }
