@@ -17,7 +17,7 @@ fn dump_example(name: &str) -> String {
     let path_text = path.to_string_lossy();
     let mut session = Session::new();
     let package = session
-        .load_detached(path.parent().unwrap(), &[path.clone()])
+        .load_detached(path.parent().unwrap(), std::slice::from_ref(&path))
         .expect("load example");
     let snapshot = session.snapshot();
     let mut dumps = Vec::new();
