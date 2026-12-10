@@ -1,0 +1,36 @@
+// Recursion, `if`/`else if` and integer operations from `nv::op`.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(nv::op, members: [multiply, equals])]
+
+function remainder(_ value: Int, _ divisor: Int) -> Int {
+    subtract(value, multiply(divide(value, divisor), divisor))
+}
+
+function divisible(_ value: Int, by divisor: Int) -> Bool {
+    equals(remainder(value, divisor), 0)
+}
+
+function say(_ n: Int) -> Unit {
+    if divisible(n, by: 15) {
+        println("FizzBuzz")
+    } else if divisible(n, by: 3) {
+        println("Fizz")
+    } else if divisible(n, by: 5) {
+        println("Buzz")
+    } else {
+        println(n)
+    }
+}
+
+function count(from n: Int, to last: Int) -> Unit {
+    if less_than(last, n) {
+        ()
+    } else {
+        say(n);
+        count(from: add(n, 1), to: last)
+    }
+}
+
+function main() -> Unit {
+    count(from: 1, to: 15);
+}

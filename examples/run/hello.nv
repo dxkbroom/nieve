@@ -1,0 +1,6 @@
+// The smallest runnable script: `main` takes nothing and returns `Unit`.
+#![scope::import(sys::io, members: [println])]
+
+function main() -> Unit {
+    println("Hello from Nieve!");
+}

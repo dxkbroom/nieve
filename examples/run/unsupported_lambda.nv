@@ -1,0 +1,11 @@
+// Lambdas type-check but the interpreter cannot run them yet; the run says which function.
+#![scope::import(sys::io, members: [println])]
+
+function apply(_ action: function(_ value: Int) -> Int, _ value: Int) -> Int {
+    action(value)
+}
+
+function main() -> Unit {
+    println("before the lambda");
+    println(apply({ a -> add(a, 1) }, 4));
+}

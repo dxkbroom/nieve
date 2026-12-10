@@ -1,0 +1,54 @@
+// Structs, an inherent method, an enum with record variants, `match`, `var` and `for`.
+// A `main` that returns a non-integer value prints it.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(nv::op, members: [concat, multiply])]
+
+struct Size {
+    width: Int,
+    height: Int,
+}
+
+impl Size {
+    function area(self) -> Int {
+        multiply(self.width, self.height)
+    }
+}
+
+enum Shape {
+    Square { side: Int },
+    Rectangle { size: Size },
+    Point,
+}
+
+function area(_ shape: Shape) -> Int {
+    match shape {
+        .Square(side:) -> multiply(side, side),
+        .Rectangle(size:) -> size.area(),
+        .Point -> 0,
+    }
+}
+
+function name(_ shape: Shape) -> String {
+    match shape {
+        .Square(..) -> "square",
+        .Rectangle(..) -> "rectangle",
+        .Point -> "point",
+    }
+}
+
+function main() -> String {
+    let shapes = [
+        Shape::Square(side: 3),
+        Shape::Rectangle(size: Size(width: 2, height: 5)),
+        Shape::Point,
+    ];
+    var total = 0;
+    for shape in shapes {
+        println(concat(name(shape), " area:"));
+        println(area(shape));
+        total = add(total, area(shape));
+    }
+    println(total);
+    println(Size(width: 2, height: 5));
+    concat("shapes checked: ", name(Shape::Point))
+}

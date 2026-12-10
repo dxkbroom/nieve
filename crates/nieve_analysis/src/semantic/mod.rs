@@ -49,7 +49,8 @@ pub(crate) use operations::Candidates;
 pub(crate) use records::{EnumShape, TypeLookup, VariantShapePayload};
 pub(crate) use resolve::traits::{Bounds, Conformance};
 pub(crate) use resolve::{
-    AttributeCompilation, compile_literal_body, evaluation_diagnostic, expression_span,
+    AttributeCompilation, compile_literal_body, compile_runtime_body, evaluation_diagnostic,
+    expression_span, host_forwarding_program,
 };
 pub(crate) use resolve::{
     MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,

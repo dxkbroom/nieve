@@ -3,6 +3,7 @@ mod check;
 mod completion;
 mod docs;
 mod lsp;
+mod run;
 mod tree;
 
 use std::process::ExitCode;
@@ -12,6 +13,7 @@ use check::Check;
 use completion::Completion;
 use docs::Docs;
 use lsp::Lsp;
+use run::Run;
 use tree::Tree;
 
 /// Inspect and check Nieve source code
@@ -32,6 +34,8 @@ enum Commands {
     Ast(Ast),
     /// Report syntax diagnostics
     Check(Check),
+    /// Run a script's entry function
+    Run(Run),
     /// Read the embedded Nieve language reference
     Docs(Docs),
     /// Start or query the language server
@@ -56,6 +60,7 @@ impl Cli {
             Commands::Tree(command) => command.run()?,
             Commands::Ast(command) => command.run()?,
             Commands::Check(command) => return command.run(),
+            Commands::Run(command) => return command.run(),
             Commands::Docs(command) => command.run()?,
             Commands::Lsp(command) => command.run()?,
             Commands::Completion(command) => command.run(),

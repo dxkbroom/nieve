@@ -1,0 +1,11 @@
+// A runtime failure stops the run with exit status 1.
+#![scope::import(sys::io, members: [println])]
+
+function ratio(_ a: Int, _ b: Int) -> Int {
+    divide(a, b)
+}
+
+function main() -> Unit {
+    println(ratio(10, 2));
+    println(ratio(1, 0));
+}

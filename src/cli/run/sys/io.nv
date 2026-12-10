@@ -1,0 +1,15 @@
+// Standard output and standard error, implemented by `nieve run`.
+//
+// Each function writes any value: strings as their text, other values in a debug form.
+
+#[meta::doc(#:md("Writes a value to standard output."))]
+pub function print<T>(_ value: T) -> Unit;
+
+#[meta::doc(#:md("Writes a value and a newline to standard output."))]
+pub function println<T>(_ value: T) -> Unit;
+
+#[meta::doc(#:md("Writes a value to standard error."))]
+pub function eprint<T>(_ value: T) -> Unit;
+
+#[meta::doc(#:md("Writes a value and a newline to standard error."))]
+pub function eprintln<T>(_ value: T) -> Unit;

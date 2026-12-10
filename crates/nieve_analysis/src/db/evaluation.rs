@@ -202,3 +202,40 @@ fn constant_program(
         .scope
         .compile_constant(key, binding, super::core_types(db))
 }
+
+/// The program of a literal callable, for the runner.
+pub(super) fn literal_program(
+    db: &dyn Db,
+    function: FunctionId<'_>,
+) -> Result<Arc<Program>, ErrorKind> {
+    literal_body(db, function).clone()
+}
+
+pub(super) fn constant_program_for(
+    db: &dyn Db,
+    package: PackageData,
+    key: ItemKey,
+) -> Result<Arc<Program>, ErrorKind> {
+    constant_program(db, package, key, false)
+        .clone()
+        .ok_or(ErrorKind::Unsupported)
+}
+
+pub(super) fn attribute_program_for(
+    db: &dyn Db,
+    package: PackageData,
+    key: ItemKey,
+) -> Result<Arc<Program>, ErrorKind> {
+    attribute_program(db, package, key)
+        .clone()
+        .ok_or(ErrorKind::InvalidAttribute)
+}
+
+pub(super) fn session_resource(db: &dyn Db, name: &str) -> Option<Arc<str>> {
+    resource(
+        db,
+        super::SessionConfig::get(db),
+        nieve_base::Name::new(name),
+    )
+    .clone()
+}
