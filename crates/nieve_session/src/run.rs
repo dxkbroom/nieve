@@ -2,7 +2,9 @@
 
 use std::panic::AssertUnwindSafe;
 
-use nieve_analysis::db::{self, Host, RunError, RunLimits, RunValue};
+use nieve_analysis::db::{
+    self, FunctionId, FunctionSignature, Host, RunError, RunLimits, RunValue,
+};
 use salsa::Cancelled;
 
 use crate::{PackageData, Snapshot, SourceFile};
@@ -10,18 +12,100 @@ use crate::{PackageData, Snapshot, SourceFile};
 impl Snapshot {
     /// Run the function named `entry` declared in `file` when `file` is analyzed within
     /// `package`. Host functions go to `host`. Check the file first: the runner does not run bodies
-    /// with error diagnostics.
+    /// with error diagnostics. `arguments` are the entry parameters in declaration order.
     pub fn run(
         &self,
         package: PackageData,
         file: SourceFile,
         entry: &str,
-        arguments: Vec<String>,
+        arguments: Vec<RunValue>,
         host: &mut dyn Host,
         limits: RunLimits,
     ) -> Result<Result<RunValue, RunError>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
             db::run_entry(&self.db, package, file, entry, arguments, host, limits)
         }))
+    }
+
+    /// The signature of `entry` in `file`, or `None` when the file declares no such function.
+    pub fn entry_signature(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+        entry: &str,
+    ) -> Result<Option<FunctionSignature>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            entry_function(&self.db, package, file, entry)
+                .ok()
+                .and_then(|function| db::function_signature(&self.db, function).clone())
+        }))
+    }
+
+    /// Run `entry` with the legacy argv convention: no parameters, or one `List<String>`.
+    pub fn run_argv(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+        entry: &str,
+        argv: Vec<String>,
+        host: &mut dyn Host,
+        limits: RunLimits,
+    ) -> Result<Result<RunValue, RunError>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            let arguments = match entry_parameter_count(&self.db, package, file, entry)? {
+                0 => Vec::new(),
+                1 => vec![RunValue::List(
+                    argv.into_iter().map(RunValue::String).collect(),
+                )],
+                count => {
+                    return Err(RunError::InvalidEntry(format!(
+                        "`{entry}` takes {count} parameters; use typed run arguments"
+                    )));
+                }
+            };
+            db::run_entry(&self.db, package, file, entry, arguments, host, limits)
+        }))
+    }
+}
+
+fn entry_parameter_count(
+    db: &dyn db::Db,
+    package: PackageData,
+    file: SourceFile,
+    entry: &str,
+) -> Result<usize, RunError> {
+    let function = entry_function(db, package, file, entry)?;
+    Ok(db::function_signature(db, function)
+        .as_ref()
+        .map_or(0, |signature| signature.parameters.len()))
+}
+
+fn entry_function<'db>(
+    db: &'db dyn db::Db,
+    package: PackageData,
+    file: SourceFile,
+    entry: &str,
+) -> Result<FunctionId<'db>, RunError> {
+    let inputs = &db::package_inputs(db, package).files;
+    let module = inputs
+        .iter()
+        .position(|&input| input == file)
+        .and_then(|index| db::package_modules(db, package).get(index))
+        .ok_or_else(|| RunError::MissingEntry(entry.to_owned()))?;
+    let module = module.path(db);
+    let candidates: Vec<_> = db::package_functions(db, package)
+        .iter()
+        .copied()
+        .filter(|function| {
+            let key = function.key(db);
+            key.module == *module && key.name == entry && key.kind == db::CallableKind::Function
+        })
+        .collect();
+    match candidates.as_slice() {
+        [] => Err(RunError::MissingEntry(entry.to_owned())),
+        [function] => Ok(*function),
+        _ => Err(RunError::InvalidEntry(format!(
+            "`{entry}` is overloaded; the entry must be a single function"
+        ))),
     }
 }

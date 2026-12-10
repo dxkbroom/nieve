@@ -1629,6 +1629,31 @@ fn run_executes_the_entry_function() {
 }
 
 #[test]
+fn run_projects_typed_signature_arguments() {
+    assert_eq!(
+        run_example("examples/run/echo.nv", &["hi", "--loud", "--times", "3"]),
+        ("hi!\n3\n".into(), String::new(), Some(0))
+    );
+    let help = nieve(&["run", "examples/run/echo.nv", "--", "--help"]);
+    assert_eq!(help.status.code(), Some(0));
+    let help = String::from_utf8(help.stdout).unwrap();
+    assert!(help.contains("Usage: echo"), "{help}");
+    assert!(help.contains("<message>"), "{help}");
+    let missing = nieve(&["run", "examples/run/echo.nv", "--"]);
+    assert_eq!(missing.status.code(), Some(2));
+    let stderr = String::from_utf8(missing.stderr).unwrap();
+    assert!(stderr.contains("Missing required arg"), "{stderr}");
+    assert!(stderr.contains("Usage: echo"), "{stderr}");
+    let spec = nieve(&["spec", "examples/run/echo.nv"]);
+    assert!(spec.status.success(), "{spec:?}");
+    let kdl = String::from_utf8(spec.stdout).unwrap();
+    assert!(kdl.contains("bin echo"), "{kdl}");
+    assert!(kdl.contains("arg <message>"), "{kdl}");
+    assert!(kdl.contains("flag --loud"), "{kdl}");
+    assert!(kdl.contains("flag --times"), "{kdl}");
+}
+
+#[test]
 fn run_reports_exit_status_and_failures() {
     assert_eq!(
         run_example("examples/run/exit_status.nv", &[]),

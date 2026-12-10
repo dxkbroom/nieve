@@ -189,15 +189,16 @@ impl fmt::Display for RunError {
 
 impl std::error::Error for RunError {}
 
-/// Run the callable named `entry` declared in `file`, analyzed within `package`. The entry takes no
-/// parameters or one, which receives `arguments` as a `List<String>`. The caller is expected to
-/// have checked the program: a body with error diagnostics does not run.
+/// Run the callable named `entry` declared in `file`, analyzed within `package`. `arguments` are
+/// the entry's parameters in declaration order. A single `List<String>` argument is the legacy
+/// form for scripts that take the raw argv. The caller is expected to have checked the program: a
+/// body with error diagnostics does not run.
 pub fn run_entry(
     db: &dyn Db,
     package: PackageData,
     file: SourceFile,
     entry: &str,
-    arguments: Vec<String>,
+    arguments: Vec<RunValue>,
     host: &mut dyn Host,
     limits: RunLimits,
 ) -> Result<RunValue, RunError> {
@@ -230,23 +231,30 @@ pub fn run_entry(
     let parameter_count = super::bodies::body_callable(db, function)
         .as_ref()
         .map_or(0, |info| info.parameter_count());
-    let call_arguments = match parameter_count {
-        0 => Vec::new(),
-        1 => vec![(
-            0,
-            Expression {
-                span: 0..0,
-                kind: Kind::Value(Value::List(
-                    arguments.into_iter().map(Value::String).collect(),
-                )),
-            },
-        )],
-        _ => {
-            return Err(RunError::InvalidEntry(format!(
-                "`{entry}` takes {parameter_count} parameters; an entry takes none or one `List<String>`"
-            )));
-        }
-    };
+    if arguments.len() != parameter_count {
+        return Err(RunError::InvalidEntry(format!(
+            "`{entry}` takes {parameter_count} parameters; got {}",
+            arguments.len()
+        )));
+    }
+    let call_arguments: Vec<_> = arguments
+        .iter()
+        .enumerate()
+        .map(|(slot, argument)| {
+            let value = from_run_value(argument).ok_or_else(|| {
+                RunError::InvalidEntry(format!(
+                    "argument {slot} of `{entry}` cannot be passed to the runner"
+                ))
+            })?;
+            Ok((
+                slot,
+                Expression {
+                    span: 0..0,
+                    kind: Kind::Value(value),
+                },
+            ))
+        })
+        .collect::<Result<_, RunError>>()?;
     let call = Expression {
         span: 0..0,
         kind: Kind::Call {

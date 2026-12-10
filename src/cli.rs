@@ -5,6 +5,7 @@ mod docs;
 mod lsp;
 mod run;
 mod schema;
+mod spec;
 mod test;
 mod tree;
 
@@ -17,6 +18,7 @@ use docs::Docs;
 use lsp::Lsp;
 use run::Run;
 use schema::Schema;
+use spec::Spec;
 use test::Test;
 use tree::Tree;
 
@@ -42,6 +44,8 @@ enum Commands {
     Run(Run),
     /// List or run tests
     Test(Test),
+    /// Print the usage-spec KDL projected from an entry signature
+    Spec(Spec),
     /// Read the embedded Nieve language reference
     Docs(Docs),
     /// Start or query the language server
@@ -70,6 +74,7 @@ impl Cli {
             Commands::Check(command) => return command.run(),
             Commands::Run(command) => return command.run(),
             Commands::Test(command) => return command.run(),
+            Commands::Spec(command) => return command.run(),
             Commands::Docs(command) => command.run()?,
             Commands::Lsp(command) => command.run()?,
             Commands::Schema(command) => command.run()?,
