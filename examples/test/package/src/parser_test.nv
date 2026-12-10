@@ -1,0 +1,7 @@
+#![scope::import(nv::test, members: [test, companion])]
+#![test::companion(parser)]
+
+#[test]
+function parses_default_port() -> Unit {
+    ()
+}

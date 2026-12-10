@@ -1066,16 +1066,33 @@ impl SemanticModel {
                     })
                 };
                 match evaluated {
-                    Ok(value) => self.attribute_values.push((
-                        owner,
-                        super::super::model::AttributeValue {
-                            attribute: definition.key,
-                            span: span.clone(),
-                            value,
-                            value_type,
-                            retention: Default::default(),
-                        },
-                    )),
+                    Ok(value) => {
+                        if super::super::test_discovery::test_marks_only(definition.key, &value)
+                            && super::super::test_discovery::is_bundled_nv_test(
+                                definition.key,
+                                resolver
+                                    .reference_module_name(definition.key.file)
+                                    .as_ref()
+                                    .map(|name| name.as_str()),
+                            )
+                        {
+                            self.report(
+                                Code::TestOnly,
+                                "test is marked `only: true`; remove it before committing".into(),
+                                span.clone(),
+                            );
+                        }
+                        self.attribute_values.push((
+                            owner,
+                            super::super::model::AttributeValue {
+                                attribute: definition.key,
+                                span: span.clone(),
+                                value,
+                                value_type,
+                                retention: Default::default(),
+                            },
+                        ));
+                    }
                     Err(error) => self
                         .diagnostics
                         .push(super::evaluation::attribute_diagnostic(error)),

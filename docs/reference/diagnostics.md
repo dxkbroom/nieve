@@ -249,3 +249,8 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 - `nv::project::reserved_package_name` (error): A package uses the reserved name `nv`.
 - `nv::project::unknown_dependency` (error): A dependency names a package that the workspace does
   not contain.
+
+## `nv::test`
+
+- `nv::test::only` (warn): A test is marked `only: true`. Remove the flag before committing; `nieve
+  test --ci` will fail the run while any remain.

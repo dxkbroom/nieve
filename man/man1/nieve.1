@@ -29,6 +29,9 @@ Report syntax diagnostics
 \fBrun\fR
 Run a script's entry function
 .TP
+\fBtest\fR
+List or run tests
+.TP
 \fBdocs\fR
 Read the embedded Nieve language reference
 .TP
@@ -236,6 +239,68 @@ Pass arguments to a `main(args: List<String>)` entry
 .PP
 .RS 4
 nieve run greet.nv \-\- ada grace
+.RE
+.SH "NIEVE TEST"
+List or run tests
+.PP
+\fBUsage:\fR nieve test [OPTIONS] [<PATH>]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-list\fR
+Print discovered test ids and exit without running
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+Output format for `\-\-list`
+.RS
+\fIDefault: \fRtext
+.RE
+.TP
+\fB\-\-pass\-with\-no\-tests\fR
+Exit 0 when no tests are found
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<PATH>\fR
+Package directory, source directory, or file to search. Defaults to the current directory
+.RS
+\fIDefault: \fR.
+.RE
+\fBOutput:\fR
+.PP
+.TP
+\fBtext (default)\fR
+text output; selected with \-\-format text. One test id per line
+.TP
+\fBjson\fR
+json output with media type application/json; selected with \-\-format json. One JSON array of discovered tests
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+Listed tests, or no tests found with \-\-pass\-with\-no\-tests
+.TP
+\fB1\fR
+No tests found
+.TP
+\fB2\fR
+Invalid invocation, analysis failed, or running is not implemented
+\fBExamples:\fR
+.PP
+List every `#[test]` in the current package
+.PP
+.RS 4
+nieve test \-\-list
+.RE
+.PP
+List tests as JSON for editors and tools
+.PP
+.RS 4
+nieve test examples/test \-\-list \-\-format json
 .RE
 .SH "NIEVE DOCS"
 Read the embedded Nieve language reference

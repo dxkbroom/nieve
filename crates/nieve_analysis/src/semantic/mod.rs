@@ -22,6 +22,7 @@ mod resolve;
 mod scope;
 mod signature;
 mod source_text;
+mod test_discovery;
 mod throws_fix;
 mod types;
 
@@ -63,6 +64,7 @@ pub use signature::{
     ParameterSignature, StructData, StructKey, VariantData, VariantPayload,
 };
 pub(crate) use source_text::{SourcePiece, SourceText};
+pub use test_discovery::{DiscoveredTest, TestCompanion};
 pub use throws_fix::ThrowsFix;
 pub(crate) use types::{EffectSet, Primitive, Type};
 

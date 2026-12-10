@@ -44,6 +44,7 @@ pub const SOURCES: &[(&str, &str)] = &[
         "lang::capability",
         include_str!("../nv/src/lang/capability.nv"),
     ),
+    ("test", include_str!("../nv/src/test.nv")),
     (
         "lang::diagnostics::syntax",
         include_str!("../nv/src/lang/diagnostics/syntax.nv"),
@@ -67,6 +68,10 @@ pub const SOURCES: &[(&str, &str)] = &[
     (
         "lang::diagnostics::project",
         include_str!("../nv/src/lang/diagnostics/project.nv"),
+    ),
+    (
+        "lang::diagnostics::test",
+        include_str!("../nv/src/lang/diagnostics/test.nv"),
     ),
 ];
 
@@ -105,6 +110,7 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/lint.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/tooling.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/capability.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/test.nv"),
     concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/nv/src/lang/diagnostics/syntax.nv"
@@ -128,6 +134,10 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/nv/src/lang/diagnostics/project.nv"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nv/src/lang/diagnostics/test.nv"
     ),
 ];
 
@@ -160,10 +170,12 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/lang/lint.nv",
     "src/lang/tooling.nv",
     "src/lang/capability.nv",
+    "src/test.nv",
     "src/lang/diagnostics/syntax.nv",
     "src/lang/diagnostics/semantic.nv",
     "src/lang/diagnostics/annotation.nv",
     "src/lang/diagnostics/contract.nv",
     "src/lang/diagnostics/eval.nv",
     "src/lang/diagnostics/project.nv",
+    "src/lang/diagnostics/test.nv",
 ];

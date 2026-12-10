@@ -1,0 +1,53 @@
+#![scope::import(nv::test, members: [test, each])]
+#![scope::import(nv::test, types: [Duration])]
+
+pub struct ParseError {
+    offset: Int,
+}
+
+function parse_port(_ text: String) -> Int throws ParseError {
+    8080
+}
+
+#[test]
+function parses_a_port() -> Unit {
+    ()
+}
+
+#[test(name: "rejects garbage", timeout: Duration(millis: 500))]
+function rejects_garbage() -> Unit {
+    ()
+}
+
+#[test(skip: "needs a tty")]
+function interactive() -> Unit {
+    ()
+}
+
+#[test(fails: true)]
+function known_bug() -> Unit {
+    ()
+}
+
+#[test(group: "strings > escapes")]
+function escapes_decode() -> Unit {
+    ()
+}
+
+pub struct PortCase {
+    input: String,
+    expected: Int,
+}
+
+function port_cases() -> Vec<PortCase> {
+    [
+        PortCase(input: "80", expected: 80),
+        PortCase(input: "0", expected: 0),
+    ]
+}
+
+#[test]
+#[each(port_cases)]
+function parses_ports(input: String, expected: Int) -> Unit throws ParseError {
+    ()
+}
