@@ -1,4 +1,5 @@
 #![scope::import(nv::op, members: [interpolate])]
+#![scope::import(nv::text, types: [StringBuilder])]
 
 function greeting(_ name: String, _ visits: Int) -> String {
     "hello \(name), this is visit \(visits)"

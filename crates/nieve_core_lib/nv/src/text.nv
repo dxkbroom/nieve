@@ -486,7 +486,7 @@ pub literal md(_ source: nv::lang::literals::TextLiteral) -> Markdown {
 #[meta::doc(#:md("Values with a text form for people. `display` writes into the builder it is given and never builds a `String` of its own. It has no effects, so a conformance is total and usable in constants. `Display` is never derived."))]
 #[compiler::lang("display")]
 pub trait Display {
-    function display(self, into var out: StringBuilder) -> Unit;
+    function display(self, into var out: nv::text::StringBuilder) -> Unit;
 }
 
 #[meta::doc(#:md("Values with a developer form, written as a valid Nieve expression where the type has one. An empty `impl Debug for T {}` derives it."))]

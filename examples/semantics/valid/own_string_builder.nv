@@ -1,0 +1,9 @@
+// StringBuilder is not in the prelude, so a package may declare its own type with that name.
+
+pub struct StringBuilder {
+    parts: Vec<String>,
+}
+
+pub function make() -> StringBuilder {
+    StringBuilder(parts: [])
+}
