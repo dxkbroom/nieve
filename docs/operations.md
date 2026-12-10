@@ -65,10 +65,14 @@ impl nv::op::get for Image {
 }
 ```
 
-Use `impl<T> nv::op::get for List<T>` to bind a generic receiver parameter. An operation
-implementation is not automatically an inherent member. `image.get(...)` requires an official member
-or an explicitly established member mapping; `get(image, x: 1, y: 2)` uses operation resolution.
-Preserve the distinction between `.` and qualified extension calls.
+Use `impl<T> nv::op::get for List<T>` to bind a generic receiver parameter. Operation and trait
+implementations share one `impl Subject for Type { ... }` form. Name resolution decides what the
+subject is: a path that names a trait implements that trait, a path that names an operation
+contributes overloads to it, and anything else is `nv::semantic::impl_subject`. The spelling of the
+subject never selects the kind. Every function in an operation block takes `self` first. An
+operation implementation is not automatically an inherent member. `image.get(...)` requires an
+official member or an explicitly established member mapping; `get(image, x: 1, y: 2)` uses operation
+resolution. Preserve the distinction between `.` and qualified extension calls.
 
 Each implementation owns its argument labels, arity, types, output, defaults, effects and
 documentation. The operation owns the semantic meaning and dispatch convention. Implementations may

@@ -74,10 +74,10 @@ Use [`for`](loops.md#iterate-with-for) to iterate over a collection. A map yield
 
 ## Custom collections
 
-A struct can implement the `FromElements` or `FromEntries` trait in the file that declares
-it. Each trait permits one conformance per struct. The associated types specify what the checker
-accepts inside the brackets. Use their names in the construction method’s signature. The checker
-resolves them to the types assigned in that `impl`.
+A type can implement the `FromElements` or `FromEntries` trait like any other [trait](traits.md).
+Each trait permits one conformance per type. The associated types specify what the checker accepts
+inside the brackets. Use their names in the construction method’s signature. The checker resolves
+them to the types assigned in that `impl`.
 
 ### Constructing from elements
 

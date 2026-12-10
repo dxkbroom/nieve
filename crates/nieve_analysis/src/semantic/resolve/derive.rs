@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use crate::{
     ast::{
-        Argument, Expr, ForLoop, Function, MapPositions, ParameterLabel, PatternKind, Text,
-        TraitImpl,
+        Argument, Expr, ForLoop, Function, ImplDeclaration, MapPositions, ParameterLabel,
+        PatternKind, Text,
     },
     eval::{Expression, Intrinsic, Kind, Reflection, Value},
     semantic::{LangItem, module::Modules, records::VariantShapePayload, source_text::Input},
@@ -34,15 +34,15 @@ impl Instance {
     }
 }
 
-pub(super) fn marked(declaration: &TraitImpl, modules: &Modules) -> bool {
+pub(super) fn marked(declaration: &ImplDeclaration, modules: &Modules) -> bool {
     declaration
         .annotations
         .iter()
         .any(|annotation| modules.has_attribute_role(annotation, "derive_template"))
 }
 
-fn trait_key(implementation: &TraitImpl, scope: &TypeScope) -> Option<ItemKey> {
-    let (name, _) = implementation.trait_type.named()?;
+fn trait_key(implementation: &ImplDeclaration, scope: &TypeScope) -> Option<ItemKey> {
+    let (name, _) = implementation.subject.named()?;
     match scope.get(&super::normalize(name.text.as_str()))? {
         Type::Trait(shape) => Some(shape.key),
         _ => None,
@@ -57,7 +57,7 @@ pub(super) fn instantiate(
 ) -> HashMap<(usize, usize), Instance> {
     let mut templates = HashMap::new();
     for (file, (ast, _)) in files.iter().enumerate() {
-        for (ordinal, declaration) in ast.trait_impls.iter().enumerate() {
+        for (ordinal, declaration) in ast.impls.iter().enumerate() {
             if !marked(declaration, modules) {
                 continue;
             }
@@ -112,7 +112,7 @@ pub(super) fn instantiate(
     }
     let mut instances = HashMap::new();
     for (file, (ast, _)) in files.iter().enumerate() {
-        for (ordinal, declaration) in ast.trait_impls.iter().enumerate() {
+        for (ordinal, declaration) in ast.impls.iter().enumerate() {
             if !declaration.type_parameters.is_empty()
                 || !declaration.functions.is_empty()
                 || !declaration.associated_types.is_empty()
@@ -156,7 +156,7 @@ pub(super) fn instantiate(
                     method
                 })
                 .collect();
-            let mut trait_type = template.trait_type.clone();
+            let mut trait_type = template.subject.clone();
             trait_type.map_positions(&mut |_| anchor.start);
             instances.insert(
                 (file, ordinal),

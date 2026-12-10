@@ -19,7 +19,6 @@
 (string) @string
 ["impl" "for" "type"] @keyword
 (typed_literal target: [(identifier) (qualified_name)] @type)
-(collection_impl trait: (identifier) @type target: (identifier) @type)
 (type_name name: (identifier) @type)
 (struct_declaration name: (identifier) @type)
 (struct_field name: (identifier) @property)
@@ -52,7 +51,6 @@
 ((argument label: (identifier) value: (identifier) @keyword)
   (#eq? @keyword "default"))
 (operation_declaration name: (identifier) @function)
-(operation_function name: (identifier) @function)
 (type_declaration name: (identifier) @type)
 [(annotation name: (module_path) @attribute) (inner_annotation name: (module_path) @attribute)]
 (call_expression callee: (qualified_name) @function.call)
@@ -66,7 +64,7 @@
 
 (trait_declaration name: (identifier) @type.interface)
 (attribute_declaration name: (identifier) @function)
-(trait_impl trait: (type_name name: [(identifier) (qualified_name)] @type.interface))
+(impl_declaration subject: (type_name name: [(identifier) (qualified_name)] @type.interface))
 (trait_method name: (identifier) @function)
 (associated_type_declaration name: (identifier) @type)
 

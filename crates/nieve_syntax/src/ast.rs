@@ -108,14 +108,16 @@ pub struct Trait {
     pub annotations: Vec<Annotation>,
 }
 
+/// `impl Subject for Target { ... }`. Name resolution decides whether the subject is a trait or
+/// an operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TraitImpl {
+pub struct ImplDeclaration {
     pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub public: bool,
     pub type_parameters: Vec<Text>,
     pub target: TypeName,
-    pub trait_type: TypeName,
+    pub subject: TypeName,
     pub constraints: Vec<Constraint>,
     pub associated_types: Vec<(Text, TypeName)>,
     pub associated_effects: Vec<(Text, Option<EffectSpec>)>,
@@ -128,12 +130,10 @@ pub struct SourceFile {
     pub structs: Vec<Struct>,
     pub enums: Vec<Enum>,
     pub constants: Vec<Binding>,
-    pub collection_impls: Vec<CollectionImpl>,
     pub operations: Vec<Operation>,
-    pub operation_impls: Vec<OperationImpl>,
     pub inherent_impls: Vec<InherentImpl>,
     pub traits: Vec<Trait>,
-    pub trait_impls: Vec<TraitImpl>,
+    pub impls: Vec<ImplDeclaration>,
     pub types: Vec<TypeDeclaration>,
     pub attributes: Vec<AttributeDeclaration>,
     pub inner_annotations: Vec<InnerAnnotation>,
@@ -142,16 +142,14 @@ pub struct SourceFile {
 /// One top-level syntax item, with spans in the caller's coordinate system.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
-    Function(Function),
+    Function(Box<Function>),
     Struct(Struct),
     Enum(Enum),
     Constant(Binding),
-    CollectionImpl(CollectionImpl),
     Operation(Operation),
-    OperationImpl(OperationImpl),
     InherentImpl(InherentImpl),
     Trait(Trait),
-    TraitImpl(TraitImpl),
+    Impl(ImplDeclaration),
     Type(TypeDeclaration),
     Attribute(AttributeDeclaration),
     InnerAnnotation(InnerAnnotation),
@@ -170,16 +168,14 @@ impl SourceFile {
     /// Append an item in source order.
     pub fn push_item(&mut self, item: Item) {
         match item {
-            Item::Function(item) => self.functions.push(item),
+            Item::Function(item) => self.functions.push(*item),
             Item::Struct(item) => self.structs.push(item),
             Item::Enum(item) => self.enums.push(item),
             Item::Constant(item) => self.constants.push(item),
-            Item::CollectionImpl(item) => self.collection_impls.push(item),
             Item::Operation(item) => self.operations.push(item),
-            Item::OperationImpl(item) => self.operation_impls.push(item),
             Item::InherentImpl(item) => self.inherent_impls.push(item),
             Item::Trait(item) => self.traits.push(item),
-            Item::TraitImpl(item) => self.trait_impls.push(item),
+            Item::Impl(item) => self.impls.push(item),
             Item::Type(item) => self.types.push(item),
             Item::Attribute(item) => self.attributes.push(item),
             Item::InnerAnnotation(item) => self.inner_annotations.push(item),
@@ -226,14 +222,6 @@ pub struct Operation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OperationImpl {
-    pub annotations: Vec<Annotation>,
-    pub name: Text,
-    pub target: TypeName,
-    pub functions: Vec<Function>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeDeclaration {
     pub name: Text,
     pub public: bool,
@@ -251,15 +239,6 @@ pub struct InherentImpl {
     pub target: TypeName,
     pub functions: Vec<Function>,
     pub annotations: Vec<Annotation>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CollectionImpl {
-    pub annotations: Vec<Annotation>,
-    pub trait_name: Text,
-    pub target: Text,
-    pub associated_types: Vec<(Text, TypeName)>,
-    pub constructor: Function,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

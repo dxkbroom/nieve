@@ -174,7 +174,6 @@ fn nodes<'tree>(
 fn item_key<'text>(node: Node<'_>, text: &'text str) -> (u16, &'text str) {
     let name = node
         .child_by_field_name("name")
-        .or_else(|| node.child_by_field_name("operation"))
         .or_else(|| node.child_by_field_name("target"))
         .or_else(|| node.child_by_field_name("module"))
         .map_or("", |name| &text[name.byte_range()]);
@@ -243,10 +242,8 @@ fn item_body_ranges(db: &dyn Db, file: SourceFile) -> Vec<Range<usize>> {
             ast::Item::Attribute(item) => add_body(&item.body),
             ast::Item::Function(function) => add(function),
             ast::Item::Struct(item) => item.initializers.iter().for_each(add),
-            ast::Item::CollectionImpl(item) => add(&item.constructor),
-            ast::Item::OperationImpl(item) => item.functions.iter().for_each(add),
             ast::Item::InherentImpl(item) => item.functions.iter().for_each(add),
-            ast::Item::TraitImpl(item) => item.functions.iter().for_each(add),
+            ast::Item::Impl(item) => item.functions.iter().for_each(add),
             _ => {}
         }
     }
@@ -261,11 +258,9 @@ pub struct ItemTree {
     functions: Vec<(usize, ItemId)>,
     attributes: Vec<ItemId>,
     structs: Vec<(usize, ItemId)>,
-    collections: Vec<(usize, ItemId)>,
-    operations: Vec<(usize, ItemId)>,
     inherent_impls: Vec<(usize, ItemId)>,
     traits: Vec<(usize, ItemId)>,
-    trait_impls: Vec<(usize, ItemId)>,
+    impls: Vec<(usize, ItemId)>,
 }
 
 impl ItemTree {
@@ -283,13 +278,10 @@ impl ItemTree {
         match path {
             NodePath::Function(index) => self.functions.get(index),
             NodePath::Initializer { owner, .. } => self.structs.get(owner),
-            NodePath::CollectionConstructor(index) => self.collections.get(index),
             NodePath::TraitMethod { declaration, .. } => self.traits.get(declaration),
             NodePath::TraitFunction { implementation, .. }
-            | NodePath::Derived { implementation, .. } => self.trait_impls.get(implementation),
-            NodePath::OperationFunction { implementation, .. } => {
-                self.operations.get(implementation)
-            }
+            | NodePath::OperationFunction { implementation, .. }
+            | NodePath::Derived { implementation, .. } => self.impls.get(implementation),
             NodePath::InherentFunction { implementation, .. } => {
                 self.inherent_impls.get(implementation)
             }
@@ -309,11 +301,9 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
         functions: Vec::new(),
         attributes: Vec::new(),
         structs: Vec::new(),
-        collections: Vec::new(),
-        operations: Vec::new(),
         inherent_impls: Vec::new(),
         traits: Vec::new(),
-        trait_impls: Vec::new(),
+        impls: Vec::new(),
     };
     for (index, location) in file.items(db).iter().enumerate() {
         let Some(mut header) = item_header(db, location.id).clone() else {
@@ -324,11 +314,9 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
             ast::Item::Attribute(_) => tree.attributes.push(location.id),
             ast::Item::Function(_) => tree.functions.push(item),
             ast::Item::Struct(_) => tree.structs.push(item),
-            ast::Item::CollectionImpl(_) => tree.collections.push(item),
-            ast::Item::OperationImpl(_) => tree.operations.push(item),
             ast::Item::InherentImpl(_) => tree.inherent_impls.push(item),
             ast::Item::Trait(_) => tree.traits.push(item),
-            ast::Item::TraitImpl(_) => tree.trait_impls.push(item),
+            ast::Item::Impl(_) => tree.impls.push(item),
             _ => {}
         }
         header.map_positions(&mut |position| spans.relative(location.start + position));
@@ -379,10 +367,8 @@ fn strip_bodies(item: &mut ast::Item) {
         ast::Item::Attribute(item) => strip_block(&mut item.body),
         ast::Item::Function(function) => strip_body(function),
         ast::Item::Struct(item) => item.initializers.iter_mut().for_each(strip_body),
-        ast::Item::CollectionImpl(item) => strip_body(&mut item.constructor),
-        ast::Item::OperationImpl(item) => item.functions.iter_mut().for_each(strip_body),
         ast::Item::InherentImpl(item) => item.functions.iter_mut().for_each(strip_body),
-        ast::Item::TraitImpl(item) => item.functions.iter_mut().for_each(strip_body),
+        ast::Item::Impl(item) => item.functions.iter_mut().for_each(strip_body),
         _ => {}
     }
 }
@@ -425,25 +411,15 @@ fn for_each_body(ast: &mut ast::SourceFile, visit: &mut dyn FnMut(&mut ast::Bloc
                 .flat_map(|item| item.initializers.iter_mut()),
         )
         .chain(
-            ast.collection_impls
-                .iter_mut()
-                .map(|item| &mut item.constructor),
-        )
-        .chain(
-            ast.operation_impls
-                .iter_mut()
-                .flat_map(|item| item.functions.iter_mut()),
-        )
-        .chain(
             ast.inherent_impls
                 .iter_mut()
                 .flat_map(|item| item.functions.iter_mut()),
+        )
+        .chain(
+            ast.impls
+                .iter_mut()
+                .flat_map(|item| item.functions.iter_mut()),
         );
-    let functions = functions.chain(
-        ast.trait_impls
-            .iter_mut()
-            .flat_map(|item| item.functions.iter_mut()),
-    );
     for function in functions {
         if let Some(body) = &mut function.body {
             visit(body);

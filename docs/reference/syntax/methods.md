@@ -57,9 +57,9 @@ future way to add more dot members; they are not part of this syntax.
 
 ## Contrast with operations
 
-An operation `impl` names a verb and a receiver with `impl Op for Type`. An inherent `impl` names
-only the type: `impl Type { ... }`. Operation calls go through the verb or a pipeline. Inherent
-methods go through `.` or `Type::method(...)`.
+An operation `impl` names a verb and a receiver with `impl Op for Type`, the same form a trait
+implementation uses. An inherent `impl` names only the type: `impl Type { ... }`. Operation calls go
+through the verb or a pipeline. Inherent methods go through `.` or `Type::method(...)`.
 
 See [operations](operations.md), [function declarations](function.md), and
 [partial application and composition](composition.md) for using a method as a function value.

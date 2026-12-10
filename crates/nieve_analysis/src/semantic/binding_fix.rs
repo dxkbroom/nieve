@@ -63,11 +63,6 @@ fn let_bindings(ast: &SourceFile) -> Vec<&Binding> {
             collect_block(body, &mut bindings);
         }
     }
-    for item in &ast.collection_impls {
-        if let Some(body) = &item.constructor.body {
-            collect_block(body, &mut bindings);
-        }
-    }
     bindings
 }
 
@@ -76,10 +71,7 @@ fn callables(ast: &SourceFile) -> Vec<&Function> {
     for item in &ast.inherent_impls {
         functions.extend(item.functions.iter());
     }
-    for item in &ast.operation_impls {
-        functions.extend(item.functions.iter());
-    }
-    for item in &ast.trait_impls {
+    for item in &ast.impls {
         functions.extend(item.functions.iter());
     }
     functions

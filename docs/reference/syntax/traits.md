@@ -6,7 +6,9 @@ description: Share callable signatures across types and describe their effects.
 ---
 
 A trait names methods, associated types, and associated effects. An `impl Trait for Type`
-provides the method bodies and chooses the associated items.
+provides the method bodies and chooses the associated items. [Operations](operations.md) use the
+same `impl ... for` form; the checker decides from what the path names, so a trait implementation
+is any block whose subject resolves to a trait.
 
 ```nieve
 trait Source<T> {

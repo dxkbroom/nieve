@@ -55,8 +55,6 @@ use super::records::{self, Record, TypeLookup, TypeScope};
 use super::source_text::{Input, SourceText};
 use super::types::{EffectSet, FunctionParam, NominalType, Primitive, Type};
 
-pub(crate) use collections::CollectionImpl;
-use collections::{CollectionImpls, collection_contract, validate_collection_impl};
 use patterns::{PatternRequirement, PatternScope};
 
 #[derive(PartialEq, Eq, Hash)]
@@ -142,7 +140,6 @@ pub(crate) trait Resolver: TypeLookup {
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]>;
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)>;
     fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)>;
-    fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl>;
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn name(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
     fn qualified(&self, module: &str, member: &str) -> Option<Vec<BodyKey>>;
@@ -325,10 +322,6 @@ impl Resolver for PackageResolver<'_> {
         let target = self.package.modules.resolve(self.file, module)?;
         let constant = self.package.constants[target].get(member)?;
         (target == self.file || constant.public).then_some(&constant.definition)
-    }
-
-    fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
-        self.package.collection_impls.get(&(key, entries))
     }
 
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
@@ -518,6 +511,35 @@ fn inherent_owner(ty: Option<&Type>) -> Option<ItemKey> {
         Type::Struct(shape) | Type::Enum(shape) => Some(shape.key),
         _ => None,
     }
+}
+
+/// Whether `impl Subject for Target` contributes to an operation rather than implementing a
+/// trait. A subject that names a type takes the trait path, which rejects non-trait types.
+/// Operation bindings from imports and the prelude are only known later, so every other bare
+/// path is an operation candidate and fails there if no operation answers to it.
+fn names_operation(
+    implementation: &ast::ImplDeclaration,
+    types: &TypeScope,
+    core: &CoreTypes,
+) -> bool {
+    let TypeKind::Named {
+        name,
+        arguments,
+        associated,
+    } = &implementation.subject.kind
+    else {
+        return false;
+    };
+    let normalized = normalize(name.text.as_str());
+    arguments.is_empty()
+        && associated.is_empty()
+        && !implementation
+            .type_parameters
+            .iter()
+            .any(|parameter| parameter.text == name.text)
+        && types.type_named(&normalized).is_none()
+        && types.builtin_alias(&normalized).is_none()
+        && core.info(&normalized).is_none()
 }
 
 pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
@@ -880,53 +902,36 @@ pub(crate) fn analyze_scope(
                 .map(|init| (record.file, init, Some(owner))),
         );
     }
-    let mut implementations = HashMap::new();
     let mut implementation_scopes = HashMap::new();
-    for (file, (ast, _)) in files.iter().enumerate() {
-        for implementation in &ast.collection_impls {
-            let model = &mut models[file];
-            let Some(Type::Struct(shape)) = types[file].get(implementation.target.text.as_str())
-            else {
-                model.report(
-                    "nv::semantic::collection_impl",
-                    "collection traits can be implemented by a local struct".into(),
-                    implementation.target.span.clone(),
-                );
-                continue;
-            };
-            let key = &shape.key;
-            let owner = record_positions[key];
-            if records[owner].file != file {
-                model.report(
-                    "nv::semantic::collection_impl",
-                    "a collection conformance belongs in the file that defines the struct".into(),
-                    implementation.target.span.clone(),
-                );
-                continue;
-            }
-            let function = declarations.len();
-            declarations.push((file, &implementation.constructor, None));
-            let mut scope = types[file].clone();
-            scope.insert("Self".to_owned(), records[owner].ty.clone());
-            let contract = collection_contract(model, implementation, &scope);
-            if let Some(contract) = &contract {
-                scope.extend(
-                    contract
-                        .aliases
-                        .iter()
-                        .map(|(name, ty)| (name.to_string(), ty.clone())),
-                );
-            }
-            implementation_scopes.insert(function, scope);
-            implementations.insert(function, (owner, implementation, contract));
-        }
-    }
+    let operation_impls: HashSet<(usize, usize)> = files
+        .iter()
+        .enumerate()
+        .flat_map(|(file, (ast, _))| {
+            let types = &types[file];
+            ast.impls
+                .iter()
+                .enumerate()
+                .filter(move |(_, implementation)| names_operation(implementation, types, core))
+                .map(move |(ordinal, _)| (file, ordinal))
+        })
+        .collect();
     let mut operation_functions = HashMap::new();
+    let mut operation_paths = HashMap::new();
     for (file, (ast, _)) in files.iter().enumerate() {
-        for implementation in &ast.operation_impls {
-            for function in &implementation.functions {
+        for (ordinal, implementation) in ast.impls.iter().enumerate() {
+            if !operation_impls.contains(&(file, ordinal)) {
+                continue;
+            }
+            for (slot, function) in implementation.functions.iter().enumerate() {
                 let index = declarations.len();
-                operation_functions.insert(index, implementation);
+                operation_functions.insert(index, (ordinal, implementation));
+                operation_paths.insert(
+                    index,
+                    NodePath::OperationFunction {
+                        implementation: ordinal,
+                        index: slot,
+                    },
+                );
                 let mut scope = types[file].clone();
                 if let Some((name, arguments)) = implementation.target.named()
                     && arguments.is_empty()
@@ -1044,6 +1049,7 @@ pub(crate) fn analyze_scope(
         &mut declarations,
         &mut implementation_scopes,
         &derived,
+        &operation_impls,
     );
     let lang_items = super::lang::collect(files, &modules, &types, &mut models);
     let mut opaque_bounds = HashMap::new();
@@ -1083,8 +1089,8 @@ pub(crate) fn analyze_scope(
             );
             opaque_bounds.insert(shape.key, bounds);
         }
-        for (ordinal, declaration) in ast.trait_impls.iter().enumerate() {
-            if declaration.constraints.is_empty() {
+        for (ordinal, declaration) in ast.impls.iter().enumerate() {
+            if declaration.constraints.is_empty() || operation_impls.contains(&(file, ordinal)) {
                 continue;
             }
             let binder = traits::implementation_binder(file, ordinal);
@@ -1126,7 +1132,6 @@ pub(crate) fn analyze_scope(
                 .or(function.name.as_ref());
             let intrinsics = modules.has_permission(file, ProjectPermission::Intrinsics);
             let top_level = owner.is_none()
-                && !implementations.contains_key(&index)
                 && !operation_functions.contains_key(&index)
                 && !inherent_functions.contains_key(&index)
                 && !trait_functions.contains(&index);
@@ -1156,7 +1161,6 @@ pub(crate) fn analyze_scope(
             }
             if let Some(name) = name.filter(|_| {
                 !(intrinsics && core::is_contract_constructor(function))
-                    && !implementations.contains_key(&index)
                     && !operation_functions.contains_key(&index)
                     && !inherent_functions.contains_key(&index)
                     && !trait_functions.contains(&index)
@@ -1178,6 +1182,9 @@ pub(crate) fn analyze_scope(
                 owner,
                 &lang_items,
             );
+            if let Some((_, implementation)) = operation_functions.get(&index) {
+                info.public |= implementation.public;
+            }
             if let Some(marker) = function.annotations.iter().find(|annotation| {
                 modules.has_attribute_role(annotation, "most_specific_overload")
             }) {
@@ -1218,7 +1225,7 @@ pub(crate) fn analyze_scope(
             info
         })
         .collect();
-    let mut traits = traits::finish(
+    let traits = traits::finish(
         trait_definitions,
         trait_impls,
         &declarations,
@@ -1226,28 +1233,6 @@ pub(crate) fn analyze_scope(
         &mut models,
         &modules,
     );
-    let mut collection_impls = CollectionImpls::new();
-    for (index, &(file, _, _)) in declarations.iter().enumerate() {
-        if let Some((owner, implementation, Some(contract))) = implementations.get(&index) {
-            validate_collection_impl(
-                &mut models[file],
-                &records[*owner],
-                implementation,
-                contract,
-                &functions[index],
-                lang_items.get(&LangItem::Entry),
-                &mut collection_impls,
-            );
-        }
-    }
-    for (&(owner, entries), implementation) in &collection_impls {
-        let role = if entries {
-            LangItem::FromEntries
-        } else {
-            LangItem::FromElements
-        };
-        traits.register_collection(owner, entries, implementation, lang_items.get(&role));
-    }
     let mut families: Vec<_> = names
         .iter()
         .map(|names| build_families(names, &functions, &declarations, &mut models))
@@ -1352,6 +1337,17 @@ pub(crate) fn analyze_scope(
         &mut models,
     );
     super::prelude::check(files, &modules, &prelude_members, &mut models);
+    let mut subjects = HashMap::new();
+    for (file, (ast, _)) in files.iter().enumerate() {
+        for (ordinal, implementation) in ast.impls.iter().enumerate() {
+            if operation_impls.contains(&(file, ordinal))
+                && let Some(operation) =
+                    operations.subject(file, implementation, &modules, &mut models[file])
+            {
+                subjects.insert((file, ordinal), operation);
+            }
+        }
+    }
     let mut shapes = HashSet::new();
     for (index, &(file, function, _)) in declarations.iter().enumerate() {
         let model = &mut models[file];
@@ -1378,9 +1374,11 @@ pub(crate) fn analyze_scope(
                 );
             }
         }
-        if let Some(implementation) = operation_functions.get(&index)
-            && let Some(operation) = operations.register(
+        if let Some(&(ordinal, implementation)) = operation_functions.get(&index)
+            && let Some(&operation) = subjects.get(&(file, ordinal))
+            && operations.register(
                 file,
+                operation,
                 (implementation, function),
                 (index, &functions[index]),
                 &modules,
@@ -1621,10 +1619,14 @@ pub(crate) fn analyze_scope(
     }
     paths.extend(declarations.iter().enumerate().skip(paths.len()).map(
         |(index, &(file, function, _))| {
-            derived_paths.get(&index).copied().unwrap_or_else(|| {
-                NodePath::find_nested(files[file].0, function)
-                    .expect("nested callables come from the AST")
-            })
+            derived_paths
+                .get(&index)
+                .or_else(|| operation_paths.get(&index))
+                .copied()
+                .unwrap_or_else(|| {
+                    NodePath::find_nested(files[file].0, function)
+                        .expect("nested callables come from the AST")
+                })
         },
     ));
     let mut derives_by_subject_file = HashMap::<usize, Vec<usize>>::new();
@@ -1663,7 +1665,6 @@ pub(crate) fn analyze_scope(
         record_positions,
         enumerations,
         enum_positions,
-        collection_impls,
         implementation_scopes,
         function_files,
         annotated_functions,
@@ -1759,7 +1760,8 @@ pub(crate) enum NodePath {
         owner: usize,
         index: usize,
     },
-    CollectionConstructor(usize),
+    /// A function of an `impl` whose subject resolved to an operation. `implementation` indexes
+    /// the file's `impls`, as for `TraitFunction`.
     OperationFunction {
         implementation: usize,
         index: usize,
@@ -1792,21 +1794,6 @@ impl NodePath {
                 return Some(Self::Initializer { owner, index });
             }
         }
-        if let Some(index) = ast
-            .collection_impls
-            .iter()
-            .position(|implementation| same(&implementation.constructor))
-        {
-            return Some(Self::CollectionConstructor(index));
-        }
-        for (implementation, operation) in ast.operation_impls.iter().enumerate() {
-            if let Some(index) = operation.functions.iter().position(same) {
-                return Some(Self::OperationFunction {
-                    implementation,
-                    index,
-                });
-            }
-        }
         for (implementation, inherent) in ast.inherent_impls.iter().enumerate() {
             if let Some(index) = inherent.functions.iter().position(same) {
                 return Some(Self::InherentFunction {
@@ -1820,8 +1807,8 @@ impl NodePath {
                 return Some(Self::TraitMethod { declaration, index });
             }
         }
-        for (implementation, trait_impl) in ast.trait_impls.iter().enumerate() {
-            if let Some(index) = trait_impl.functions.iter().position(same) {
+        for (implementation, declaration) in ast.impls.iter().enumerate() {
+            if let Some(index) = declaration.functions.iter().position(same) {
                 return Some(Self::TraitFunction {
                     implementation,
                     index,
@@ -1837,19 +1824,14 @@ impl NodePath {
             (Self::Initializer { index, .. }, ast::Item::Struct(item)) => {
                 item.initializers.get(index)
             }
-            (Self::CollectionConstructor(_), ast::Item::CollectionImpl(item)) => {
-                Some(&item.constructor)
-            }
-            (Self::OperationFunction { index, .. }, ast::Item::OperationImpl(item)) => {
-                item.functions.get(index)
-            }
             (Self::InherentFunction { index, .. }, ast::Item::InherentImpl(item)) => {
                 item.functions.get(index)
             }
             (Self::TraitMethod { index, .. }, ast::Item::Trait(item)) => item.methods.get(index),
-            (Self::TraitFunction { index, .. }, ast::Item::TraitImpl(item)) => {
-                item.functions.get(index)
-            }
+            (
+                Self::TraitFunction { index, .. } | Self::OperationFunction { index, .. },
+                ast::Item::Impl(item),
+            ) => item.functions.get(index),
             _ => None,
         }
     }
@@ -1883,7 +1865,6 @@ pub(crate) struct PackageScope {
     record_positions: HashMap<ItemKey, usize>,
     pub(super) enumerations: Vec<records::Enumeration>,
     enum_positions: HashMap<ItemKey, usize>,
-    collection_impls: CollectionImpls,
     implementation_scopes: HashMap<usize, TypeScope>,
     function_files: Vec<usize>,
     annotated_functions: Vec<Vec<usize>>,

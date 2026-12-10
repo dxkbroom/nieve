@@ -23,13 +23,11 @@ const topLevelItems = new Set([
   'struct_declaration',
   'enum_declaration',
   'const_declaration',
-  'collection_impl',
   'operation_declaration',
-  'operation_impl',
+  'impl_declaration',
   'inherent_impl',
   'type_declaration',
   'trait_declaration',
-  'trait_impl',
   'attribute_declaration',
 ]);
 

@@ -7,8 +7,7 @@ module.exports = grammar({
     [$._effect_clause],
     [$.lambda_expression], [$.type_name],
     [$.incomplete_effect_projection, $.qualified_name],
-    [$.collection_impl, $.type_name], [$.parameter, $._binding_type_parameter],
-    [$.operation_impl, $.type_name], [$.operation_impl, $.collection_impl, $.type_name],
+    [$.parameter, $._binding_type_parameter],
     [$.type_arguments, $.trait_arguments],
     [$.effect_application, $._primary_expression],
     [$.effect_application, $.type_name],
@@ -19,8 +18,8 @@ module.exports = grammar({
     source_file: $ => seq(repeat($.inner_annotation), repeat(choice(
       $.function_declaration, $.struct_declaration, $.enum_declaration,
       alias($.module_constant, $.const_declaration),
-      $.collection_impl, $.operation_declaration, $.operation_impl, $.inherent_impl,
-      $.type_declaration, $.trait_declaration, $.trait_impl, $.attribute_declaration,
+      $.operation_declaration, $.impl_declaration, $.inherent_impl,
+      $.type_declaration, $.trait_declaration, $.attribute_declaration,
     ))),
 
     module_path: $ => seq($.identifier, repeat(seq('::', $.identifier))),
@@ -49,16 +48,6 @@ module.exports = grammar({
       'type', field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       optional(field('constraints', $.constraints)),
       optional(seq('=', field('target', $.type_name))), ';'),
-    operation_impl: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')), 'impl',
-      optional(field('type_parameters', $.type_parameters)), field('operation', choice($._identifier, $.qualified_name)),
-      'for', field('target', $.type_name), optional(field('constraints', $.constraints)),
-      '{', repeat1($.operation_function), '}'),
-    operation_function: $ => seq(repeat($.annotation), 'function',
-      field('name', $._identifier),
-      '(', optional(field('mode', 'var')), field('receiver', 'self'), optional(seq(',', commaList1($.parameter))), ')',
-      '->', field('return_type', $.type_name),
-      optional($._effect_clause),
-      choice(field('body', $.block), ';')),
     _effect_clause: $ => choice(
       seq('throws', field('error_type', $.type_name)),
       seq(field('effects_keyword', 'effects'), optional(field('effects', $.effect_specification))),
@@ -112,14 +101,15 @@ module.exports = grammar({
       'effect', field('name', $._identifier), '=', optional(field('value', $.effect_set)), ';',
     ),
 
-    trait_impl: $ => prec.dynamic(-1, seq(
+    // The subject names a trait or an operation; name resolution decides which.
+    impl_declaration: $ => seq(
       repeat($.annotation),
       optional(field('visibility', 'pub')), 'impl',
       optional(field('type_parameters', $.type_parameters)),
-      field('trait', $.type_name), 'for', field('target', $.type_name),
+      field('subject', $.type_name), 'for', field('target', $.type_name),
       optional(field('constraints', $.constraints)),
       '{', repeat(choice($.function_declaration, $.associated_type, $.associated_effect)), '}',
-    )),
+    ),
 
     qualified_name: $ => seq($._identifier, repeat1(seq('::', $._identifier))),
 
@@ -132,10 +122,6 @@ module.exports = grammar({
       optional($._effect_clause), optional(field('constraints', $.constraints)),
       choice(field('body', $.block), ';'),
     ),
-
-    collection_impl: $ => seq(repeat($.annotation), 'impl', field('trait', $._identifier), 'for',
-      field('target', $._identifier), '{',
-      repeat($.associated_type), field('constructor', $.function_declaration), '}'),
 
     inherent_impl: $ => seq(
       repeat($.annotation), optional(field('visibility', 'pub')), 'impl',

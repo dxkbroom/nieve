@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use crate::ast::{Constraint, Function, TraitImpl};
+use crate::ast::{Constraint, Function, ImplDeclaration};
 
 use super::{
     BodyKey, EffectSet, FunctionInfo, FunctionKey, ItemKey, Name, Scope, SemanticModel, Type,
@@ -162,7 +162,7 @@ pub(super) struct PendingTrait {
 
 pub(super) struct PendingImpl<'a> {
     file: usize,
-    declaration: &'a TraitImpl,
+    declaration: &'a ImplDeclaration,
     receiver: Type,
     trait_type: Arc<TraitType>,
     methods: Vec<usize>,
@@ -185,40 +185,6 @@ struct Implementation {
 }
 
 impl Traits {
-    pub(super) fn register_collection(
-        &mut self,
-        owner: ItemKey,
-        entries: bool,
-        implementation: &super::CollectionImpl,
-        construction: Option<&Type>,
-    ) {
-        let method = if entries {
-            "from_entries"
-        } else {
-            "from_elements"
-        };
-        let Some(Type::Trait(shape)) = construction else {
-            return;
-        };
-        let mut trait_type = (**shape).clone();
-        trait_type.associated_types = shape
-            .type_slots
-            .iter()
-            .copied()
-            .zip(implementation.inputs.iter().cloned())
-            .collect();
-        self.implementations.push(Implementation {
-            file: owner.file.index(),
-            public: false,
-            receiver: Type::record(owner, 0),
-            parameters: 0,
-            conformance: Conformance {
-                trait_type: Arc::new(trait_type),
-                methods: vec![(Name::new(method), implementation.function)],
-            },
-        });
-    }
-
     pub(super) fn is_method_signature(&self, method: BodyKey) -> bool {
         self.methods.iter().any(|(_, _, body)| *body == method)
     }
@@ -331,6 +297,7 @@ pub(super) fn implementation_binder(file: usize, ordinal: usize) -> FunctionKey 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn collect<'a>(
     files: &[Input<'a>],
     types: &[TypeScope],
@@ -339,6 +306,7 @@ pub(super) fn collect<'a>(
     declarations: &mut Vec<(usize, &'a Function, Option<usize>)>,
     function_scopes: &mut HashMap<usize, TypeScope>,
     derived: &'a HashMap<(usize, usize), super::derive::Instance>,
+    operation_impls: &std::collections::HashSet<(usize, usize)>,
 ) -> Pending<'a> {
     let mut definitions = Vec::new();
     let mut implementations = Vec::new();
@@ -440,8 +408,10 @@ pub(super) fn collect<'a>(
                 parents,
             });
         }
-        for (ordinal, declaration) in ast.trait_impls.iter().enumerate() {
-            if super::derive::marked(declaration, modules) {
+        for (ordinal, declaration) in ast.impls.iter().enumerate() {
+            if operation_impls.contains(&(file, ordinal))
+                || super::derive::marked(declaration, modules)
+            {
                 continue;
             }
             let mut scope = types[file].clone();
@@ -452,14 +422,16 @@ pub(super) fn collect<'a>(
                 .collect::<Vec<_>>();
             let binder = implementation_binder(file, ordinal);
             let model = &mut models[file];
-            let Some(Type::Trait(trait_type)) =
-                model.resolve_type(&declaration.trait_type, &parameters, Some(binder), &scope)
-            else {
-                model.report(
-                    "nv::semantic::trait_impl",
-                    "an implementation needs a declared trait".into(),
-                    declaration.trait_type.span.clone(),
-                );
+            let subject =
+                model.resolve_type(&declaration.subject, &parameters, Some(binder), &scope);
+            let Some(Type::Trait(trait_type)) = subject else {
+                if let Some(ty) = subject {
+                    model.report(
+                        "nv::semantic::impl_subject",
+                        format!("`{ty}` is not a trait or operation"),
+                        declaration.subject.span.clone(),
+                    );
+                }
                 continue;
             };
             let Some(receiver) =
@@ -546,7 +518,7 @@ pub(super) fn collect<'a>(
                     model.report(
                         "nv::semantic::trait_impl",
                         "the derive template does not apply to these trait arguments".into(),
-                        declaration.trait_type.span.clone(),
+                        declaration.subject.span.clone(),
                     );
                     continue;
                 }

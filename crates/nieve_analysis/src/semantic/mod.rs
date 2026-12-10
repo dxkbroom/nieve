@@ -50,7 +50,7 @@ pub(crate) use resolve::{
     AttributeCompilation, compile_literal_body, evaluation_diagnostic, expression_span,
 };
 pub(crate) use resolve::{
-    CollectionImpl, MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
+    MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
     resolve_deferred_attributes,
 };
 pub(crate) use scope::{LoadedImport, LoadedImports};

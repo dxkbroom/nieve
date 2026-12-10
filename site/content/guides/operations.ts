@@ -158,14 +158,18 @@ function display(_ value: LogLabel) -> String {
             explanation: 'Dot lookup finds the method in the inherent block on `LogLabel`.',
           },
           {
-            id: 'operation-receiver-only-parse', label: 'Remove visibility on the implementation',
-            code: `${customVerb.replace('pub impl', 'impl')}
+            id: 'operation-subject-resolution', label: 'Implement a function instead of a verb',
+            code: `struct LogLabel {
+    value: String,
+}
 
-function display(_ value: LogLabel) -> String {
-    value |> caption
+function caption(_ label: LogLabel) -> String { label.value }
+
+impl caption for LogLabel {
+    function caption(self) -> String { self.value }
 }`,
-            explanation: 'The current parser reads this receiver-only, unqualified `impl` as a trait implementation. The `pub impl` in the first variant selects the operation form.',
-            diagnostics: ['nv::semantic::unknown_type', 'nv::semantic::trait_impl', 'nv::semantic::no_match'],
+            explanation: 'The checker resolves the subject of `impl ... for` by name. Here `caption` is a function, not an operation or a trait, so the block contributes nothing.',
+            diagnostics: ['nv::semantic::impl_subject'],
           },
         ],
       },

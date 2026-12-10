@@ -110,13 +110,11 @@ fn has_top_level_item(parsed: &nieve_syntax::ParsedSource) -> bool {
                 | "struct_declaration"
                 | "enum_declaration"
                 | "const_declaration"
-                | "collection_impl"
                 | "operation_declaration"
-                | "operation_impl"
+                | "impl_declaration"
                 | "inherent_impl"
                 | "type_declaration"
                 | "trait_declaration"
-                | "trait_impl"
                 | "attribute_declaration"
         )
     })
@@ -154,6 +152,11 @@ mod tests {
             indoc! {r#"
                 impl Drawable for Icon {
                     function draw(self) -> Unit { () }
+                }
+            "#},
+            indoc! {r#"
+                impl nv::op::add for Money {
+                    function add(self, _ rhs: Money) -> Money { self }
                 }
             "#},
         ] {

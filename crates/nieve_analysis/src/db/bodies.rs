@@ -216,8 +216,7 @@ pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Bod
             }
             if resolver.template_file.is_some()
                 && let Some(source) = body_source(db, function)
-                && let Some(ast::Item::TraitImpl(implementation)) =
-                    item_ast(db, source.item).as_deref()
+                && let Some(ast::Item::Impl(implementation)) = item_ast(db, source.item).as_deref()
             {
                 model.anchor_derived_body(resolver.file, &implementation.target.span);
             }
@@ -263,8 +262,7 @@ pub(super) fn body_resolver<'db>(
         ),
         implementation: matches!(
             function.key(db).kind,
-            super::CallableKind::CollectionConstructor
-                | super::CallableKind::OperationFunction
+            super::CallableKind::OperationFunction
                 | super::CallableKind::Method
                 | super::CallableKind::AssociatedFunction
         )

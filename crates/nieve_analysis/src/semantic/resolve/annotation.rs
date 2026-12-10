@@ -32,17 +32,12 @@ impl AttributeTarget {
         Some(match node.kind() {
             "type_name" => Self::FunctionType,
             "function_declaration" if node.parent()?.kind() == "source_file" => Self::Function,
-            "function_declaration"
-            | "operation_function"
-            | "initializer_declaration"
-            | "trait_method" => Self::Method,
+            "function_declaration" | "initializer_declaration" | "trait_method" => Self::Method,
             "struct_declaration" => Self::Struct,
             "enum_declaration" => Self::Enum,
             "trait_declaration" => Self::Trait,
             "operation_declaration" => Self::Operation,
-            "inherent_impl" | "trait_impl" | "operation_impl" | "collection_impl" => {
-                Self::Implementation
-            }
+            "inherent_impl" | "impl_declaration" => Self::Implementation,
             "type_declaration" => Self::TypeAlias,
             "attribute_declaration" => Self::Attribute,
             "const_declaration" if node.parent()?.kind() == "source_file" => Self::Constant,
@@ -305,9 +300,7 @@ pub(super) fn index_attachments(
         .inherent_impls
         .iter()
         .map(|item| &item.annotations)
-        .chain(ast.trait_impls.iter().map(|item| &item.annotations))
-        .chain(ast.operation_impls.iter().map(|item| &item.annotations))
-        .chain(ast.collection_impls.iter().map(|item| &item.annotations))
+        .chain(ast.impls.iter().map(|item| &item.annotations))
     {
         check(annotations, AttributeTarget::Implementation, None);
     }

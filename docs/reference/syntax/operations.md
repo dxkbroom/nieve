@@ -8,7 +8,7 @@ description: Declare shared verbs and add overloads for a receiver type.
 An operation gives a verb a declaration that several modules can contribute to. Each overload
 defines its own arguments, defaults, result type, and effects. This is not an inherent `impl`:
 write `impl Op for Type` for an operation, and `impl Type { ... }` for that type's own methods.
-See [inherent methods](methods.md).
+Operations and traits share the `impl ... for` form. See [inherent methods](methods.md).
 
 ## Example
 
@@ -63,6 +63,30 @@ pub function with_print_density(_ image: Image, dpi: Int) -> Image {
     Image(width: image.width, height: image.height, dpi: dpi)
 }
 ```
+
+## One form for operations and traits
+
+`impl Subject for Type { ... }` is the same syntax for an operation and for a
+[trait](traits.md). The checker resolves the subject: a trait gets a trait implementation, and an
+operation gets overloads. The subject's spelling does not matter, so `impl nv::op::add for Money`
+and `impl Equatable for Point` differ only in what their paths name.
+
+```nieve
+struct Money {
+    cents: Int,
+}
+
+impl nv::op::add for Money {
+    function add(self, _ rhs: Money) -> Money {
+        Money(cents: add(self.cents, rhs.cents))
+    }
+}
+```
+
+A subject that is neither a trait nor an operation, such as a function or a struct, reports
+`nv::semantic::impl_subject`. Each function in an operation block is named after the verb and takes
+`self` first; otherwise the checker reports `nv::semantic::operation_name` or
+`nv::semantic::operation_receiver`.
 
 ## Select another provider
 

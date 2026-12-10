@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     Diagnostic,
-    ast::{Function, OperationImpl, Text},
+    ast::{Function, ImplDeclaration, Text},
 };
 
 use super::{
@@ -221,38 +221,77 @@ impl Operations {
         }
     }
 
-    pub(super) fn register(
-        &mut self,
+    /// The operation an `impl` subject names, once its file's imports are bound.
+    pub(super) fn subject(
+        &self,
         file: usize,
-        overload: (&OperationImpl, &Function),
-        callable: (usize, &FunctionInfo),
+        implementation: &ImplDeclaration,
         modules: &Modules,
         model: &mut SemanticModel,
     ) -> Option<OperationId> {
-        let (implementation, function) = overload;
-        let (index, info) = callable;
-        let Some(id) = self.identity(file, implementation.name.text.as_str(), modules) else {
+        let (name, _) = implementation.subject.named()?;
+        let Some(id) = self.identity(file, name.text.as_str(), modules) else {
             model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::unknown_operation",
-                message: format!("unknown operation `{}`", implementation.name.text),
-                span: implementation.name.span.clone(),
+                code: "nv::semantic::impl_subject",
+                message: format!("`{}` is not a trait or operation", name.text),
+                span: name.span.clone(),
             });
             return None;
         };
-        let operation = self.declarations.get_mut(&id)?;
-        if function
-            .name
-            .as_ref()
-            .is_some_and(|name| name.text != operation.name)
-        {
+        model.references.push(Reference {
+            span: name.span.clone(),
+            target: declaration(id),
+            kind: SymbolKind::Operation,
+        });
+        Some(id)
+    }
+
+    /// Add one function of an operation `impl` as an overload of `id`.
+    pub(super) fn register(
+        &mut self,
+        file: usize,
+        id: OperationId,
+        overload: (&ImplDeclaration, &Function),
+        callable: (usize, &FunctionInfo),
+        modules: &Modules,
+        model: &mut SemanticModel,
+    ) -> bool {
+        let (implementation, function) = overload;
+        let (index, info) = callable;
+        let Some(operation) = self.declarations.get_mut(&id) else {
+            return false;
+        };
+        let Some(name) = &function.name else {
+            return false;
+        };
+        if name.text != operation.name {
             model.diagnostics.push(Diagnostic {
                 code: "nv::semantic::operation_name",
                 message: format!("the overload must be named `{}`", operation.name),
-                span: function.name.as_ref()?.span.clone(),
+                span: name.span.clone(),
             });
-            return None;
+            return false;
         }
-        let receiver = info.parameters.first()?.ty.as_ref()?;
+        if !function.parameters.first().is_some_and(|parameter| {
+            parameter
+                .binding
+                .as_ref()
+                .is_some_and(|binding| binding.text == "self")
+        }) {
+            model.diagnostics.push(Diagnostic {
+                code: "nv::semantic::operation_receiver",
+                message: "an operation overload takes `self` as its first parameter".into(),
+                span: name.span.clone(),
+            });
+            return false;
+        }
+        let Some(receiver) = info
+            .parameters
+            .first()
+            .and_then(|receiver| receiver.ty.as_ref())
+        else {
+            return false;
+        };
         let owner = match receiver {
             Type::Struct(shape) | Type::Opaque(shape) => shape.key.file.index(),
             Type::Enum(enumeration) => enumeration.key.file.index(),
@@ -264,7 +303,7 @@ impl Operations {
                     message: "an operation implementation must name a receiver type".into(),
                     span: implementation.target.span.clone(),
                 });
-                return None;
+                return false;
             }
             Type::Hole
             | Type::Function(_)
@@ -272,7 +311,7 @@ impl Operations {
             | Type::Associated { .. }
             | Type::EffectErrors(_)
             | Type::EntityRef(..) => {
-                return None;
+                return false;
             }
         };
         operation.functions.push(Contribution {
@@ -280,32 +319,20 @@ impl Operations {
             provider: file,
             default_provider: modules.same_package(file, owner)
                 || modules.same_package(file, id.file.index()),
-            public: function.public,
+            public: info.public,
         });
         model
             .documentation_sources
             .push((info.definition, declaration(id)));
-        if let Some(provider) = &modules.names[file] {
+        if let Some(provider) = &modules.names[file]
+            && let Some((subject, _)) = implementation.subject.named()
+        {
             model.provenance.insert(
                 info.definition,
-                format!(
-                    "{} from {provider}",
-                    normalize(implementation.name.text.as_str())
-                ),
+                format!("{} from {provider}", normalize(subject.text.as_str())),
             );
         }
-        if !model
-            .references
-            .iter()
-            .any(|reference| reference.span == implementation.name.span)
-        {
-            model.references.push(Reference {
-                span: implementation.name.span.clone(),
-                target: declaration(id),
-                kind: SymbolKind::Operation,
-            });
-        }
-        Some(id)
+        true
     }
 
     fn identity(&self, file: usize, name: &str, modules: &Modules) -> Option<OperationId> {

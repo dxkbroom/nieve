@@ -398,7 +398,7 @@ fn module_callables<'tree, 'a>(
                 continue;
             };
             if let Some(node) = callable_at(parsed, start)
-                && matches!(node.kind(), "function_declaration" | "operation_function")
+                && node.kind() == "function_declaration"
             {
                 functions.push(call::Callable { node, source });
             }
@@ -415,7 +415,7 @@ fn callable_at(parsed: &ParsedSource, start: usize) -> Option<Node<'_>> {
         .filter(|node| {
             matches!(
                 node.kind(),
-                "function_declaration" | "initializer_declaration" | "operation_function"
+                "function_declaration" | "initializer_declaration"
             )
         })
 }

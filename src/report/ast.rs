@@ -26,17 +26,6 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
         for operation in &ast.operations {
             writeln!(f, "  Operation {}", operation.name.text)?;
         }
-        for implementation in &ast.operation_impls {
-            writeln!(
-                f,
-                "  OperationImpl {} for {}",
-                implementation.name.text,
-                type_name(Some(&implementation.target))
-            )?;
-            for function in &implementation.functions {
-                callable(f, function, "Function", 2)?;
-            }
-        }
         for implementation in &ast.inherent_impls {
             writeln!(
                 f,
@@ -74,11 +63,11 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
                 callable(f, function, "Function", 2)?;
             }
         }
-        for implementation in &ast.trait_impls {
+        for implementation in &ast.impls {
             writeln!(
                 f,
-                "  TraitImpl {} for {} {}",
-                type_name(Some(&implementation.trait_type)),
+                "  Impl {} for {} {}",
+                type_name(Some(&implementation.subject)),
                 type_name(Some(&implementation.target)),
                 span(&implementation.span)
             )?;
@@ -166,22 +155,6 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
                     }
                 }
             }
-        }
-        for implementation in &ast.collection_impls {
-            writeln!(
-                f,
-                "  CollectionImpl {} for {}",
-                implementation.trait_name.text, implementation.target.text
-            )?;
-            for (name, ty) in &implementation.associated_types {
-                writeln!(
-                    f,
-                    "    AssociatedType {} = {}",
-                    name.text,
-                    type_name(Some(ty))
-                )?;
-            }
-            callable(f, &implementation.constructor, "Function", 2)?;
         }
         for function in &ast.functions {
             callable(f, function, "Function", 1)?;

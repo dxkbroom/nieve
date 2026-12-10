@@ -17,7 +17,6 @@ pub enum CallableKind {
     Loader,
     Searcher,
     Initializer,
-    CollectionConstructor,
     OperationFunction,
     /// An instance method declared in an inherent `impl`, with a `self` receiver.
     Method,
@@ -225,9 +224,6 @@ impl PackageScope {
                                 crate::ast::CallablePhase::Searcher => CallableKind::Searcher,
                             },
                             NodePath::Initializer { .. } => CallableKind::Initializer,
-                            NodePath::CollectionConstructor(_) => {
-                                CallableKind::CollectionConstructor
-                            }
                             NodePath::OperationFunction { .. } => CallableKind::OperationFunction,
                             NodePath::InherentFunction { .. }
                             | NodePath::TraitMethod { .. }

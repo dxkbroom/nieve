@@ -75,11 +75,8 @@ fn callables(ast: &SourceFile) -> Vec<&Function> {
     for item in &ast.inherent_impls {
         functions.extend(item.functions.iter());
     }
-    for item in &ast.operation_impls {
+    for item in &ast.impls {
         functions.extend(item.functions.iter());
-    }
-    for item in &ast.collection_impls {
-        functions.push(&item.constructor);
     }
     functions
 }

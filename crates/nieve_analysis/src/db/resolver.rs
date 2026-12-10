@@ -7,9 +7,9 @@ use nieve_base::Name;
 use nieve_syntax::ProjectPermission;
 
 use crate::semantic::{
-    AttributeDeclarationInfo, BodyKey, BuiltinTypeInfo, Candidates, CollectionImpl, Conformance,
-    DefKey, EffectSet, EnumShape, ItemKey, LangItem, MethodOwner, OperationRole, Resolver, Type,
-    TypeLookup, contracts::Contracts, model::FunctionInfo,
+    AttributeDeclarationInfo, BodyKey, BuiltinTypeInfo, Candidates, Conformance, DefKey, EffectSet,
+    EnumShape, ItemKey, LangItem, MethodOwner, OperationRole, Resolver, Type, TypeLookup,
+    contracts::Contracts, model::FunctionInfo,
 };
 
 use super::{Db, FunctionId, PackageData, bodies::body_callable, package_scope};
@@ -226,10 +226,6 @@ impl Resolver for BodyResolver<'_> {
 
     fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)> {
         pattern_constant(self.db, self.package, self.lexical_file(), path).as_ref()
-    }
-
-    fn collection(&self, key: ItemKey, entries: bool) -> Option<&CollectionImpl> {
-        collection(self.db, self.package, key, entries).as_ref()
     }
 
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>> {
@@ -613,20 +609,6 @@ fn pattern_constant(
         .scope
         .scope(file, None)
         .pattern_constant(path)
-        .cloned()
-}
-
-#[salsa::tracked(returns(ref))]
-fn collection(
-    db: &dyn Db,
-    package: PackageData,
-    key: ItemKey,
-    entries: bool,
-) -> Option<CollectionImpl> {
-    package_scope(db, package)
-        .scope
-        .scope(0, None)
-        .collection(key, entries)
         .cloned()
 }
 

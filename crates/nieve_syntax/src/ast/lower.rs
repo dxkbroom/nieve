@@ -1,15 +1,15 @@
 use super::{
-    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, JumpKind, Trait, TraitImpl,
+    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, ImplDeclaration, JumpKind, Trait,
     WhileLoop,
 };
 use tree_sitter::Node;
 
 use super::{
     Annotation, AnnotationContent, Argument, AttributeDeclaration, Binding, BindingKind, Block,
-    CallablePhase, CollectionImpl, CollectionItem, DollarKind, Enum, EnumField, EnumPayload,
-    EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation,
-    OperationImpl, Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile,
-    Statement, Struct, Text, TypeDeclaration, TypeKind, TypeName,
+    CallablePhase, CollectionItem, DollarKind, Enum, EnumField, EnumPayload, EnumVariant, Expr,
+    Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation, Parameter,
+    ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement, Struct, Text,
+    TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -29,27 +29,8 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             public: node.child_by_field_name("visibility").is_some(),
             annotations: annotations(node, source),
         }),
-        "operation_impl" => {
-            let implementation = operation_impl(node, source)?;
-            if trait_name(implementation.name.text) {
-                Item::TraitImpl(TraitImpl {
-                    annotations: annotations(node, source),
-                    span: node.byte_range(),
-                    public: node.child_by_field_name("visibility").is_some(),
-                    type_parameters: type_parameters(node, source),
-                    trait_type: named_type(implementation.name),
-                    target: implementation.target,
-                    constraints: Vec::new(),
-                    associated_types: Vec::new(),
-                    associated_effects: Vec::new(),
-                    functions: implementation.functions,
-                })
-            } else {
-                Item::OperationImpl(implementation)
-            }
-        }
         "trait_declaration" => Item::Trait(trait_declaration(node, source)?),
-        "trait_impl" => Item::TraitImpl(trait_impl(node, source)?),
+        "impl_declaration" => Item::Impl(impl_declaration(node, source)?),
         "inherent_impl" => Item::InherentImpl(inherent_impl(node, source)?),
         "type_declaration" => Item::Type(TypeDeclaration {
             name: field(node, "name", source)?,
@@ -78,7 +59,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             annotations: annotations(node, source),
         }),
         "inner_annotation" => inner_annotation(node, source)?,
-        "function_declaration" => Item::Function(function(node, source)),
+        "function_declaration" => Item::Function(Box::new(function(node, source))),
         "struct_declaration" => Item::Struct(Struct {
             span: node.byte_range(),
             annotations: annotations(node, source),
@@ -107,39 +88,6 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
                 enum_variant(variant, source)
             }),
         }),
-        "collection_impl" => {
-            let name = field(node, "trait", source)?;
-            let target = field(node, "target", source)?;
-            let constructor = node.child_by_field_name("constructor")?;
-            if matches!(name.text.as_str(), "FromElements" | "FromEntries")
-                || field(constructor, "name", source).is_some_and(|name| {
-                    matches!(name.text.as_str(), "from_elements" | "from_entries")
-                })
-            {
-                Item::CollectionImpl(CollectionImpl {
-                    annotations: annotations(node, source),
-                    trait_name: name,
-                    target,
-                    associated_types: associated_types(node, source),
-                    constructor: function(constructor, source),
-                })
-            } else {
-                let target = named_type(target);
-                let method = method_function(constructor, source, &target, &[]);
-                Item::TraitImpl(TraitImpl {
-                    annotations: annotations(node, source),
-                    span: node.byte_range(),
-                    public: false,
-                    type_parameters: Vec::new(),
-                    target,
-                    trait_type: named_type(name),
-                    constraints: Vec::new(),
-                    associated_types: associated_types(node, source),
-                    associated_effects: Vec::new(),
-                    functions: vec![method],
-                })
-            }
-        }
         "const_declaration" => Item::Constant(binding(node, source)),
         _ => return None,
     })
@@ -233,13 +181,6 @@ fn inherent_impl(node: Node<'_>, source: &str) -> Option<InherentImpl> {
     })
 }
 
-fn trait_name(name: Name) -> bool {
-    name.as_str()
-        .rsplit("::")
-        .next()
-        .is_some_and(|last| last.starts_with(|character: char| character.is_ascii_uppercase()))
-}
-
 fn named_type(name: Text) -> TypeName {
     TypeName {
         span: name.span.clone(),
@@ -294,11 +235,11 @@ fn trait_declaration(node: Node<'_>, source: &str) -> Option<Trait> {
     })
 }
 
-fn trait_impl(node: Node<'_>, source: &str) -> Option<TraitImpl> {
+fn impl_declaration(node: Node<'_>, source: &str) -> Option<ImplDeclaration> {
     let target = type_field(node, "target", source)?;
     let parameters = type_parameters(node, source);
     let constraints = constraints(node, source);
-    Some(TraitImpl {
+    Some(ImplDeclaration {
         annotations: annotations(node, source),
         span: node.byte_range(),
         public: node.child_by_field_name("visibility").is_some(),
@@ -320,7 +261,7 @@ fn trait_impl(node: Node<'_>, source: &str) -> Option<TraitImpl> {
         }),
         type_parameters: parameters,
         target,
-        trait_type: type_field(node, "trait", source)?,
+        subject: type_field(node, "subject", source)?,
         constraints,
     })
 }
@@ -410,37 +351,6 @@ fn method_function(
         receiver.ty = Some(target.clone());
     }
     function
-}
-
-fn operation_impl(node: Node<'_>, source: &str) -> Option<OperationImpl> {
-    let target = type_field(node, "target", source)?;
-    Some(OperationImpl {
-        annotations: annotations(node, source),
-        name: field(node, "operation", source)?,
-        functions: children(node, "operation_function", |item| {
-            let mut function = function(item, source);
-            function.public = node.child_by_field_name("visibility").is_some();
-            function.type_parameters = type_parameters(node, source);
-            function.constraints = constraints(node, source);
-            function.parameters = children(item, "parameter", |arg| parameter(arg, source));
-            if let Some(receiver) = field(item, "receiver", source) {
-                function.parameters.insert(
-                    0,
-                    Parameter {
-                        annotations: Vec::new(),
-                        span: receiver.span.clone(),
-                        mutable: item.child_by_field_name("mode").is_some(),
-                        external_label: ParameterLabel::Positional(receiver.clone()),
-                        binding: Some(receiver),
-                        ty: Some(target.clone()),
-                        default: None,
-                    },
-                );
-            }
-            function
-        }),
-        target,
-    })
 }
 
 fn function(node: Node<'_>, source: &str) -> Function {
@@ -1219,8 +1129,7 @@ mod tests {
         "#};
         let file = ast(source);
         assert_eq!(file.inherent_impls.len(), 2);
-        assert_eq!(file.operation_impls.len(), 0);
-        assert_eq!(file.collection_impls.len(), 0);
+        assert_eq!(file.impls.len(), 0);
         let user = &file.inherent_impls[0];
         assert_eq!(user.target.named().unwrap().0.text.as_str(), "User");
         assert_eq!(user.functions.len(), 1);
@@ -1342,7 +1251,7 @@ mod tests {
     }
 
     #[test]
-    fn does_not_parse_operation_impls_as_inherent() {
+    fn lowers_every_impl_subject_to_one_form() {
         let source = indoc! {r#"
             pub impl nv::op::get for List<Int> {
                 function get(self, at index: Int) -> Option<Int>;
@@ -1353,18 +1262,37 @@ mod tests {
                     Readings(values: values)
                 }
             }
+            impl resize for Image {
+                function resize(var self, width pixels: Int) -> Image { self }
+            }
             impl User {
                 function display_name(self) -> String { self.name }
             }
         "#};
         let file = ast(source);
-        assert_eq!(file.operation_impls.len(), 1);
-        assert_eq!(file.collection_impls.len(), 1);
+        assert_eq!(file.impls.len(), 3);
         assert_eq!(file.inherent_impls.len(), 1);
-        assert_eq!(file.operation_impls[0].name.text.as_str(), "nv::op::get");
+        let subjects: Vec<_> = file
+            .impls
+            .iter()
+            .map(|item| item.subject.named().unwrap().0.text.as_str())
+            .collect();
+        assert_eq!(subjects, ["nv::op::get", "FromElements", "resize"]);
+        assert!(file.impls[0].public);
+        assert_eq!(file.impls[1].associated_types[0].0.text.as_str(), "Element");
+        let receiver = &file.impls[2].functions[0].parameters[0];
+        assert!(receiver.mutable);
         assert_eq!(
-            file.collection_impls[0].trait_name.text.as_str(),
-            "FromElements"
+            receiver
+                .ty
+                .as_ref()
+                .unwrap()
+                .named()
+                .unwrap()
+                .0
+                .text
+                .as_str(),
+            "Image"
         );
         assert_eq!(
             file.inherent_impls[0]

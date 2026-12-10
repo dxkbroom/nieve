@@ -1,0 +1,81 @@
+==================
+Unified trait and operation impls
+==================
+
+impl Equatable for Point {
+  function equals(self, _ rhs: Point) -> Bool { true }
+}
+
+impl nv::op::add for Money {
+  function add(self, _ rhs: Money) -> Money { self }
+}
+
+impl FromElements for Readings {
+  type Element = Int;
+  function from_elements(_ values: Vec<Int>) -> Readings { Readings() }
+}
+
+---
+
+(source_file
+  (impl_declaration
+    (type_name
+      (identifier))
+    (type_name
+      (identifier))
+    (function_declaration
+      (identifier)
+      (parameter_list
+        (parameter)
+        (parameter
+          (identifier)
+          (type_name
+            (identifier))))
+      (type_name
+        (identifier))
+      (block
+        (boolean))))
+  (impl_declaration
+    (type_name
+      (qualified_name
+        (identifier)
+        (identifier)
+        (identifier)))
+    (type_name
+      (identifier))
+    (function_declaration
+      (identifier)
+      (parameter_list
+        (parameter)
+        (parameter
+          (identifier)
+          (type_name
+            (identifier))))
+      (type_name
+        (identifier))
+      (block)))
+  (impl_declaration
+    (type_name
+      (identifier))
+    (type_name
+      (identifier))
+    (associated_type
+      (identifier)
+      (type_name
+        (identifier)))
+    (function_declaration
+      (identifier)
+      (parameter_list
+        (parameter
+          (identifier)
+          (type_name
+            (identifier)
+            (type_arguments
+              (type_name
+                (identifier))))))
+      (type_name
+        (identifier))
+      (block
+        (call_expression
+          (identifier)
+          (argument_list))))))
