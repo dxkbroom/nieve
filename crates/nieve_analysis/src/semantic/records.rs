@@ -12,10 +12,8 @@ use super::{
     source_text::{Input, SourceText},
     types::{NominalType, TraitType, Type},
 };
-use crate::{
-    Diagnostic,
-    ast::{Enum, EnumPayload, Struct},
-};
+use crate::Code;
+use crate::ast::{Enum, EnumPayload, Struct};
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct TypeScope {
@@ -205,11 +203,12 @@ pub(super) fn collect(
                 continue;
             };
             if scopes[file].contains_key(name.text.as_str()) {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::duplicate_type",
-                    message: format!("type `{}` is already declared", name.text),
-                    span: name.span.clone(),
-                });
+                models[file]
+                    .diagnostics
+                    .push(Code::DuplicateType.diagnostic(
+                        format!("type `{}` is already declared", name.text),
+                        name.span.clone(),
+                    ));
                 continue;
             }
             let key = ItemKey::new(file, ItemKind::Struct, name.text, 0);
@@ -258,11 +257,12 @@ pub(super) fn collect(
                 continue;
             };
             if scopes[file].contains_key(name.text.as_str()) {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::duplicate_type",
-                    message: format!("type `{}` is already declared", name.text),
-                    span: name.span.clone(),
-                });
+                models[file]
+                    .diagnostics
+                    .push(Code::DuplicateType.diagnostic(
+                        format!("type `{}` is already declared", name.text),
+                        name.span.clone(),
+                    ));
                 continue;
             }
             let key = ItemKey::new(file, ItemKind::Enum, name.text, 0);
@@ -311,11 +311,12 @@ pub(super) fn collect(
                     continue;
                 };
                 if !seen.insert(variant_name.text) {
-                    models[file].diagnostics.push(Diagnostic {
-                        code: "nv::semantic::duplicate_variant",
-                        message: format!("variant `{}` is already declared", variant_name.text),
-                        span: variant_name.span.clone(),
-                    });
+                    models[file]
+                        .diagnostics
+                        .push(Code::DuplicateVariant.diagnostic(
+                            format!("variant `{}` is already declared", variant_name.text),
+                            variant_name.span.clone(),
+                        ));
                     continue;
                 }
                 if let Some(signature) = source.get(variant.span.clone()) {
@@ -364,7 +365,7 @@ pub(super) fn collect(
             let name = declaration.name.text;
             if scopes[file].contains_key(name.as_str()) {
                 models[file].report(
-                    "nv::semantic::duplicate_type",
+                    Code::DuplicateType,
                     format!("type `{name}` is already declared"),
                     declaration.name.span.clone(),
                 );
@@ -475,19 +476,21 @@ pub(super) fn collect(
                 {
                     continue;
                 }
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::type_declaration",
-                    message: "a type alias needs a right-hand type".into(),
-                    span: declaration.name.span.clone(),
-                });
+                models[file]
+                    .diagnostics
+                    .push(Code::TypeDeclaration.diagnostic(
+                        "a type alias needs a right-hand type",
+                        declaration.name.span.clone(),
+                    ));
                 continue;
             };
             if scopes[file].contains_key(declaration.name.text.as_str()) {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::duplicate_type",
-                    message: format!("type `{}` is already declared", declaration.name.text),
-                    span: declaration.name.span.clone(),
-                });
+                models[file]
+                    .diagnostics
+                    .push(Code::DuplicateType.diagnostic(
+                        format!("type `{}` is already declared", declaration.name.text),
+                        declaration.name.span.clone(),
+                    ));
                 continue;
             }
             let Some(ty) = models[file].resolve_type(target, &[], None, &scopes[file]) else {
@@ -525,7 +528,7 @@ pub(super) fn collect(
             if nominal_item(ty).is_some()
                 && !nominal_is_public(ty, &records, &enumerations, &positions, &enum_positions)
             {
-                return Err(("nv::semantic::private_member", "is private"));
+                return Err((Code::PrivateMember, "is private"));
             }
             return Ok(ScopedType::Declared {
                 ty: ty.clone(),
@@ -538,7 +541,7 @@ pub(super) fn collect(
         {
             return Ok(ScopedType::Builtin(info.clone()));
         }
-        Err(("nv::semantic::unknown_member", "is absent from this module"))
+        Err((Code::UnknownMember, "is absent from this module"))
     };
     for (file, selections) in modules.selections.iter().enumerate() {
         let model = &mut models[file];
@@ -562,7 +565,7 @@ pub(super) fn collect(
                     result => {
                         let (code, message) = result
                             .err()
-                            .unwrap_or(("nv::semantic::import_conflict", "is already in scope"));
+                            .unwrap_or((Code::ImportConflict, "is already in scope"));
                         model.report(
                             code,
                             format!("type `{local}` {message}"),
@@ -821,7 +824,7 @@ pub(super) fn register_fields(
         .map(|(index, parameter)| {
             if !seen.insert(parameter.text) {
                 model.report(
-                    "nv::semantic::duplicate_type_parameter",
+                    Code::DuplicateTypeParameter,
                     format!(
                         "type parameter `{}` is declared more than once",
                         parameter.text
@@ -859,11 +862,10 @@ pub(super) fn register_fields(
             };
             if let Some(name) = &item.name {
                 if !seen.insert(name.text) {
-                    model.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::duplicate_field",
-                        message: format!("field `{}` is already declared", name.text),
-                        span: name.span.clone(),
-                    });
+                    model.diagnostics.push(Code::DuplicateField.diagnostic(
+                        format!("field `{}` is already declared", name.text),
+                        name.span.clone(),
+                    ));
                 }
                 let kind = if item.mutable { "var" } else { "let" };
                 let ty = ty.as_ref().map(|ty| ty.to_string()).unwrap_or_default();

@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{Diagnostic, FileId, ParsedSource};
+use crate::{Code, Diagnostic, FileId, ParsedSource};
 
 use super::{
     SemanticModel, Symbol,
@@ -524,6 +524,11 @@ impl Modules {
                 .is_some_and(|(dependencies, package)| dependencies.contains(package))
     }
 
+    /// The `compiler::lang` role of the bundled attribute `name` names, as written.
+    pub(super) fn attribute_role(&self, name: &str) -> Option<nieve_base::Name> {
+        self.attributes_by_role.get(name).copied()
+    }
+
     pub(super) fn has_attribute_role(
         &self,
         annotation: &crate::ast::Annotation,
@@ -618,11 +623,7 @@ impl Modules {
     ) -> Diagnostic {
         let (package, module) = path.split_once("::").unwrap_or((path, ""));
         if self.names[file].is_some() || package == "nv" || self.host_package(package) {
-            return Diagnostic {
-                code: "nv::semantic::unknown_module",
-                message: format!("unknown module `{path}`"),
-                span,
-            };
+            return Code::UnknownModule.diagnostic(format!("unknown module `{path}`"), span);
         }
         let message = if module.is_empty() {
             format!(
@@ -636,11 +637,7 @@ impl Modules {
                  host package that provides `{package}`"
             )
         };
-        Diagnostic {
-            code: "nv::semantic::import_outside_package",
-            message,
-            span,
-        }
+        Code::ImportOutsidePackage.diagnostic(message, span)
     }
 
     /// Whether a loaded host package is named `name`.
@@ -700,42 +697,38 @@ mod thread_tests {
 #[cfg(test)]
 mod syntax_error_tests {
     use super::with_syntax_errors;
-    use crate::Diagnostic;
+    use crate::{Code, Diagnostic};
 
-    fn diagnostic(code: &'static str, span: std::ops::Range<usize>) -> Diagnostic {
-        Diagnostic {
-            code,
-            message: String::new(),
-            span,
-        }
+    fn diagnostic(code: Code, label: &str, span: std::ops::Range<usize>) -> Diagnostic {
+        code.diagnostic(label, span)
     }
 
     #[test]
     fn semantic_diagnostics_overlapping_a_syntax_error_are_left_out() {
         let syntax = vec![
-            diagnostic("nv::syntax::unexpected_input", 10..14),
-            diagnostic("nv::syntax::missing_token", 30..30),
+            diagnostic(Code::SyntaxUnexpectedInput, "unexpected", 10..14),
+            diagnostic(Code::SyntaxMissingToken, "missing", 30..30),
         ];
         let semantic = [
-            diagnostic("nv::semantic::kept_before", 0..5),
-            diagnostic("nv::semantic::inside", 11..12),
-            diagnostic("nv::semantic::straddles", 13..20),
-            diagnostic("nv::semantic::kept_between", 20..29),
-            diagnostic("nv::semantic::at_missing_token", 30..31),
-            diagnostic("nv::semantic::kept_after", 31..35),
+            diagnostic(Code::UnknownName, "kept before", 0..5),
+            diagnostic(Code::UnknownName, "inside", 11..12),
+            diagnostic(Code::UnknownName, "straddles", 13..20),
+            diagnostic(Code::UnknownName, "kept between", 20..29),
+            diagnostic(Code::UnknownName, "at missing token", 30..31),
+            diagnostic(Code::UnknownName, "kept after", 31..35),
         ];
-        let codes: Vec<_> = with_syntax_errors(syntax, &semantic)
+        let labels: Vec<_> = with_syntax_errors(syntax, &semantic)
             .into_iter()
-            .map(|diagnostic| diagnostic.code)
+            .map(|diagnostic| diagnostic.message)
             .collect();
         assert_eq!(
-            codes,
+            labels,
             [
-                "nv::semantic::kept_before",
-                "nv::syntax::unexpected_input",
-                "nv::semantic::kept_between",
-                "nv::syntax::missing_token",
-                "nv::semantic::kept_after",
+                "kept before",
+                "unexpected",
+                "kept between",
+                "missing",
+                "kept after",
             ]
         );
         assert_eq!(

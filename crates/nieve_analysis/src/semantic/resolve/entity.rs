@@ -4,7 +4,12 @@ use super::{
     BodyKey, CoreTypes, DefKey, Diagnostic, Expr, Name, Primitive, Reference, Resolver,
     SemanticModel, SymbolKind, Type, expression_span, normalize,
 };
-use crate::semantic::{constant::ConstValue, lang::ReferenceKind};
+use crate::Code;
+use crate::semantic::{
+    constant::ConstValue,
+    lang::ReferenceKind,
+    lints::{DOMAIN_MODULES, declaration},
+};
 
 pub(super) fn expects_reference(ty: &Type) -> bool {
     match ty {
@@ -109,11 +114,21 @@ pub(super) fn read(
             reference(key, SymbolKind::Parameter);
             ConstValue::Parameter(key)
         }),
-        ReferenceKind::Lint => Diagnostic::WARNING_CODES
-            .iter()
-            .copied()
-            .find(|code| *code == path)
-            .map(ConstValue::Lint),
+        ReferenceKind::Lint => match Code::parse(&path) {
+            Some(code) if !code.level().is_lint() => {
+                return Err(Code::AnnotationNotALint.diagnostic(
+                    format!("`{path}` is an error; lint attributes cannot change its level"),
+                    expression_span(expression),
+                ));
+            }
+            code => code.map(|code| {
+                let domain = Name::new(&format!("{DOMAIN_MODULES}::{}", code.domain()));
+                if let Some(module) = resolver.module_reference(domain) {
+                    reference(declaration(module, code), SymbolKind::Diagnostic);
+                }
+                ConstValue::Lint(code)
+            }),
+        },
     };
     value.ok_or_else(|| invalid(expression, format!("unknown `{expected}` name `{path}`")))
 }
@@ -177,11 +192,7 @@ fn callable_targets(resolver: &dyn Resolver, name: Name) -> Option<Vec<DefKey>> 
 }
 
 fn invalid(expression: &Expr, message: String) -> Diagnostic {
-    Diagnostic {
-        code: "nv::annotation::invalid_reference",
-        message,
-        span: expression_span(expression),
-    }
+    Code::AnnotationInvalidReference.diagnostic(message, expression_span(expression))
 }
 
 impl super::PackageScope {
@@ -295,9 +306,10 @@ impl super::PackageScope {
                 names
             }
             ReferenceKind::Parameter => Vec::new(),
-            ReferenceKind::Lint => Diagnostic::WARNING_CODES
+            ReferenceKind::Lint => Code::ALL
                 .iter()
-                .map(|name| ((*name).to_owned(), SymbolKind::Reference))
+                .filter(|code| code.level().is_lint())
+                .map(|code| (code.as_str().to_owned(), SymbolKind::Diagnostic))
                 .collect(),
         }
     }

@@ -1,4 +1,5 @@
 // The declarations of Nieve itself: the attribute namespaces `scope`, `compiler`, `meta`,
-// `contract`, `lint`, `diagnostic`, `project` and `tooling` (see docs/attributes.md).
+// `contract`, `lint`, `diagnostic`, `project`, `tooling` and `capability` (see
+// docs/attributes.md), and the diagnostics the analyzer reports under `lang/diagnostics/`.
 //
 // The documentation attribute is declared in lang/meta.nv.

@@ -1,10 +1,10 @@
 use super::{Body, Scope, expression_span};
-use crate::ast::Expr;
 use crate::semantic::{
     effects::{CallTarget, Effect},
     model::{BodyKey, DefKey, FunctionInfo, Reference, SemanticModel, SymbolKind},
     types::{Primitive, Type},
 };
+use crate::{Code, ast::Expr};
 use nieve_base::Name;
 
 impl SemanticModel {
@@ -159,7 +159,7 @@ impl SemanticModel {
         });
         if construction.is_none() {
             self.report(
-                "nv::semantic::collection_target",
+                Code::CollectionTarget,
                 format!(
                     "`{name}` cannot be constructed from {}",
                     if *entries { "entries" } else { "elements" }
@@ -248,7 +248,7 @@ impl SemanticModel {
                 };
                 if !accepted {
                     self.report(
-                        "nv::semantic::collection_item_type",
+                        Code::CollectionItemType,
                         format!("expected `{expected}`, found `{actual}`"),
                         expression_span(value),
                     );
@@ -265,7 +265,7 @@ impl SemanticModel {
             construction.expect("the literal target was checked before its elements");
         let Some(arguments) = substitutions.iter().cloned().collect::<Option<Vec<_>>>() else {
             self.report(
-                "nv::semantic::collection_inference",
+                Code::CollectionInference,
                 format!("cannot infer type arguments for `{name}`; supply a collection type"),
                 span.clone(),
             );
@@ -302,7 +302,7 @@ impl SemanticModel {
                 caller,
             )
         {
-            self.report("nv::semantic::trait_bound", message, span);
+            self.report(Code::TraitBound, message, span);
         }
     }
 

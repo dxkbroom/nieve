@@ -1,4 +1,4 @@
-use nieve_syntax::{Highlight, HighlightKind};
+use nieve_syntax::{HighlightKind, highlight_fragment as highlights};
 
 use crate::{Line, Role};
 
@@ -78,48 +78,6 @@ fn parse(info: &str) -> Result<(&str, Options<'_>), String> {
     Ok((language, options))
 }
 
-fn highlights(code: &str) -> Result<Vec<Highlight>, String> {
-    let parsed = nieve_syntax::parse(code)?;
-    if has_top_level_item(&parsed) {
-        return Ok(parsed.highlights(code));
-    }
-    // A reference fence can contain an expression rather than a whole source file.
-    let prefix = "function example() -> Int {\n";
-    let wrapped = format!("{prefix}{code}\n}}");
-    Ok(nieve_syntax::parse(&wrapped)?
-        .highlights(&wrapped)
-        .into_iter()
-        .filter_map(|item| {
-            let start = item.span.start.checked_sub(prefix.len())?;
-            let end = item.span.end.checked_sub(prefix.len())?;
-            (end <= code.len()).then_some(Highlight {
-                span: start..end,
-                kind: item.kind,
-            })
-        })
-        .collect())
-}
-
-fn has_top_level_item(parsed: &nieve_syntax::ParsedSource) -> bool {
-    let root = parsed.root();
-    root.named_children(&mut root.walk()).any(|node| {
-        matches!(
-            node.kind(),
-            "inner_annotation"
-                | "function_declaration"
-                | "struct_declaration"
-                | "enum_declaration"
-                | "const_declaration"
-                | "operation_declaration"
-                | "impl_declaration"
-                | "inherent_impl"
-                | "type_declaration"
-                | "trait_declaration"
-                | "attribute_declaration"
-        )
-    })
-}
-
 fn role(kind: HighlightKind) -> Role {
     match kind {
         HighlightKind::Keyword => Role::Keyword,
@@ -161,7 +119,7 @@ mod tests {
             "#},
         ] {
             let parsed = nieve_syntax::parse(source).unwrap();
-            assert!(has_top_level_item(&parsed));
+            assert!(parsed.has_top_level_item());
             assert!(!highlights(source).unwrap().is_empty());
         }
     }

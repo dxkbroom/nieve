@@ -16,7 +16,7 @@ mod tree;
 
 pub use completion::{Completion, CompletionEdit, SymbolKind};
 pub use folding::{Fold, FoldKind};
-pub use highlight::{Highlight, HighlightKind};
+pub use highlight::{Highlight, HighlightKind, TOP_LEVEL_ITEMS, highlight_fragment};
 pub use project::{ProjectAnnotation, ProjectPermission};
 pub use reparse::same_syntax_shape;
 
@@ -62,6 +62,11 @@ impl ParsedSource {
 
     pub fn highlights(&self, source: &str) -> Vec<Highlight> {
         highlight::collect(self.tree.root_node(), source)
+    }
+
+    /// Whether the file holds a declaration or inner attribute rather than only an expression.
+    pub fn has_top_level_item(&self) -> bool {
+        highlight::has_top_level_item(self.tree.root_node())
     }
 
     pub fn folding_ranges(&self, source: &str) -> Vec<Fold> {
@@ -134,6 +139,7 @@ impl ParsedSource {
             "impl" => "nv::syntax::methods",
             "throws" => "nv::syntax::errors",
             "type" => "nv::syntax::generics",
+            "diagnostic" => "nv::syntax::lint",
             _ => return None,
         };
         if token.is_missing() {

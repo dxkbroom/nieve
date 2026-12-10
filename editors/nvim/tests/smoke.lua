@@ -511,7 +511,7 @@ local core_attributes = assert(core_client:request_sync("textDocument/completion
     position = { line = primitive_line, character = 2 },
 }, 3000, core_buf)).result
 assert(vim.deep_equal(vim.tbl_map(function(item) return item.label end, core_attributes), {
-    "meta::doc", "compiler::lang", "compiler::primitive",
+    "meta::doc", "compiler::lang", "compiler::primitive", "lint::allow", "lint::deny", "lint::warn",
 }), vim.inspect(core_attributes))
 
 vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/workspaces/resize/packages/app/package.nv"))

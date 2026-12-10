@@ -31,7 +31,7 @@ sequence. Requiring them at the beginning of the block is preferred.
 function process() {
     {
         #![scope::import(std::json, members: [decode])]
-        #![lint::allow(lint::unused_variable, reason: "Legacy format")]
+        #![lint::allow(nv::semantic::constant_name, reason: #:md("Legacy format"))]
         // decode and policy apply to this block.
     }
 }
@@ -101,9 +101,15 @@ each use. The remaining namespaces follow the design below.
 | `nv::lang::meta` | `targets`, `repeatable`, `retention`, `doc`, `since`, `deprecated` |
 | `nv::lang::scope` | `import`, `export`, `prelude` |
 | `nv::lang::project` | `workspace`, `package`, `dependency`, extension registration |
-| `nv::lang::lint` | `allow`, `warn`, `deny` |
+| `nv::lang::lint` | `allow`, `warn`, `deny` (implemented) |
+| `nv::lang::diagnostic` | `level` (implemented) |
 | `nv::lang::reflect` | Reflection policy |
-| `nv::lang::capability` | Capability requirements |
+| `nv::lang::capability` | `requires` (declared, not enforced), capability requirements |
+| `nv::lang::tooling` | `embedded` (declared, not enforced) |
+
+`nv::lang::tooling::embedded` and `nv::lang::capability::requires` are declared with their
+targets and parameters. The checker validates and stores their values and shows them on hover. No
+tool, analysis pass or host reads them yet.
 
 `phase` and `inherit` are possible meta-attributes. Prefer a small compiler-known substrate,
 standard-library definitions and independently supplied ecosystem attributes. Test and entrypoint
@@ -212,6 +218,43 @@ attribute describe() -> Vec<nv::lang::reflect::Field> {
 #[describe]
 function label() -> Unit {}
 ```
+
+## Diagnostics and lints
+
+Every analyzer diagnostic code is a `diagnostic` declaration in the bundled module
+`nv::lang::diagnostics::<domain>`, reported as `nv::<domain>::<name>`. Each declaration carries
+`#[meta::doc(...)]` and `#[diagnostic::level(...)]`. The analyzer's Rust `Code` enum is generated
+from those declarations, so a code has one definition, one spelling and one documented level.
+
+```nieve
+#[meta::doc(#:md("Constant names use `UPPER_SNAKE_CASE`."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic constant_name;
+```
+
+`Level` has four variants. `.Error` marks a language error. `.Allow`, `.Warn` and `.Deny` mark a
+lint, reported as nothing, a warning or an error by default.
+
+```nieve
+#[compiler::lang("lint_allow")]
+#[meta::targets([.Module, .Function, .Method, .Struct, .Enum, .Trait, .Implementation,
+    .TypeAlias, .Constant, .Operation, .Attribute, .Statement])]
+pub attribute allow(_ lint: LintRef, reason: Markdown);
+```
+
+`lint::warn` and `lint::deny` take only the `LintRef`. A `LintRef` resolves a code's full path to
+its declaration, so hover and go-to-definition reach the documented `diagnostic`. A reference to an
+`.Error` code reports `nv::annotation::not_a_lint`: lint attributes cannot suppress mandatory
+language errors. Style rules such as `nv::semantic::constant_name` and
+`nv::semantic::shadows_prelude` are lints. Rebinding the reserved `nv` root
+(`nv::semantic::reserved_name`) and naming a package `nv` remain errors.
+
+The checker applies lint attributes after collecting a file's diagnostics. For each lint report,
+the innermost `lint::*` attribute that names its code and covers its span sets the level. A
+statement annotation covers its statement, a declaration annotation the declaration, and a module
+annotation the file. An allowed lint is dropped. A user package may declare `diagnostic` items; they
+are checked and documented, but `LintRef` resolves only the bundled codes until custom lint rules
+exist.
 
 ## Ordering and inheritance
 

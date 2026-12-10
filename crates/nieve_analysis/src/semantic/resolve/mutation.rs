@@ -2,8 +2,8 @@ use super::{
     Body, CallSite, DefKey, DollarKind, Expr, Name, Primitive, Scope, SemanticModel, Text, Type,
     expression_span,
 };
-use crate::ast::BindingKind;
 use crate::semantic::model::CallFix;
+use crate::{Code, ast::BindingKind};
 
 #[derive(PartialEq, Eq)]
 struct PlaceKey {
@@ -165,7 +165,7 @@ impl SemanticModel {
             && super::control_flow::LambdaFrame::escapes_between(body.lambda, depth)
         {
             self.report(
-                "nv::semantic::var_capture_escapes",
+                Code::VarCaptureEscapes,
                 format!(
                     "an escaping lambda cannot capture writable-place parameter `{}`",
                     name.text
@@ -187,7 +187,7 @@ impl SemanticModel {
         let (ty, writable) = self.place(target, body, scope);
         if ty.is_some() && !writable {
             self.report(
-                "nv::semantic::not_writable_place",
+                Code::NotWritablePlace,
                 "`&` requires a writable place".into(),
                 expression_span(target),
             );
@@ -203,7 +203,7 @@ impl SemanticModel {
         for argument in arguments {
             if let Some(value @ Expr::Borrow { .. }) = &argument.value {
                 self.report(
-                    "nv::semantic::unexpected_ampersand",
+                    Code::UnexpectedAmpersand,
                     "this argument is passed by value; remove `&`".into(),
                     expression_span(value),
                 );
@@ -237,7 +237,7 @@ impl SemanticModel {
             let borrowed = matches!(value, Expr::Borrow { .. });
             if parameter.mutable && topic(value) {
                 self.report(
-                    "nv::semantic::pipeline_var_slot",
+                    Code::PipelineVarSlot,
                     "a pipeline passes values; this slot needs a writable place".into(),
                     expression_span(value),
                 );
@@ -249,7 +249,7 @@ impl SemanticModel {
                     |label| format!("`{label}:`"),
                 );
                 self.report(
-                    "nv::semantic::missing_ampersand",
+                    Code::MissingAmpersand,
                     format!("{name} needs a writable place passed with `&`"),
                     expression_span(value),
                 );
@@ -261,7 +261,7 @@ impl SemanticModel {
             }
             if partial && parameter.mutable && !argument.is_partial_hole() {
                 self.report(
-                    "nv::semantic::var_capture_escapes",
+                    Code::VarCaptureEscapes,
                     "a partial application cannot retain a borrowed writable place; use `&$`"
                         .into(),
                     expression_span(value),
@@ -285,7 +285,7 @@ impl SemanticModel {
                 && actual != &Type::Builtin(Primitive::Never)
             {
                 self.report(
-                    "nv::semantic::argument_type",
+                    Code::ArgumentType,
                     format!("a writable place needs type `{expected}`, found `{actual}`"),
                     expression_span(value),
                 );
@@ -308,7 +308,7 @@ impl SemanticModel {
                     .any(|(other, writing)| (*writing || *writable) && key.overlaps(other))
             }) {
                 self.report(
-                    "nv::semantic::exclusive_access",
+                    Code::ExclusiveAccess,
                     "overlapping places cannot be used in the same call when one is writable"
                         .into(),
                     expression_span(value),
@@ -457,14 +457,13 @@ impl SemanticModel {
 
     fn immutable_receiver(&mut self, method: &Text, value: &Expr) {
         let span = expression_span(value);
-        let diagnostic = crate::Diagnostic {
-            code: "nv::semantic::immutable_receiver",
-            message: format!(
+        let diagnostic = Code::ImmutableReceiver.diagnostic(
+            format!(
                 "`{}` takes `var self` and needs a writable receiver",
                 method.text
             ),
             span,
-        };
+        );
         let fix = if let Expr::Name(name) = value {
             self.visible_locals(name.span.start)
                 .find(|local| local.name == name.text)

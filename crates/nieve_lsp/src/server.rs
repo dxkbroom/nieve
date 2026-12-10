@@ -400,6 +400,7 @@ fn completion_items(
                 SymbolKind::Trait => (CompletionItemKind::INTERFACE, 2),
                 SymbolKind::Field => (CompletionItemKind::FIELD, 1),
                 SymbolKind::Constant => (CompletionItemKind::CONSTANT, 1),
+                SymbolKind::Diagnostic => (CompletionItemKind::REFERENCE, 2),
             };
             let mut insert_text_format = None;
             let text_edit = item.edit.map(|edit| {

@@ -31,7 +31,7 @@ use crate::syntax::ast::{
     Argument, Binding, BindingKind, Block, DollarKind, Expr, Function, Literal, ParameterLabel,
     SourceFile, Statement, Text, TypeKind, TypeName,
 };
-use crate::{Diagnostic, FileId, ast};
+use crate::{Code, Diagnostic, FileId, ast};
 
 use super::model::{
     BodyKey, CallableParameter, CallableSignature, Declaration, DefKey, EnumVariantSymbol,
@@ -643,7 +643,7 @@ fn infer_declared_body(
         && !scope.accepts(&actual, expected, function)
     {
         model.report(
-            "nv::semantic::return_type",
+            Code::ReturnType,
             format!("expected `{expected}`, found `{actual}`"),
             block
                 .tail
@@ -766,7 +766,7 @@ impl SemanticModel {
 
     fn missing_lang_item(&mut self, role: LangItem, span: Range<usize>) {
         self.report(
-            "nv::semantic::lang_item",
+            Code::LangItem,
             format!("missing bundled lang item `{}`", role.name()),
             span,
         );
@@ -878,6 +878,7 @@ pub(crate) fn analyze_scope(
         }
     }
     let mut operations = Operations::collect(files, &modules, &types, &mut models);
+    super::lints::declare(files, &mut models);
     let mut records = collected.records;
     let mut enumerations = collected.enumerations;
     let record_positions = collected.positions;
@@ -956,7 +957,7 @@ pub(crate) fn analyze_scope(
         for implementation in &ast.inherent_impls {
             let Some((name, _)) = implementation.target.named() else {
                 models[file].report(
-                    "nv::semantic::inherent_impl",
+                    Code::InherentImpl,
                     "inherent methods can only be added to a type defined in this package".into(),
                     implementation.target.span.clone(),
                 );
@@ -1014,7 +1015,7 @@ pub(crate) fn analyze_scope(
                 }
                 _ => {
                     models[file].report(
-                        "nv::semantic::inherent_impl",
+                        Code::InherentImpl,
                         "inherent methods can only be added to a type defined in this package"
                             .into(),
                         name.span.clone(),
@@ -1024,7 +1025,7 @@ pub(crate) fn analyze_scope(
             };
             if !modules.can_impl(file, type_file) {
                 models[file].report(
-                    "nv::semantic::inherent_impl",
+                    Code::InherentImpl,
                     "an inherent impl must be in the same package as the type".into(),
                     name.span.clone(),
                 );
@@ -1062,7 +1063,7 @@ pub(crate) fn analyze_scope(
             let Some(Type::Opaque(shape)) = types[file].type_named(declaration.name.text.as_str())
             else {
                 models[file].report(
-                    "nv::semantic::trait_bound",
+                    Code::TraitBound,
                     "type declaration bounds require an opaque type".into(),
                     declaration.name.span.clone(),
                 );
@@ -1151,7 +1152,7 @@ pub(crate) fn analyze_scope(
             }
             if !top_level && function.phase != ast::CallablePhase::Runtime {
                 models[file].report(
-                    "nv::semantic::compile_callable_owner",
+                    Code::CompileCallableOwner,
                     "compile-time callables must be declared at module scope".into(),
                     function
                         .name
@@ -1192,7 +1193,7 @@ pub(crate) fn analyze_scope(
                     info.prefers_specific_overload = true;
                 } else {
                     models[file].report(
-                        "nv::semantic::annotation",
+                        Code::Annotation,
                         "only a trusted package can declare this overload preference".into(),
                         marker.name.span.clone(),
                     );
@@ -1216,7 +1217,7 @@ pub(crate) fn analyze_scope(
                     info.comptime = true;
                 } else {
                     models[file].report(
-                        "nv::semantic::compile_time_helper",
+                        Code::CompileTimeHelper,
                         "a compile-time helper needs a module-level body, immutable parameters, and may only throw".into(),
                         marker.name.span.clone(),
                     );
@@ -1284,7 +1285,7 @@ pub(crate) fn analyze_scope(
                 *slot = Some(function.body);
             } else {
                 models[file].report(
-                    "nv::semantic::lang_item",
+                    Code::LangItem,
                     "the text literal role needs a unique public bundled literal of the declared result type".into(),
                     declaration.name.as_ref().map_or(declaration.span.clone(), |name| name.span.clone()),
                 );
@@ -1310,7 +1311,7 @@ pub(crate) fn analyze_scope(
             entry.insert(function.body);
         } else {
             models[file].report(
-                "nv::semantic::lang_item",
+                Code::LangItem,
                 "each numeric primitive can have one public literal callable".into(),
                 declaration
                     .name
@@ -1365,7 +1366,7 @@ pub(crate) fn analyze_scope(
         if function.body.is_none() && !trusted {
             for declaration in &functions[index].contracts {
                 model.report(
-                    "nv::contract::unverified",
+                    Code::ContractUnverified,
                     "a callable needs a body to verify this contract".into(),
                     function.annotations[declaration.annotation]
                         .name
@@ -1388,7 +1389,7 @@ pub(crate) fn analyze_scope(
         {
             operations.remove(operation, index);
             model.report(
-                "nv::semantic::duplicate_declaration",
+                Code::DuplicateDeclaration,
                 "this provider already declares the same operation signature".into(),
                 function
                     .name
@@ -1401,7 +1402,7 @@ pub(crate) fn analyze_scope(
             && core::bodyless_kind(function, trusted, modules.host_module(file)).is_none()
         {
             model.report(
-                "nv::semantic::invalid_intrinsic",
+                Code::InvalidIntrinsic,
                 "a bodyless callable needs an authorized compiler hook or a host implementation"
                     .into(),
                 function.span.clone(),
@@ -1712,7 +1713,7 @@ pub(crate) fn analyze_scope(
                     .is_some()
                 {
                     models[file].report(
-                        "nv::semantic::duplicate_binding",
+                        Code::DuplicateBinding,
                         format!("constant `{}` is already declared", name.text),
                         name.span.clone(),
                     );
@@ -2060,6 +2061,11 @@ impl PackageScope {
         permission: ProjectPermission,
     ) -> bool {
         self.modules.has_permission(file, permission)
+    }
+
+    /// The `compiler::lang` role of the bundled attribute `name` names, as written.
+    pub(crate) fn attribute_name_role(&self, name: &str) -> Option<Name> {
+        self.modules.attribute_role(name)
     }
 
     pub(crate) fn module_reference(&self, file: usize, path: Name) -> Option<FileId> {
@@ -2536,13 +2542,12 @@ fn build_families(
                 } else {
                     format!("function `{name}`")
                 };
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::duplicate_declaration",
-                    message: format!(
-                        "{subject} has the same call signature as a previous declaration"
-                    ),
-                    span: declared_name.span.clone(),
-                });
+                models[file]
+                    .diagnostics
+                    .push(Code::DuplicateDeclaration.diagnostic(
+                        format!("{subject} has the same call signature as a previous declaration"),
+                        declared_name.span.clone(),
+                    ));
             }
         }
         families.insert(*name, members);
@@ -2635,11 +2640,12 @@ fn build_function(
         .enumerate()
         .map(|(parameter, name)| {
             if !seen_types.insert(name.text) {
-                model.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::duplicate_type_parameter",
-                    message: format!("type parameter `{}` is declared more than once", name.text),
-                    span: name.span.clone(),
-                });
+                model
+                    .diagnostics
+                    .push(Code::DuplicateTypeParameter.diagnostic(
+                        format!("type parameter `{}` is declared more than once", name.text),
+                        name.span.clone(),
+                    ));
             }
             if owner.is_none() {
                 model.declarations.push(Declaration {
@@ -2662,7 +2668,7 @@ fn build_function(
         .filter_map(|parameter| {
             if !seen_types.insert(parameter.text) {
                 model.report(
-                    "nv::semantic::duplicate_type_parameter",
+                    Code::DuplicateTypeParameter,
                     format!(
                         "`{}` is declared more than once as a generic parameter",
                         parameter.text
@@ -2730,7 +2736,7 @@ fn build_function(
             && let Some(default) = &parameter.default
         {
             model.report(
-                "nv::semantic::var_parameter_default",
+                Code::VarParameterDefault,
                 "a writable-place parameter cannot have a default value".into(),
                 expression_span(default),
             );
@@ -2780,11 +2786,10 @@ fn build_function(
         if let Some(binding) = &parameter.binding
             && !seen.insert(binding.text)
         {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::duplicate_binding",
-                message: format!("parameter `{}` is declared more than once", binding.text),
-                span: binding.span.clone(),
-            });
+            model.diagnostics.push(Code::DuplicateBinding.diagnostic(
+                format!("parameter `{}` is declared more than once", binding.text),
+                binding.span.clone(),
+            ));
         }
     }
 
@@ -2858,7 +2863,7 @@ fn build_function(
                 .is_some_and(|effects| effects.may_suspend() || !effects.projections.is_empty()))
     {
         model.report(
-            "nv::semantic::resource_callable",
+            Code::ResourceCallable,
             format!("a resource callable requires a body returning its declared `{}` role and may only throw", role.name()),
             function.name.as_ref().map_or(function.span.clone(), |name| name.span.clone()),
         );
@@ -2876,7 +2881,7 @@ fn build_function(
                 .is_some_and(|effects| effects.may_suspend() || !effects.projections.is_empty()))
     {
         model.report(
-            "nv::semantic::literal_declaration",
+            Code::LiteralDeclaration,
             "a literal callable requires a body, a return type, and one unlabeled source literal parameter; only throws are allowed".into(),
             function.name.as_ref().map_or(function.span.clone(), |name| name.span.clone()),
         );
@@ -2908,7 +2913,7 @@ fn build_function(
             );
         } else {
             model.report(
-                "nv::semantic::unknown_effect",
+                Code::UnknownEffect,
                 format!(
                     "unknown associated effect `{}` in the function bounds",
                     projection.text
@@ -2995,7 +3000,7 @@ impl SemanticModel {
             && !scope.accepts(&actual, expected, function)
         {
             self.report(
-                "nv::semantic::default_type",
+                Code::DefaultType,
                 format!("expected `{expected}`, found `{actual}`"),
                 expression_span(expression),
             );
@@ -3248,7 +3253,7 @@ impl SemanticModel {
             if probe
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "nv::semantic::collection_inference")
+                .any(|d| d.code == Code::CollectionInference)
             {
                 let more = super::inference::infer_arguments(
                     target,
@@ -3290,7 +3295,7 @@ impl SemanticModel {
     ) -> Option<EffectSet> {
         if self.core.effect_operator(application.operator.text) != Some(operator) {
             self.report(
-                "nv::semantic::unknown_effect",
+                Code::UnknownEffect,
                 format!(
                     "unknown effect operator `{}` in this position",
                     application.operator.text
@@ -3301,7 +3306,7 @@ impl SemanticModel {
         }
         let Some(effect) = types.effect_named(application.operand.text) else {
             self.report(
-                "nv::semantic::unknown_effect",
+                Code::UnknownEffect,
                 format!("unknown effect `{}`", application.operand.text),
                 application.operand.span.clone(),
             );
@@ -3343,7 +3348,7 @@ impl SemanticModel {
                 effects.insert_projection(projection.text);
             } else {
                 self.report(
-                    "nv::semantic::unknown_effect",
+                    Code::UnknownEffect,
                     format!("unknown effect `{}`", projection.text),
                     projection.span.clone(),
                 );
@@ -3427,7 +3432,7 @@ impl SemanticModel {
                         .is_some_and(|signature| signature.function_type)
                 }) {
                     self.report(
-                        "nv::semantic::annotation",
+                        Code::Annotation,
                         "this attribute does not target function types".into(),
                         annotation.name.span.clone(),
                     );
@@ -3491,7 +3496,7 @@ impl SemanticModel {
             let arity = info.parameters.len();
             if arguments.len() != arity {
                 self.report(
-                    "nv::semantic::type_argument_count",
+                    Code::TypeArgumentCount,
                     format!("`{}` expects {arity} type arguments", name.text),
                     ty.span.clone(),
                 );
@@ -3555,7 +3560,7 @@ impl SemanticModel {
             {
                 if !arguments.is_empty() {
                     self.report(
-                        "nv::semantic::type_argument_count",
+                        Code::TypeArgumentCount,
                         format!("`{}` does not accept type arguments", name.text),
                         ty.span.clone(),
                     );
@@ -3572,7 +3577,7 @@ impl SemanticModel {
         }
         if !arguments.is_empty() {
             self.report(
-                "nv::semantic::type_argument_count",
+                Code::TypeArgumentCount,
                 format!("`{}` does not accept type arguments", name.text),
                 ty.span.clone(),
             );
@@ -3609,7 +3614,7 @@ impl SemanticModel {
                 }
                 if arguments.len() != shape.arity {
                     self.report(
-                        "nv::semantic::type_argument_count",
+                        Code::TypeArgumentCount,
                         format!("`{}` expects {} type arguments", name.text, shape.arity),
                         ty.span.clone(),
                     );
@@ -3630,7 +3635,7 @@ impl SemanticModel {
                     let slot = label.text;
                     if !seen.insert(slot) {
                         self.report(
-                            "nv::semantic::trait_associated_argument",
+                            Code::TraitAssociatedArgument,
                             format!("duplicate associated argument `{slot}`"),
                             label.span.clone(),
                         );
@@ -3652,7 +3657,7 @@ impl SemanticModel {
                             }
                         }
                         _ => self.report(
-                            "nv::semantic::trait_associated_argument",
+                            Code::TraitAssociatedArgument,
                             format!("`{slot}` is not an associated item of this kind"),
                             label.span.clone(),
                         ),
@@ -3672,7 +3677,7 @@ impl SemanticModel {
                 }
                 if arguments.len() != enumeration.arity {
                     self.report(
-                        "nv::semantic::type_argument_count",
+                        Code::TypeArgumentCount,
                         format!(
                             "`{}` expects {} type arguments",
                             name.text, enumeration.arity
@@ -3723,7 +3728,7 @@ impl SemanticModel {
                     return ty;
                 }
                 self.report(
-                    "nv::semantic::implicit_parameter",
+                    Code::ImplicitParameter,
                     format!("`${index}` is not a parameter of the nearest lambda"),
                     span,
                 );
@@ -3734,7 +3739,7 @@ impl SemanticModel {
                     return pipe.clone();
                 }
                 self.report(
-                    "nv::semantic::pipeline_topic",
+                    Code::PipelineTopic,
                     "`$$` is only valid in a pipeline stage".into(),
                     span,
                 );
@@ -3742,7 +3747,7 @@ impl SemanticModel {
             }
             DollarKind::Hole => {
                 self.report(
-                    "nv::semantic::partial_hole",
+                    Code::PartialHole,
                     "`$` is only valid as a call argument".into(),
                     span,
                 );
@@ -3822,7 +3827,7 @@ impl SemanticModel {
     ) -> Option<Type> {
         let Some(Type::Function(function_ty)) = expected else {
             self.report(
-                "nv::semantic::untyped_lambda",
+                Code::UntypedLambda,
                 "this lambda needs an expected function type".into(),
                 block.span.clone(),
             );
@@ -3831,7 +3836,7 @@ impl SemanticModel {
         let implicit = implicit_indices_in_block(block);
         if !parameters.is_empty() && !implicit.is_empty() {
             self.report(
-                "nv::semantic::mixed_lambda_parameters",
+                Code::MixedLambdaParameters,
                 "a lambda cannot mix explicit parameters with `$n`".into(),
                 block.span.clone(),
             );
@@ -3839,7 +3844,7 @@ impl SemanticModel {
         let arity = function_ty.parameters.len();
         if !parameters.is_empty() && parameters.len() != arity {
             self.report(
-                "nv::semantic::lambda_arity",
+                Code::LambdaArity,
                 format!("expected {arity} parameters, found {}", parameters.len()),
                 block.span.clone(),
             );
@@ -3848,7 +3853,7 @@ impl SemanticModel {
             && index as usize >= arity
         {
             self.report(
-                "nv::semantic::lambda_arity",
+                Code::LambdaArity,
                 format!("`${index}` is past the expected arity {arity}"),
                 block.span.clone(),
             );
@@ -3876,7 +3881,7 @@ impl SemanticModel {
                 };
                 if expected.is_some_and(|expected| expected.mutable != parameter.mutable) {
                     self.report(
-                        "nv::semantic::lambda_parameter_mode",
+                        Code::LambdaParameterMode,
                         "the lambda parameter must have the same writable mode as its expected parameter".into(),
                         parameter.span.clone(),
                     );
@@ -3974,7 +3979,7 @@ impl SemanticModel {
             && !scope.accepts(actual, expected_return, body.function)
         {
             self.report(
-                "nv::semantic::return_type",
+                Code::ReturnType,
                 format!("expected `{expected_return}`, found `{actual}`"),
                 block
                     .tail
@@ -4118,7 +4123,7 @@ impl SemanticModel {
                             && !ty.is_never()
                         {
                             self.report(
-                                "nv::semantic::let_else_must_diverge",
+                                Code::LetElseMustDiverge,
                                 format!("the `else` block must have type `Never`, found `{ty}`"),
                                 branch
                                     .tail
@@ -4179,7 +4184,7 @@ impl SemanticModel {
                             });
                         } else {
                             self.report(
-                                "nv::semantic::duplicate_binding",
+                                Code::DuplicateBinding,
                                 format!("local `{}` is already declared in this block", name.text),
                                 name.span.clone(),
                             );
@@ -4208,7 +4213,7 @@ impl SemanticModel {
                     if let (Some(target), Some((expected, writable))) = (target, place.as_ref()) {
                         if expected.is_some() && !*writable {
                             self.report(
-                                "nv::semantic::immutable_assignment",
+                                Code::ImmutableAssignment,
                                 "assignment requires a writable binding and writable fields".into(),
                                 expression_span(target),
                             );
@@ -4218,7 +4223,7 @@ impl SemanticModel {
                             && !scope.accepts(actual, expected, body.function)
                         {
                             self.report(
-                                "nv::semantic::assignment_type",
+                                Code::AssignmentType,
                                 format!("expected `{expected}`, found `{actual}`"),
                                 expression_span(value),
                             );
@@ -4284,7 +4289,7 @@ impl SemanticModel {
 
     fn unreachable(&mut self, span: Range<usize>) {
         self.report(
-            "nv::semantic::unreachable_code",
+            Code::UnreachableCode,
             "this code is unreachable".into(),
             span,
         );
@@ -4308,7 +4313,7 @@ impl SemanticModel {
         if let Some(value) = &binding.value {
             if binding.kind == BindingKind::Const && !self.constant_expression(value, body, scope) {
                 self.report(
-                    "nv::semantic::nonconstant_initializer",
+                    Code::NonconstantInitializer,
                     "const requires a literal or an earlier constant".into(),
                     expression_span(value),
                 );
@@ -4330,7 +4335,12 @@ impl SemanticModel {
                 if binding.ty.is_some()
                     && matches!(value, Expr::TypedLiteral { .. } | Expr::TypedText { .. })
                 {
-                    self.report("nv::semantic::typed_literal_annotation", "a binding initialized directly by a typed literal cannot have a type annotation".into(), expression_span(value));
+                    self.report(
+                        Code::TypedLiteralAnnotation,
+                        "a binding initialized directly by a typed literal cannot have a type annotation"
+                            .into(),
+                        expression_span(value),
+                    );
                 }
                 actual = self.resolve_expected(value, expected.as_ref(), body, scope);
                 if expected.is_none()
@@ -4340,7 +4350,7 @@ impl SemanticModel {
                     && indices.len() > 1
                 {
                     self.report(
-                        "nv::semantic::ambiguous_call",
+                        Code::AmbiguousCall,
                         format!(
                             "`{}` is ambiguous between {} overloads",
                             name.text,
@@ -4354,14 +4364,14 @@ impl SemanticModel {
                 if let Some(errors) = actual.throws_beyond(expected) {
                     for error in errors {
                         self.report(
-                            "nv::semantic::escaping_error",
+                            Code::EscapingError,
                             escaping_function_message(&error, expected),
                             expression_span(value),
                         );
                     }
                 } else if !scope.accepts(actual, expected, body.function) {
                     self.report(
-                        "nv::semantic::binding_type",
+                        Code::BindingType,
                         format!("expected `{expected}`, found `{actual}`"),
                         expression_span(value),
                     );
@@ -4480,7 +4490,7 @@ impl SemanticModel {
         }
         let Type::Struct(shape) = &base else {
             self.report(
-                "nv::semantic::unknown_field",
+                Code::UnknownField,
                 format!("type `{base}` has no field `{}`", name.text),
                 name.span.clone(),
             );
@@ -4513,7 +4523,7 @@ impl SemanticModel {
             return (ty, mutable);
         }
         self.report(
-            "nv::semantic::unknown_field",
+            Code::UnknownField,
             format!("type `{base}` has no field `{}`", name.text),
             name.span.clone(),
         );
@@ -4564,7 +4574,7 @@ impl SemanticModel {
                 }
                 [] => {
                     self.report(
-                        "nv::semantic::no_match",
+                        Code::NoMatch,
                         format!(
                             "no overload of `{}` matches the expected function type",
                             name.text
@@ -4575,7 +4585,7 @@ impl SemanticModel {
                 }
                 _ => {
                     self.report(
-                        "nv::semantic::ambiguous_call",
+                        Code::AmbiguousCall,
                         format!(
                             "`{}` is ambiguous between {} overloads",
                             name.text,
@@ -4588,7 +4598,7 @@ impl SemanticModel {
             };
         }
         self.report(
-            "nv::semantic::not_callable",
+            Code::NotCallable,
             format!("`{}` is a method; call it with ()", name.text),
             name.span.clone(),
         );
@@ -4640,7 +4650,7 @@ impl SemanticModel {
         if methods.is_empty() {
             if self.has_field(receiver.as_ref(), name, scope) {
                 self.report(
-                    "nv::semantic::not_callable",
+                    Code::NotCallable,
                     format!("`{}` is a field, not a method", name.text),
                     name.span.clone(),
                 );
@@ -4648,11 +4658,10 @@ impl SemanticModel {
                 let ty = receiver
                     .as_ref()
                     .map_or_else(|| "?".to_owned(), ToString::to_string);
-                let diagnostic = Diagnostic {
-                    code: "nv::semantic::unknown_method",
-                    message: format!("no method `{}` on `{ty}`", name.text),
-                    span: name.span.clone(),
-                };
+                let diagnostic = Code::UnknownMethod.diagnostic(
+                    format!("no method `{}` on `{ty}`", name.text),
+                    name.span.clone(),
+                );
                 if let (Some(Type::Trait(trait_type)), Expr::Name(binding)) = (&receiver, base) {
                     self.collection_storage_fix(trait_type, binding, name.text, scope, &diagnostic);
                 }
@@ -4687,12 +4696,8 @@ impl SemanticModel {
         )
     }
 
-    pub(super) fn report(&mut self, code: &'static str, message: String, span: Range<usize>) {
-        self.diagnostics.push(Diagnostic {
-            code,
-            message,
-            span,
-        });
+    pub(super) fn report(&mut self, code: Code, message: String, span: Range<usize>) {
+        self.diagnostics.push(code.diagnostic(message, span));
     }
 
     fn resolve_local(&mut self, name: &Text) -> Option<Option<Type>> {
@@ -4762,7 +4767,7 @@ impl SemanticModel {
         let default = self.core.literal_default(kind);
         if default.is_none() {
             self.report(
-                "nv::semantic::lang_item",
+                Code::LangItem,
                 format!("missing bundled lang item `{}`", kind.role()),
                 span.clone(),
             );
@@ -4788,7 +4793,7 @@ impl SemanticModel {
             Some(true) => Some(Type::Builtin(primitive)),
             Some(false) => {
                 self.report(
-                    "nv::semantic::numeric_literal",
+                    Code::NumericLiteral,
                     format!("numeric literal is out of range for `{name}`"),
                     value.span.clone(),
                 );
@@ -4802,7 +4807,7 @@ impl SemanticModel {
     fn string(&mut self, value: &Literal) -> Option<Type> {
         if let Some(span) = super::literals::string_escape_error(value.text.as_str()) {
             self.report(
-                "nv::syntax::string_escape",
+                Code::SyntaxStringEscape,
                 "invalid string escape".into(),
                 value.span.start + span.start..value.span.start + span.end,
             );
@@ -4848,7 +4853,7 @@ impl SemanticModel {
             }
             _ => {
                 self.report(
-                    "nv::semantic::pipeline_stage",
+                    Code::PipelineStage,
                     "this pipeline stage cannot accept the inserted value".into(),
                     span.clone(),
                 );
@@ -4869,7 +4874,7 @@ impl SemanticModel {
         let left_ty = self.resolve_expression(left, body, scope);
         let Some(Type::Function(left_fn)) = left_ty else {
             self.report(
-                "nv::semantic::composition_stage",
+                Code::CompositionStage,
                 "the left-hand side of `>>` must be a callable".into(),
                 expression_span(left),
             );
@@ -4879,14 +4884,14 @@ impl SemanticModel {
         let stage_ty = self.resolve_expected(stage, stage_expected.as_ref(), body, scope);
         let Some(Type::Function(right_fn)) = stage_ty else {
             self.report(
-                "nv::semantic::composition_stage",
+                Code::CompositionStage,
                 "this composition stage cannot accept the previous result".into(),
                 span.clone(),
             );
             return None;
         };
         if let Some(message) = composition_mismatch(&left_fn, &right_fn) {
-            self.report("nv::semantic::composition_stage", message, span.clone());
+            self.report(Code::CompositionStage, message, span.clone());
             return None;
         }
         let mut effects = left_fn.effects.clone();
@@ -4986,7 +4991,7 @@ impl SemanticModel {
                     self.prepare_arguments(arguments, body, scope, false);
                 let Some(owner) = function.owner.filter(|_| body.initializer_body) else {
                     self.report(
-                        "nv::semantic::invalid_field_construction",
+                        Code::InvalidFieldConstruction,
                         "Self field construction is available inside an initializer body".into(),
                         span.clone(),
                     );
@@ -5024,7 +5029,7 @@ impl SemanticModel {
                     )
                 } else if !implicit_indices_in_block(block).is_empty() {
                     self.report(
-                        "nv::semantic::untyped_lambda",
+                        Code::UntypedLambda,
                         "this lambda needs an expected function type".into(),
                         block.span.clone(),
                     );
@@ -5064,7 +5069,7 @@ impl SemanticModel {
                     )
                 } else {
                     self.report(
-                        "nv::semantic::untyped_lambda",
+                        Code::UntypedLambda,
                         "this lambda needs an expected function type".into(),
                         span.clone(),
                     );
@@ -5083,7 +5088,7 @@ impl SemanticModel {
                     };
                     if *parameter >= body.parameters {
                         self.report(
-                            "nv::semantic::default_parameter_scope",
+                            Code::DefaultParameterScope,
                             format!(
                                 "default cannot refer to parameter `{}` before it is bound",
                                 name.text
@@ -5154,7 +5159,7 @@ impl SemanticModel {
                             }
                             [] => {
                                 self.report(
-                                    "nv::semantic::no_match",
+                                    Code::NoMatch,
                                     format!(
                                         "no overload of `{}` matches the expected function type",
                                         name.text
@@ -5164,7 +5169,7 @@ impl SemanticModel {
                             }
                             _ => {
                                 self.report(
-                                    "nv::semantic::ambiguous_call",
+                                    Code::AmbiguousCall,
                                     format!(
                                         "`{}` is ambiguous between {} overloads",
                                         name.text,
@@ -5182,11 +5187,10 @@ impl SemanticModel {
                 } else if let Some(result) = self.resolve_variant_name(name, expected, scope) {
                     return result;
                 } else {
-                    self.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::unknown_name",
-                        message: format!("unknown name `{}`", name.text),
-                        span: name.span.clone(),
-                    });
+                    self.diagnostics.push(
+                        Code::UnknownName
+                            .diagnostic(format!("unknown name `{}`", name.text), name.span.clone()),
+                    );
                 }
                 None
             }
@@ -5321,11 +5325,10 @@ impl SemanticModel {
     ) -> Option<Type> {
         let callee = call.callee;
         let Type::Function(function) = ty? else {
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::not_callable",
-                message: format!("`{}` is a {kind}, not a function", callee.text),
-                span: callee.span.clone(),
-            });
+            self.diagnostics.push(Code::NotCallable.diagnostic(
+                format!("`{}` is a {kind}, not a function", callee.text),
+                callee.span.clone(),
+            ));
             return None;
         };
         if let Some((code, message)) = pipeline_insertion_error(
@@ -5347,19 +5350,18 @@ impl SemanticModel {
             let code = if call.arguments.len() > function.parameters.len()
                 || call.arguments.len() < required
             {
-                "nv::semantic::argument_count"
+                Code::ArgumentCount
             } else {
-                "nv::semantic::argument_label"
+                Code::ArgumentLabel
             };
-            self.diagnostics.push(Diagnostic {
-                code,
-                message: if code == "nv::semantic::argument_count" {
+            self.diagnostics.push(code.diagnostic(
+                if code == Code::ArgumentCount {
                     argument_count_message(function.parameters.len(), call.arguments.len())
                 } else {
                     "arguments do not match the parameter labels and required slots".into()
                 },
-                span: call.span.clone(),
-            });
+                call.span.clone(),
+            ));
             return None;
         };
         self.check_call_places(
@@ -5407,34 +5409,35 @@ impl SemanticModel {
             ) {
                 (Some(expected), Some(actual)) if expected == actual => {}
                 (Some(expected), Some(actual)) => {
-                    self.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::argument_label",
-                        message: format!(
-                            "expected label `{expected}` for argument {}, found `{actual}`",
-                            index + 1
+                    self.diagnostics.push(
+                        Code::ArgumentLabel.diagnostic(
+                            format!(
+                                "expected label `{expected}` for argument {}, found `{actual}`",
+                                index + 1
+                            ),
+                            argument
+                                .label
+                                .as_ref()
+                                .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
                         ),
-                        span: argument
-                            .label
-                            .as_ref()
-                            .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
-                    });
+                    );
                 }
                 (Some(expected), None) => {
-                    self.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::argument_label",
-                        message: format!("expected label `{expected}` for argument {}", index + 1),
-                        span: argument.span.clone(),
-                    });
+                    self.diagnostics.push(Code::ArgumentLabel.diagnostic(
+                        format!("expected label `{expected}` for argument {}", index + 1),
+                        argument.span.clone(),
+                    ));
                 }
                 (None, Some(_)) => {
-                    self.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::argument_label",
-                        message: format!("argument {} is positional", index + 1),
-                        span: argument
-                            .label
-                            .as_ref()
-                            .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
-                    });
+                    self.diagnostics.push(
+                        Code::ArgumentLabel.diagnostic(
+                            format!("argument {} is positional", index + 1),
+                            argument
+                                .label
+                                .as_ref()
+                                .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
+                        ),
+                    );
                 }
                 (None, None) => {}
             }
@@ -5459,7 +5462,7 @@ impl SemanticModel {
                 if let Some(errors) = actual.throws_beyond(expected) {
                     for error in errors {
                         self.report(
-                            "nv::semantic::escaping_error",
+                            Code::EscapingError,
                             escaping_function_message(&error, expected),
                             argument
                                 .value
@@ -5469,7 +5472,7 @@ impl SemanticModel {
                     }
                 } else if !scope.accepts(actual, expected, body.function) {
                     self.report(
-                        "nv::semantic::argument_type",
+                        Code::ArgumentType,
                         format!("expected `{expected}`, found `{actual}`"),
                         argument
                             .value
@@ -5534,7 +5537,7 @@ impl SemanticModel {
         };
         let Some(Type::Enum(enumeration)) = expected else {
             self.report(
-                "nv::semantic::cannot_infer_variant",
+                Code::CannotInferVariant,
                 format!(
                     "cannot infer the variant `.{}` without an expected type",
                     name.text
@@ -5607,7 +5610,7 @@ impl SemanticModel {
         };
         if !matches!(variant.payload, records::VariantShapePayload::Unit) {
             self.report(
-                "nv::semantic::no_match",
+                Code::NoMatch,
                 format!(
                     "variant `{}` requires a payload",
                     variant
@@ -5653,7 +5656,7 @@ impl SemanticModel {
         match &variant.payload {
             records::VariantShapePayload::Unit => {
                 self.report(
-                    "nv::semantic::no_match",
+                    Code::NoMatch,
                     format!("unit variant `{name}` takes no arguments"),
                     call.callee.span.clone(),
                 );
@@ -5666,7 +5669,7 @@ impl SemanticModel {
                     .any(|argument| argument.label.is_some())
                 {
                     self.report(
-                        "nv::semantic::unlabeled_field",
+                        Code::UnlabeledField,
                         format!("variant `{name}` takes a positional payload"),
                         call.span.clone(),
                     );
@@ -5674,7 +5677,7 @@ impl SemanticModel {
                 }
                 if call.arguments.len() != 1 {
                     self.report(
-                        "nv::semantic::no_match",
+                        Code::NoMatch,
                         argument_count_message(1, call.arguments.len()),
                         call.span.clone(),
                     );
@@ -5687,7 +5690,7 @@ impl SemanticModel {
                     bind_type(payload, actual, &mut substitutions)
                 {
                     self.report(
-                        "nv::semantic::argument_type",
+                        Code::ArgumentType,
                         format!("expected `{expected_ty}`, found `{actual}`"),
                         call.arguments[0]
                             .value
@@ -5719,7 +5722,7 @@ impl SemanticModel {
                                 bind_type(expected_ty, actual, &mut substitutions)
                             {
                                 self.report(
-                                    "nv::semantic::argument_type",
+                                    Code::ArgumentType,
                                     format!("expected `{expected_ty}`, found `{actual}`"),
                                     call.arguments[index].value.as_ref().map_or_else(
                                         || call.arguments[index].span.clone(),
@@ -5766,7 +5769,7 @@ impl SemanticModel {
                 return None;
             }
             self.report(
-                "nv::semantic::unknown_variant",
+                Code::UnknownVariant,
                 format!("unknown variant `{variant_name}`"),
                 span,
             );
@@ -5782,7 +5785,7 @@ impl SemanticModel {
             "arguments"
         };
         self.report(
-            "nv::semantic::type_argument_count",
+            Code::TypeArgumentCount,
             format!("expected {expected} type {noun}, found {actual}"),
             span,
         );
@@ -5805,7 +5808,7 @@ impl SemanticModel {
             .find_map(|(ty, name)| ty.is_none().then_some(*name))
         {
             self.report(
-                "nv::semantic::cannot_infer_type_argument",
+                Code::CannotInferTypeArgument,
                 format!(
                     "cannot infer `{name}` from the arguments. Supply an explicit type argument"
                 ),
@@ -5843,7 +5846,7 @@ impl SemanticModel {
             };
             if *parameter >= body.parameters {
                 self.report(
-                    "nv::semantic::default_parameter_scope",
+                    Code::DefaultParameterScope,
                     format!(
                         "default cannot refer to parameter `{}` before it is bound",
                         callee.text
@@ -5879,7 +5882,7 @@ impl SemanticModel {
                     kind: SymbolKind::Operation,
                 });
                 self.report(
-                    "nv::semantic::no_match",
+                    Code::NoMatch,
                     format!(
                         "no visible overload of operation `{}` accepts this receiver",
                         callee.text
@@ -5900,7 +5903,7 @@ impl SemanticModel {
         let family = if callee.text == "Self" {
             let Some(owner) = function.owner.filter(|_| body.initializer_body) else {
                 self.report(
-                    "nv::semantic::invalid_delegation",
+                    Code::InvalidDelegation,
                     "Self can delegate only inside an initializer body".into(),
                     callee.span.clone(),
                 );
@@ -5939,17 +5942,16 @@ impl SemanticModel {
         let Some(family) = family.filter(|family| !family.is_empty()) else {
             if scope.resolver.type_named(callee.text.as_str()).is_some() {
                 self.report(
-                    "nv::semantic::inaccessible_initializer",
+                    Code::InaccessibleInitializer,
                     format!("type `{}` has no accessible initializer", callee.text),
                     callee.span.clone(),
                 );
                 return None;
             }
-            self.diagnostics.push(Diagnostic {
-                code: "nv::semantic::unknown_function",
-                message: format!("unknown function `{}`", callee.text),
-                span: callee.span.clone(),
-            });
+            self.diagnostics.push(Code::UnknownFunction.diagnostic(
+                format!("unknown function `{}`", callee.text),
+                callee.span.clone(),
+            ));
             return None;
         };
 
@@ -6008,7 +6010,7 @@ impl SemanticModel {
                     .any(|parameter| parameter.label == Some(label.text) && parameter.has_default)
             }) {
                 self.report(
-                    "nv::semantic::missing_default",
+                    Code::MissingDefault,
                     format!("no overload has a default for `{}`", label.text),
                     span.clone(),
                 );
@@ -6026,20 +6028,15 @@ impl SemanticModel {
             .collect();
         if by_arity.is_empty() {
             if let [index] = family {
-                self.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::argument_count",
-                    message: argument_count_message(
-                        functions[*index].parameters.len(),
-                        arguments.len(),
-                    ),
-                    span: call_span.clone(),
-                });
+                self.diagnostics.push(Code::ArgumentCount.diagnostic(
+                    argument_count_message(functions[*index].parameters.len(), arguments.len()),
+                    call_span.clone(),
+                ));
             } else {
-                self.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::no_match",
-                    message: format!("no overload of `{}` matches this call", callee.text),
-                    span: callee.span.clone(),
-                });
+                self.diagnostics.push(Code::NoMatch.diagnostic(
+                    format!("no overload of `{}` matches this call", callee.text),
+                    callee.span.clone(),
+                ));
             }
             return None;
         }
@@ -6072,7 +6069,7 @@ impl SemanticModel {
                     .any(|parameter| parameter.has_default)
                 {
                     self.report(
-                        "nv::semantic::argument_label",
+                        Code::ArgumentLabel,
                         "arguments do not match the parameter labels and required slots".into(),
                         callee.span.clone(),
                     );
@@ -6080,11 +6077,10 @@ impl SemanticModel {
                     self.check_arguments(arguments, target);
                 }
             } else {
-                self.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::no_match",
-                    message: format!("no overload of `{}` matches this call", callee.text),
-                    span: callee.span.clone(),
-                });
+                self.diagnostics.push(Code::NoMatch.diagnostic(
+                    format!("no overload of `{}` matches this call", callee.text),
+                    callee.span.clone(),
+                ));
             }
             return None;
         }
@@ -6177,11 +6173,10 @@ impl SemanticModel {
                     self.diagnostics.push(diagnostic);
                 }
             } else {
-                self.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::no_match",
-                    message: format!("no overload of `{}` matches this call", callee.text),
-                    span: callee.span.clone(),
-                });
+                self.diagnostics.push(Code::NoMatch.diagnostic(
+                    format!("no overload of `{}` matches this call", callee.text),
+                    callee.span.clone(),
+                ));
             }
             return None;
         }
@@ -6280,15 +6275,14 @@ impl SemanticModel {
                     format!("; candidates: {}", candidates.join("; "))
                 })
                 .unwrap_or_default();
-            let diagnostic = Diagnostic {
-                code: "nv::semantic::ambiguous_call",
-                message: format!(
+            let diagnostic = Code::AmbiguousCall.diagnostic(
+                format!(
                     "call to `{}` is ambiguous between {} overloads{providers}",
                     callee.text,
                     by_types.len()
                 ),
-                span: diagnostic_span,
-            };
+                diagnostic_span,
+            );
             if let Some(operation) = operation {
                 let mut choices: Vec<_> = by_types
                     .iter()
@@ -6423,7 +6417,7 @@ impl SemanticModel {
             Some(crate::eval::Intrinsic::ReflectGet | crate::eval::Intrinsic::ReflectIsVariant)
         ) {
             self.report(
-                "nv::semantic::trait_impl",
+                Code::TraitImpl,
                 "reflected projections require a compile-time member in a derive template".into(),
                 callee.span.clone(),
             );
@@ -6627,34 +6621,35 @@ impl SemanticModel {
             ) {
                 (Some(expected), Some(actual)) if expected == actual => {}
                 (Some(expected), Some(actual)) => {
-                    self.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::argument_label",
-                        message: format!(
-                            "expected label `{expected}` for argument {}, found `{actual}`",
-                            index + 1
+                    self.diagnostics.push(
+                        Code::ArgumentLabel.diagnostic(
+                            format!(
+                                "expected label `{expected}` for argument {}, found `{actual}`",
+                                index + 1
+                            ),
+                            argument
+                                .label
+                                .as_ref()
+                                .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
                         ),
-                        span: argument
-                            .label
-                            .as_ref()
-                            .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
-                    });
+                    );
                 }
                 (Some(expected), None) => {
-                    self.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::argument_label",
-                        message: format!("expected label `{expected}` for argument {}", index + 1),
-                        span: argument.span.clone(),
-                    });
+                    self.diagnostics.push(Code::ArgumentLabel.diagnostic(
+                        format!("expected label `{expected}` for argument {}", index + 1),
+                        argument.span.clone(),
+                    ));
                 }
                 (None, Some(_)) => {
-                    self.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::argument_label",
-                        message: format!("argument {} is positional", index + 1),
-                        span: argument
-                            .label
-                            .as_ref()
-                            .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
-                    });
+                    self.diagnostics.push(
+                        Code::ArgumentLabel.diagnostic(
+                            format!("argument {} is positional", index + 1),
+                            argument
+                                .label
+                                .as_ref()
+                                .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
+                        ),
+                    );
                 }
                 (None, None) => {}
             }
@@ -6930,7 +6925,7 @@ fn is_inserted_pipe_topic(argument: &Argument) -> bool {
 fn pipeline_insertion_error(
     arguments: &[Argument],
     first_slots: impl IntoIterator<Item = (Option<Name>, bool)>,
-) -> Option<(&'static str, String)> {
+) -> Option<(Code, String)> {
     if !arguments.first().is_some_and(is_inserted_pipe_topic) {
         return None;
     }
@@ -6939,7 +6934,7 @@ fn pipeline_insertion_error(
     let slots: Vec<_> = slots.collect();
     if slots.iter().all(|(_, mutable)| *mutable) {
         return Some((
-            "nv::semantic::pipeline_var_slot",
+            Code::PipelineVarSlot,
             "a pipeline passes values; the first slot needs a writable place".into(),
         ));
     }
@@ -6956,7 +6951,7 @@ fn pipeline_insertion_error(
         }
         None => "pipeline input is inserted as the first unlabeled argument".into(),
     };
-    Some(("nv::semantic::pipeline_insertion", message))
+    Some((Code::PipelineInsertion, message))
 }
 
 fn stage_uses_topic(expression: &Expr) -> bool {
@@ -7281,20 +7276,20 @@ enum FieldError<'t> {
 }
 
 impl FieldError<'_> {
-    fn diagnostic(self, span: &Range<usize>) -> (&'static str, String, Range<usize>) {
+    fn diagnostic(self, span: &Range<usize>) -> (Code, String, Range<usize>) {
         match self {
             Self::Unlabeled(span) => (
-                "nv::semantic::unlabeled_field",
+                Code::UnlabeledField,
                 "constructor arguments require field labels".into(),
                 span,
             ),
             Self::Unknown(label) => (
-                "nv::semantic::unknown_field",
+                Code::UnknownField,
                 format!("unknown constructor field `{}`", label.text),
                 label.span.clone(),
             ),
             Self::Duplicate(label) => (
-                "nv::semantic::duplicate_field",
+                Code::DuplicateField,
                 format!(
                     "constructor field `{}` is supplied more than once",
                     label.text
@@ -7302,12 +7297,12 @@ impl FieldError<'_> {
                 label.span.clone(),
             ),
             Self::NoDefault(label) => (
-                "nv::semantic::missing_default",
+                Code::MissingDefault,
                 format!("parameter `{}` has no default", label.text),
                 label.span.clone(),
             ),
             Self::Missing(label) => (
-                "nv::semantic::missing_field",
+                Code::MissingField,
                 format!("missing required field `{label}`"),
                 span.clone(),
             ),
@@ -7735,6 +7730,7 @@ pub(crate) fn expression_span(expression: &Expr) -> Range<usize> {
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use crate::test_support::{Analyzed, diagnostics as check};
     use indoc::{formatdoc, indoc};
 
@@ -7786,7 +7782,7 @@ mod tests {
         let diagnostics = analyzed.diagnostics();
         assert!(
             diagnostics.iter().any(|diagnostic| {
-                diagnostic.code == "nv::semantic::return_type"
+                diagnostic.code == Code::ReturnType
                     && diagnostic.span == (implementation..implementation + "Token".len())
             }),
             "{diagnostics:?}"
@@ -7822,7 +7818,7 @@ mod tests {
             let diagnostics = analyzed.analysis().diagnostics(analyzed.file(path));
             assert!(
                 diagnostics.iter().any(|diagnostic| {
-                    diagnostic.code == "nv::semantic::derive_field"
+                    diagnostic.code == Code::DeriveField
                         && &text[diagnostic.span.clone()] == expected
                 }),
                 "{path}: {diagnostics:?}"
@@ -7896,19 +7892,19 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
         let cases = [
             (
                 "verify(reported: 4, verified: seal)",
-                "nv::semantic::type_argument_conflict",
+                Code::TypeArgumentConflict,
                 "argument 1 inferred `T` as `Int`, but argument 2 has type `Bool`",
                 "seal",
             ),
             (
                 "verify<Int>(reported: seal, verified: 4)",
-                "nv::semantic::type_argument_conflict",
+                Code::TypeArgumentConflict,
                 "the explicit type argument sets `T` to `Int`, but argument 1 has type `Bool`",
                 "seal",
             ),
             (
                 "verify<Int, Bool>(reported: 4, verified: 5)",
-                "nv::semantic::type_argument_count",
+                Code::TypeArgumentCount,
                 "expected 1 type argument, found 2",
                 "verify<Int, Bool>(reported: 4, verified: 5)",
             ),
@@ -7926,10 +7922,7 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
         let unresolved = indoc! {r#"
                 function read<T>() -> T { read<T>() }
                 function report() -> Int { read() }"#};
-        assert_eq!(
-            check(unresolved)[0].code,
-            "nv::semantic::cannot_infer_type_argument"
-        );
+        assert_eq!(check(unresolved)[0].code, Code::CannotInferTypeArgument);
         assert!(check(&unresolved.replace("{ read() }", "{ read<Int>() }")).is_empty());
     }
 
@@ -7938,7 +7931,7 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
         let source = "function read<T>(_ value: T) -> T { value }
 function read(_ value: Int) -> Int { value }
 function report() -> Int { read(1) }";
-        assert_eq!(check(source)[0].code, "nv::semantic::ambiguous_call");
+        assert_eq!(check(source)[0].code, Code::AmbiguousCall);
         assert!(check(&source.replace("read(1)", "read<Int>(1)")).is_empty());
     }
 
@@ -7952,33 +7945,29 @@ function report() -> Int { read(1) }";
             (
                 "Int",
                 "let result = result; result",
-                Some("nv::semantic::unknown_name"),
+                Some(Code::UnknownName),
             ),
             (
                 "Int",
                 "let result = { let inner = 1; inner }; inner",
-                Some("nv::semantic::unknown_name"),
+                Some(Code::UnknownName),
             ),
             (
                 "Int",
                 "let result = 1; let result = 2; result",
-                Some("nv::semantic::duplicate_binding"),
+                Some(Code::DuplicateBinding),
             ),
             (
                 "Bool",
                 "let result: Bool = 1; result",
-                Some("nv::semantic::binding_type"),
+                Some(Code::BindingType),
             ),
             (
                 "Int",
                 "let result: Missing = 1; result",
-                Some("nv::semantic::unknown_type"),
+                Some(Code::UnknownType),
             ),
-            (
-                "Int",
-                "let result = 1; result;",
-                Some("nv::semantic::return_type"),
-            ),
+            ("Int", "let result = 1; result;", Some(Code::ReturnType)),
         ];
         for (ty, body, expected) in cases {
             let source = format!("function example() -> {ty} {{ {body} }}");
@@ -7999,7 +7988,7 @@ function report() -> Int { read(1) }";
         assert!(
             check(invalid)
                 .iter()
-                .any(|diagnostic| diagnostic.code == "nv::syntax::unexpected_input")
+                .any(|diagnostic| diagnostic.code == Code::SyntaxUnexpectedInput)
         );
     }
 
@@ -8102,12 +8091,12 @@ function typed() -> Int { wrap(1) }";
     fn reports_name_and_call_errors() {
         let diagnostics = check("function main() -> Int { missing() }");
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::unknown_function");
+        assert_eq!(diagnostics[0].code, Code::UnknownFunction);
         assert_eq!(diagnostics[0].message, "unknown function `missing`");
 
         let diagnostics = check("function main() -> Int { missing }");
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::unknown_name");
+        assert_eq!(diagnostics[0].code, Code::UnknownName);
     }
 
     #[test]
@@ -8117,7 +8106,7 @@ function typed() -> Int { wrap(1) }";
              function main() -> Int { one() }",
         );
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::argument_count");
+        assert_eq!(diagnostics[0].code, Code::ArgumentCount);
         assert_eq!(diagnostics[0].message, "expected 1 argument, found 0");
 
         let diagnostics = check(
@@ -8125,14 +8114,14 @@ function typed() -> Int { wrap(1) }";
              function main() -> Int { one(other: 1) }",
         );
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::argument_label");
+        assert_eq!(diagnostics[0].code, Code::ArgumentLabel);
 
         let diagnostics = check(
             "function one(_ amount: Int) -> Int { amount }
              function main() -> Int { one(value: 1) }",
         );
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::argument_label");
+        assert_eq!(diagnostics[0].code, Code::ArgumentLabel);
     }
 
     #[test]
@@ -8143,7 +8132,7 @@ function typed() -> Int { wrap(1) }";
              function main() -> Int { take(other: 1) }",
         );
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::no_match");
+        assert_eq!(diagnostics[0].code, Code::NoMatch);
 
         let diagnostics = check(
             "function take(_ value: Int) -> Int { value }
@@ -8153,13 +8142,13 @@ function typed() -> Int { wrap(1) }";
         assert!(
             diagnostics
                 .iter()
-                .any(|diagnostic| diagnostic.code == "nv::semantic::ambiguous_call"),
+                .any(|diagnostic| diagnostic.code == Code::AmbiguousCall),
             "{diagnostics:?}"
         );
         assert!(
             diagnostics
                 .iter()
-                .any(|diagnostic| diagnostic.code == "nv::semantic::unknown_name"),
+                .any(|diagnostic| diagnostic.code == Code::UnknownName),
             "{diagnostics:?}"
         );
     }
@@ -8171,14 +8160,14 @@ function typed() -> Int { wrap(1) }";
              function duplicate() -> Int { 2 }",
         );
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::duplicate_declaration");
+        assert_eq!(diagnostics[0].code, Code::DuplicateDeclaration);
 
         let diagnostics = check("function main(_ value: Missing) -> Int { value }");
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::unknown_type");
+        assert_eq!(diagnostics[0].code, Code::UnknownType);
 
         let diagnostics = check("function main() -> String { 42 }");
         assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].code, "nv::semantic::return_type");
+        assert_eq!(diagnostics[0].code, Code::ReturnType);
     }
 }

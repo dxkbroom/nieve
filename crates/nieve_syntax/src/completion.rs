@@ -20,6 +20,7 @@ pub enum SymbolKind {
     BuiltinType,
     Field,
     Constant,
+    Diagnostic,
 }
 
 pub struct Completion<'a> {

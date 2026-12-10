@@ -79,7 +79,7 @@ package. Pass one of the returned `TypeRef` values as the `of:` argument to insp
 
 An attribute parameter can ask for a name in a particular namespace. Use `ModuleRef` for a
 module, `TypeRef` for a type, `CallableRef` for a callable name, `ParamRef` for a parameter of
-the annotated callable, and `LintRef` for a warning code. A `CallableRef` can represent the
+the annotated callable, and `LintRef` for a lint code. A `CallableRef` can represent the
 visible overloads of a name.
 
 ```nieve
@@ -92,6 +92,25 @@ function count() -> Int { 4 }
 
 `refs::within(source)` limits the names to the module provided by the earlier parameter
 `source`. Completion uses the expected reference type and this module.
+
+## Declared tooling attributes
+
+The bundled package declares attributes that tools and hosts will read. The checker validates
+their targets and arguments and stores their values, but does not act on them yet.
+
+```nieve
+function sql_service(_ request: String) -> String { request }
+
+#[tooling::embedded(parameter: source, service: sql_service)]
+function query(_ source: String) -> String { source }
+
+#[capability::requires("network")]
+function fetch_rates() -> Int { 1 }
+```
+
+`tooling::embedded` names the parameter that holds embedded source and the callable that serves it.
+`capability::requires` records the host authority a module, function or method expects. Use
+`lint::allow`, `lint::warn` and `lint::deny` to change the level of a lint; see the lint topic.
 
 ## Loader imports
 

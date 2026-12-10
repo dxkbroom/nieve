@@ -1,9 +1,10 @@
+use crate::Code;
 use indoc::{formatdoc, indoc};
 
-fn codes(source: &str) -> Vec<&'static str> {
+fn codes(source: &str) -> Vec<Code> {
     crate::test_support::diagnostics(source)
         .into_iter()
-        .map(|diagnostic| diagnostic.code)
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
         .collect()
 }
 
@@ -18,28 +19,22 @@ struct Retry { let limit: Int = 3, var delay: Int = INITIAL_DELAY, }";
         ),
         (
             "var policy = Retry(); policy.limit = 5; policy.limit",
-            Some("nv::semantic::immutable_assignment"),
+            Some(Code::ImmutableAssignment),
         ),
         (
             "let policy = Retry(); policy.delay = 5; policy.delay",
-            Some("nv::semantic::immutable_assignment"),
+            Some(Code::ImmutableAssignment),
         ),
         (
             "var policy = Retry(); policy = true; policy.delay",
-            Some("nv::semantic::assignment_type"),
+            Some(Code::AssignmentType),
         ),
         (
             "Retry(delay: 2, delay: 3).delay",
-            Some("nv::semantic::duplicate_field"),
+            Some(Code::DuplicateField),
         ),
-        (
-            "Retry(duration: 4).delay",
-            Some("nv::semantic::unknown_field"),
-        ),
-        (
-            "Retry(delay: true).delay",
-            Some("nv::semantic::argument_type"),
-        ),
+        ("Retry(duration: 4).delay", Some(Code::UnknownField)),
+        ("Retry(delay: true).delay", Some(Code::ArgumentType)),
     ];
     for (body, expected) in cases {
         let source = formatdoc! {r#"
@@ -55,11 +50,11 @@ struct Retry { let limit: Int = 3, var delay: Int = INITIAL_DELAY, }";
         codes(
             "struct Chunk { offset: Int, size: Int, } function make() -> Chunk { Chunk(size: 16) }"
         ),
-        ["nv::semantic::missing_field"]
+        [Code::MissingField]
     );
     assert_eq!(
         codes("const SIZE = 4; function f(SIZE: Int) -> Int { const HALF = SIZE; 0 }"),
-        ["nv::semantic::nonconstant_initializer"]
+        [Code::NonconstantInitializer]
     );
 }
 
@@ -69,7 +64,7 @@ fn omitted_defaults_bind_earlier_parameters_and_respect_inferred_types() {
 function run() -> Int { policy(3000, attempts: 5) }").is_empty());
     assert_eq!(
         codes("function policy(delay: Int = attempts, attempts: Int = 3) -> Int { delay }"),
-        ["nv::semantic::default_parameter_scope"]
+        [Code::DefaultParameterScope]
     );
     let header = "function choose<T>(_ value: T, fallback: T = 1) -> T { fallback }";
     assert!(
@@ -88,11 +83,11 @@ function run() -> Int { policy(3000, attempts: 5) }").is_empty());
         codes(&formatdoc! {r#"
             {header}
             function run() -> Bool {{ choose(true) }}"#}),
-        ["nv::semantic::default_argument_type"]
+        [Code::DefaultArgumentType]
     );
     assert_eq!(
         codes("function choose<T>(value: T = 1) -> T { value } function run() -> Int { choose() }"),
-        ["nv::semantic::cannot_infer_type_argument"]
+        [Code::CannotInferTypeArgument]
     );
     assert_eq!(
         codes(
@@ -100,7 +95,7 @@ function run() -> Int { policy(3000, attempts: 5) }").is_empty());
 function submit(job: Int, priority: Int = 0) -> Int { job }
 function run() -> Int { submit(job: 1) }"
         ),
-        ["nv::semantic::ambiguous_call"]
+        [Code::AmbiguousCall]
     );
 }
 
@@ -124,24 +119,24 @@ struct Chunk {
         codes(&formatdoc! {r#"
             {header}
             function resume() -> Chunk throws Unexpected {{ Chunk(start: 0, end: 16) }}"#}),
-        ["nv::semantic::escaping_error"]
+        [Code::EscapingError]
     );
     assert_eq!(
         codes(&formatdoc! {r#"
             {header}
             function resume() -> Chunk {{ Chunk(offset: 0, length: 16, attempts: 10) }}"#}),
-        ["nv::semantic::no_match"]
+        [Code::NoMatch]
     );
     assert_eq!(
         codes("struct Chunk { offset: Int, init(offset: Int) { Self(offset: offset) } }"),
-        ["nv::semantic::initializer_cycle"]
+        [Code::InitializerCycle]
     );
     assert_eq!(
         codes(
             "struct Invalid {} function fail() -> Int throws Invalid { throw(Invalid()) }
 function retry(count: Int = fail()) -> Int { count }"
         ),
-        ["nv::semantic::escaping_error"]
+        [Code::EscapingError]
     );
 }
 
@@ -235,7 +230,7 @@ function fail() -> Int throws Never { throw(Invalid()) }";
     assert_eq!(analysis.diagnostics(crate::FileId::new(0)).len(), 1);
     assert_eq!(
         analysis.diagnostics(crate::FileId::new(0))[0].code,
-        "nv::semantic::escaping_error"
+        Code::EscapingError
     );
 }
 
@@ -276,13 +271,13 @@ function default_float() -> Float64 { 1e5 }
     assert_eq!(crate::test_support::diagnostics(valid), []);
 
     for (expression, expected) in [
-        ("9223372036854775808", "nv::semantic::numeric_literal"),
-        ("#:UInt8(256)", "nv::semantic::numeric_literal"),
-        ("#:UInt16(-1)", "nv::semantic::numeric_literal"),
-        ("#:Int8(1.0)", "nv::semantic::numeric_literal"),
-        ("#:Float32(1e40)", "nv::semantic::numeric_literal"),
-        ("1e400", "nv::semantic::numeric_literal"),
-        (r#""\u{d800}""#, "nv::syntax::string_escape"),
+        ("9223372036854775808", Code::NumericLiteral),
+        ("#:UInt8(256)", Code::NumericLiteral),
+        ("#:UInt16(-1)", Code::NumericLiteral),
+        ("#:Int8(1.0)", Code::NumericLiteral),
+        ("#:Float32(1e40)", Code::NumericLiteral),
+        ("1e400", Code::NumericLiteral),
+        (r#""\u{d800}""#, Code::SyntaxStringEscape),
     ] {
         let source = format!("const VALUE = {expression};");
         let diagnostics = crate::test_support::diagnostics(&source);
@@ -303,7 +298,7 @@ fn a_numeric_alias_uses_the_range_in_its_literal_declaration() {
     let [diagnostic] = diagnostics.as_slice() else {
         panic!("{diagnostics:?}");
     };
-    assert_eq!(diagnostic.code, "nv::semantic::numeric_literal");
+    assert_eq!(diagnostic.code, Code::NumericLiteral);
     assert_eq!(
         diagnostic.message,
         "numeric literal is out of range for `Byte`"
@@ -356,22 +351,13 @@ function nested() -> Map<String, List<Int>> {
         function outside(_ value: Element) -> Unit {{}}"#};
     let diagnostics = crate::test_support::diagnostics(&outside);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert_eq!(diagnostics[0].code, "nv::semantic::unknown_type");
+    assert_eq!(diagnostics[0].code, Code::UnknownType);
 
     for (body, code) in [
-        ("let values = [];", "nv::semantic::collection_inference"),
-        (
-            "let values = [1, true];",
-            "nv::semantic::collection_item_type",
-        ),
-        (
-            "let values: Set<UInt16> = [80];",
-            "nv::semantic::collection_item_type",
-        ),
-        (
-            "let values = Set [1: 2];",
-            "nv::semantic::collection_target",
-        ),
+        ("let values = [];", Code::CollectionInference),
+        ("let values = [1, true];", Code::CollectionItemType),
+        ("let values: Set<UInt16> = [80];", Code::CollectionItemType),
+        ("let values = Set [1: 2];", Code::CollectionTarget),
     ] {
         let source = format!("function invalid() -> Unit {{ {body} }}");
         let diagnostics = crate::test_support::diagnostics(&source);
@@ -401,10 +387,7 @@ function invalid() -> Int { required(value: default) }
             .iter()
             .map(|diagnostic| diagnostic.code)
             .collect::<Vec<_>>(),
-        [
-            "nv::semantic::ambiguous_call",
-            "nv::semantic::missing_default"
-        ],
+        [Code::AmbiguousCall, Code::MissingDefault],
         "{diagnostics:?}"
     );
     let start = source.find("choose(width: 800);").unwrap();
@@ -418,7 +401,7 @@ function invalid() -> Int { required(value: default) }
         assert!(
             !crate::test_support::diagnostics(&edited)
                 .iter()
-                .any(|diagnostic| diagnostic.code == "nv::semantic::ambiguous_call")
+                .any(|diagnostic| diagnostic.code == Code::AmbiguousCall)
         );
     }
 }
@@ -479,7 +462,7 @@ function thumbnail(_ image: Image) -> Image { image |> resize(square: 25) }
 ";
     let diagnostics = crate::test_support::diagnostics(source);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert_eq!(diagnostics[0].code, "nv::semantic::duplicate_declaration");
+    assert_eq!(diagnostics[0].code, Code::DuplicateDeclaration);
 }
 
 #[test]
@@ -504,10 +487,7 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
     let analysis = analyzed.analysis();
     let file = analyzed.file("app/src/main.nv");
     assert_eq!(analysis.diagnostics(file).len(), 1);
-    assert_eq!(
-        analysis.diagnostics(file)[0].code,
-        "nv::semantic::ambiguous_call"
-    );
+    assert_eq!(analysis.diagnostics(file)[0].code, Code::AmbiguousCall);
     let fixes = analysis.call_fixes(file, start..start + "resize".len());
     assert_eq!(
         fixes
@@ -543,17 +523,17 @@ function name(_ value: Text, at path: files::Path) -> nv::text::Text { value }
     assert_eq!(codes(source), [] as [&str; 0]);
     assert_eq!(
         codes("function name(_ value: Text) -> Path { value }"),
-        ["nv::semantic::unknown_type", "nv::semantic::unknown_type"]
+        [Code::UnknownType, Code::UnknownType]
     );
     assert_eq!(
         codes(indoc! {r#"
             #![scope::import(nv::text, types: [Text])]
             struct Text { value: Int }"#}),
-        ["nv::semantic::import_conflict"]
+        [Code::ImportConflict]
     );
     assert_eq!(
         codes("#![scope::import(nv::text, types: [Missing])]"),
-        ["nv::semantic::unknown_member"]
+        [Code::UnknownMember]
     );
 }
 
@@ -587,7 +567,7 @@ function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> 
 ";
     let diagnostics = crate::test_support::diagnostics(source);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert_eq!(diagnostics[0].code, "nv::semantic::shadows_prelude");
+    assert_eq!(diagnostics[0].code, Code::ShadowsPrelude);
     assert!(diagnostics[0].is_warning());
     assert_eq!(&source[diagnostics[0].span.clone()], "Option");
     assert!(diagnostics[0].message.contains("`nv::outcome::Option`"));
@@ -615,7 +595,7 @@ fn a_struct_can_shadow_a_non_generic_prelude_type() {
 function flag(_ value: Int) -> Bool { value.flag }
 function count() -> nv::num::Int { 1 }
 ";
-    assert_eq!(codes(source), ["nv::semantic::shadows_prelude"]);
+    assert_eq!(codes(source), [Code::ShadowsPrelude]);
 }
 
 #[test]
@@ -624,17 +604,14 @@ fn callables_shadow_prelude_members_with_a_warning() {
 function joined() -> String { add(\"a\", \"b\") }
 function sum() -> Int { nv::op::add(1, 2) }
 ";
-    assert_eq!(codes(source), ["nv::semantic::shadows_prelude"]);
+    assert_eq!(codes(source), [Code::ShadowsPrelude]);
     assert_eq!(
         codes(indoc! {r#"
                 function sum() -> Int { add(1, 2) }
                 function add(_ text: String) -> String { text }"#}),
-        [
-            "nv::semantic::argument_count",
-            "nv::semantic::shadows_prelude"
-        ]
+        [Code::ArgumentCount, Code::ShadowsPrelude]
     );
-    assert_eq!(codes("operation throw;"), ["nv::semantic::shadows_prelude"]);
+    assert_eq!(codes("operation throw;"), [Code::ShadowsPrelude]);
 }
 
 #[test]
@@ -656,7 +633,7 @@ fn the_nv_root_is_reserved() {
     let source = "#![scope::import(nv::text, as: nv)]
 function size() -> nv::num::Int { 1 }
 ";
-    assert_eq!(codes(source), ["nv::semantic::reserved_name"]);
+    assert_eq!(codes(source), [Code::ReservedName]);
 }
 
 #[test]
@@ -692,35 +669,35 @@ fn constructs_qualified_enum_variants() {
     let errors = [
         (
             "function missing() -> Event { Event::Moved(x: 0) }",
-            "nv::semantic::missing_field",
+            Code::MissingField,
         ),
         (
             "function unknown() -> Event { Event::Moved(x: 0, y: 1, z: 2) }",
-            "nv::semantic::unknown_field",
+            Code::UnknownField,
         ),
         (
             "function unlabeled() -> Event { Event::Moved(0, 1) }",
-            "nv::semantic::unlabeled_field",
+            Code::UnlabeledField,
         ),
         (
             "function payload() -> Event { Event::Moved(x: 0, y: true) }",
-            "nv::semantic::argument_type",
+            Code::ArgumentType,
         ),
         (
             "function variant() -> Color { Color::Orange }",
-            "nv::semantic::unknown_variant",
+            Code::UnknownVariant,
         ),
         (
             "function parens() -> Color { Color::Blue() }",
-            "nv::semantic::no_match",
+            Code::NoMatch,
         ),
         (
             "function empty() -> Slot<Int> { let nickname = Slot::Empty; nickname }",
-            "nv::semantic::cannot_infer_type_argument",
+            Code::CannotInferTypeArgument,
         ),
         (
             "function filled() -> Slot<Int> { Slot::Filled(true) }",
-            "nv::semantic::argument_type",
+            Code::ArgumentType,
         ),
     ];
     for (body, expected) in errors {
@@ -757,15 +734,15 @@ fn constructs_contextual_variant_shorthand() {
     let errors = [
         (
             "function needs_annotation() -> Slot<Int> { let nickname = .Empty; nickname }",
-            "nv::semantic::cannot_infer_variant",
+            Code::CannotInferVariant,
         ),
         (
             "function missing() -> Slot<Int> { .Gone }",
-            "nv::semantic::unknown_variant",
+            Code::UnknownVariant,
         ),
         (
             "function payload() -> Slot<Int> { .Filled(true) }",
-            "nv::semantic::argument_type",
+            Code::ArgumentType,
         ),
     ];
     for (body, expected) in errors {
@@ -798,7 +775,7 @@ function rejected() -> Result<String, InvalidConfig> { .Err(InvalidConfig(messag
     }
     assert_eq!(
         codes("function needs_annotation() -> Option<String> { let nickname = .None; nickname }"),
-        ["nv::semantic::cannot_infer_variant"]
+        [Code::CannotInferVariant]
     );
 }
 
@@ -1041,7 +1018,7 @@ fn a_free_function_or_unknown_name_is_not_a_method() {
                 user.unknown()
             }}
         "#}),
-        ["nv::semantic::unknown_method"]
+        [Code::UnknownMethod]
     );
     assert_eq!(
         codes(&formatdoc! {r#"
@@ -1050,7 +1027,7 @@ fn a_free_function_or_unknown_name_is_not_a_method() {
                 user.label("guest")
             }}
         "#}),
-        ["nv::semantic::unknown_method"]
+        [Code::UnknownMethod]
     );
 }
 
@@ -1063,7 +1040,7 @@ fn a_field_is_not_called_and_a_method_is_not_a_field() {
                 user.name()
             }}
         "#}),
-        ["nv::semantic::not_callable"]
+        [Code::NotCallable]
     );
     assert_eq!(
         codes(&formatdoc! {r#"
@@ -1072,7 +1049,7 @@ fn a_field_is_not_called_and_a_method_is_not_a_field() {
                 user.display_name
             }}
         "#}),
-        ["nv::semantic::not_callable"]
+        [Code::NotCallable]
     );
 }
 

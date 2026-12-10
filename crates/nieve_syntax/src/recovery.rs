@@ -80,23 +80,23 @@ fn missing_recovered_part(node: Node<'_>) -> Option<(usize, &'static str)> {
 
 fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
     if let Some((offset, message)) = attribute::missing_part(node) {
-        diagnostics.push(Diagnostic {
-            code: "nv::syntax::missing_token",
-            message: message.to_owned(),
-            span: offset..offset,
-        });
+        diagnostics.push(Diagnostic::error(
+            "nv::syntax::missing_token",
+            message.to_owned(),
+            offset..offset,
+        ));
     } else if node.is_missing() {
-        diagnostics.push(Diagnostic {
-            code: "nv::syntax::missing_token",
-            message: missing_token_message(node),
-            span: node.byte_range(),
-        });
+        diagnostics.push(Diagnostic::error(
+            "nv::syntax::missing_token",
+            missing_token_message(node),
+            node.byte_range(),
+        ));
     } else if node.is_error() {
-        diagnostics.push(Diagnostic {
-            code: "nv::syntax::unexpected_input",
-            message: "unexpected input".to_owned(),
-            span: node.byte_range(),
-        });
+        diagnostics.push(Diagnostic::error(
+            "nv::syntax::unexpected_input",
+            "unexpected input".to_owned(),
+            node.byte_range(),
+        ));
     } else if node.kind() == "identifier"
         && let Some(keyword) = node.child(0)
     {
@@ -110,14 +110,14 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
             return;
         }
         // Ordinary identifiers are leaves. A recovered reserved word wraps its token.
-        diagnostics.push(Diagnostic {
-            code: "nv::syntax::reserved_keyword",
-            message: format!(
+        diagnostics.push(Diagnostic::error(
+            "nv::syntax::reserved_keyword",
+            format!(
                 "`{}` is reserved and cannot be used as an identifier",
                 keyword.kind()
             ),
-            span: node.byte_range(),
-        });
+            node.byte_range(),
+        ));
     } else if node.child_count() != 0 {
         // The grammar also produces nodes for some incomplete constructs.
         let start = diagnostics.len();
@@ -131,20 +131,20 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
                 .child_by_field_name("value")
                 .and_then(|value| value.child_by_field_name("trailing_lambda"))
         {
-            diagnostics.push(Diagnostic {
-                code: "nv::syntax::unexpected_input",
-                message: "put the lambda inside the call's parentheses before `else`".into(),
-                span: lambda.byte_range(),
-            });
+            diagnostics.push(Diagnostic::error(
+                "nv::syntax::unexpected_input",
+                "put the lambda inside the call's parentheses before `else`",
+                lambda.byte_range(),
+            ));
         }
         if diagnostics.len() == start
             && let Some((offset, message)) = missing_recovered_part(node)
         {
-            diagnostics.push(Diagnostic {
-                code: "nv::syntax::missing_token",
-                message: message.to_owned(),
-                span: offset..offset,
-            });
+            diagnostics.push(Diagnostic::error(
+                "nv::syntax::missing_token",
+                message.to_owned(),
+                offset..offset,
+            ));
         }
     }
 }

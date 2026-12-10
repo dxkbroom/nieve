@@ -1,9 +1,10 @@
+use crate::Code;
 use indoc::indoc;
 
-fn codes(source: &str) -> Vec<&'static str> {
+fn codes(source: &str) -> Vec<Code> {
     crate::test_support::diagnostics(source)
         .into_iter()
-        .map(|diagnostic| diagnostic.code)
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
         .collect()
 }
 
@@ -60,10 +61,7 @@ fn remaining_parameters_keep_their_labels() {
 
 #[test]
 fn a_hole_outside_a_call_argument_is_an_error() {
-    assert_eq!(
-        codes("function run() -> Int { $ }"),
-        ["nv::semantic::partial_hole"]
-    );
+    assert_eq!(codes("function run() -> Int { $ }"), [Code::PartialHole]);
 }
 
 #[test]
@@ -104,7 +102,7 @@ fn bound_argument_effects_belong_to_construction() {
                 send_message($, token: load_token())
             }
         "#}),
-        ["nv::semantic::escaping_error"]
+        [Code::EscapingError]
     );
     assert!(
         codes(indoc! {r#"
@@ -156,5 +154,5 @@ fn a_labeled_hole_does_not_become_positional() {
             apply(connect(host: "localhost", port: $))
         }
     "#};
-    assert_eq!(codes(source), ["nv::semantic::argument_type"]);
+    assert_eq!(codes(source), [Code::ArgumentType]);
 }

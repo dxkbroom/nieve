@@ -7,7 +7,7 @@ use std::{
 };
 
 use indoc::indoc;
-use nieve_analysis::{Package, db::codes};
+use nieve_analysis::{Code, Package};
 use nieve_base::VfsPath;
 use salsa::EventKind;
 
@@ -27,27 +27,27 @@ fn name(snapshot: &Snapshot, package: PackageData) -> String {
 }
 
 /// Diagnostic codes by file name, for the files of `package` that have any.
-fn codes_of(snapshot: &Snapshot, package: PackageData) -> Vec<(String, &'static str)> {
+fn codes_of(snapshot: &Snapshot, package: PackageData) -> Vec<(String, Code)> {
     let mut codes = Vec::new();
     for &file in snapshot.package_files(package) {
         for diagnostic in snapshot.diagnostics(package, file).unwrap().unwrap() {
             let path = snapshot.path(file).as_path();
             codes.push((
                 path.file_name().unwrap().to_string_lossy().into_owned(),
-                diagnostic.code,
+                Code::of(&diagnostic).expect("a declared code"),
             ));
         }
     }
     codes
 }
 
-fn project_codes(snapshot: &Snapshot) -> Vec<&'static str> {
+fn project_codes(snapshot: &Snapshot) -> Vec<Code> {
     snapshot
         .graph()
         .unwrap()
         .diagnostics()
         .iter()
-        .map(|diagnostic| diagnostic.diagnostic.code)
+        .map(|diagnostic| Code::of(&diagnostic.diagnostic).expect("a declared code"))
         .collect()
 }
 
@@ -186,7 +186,10 @@ fn a_package_listed_twice_is_one_node() {
     assert_eq!(inputs.files.iter().filter(|&&file| file == lib).count(), 1);
     assert_eq!(snapshot.graph().unwrap().dependencies(app).len(), 2);
     // The second listing is outside that workspace's folder.
-    assert_eq!(project_codes(&snapshot), [codes::PACKAGE_OUTSIDE_WORKSPACE]);
+    assert_eq!(
+        project_codes(&snapshot),
+        [Code::ProjectPackageOutsideWorkspace]
+    );
 }
 
 fn imaging_lib(snapshot: &Snapshot, imaging: PackageData) -> SourceFile {
@@ -288,10 +291,7 @@ fn a_session_resource_can_select_the_module_a_loader_imports() {
         .session
         .set_resource("catalog".into(), "app::second".into());
     let diagnostics = codes_of(&project.session.snapshot(), app);
-    assert_eq!(
-        diagnostics,
-        vec![("main.nv".into(), "nv::semantic::return_type"); 2],
-    );
+    assert_eq!(diagnostics, vec![("main.nv".into(), Code::ReturnType); 2],);
 
     project.session.remove_resource("catalog");
     let diagnostics = codes_of(&project.session.snapshot(), app);
@@ -493,7 +493,7 @@ fn manifest_errors_are_reported() {
                     .unwrap()
                     .display()
                     .to_string(),
-                diagnostic.diagnostic.code,
+                Code::of(&diagnostic.diagnostic).expect("a declared code"),
             )
         })
         .collect();
@@ -501,18 +501,24 @@ fn manifest_errors_are_reported() {
     assert_eq!(
         found,
         [
-            ("ws/a/package.nv".to_owned(), codes::DEPENDENCY_CYCLE),
-            ("ws/b/package.nv".to_owned(), "nv::project::annotation"),
-            ("ws/b/package.nv".to_owned(), codes::DEPENDENCY_CYCLE),
-            ("ws/b/package.nv".to_owned(), codes::UNKNOWN_DEPENDENCY),
-            ("ws/inner/workspace.nv".to_owned(), codes::NESTED_WORKSPACE),
-            ("ws/nv/package.nv".to_owned(), codes::RESERVED_PACKAGE_NAME),
+            ("ws/a/package.nv".to_owned(), Code::ProjectDependencyCycle),
+            ("ws/b/package.nv".to_owned(), Code::ProjectAnnotation),
+            ("ws/b/package.nv".to_owned(), Code::ProjectDependencyCycle),
+            ("ws/b/package.nv".to_owned(), Code::ProjectUnknownDependency),
+            (
+                "ws/inner/workspace.nv".to_owned(),
+                Code::ProjectNestedWorkspace
+            ),
+            (
+                "ws/nv/package.nv".to_owned(),
+                Code::ProjectReservedPackageName
+            ),
         ]
     );
     let cycle = graph
         .diagnostics()
         .iter()
-        .find(|diagnostic| diagnostic.diagnostic.code == codes::DEPENDENCY_CYCLE)
+        .find(|diagnostic| diagnostic.diagnostic.code == Code::ProjectDependencyCycle)
         .unwrap();
     assert_eq!(cycle.diagnostic.message, "dependency cycle: a -> b -> a");
     let text = snapshot.text(cycle.file);
@@ -527,7 +533,7 @@ fn project_diagnostic_files(snapshot: &Snapshot, package: PackageData) -> usize 
 }
 
 /// Manifest diagnostics as (path below `/memory`, code, text at the span).
-fn located(snapshot: &Snapshot) -> Vec<(String, &'static str, String)> {
+fn located(snapshot: &Snapshot) -> Vec<(String, Code, String)> {
     snapshot
         .graph()
         .unwrap()
@@ -543,7 +549,7 @@ fn located(snapshot: &Snapshot) -> Vec<(String, &'static str, String)> {
                     .unwrap()
                     .display()
                     .to_string(),
-                diagnostic.diagnostic.code,
+                Code::of(&diagnostic.diagnostic).expect("a declared code"),
                 text[diagnostic.diagnostic.span.clone()].to_owned(),
             )
         })
@@ -576,12 +582,12 @@ fn an_unresolved_workspace_dependency_is_a_manifest_error() {
         [
             (
                 "loose/package.nv".to_owned(),
-                codes::UNKNOWN_DEPENDENCY,
+                Code::ProjectUnknownDependency,
                 "imaging".to_owned()
             ),
             (
                 "ws/app/package.nv".to_owned(),
-                codes::UNKNOWN_DEPENDENCY,
+                Code::ProjectUnknownDependency,
                 "audio".to_owned()
             ),
         ]
@@ -625,12 +631,12 @@ fn duplicate_package_names_in_a_workspace_are_manifest_errors() {
         [
             (
                 "ws/imaging/package.nv".to_owned(),
-                codes::DUPLICATE_PACKAGE_NAME,
+                Code::ProjectDuplicatePackageName,
                 "imaging".to_owned()
             ),
             (
                 "ws/imaging_copy/package.nv".to_owned(),
-                codes::DUPLICATE_PACKAGE_NAME,
+                Code::ProjectDuplicatePackageName,
                 "imaging".to_owned()
             ),
         ]

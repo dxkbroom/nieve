@@ -2,6 +2,7 @@ use super::{
     Body, BodyKey, DefKey, Name, Primitive, Range, Scope, SemanticModel, Type, differs,
     expression_span,
 };
+use crate::Code;
 use crate::ast::{Argument, BindingKind, Expr};
 use crate::semantic::contracts::{Contract, Contracts, Outcome};
 
@@ -213,7 +214,7 @@ impl SemanticModel {
         let Some(ty) = ty else { return };
         if !ty.runtime_testable() {
             self.report(
-                "nv::semantic::type_test_unsupported",
+                Code::TypeTestUnsupported,
                 format!(
                     "`{ty}` cannot be tested at runtime; use a concrete type without type arguments"
                 ),
@@ -333,7 +334,7 @@ impl SemanticModel {
             && differs(&Type::Builtin(Primitive::Bool), actual)
         {
             self.report(
-                "nv::semantic::condition_type",
+                Code::ConditionType,
                 format!("expected `Bool`, found `{actual}`"),
                 expression_span(condition),
             );
@@ -389,7 +390,7 @@ impl SemanticModel {
             }
             (Some(left), Some(right)) => {
                 self.report(
-                    "nv::semantic::branch_type",
+                    Code::BranchType,
                     format!("branches have different types `{left}` and `{right}`"),
                     expression_span(expression),
                 );
@@ -403,6 +404,7 @@ impl SemanticModel {
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use crate::test_support::diagnostics;
     use indoc::indoc;
 
@@ -434,10 +436,7 @@ mod tests {
         "#};
         let diagnostics = diagnostics(source);
         let actual: Vec<_> = diagnostics.iter().map(|d| d.code).collect();
-        assert_eq!(
-            actual,
-            ["nv::semantic::return_type", "nv::semantic::binding_type"]
-        );
+        assert_eq!(actual, [Code::ReturnType, Code::BindingType]);
     }
 
     #[test]
@@ -453,6 +452,6 @@ mod tests {
         "#};
         let diagnostics = diagnostics(source);
         let actual: Vec<_> = diagnostics.iter().map(|d| d.code).collect();
-        assert_eq!(actual, ["nv::semantic::unknown_field"]);
+        assert_eq!(actual, [Code::UnknownField]);
     }
 }

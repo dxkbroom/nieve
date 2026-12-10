@@ -153,6 +153,14 @@ binding and forward-reference rules require specification.
 A type-associated form could also be provided where permitted by the future coherence rules. Named
 interpreters avoid having to modify the common `Sql` type.
 
+The bundled `nv::lang::tooling` module declares the attribute with its target and parameter
+types, so the checker validates and stores each use. Nothing consumes the stored value yet.
+
+```nieve
+#[meta::targets([.Function])]
+pub attribute embedded(parameter: ParamRef, service: CallableRef);
+```
+
 ## 4. Implementor-facing service contracts
 
 One candidate API is a typed descriptor with optional callbacks. Packages define ordinary functions,

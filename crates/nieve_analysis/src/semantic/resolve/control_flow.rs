@@ -2,6 +2,7 @@ use super::{
     Body, Declaration, DefKey, Expr, Name, Primitive, Range, Reference, Scope, SemanticModel,
     SymbolKind, Text, Type, differs, expression_span,
 };
+use crate::Code;
 use crate::ast::{JumpKind, WhileLoop};
 use std::collections::HashSet;
 
@@ -63,7 +64,7 @@ impl SemanticModel {
                 .any(|outer| outer.label.is_some_and(|(name, _)| name == label.text))
         {
             self.report(
-                "nv::semantic::duplicate_loop_label",
+                Code::DuplicateLoopLabel,
                 format!("`{}` already labels an enclosing loop", label.text),
                 label.span.clone(),
             );
@@ -123,7 +124,7 @@ impl SemanticModel {
                 && differs(&Type::Builtin(Primitive::Bool), ty)
             {
                 self.report(
-                    "nv::semantic::condition_type",
+                    Code::ConditionType,
                     format!("expected `Bool`, found `{ty}`"),
                     expression_span(expr),
                 );
@@ -170,7 +171,7 @@ impl SemanticModel {
                     self.jump_out_of_defer("return", span);
                 } else if body.pure {
                     self.report(
-                        "nv::semantic::return_outside_body",
+                        Code::ReturnOutsideBody,
                         "`return` must be inside a function or initializer body".into(),
                         span.clone(),
                     );
@@ -198,7 +199,7 @@ impl SemanticModel {
                     }
                 } else {
                     self.report(
-                        "nv::semantic::give_outside_lambda",
+                        Code::GiveOutsideLambda,
                         "`give` must be inside a lambda".into(),
                         span.clone(),
                     );
@@ -237,16 +238,16 @@ impl SemanticModel {
         let Some(frame) = frame else {
             if let Some(label) = label {
                 self.report(
-                    "nv::semantic::unknown_loop_label",
+                    Code::UnknownLoopLabel,
                     format!("no enclosing loop is labeled `{}`", label.text),
                     label.span.clone(),
                 );
             } else {
                 self.report(
                     if kind == JumpKind::Break {
-                        "nv::semantic::break_outside_loop"
+                        Code::BreakOutsideLoop
                     } else {
-                        "nv::semantic::continue_outside_loop"
+                        Code::ContinueOutsideLoop
                     },
                     format!("`{keyword}` is not inside a loop"),
                     span.clone(),
@@ -270,7 +271,7 @@ impl SemanticModel {
 
     fn jump_out_of_defer(&mut self, keyword: &str, span: &Range<usize>) {
         self.report(
-            "nv::semantic::jump_out_of_defer",
+            Code::JumpOutOfDefer,
             format!("`{keyword}` cannot leave a `defer` block"),
             span.clone(),
         );
@@ -279,7 +280,7 @@ impl SemanticModel {
     fn cross_lambdas(&mut self, keyword: &str, span: &Range<usize>, body: Body<'_>, depth: usize) {
         if LambdaFrame::escapes_between(body.lambda, depth) {
             self.report(
-                "nv::semantic::jump_out_of_lambda",
+                Code::JumpOutOfLambda,
                 format!("`{keyword}` cannot leave a lambda without a calls-in-place guarantee"),
                 span.clone(),
             );
@@ -307,7 +308,7 @@ impl SemanticModel {
             && !scope.accepts(actual, expected, body.function)
         {
             self.report(
-                "nv::semantic::return_type",
+                Code::ReturnType,
                 format!("expected `{expected}`, found `{actual}`"),
                 value.map_or_else(|| span.clone(), expression_span),
             );
@@ -335,7 +336,7 @@ impl SemanticModel {
                 Some(tail) if tail.inhabits(given) => result = Some(given.clone()),
                 Some(tail) => {
                     self.report(
-                        "nv::semantic::branch_type",
+                        Code::BranchType,
                         format!("lambda exits have different types `{tail}` and `{given}`"),
                         span.clone(),
                     );

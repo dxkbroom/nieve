@@ -5,7 +5,7 @@ use std::{collections::HashMap, ops::Range};
 use nieve_base::{FileId, Name};
 
 use crate::{
-    Diagnostic,
+    Code, Diagnostic,
     ast::{AnnotationContent, Argument, Expr, InnerAnnotation, ParameterLabel, SourceFile, Text},
 };
 
@@ -266,11 +266,9 @@ impl ScopeSchema {
                     || "expected a module and a selector".to_owned(),
                     |rule| format!("expected `{}: [name]` after the comma", rule.label),
                 );
-                selections.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::annotation",
-                    message,
-                    span: item.arguments_end..item.arguments_end,
-                });
+                selections.diagnostics.push(
+                    Code::Annotation.diagnostic(message, item.arguments_end..item.arguments_end),
+                );
             }
         }
         selections

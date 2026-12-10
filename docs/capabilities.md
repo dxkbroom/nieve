@@ -53,6 +53,18 @@ provenance. Rust selects the correct database pool. The response is encoded user
 failure. No runtime reflection can recover a native pointer. Runtime and compile-time grants are
 distinct.
 
+## Declared requirement attribute
+
+The bundled `nv::lang::capability` module declares `requires` so a module, function or method can
+record the capability it expects. The checker validates the target and stores the value. Neither
+the analyzer nor the host enforces it yet, and the string argument is a placeholder until the
+requirement syntax above settles.
+
+```nieve
+#[meta::targets([.Module, .Function, .Method])]
+pub attribute requires(_ capability: String);
+```
+
 ## Grants and enforcement
 
 The host should validate entrypoint contracts, then validate each actual call before execution:

@@ -13,7 +13,7 @@ mod source_file;
 mod symbol;
 mod vfs_path;
 
-pub use diagnostic::Diagnostic;
+pub use diagnostic::{Diagnostic, Severity};
 pub use file_id::FileId;
 pub use name::Name;
 pub use source_file::is_source_file;

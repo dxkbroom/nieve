@@ -13,6 +13,7 @@ use super::{
     constant::ConstValue,
     types::{Primitive, Type},
 };
+use crate::Code;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum InvocationCount {
@@ -288,11 +289,7 @@ pub(super) fn decode(
 }
 
 fn invalid(annotation: &Annotation, message: &str) -> Diagnostic {
-    Diagnostic {
-        code: "nv::contract::invalid_contract",
-        message: message.into(),
-        span: annotation.name.span.clone(),
-    }
+    Code::ContractInvalidContract.diagnostic(message, annotation.name.span.clone())
 }
 
 fn calls_in_place(

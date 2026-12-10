@@ -7,6 +7,7 @@ use super::{
     ItemKey, ItemKind, SemanticModel, Type, core, module::Modules, records::TypeScope,
     source_text::Input, types::Primitive,
 };
+use crate::Code;
 
 const DOCUMENTATION_ROLE: &str = "documentation";
 
@@ -175,7 +176,7 @@ pub(super) fn collect(
                 (_, false) => continue,
             };
             model.report(
-                "nv::semantic::attribute_declaration",
+                Code::AttributeDeclaration,
                 diagnostic.into(),
                 item.name.span.clone(),
             );
@@ -211,6 +212,7 @@ fn argument_type_matches(argument: TextArgument, ty: Option<Type>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use indoc::indoc;
 
     use crate::{FileId, SymbolKind, test_support::Analyzed};
@@ -292,7 +294,7 @@ mod tests {
             analyzed
                 .diagnostics()
                 .iter()
-                .any(|d| d.code == "nv::annotation::non_constant_argument")
+                .any(|d| d.code == Code::AnnotationNonConstantArgument)
         );
     }
 
@@ -368,10 +370,7 @@ mod tests {
                 .iter()
                 .map(|diagnostic| diagnostic.code)
                 .collect::<Vec<_>>(),
-            [
-                "nv::semantic::ambiguous_call",
-                "nv::annotation::non_constant_argument"
-            ]
+            [Code::AmbiguousCall, Code::AnnotationNonConstantArgument]
         );
     }
 
@@ -425,7 +424,7 @@ mod tests {
             function count() -> Int { 1 }
         "#};
         let mut analyzed = Analyzed::source(source);
-        assert_eq!(analyzed.diagnostics()[0].code, "nv::semantic::annotation");
+        assert_eq!(analyzed.diagnostics()[0].code, Code::Annotation);
 
         analyzed.edit_bundled(|source| {
             source.replace(

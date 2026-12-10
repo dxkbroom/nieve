@@ -3,7 +3,7 @@ use std::{
     ops::Range,
 };
 
-use crate::Diagnostic;
+use crate::{Code, Diagnostic};
 
 use super::{
     model::{BodyKey, DefKey, FunctionInfo, InferredThrows, SemanticModel},
@@ -186,11 +186,10 @@ pub(super) fn check<'a>(
             && let Some(caller) = effect.caller
             && reaches(effect.target.id, caller, delegations)
         {
-            diagnostics.push(Diagnostic {
-                code: "nv::semantic::initializer_cycle",
-                message: "initializer delegation forms a cycle".into(),
-                span: effect.span.clone(),
-            });
+            diagnostics.push(
+                Code::InitializerCycle
+                    .diagnostic("initializer delegation forms a cycle", effect.span.clone()),
+            );
         }
         let caller = effect.caller.map(|caller| &functions[positions[&caller]]);
         let thrown = effect.target.errors_with(escaping);
@@ -199,24 +198,22 @@ pub(super) fn check<'a>(
         if let Some(bound) = trait_bound
             && !thrown.within(bound)
         {
-            diagnostics.push(Diagnostic {
-                code: "nv::semantic::effect_exceeds_bound",
-                message: format!(
+            diagnostics.push(Code::EffectExceedsBound.diagnostic(
+                format!(
                     "the implementation exceeds its trait method's effect bound ({})",
                     bound.label().as_deref().unwrap_or("empty")
                 ),
-                span: effect.span.clone(),
-            });
+                effect.span.clone(),
+            ));
         }
         if thrown.may_suspend()
             && (caller.is_none()
                 || full_bound.is_some_and(|allowed| !thrown.without_errors().within(allowed)))
         {
-            diagnostics.push(Diagnostic {
-                code: "nv::semantic::suspend_not_allowed",
-                message: "this expression may suspend where suspension is forbidden".into(),
-                span: effect.span.clone(),
-            });
+            diagnostics.push(Code::SuspendNotAllowed.diagnostic(
+                "this expression may suspend where suspension is forbidden",
+                effect.span.clone(),
+            ));
         }
         let allowed = caller.and_then(|caller| caller.error_type.as_ref());
         if allowed.is_none() && caller.is_some() && full_bound.is_none() {
@@ -245,11 +242,7 @@ pub(super) fn check<'a>(
             .collect();
         messages.sort();
         for message in messages {
-            diagnostics.push(Diagnostic {
-                code: "nv::semantic::escaping_error",
-                message,
-                span: effect.span.clone(),
-            });
+            diagnostics.push(Code::EscapingError.diagnostic(message, effect.span.clone()));
         }
     }
 }

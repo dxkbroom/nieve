@@ -1,0 +1,8 @@
+#[lint::allow(nv::semantic::constant_name, reason: #:md("Mirrors the field name in the wire format."))]
+const max_retries = 3;
+
+function retries() -> Int {
+    #[lint::allow(nv::semantic::constant_name, reason: #:md("Matches `max_retries` above."))]
+    const backoff_steps = max_retries;
+    backoff_steps
+}

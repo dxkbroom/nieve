@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::{
+    Code,
     ast::{
         Argument, Expr, ForLoop, Function, ImplDeclaration, MapPositions, ParameterLabel,
         PatternKind, Text,
@@ -85,11 +86,7 @@ pub(super) fn instantiate(
                 None
             };
             if let Some(problem) = problem {
-                models[file].report(
-                    "nv::semantic::trait_impl",
-                    problem.into(),
-                    declaration.span.clone(),
-                );
+                models[file].report(Code::TraitImpl, problem.into(), declaration.span.clone());
                 continue;
             }
             let key = trait_key(declaration, &types[file]).expect("validated trait");
@@ -103,7 +100,7 @@ pub(super) fn instantiate(
                     ));
                 }
                 std::collections::hash_map::Entry::Occupied(_) => models[file].report(
-                    "nv::semantic::trait_impl",
+                    Code::TraitImpl,
                     "this trait already has a derive template".into(),
                     declaration.span.clone(),
                 ),
@@ -279,7 +276,7 @@ impl SemanticModel {
                         Ok(Value::List(values)) => values,
                         _ => {
                             self.report(
-                                "nv::semantic::trait_impl",
+                                Code::TraitImpl,
                                 format!("cannot reflect the members of `{owner}` for this derive"),
                                 expression_span(iterable),
                             );
@@ -304,7 +301,7 @@ impl SemanticModel {
         };
         let PatternKind::Bind(name) = &pattern.kind else {
             self.report(
-                "nv::semantic::trait_impl",
+                Code::TraitImpl,
                 "a reflected loop needs a single binding".into(),
                 pattern.span.clone(),
             );
@@ -360,7 +357,7 @@ impl SemanticModel {
                     if let Some(field_key) = field_key
                         && !diagnostic.is_warning()
                     {
-                        diagnostic.code = "nv::semantic::derive_field";
+                        diagnostic.code = Code::DeriveField.as_str();
                         self.derive
                             .as_mut()
                             .expect("derived body")
@@ -432,7 +429,7 @@ impl SemanticModel {
             }
         }
         self.report(
-            "nv::semantic::trait_impl",
+            Code::TraitImpl,
             "a reflected projection needs a compile-time member of the receiver type".into(),
             name.span.clone(),
         );
@@ -521,7 +518,7 @@ pub(super) fn memberwise_template<'a>(
             template = Some(function);
         } else {
             models[file].report(
-                "nv::semantic::lang_item",
+                Code::LangItem,
                 "the memberwise initializer needs a unique template from reflected fields to its type parameter".into(),
                 declaration.span.clone(),
             );

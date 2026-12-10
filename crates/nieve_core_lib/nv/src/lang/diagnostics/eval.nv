@@ -1,0 +1,18 @@
+// Diagnostics from compile-time evaluation.
+// The analyzer reports each one as `nv::eval::<name>`.
+
+#[meta::doc(#:md("Compile-time arithmetic overflowed or divided by zero."))]
+#[diagnostic::level(.Error)]
+pub diagnostic arithmetic;
+
+#[meta::doc(#:md("Compile-time evaluation exceeded its execution budget or nesting limit."))]
+#[diagnostic::level(.Error)]
+pub diagnostic limit;
+
+#[meta::doc(#:md("Compile-time evaluation could not decode a string literal."))]
+#[diagnostic::level(.Error)]
+pub diagnostic malformed_text;
+
+#[meta::doc(#:md("A compile-time expression threw an error."))]
+#[diagnostic::level(.Error)]
+pub diagnostic thrown;

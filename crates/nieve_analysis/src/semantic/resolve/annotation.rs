@@ -2,6 +2,7 @@
 
 use super::super::constant::ConstValue;
 use super::*;
+use crate::Code;
 use crate::ast::{Annotation, AnnotationContent, AttributeDeclaration};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,7 @@ pub(crate) enum AttributeTarget {
     Statement,
     MatchArm,
     Lambda,
+    Diagnostic,
 }
 
 impl AttributeTarget {
@@ -40,6 +42,7 @@ impl AttributeTarget {
             "inherent_impl" | "impl_declaration" => Self::Implementation,
             "type_declaration" => Self::TypeAlias,
             "attribute_declaration" => Self::Attribute,
+            "diagnostic_declaration" => Self::Diagnostic,
             "const_declaration" if node.parent()?.kind() == "source_file" => Self::Constant,
             "struct_field" | "enum_field" => Self::Field,
             "enum_variant" => Self::Variant,
@@ -72,6 +75,7 @@ impl AttributeTarget {
             Self::Statement => "Statement",
             Self::MatchArm => "MatchArm",
             Self::Lambda => "Lambda",
+            Self::Diagnostic => "Diagnostic",
         }
     }
 }
@@ -296,6 +300,13 @@ pub(super) fn index_attachments(
             owner_at(&item.annotations, item.name.as_ref()),
         );
     }
+    for item in &ast.diagnostics {
+        check(
+            &item.annotations,
+            AttributeTarget::Diagnostic,
+            owner_at(&item.annotations, Some(&item.name)),
+        );
+    }
     for annotations in ast
         .inherent_impls
         .iter()
@@ -370,7 +381,7 @@ pub(super) fn check_attached(
         base.diagnostics
             .iter()
             .filter(|diagnostic| {
-                diagnostic.code == "nv::semantic::annotation"
+                diagnostic.code == Code::Annotation
                     && sites.iter().any(|site| {
                         site.annotations
                             .iter()
@@ -474,11 +485,7 @@ fn check_uses(
             {
                 message.push_str(&format!(". Did you mean `{suggestion}`?"));
             }
-            model.report(
-                "nv::semantic::unknown_name",
-                message,
-                annotation.name.span.clone(),
-            );
+            model.report(Code::UnknownName, message, annotation.name.span.clone());
             continue;
         }
         if overloads
@@ -491,11 +498,13 @@ fn check_uses(
             })
         {
             let span = &annotation.name.span;
-            if !model.diagnostics.iter().any(|diagnostic| {
-                diagnostic.span == *span && diagnostic.code == "nv::semantic::annotation"
-            }) {
+            if !model
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.span == *span && diagnostic.code == Code::Annotation)
+            {
                 model.report(
-                    "nv::semantic::annotation",
+                    Code::Annotation,
                     "this package lacks the trusted permission required by the compiler attribute"
                         .into(),
                     span.clone(),
@@ -679,7 +688,7 @@ fn within_parameters(
             });
             if valid.is_none() && other.is_some() {
                 model.report(
-                    "nv::annotation::invalid_reference",
+                    Code::AnnotationInvalidReference,
                     "within requires a reference parameter and an earlier ModuleRef parameter"
                         .into(),
                     annotation.name.span.clone(),
@@ -736,7 +745,7 @@ fn declared_targets(item: &AttributeDeclaration, model: &mut SemanticModel) -> O
     })();
     if targets.is_none() {
         model.report(
-            "nv::semantic::annotation_target",
+            Code::AnnotationTarget,
             "expected a list of attribute targets".into(),
             annotation.name.span.clone(),
         );
@@ -859,7 +868,7 @@ impl SemanticModel {
             .collect();
         if candidates.is_empty() {
             self.report(
-                "nv::semantic::annotation_target",
+                Code::AnnotationTarget,
                 format!("attribute `{name}` cannot be used on {}", target.name()),
                 span.clone(),
             );
@@ -882,10 +891,11 @@ impl SemanticModel {
                 .zip(&slots)
                 .enumerate()
                 .map(|(index, (argument, &slot))| {
-                    let value = argument.value.as_ref().ok_or_else(|| Diagnostic {
-                        code: "nv::semantic::annotation_argument",
-                        message: "an attribute argument needs a value".into(),
-                        span: argument.span.clone(),
+                    let value = argument.value.as_ref().ok_or_else(|| {
+                        Code::AnnotationArgument.diagnostic(
+                            "an attribute argument needs a value",
+                            argument.span.clone(),
+                        )
                     })?;
                     if matches!(value, Expr::DefaultArgument(_)) {
                         return Ok(None);
@@ -896,12 +906,11 @@ impl SemanticModel {
                         let within = definition.completion.parameters[slot]
                             .within
                             .map(|slot| {
-                                modules[slot].ok_or_else(|| Diagnostic {
-                                    code: "nv::annotation::invalid_reference",
-                                    message:
-                                        "this argument needs a module from an earlier argument"
-                                            .into(),
-                                    span: expression_span(value),
+                                modules[slot].ok_or_else(|| {
+                                    Code::AnnotationInvalidReference.diagnostic(
+                                        "this argument needs a module from an earlier argument",
+                                        expression_span(value),
+                                    )
                                 })
                             })
                             .transpose()?;
@@ -1069,19 +1078,19 @@ impl SemanticModel {
                     .all(|definition| definition.completion.documentation) =>
             {
                 self.report(
-                    "nv::semantic::annotation",
+                    Code::Annotation,
                     doc.signature.argument_error(),
                     span.clone(),
                 );
             }
             [] if candidates.len() == 1 && !errors.is_empty() => self.diagnostics.extend(errors),
             [] => self.report(
-                "nv::semantic::annotation_argument",
+                Code::AnnotationArgument,
                 format!("no signature of attribute `{name}` matches these arguments"),
                 span.clone(),
             ),
             _ => self.report(
-                "nv::semantic::ambiguous_call",
+                Code::AmbiguousCall,
                 format!("more than one signature of attribute `{name}` matches these arguments"),
                 span.clone(),
             ),
@@ -1095,10 +1104,8 @@ fn read_type_test(
     value: &Expr,
     references: &mut Vec<Reference>,
 ) -> Result<ConstValue, Diagnostic> {
-    let invalid = |message: &'static str| Diagnostic {
-        code: "nv::contract::invalid_contract",
-        message: message.into(),
-        span: expression_span(value),
+    let invalid = |message: &'static str| {
+        Code::ContractInvalidContract.diagnostic(message, expression_span(value))
     };
     let schema = resolver.contract_schema();
     let (name, ty) = if let Some(name) = schema.negation(value) {

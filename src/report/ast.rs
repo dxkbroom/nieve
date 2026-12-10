@@ -26,6 +26,14 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
         for operation in &ast.operations {
             writeln!(f, "  Operation {}", operation.name.text)?;
         }
+        for diagnostic in &ast.diagnostics {
+            writeln!(
+                f,
+                "  Diagnostic {} {}",
+                diagnostic.name.text,
+                span(&diagnostic.span)
+            )?;
+        }
         for implementation in &ast.inherent_impls {
             writeln!(
                 f,

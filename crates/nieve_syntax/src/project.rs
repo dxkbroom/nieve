@@ -102,11 +102,7 @@ pub(crate) fn directive(
     let name = path_text(path, source)?;
     let name = manifest_member(&name)?;
     let fail = |span, message: &'static str| {
-        Err(Diagnostic {
-            code: "nv::project::annotation",
-            message: message.into(),
-            span,
-        })
+        Err(Diagnostic::error("nv::project::annotation", message, span))
     };
     let directive = match name {
         "package" => "package",

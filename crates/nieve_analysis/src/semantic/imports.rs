@@ -3,7 +3,7 @@ use std::{
     ops::Range,
 };
 
-use crate::{Diagnostic, ast::Text};
+use crate::{Code, Diagnostic, ast::Text};
 use nieve_base::Name;
 
 use super::{
@@ -91,7 +91,7 @@ pub(super) fn resolve_imports(
             if !aliases[file].insert(alias.text) {
                 report(
                     model,
-                    "nv::semantic::import_conflict",
+                    Code::ImportConflict,
                     format!("module alias `{}` is already in scope", alias.text),
                     alias.span.clone(),
                 );
@@ -125,7 +125,7 @@ pub(super) fn resolve_imports(
                     if names[file].contains_key(&member.text) {
                         report(
                             model,
-                            "nv::semantic::import_conflict",
+                            Code::ImportConflict,
                             format!("name `{}` is already in scope", member.text),
                             member.span.clone(),
                         );
@@ -177,14 +177,15 @@ fn resolve_member(
     if let Some(operation) = operations.declared_in(target, member.text) {
         return Ok(Member::Operation(operation));
     }
-    let private = || Diagnostic {
-        code: "nv::semantic::private_member",
-        message: format!(
-            "member `{}` in module `{}` is private",
-            member.text,
-            normalize(import.module.text.as_str())
-        ),
-        span: member.span.clone(),
+    let private = || {
+        Code::PrivateMember.diagnostic(
+            format!(
+                "member `{}` in module `{}` is private",
+                member.text,
+                normalize(import.module.text.as_str())
+            ),
+            member.span.clone(),
+        )
     };
     if let Some(members) = family.get(&member.text) {
         let indices: Vec<_> = members
@@ -204,15 +205,14 @@ fn resolve_member(
     if private_attribute {
         return Err(private());
     }
-    Err(Diagnostic {
-        code: "nv::semantic::unknown_member",
-        message: format!(
+    Err(Code::UnknownMember.diagnostic(
+        format!(
             "module `{}` has no member `{}`",
             normalize(import.module.text.as_str()),
             member.text
         ),
-        span: member.span.clone(),
-    })
+        member.span.clone(),
+    ))
 }
 
 fn attribute_members(
@@ -324,24 +324,21 @@ pub(super) fn install_prelude(
     exported
 }
 
-fn report(model: &mut SemanticModel, code: &'static str, message: String, span: Range<usize>) {
-    model.diagnostics.push(Diagnostic {
-        code,
-        message,
-        span,
-    });
+fn report(model: &mut SemanticModel, code: Code, message: String, span: Range<usize>) {
+    model.diagnostics.push(code.diagnostic(message, span));
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use crate::test_support::Analyzed;
 
-    fn codes(analyzed: &Analyzed, file: &str) -> Vec<&'static str> {
+    fn codes(analyzed: &Analyzed, file: &str) -> Vec<Code> {
         analyzed
             .analysis()
             .diagnostics(analyzed.file(file))
             .iter()
-            .map(|diagnostic| diagnostic.code)
+            .map(|diagnostic| Code::of(diagnostic).expect("a declared code"))
             .collect()
     }
 
@@ -445,17 +442,14 @@ pub function unselected() -> Int { 0 }",
         assert_eq!(
             codes(&analyzed, "src/main.nv"),
             [
-                "nv::semantic::private_member",
-                "nv::semantic::unknown_member",
-                "nv::semantic::import_conflict",
-                "nv::semantic::unknown_module",
-                "nv::semantic::unknown_function",
+                Code::PrivateMember,
+                Code::UnknownMember,
+                Code::ImportConflict,
+                Code::UnknownModule,
+                Code::UnknownFunction,
             ]
         );
-        assert_eq!(
-            codes(&analyzed, "src/sibling.nv"),
-            ["nv::semantic::unknown_function"]
-        );
+        assert_eq!(codes(&analyzed, "src/sibling.nv"), [Code::UnknownFunction]);
         assert!(codes(&analyzed, "tools/names.nv").is_empty());
     }
 
@@ -491,9 +485,6 @@ function main() -> Int { square(3) }";
             .is_empty()
         );
         let undeclared = codes("#![project::package(app)]");
-        assert!(
-            undeclared.contains(&"nv::semantic::unknown_module"),
-            "{undeclared:?}"
-        );
+        assert!(undeclared.contains(&Code::UnknownModule), "{undeclared:?}");
     }
 }

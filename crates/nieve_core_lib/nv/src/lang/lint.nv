@@ -1,0 +1,19 @@
+#![scope::import(nv::text, types: [Markdown])]
+
+#[compiler::lang("lint_allow")]
+#[meta::doc(#:md("Stops reporting a lint inside the annotated declaration or block."))]
+#[meta::targets([.Module, .Function, .Method, .Struct, .Enum, .Trait, .Implementation,
+    .TypeAlias, .Constant, .Operation, .Attribute, .Statement])]
+pub attribute allow(_ lint: LintRef, reason: Markdown);
+
+#[compiler::lang("lint_warn")]
+#[meta::doc(#:md("Reports a lint as a warning inside the annotated declaration or block."))]
+#[meta::targets([.Module, .Function, .Method, .Struct, .Enum, .Trait, .Implementation,
+    .TypeAlias, .Constant, .Operation, .Attribute, .Statement])]
+pub attribute warn(_ lint: LintRef);
+
+#[compiler::lang("lint_deny")]
+#[meta::doc(#:md("Reports a lint as an error inside the annotated declaration or block."))]
+#[meta::targets([.Module, .Function, .Method, .Struct, .Enum, .Trait, .Implementation,
+    .TypeAlias, .Constant, .Operation, .Attribute, .Statement])]
+pub attribute deny(_ lint: LintRef);

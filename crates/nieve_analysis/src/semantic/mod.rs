@@ -11,6 +11,7 @@ mod import_fix;
 mod imports;
 mod inference;
 mod lang;
+mod lints;
 pub(crate) mod literals;
 pub(crate) mod model;
 mod module;
@@ -39,6 +40,7 @@ pub(crate) use def_key::{BodyKey, DefKey, ItemKey, ItemKind};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
 pub use import_fix::ImportFix;
 pub(crate) use lang::{LangItem, OperationRole, ReferenceKind};
+pub(crate) use lints::apply_levels as apply_lint_levels;
 pub(crate) use model::{AttributeRetention, AttributeValue};
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
@@ -118,6 +120,7 @@ mod purity_tests {
 
 #[cfg(test)]
 mod ownership_tests {
+    use crate::Code;
     use crate::test_support::Analyzed;
     use crate::{FileId, ast::SourceFile, parse};
 
@@ -145,7 +148,7 @@ function main() -> Int { area(width: 2, height: missing) }"
             .iter()
             .map(|diagnostic| diagnostic.code)
             .collect();
-        assert_eq!(codes, ["nv::semantic::unknown_name"]);
+        assert_eq!(codes, [Code::UnknownName]);
         let symbol = model.symbol_at(call).unwrap();
         assert!(symbol.signature.contains("area(width: Int, height: Int)"));
     }

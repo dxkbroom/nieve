@@ -6,6 +6,7 @@
 
 #[cfg(feature = "assembly_probe")]
 pub mod assembly_probe;
+mod code;
 pub mod db;
 mod eval;
 mod package;
@@ -15,7 +16,8 @@ mod syntax;
 #[cfg(test)]
 mod test_support;
 
-pub use nieve_base::{Diagnostic, FileId, VfsPath};
+pub use code::{Code, Level};
+pub use nieve_base::{Diagnostic, FileId, Severity, VfsPath};
 pub use nieve_docs as documentation;
 pub use package::{Package, is_source_directory};
 pub use semantic::{

@@ -1,0 +1,5 @@
+#![scope::import(find("catalog"), members: [value])]
+
+searcher find(_ key: String) -> nv::lang::resources::Resource {
+    nv::lang::resources::find(key)
+}

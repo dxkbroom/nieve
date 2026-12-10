@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use crate::{
-    Diagnostic,
+    Code, Diagnostic,
     ast::{Argument, Expr},
 };
 
@@ -403,7 +403,7 @@ impl Mismatch {
                     "arguments"
                 };
                 (
-                    "nv::semantic::type_argument_count",
+                    Code::TypeArgumentCount,
                     format!("expected {expected} type {noun}, found {actual}"),
                     call_span.clone(),
                 )
@@ -413,7 +413,7 @@ impl Mismatch {
                 expected,
                 actual,
             } => (
-                "nv::semantic::argument_type",
+                Code::ArgumentType,
                 format!("expected `{expected}`, found `{actual}`"),
                 argument_span(index),
             ),
@@ -434,18 +434,18 @@ impl Mismatch {
                     format!("inferred `{name}` as `{expected}`")
                 };
                 (
-                    "nv::semantic::type_argument_conflict",
+                    Code::TypeArgumentConflict,
                     format!("{expected}, but argument {} has type `{actual}`", index + 1),
                     argument_span(index),
                 )
             }
             Self::CannotInferEffect(name) => (
-                "nv::semantic::effect_inference",
+                Code::EffectInference,
                 format!("cannot infer the effect parameter `{name}`"),
                 call_span.clone(),
             ),
             Self::CannotInfer(parameter) => (
-                "nv::semantic::cannot_infer_type_argument",
+                Code::CannotInferTypeArgument,
                 format!(
                     "cannot infer `{}` from the arguments. Supply an explicit type argument",
                     target.type_parameters[parameter]
@@ -457,7 +457,7 @@ impl Mismatch {
                 expected,
                 actual,
             } => (
-                "nv::semantic::default_argument_type",
+                Code::DefaultArgumentType,
                 format!(
                     "default for parameter {} has type `{actual}`, expected `{expected}`",
                     index + 1
@@ -479,18 +479,10 @@ impl Mismatch {
                         "this function throws `{error}`, but the expected type allows no errors"
                     ),
                 };
-                (
-                    "nv::semantic::escaping_error",
-                    message,
-                    argument_span(index),
-                )
+                (Code::EscapingError, message, argument_span(index))
             }
             Self::Unknown => return None,
         };
-        Some(Diagnostic {
-            code,
-            message,
-            span,
-        })
+        Some(code.diagnostic(message, span))
     }
 }

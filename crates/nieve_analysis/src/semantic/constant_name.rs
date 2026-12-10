@@ -1,8 +1,8 @@
 use std::ops::Range;
 
-use crate::{Diagnostic, FileId, ModuleAnalysis, ParsedSource, Speculation};
+use crate::{Code, Diagnostic, FileId, ModuleAnalysis, ParsedSource, Speculation};
 
-pub(super) const CODE: &str = "nv::semantic::constant_name";
+pub(super) const CODE: Code = Code::ConstantName;
 
 pub struct ConstantNameFix {
     pub diagnostic: Diagnostic,
@@ -86,7 +86,7 @@ function read() -> Int {
         for (diagnostic, spelling) in diagnostics.iter().zip(["max_upload_size", "chunkSize"]) {
             assert_eq!(diagnostic.code, super::CODE);
             assert_eq!(&source[diagnostic.span.clone()], spelling);
-            assert!(!diagnostic.is_warning());
+            assert!(diagnostic.is_warning());
         }
         for spelling in ["MAX__SIZE", "_MAX_SIZE", "MAX_SIZE_", "_"] {
             assert!(!super::is_valid(spelling), "{spelling}");

@@ -4,6 +4,7 @@ mod intrinsic;
 
 use std::{ops::Range, sync::Arc};
 
+use crate::Code;
 use nieve_base::Name;
 
 pub(crate) use crate::semantic::constant::ConstValue as Value;
@@ -26,7 +27,7 @@ pub(crate) fn check_default_number(
 
 pub(crate) const FUEL_LIMIT: u32 = 10_000;
 pub(crate) const DEPTH_LIMIT: u16 = 128;
-pub(crate) const REFLECTION_CYCLE_DIAGNOSTIC: &str = "nv::semantic::reflection_cycle";
+pub(crate) const REFLECTION_CYCLE_DIAGNOSTIC: Code = Code::ReflectionCycle;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Expression {

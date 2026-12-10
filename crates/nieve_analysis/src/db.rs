@@ -21,7 +21,7 @@ mod signatures;
 pub use bodies::function_body;
 pub use diagnostics::{FileDiagnostics, file_diagnostics, package_diagnostics};
 pub use graph::{
-    Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
+    Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, package_graph,
     package_inputs, package_manifest, workspace_packages,
 };
 pub use host::{function_host_calls, module_host_calls};
@@ -46,7 +46,7 @@ use std::sync::{Arc, Mutex};
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
-use crate::{ModuleAnalysis, ParsedSource, ast, parse};
+use crate::{Code, ModuleAnalysis, ParsedSource, ast, parse};
 use crate::{ast::MapPositions as _, semantic::SourceText};
 /// The query surface of Nieve analysis.
 #[salsa::db]
@@ -305,11 +305,8 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
                 })
                 .and_then(|value| match value {
                     crate::eval::Value::CodeObject(module) => Ok(module),
-                    _ => Err(crate::Diagnostic {
-                        code: "nv::semantic::loader_import",
-                        message: "a loader must return a CodeObject".into(),
-                        span: span.clone(),
-                    }),
+                    _ => Err(Code::LoaderImport
+                        .diagnostic("a loader must return a CodeObject", span.clone())),
                 });
             (
                 (*file, span.start),
@@ -812,6 +809,7 @@ pub fn probe_file_model(db: &dyn Db, package: PackageData, file: SourceFile) {
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use indoc::indoc;
     use std::sync::{Arc, Mutex};
 
@@ -995,7 +993,7 @@ mod tests {
         let [diagnostic] = diagnostics.as_slice() else {
             panic!("{diagnostics:?}")
         };
-        assert_eq!(diagnostic.code, "nv::eval::arithmetic");
+        assert_eq!(diagnostic.code, Code::EvalArithmetic);
         assert_eq!(&edited[diagnostic.span.clone()], "score");
         assert!(
             executed(&db, &log)

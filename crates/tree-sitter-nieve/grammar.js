@@ -20,9 +20,12 @@ module.exports = grammar({
       alias($.module_constant, $.const_declaration),
       $.operation_declaration, $.impl_declaration, $.inherent_impl,
       $.type_declaration, $.trait_declaration, $.attribute_declaration,
+      $.diagnostic_declaration,
     ))),
 
-    module_path: $ => seq($.identifier, repeat(seq('::', $.identifier))),
+    // `diagnostic` also starts a declaration, which an empty `#[` may precede.
+    module_path: $ => seq(choice($.identifier, alias('diagnostic', $.identifier)),
+      repeat(seq('::', $.identifier))),
 
     // Keep incomplete attributes attached to the next declaration for recovery and completion.
     annotation: $ => prec.right(seq('#[', optional($._annotation_contents), optional(field('close', ']')))),
@@ -44,6 +47,8 @@ module.exports = grammar({
 
     operation_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
       'operation', field('name', $._identifier), ';'),
+    diagnostic_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
+      'diagnostic', field('name', $._identifier), ';'),
     type_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
       'type', field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       optional(field('constraints', $.constraints)),

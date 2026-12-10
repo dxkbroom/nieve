@@ -5,6 +5,7 @@ use std::cell::Cell;
 use crate::eval::{self, Arm, Error, ErrorKind, Expression, Kind, Program, Statement, Value};
 
 use super::*;
+use crate::Code;
 
 pub(super) fn constant_expression(
     value: &Expr,
@@ -277,10 +278,11 @@ pub(super) fn compile_loader_call(
     resolver: &dyn Resolver,
 ) -> (Result<Expression, Diagnostic>, SemanticModel) {
     let span = expression_span(value);
-    let invalid = || Diagnostic {
-        code: "nv::semantic::loader_import",
-        message: "expected a loader call returning a CodeObject".into(),
-        span: span.clone(),
+    let invalid = || {
+        Code::LoaderImport.diagnostic(
+            "expected a loader call returning a CodeObject",
+            span.clone(),
+        )
     };
     let function = empty_function(file);
     let body = Body {
@@ -324,11 +326,10 @@ pub(super) fn attribute_diagnostic(error: Error) -> Diagnostic {
         error.kind,
         ErrorKind::Unsupported | ErrorKind::InvalidAttribute
     ) {
-        return Diagnostic {
-            code: "nv::semantic::attribute_body",
-            message: "attribute body must use supported compile-time expressions".into(),
-            span: error.span,
-        };
+        return Code::AttributeBody.diagnostic(
+            "attribute body must use supported compile-time expressions",
+            error.span,
+        );
     }
     diagnostic(error)
 }
@@ -342,7 +343,7 @@ impl SemanticModel {
     ) -> Option<Type> {
         let Some(key) = scope.resolver.default_text_literal() else {
             self.report(
-                "nv::semantic::lang_item",
+                Code::LangItem,
                 "missing bundled lang item `default_text_literal`".into(),
                 value.span.clone(),
             );
@@ -379,11 +380,7 @@ impl SemanticModel {
             } else {
                 format!("more than one text literal callable returns `{ty}`")
             };
-            self.report(
-                "nv::semantic::unknown_literal",
-                message,
-                target.span.clone(),
-            );
+            self.report(Code::UnknownLiteral, message, target.span.clone());
             return None;
         };
         self.check_literal(span, LiteralCall::text(*key, value), body, scope)
@@ -412,11 +409,7 @@ impl SemanticModel {
             } else {
                 format!("literal callable `{}` is ambiguous", target.text)
             };
-            self.report(
-                "nv::semantic::unknown_literal",
-                message,
-                target.span.clone(),
-            );
+            self.report(Code::UnknownLiteral, message, target.span.clone());
             return None;
         };
         let function = scope.resolver.function(*key);
@@ -432,7 +425,7 @@ impl SemanticModel {
                 let binding = bind_literal_source(scope.resolver, function, token);
                 if numeric && binding.is_none() && matches!(token, Expr::Float(_)) {
                     self.report(
-                        "nv::semantic::numeric_literal",
+                        Code::NumericLiteral,
                         format!("`{}` requires an integer literal", target.text),
                         expression_span(token),
                     );
@@ -444,7 +437,7 @@ impl SemanticModel {
         };
         let Some((binding, input_span)) = binding else {
             self.report(
-                "nv::semantic::literal_argument",
+                Code::LiteralArgument,
                 "this literal callable needs one unlabeled source token of its declared input type"
                     .into(),
                 span.clone(),
@@ -454,7 +447,7 @@ impl SemanticModel {
         let types = types.unwrap_or_default();
         if types.len() != function.type_parameters.len() {
             self.report(
-                "nv::semantic::literal_argument",
+                Code::LiteralArgument,
                 format!(
                     "expected {} literal type arguments, found {}",
                     function.type_parameters.len(),
@@ -614,11 +607,10 @@ impl LiteralCall {
             && let Value::TextLiteral(source) = &self.input
             && let Some(escape) = super::super::literals::string_escape_error(source)
         {
-            return Diagnostic {
-                code: "nv::syntax::string_escape",
-                message: "invalid string escape".into(),
-                span: span.start + escape.start..span.start + escape.end,
-            };
+            return Code::SyntaxStringEscape.diagnostic(
+                "invalid string escape",
+                span.start + escape.start..span.start + escape.end,
+            );
         }
         if let Some((target, span)) = &self.numeric {
             let message = match error.kind {
@@ -629,17 +621,13 @@ impl LiteralCall {
                 _ => None,
             };
             if let Some(message) = message {
-                return Diagnostic {
-                    code: "nv::semantic::numeric_literal",
-                    message,
-                    span: span.clone(),
-                };
+                return Code::NumericLiteral.diagnostic(message, span.clone());
             }
         }
         let thrown = matches!(error.kind, ErrorKind::Thrown(_));
         let mut diagnostic = diagnostic(error);
         if thrown {
-            diagnostic.code = "nv::semantic::literal_thrown";
+            diagnostic.code = Code::LiteralThrown.as_str();
         }
         diagnostic
     }
@@ -648,55 +636,55 @@ impl LiteralCall {
 pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
     let (code, message) = match kind {
         ErrorKind::Unsupported => (
-            "nv::annotation::non_constant_argument",
+            Code::AnnotationNonConstantArgument,
             "attribute arguments must be compile-time constants".to_owned(),
         ),
         ErrorKind::FuelLimit => (
-            "nv::eval::limit",
+            Code::EvalLimit,
             "compile-time expression exhausted its execution budget".into(),
         ),
         ErrorKind::DepthLimit => (
-            "nv::eval::limit",
+            Code::EvalLimit,
             "compile-time expression exceeded its nesting limit".into(),
         ),
         ErrorKind::ValueLimit => (
-            "nv::eval::limit",
+            Code::EvalLimit,
             "compile-time expression exceeded its value size limit".into(),
         ),
         ErrorKind::Overflow => (
-            "nv::eval::arithmetic",
+            Code::EvalArithmetic,
             "integer overflow during compile-time evaluation".into(),
         ),
         ErrorKind::DivideByZero => (
-            "nv::eval::arithmetic",
+            Code::EvalArithmetic,
             "division by zero during compile-time evaluation".into(),
         ),
         ErrorKind::NonDecimal => (
-            "nv::semantic::numeric_literal",
+            Code::NumericLiteral,
             "a floating-point literal requires decimal input".into(),
         ),
         ErrorKind::MalformedText => (
-            "nv::eval::malformed_text",
+            Code::EvalMalformedText,
             "cannot decode the string literal".into(),
         ),
         ErrorKind::InvalidLiteral => (
-            "nv::semantic::literal_body",
+            Code::LiteralBody,
             "the literal callable has no valid compile-time body".into(),
         ),
         ErrorKind::InvalidAttribute => (
-            "nv::semantic::attribute_body",
+            Code::AttributeBody,
             "the attribute has no valid compile-time body".into(),
         ),
         ErrorKind::InvalidCallable => (
-            "nv::semantic::callable_body",
+            Code::CallableBody,
             "the callable has no valid compile-time body".into(),
         ),
         ErrorKind::MissingResource(name) => (
-            "nv::semantic::missing_resource",
+            Code::MissingResource,
             format!("the session did not supply resource `{name}`"),
         ),
         ErrorKind::InvalidReflection => (
-            "nv::semantic::reflection_target",
+            Code::ReflectionTarget,
             "reflection requires a concrete type of the requested kind".into(),
         ),
         ErrorKind::ReflectionCycle => (
@@ -704,18 +692,14 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             "attribute reflection depends on its own result".into(),
         ),
         ErrorKind::Thrown(message) => (
-            "nv::eval::thrown",
+            Code::EvalThrown,
             message.map_or_else(
                 || "compile-time expression threw".into(),
                 |message| format!("compile-time expression threw: {message}"),
             ),
         ),
     };
-    Diagnostic {
-        code,
-        message,
-        span,
-    }
+    code.diagnostic(message, span)
 }
 
 struct Lowering<'a> {

@@ -31,6 +31,8 @@ The role follows the declaration if its name changes. User packages cannot suppl
 | `default_elements` | Element literals with neither a type prefix nor an expected type |
 | `default_entries` | Entry literals with neither a type prefix nor an expected type |
 | `documentation` | The attribute that supplies declaration documentation |
+| `lint_allow`, `lint_warn`, `lint_deny` | The attributes that change a lint's level |
+| `diagnostic_level` | The attribute that sets a diagnostic declaration's default level |
 
 The bundled operators `errors_of` and `without_errors` describe callback effects in
 signatures. The `most_specific_overload` attribute enables specificity ranking for

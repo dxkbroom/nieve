@@ -36,6 +36,7 @@
 (call_expression callee: (field_expression name: (identifier) @function.call))
 (parameter binding: (identifier) @variable.parameter)
 "operation" @keyword
+"diagnostic" @keyword
 ["|>" ">>" "|" "->" "&"] @operator
 (implicit_parameter) @variable.parameter
 (partial_hole) @operator

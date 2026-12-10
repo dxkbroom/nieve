@@ -1,10 +1,7 @@
 use nieve_base::Name;
 use std::collections::{HashMap, HashSet};
 
-use crate::{
-    Diagnostic,
-    ast::{Function, ImplDeclaration, Text},
-};
+use crate::ast::{Function, ImplDeclaration, Text};
 
 use super::{
     core,
@@ -16,6 +13,7 @@ use super::{
     module::{Modules, normalize},
     types::{Primitive, Type},
 };
+use crate::Code;
 
 type OperationId = ItemKey;
 
@@ -98,11 +96,12 @@ impl Operations {
                 core::check_annotations(&operation.annotations, allowed, model);
                 let id = ItemKey::new(file, ItemKind::Operation, operation.name.text, 0);
                 if operations.by_module[file].contains_key(&operation.name.text) {
-                    model.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::duplicate_declaration",
-                        message: format!("operation `{}` is already declared", operation.name.text),
-                        span: operation.name.span.clone(),
-                    });
+                    model
+                        .diagnostics
+                        .push(Code::DuplicateDeclaration.diagnostic(
+                            format!("operation `{}` is already declared", operation.name.text),
+                            operation.name.span.clone(),
+                        ));
                     continue;
                 }
                 if trusted
@@ -115,13 +114,13 @@ impl Operations {
                                 entry.insert(id);
                             }
                             std::collections::hash_map::Entry::Occupied(_) => model.report(
-                                "nv::semantic::lang_item",
+                                Code::LangItem,
                                 "operation role is already declared".into(),
                                 operation.name.span.clone(),
                             ),
                         },
                         None => model.report(
-                            "nv::semantic::lang_item",
+                            Code::LangItem,
                             format!("unknown operation role `{role}`"),
                             operation.name.span.clone(),
                         ),
@@ -136,7 +135,7 @@ impl Operations {
                             Some(trait_type.key)
                         } else {
                             model.report(
-                                "nv::semantic::annotation",
+                                Code::Annotation,
                                 "a bundled operation provider must name a trait".into(),
                                 operation.name.span.clone(),
                             );
@@ -184,17 +183,15 @@ impl Operations {
     ) -> Option<DefKey> {
         let operation = &self.declarations[&id];
         if !operation.public && file != id.file.index() {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::private_member",
-                message: format!("operation `{}` is private", member.text),
-                span: member.span.clone(),
-            });
+            model.diagnostics.push(Code::PrivateMember.diagnostic(
+                format!("operation `{}` is private", member.text),
+                member.span.clone(),
+            ));
         } else if clashes || self.bindings[file].contains_key(&member.text) {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::import_conflict",
-                message: format!("name `{}` is already in scope", member.text),
-                span: member.span.clone(),
-            });
+            model.diagnostics.push(Code::ImportConflict.diagnostic(
+                format!("name `{}` is already in scope", member.text),
+                member.span.clone(),
+            ));
         } else {
             self.bindings[file].insert(operation.name, id);
             let target = declaration(id);
@@ -231,11 +228,10 @@ impl Operations {
     ) -> Option<OperationId> {
         let (name, _) = implementation.subject.named()?;
         let Some(id) = self.identity(file, name.text.as_str(), modules) else {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::impl_subject",
-                message: format!("`{}` is not a trait or operation", name.text),
-                span: name.span.clone(),
-            });
+            model.diagnostics.push(Code::ImplSubject.diagnostic(
+                format!("`{}` is not a trait or operation", name.text),
+                name.span.clone(),
+            ));
             return None;
         };
         model.references.push(Reference {
@@ -265,11 +261,10 @@ impl Operations {
             return false;
         };
         if name.text != operation.name {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::operation_name",
-                message: format!("the overload must be named `{}`", operation.name),
-                span: name.span.clone(),
-            });
+            model.diagnostics.push(Code::OperationName.diagnostic(
+                format!("the overload must be named `{}`", operation.name),
+                name.span.clone(),
+            ));
             return false;
         }
         if !function.parameters.first().is_some_and(|parameter| {
@@ -278,11 +273,10 @@ impl Operations {
                 .as_ref()
                 .is_some_and(|binding| binding.text == "self")
         }) {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::operation_receiver",
-                message: "an operation overload takes `self` as its first parameter".into(),
-                span: name.span.clone(),
-            });
+            model.diagnostics.push(Code::OperationReceiver.diagnostic(
+                "an operation overload takes `self` as its first parameter",
+                name.span.clone(),
+            ));
             return false;
         }
         let Some(receiver) = info
@@ -298,11 +292,10 @@ impl Operations {
             Type::Trait(trait_type) => trait_type.key.file.index(),
             Type::Builtin(_) | Type::Applied(..) => modules.core_file(),
             Type::Parameter { .. } => {
-                model.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::operation_receiver",
-                    message: "an operation implementation must name a receiver type".into(),
-                    span: implementation.target.span.clone(),
-                });
+                model.diagnostics.push(Code::OperationReceiver.diagnostic(
+                    "an operation implementation must name a receiver type",
+                    implementation.target.span.clone(),
+                ));
                 return false;
             }
             Type::Hole
@@ -391,11 +384,15 @@ impl Operations {
                         values.push(ConstValue::Callables(vec![target]));
                     } else {
                         let provider_name = normalize(activation.module.text.as_str());
-                        models[file].diagnostics.push(Diagnostic {
-                            code: "nv::semantic::operation_activation",
-                            message: format!("provider `{provider_name}` does not supply the in-scope operation `{}`", member.text),
-                            span: member.span.clone(),
-                        });
+                        models[file]
+                            .diagnostics
+                            .push(Code::OperationActivation.diagnostic(
+                                format!(
+                                    "provider `{provider_name}` does not supply the in-scope operation `{}`",
+                                    member.text
+                                ),
+                                member.span.clone(),
+                            ));
                     }
                 }
                 if values.len() == activation.members.len() {

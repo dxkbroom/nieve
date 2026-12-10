@@ -34,6 +34,40 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("lang::reflect", include_str!("../nv/src/lang/reflect.nv")),
     ("lang::derive", include_str!("../nv/src/lang/derive.nv")),
     ("lang::effects", include_str!("../nv/src/lang/effects.nv")),
+    (
+        "lang::diagnostic",
+        include_str!("../nv/src/lang/diagnostic.nv"),
+    ),
+    ("lang::lint", include_str!("../nv/src/lang/lint.nv")),
+    ("lang::tooling", include_str!("../nv/src/lang/tooling.nv")),
+    (
+        "lang::capability",
+        include_str!("../nv/src/lang/capability.nv"),
+    ),
+    (
+        "lang::diagnostics::syntax",
+        include_str!("../nv/src/lang/diagnostics/syntax.nv"),
+    ),
+    (
+        "lang::diagnostics::semantic",
+        include_str!("../nv/src/lang/diagnostics/semantic.nv"),
+    ),
+    (
+        "lang::diagnostics::annotation",
+        include_str!("../nv/src/lang/diagnostics/annotation.nv"),
+    ),
+    (
+        "lang::diagnostics::contract",
+        include_str!("../nv/src/lang/diagnostics/contract.nv"),
+    ),
+    (
+        "lang::diagnostics::eval",
+        include_str!("../nv/src/lang/diagnostics/eval.nv"),
+    ),
+    (
+        "lang::diagnostics::project",
+        include_str!("../nv/src/lang/diagnostics/project.nv"),
+    ),
 ];
 
 /// The `package.nv` manifest of the bundled package.
@@ -67,6 +101,34 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/reflect.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/derive.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/effects.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/diagnostic.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/lint.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/tooling.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/capability.nv"),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nv/src/lang/diagnostics/syntax.nv"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nv/src/lang/diagnostics/semantic.nv"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nv/src/lang/diagnostics/annotation.nv"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nv/src/lang/diagnostics/contract.nv"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nv/src/lang/diagnostics/eval.nv"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nv/src/lang/diagnostics/project.nv"
+    ),
 ];
 
 /// Paths of the bundled sources relative to the package root, in the order of [`SOURCES`].
@@ -94,4 +156,14 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/lang/reflect.nv",
     "src/lang/derive.nv",
     "src/lang/effects.nv",
+    "src/lang/diagnostic.nv",
+    "src/lang/lint.nv",
+    "src/lang/tooling.nv",
+    "src/lang/capability.nv",
+    "src/lang/diagnostics/syntax.nv",
+    "src/lang/diagnostics/semantic.nv",
+    "src/lang/diagnostics/annotation.nv",
+    "src/lang/diagnostics/contract.nv",
+    "src/lang/diagnostics/eval.nv",
+    "src/lang/diagnostics/project.nv",
 ];

@@ -1,0 +1,3 @@
+#[meta::doc(#:md("Records host authority a declaration requests. The value is stored; neither the analyzer nor the host enforces it yet."))]
+#[meta::targets([.Module, .Function, .Method])]
+pub attribute requires(_ capability: String);

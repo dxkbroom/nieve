@@ -1,6 +1,6 @@
 use super::{Body, Primitive, Range, Scope, SemanticModel, Type, call_errors};
-use crate::ast::Defer;
 use crate::semantic::{EffectSet, LangItem, model::CleanupScope};
+use crate::{Code, ast::Defer};
 
 pub(super) struct Registration<'a> {
     pub(super) declaration: &'a Defer,
@@ -91,7 +91,7 @@ impl SemanticModel {
         }
         for (span, label) in illegal {
             self.report(
-                "nv::semantic::throw_out_of_defer",
+                Code::ThrowOutOfDefer,
                 format!("a `defer` block cannot throw `{label}`; handle the error inside it"),
                 span,
             );

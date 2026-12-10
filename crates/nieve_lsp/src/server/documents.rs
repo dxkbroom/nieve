@@ -388,9 +388,11 @@ pub(super) fn lsp_diagnostic(text: &str, diagnostic: &nieve_analysis::Diagnostic
         } else {
             DiagnosticSeverity::ERROR
         }),
-        tags: diagnostic
-            .is_warning()
-            .then(|| vec![DiagnosticTag::UNNECESSARY]),
+        tags: matches!(
+            nieve_analysis::Code::of(diagnostic),
+            Some(nieve_analysis::Code::UnreachableCode | nieve_analysis::Code::UnreachablePattern)
+        )
+        .then(|| vec![DiagnosticTag::UNNECESSARY]),
         code: Some(NumberOrString::String(diagnostic.code.to_owned())),
         source: Some("nieve".to_owned()),
         message: diagnostic.message.clone(),

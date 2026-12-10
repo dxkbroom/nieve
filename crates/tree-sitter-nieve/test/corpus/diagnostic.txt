@@ -1,0 +1,63 @@
+==================
+Diagnostic declarations
+==================
+
+#[meta::doc(#:md("Constant names use `UPPER_SNAKE_CASE`."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic constant_name;
+
+diagnostic internal;
+
+---
+
+(source_file
+  (diagnostic_declaration
+    (annotation
+      (module_path
+        (identifier)
+        (identifier))
+      (argument_list
+        (argument
+          (typed_literal
+            (identifier)
+            (argument_list
+              (argument
+                (string)))))))
+    (annotation
+      (module_path
+        (identifier)
+        (identifier))
+      (argument_list
+        (argument
+          (variant_shorthand
+            (identifier)))))
+    (identifier))
+  (diagnostic_declaration
+    (identifier)))
+
+==================
+Diagnostic as an ordinary identifier
+==================
+
+function diagnostic(_ diagnostic: Int) -> Int {
+  let diagnostic = diagnostic;
+  diagnostic
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_name
+          (identifier))))
+    (type_name
+      (identifier))
+    (block
+      (let_statement
+        (identifier)
+        (identifier))
+      (identifier))))

@@ -6,10 +6,10 @@ use tree_sitter::Node;
 
 use super::{
     Annotation, AnnotationContent, Argument, AttributeDeclaration, Binding, BindingKind, Block,
-    CallablePhase, CollectionItem, DollarKind, Enum, EnumField, EnumPayload, EnumVariant, Expr,
-    Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation, Parameter,
-    ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement, Struct, Text,
-    TypeDeclaration, TypeKind, TypeName,
+    CallablePhase, CollectionItem, DiagnosticDeclaration, DollarKind, Enum, EnumField, EnumPayload,
+    EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation,
+    Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement,
+    Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -25,6 +25,12 @@ pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
 pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
     Some(match node.kind() {
         "operation_declaration" => Item::Operation(Operation {
+            name: field(node, "name", source)?,
+            public: node.child_by_field_name("visibility").is_some(),
+            annotations: annotations(node, source),
+        }),
+        "diagnostic_declaration" => Item::Diagnostic(DiagnosticDeclaration {
+            span: node.byte_range(),
             name: field(node, "name", source)?,
             public: node.child_by_field_name("visibility").is_some(),
             annotations: annotations(node, source),

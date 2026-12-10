@@ -1612,6 +1612,42 @@
     }
   },
   {
+    "type": "diagnostic_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "visibility": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "pub",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "annotation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "effect_application",
     "named": true,
     "fields": {
@@ -4744,6 +4780,10 @@
           "named": true
         },
         {
+          "type": "diagnostic_declaration",
+          "named": true
+        },
+        {
           "type": "enum_declaration",
           "named": true
         },
@@ -5826,6 +5866,10 @@
   },
   {
     "type": "defer",
+    "named": false
+  },
+  {
+    "type": "diagnostic",
     "named": false
   },
   {

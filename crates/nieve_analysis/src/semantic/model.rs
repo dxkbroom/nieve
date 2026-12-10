@@ -5,8 +5,8 @@ use nieve_base::Name;
 
 pub(crate) use super::def_key::{BodyKey, DefKey, FunctionKey, ItemKey, ItemKind};
 use super::{lang::CallableRole, types::Type};
-use crate::Diagnostic;
 use crate::ast::BindingKind;
+use crate::{Code, Diagnostic};
 
 pub use nieve_syntax::SymbolKind;
 
@@ -801,13 +801,15 @@ impl SemanticModel {
                 .iter()
                 .filter(|diagnostic| {
                     matches!(
-                        diagnostic.code,
-                        "nv::semantic::import_conflict"
-                            | "nv::semantic::duplicate_declaration"
-                            | "nv::semantic::duplicate_binding"
-                            | "nv::semantic::duplicate_type"
-                            | "nv::semantic::duplicate_field"
-                            | "nv::semantic::duplicate_type_parameter"
+                        Code::of(diagnostic),
+                        Some(
+                            Code::ImportConflict
+                                | Code::DuplicateDeclaration
+                                | Code::DuplicateBinding
+                                | Code::DuplicateType
+                                | Code::DuplicateField
+                                | Code::DuplicateTypeParameter
+                        )
                     )
                 })
                 .count()

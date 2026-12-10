@@ -11,6 +11,7 @@
     "errors",
     "operations",
     "attribute",
+    "lint",
     "documentation",
     "lang_items",
     "package",

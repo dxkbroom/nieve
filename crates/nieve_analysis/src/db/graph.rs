@@ -9,18 +9,8 @@ use std::{
 };
 
 use super::{Db, HostApi, PackageData, PackageKind, SessionConfig, SourceFile, WorkspaceData};
-use crate::{Diagnostic, ModuleOrigin, PackageOrigin};
+use crate::{Code, Diagnostic, ModuleOrigin, PackageOrigin};
 use nieve_syntax::{ProjectAnnotation, ProjectPermission};
-
-/// Diagnostic codes for manifest and workspace errors.
-pub mod codes {
-    pub const RESERVED_PACKAGE_NAME: &str = "nv::project::reserved_package_name";
-    pub const UNKNOWN_DEPENDENCY: &str = "nv::project::unknown_dependency";
-    pub const DUPLICATE_PACKAGE_NAME: &str = "nv::project::duplicate_package_name";
-    pub const DEPENDENCY_CYCLE: &str = "nv::project::dependency_cycle";
-    pub const NESTED_WORKSPACE: &str = "nv::project::nested_workspace";
-    pub const PACKAGE_OUTSIDE_WORKSPACE: &str = "nv::project::package_outside_workspace";
-}
 
 /// What a `package.nv` declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,16 +156,9 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
     packages.dedup();
 
     let mut diagnostics = Vec::new();
-    let mut report = |file: Option<SourceFile>, code, message, span: Range<usize>| {
+    let mut report = |file: Option<SourceFile>, diagnostic: Diagnostic| {
         if let Some(file) = file {
-            diagnostics.push(ProjectDiagnostic {
-                file,
-                diagnostic: Diagnostic {
-                    code,
-                    message,
-                    span,
-                },
-            });
+            diagnostics.push(ProjectDiagnostic { file, diagnostic });
         }
     };
 
@@ -187,19 +170,15 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
         }
         let manifest = package_manifest(db, package);
         for diagnostic in &manifest.annotation_diagnostics {
-            report(
-                package.manifest(db),
-                diagnostic.code,
-                diagnostic.message.clone(),
-                diagnostic.span.clone(),
-            );
+            report(package.manifest(db), diagnostic.clone());
         }
         if manifest.name == "nv" {
             report(
                 package.manifest(db),
-                codes::RESERVED_PACKAGE_NAME,
-                "the package name `nv` is reserved for the bundled package".to_owned(),
-                manifest.name_span.clone().unwrap_or(0..0),
+                Code::ProjectReservedPackageName.diagnostic(
+                    "the package name `nv` is reserved for the bundled package".to_owned(),
+                    manifest.name_span.clone().unwrap_or(0..0),
+                ),
             );
         }
         if HostApi::get(db)
@@ -209,12 +188,13 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
         {
             report(
                 package.manifest(db),
-                codes::RESERVED_PACKAGE_NAME,
-                format!(
-                    "the package name `{}` is taken by a package the host provides",
-                    manifest.name
+                Code::ProjectReservedPackageName.diagnostic(
+                    format!(
+                        "the package name `{}` is taken by a package the host provides",
+                        manifest.name
+                    ),
+                    manifest.name_span.clone().unwrap_or(0..0),
                 ),
-                manifest.name_span.clone().unwrap_or(0..0),
             );
         }
         let mut containing: Vec<_> = workspaces
@@ -245,10 +225,8 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                         edge_spans.insert((package, target), dependency.span.clone());
                     }
                 }
-                None => report(
-                    package.manifest(db),
-                    codes::UNKNOWN_DEPENDENCY,
-                    if containing.is_empty() {
+                None => {
+                    let message = if containing.is_empty() {
                         format!(
                             "`{}` cannot be resolved: `source: workspace()` needs this package to be in a workspace",
                             dependency.name
@@ -258,9 +236,12 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                             "no package named `{}` in this package's workspace",
                             dependency.name
                         )
-                    },
-                    dependency.span.clone(),
-                ),
+                    };
+                    report(
+                        package.manifest(db),
+                        Code::ProjectUnknownDependency.diagnostic(message, dependency.span.clone()),
+                    );
+                }
             }
         }
         edges.insert(package, resolved);
@@ -277,9 +258,10 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
             let next = cycle[(index + 1) % cycle.len()];
             report(
                 package.manifest(db),
-                codes::DEPENDENCY_CYCLE,
-                message.clone(),
-                edge_spans.get(&(package, next)).cloned().unwrap_or(0..0),
+                Code::ProjectDependencyCycle.diagnostic(
+                    message.clone(),
+                    edge_spans.get(&(package, next)).cloned().unwrap_or(0..0),
+                ),
             );
         }
     }
@@ -306,15 +288,16 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                     .collect();
                 report(
                     member.manifest(db),
-                    codes::DUPLICATE_PACKAGE_NAME,
-                    format!(
-                        "another package in this workspace is also named `{name}`: {}",
-                        others.join(", ")
+                    Code::ProjectDuplicatePackageName.diagnostic(
+                        format!(
+                            "another package in this workspace is also named `{name}`: {}",
+                            others.join(", ")
+                        ),
+                        package_manifest(db, member)
+                            .name_span
+                            .clone()
+                            .unwrap_or(0..0),
                     ),
-                    package_manifest(db, member)
-                        .name_span
-                        .clone()
-                        .unwrap_or(0..0),
                 );
             }
         }
@@ -328,25 +311,27 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
         }) {
             report(
                 inner.manifest(db),
-                codes::NESTED_WORKSPACE,
-                format!(
-                    "workspaces cannot nest: this workspace is inside the workspace at {}",
-                    outer.root(db).as_path().display()
+                Code::ProjectNestedWorkspace.diagnostic(
+                    format!(
+                        "workspaces cannot nest: this workspace is inside the workspace at {}",
+                        outer.root(db).as_path().display()
+                    ),
+                    0..0,
                 ),
-                0..0,
             );
         }
         for &member in workspace_packages(db, inner) {
             if !member.root(db).as_path().starts_with(root) {
                 report(
                     member.manifest(db).or(inner.manifest(db)),
-                    codes::PACKAGE_OUTSIDE_WORKSPACE,
-                    format!(
-                        "package `{}` must be inside its workspace at {}",
-                        package_manifest(db, member).name,
-                        root.display()
+                    Code::ProjectPackageOutsideWorkspace.diagnostic(
+                        format!(
+                            "package `{}` must be inside its workspace at {}",
+                            package_manifest(db, member).name,
+                            root.display()
+                        ),
+                        0..0,
                     ),
-                    0..0,
                 );
             }
         }

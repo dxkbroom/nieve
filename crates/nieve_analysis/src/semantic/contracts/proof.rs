@@ -8,6 +8,7 @@ use crate::ast::{
 };
 
 use super::{Contract, Contracts, Outcome, Type};
+use crate::Code;
 use crate::semantic::{CoreTypes, Resolver, core, model::FunctionInfo};
 
 #[derive(Default, PartialEq, Eq)]
@@ -97,22 +98,18 @@ pub(in crate::semantic) fn verify(
     };
     let flow = checker.block(block, scope.clone());
     match contract {
-        Contract::CallsInPlace { .. } if flow.escapes => Some(Diagnostic {
-            code: "nv::contract::escaping_callback",
-            message: format!("callback `{name}` can escape the call"),
-            span,
-        }),
+        Contract::CallsInPlace { .. } if flow.escapes => Some(
+            Code::ContractEscapingCallback
+                .diagnostic(format!("callback `{name}` can escape the call"), span),
+        ),
         Contract::CallsInPlace { count, .. }
             if join(flow.normal, flow.local_exits())
                 .is_some_and(|(min, max)| !count.allows(min, max)) =>
         {
-            Some(Diagnostic {
-                code: "nv::contract::invocation_count",
-                message: format!(
-                    "callback `{name}` does not satisfy `.{count:?}` on every normal exit"
-                ),
+            Some(Code::ContractInvocationCount.diagnostic(
+                format!("callback `{name}` does not satisfy `.{count:?}` on every normal exit"),
                 span,
-            })
+            ))
         }
         Contract::Implies {
             outcome, target, ..
@@ -121,11 +118,10 @@ pub(in crate::semantic) fn verify(
                 .is_some_and(|ty| ty.members().iter().all(|member| member.inhabits(target)))
             && !checker.implies(block, scope, *outcome, target, false) =>
         {
-            Some(Diagnostic {
-                code: "nv::contract::unverified",
-                message: format!("cannot prove that `{name}` has type `{target}` for this outcome"),
+            Some(Code::ContractUnverified.diagnostic(
+                format!("cannot prove that `{name}` has type `{target}` for this outcome"),
                 span,
-            })
+            ))
         }
         _ => None,
     }

@@ -1,0 +1,14 @@
+// Diagnostics for attribute arguments and entity references.
+// The analyzer reports each one as `nv::annotation::<name>`.
+
+#[meta::doc(#:md("An entity reference argument does not name a declaration of the expected kind."))]
+#[diagnostic::level(.Error)]
+pub diagnostic invalid_reference;
+
+#[meta::doc(#:md("An attribute argument is not a compile-time constant."))]
+#[diagnostic::level(.Error)]
+pub diagnostic non_constant_argument;
+
+#[meta::doc(#:md("A lint attribute names a diagnostic whose default level is `.Error`. Errors cannot be allowed, warned or denied."))]
+#[diagnostic::level(.Error)]
+pub diagnostic not_a_lint;

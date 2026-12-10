@@ -5,6 +5,7 @@ use crate::ast::{Annotation, AnnotationContent};
 use super::{
     SemanticModel, Type, def_key::ItemKind, module::Modules, records::TypeScope, source_text::Input,
 };
+use crate::Code;
 
 pub(super) const ATTRIBUTE: &str = "compiler::lang";
 pub(super) const DOCUMENTATION_LITERAL_ROLE: &str = "documentation_literal";
@@ -290,7 +291,7 @@ impl CallableRole {
                     .iter()
                     .find(|item| item.name.text == ATTRIBUTE)?;
                 model.report(
-                    "nv::semantic::lang_item",
+                    Code::LangItem,
                     format!("unknown callable role `{name}`"),
                     annotation.name.span.clone(),
                 );
@@ -359,7 +360,7 @@ pub(super) fn collect(
             {
                 if !trusted {
                     model.report(
-                        "nv::semantic::lang_item",
+                        Code::LangItem,
                         "this package lacks the trusted LangItems permission".into(),
                         annotation.name.span.clone(),
                     );
@@ -386,7 +387,7 @@ pub(super) fn collect(
 fn role(annotation: &Annotation, model: &mut SemanticModel) -> Option<LangItem> {
     let AnnotationContent::String(value) = &annotation.content else {
         model.report(
-            "nv::semantic::lang_item",
+            Code::LangItem,
             "a lang item role must be a string literal".into(),
             annotation.name.span.clone(),
         );
@@ -396,7 +397,7 @@ fn role(annotation: &Annotation, model: &mut SemanticModel) -> Option<LangItem> 
     let role = LangItem::parse(spelling);
     if role.is_none() {
         model.report(
-            "nv::semantic::lang_item",
+            Code::LangItem,
             format!("unknown lang item `{spelling}`"),
             value.span.clone(),
         );
@@ -419,15 +420,12 @@ fn insert(
         (Some(_), Entry::Occupied(_)) => "lang item role is already declared",
         (None, _) => "lang item role requires a declaration of the matching kind and arity",
     };
-    model.report(
-        "nv::semantic::lang_item",
-        message.into(),
-        annotation.name.span.clone(),
-    );
+    model.report(Code::LangItem, message.into(), annotation.name.span.clone());
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use indoc::indoc;
 
     use crate::test_support::Analyzed;
@@ -461,7 +459,7 @@ mod tests {
         let diagnostics = analyzed.diagnostics();
         let missing = diagnostics
             .iter()
-            .find(|diagnostic| diagnostic.code == "nv::semantic::lang_item")
+            .find(|diagnostic| diagnostic.code == Code::LangItem)
             .unwrap();
         assert_eq!(missing.message, "missing bundled lang item `iterable`");
         assert_eq!(&LOOP[missing.span.clone()], "[1, 2]");

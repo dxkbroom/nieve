@@ -20,6 +20,7 @@ pub(crate) enum ItemKind {
     Trait,
     Constant,
     Operation,
+    Diagnostic,
 }
 
 /// A struct, constant or operation, keyed by file, kind, and name. The ordinal distinguishes

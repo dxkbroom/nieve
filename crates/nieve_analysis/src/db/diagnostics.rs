@@ -13,7 +13,7 @@ use super::{
     items::item_span_map,
     package_functions, package_inputs, package_scope,
 };
-use crate::semantic::{ProjectedBodyForDiagnostics, with_syntax_errors};
+use crate::semantic::{ProjectedBodyForDiagnostics, apply_lint_levels, with_syntax_errors};
 
 /// The diagnostics of one file of a package's analysis inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +97,9 @@ pub fn file_diagnostics(
             spans.absolute(diagnostic.span.start)..spans.absolute(diagnostic.span.end);
     }
     let parsed = file.parse(db).source();
+    let diagnostics = apply_lint_levels(diagnostics, parsed.root(), file.text(db), &|name| {
+        scope.attribute_name_role(name)
+    });
     let mut recovered = parsed.syntax_diagnostics();
     recovered.extend(parsed.project_annotation_diagnostics(file.text(db)));
     Some(with_syntax_errors(recovered, &diagnostics))

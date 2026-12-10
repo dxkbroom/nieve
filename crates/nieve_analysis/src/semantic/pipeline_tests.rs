@@ -1,9 +1,10 @@
+use crate::Code;
 use indoc::indoc;
 
-fn codes(source: &str) -> Vec<&'static str> {
+fn codes(source: &str) -> Vec<Code> {
     crate::test_support::diagnostics(source)
         .into_iter()
-        .map(|diagnostic| diagnostic.code)
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
         .collect()
 }
 
@@ -55,7 +56,7 @@ fn labeled_first_parameter_rejects_insertion() {
         function connect(host: String, port: Int) -> Int { 1 }
         function run() -> Int { "localhost" |> connect(port: 8080) }
     "#};
-    assert_eq!(codes(source), ["nv::semantic::pipeline_insertion"]);
+    assert_eq!(codes(source), [Code::PipelineInsertion]);
     assert!(
         messages(source)
             .iter()
@@ -131,7 +132,7 @@ fn a_lambda_does_not_capture_the_outer_pipeline_topic() {
                 values |> map { $$ }
             }
         "#}),
-        ["nv::semantic::pipeline_topic"]
+        [Code::PipelineTopic]
     );
 }
 
@@ -159,6 +160,6 @@ fn a_bare_stage_that_is_not_callable_is_an_error() {
         codes(indoc! {r#"
             function run(_ value: Int) -> Int { value |> 1 }
         "#}),
-        ["nv::semantic::pipeline_stage"]
+        [Code::PipelineStage]
     );
 }

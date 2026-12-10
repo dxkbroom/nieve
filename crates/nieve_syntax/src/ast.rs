@@ -136,6 +136,7 @@ pub struct SourceFile {
     pub impls: Vec<ImplDeclaration>,
     pub types: Vec<TypeDeclaration>,
     pub attributes: Vec<AttributeDeclaration>,
+    pub diagnostics: Vec<DiagnosticDeclaration>,
     pub inner_annotations: Vec<InnerAnnotation>,
 }
 
@@ -152,6 +153,7 @@ pub enum Item {
     Impl(ImplDeclaration),
     Type(TypeDeclaration),
     Attribute(AttributeDeclaration),
+    Diagnostic(DiagnosticDeclaration),
     InnerAnnotation(InnerAnnotation),
 }
 
@@ -178,6 +180,7 @@ impl SourceFile {
             Item::Impl(item) => self.impls.push(item),
             Item::Type(item) => self.types.push(item),
             Item::Attribute(item) => self.attributes.push(item),
+            Item::Diagnostic(item) => self.diagnostics.push(item),
             Item::InnerAnnotation(item) => self.inner_annotations.push(item),
         }
     }
@@ -216,6 +219,15 @@ pub enum AnnotationContent {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Operation {
+    pub name: Text,
+    pub public: bool,
+    pub annotations: Vec<Annotation>,
+}
+
+/// `diagnostic name;`: a diagnostic code with its documentation and default level.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiagnosticDeclaration {
+    pub span: Range<usize>,
     pub name: Text,
     pub public: bool,
     pub annotations: Vec<Annotation>,

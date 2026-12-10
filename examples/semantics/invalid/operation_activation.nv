@@ -1,0 +1,3 @@
+#![scope::operations(nv::text, members: [scale])]
+
+operation scale;

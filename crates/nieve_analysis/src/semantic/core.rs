@@ -4,7 +4,7 @@ pub(crate) use nieve_core_lib::SOURCES;
 use nieve_core_lib::{DEVELOPMENT_PATHS, MANIFEST, RELATIVE_PATHS};
 
 use crate::{
-    ParsedSource,
+    Code, ParsedSource,
     ast::{Annotation, AnnotationContent, SourceFile},
     parse,
 };
@@ -121,11 +121,9 @@ pub(super) fn check_annotations(
             None
         };
         if let Some(message) = invalid {
-            model.diagnostics.push(crate::Diagnostic {
-                code: "nv::semantic::annotation",
-                message: message.into(),
-                span: annotation.name.span.clone(),
-            });
+            model
+                .diagnostics
+                .push(Code::Annotation.diagnostic(message, annotation.name.span.clone()));
         } else if let AnnotationContent::String(value) = &annotation.content {
             check_annotation_escape(value, model);
         }
@@ -145,7 +143,7 @@ pub(super) fn check_documentation(annotations: &[Annotation], model: &mut Semant
         .skip(1)
     {
         model.report(
-            "nv::semantic::annotation",
+            Code::Annotation,
             "a declaration has at most one documentation attribute".into(),
             annotation.name.span.clone(),
         );
@@ -155,7 +153,7 @@ pub(super) fn check_documentation(annotations: &[Annotation], model: &mut Semant
 fn check_annotation_escape(value: &crate::ast::Literal, model: &mut SemanticModel) {
     if let Some(span) = super::literals::string_escape_error(&value.text) {
         model.report(
-            "nv::syntax::string_escape",
+            Code::SyntaxStringEscape,
             "invalid string escape".into(),
             value.span.start + span.start..value.span.start + span.end,
         );
@@ -287,6 +285,7 @@ pub(super) fn bodyless_kind(
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use std::path::Path;
 
     #[test]
@@ -366,12 +365,6 @@ mod tests {
             .iter()
             .map(|diagnostic| diagnostic.code)
             .collect();
-        assert_eq!(
-            codes,
-            [
-                "nv::semantic::invalid_intrinsic",
-                "nv::semantic::annotation"
-            ]
-        );
+        assert_eq!(codes, [Code::InvalidIntrinsic, Code::Annotation]);
     }
 }

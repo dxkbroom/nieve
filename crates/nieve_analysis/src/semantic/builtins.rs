@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use nieve_base::Name;
 
 use crate::{
-    Diagnostic,
+    Code, Diagnostic,
     syntax::ast::{SourceFile, Text},
 };
 
@@ -242,11 +242,10 @@ impl CoreTypes {
 
     pub(super) fn check_type(&self, diagnostics: &mut Vec<Diagnostic>, ty: &Text) {
         if !self.is_builtin_type(ty.text.as_str()) {
-            diagnostics.push(Diagnostic {
-                code: "nv::semantic::unknown_type",
-                message: format!("unknown type `{}`", ty.text),
-                span: ty.span.clone(),
-            });
+            diagnostics.push(
+                Code::UnknownType
+                    .diagnostic(format!("unknown type `{}`", ty.text), ty.span.clone()),
+            );
         }
     }
 

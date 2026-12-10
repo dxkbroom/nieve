@@ -137,6 +137,11 @@ Do not leave implemented syntax covered only by Rust tests or package narratives
 - Share diagnostics and analysis across the CLI, LSP, and future embedding hosts. Keep LSP messages
   and position encoding conversion at the protocol boundary.
 - Name built-in diagnostic codes `nv::domain::name`, for example `nv::syntax::missing_token`.
+ Declare each one as a `diagnostic` item with `meta::doc` and `diagnostic::level` in
+ `crates/nieve_core_lib/nv/src/lang/diagnostics/<domain>.nv`. The `nieve_analysis` build script
+ generates the `Code` enum from those declarations; analysis reports `Code` variants, not strings.
+ Run `NIEVE_BLESS=1 cargo test -p nieve_analysis diagnostics_reference` to regenerate
+ `docs/reference/diagnostics.md`. Only non-`.Error` levels are lints that `lint::*` can change.
 - Each source file defines a module. Directory names group module paths, and declarations cross file
   boundaries through explicit imports. Follow `docs/modules.md` for package, workspace, and source
   layout.

@@ -1,6 +1,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use crate::{
+    Code,
     ast::ForLoop,
     semantic::{LangItem, effects::CallTarget, types::TraitType},
 };
@@ -62,18 +63,18 @@ impl SemanticModel {
                     }
                 }
                 Err(IterationError::NotIterable) => self.report(
-                    "nv::semantic::not_iterable",
+                    Code::NotIterable,
                     format!("`{receiver}` does not implement `Iterable` or `Iterator`"),
                     span,
                 ),
                 Err(IterationError::Ambiguous) => self.report(
-                    "nv::semantic::ambiguous_iteration",
+                    Code::AmbiguousIteration,
                     format!("`{receiver}` has more than one applicable iteration implementation"),
                     span,
                 ),
                 Err(IterationError::MissingLangItem(role)) => self.missing_lang_item(role, span),
                 Err(IterationError::MissingNextMethod) => self.report(
-                    "nv::semantic::lang_item",
+                    Code::LangItem,
                     "missing bundled lang item `iterator_next`".into(),
                     span,
                 ),

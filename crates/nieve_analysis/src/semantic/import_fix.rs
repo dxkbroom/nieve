@@ -1,6 +1,6 @@
 use std::{ops::Range, path::Path};
 
-use crate::{Diagnostic, FileId, ModuleAnalysis, ParsedSource, Speculation, ast::SourceFile};
+use crate::{Code, Diagnostic, FileId, ModuleAnalysis, ParsedSource, Speculation, ast::SourceFile};
 
 pub struct ImportFix {
     pub diagnostic: Diagnostic,
@@ -26,8 +26,8 @@ impl ModuleAnalysis {
             .iter()
             .filter(|diagnostic| {
                 matches!(
-                    diagnostic.code,
-                    "nv::semantic::unknown_function" | "nv::semantic::unknown_name"
+                    Code::of(diagnostic),
+                    Some(Code::UnknownFunction | Code::UnknownName)
                 ) && diagnostic.span.start <= selection.end
                     && selection.start <= diagnostic.span.end
             })
