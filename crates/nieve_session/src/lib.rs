@@ -400,6 +400,36 @@ impl Snapshot {
     pub fn ast(&self, file: SourceFile) -> Result<&nieve_analysis::ast::SourceFile, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| db::ast_file(&self.db, file)))
     }
+
+    /// Every declared callable of `package` (and packages it sees), in declaration order.
+    pub fn package_functions(
+        &self,
+        package: PackageData,
+    ) -> Result<Vec<db::FunctionId<'_>>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::package_functions(&self.db, package).clone()
+        }))
+    }
+
+    /// Owned HIR for one checked callable, or `None` when it has no body.
+    pub fn function_hir(
+        &self,
+        function: db::FunctionId<'_>,
+    ) -> Result<Option<std::sync::Arc<nieve_ir::HirFunction>>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::function_hir(&self.db, function).clone()
+        }))
+    }
+
+    /// Body-free signature of a callable.
+    pub fn function_signature(
+        &self,
+        function: db::FunctionId<'_>,
+    ) -> Result<Option<nieve_analysis::db::FunctionSignature>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::function_signature(&self.db, function).clone()
+        }))
+    }
 }
 
 mod ide;

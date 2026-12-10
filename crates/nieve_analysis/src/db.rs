@@ -10,6 +10,7 @@ mod diagnostics;
 mod effects;
 mod evaluation;
 mod graph;
+mod hir;
 mod host;
 mod ide;
 mod items;
@@ -25,6 +26,7 @@ pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, package_graph,
     package_inputs, package_manifest, workspace_packages,
 };
+pub use hir::function_hir;
 pub use host::{function_host_calls, module_host_calls};
 pub(crate) use ide::builtin_type_documentation_at;
 pub use ide::{

@@ -1,0 +1,8 @@
+// Calls a prelude operation and nests a local function.
+function double(_ n: Int) -> Int {
+    add(n, n)
+}
+
+function main() -> Int {
+    double(21)
+}
