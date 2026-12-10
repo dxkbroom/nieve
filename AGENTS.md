@@ -85,7 +85,14 @@ Nieve code yet.
   packages, manifests and origins come from the package graph, and only `package.rs` and session
   discovery read the disk; the bundled `nv` package is parsed per analysis, and only the language
   server copies it to a read-only `$XDG_CACHE_HOME/nieve/core/<version>-<fingerprint>/` directory
-  when a definition points into it.
+  when a definition points into it. Session discovery recognizes an on-disk copy of the bundled
+  package, either the checkout that built the binary (matched by path and manifest, so it can be
+  edited in place) or a cache-layout directory whose sources all equal the compiled-in text, and
+  loads it as `PackageKind::BundledCopy`. `package_inputs` then reads each copy file in place of
+  the compiled-in module at the same relative path, with `ModuleOrigin::Bundled`, so the copy gets
+  the bundled manifest's permissions and no reserved-name error. Edits to an open copy are analyzed
+  in that copy only; the compiled-in modules and other packages are unchanged. Only session
+  discovery can create this kind, so a package that merely calls itself `nv` stays a user package.
 - `docs/reference/` supplies embedded help and keyword hover. The Cargo build generates the topic
   index and completion values from page frontmatter. `docs/` outside that directory holds language
   design notes.

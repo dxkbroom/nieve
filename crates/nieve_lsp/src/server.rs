@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod bundled_copy_tests;
 mod code_action;
 mod declaration;
 mod document_highlight;

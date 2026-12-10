@@ -1501,3 +1501,52 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
     assert_eq!(codes("bad"), ["nv::project::annotation"]);
     assert_eq!(codes("bad/package.nv"), ["nv::project::annotation"]);
 }
+
+/// The bundled `nv` sources in the checkout that built the binary are the bundled package, so
+/// checking them reports neither missing trusted permissions nor the reserved package name.
+#[test]
+fn checking_the_bundled_sources_in_the_checkout_is_clean() {
+    let nv = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/nieve_core_lib/nv");
+    for target in [
+        format!("{nv}/src/lang/scope.nv"),
+        format!("{nv}/src/lang"),
+        format!("{nv}/src"),
+        nv.to_owned(),
+    ] {
+        let output = nieve(&["check", &target, "--format", "json"]);
+        assert!(output.status.success(), "{target}: {output:?}");
+        assert_eq!(output.stdout, b"[]\n", "{target}");
+    }
+}
+
+/// A package that merely calls itself `nv` and asks for the bundled permissions is not the
+/// bundled package.
+#[test]
+fn a_user_package_called_nv_is_still_rejected() {
+    let root = std::env::temp_dir().join(format!("nieve-cli-user-nv-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("package.nv"),
+        "#![project::package(nv, permissions: [.LangItems, .Intrinsics])]\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.nv"),
+        indoc! {r#"
+            #[compiler::lang("scope_import")]
+            #[meta::targets([.Module])]
+            pub attribute import(_ module: ModuleRef);
+        "#},
+    )
+    .unwrap();
+    let output = nieve(&["check", root.to_str().unwrap(), "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("nv::project::reserved_package_name"),
+        "{text}"
+    );
+    assert!(text.contains("nv::semantic::annotation"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}

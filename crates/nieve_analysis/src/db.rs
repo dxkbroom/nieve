@@ -181,6 +181,12 @@ pub enum PackageKind {
     Bundled,
     /// A package with a `package.nv` manifest.
     User,
+    /// An on-disk copy of the bundled `nv` sources: the checkout that built this binary, or the
+    /// read-only copy an editor opens from the language server's cache. It is analyzed as the
+    /// bundled package itself, with its files standing in for the compiled-in modules, so it has
+    /// the bundled package's permissions and is not subject to the reserved-name rule. The
+    /// session decides which packages are copies; nothing else can obtain this kind.
+    BundledCopy,
     /// Files outside any package. They see the bundled package and each other's declarations,
     /// but have no module paths.
     Detached,
