@@ -771,13 +771,13 @@ mod tests {
     fn a_line_of_only_a_hole_takes_no_margin() {
         let source = "\"\"\"\n    one\n\\(name)\n    two\n    \"\"\"";
         let start = source.find("\\(").unwrap();
-        let parts = interpolation_parts(source, &[start..start + 7]).unwrap();
+        let parts = interpolation_parts(source, std::slice::from_ref(&(start..start + 7))).unwrap();
         assert_eq!(parts, vec!["one\n".to_owned(), "\ntwo".to_owned()]);
         // Text that is not a hole still needs the margin.
         let bad = "\"\"\"\n    one\nx\\(name)\n    \"\"\"";
         let start = bad.find("\\(").unwrap();
         assert_eq!(
-            interpolation_parts(bad, &[start..start + 7])
+            interpolation_parts(bad, std::slice::from_ref(&(start..start + 7)))
                 .unwrap_err()
                 .code,
             Code::SyntaxStringIndent
