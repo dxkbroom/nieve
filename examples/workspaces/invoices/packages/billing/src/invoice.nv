@@ -1,0 +1,102 @@
+// The end-to-end strings example: literal forms, interpolation, typed text, text types,
+// Display and Debug, and a constant evaluated by the checker.
+#![scope::import(billing::money, types: [Money, Currency])]
+#![scope::import(nv::op, members: [equals, multiply])]
+#![scope::import(nv::text, types: [StringBuilder])]
+#![scope::import(sql::sql, types: [Sql])]
+#![scope::import(html::html, types: [Html])]
+
+const VERSION = "2.1";
+
+const BANNER = """
+    Invoice report v\(VERSION)
+    ==========================
+    """;
+
+const SKU_PATTERN = r"^[A-Z]{3}-\d{4}$";
+const PDF_MAGIC = b"%PDF-";
+
+pub struct Line {
+    sku: String,
+    quantity: Int,
+    price: Money,
+}
+
+pub struct Invoice {
+    id: Int,
+    customer: String,
+    lines: Vec<Line>,
+    #[debug::redact]
+    token: String,
+}
+
+pub impl Debug for Currency {}
+pub impl Debug for Money {}
+pub impl Debug for Line {}
+pub impl Debug for Invoice {}
+
+function render_line(_ line: Line, at number: Int) -> String {
+    "\(number, width: 2) | \(line.sku, width: 8) | \(line.quantity, width: 3) x \(line.price)"
+}
+
+function render(_ invoice: Invoice) -> String {
+    var out = StringBuilder::new(capacity: 512);
+    out.append(BANNER);
+    out.append("\n");
+    var number = 1;
+    for line in invoice.lines {
+        out.append(render_line(line, at: number));
+        out.append("\n");
+        number = add(number, 1);
+    }
+    out.build()
+}
+
+function lookup(_ invoice: Invoice) -> Sql {
+    Sql "SELECT * FROM invoices WHERE id = \(invoice.id) AND customer = \(invoice.customer)"
+}
+
+function page(_ invoice: Invoice) -> Html {
+    Html """
+        <h1>Invoice \(invoice.id)</h1>
+        <p>\(invoice.customer)</p>
+        """
+}
+
+function headline(_ invoice: Invoice, _ total: Money) -> Markdown {
+    Markdown "**\(invoice.customer)** owes \(total)"
+}
+
+function price_tag(_ price: Money) -> String {
+    "\(price, symbol: true)"
+}
+
+function initials(_ name: String) -> String {
+    var out = StringBuilder::new();
+    for word in name.split(by: " ") {
+        for cluster in word.graphemes() {
+            out.append(cluster.string());
+            break;
+        }
+    }
+    out.build()
+}
+
+function checksum(_ data: Bytes) -> String {
+    var out = StringBuilder::new(capacity: multiply(2, data.size()));
+    for byte in data {
+        out.append("\(byte, radix: .Hex, width: 2, fill: '0')");
+    }
+    out.build()
+}
+
+function is_pdf(_ data: Bytes) -> Bool {
+    match data.slice(from: 0, to: 5) {
+        .Some(head) -> equals(head, PDF_MAGIC),
+        .None -> false,
+    }
+}
+
+function trace(_ invoice: Invoice) -> String {
+    "\(debug(invoice, pretty: true))"
+}

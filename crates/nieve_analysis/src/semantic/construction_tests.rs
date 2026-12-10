@@ -1143,3 +1143,21 @@ fn a_parameter_type_owner_supplies_its_interpolate_overload() {
     let diagnostics = analyzed.analysis().diagnostics(file);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
+
+#[test]
+fn the_end_to_end_strings_workspace_checks() {
+    use std::path::Path;
+
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/workspaces/invoices")
+        .canonicalize()
+        .unwrap();
+    let billing = workspace.join("packages/billing");
+    let files = crate::test_support::read_tree(&workspace);
+    let analyzed = crate::test_support::Analyzed::tree(&files, &billing);
+    for name in ["billing/src/invoice.nv", "billing/src/money.nv"] {
+        let file = analyzed.file(name);
+        let diagnostics = analyzed.analysis().diagnostics(file);
+        assert!(diagnostics.is_empty(), "{name}: {diagnostics:?}");
+    }
+}

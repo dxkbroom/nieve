@@ -1,0 +1,3 @@
+#![project::package(billing)]
+#![project::dependency(sql, source: workspace())]
+#![project::dependency(html, source: workspace())]

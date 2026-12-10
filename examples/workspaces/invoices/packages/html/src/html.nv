@@ -1,0 +1,48 @@
+// Markup whose interpolated text is escaped, so a value cannot add tags.
+#![scope::import(nv::text, types: [StringBuilder])]
+
+pub struct Html {
+    source: String,
+}
+
+pub struct HtmlBuilder {
+    var out: StringBuilder,
+}
+
+pub impl InterpolationBuilder for HtmlBuilder {
+    function append_literal(var self, _ text: String) -> Unit {
+        self.out.append(text);
+    }
+}
+
+pub impl FromInterpolation for Html {
+    type Builder = HtmlBuilder;
+    effect Build = ;
+
+    function begin(literal_length: Int, interpolations: Int) -> HtmlBuilder {
+        HtmlBuilder(out: StringBuilder::new(capacity: literal_length))
+    }
+
+    function finish(_ builder: HtmlBuilder) -> Html {
+        Html(source: builder.out.build())
+    }
+}
+
+pub impl nv::op::interpolate for HtmlBuilder {
+    function interpolate(var self, _ value: String) -> Unit {
+        for char in value.chars() {
+            let text = "\(char)";
+            match text {
+                "<" -> self.out.append("&lt;"),
+                ">" -> self.out.append("&gt;"),
+                "&" -> self.out.append("&amp;"),
+                "\"" -> self.out.append("&quot;"),
+                _ -> self.out.append(text),
+            };
+        }
+    }
+
+    function interpolate<T>(var self, _ value: T) -> Unit when T: Display {
+        self.out.append("\(value)");
+    }
+}
