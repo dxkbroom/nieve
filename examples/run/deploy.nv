@@ -1,0 +1,23 @@
+// Enums become choices; Option and Vec are optional and repeatable flags.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(cli::api, as: cli)]
+
+pub enum Environment { Dev, Staging, Prod }
+
+#[meta::doc(#:md("Deploy a named service."))]
+function main(
+    #[meta::doc(#:md("Service to deploy."))]
+    _ service: String,
+    #[cli::short("e")]
+    #[meta::doc(#:md("Target environment."))]
+    environment: Environment = .Dev,
+    #[meta::doc(#:md("Optional release tag."))]
+    tag: Option<String> = .None,
+    #[meta::doc(#:md("Extra paths to include."))]
+    include: Vec<String> = []
+) -> Unit {
+    println(service);
+    println(environment);
+    println(tag);
+    println(include);
+}

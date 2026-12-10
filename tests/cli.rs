@@ -1584,6 +1584,8 @@ fn run_examples_check_against_the_sys_host_package() {
             file,
             "--host",
             "src/cli/run/sys",
+            "--host",
+            "src/cli/run/cli",
             "--format",
             "json",
         ]);
@@ -1663,6 +1665,48 @@ fn run_projects_typed_signature_arguments() {
     assert!(kdl.contains("arg <message>"), "{kdl}");
     assert!(kdl.contains("flag --loud"), "{kdl}");
     assert!(kdl.contains("flag --times"), "{kdl}");
+}
+
+#[test]
+fn run_projects_enums_option_vec_and_short_flags() {
+    assert_eq!(
+        run_example(
+            "examples/run/deploy.nv",
+            &[
+                "api",
+                "-e",
+                "staging",
+                "--tag",
+                "v1",
+                "--include",
+                "a",
+                "--include",
+                "b"
+            ]
+        ),
+        (
+            "api\n.Staging\n.Some(\"v1\")\n[\"a\", \"b\"]\n".into(),
+            String::new(),
+            Some(0)
+        )
+    );
+    assert_eq!(
+        run_example("examples/run/deploy.nv", &["api"]),
+        ("api\n.Dev\n.None\n[]\n".into(), String::new(), Some(0))
+    );
+    let help = nieve(&["run", "examples/run/deploy.nv", "--", "--help"]);
+    assert_eq!(help.status.code(), Some(0));
+    let help = String::from_utf8(help.stdout).unwrap();
+    assert!(help.contains("Deploy a named service."), "{help}");
+    assert!(help.contains("-e, --environment"), "{help}");
+    assert!(help.contains("Target environment."), "{help}");
+    let spec = nieve(&["spec", "examples/run/deploy.nv"]);
+    assert!(spec.status.success(), "{spec:?}");
+    let kdl = String::from_utf8(spec.stdout).unwrap();
+    assert!(kdl.contains(r#"flag "-e --environment""#), "{kdl}");
+    assert!(kdl.contains("choices"), "{kdl}");
+    assert!(kdl.contains("flag --tag"), "{kdl}");
+    assert!(kdl.contains("var=#true"), "{kdl}");
 }
 
 #[test]

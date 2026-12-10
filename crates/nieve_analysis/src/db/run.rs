@@ -442,6 +442,18 @@ fn from_run_value(value: &RunValue) -> Option<Value> {
                 .map(|(key, value)| Some((from_run_value(key)?, from_run_value(value)?)))
                 .collect::<Option<_>>()?,
         ),
-        RunValue::Record { .. } | RunValue::Variant { .. } | RunValue::Other(_) => return None,
+        RunValue::Variant { name, arguments } => Value::Variant {
+            name: nieve_base::Name::new(name),
+            arguments: arguments
+                .iter()
+                .map(|(label, value)| {
+                    Some((
+                        label.as_ref().map(|label| nieve_base::Name::new(label)),
+                        from_run_value(value)?,
+                    ))
+                })
+                .collect::<Option<_>>()?,
+        },
+        RunValue::Record { .. } | RunValue::Other(_) => return None,
     })
 }

@@ -25,6 +25,8 @@ const SYS_MODULES: [(&str, &str); 3] = [
     ("process", include_str!("sys/process.nv")),
 ];
 
+const CLI_MODULES: [(&str, &str); 1] = [("api", include_str!("cli/api.nv"))];
+
 #[derive(usage_rs::Args)]
 #[usage(
     example("nieve run hello.nv", help = "Run the `main` function of a script"),
@@ -104,7 +106,7 @@ pub(crate) struct PreparedScript {
 pub(crate) fn prepare_script(path: &Path) -> Result<PreparedScript, PrepareError> {
     let mut session = Session::with_vfs(Box::new(ShebangVfs::std()));
     session
-        .set_host_api(vec![sys_package()])
+        .set_host_api(vec![sys_package(), cli_package()])
         .map_err(|error| PrepareError::Message(error.to_string()))?;
     let parent = path
         .parent()
@@ -153,7 +155,17 @@ fn entry_cli(prepared: &PreparedScript, entry: &str) -> Result<EntryCli, String>
     let function = find_entry_function(ast, entry)
         .ok_or_else(|| format!("no entry function `{entry}` in this file"))?;
     let text = snapshot.source_text(prepared.source);
-    EntryCli::from_signature(&signature, function, text, &prepared.bin)
+    let enums = entry_enums(&snapshot, prepared.package)?;
+    EntryCli::from_signature(&signature, function, text, &prepared.bin, &enums)
+}
+
+fn entry_enums(
+    snapshot: &nieve_session::Snapshot,
+    package: nieve_session::PackageData,
+) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+    snapshot
+        .enum_variants(package)
+        .map_err(|_| "analysis was cancelled".to_owned())
 }
 
 pub(crate) fn complete_script(
@@ -250,9 +262,17 @@ fn execute(
 }
 
 fn sys_package() -> HostPackageSource {
+    host_package("sys", &SYS_MODULES)
+}
+
+fn cli_package() -> HostPackageSource {
+    host_package("cli", &CLI_MODULES)
+}
+
+fn host_package(name: &str, modules: &[(&str, &str)]) -> HostPackageSource {
     HostPackageSource {
-        name: "sys".to_owned(),
-        modules: SYS_MODULES
+        name: name.to_owned(),
+        modules: modules
             .iter()
             .map(|(path, text)| HostModuleSource {
                 path: (*path).to_owned(),
