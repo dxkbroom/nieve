@@ -3,6 +3,7 @@ use nieve_syntax::ProjectPermission;
 mod annotation;
 mod entity;
 mod evaluation;
+mod interpolation;
 pub(crate) use annotation::{
     Attachment, AttributeCompletion, AttributeIndex, AttributeParameterCompletion, AttributeTarget,
     DeclarationInfo as AttributeDeclarationInfo, check_site_uses as check_attribute_uses,
@@ -561,6 +562,7 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         derive: None,
         opaque_type_uses: Vec::new(),
         literal_calls: HashMap::new(),
+        hooked_expression: None,
         entity_values: HashMap::new(),
         doc_attribute: None,
         visible_attributes: Vec::new(),
@@ -1220,9 +1222,10 @@ pub(crate) fn analyze_scope(
                     modules.has_attribute_role(annotation, super::lang::Role::ComptimeFunction)
                 })
             {
-                if top_level
+                // A method in an impl may be a helper too, such as a target's `check_segment`.
+                // `var` parameters are allowed: the evaluator writes them back to the caller.
+                if owner.is_none()
                     && function.body.is_some()
-                    && info.parameters.iter().all(|parameter| !parameter.mutable)
                     && info.effect_clause.as_ref().is_none_or(|effects| {
                         !effects.may_suspend() && effects.projections.is_empty()
                     })
@@ -1231,7 +1234,7 @@ pub(crate) fn analyze_scope(
                 } else {
                     models[file].report(
                         Code::CompileTimeHelper,
-                        "a compile-time helper needs a module-level body, immutable parameters, and may only throw".into(),
+                        "a compile-time helper needs a body outside an initializer and may only throw".into(),
                         marker.name.span.clone(),
                     );
                 }
@@ -1254,6 +1257,8 @@ pub(crate) fn analyze_scope(
     let mut numeric_literals = HashMap::new();
     let mut text_literals = HashMap::<MethodOwner, Vec<BodyKey>>::new();
     let mut bundled_text_literals = HashMap::new();
+    // Public bundled literal callables such as `hex` are visible by their bare name, as `md` is.
+    let mut public_bundled_literals = Vec::new();
     let mut default_text_literal = None;
     let mut default_char_literal = None;
     let mut default_bytes_literal = None;
@@ -1278,6 +1283,13 @@ pub(crate) fn analyze_scope(
         });
         if let Some(owner) = text_owner {
             text_literals.entry(owner).or_default().push(function.body);
+            if function.public
+                && modules.core_module(file).is_some()
+                && function.type_parameters.is_empty()
+                && let Some(name) = &declaration.name
+            {
+                public_bundled_literals.push((name.text, function.body));
+            }
         }
         let text_role = match function.role {
             Some(CallableRole::DefaultTextLiteral) => Some((
@@ -1367,6 +1379,9 @@ pub(crate) fn analyze_scope(
                     .map_or(declaration.span.clone(), |name| name.span.clone()),
             );
         }
+    }
+    for (name, body) in public_bundled_literals {
+        bundled_text_literals.entry(name).or_insert(body);
     }
     let attribute_imports = super::imports::resolve_imports(
         &modules,
@@ -3828,7 +3843,7 @@ impl SemanticModel {
             && matches!(expected, Some(Type::Function(_)))
         {
             match value {
-                Expr::Block(block) => {
+                Expr::Block(block) if !block.is_interpolation() => {
                     return self.resolve_lambda(&[], block, expected, body, scope, invocation);
                 }
                 Expr::Lambda {
@@ -4463,6 +4478,31 @@ impl SemanticModel {
                     },
                     |local| local.kind == BindingKind::Const,
                 ),
+            Expr::VariantShorthand {
+                arguments: None, ..
+            } => true,
+            // An interpolated literal is constant when every hole and label is; its overloads
+            // must then be evaluable, which evaluation checks.
+            Expr::Block(block) if block.is_interpolation() => {
+                block.statements.iter().all(|statement| match statement {
+                    Statement::Expression {
+                        value: Some(Expr::Call {
+                            callee: Some(callee),
+                            arguments,
+                            ..
+                        }),
+                        ..
+                    } if matches!(callee.as_ref(), Expr::Name(name) if name.text == ast::INTERPOLATE_CALLEE) => {
+                        arguments.iter().skip(1).all(|argument| {
+                            argument
+                                .value
+                                .as_ref()
+                                .is_some_and(|value| self.constant_expression(value, body, scope))
+                        })
+                    }
+                    _ => true,
+                })
+            }
             _ => false,
         }
     }
@@ -4984,6 +5024,29 @@ impl SemanticModel {
         body: Body<'_>,
         scope: Scope<'_>,
     ) -> Option<Type> {
+        if let Expr::Call {
+            span,
+            callee,
+            arguments,
+            ..
+        } = expression
+            && self.hooked_expression.as_ref() != Some(span)
+        {
+            if interpolation::is_hole(callee.as_deref(), arguments) {
+                return self.resolve_interpolation_hole(
+                    expression, span, arguments, expected, body, scope,
+                );
+            }
+            if interpolation::concat_operands(expression) >= 3 {
+                return self.resolve_concat_chain(expression, span, expected, body, scope);
+            }
+        }
+        if let Expr::Block(block) = expression
+            && self.hooked_expression.as_ref() != Some(&block.span)
+            && interpolation::typed_target(block).is_some()
+        {
+            return self.resolve_interpolation_target(expression, block, expected, body, scope);
+        }
         let function = body.function;
         match expression {
             Expr::DefaultArgument(_) => None,
@@ -5023,6 +5086,25 @@ impl SemanticModel {
                 scope,
             ),
             Expr::String(value) => self.resolve_text_literal(value, body, scope),
+            Expr::InterpolationText {
+                literal,
+                holes,
+                first,
+                ..
+            } => {
+                if *first
+                    && let Err(error) =
+                        super::literals::interpolation_parts(literal.text.as_str(), holes)
+                {
+                    let start = literal.span.start;
+                    self.report(
+                        error.code,
+                        error.message,
+                        start + error.range.start..start + error.range.end,
+                    );
+                }
+                Some(Type::Builtin(Primitive::String))
+            }
             Expr::Char(value) => self.resolve_char_literal(value, body, scope),
             Expr::Bytes(value) => self.resolve_bytes_literal(value, body, scope),
             Expr::Byte(value) => self.resolve_byte_literal(value),
@@ -5095,7 +5177,7 @@ impl SemanticModel {
                 )
             }
             Expr::Block(block) => {
-                if matches!(expected, Some(Type::Function(_))) {
+                if matches!(expected, Some(Type::Function(_))) && !block.is_interpolation() {
                     self.resolve_lambda(
                         &[],
                         block,
@@ -6006,7 +6088,11 @@ impl SemanticModel {
             if let Some(key) = owner {
                 let methods = scope.resolver.inherent_methods(key, Name::new(member));
                 if methods.is_empty() {
-                    scope.resolver.qualified(module, member).map(Cow::Owned)
+                    scope
+                        .resolver
+                        .qualified(module, member)
+                        .or_else(|| static_trait_functions(scope, &self.core, module, member))
+                        .map(Cow::Owned)
                 } else {
                     Some(Cow::Owned(methods))
                 }
@@ -6178,8 +6264,32 @@ impl SemanticModel {
         let mut contextual_errors = Vec::new();
         let mut bound_failure = None;
         let coerce = |actual: &Type, expected: &_| scope.coercion(actual, expected, body.function);
+        // In an operation family, a matched non-generic overload dominates any generic candidate
+        // it is stronger than, so that candidate (and its bound and contextual checks) can be
+        // skipped without changing the selection. Large families such as the bundled
+        // `interpolate` overloads rely on this.
+        let generic = |index: &BodyKey| !functions[*index].type_parameters.is_empty();
+        if operation.is_some() && by_labels.len() > 4 {
+            by_labels.sort_by_key(|(index, _)| generic(index));
+        }
+        let mut concrete: Vec<(BodyKey, &[usize])> = Vec::new();
         for (index, slots) in &by_labels {
             let target = &functions[*index];
+            if operation.is_some()
+                && generic(index)
+                && concrete.iter().any(|(other, other_slots)| {
+                    stronger_match(
+                        &functions[*other],
+                        other_slots,
+                        target,
+                        slots,
+                        arguments,
+                        true,
+                    )
+                })
+            {
+                continue;
+            }
             let resolved;
             let argument_types = if contextual {
                 let (types, diagnostics) =
@@ -6213,6 +6323,9 @@ impl SemanticModel {
                     {
                         bound_failure = Some(failure);
                     } else {
+                        if target.type_parameters.is_empty() {
+                            concrete.push((*index, slots));
+                        }
                         by_types.push((*index, substitutions, slots));
                     }
                 }
@@ -7754,7 +7867,7 @@ fn collect_implicit_indices(expression: &Expr, into: &mut BTreeSet<u32>) {
 fn needs_collection_context(expression: &Expr) -> bool {
     match expression {
         Expr::Collection { .. } | Expr::VariantShorthand { .. } | Expr::Lambda { .. } => true,
-        Expr::Block(_) => true,
+        Expr::Block(block) => !block.is_interpolation(),
         Expr::Match { arms, .. } => arms
             .iter()
             .filter_map(|arm| arm.value.as_ref())
@@ -7791,6 +7904,7 @@ pub(crate) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::Byte(value)
         | Expr::Bytes(value)
         | Expr::Boolean(value) => value.span.clone(),
+        Expr::InterpolationText { span, .. } => span.clone(),
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Dollar { span, .. }
@@ -7807,6 +7921,33 @@ pub(crate) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),
     }
+}
+
+/// `Type::name` for a function that `Type` implements from a trait, such as the `begin` and
+/// `finish` of `FromInterpolation` that a prefixed interpolated literal calls.
+fn static_trait_functions(
+    scope: Scope<'_>,
+    core: &CoreTypes,
+    module: &str,
+    member: &str,
+) -> Option<Vec<BodyKey>> {
+    let receiver = scope.resolver.type_named(module).cloned().or_else(|| {
+        let info = scope
+            .resolver
+            .builtin_alias(module)
+            .or_else(|| core.info(module))?;
+        info.parameters
+            .is_empty()
+            .then_some(Type::Builtin(info.primitive))
+    })?;
+    let functions: Vec<_> = scope
+        .resolver
+        .trait_implementations(&receiver)
+        .into_iter()
+        .flat_map(|conformance| conformance.methods)
+        .filter_map(|(name, key)| (name.as_str() == member).then_some(key))
+        .collect();
+    (!functions.is_empty()).then_some(functions)
 }
 
 #[cfg(test)]

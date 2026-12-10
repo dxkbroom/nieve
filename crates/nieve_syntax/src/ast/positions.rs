@@ -285,6 +285,11 @@ impl MapPositions for Expr {
                 target.map_positions(map);
                 value.map_positions(map);
             }
+            Self::InterpolationText { span, literal, .. } => {
+                // Hole offsets are relative to the literal, so they do not move with it.
+                span.map_positions(map);
+                literal.map_positions(map);
+            }
             Self::Collection {
                 span,
                 target,

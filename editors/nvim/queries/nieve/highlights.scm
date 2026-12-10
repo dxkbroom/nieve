@@ -19,6 +19,9 @@
 [(string) (raw_string) (byte_string)] @string
 [(char) (byte)] @character
 (escape_sequence) @string.escape
+; The code inside an interpolation is not string text; its delimiters read like escapes.
+(interpolation) @none
+(interpolation open: _ @string.escape close: _ @string.escape)
 ["impl" "for" "type"] @keyword
 (typed_literal target: [(identifier) (qualified_name)] @type)
 (type_name name: (identifier) @type)

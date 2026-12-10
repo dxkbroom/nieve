@@ -197,6 +197,7 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
             }
         }
         Expr::Name(_)
+        | Expr::InterpolationText { .. }
         | Expr::DefaultArgument(_)
         | Expr::Integer(_)
         | Expr::Float(_)

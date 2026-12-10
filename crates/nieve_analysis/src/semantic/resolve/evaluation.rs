@@ -513,6 +513,22 @@ impl SemanticModel {
                         if input.is_some() && parameter.ty.as_ref() == input)
             })
             .collect();
+        // Without a literal callable, a `FromInterpolation` target builds plain text at run time
+        // through `begin`, one `append_literal` and `finish`.
+        if candidates.is_empty()
+            && !bytes
+            && let Some(Type::Trait(role)) = scope.resolver.lang_type(LangItem::FromInterpolation)
+        {
+            let role = role.key;
+            if scope
+                .resolver
+                .trait_implementations(&ty)
+                .iter()
+                .any(|conformance| conformance.trait_type.key == role)
+            {
+                return Some(ty);
+            }
+        }
         let [key] = candidates.as_slice() else {
             let message = if candidates.is_empty() {
                 format!("no visible text literal callable returns `{ty}`")
@@ -579,12 +595,23 @@ impl SemanticModel {
             _ => None,
         };
         let Some((binding, input_span)) = binding else {
-            self.report(
-                Code::LiteralArgument,
-                "this literal callable needs one unlabeled source token of its declared input type"
-                    .into(),
-                span.clone(),
+            let interpolated = matches!(
+                arguments,
+                [Argument { value: Some(Expr::Block(block)), .. }] if block.is_interpolation()
             );
+            let message = if interpolated {
+                format!(
+                    "a literal callable receives source text at compile time and cannot take `\\(...)`; write `{0} \"...\"` when `{0}` implements `FromInterpolation`",
+                    function
+                        .return_type
+                        .as_ref()
+                        .map_or_else(|| "T".to_owned(), ToString::to_string)
+                )
+            } else {
+                "this literal callable needs one unlabeled source token of its declared input type"
+                    .into()
+            };
+            self.report(Code::LiteralArgument, message, span.clone());
             return None;
         };
         let types = types.unwrap_or_default();
@@ -776,7 +803,7 @@ impl LiteralCall {
         }
         if let Some((target, span)) = &self.numeric {
             let message = match error.kind {
-                ErrorKind::Thrown(_) | ErrorKind::Overflow => {
+                ErrorKind::Thrown(_) | ErrorKind::ThrownRange(..) | ErrorKind::Overflow => {
                     Some(format!("numeric literal is out of range for `{target}`"))
                 }
                 ErrorKind::NonDecimal => Some(format!("`{target}` requires decimal input")),
@@ -786,7 +813,10 @@ impl LiteralCall {
                 return Code::NumericLiteral.diagnostic(message, span.clone());
             }
         }
-        let thrown = matches!(error.kind, ErrorKind::Thrown(_));
+        let thrown = matches!(
+            error.kind,
+            ErrorKind::Thrown(_) | ErrorKind::ThrownRange(..)
+        );
         let mut diagnostic = diagnostic(error);
         if thrown {
             diagnostic.code = Code::LiteralThrown.as_str();
@@ -854,6 +884,10 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             "attribute reflection depends on its own result".into(),
         ),
         ErrorKind::Host(message) => (Code::EvalThrown, format!("host call failed: {message}")),
+        ErrorKind::ThrownRange(message, ..) => (
+            Code::EvalThrown,
+            format!("compile-time expression threw: {message}"),
+        ),
         ErrorKind::Thrown(message) => (
             Code::EvalThrown,
             message.map_or_else(
@@ -988,43 +1022,48 @@ impl Lowering<'_> {
                 } else if function.has_compile_time_body()
                     || (self.runtime && function.const_intrinsic.is_none())
                 {
+                    // A method call passes its receiver as the `self` parameter.
                     let receiver = match callee.as_ref() {
-                        Expr::Field { base, .. }
-                            if self.runtime
-                                && function
-                                    .parameters
-                                    .first()
-                                    .and_then(|parameter| parameter.binding.as_ref())
-                                    .is_some_and(|binding| binding.text.as_str() == "self") =>
-                        {
-                            Some(base.as_ref())
-                        }
+                        Expr::Field { base, .. } if has_receiver(function) => Some(base.as_ref()),
                         _ => None,
                     };
-                    let mut bound = Vec::with_capacity(arguments.len() + 1);
-                    let slots: Vec<usize> = match receiver {
-                        Some(base) => {
-                            bound.push((0, lower(base)?));
-                            let mut rest = function.clone();
-                            rest.parameters.remove(0);
-                            argument_slots(arguments, &rest)
-                                .ok_or_else(unsupported)?
-                                .into_iter()
-                                .map(|slot| slot + 1)
-                                .collect()
+                    let offset = usize::from(receiver.is_some());
+                    let slots = parameter_slots(arguments, &function.parameters[offset..])
+                        .ok_or_else(unsupported)?;
+                    let mut bound = Vec::with_capacity(arguments.len() + offset);
+                    let mut writes = Vec::new();
+                    if let Some(receiver) = receiver {
+                        if function.parameters[0].mutable {
+                            writes.push((0, place(receiver).ok_or_else(unsupported)?));
                         }
-                        None => argument_slots(arguments, function).ok_or_else(unsupported)?,
-                    };
-                    for (&slot, argument) in slots.iter().zip(arguments) {
-                        let source = argument.value.as_ref().ok_or_else(unsupported)?;
-                        if !matches!(source, Expr::DefaultArgument(_)) {
-                            bound.push((slot, lower(source)?));
-                        }
+                        bound.push((0, lower(receiver)?));
                     }
-                    Kind::Call {
+                    for (&slot, argument) in slots.iter().zip(arguments) {
+                        let slot = slot + offset;
+                        let source = argument.value.as_ref().ok_or_else(unsupported)?;
+                        if matches!(source, Expr::DefaultArgument(_)) {
+                            continue;
+                        }
+                        if function.parameters[slot].mutable {
+                            writes.push((slot, place(source).ok_or_else(unsupported)?));
+                        }
+                        bound.push((slot, lower(source)?));
+                    }
+                    let call = Kind::Call {
                         target: target.target.id,
                         parameter_count: function.parameters.len(),
                         arguments: bound,
+                    };
+                    if writes.is_empty() {
+                        call
+                    } else {
+                        Kind::WriteBack {
+                            call: Box::new(Expression {
+                                span: span.clone(),
+                                kind: call,
+                            }),
+                            writes,
+                        }
                     }
                 } else {
                     let intrinsic = function.const_intrinsic.ok_or_else(unsupported)?;
@@ -1061,6 +1100,12 @@ impl Lowering<'_> {
                     } else {
                         None
                     };
+                    let mutated = receiver.filter(|_| {
+                        function
+                            .parameters
+                            .first()
+                            .is_some_and(|first| first.mutable)
+                    });
                     let arguments = receiver
                         .into_iter()
                         .map(lower)
@@ -1068,10 +1113,32 @@ impl Lowering<'_> {
                             lower(argument.value.as_ref().ok_or_else(unsupported)?)
                         }))
                         .collect::<Result<_, _>>()?;
-                    Kind::Invoke(intrinsic, arguments)
+                    // A mutating intrinsic returns its new receiver, which is stored back.
+                    match mutated {
+                        Some(receiver) => Kind::Mutate(
+                            place(receiver).ok_or_else(unsupported)?,
+                            Box::new(Expression {
+                                span: span.clone(),
+                                kind: Kind::Invoke(intrinsic, arguments),
+                            }),
+                        ),
+                        None => Kind::Invoke(intrinsic, arguments),
+                    }
                 }
             }
             Expr::Field { base, name, .. } => Kind::Field(Box::new(lower(base)?), name.text),
+            Expr::Borrow { target, .. } => return lower(target),
+            Expr::InterpolationText {
+                literal,
+                holes,
+                index,
+                ..
+            } => Kind::Value(Value::String(
+                super::super::literals::interpolation_parts(&literal.text, holes)
+                    .ok()
+                    .and_then(|parts| parts.get(*index).cloned())
+                    .ok_or_else(unsupported)?,
+            )),
             Expr::Collection {
                 items,
                 entries: true,
@@ -1097,10 +1164,31 @@ impl Lowering<'_> {
                     .map(|item| lower(&item.value))
                     .collect::<Result<_, _>>()?,
             ),
+            // A unit shorthand chosen while picking an overload, such as `.Hex` in a hole, may
+            // have no recorded reference; its name is enough for the intrinsics that read it.
+            Expr::VariantShorthand {
+                name,
+                arguments: None,
+                ..
+            } if self.enum_value(name).is_none() && !self.variants.contains_key(&name.span.end) => {
+                Kind::Value(Value::Variant {
+                    name: Name::new(name.text.as_str().trim_start_matches('.')),
+                    arguments: Vec::new(),
+                })
+            }
             Expr::VariantShorthand {
                 name, arguments, ..
             } => {
-                let (owner, variant) = self.enum_value(name).ok_or_else(unsupported)?;
+                let (owner, variant) = self
+                    .enum_value(name)
+                    .or_else(|| {
+                        // A shorthand such as `.Hex` records a variant reference instead.
+                        self.variants
+                            .get(&name.span.end)
+                            .filter(|(start, _, _)| *start >= span.start)
+                            .map(|&(_, owner, name)| (owner, name))
+                    })
+                    .ok_or_else(unsupported)?;
                 Kind::Variant(
                     owner,
                     variant,
@@ -1167,6 +1255,18 @@ impl Lowering<'_> {
                         value: Some(value),
                         ..
                     } => Statement::Assign(name.text, lower(value)?),
+                    ast::Statement::Assignment {
+                        target: Some(target @ Expr::Field { .. }),
+                        value: Some(value),
+                        span,
+                        ..
+                    } => Statement::Evaluate(Expression {
+                        span: span.clone(),
+                        kind: Kind::Mutate(
+                            place(target).ok_or_else(unsupported)?,
+                            Box::new(lower(value)?),
+                        ),
+                    }),
                     ast::Statement::Expression {
                         value: Some(value), ..
                     } => Statement::Evaluate(lower(value)?),
@@ -1265,4 +1365,54 @@ impl Lowering<'_> {
             None => lowered,
         })
     }
+}
+
+/// Whether a callable's first parameter is the `self` receiver.
+fn has_receiver(function: &FunctionInfo) -> bool {
+    function
+        .parameters
+        .first()
+        .and_then(|parameter| parameter.binding.as_ref())
+        .is_some_and(|binding| binding.text.as_str() == "self")
+}
+
+/// The local or field path that a `var` argument names, through `&`.
+fn place(expression: &Expr) -> Option<eval::Place> {
+    match expression {
+        Expr::Name(name) if !name.text.as_str().contains("::") => Some(eval::Place {
+            name: name.text,
+            fields: Vec::new(),
+        }),
+        Expr::Field { base, name, .. } => {
+            let mut place = place(base)?;
+            place.fields.push(name.text);
+            Some(place)
+        }
+        Expr::Borrow { target, .. } => place(target),
+        _ => None,
+    }
+}
+
+/// The parameter slot of each argument, matching labels in order and skipping defaults.
+fn parameter_slots(
+    arguments: &[Argument],
+    parameters: &[super::super::model::Parameter],
+) -> Option<Vec<usize>> {
+    let mut next = 0;
+    let mut slots = Vec::with_capacity(arguments.len());
+    for argument in arguments {
+        let label = argument.label.as_ref().map(|label| label.text);
+        while parameters.get(next)?.label != label {
+            if label.is_none() || !parameters[next].has_default {
+                return None;
+            }
+            next += 1;
+        }
+        slots.push(next);
+        next += 1;
+    }
+    parameters[next..]
+        .iter()
+        .all(|parameter| parameter.has_default)
+        .then_some(slots)
 }

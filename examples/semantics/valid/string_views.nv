@@ -1,0 +1,49 @@
+#![scope::import(nv::op, members: [equals])]
+#![scope::import(nv::text, types: [Utf8Error])]
+
+function tour(_ word: String) -> Unit {
+    let size = word.byte_count();
+    let letters = word.char_count();
+    let perceived = word.grapheme_count();
+
+    for letter in word.chars() {
+        let code: UInt32 = letter.scalar();
+    }
+
+    for cluster in word.graphemes() {
+        let text: String = cluster.string();
+    }
+
+    for byte in word.bytes() {
+        let value: Byte = byte;
+    }
+}
+
+function extension(_ name: String) -> Option<String> {
+    match name.find(".") {
+        .Some(dot) -> name.slice(from: dot, to: name.end_index()),
+        .None -> .None,
+    }
+}
+
+function render(_ rows: List<String>) -> String {
+    var out = nv::text::StringBuilder::new(capacity: 256);
+    for row in rows {
+        out.append(row);
+        out.append("\n");
+    }
+    out.build()
+}
+
+const A = 'a';
+const E_ACUTE = Grapheme "e\u{301}";
+const MAGIC = b"\x7fELF";
+const ALSO_MAGIC = #:hex("7f 45 4c 46");
+
+function checks(_ data: Bytes) -> Result<String, Utf8Error> {
+    if equals(data, MAGIC) {
+        .Ok("elf")
+    } else {
+        data.decode_utf8()
+    }
+}

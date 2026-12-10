@@ -1,0 +1,5 @@
+#![scope::import(nv::op, members: [concat])]
+
+function joined(_ a: String, _ b: String, _ c: String) -> String {
+    concat(concat(a, b), c)
+}

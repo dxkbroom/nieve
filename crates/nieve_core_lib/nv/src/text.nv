@@ -1,6 +1,7 @@
-// Text types: `String` for quoted literals and `Text` for text values.
+// Text types. `String` is the one text storage type. `Char`, `Grapheme` and `Bytes` are distinct
+// types for scalar values, clusters and raw bytes; nothing converts between them implicitly.
 
-#[meta::doc(#:md("The type of double-quoted string literals. Strings accept Unicode characters and escapes."))]
+#[meta::doc(#:md("Immutable UTF-8 text. It is not iterable: read it through `chars()`, `graphemes()` or `bytes()`."))]
 #[compiler::primitive("string")]
 pub type String;
 
@@ -12,11 +13,6 @@ pub impl nv::op::Equatable for String {
 pub impl nv::op::concat for String {
     #[compiler::intrinsic("string.concat")]
     function concat(self, _ rhs: String) -> String;
-}
-
-#[meta::doc(#:md("A wrapper for text values. Quoted literals have type `String`."))]
-pub struct Text {
-    value: String,
 }
 
 pub impl nv::op::Hashable for String {
@@ -33,27 +29,442 @@ pub impl nv::op::less_than for String {
     function less_than(self, _ rhs: String) -> Bool;
 }
 
-// Markdown text for declaration documentation.
+pub impl nv::op::Ordered for String {
+    function less_than(self, _ rhs: String) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+#[meta::doc(#:md("A Unicode normalization form for `String.normalize`."))]
+pub enum NormalForm {
+    Nfc,
+    Nfd,
+    Nfkc,
+    Nfkd,
+}
+
+#[meta::doc(#:md("A position in a `String`: a byte offset that always lands on a scalar boundary. Only the string methods produce one."))]
+pub type StringIndex;
+
+pub impl nv::op::Equatable for StringIndex {
+    #[compiler::intrinsic("string_index.equals")]
+    function equals(self, _ rhs: StringIndex) -> Bool;
+}
+
+pub impl nv::op::less_than for StringIndex {
+    #[compiler::intrinsic("string_index.less_than")]
+    function less_than(self, _ rhs: StringIndex) -> Bool;
+}
+
+pub impl nv::op::Ordered for StringIndex {
+    function less_than(self, _ rhs: StringIndex) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+impl String {
+    #[meta::doc(#:md("The number of UTF-8 bytes. O(1)."))]
+    #[compiler::intrinsic("string.byte_count")]
+    pub function byte_count(self) -> Int;
+
+    #[meta::doc(#:md("The number of Unicode scalar values. O(n)."))]
+    #[compiler::intrinsic("string.char_count")]
+    pub function char_count(self) -> Int;
+
+    #[meta::doc(#:md("The number of extended grapheme clusters. O(n)."))]
+    #[compiler::intrinsic("string.grapheme_count")]
+    pub function grapheme_count(self) -> Int;
+
+    #[compiler::intrinsic("string.is_empty")]
+    pub function is_empty(self) -> Bool;
+
+    #[meta::doc(#:md("The scalar values, in order."))]
+    #[compiler::intrinsic("string.chars")]
+    pub function chars(self) -> Chars;
+
+    #[meta::doc(#:md("The extended grapheme clusters, in order."))]
+    #[compiler::intrinsic("string.graphemes")]
+    pub function graphemes(self) -> Graphemes;
+
+    #[meta::doc(#:md("The UTF-8 encoding."))]
+    #[compiler::intrinsic("string.bytes")]
+    pub function bytes(self) -> Bytes;
+
+    #[compiler::intrinsic("string.contains")]
+    pub function contains(self, _ needle: String) -> Bool;
+
+    #[compiler::intrinsic("string.starts_with")]
+    pub function starts_with(self, _ prefix: String) -> Bool;
+
+    #[compiler::intrinsic("string.ends_with")]
+    pub function ends_with(self, _ suffix: String) -> Bool;
+
+    #[meta::doc(#:md("The index of the first occurrence of `needle`."))]
+    #[compiler::intrinsic("string.find")]
+    pub function find(self, _ needle: String) -> Option<StringIndex>;
+
+    #[compiler::intrinsic("string.start_index")]
+    pub function start_index(self) -> StringIndex;
+
+    #[compiler::intrinsic("string.end_index")]
+    pub function end_index(self) -> StringIndex;
+
+    #[meta::doc(#:md("The text between two indexes, or `.None` when they are out of order or do not fall on scalar boundaries of this string."))]
+    #[compiler::intrinsic("string.slice")]
+    pub function slice(self, from start: StringIndex, to end: StringIndex) -> Option<String>;
+
+    #[compiler::intrinsic("string.split")]
+    pub function split(self, by separator: String) -> Vec<String>;
+
+    #[meta::doc(#:md("Splits on `\\n` and `\\r\\n` and drops one trailing empty line."))]
+    #[compiler::intrinsic("string.lines")]
+    pub function lines(self) -> Vec<String>;
+
+    #[meta::doc(#:md("Removes Unicode `White_Space` at both ends."))]
+    #[compiler::intrinsic("string.trim")]
+    pub function trim(self) -> String;
+
+    #[meta::doc(#:md("Unicode default case mapping, with no locale. The length may change."))]
+    #[compiler::intrinsic("string.upper")]
+    pub function upper(self) -> String;
+
+    #[meta::doc(#:md("Unicode default case mapping, with no locale. The length may change."))]
+    #[compiler::intrinsic("string.lower")]
+    pub function lower(self) -> String;
+
+    #[compiler::intrinsic("string.normalize")]
+    pub function normalize(self, _ form: NormalForm) -> String;
+}
+
+#[meta::doc(#:md("One Unicode scalar value, written `'a'`. Never a surrogate."))]
+#[compiler::primitive("char")]
+pub type Char;
+
+pub impl nv::op::Equatable for Char {
+    #[compiler::intrinsic("char.equals")]
+    function equals(self, _ rhs: Char) -> Bool;
+}
+
+pub impl nv::op::Hashable for Char {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(char_word(self));
+    }
+}
+
+#[compiler::intrinsic("char.hash")]
+function char_word(_ value: Char) -> nv::num::UInt;
+
+pub impl nv::op::less_than for Char {
+    #[compiler::intrinsic("char.less_than")]
+    function less_than(self, _ rhs: Char) -> Bool;
+}
+
+pub impl nv::op::Ordered for Char {
+    function less_than(self, _ rhs: Char) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+impl Char {
+    #[compiler::intrinsic("char.scalar")]
+    pub function scalar(self) -> UInt32;
+
+    #[meta::doc(#:md("The char for a scalar value, or `.None` for a surrogate or a value above `0x10FFFF`."))]
+    #[compiler::intrinsic("char.from_scalar")]
+    pub function from_scalar(_ value: UInt32) -> Option<Char>;
+
+    #[compiler::intrinsic("char.utf8_length")]
+    pub function utf8_length(self) -> Int;
+
+    #[compiler::intrinsic("char.is_ascii")]
+    pub function is_ascii(self) -> Bool;
+
+    #[compiler::intrinsic("char.is_alphabetic")]
+    pub function is_alphabetic(self) -> Bool;
+
+    #[compiler::intrinsic("char.is_numeric")]
+    pub function is_numeric(self) -> Bool;
+
+    #[compiler::intrinsic("char.is_whitespace")]
+    pub function is_whitespace(self) -> Bool;
+
+    #[compiler::intrinsic("char.digit_value")]
+    pub function digit_value(self, radix: Int = 10) -> Option<Int>;
+
+    #[meta::doc(#:md("A mapping can produce several scalar values, so the result is a `String`."))]
+    #[compiler::intrinsic("char.upper")]
+    pub function upper(self) -> String;
+
+    #[compiler::intrinsic("char.lower")]
+    pub function lower(self) -> String;
+}
+
+// Iteration over the views of a string, and over bytes.
+enum TextIterator<T> {
+    End,
+}
+
+pub impl<T> Iterator<T> for TextIterator<T> {
+    effect Next = ;
+
+    #[compiler::intrinsic("collection.next")]
+    function next(var self) -> Option<T>;
+}
+
+#[meta::doc(#:md("The scalar values of a `String`, from `String.chars`."))]
+pub type Chars;
+
+pub impl Iterable<Char> for Chars {
+    type Iter = TextIterator<Char>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+#[meta::doc(#:md("Exactly one extended grapheme cluster (UAX #29), written `Grapheme \"e\\u{301}\"`. The literal and `Grapheme::of` are the only constructors."))]
+pub type Grapheme;
+
+pub impl nv::op::Equatable for Grapheme {
+    #[compiler::intrinsic("string.equals")]
+    function equals(self, _ rhs: Grapheme) -> Bool;
+}
+
+pub impl nv::op::Hashable for Grapheme {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(hash_word(self.string()));
+    }
+}
+
+pub impl nv::op::less_than for Grapheme {
+    #[compiler::intrinsic("string.less_than")]
+    function less_than(self, _ rhs: Grapheme) -> Bool;
+}
+
+pub impl nv::op::Ordered for Grapheme {
+    function less_than(self, _ rhs: Grapheme) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+impl Grapheme {
+    #[meta::doc(#:md("The cluster, or `.None` unless `text` is exactly one grapheme cluster."))]
+    #[compiler::intrinsic("grapheme.of")]
+    pub function of(_ text: String) -> Option<Grapheme>;
+
+    #[compiler::intrinsic("grapheme.string")]
+    pub function string(self) -> String;
+
+    #[compiler::intrinsic("grapheme.scalars")]
+    pub function scalars(self) -> Vec<Char>;
+}
+
+#[meta::doc(#:md("The grapheme clusters of a `String`, from `String.graphemes`."))]
+pub type Graphemes;
+
+pub impl Iterable<Grapheme> for Graphemes {
+    type Iter = TextIterator<Grapheme>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+#[compiler::intrinsic("grapheme.is_single")]
+function is_single_grapheme(_ text: String) -> Bool;
+
+#[compiler::intrinsic("grapheme.of_checked")]
+function grapheme_unchecked(_ text: String) -> Grapheme;
+
+#[meta::doc(#:md("Builds a `Grapheme` from text that is exactly one cluster."))]
+pub literal Grapheme(_ source: nv::lang::literals::TextLiteral) -> nv::text::Grapheme
+    throws nv::lang::literals::LiteralError
+{
+    let text = nv::lang::literals::decode_text(source);
+    if is_single_grapheme(text) {
+        grapheme_unchecked(text)
+    } else {
+        throw(nv::lang::literals::LiteralError::Malformed("expected exactly one grapheme"))
+    }
+}
+
+#[meta::doc(#:md("An immutable sequence of bytes with no UTF-8 promise, written `b\"ELF\"`. It is not `Display`."))]
+#[compiler::primitive("bytes")]
+pub type Bytes;
+
+#[meta::doc(#:md("Bytes that are not valid UTF-8. `valid_up_to` is the length of the valid prefix."))]
+pub struct Utf8Error {
+    valid_up_to: Int,
+}
+
+pub impl Iterable<Byte> for Bytes {
+    type Iter = TextIterator<Byte>;
+
+    #[compiler::intrinsic("collection.iterator")]
+    function iterator(self) -> Iter;
+}
+
+pub impl Collection<Byte> for Bytes {
+    #[compiler::intrinsic("collection.size")]
+    function size(self) -> Int;
+
+    #[compiler::intrinsic("collection.contains")]
+    function contains(self, _ value: Byte) -> Bool;
+}
+
+pub impl List<Byte> for Bytes {
+    #[compiler::intrinsic("collection.get")]
+    function get(self, at index: Int) -> Option<Byte>;
+}
+
+pub impl FromElements for Bytes {
+    type Element = Byte;
+
+    #[compiler::intrinsic("bytes.from_elements")]
+    function from_elements(_ input: Vec<Byte>) -> Self;
+}
+
+pub impl nv::op::Equatable for Bytes {
+    #[compiler::intrinsic("bytes.equals")]
+    function equals(self, _ rhs: Bytes) -> Bool;
+}
+
+pub impl nv::op::Hashable for Bytes {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(bytes_word(self));
+    }
+}
+
+#[compiler::intrinsic("bytes.hash")]
+function bytes_word(_ value: Bytes) -> nv::num::UInt;
+
+pub impl nv::op::less_than for Bytes {
+    #[compiler::intrinsic("bytes.less_than")]
+    function less_than(self, _ rhs: Bytes) -> Bool;
+}
+
+pub impl nv::op::Ordered for Bytes {
+    function less_than(self, _ rhs: Bytes) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+pub impl nv::op::concat for Bytes {
+    #[compiler::intrinsic("bytes.concat")]
+    function concat(self, _ rhs: Bytes) -> Bytes;
+}
+
+impl Bytes {
+    #[compiler::intrinsic("bytes.from_elements")]
+    pub function from(_ values: Vec<Byte>) -> Bytes;
+
+    #[meta::doc(#:md("The bytes in `[from, to)`, or `.None` when the range is out of bounds or reversed."))]
+    #[compiler::intrinsic("bytes.slice")]
+    pub function slice(self, from start: Int, to end: Int) -> Option<Bytes>;
+
+    #[compiler::intrinsic("bytes.decode_utf8")]
+    pub function decode_utf8(self) -> Result<String, Utf8Error>;
+}
+
+#[compiler::intrinsic("bytes.is_hex")]
+function is_hex(_ text: String) -> Bool;
+
+#[compiler::intrinsic("bytes.from_hex")]
+function bytes_from_hex(_ text: String) -> Bytes;
+
+#[compiler::intrinsic("bytes.is_base64")]
+function is_base64(_ text: String) -> Bool;
+
+#[compiler::intrinsic("bytes.from_base64")]
+function bytes_from_base64(_ text: String) -> Bytes;
+
+#[meta::doc(#:md("Bytes from hexadecimal pairs, such as `#:hex(\"7f 45 4c 46\")`. Spaces between pairs are allowed."))]
+pub literal hex(_ source: nv::lang::literals::TextLiteral) -> Bytes
+    throws nv::lang::literals::LiteralError
+{
+    let text = nv::lang::literals::decode_text(source);
+    if is_hex(text) {
+        bytes_from_hex(text)
+    } else {
+        throw(nv::lang::literals::LiteralError::Malformed("not hexadecimal byte pairs"))
+    }
+}
+
+#[meta::doc(#:md("Bytes from standard base64 with padding (RFC 4648)."))]
+pub literal base64(_ source: nv::lang::literals::TextLiteral) -> Bytes
+    throws nv::lang::literals::LiteralError
+{
+    let text = nv::lang::literals::decode_text(source);
+    if is_base64(text) {
+        bytes_from_base64(text)
+    } else {
+        throw(nv::lang::literals::LiteralError::Malformed("not base64"))
+    }
+}
+
+#[meta::doc(#:md("Markdown source. Written `Markdown \"...\"` or `#:md(\"...\")`. It has no `concat`: join fragments with interpolation."))]
 pub struct Markdown {
     source: String,
 }
 
-pub struct StringBuilder {
-    parts: Vec<String>,
+pub impl nv::op::Equatable for Markdown {
+    function equals(self, _ rhs: Markdown) -> Bool {
+        nv::op::equals(self.source, rhs.source)
+    }
+}
+
+pub impl nv::op::Hashable for Markdown {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(hash_word(self.source));
+    }
+}
+
+pub impl nv::op::less_than for Markdown {
+    function less_than(self, _ rhs: Markdown) -> Bool {
+        nv::op::less_than(self.source, rhs.source)
+    }
+}
+
+pub impl nv::op::Ordered for Markdown {
+    function less_than(self, _ rhs: Markdown) -> Bool {
+        nv::op::less_than(self.source, rhs.source)
+    }
+}
+
+impl Markdown {
+    #[meta::doc(#:md("Markdown that shows `text` literally: Markdown punctuation is backslash-escaped."))]
+    #[compiler::intrinsic("markdown.plain")]
+    pub function plain(_ text: String) -> Markdown;
+}
+
+#[meta::doc(#:md("A growable UTF-8 buffer. `build` shares the buffer with the result; a later write copies first."))]
+pub type StringBuilder;
+
+impl StringBuilder {
+    #[compiler::intrinsic("string_builder.new")]
+    pub function new(capacity: Int = 0) -> StringBuilder;
+
+    #[compiler::intrinsic("string_builder.append")]
+    pub function append(var self, _ text: String) -> Unit;
+
+    #[compiler::intrinsic("string_builder.append_char")]
+    pub function append_char(var self, _ char: Char) -> Unit;
+
+    #[compiler::intrinsic("string_builder.byte_count")]
+    pub function byte_count(self) -> Int;
+
+    #[compiler::intrinsic("string_builder.is_empty")]
+    pub function is_empty(self) -> Bool;
+
+    #[compiler::intrinsic("string_builder.clear")]
+    pub function clear(var self) -> Unit;
+
+    #[compiler::intrinsic("string_builder.build")]
+    pub function build(self) -> String;
 }
 
 #[compiler::lang("default_text_literal")]
 pub literal String(_ source: nv::lang::literals::TextLiteral) -> String {
     nv::lang::literals::decode_text(source)
 }
-
-#[meta::doc(#:md("One Unicode scalar value, written `'a'`."))]
-#[compiler::primitive("char")]
-pub type Char;
-
-#[meta::doc(#:md("An immutable sequence of bytes with no UTF-8 promise, written `b\"ELF\"`."))]
-#[compiler::primitive("bytes")]
-pub type Bytes;
 
 #[compiler::lang("default_char_literal")]
 pub literal Char(_ source: nv::lang::literals::CharLiteral) -> nv::text::Char {
@@ -70,8 +481,898 @@ pub literal md(_ source: nv::lang::literals::TextLiteral) -> Markdown {
     Markdown(source: nv::lang::literals::decode_text(source))
 }
 
-pub impl nv::op::Ordered for String {
-    function less_than(self, _ rhs: String) -> Bool {
-        nv::op::less_than(self, rhs)
+// Formatting: Display, Debug and the writers they use.
+
+#[meta::doc(#:md("Values with a text form for people. `display` writes into the builder it is given and never builds a `String` of its own. It has no effects, so a conformance is total and usable in constants. `Display` is never derived."))]
+#[compiler::lang("display")]
+pub trait Display {
+    function display(self, into var out: StringBuilder) -> Unit;
+}
+
+#[meta::doc(#:md("Values with a developer form, written as a valid Nieve expression where the type has one. An empty `impl Debug for T {}` derives it."))]
+#[compiler::lang("debug")]
+pub trait Debug {
+    function debug(self, into var out: DebugWriter) -> Unit;
+}
+
+#[meta::doc(#:md("The sink of `Debug`. It owns all layout, comma and indent rules, so a hand-written `Debug` matches derived output. `pretty` writes one element per line."))]
+pub struct DebugWriter {
+    var out: StringBuilder,
+    pretty: Bool = false,
+    var depth: Int = 0,
+    var first: Bool = true,
+    var pending: Bool = false,
+}
+
+impl DebugWriter {
+    #[meta::doc(#:md("Writes `text` as it is."))]
+    pub function write(var self, _ text: String) -> Unit {
+        self.out.append(text);
     }
+
+    #[meta::doc(#:md("Opens `Name(` for a struct or a constructor call."))]
+    pub function begin(var self, _ name: String) -> Unit {
+        self.out.append(name);
+        self.out.append("(");
+        self.open();
+    }
+
+    #[meta::doc(#:md("Opens `Owner::Variant`. The parentheses appear only when a field follows."))]
+    pub function begin_variant(var self, _ owner: String, _ variant: String) -> Unit {
+        self.out.append(owner);
+        self.out.append("::");
+        self.out.append(variant);
+        self.open();
+        self.pending = true;
+    }
+
+    #[meta::doc(#:md("Opens `[`, after `name` when it is not empty, such as `IndexSet `."))]
+    pub function begin_list(var self, _ name: String) -> Unit {
+        self.out.append(name);
+        self.out.append("[");
+        self.open();
+    }
+
+    #[meta::doc(#:md("Writes `name: value`. A positional field such as `0` writes the value alone."))]
+    pub function field<T>(var self, _ name: String, _ value: T) -> Unit when T: Debug {
+        self.separate();
+        if not(is_positional(name)) {
+            self.out.append(name);
+            self.out.append(": ");
+        };
+        value.debug(into: &self);
+        self.finish();
+    }
+
+    #[meta::doc(#:md("Writes `name: <redacted>` in place of a hidden field."))]
+    pub function redacted(var self, _ name: String) -> Unit {
+        self.separate();
+        if not(is_positional(name)) {
+            self.out.append(name);
+            self.out.append(": ");
+        };
+        self.out.append("<redacted>");
+        self.finish();
+    }
+
+    #[meta::doc(#:md("Writes one element of a sequence."))]
+    pub function item<T>(var self, _ value: T) -> Unit when T: Debug {
+        self.separate();
+        value.debug(into: &self);
+        self.finish();
+    }
+
+    #[meta::doc(#:md("Writes one `key: value` entry of a map."))]
+    pub function entry<K, V>(var self, _ key: K, _ value: V) -> Unit when K: Debug, V: Debug {
+        self.separate();
+        key.debug(into: &self);
+        self.out.append(": ");
+        value.debug(into: &self);
+        self.finish();
+    }
+
+    #[meta::doc(#:md("Closes what `begin` or `begin_variant` opened."))]
+    pub function end(var self) -> Unit {
+        if self.pending {
+            self.pending = false;
+            self.depth = subtract(self.depth, 1);
+        } else {
+            self.close(")");
+        }
+    }
+
+    #[meta::doc(#:md("Closes a `begin_list` sequence."))]
+    pub function end_list(var self) -> Unit {
+        self.close("]");
+    }
+
+    #[meta::doc(#:md("Closes a `begin_list` map; an empty map is `[:]`."))]
+    pub function end_map(var self) -> Unit {
+        if self.first {
+            self.out.append(":");
+        };
+        self.close("]");
+    }
+
+    function open(var self) -> Unit {
+        self.depth = add(self.depth, 1);
+        self.first = true;
+    }
+
+    function separate(var self) -> Unit {
+        if self.pending {
+            self.out.append("(");
+            self.pending = false;
+        };
+        if self.pretty {
+            self.out.append("\n");
+            self.indent();
+        } else if not(self.first) {
+            self.out.append(", ");
+        }
+    }
+
+    function finish(var self) -> Unit {
+        if self.pretty {
+            self.out.append(",");
+        };
+        self.first = false;
+    }
+
+    function close(var self, _ bracket: String) -> Unit {
+        self.depth = subtract(self.depth, 1);
+        if self.pretty {
+            if not(self.first) {
+                self.out.append("\n");
+                self.indent();
+            }
+        };
+        self.out.append(bracket);
+        self.first = false;
+    }
+
+    function indent(var self) -> Unit {
+        var level = 0;
+        while less_than(level, self.depth) {
+            self.out.append("    ");
+            level = add(level, 1);
+        }
+    }
+}
+
+#[compiler::intrinsic("format.is_positional")]
+function is_positional(_ name: String) -> Bool;
+
+#[meta::doc(#:md("A value shown through its `Debug` form. `debug(value)` makes one."))]
+pub struct Debugged<T> {
+    value: T,
+    pretty: Bool,
+}
+
+#[meta::doc(#:md("Wraps `value` so that `Display` writes its `Debug` form. `pretty: true` writes one field per line."))]
+pub function debug<T>(_ value: T, pretty: Bool = false) -> Debugged<T> when T: Debug {
+    Debugged(value: value, pretty: pretty)
+}
+
+pub impl<T> Display for Debugged<T> when T: Debug {
+    function display(self, into var out: StringBuilder) -> Unit {
+        var writer = DebugWriter(out: out, pretty: self.pretty);
+        self.value.debug(into: &writer);
+        out = writer.out;
+    }
+}
+
+#[meta::doc(#:md("A string shown as a literal, with the same escapes as its `Debug` form."))]
+pub struct Quoted {
+    text: String,
+}
+
+#[meta::doc(#:md("Wraps `text` so that `Display` writes it as a quoted literal."))]
+#[meta::comptime]
+pub function quoted(_ text: String) -> Quoted {
+    Quoted(text: text)
+}
+
+pub impl Display for Quoted {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(quote_string(self.text));
+    }
+}
+
+#[compiler::intrinsic("format.integer")]
+function integer_text<T>(_ value: T) -> String;
+
+#[compiler::intrinsic("format.float32")]
+function float32_text(_ value: Float32, debug: Bool) -> String;
+
+#[compiler::intrinsic("format.float64")]
+function float64_text(_ value: Float64, debug: Bool) -> String;
+
+#[compiler::intrinsic("format.quote_string")]
+function quote_string(_ text: String) -> String;
+
+#[compiler::intrinsic("format.quote_char")]
+function quote_char(_ value: Char) -> String;
+
+#[compiler::intrinsic("format.quote_bytes")]
+function quote_bytes(_ value: Bytes) -> String;
+
+pub impl Display for Bool {
+    function display(self, into var out: StringBuilder) -> Unit {
+        if self {
+            out.append("true");
+        } else {
+            out.append("false");
+        }
+    }
+}
+
+pub impl Debug for Bool {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        if self {
+            out.write("true");
+        } else {
+            out.write("false");
+        }
+    }
+}
+
+pub impl Debug for Unit {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write("()");
+    }
+}
+
+pub impl Display for String {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(self);
+    }
+}
+
+pub impl Debug for String {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(quote_string(self));
+    }
+}
+
+pub impl Display for Char {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append_char(self);
+    }
+}
+
+pub impl Debug for Char {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(quote_char(self));
+    }
+}
+
+pub impl Display for Grapheme {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(self.string());
+    }
+}
+
+pub impl Debug for Grapheme {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write("Grapheme ");
+        out.write(quote_string(self.string()));
+    }
+}
+
+pub impl Display for Markdown {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(self.source);
+    }
+}
+
+pub impl Debug for Markdown {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write("Markdown ");
+        out.write(quote_string(self.source));
+    }
+}
+
+pub impl Debug for Bytes {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(quote_bytes(self));
+    }
+}
+
+pub impl Display for Int8 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for Int8 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for Int16 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for Int16 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for Int32 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for Int32 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for Int64 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for Int64 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for Int128 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for Int128 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for UInt8 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for UInt8 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for UInt16 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for UInt16 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for UInt32 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for UInt32 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for UInt64 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for UInt64 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for UInt128 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(integer_text(self));
+    }
+}
+
+pub impl Debug for UInt128 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(integer_text(self));
+    }
+}
+
+pub impl Display for Float32 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(float32_text(self, debug: false));
+    }
+}
+
+pub impl Debug for Float32 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(float32_text(self, debug: true));
+    }
+}
+
+pub impl Display for Float64 {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(float64_text(self, debug: false));
+    }
+}
+
+pub impl Debug for Float64 {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.write(float64_text(self, debug: true));
+    }
+}
+
+pub impl<T> Debug for Vec<T> when T: Debug {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("");
+        for item in self {
+            out.item(item);
+        }
+        out.end_list();
+    }
+}
+
+pub impl<T> Debug for Deque<T> when T: Debug {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("Deque ");
+        for item in self {
+            out.item(item);
+        }
+        out.end_list();
+    }
+}
+
+pub impl<T> Debug for LinkedList<T> when T: Debug {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("LinkedList ");
+        for item in self {
+            out.item(item);
+        }
+        out.end_list();
+    }
+}
+
+pub impl<T> Debug for HashSet<T> when T: Debug, T: nv::op::Hashable {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("HashSet ");
+        for item in self {
+            out.item(item);
+        }
+        out.end_list();
+    }
+}
+
+pub impl<T> Debug for IndexSet<T> when T: Debug, T: nv::op::Hashable {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("IndexSet ");
+        for item in self {
+            out.item(item);
+        }
+        out.end_list();
+    }
+}
+
+pub impl<T> Debug for TreeSet<T> when T: Debug, T: nv::op::Ordered {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("TreeSet ");
+        for item in self {
+            out.item(item);
+        }
+        out.end_list();
+    }
+}
+
+pub impl<K, V> Debug for HashMap<K, V> when K: Debug, V: Debug, K: nv::op::Hashable {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("");
+        for entry in self {
+            out.entry(entry.key, entry.value);
+        }
+        out.end_map();
+    }
+}
+
+pub impl<K, V> Debug for IndexMap<K, V> when K: Debug, V: Debug, K: nv::op::Hashable {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("");
+        for entry in self {
+            out.entry(entry.key, entry.value);
+        }
+        out.end_map();
+    }
+}
+
+pub impl<K, V> Debug for TreeMap<K, V> when K: Debug, V: Debug, K: nv::op::Ordered {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin_list("");
+        for entry in self {
+            out.entry(entry.key, entry.value);
+        }
+        out.end_map();
+    }
+}
+
+// The derive template covers only non-generic types, so the generic bundled types write theirs.
+pub impl<K, V> Debug for Entry<K, V> when K: Debug, V: Debug {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin("Entry");
+        out.field("key", self.key);
+        out.field("value", self.value);
+        out.end();
+    }
+}
+
+pub impl<T> Debug for Option<T> when T: Debug {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        match self {
+            .Some(value) -> {
+                out.begin_variant("Option", "Some");
+                out.item(value);
+                out.end();
+            },
+            .None -> {
+                out.begin_variant("Option", "None");
+                out.end();
+            },
+        }
+    }
+}
+
+pub impl<T, E> Debug for Result<T, E> when T: Debug, E: Debug {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        match self {
+            .Ok(value) -> {
+                out.begin_variant("Result", "Ok");
+                out.item(value);
+                out.end();
+            },
+            .Err(error) -> {
+                out.begin_variant("Result", "Err");
+                out.item(error);
+                out.end();
+            },
+        }
+    }
+}
+
+pub impl<E> Debug for Report<E> when E: Debug {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        out.begin("Report");
+        out.item(self.error());
+        out.end();
+    }
+}
+
+#[derive::template]
+impl<T> Debug for T {
+    function debug(self, into var out: DebugWriter) -> Unit {
+        var variant_written = false;
+        for variant in nv::lang::reflect::variants<Self>() {
+            if nv::lang::reflect::is_variant(self, variant) {
+                out.begin_variant(nv::lang::reflect::type_name<Self>(), variant.name);
+                for field in variant.fields {
+                    if nv::lang::debug::is_redacted(field) {
+                        out.redacted(field.name);
+                    } else {
+                        out.field(field.name, nv::lang::reflect::get(self, field));
+                    }
+                }
+                out.end();
+                variant_written = true;
+            }
+        }
+        if not(variant_written) {
+            out.begin(nv::lang::reflect::type_name<Self>());
+            for field in nv::lang::reflect::fields<Self>() {
+                if nv::lang::debug::is_redacted(field) {
+                    out.redacted(field.name);
+                } else {
+                    out.field(field.name, nv::lang::reflect::get(self, field));
+                }
+            }
+            out.end();
+        }
+    }
+}
+
+// Interpolation: `\(value, label: x)` in a string is a call to `nv::op::interpolate` with the
+// builder as receiver.
+
+#[meta::doc(#:md("How `\\(n, radix: ...)` writes an integer."))]
+pub enum Radix {
+    Binary,
+    Octal,
+    Decimal,
+    Hex,
+    HexUpper,
+}
+
+#[meta::doc(#:md("Where padding goes when a value is shorter than `width`."))]
+pub enum Align {
+    Left,
+    Right,
+    Center,
+}
+
+// The bundled interpolation overloads. Any `Display` value interpolates. Numbers and text also take
+// `width`, `fill` and `align`, integers `radix`, `prefix` and `sign`, and floats `places`. `width`
+// counts graphemes, and a longer value is never truncated.
+pub impl nv::op::interpolate for StringBuilder {
+    // Bool and Quoted have concrete overloads so the evaluator, which does not dispatch
+    // `Display` on a generic value, runs them in constants and attributes.
+    #[meta::comptime]
+    function interpolate(var self, _ value: Bool) -> Unit {
+        if value {
+            self.append("true");
+        } else {
+            self.append("false");
+        }
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Quoted) -> Unit {
+        self.append(quote_string(value.text));
+    }
+
+    function interpolate<T>(var self, _ value: T) -> Unit when T: Display {
+        value.display(into: &self);
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Int8, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Int16, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Int32, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Int64, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Int128, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: UInt8, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: UInt16, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: UInt32, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: UInt64, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: UInt128, radix: Radix = .Decimal, prefix: Bool = false, sign: Bool = false, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(radix_text(value, radix, prefix, sign), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Float32, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(float32_text(value, debug: false), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Float32, places: Int, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(float32_places(value, places), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Float64, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(float64_text(value, debug: false), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Float64, places: Int, width: Int = 0, fill: Char = ' ', align: Align = .Right) -> Unit {
+        self.append(pad(float64_places(value, places), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: String, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
+        self.append(pad(value, width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Char, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
+        var text = StringBuilder::new();
+        text.append_char(value);
+        self.append(pad(text.build(), width, fill, align));
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ value: Grapheme, width: Int = 0, fill: Char = ' ', align: Align = .Left) -> Unit {
+        self.append(pad(value.string(), width, fill, align));
+    }
+}
+
+#[compiler::intrinsic("format.radix")]
+function radix_text<T>(_ value: T, _ radix: Radix, _ prefix: Bool, _ sign: Bool) -> String;
+
+#[compiler::intrinsic("format.float32_places")]
+function float32_places(_ value: Float32, _ places: Int) -> String;
+
+#[compiler::intrinsic("format.float64_places")]
+function float64_places(_ value: Float64, _ places: Int) -> String;
+
+#[compiler::intrinsic("format.pad")]
+function pad(_ text: String, _ width: Int, _ fill: Char, _ align: Align) -> String;
+
+// Typed interpolated literals: `T "text \(value)"` builds through `FromInterpolation`. The checker
+// lowers the literal to `T::begin`, one `append_literal` per decoded text part, one `interpolate`
+// per hole, and `T::finish`.
+
+#[meta::doc(#:md("Receives the decoded fixed text of an interpolated literal."))]
+#[compiler::lang("interpolation_builder")]
+pub trait InterpolationBuilder {
+    function append_literal(var self, _ text: String) -> Unit;
+}
+
+#[meta::doc(#:md("A type built from an interpolated literal written `T \"... \\(value) ...\"`."))]
+#[compiler::lang("from_interpolation")]
+pub trait FromInterpolation {
+    type Builder: InterpolationBuilder;
+    effect Build;
+
+    function begin(literal_length: Int, interpolations: Int) -> Builder;
+    function finish(_ builder: Builder) -> Self effects Build;
+}
+
+pub impl InterpolationBuilder for StringBuilder {
+    #[meta::comptime]
+    function append_literal(var self, _ text: String) -> Unit {
+        self.append(text);
+    }
+}
+
+pub impl FromInterpolation for String {
+    type Builder = StringBuilder;
+    effect Build = ;
+
+    #[meta::comptime]
+    function begin(literal_length: Int, interpolations: Int) -> StringBuilder {
+        StringBuilder::new(capacity: add(literal_length, nv::op::multiply(8, interpolations)))
+    }
+
+    #[meta::comptime]
+    function finish(_ builder: StringBuilder) -> String {
+        builder.build()
+    }
+}
+
+#[meta::doc(#:md("Builds `Markdown` from an interpolated literal. `String` and `Display` values are escaped; `Markdown` values are written raw."))]
+pub struct MarkdownBuilder {
+    var source: StringBuilder,
+    var line_start: Bool,
+}
+
+impl MarkdownBuilder {
+    #[meta::comptime]
+    function write_escaped(var self, _ text: String) -> Unit {
+        self.source.append(markdown_escape(text, line_start: self.line_start));
+        self.line_start = ends_line(text, otherwise: self.line_start);
+    }
+}
+
+pub impl InterpolationBuilder for MarkdownBuilder {
+    #[meta::comptime]
+    function append_literal(var self, _ text: String) -> Unit {
+        self.source.append(text);
+        self.line_start = ends_line(text, otherwise: self.line_start);
+    }
+}
+
+pub impl FromInterpolation for Markdown {
+    type Builder = MarkdownBuilder;
+    effect Build = ;
+
+    #[meta::comptime]
+    function begin(literal_length: Int, interpolations: Int) -> MarkdownBuilder {
+        MarkdownBuilder(
+            source: StringBuilder::new(capacity: add(literal_length, nv::op::multiply(16, interpolations))),
+            line_start: true,
+        )
+    }
+
+    #[meta::comptime]
+    function finish(_ builder: MarkdownBuilder) -> Markdown {
+        Markdown(source: builder.source.build())
+    }
+}
+
+pub impl nv::op::interpolate for MarkdownBuilder {
+    #[meta::comptime]
+    function interpolate(var self, _ value: Int) -> Unit {
+        var text = StringBuilder::new();
+        nv::op::interpolate(&text, value);
+        self.write_escaped(text.build());
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ text: String) -> Unit {
+        self.write_escaped(text);
+    }
+
+    #[meta::comptime]
+    function interpolate(var self, _ markdown: Markdown) -> Unit {
+        self.source.append(markdown.source);
+        self.line_start = ends_line(markdown.source, otherwise: self.line_start);
+    }
+
+    function interpolate<T>(var self, _ value: T) -> Unit when T: Display {
+        var text = StringBuilder::new();
+        value.display(into: &text);
+        self.write_escaped(text.build());
+    }
+}
+
+// Backslash-escapes \, a backtick, *, _, [, ], <, >, &, ~ and |, and a leading #, -, + or
+// `digits.` at the start of a line.
+#[compiler::intrinsic("format.markdown_escape")]
+function markdown_escape(_ text: String, line_start: Bool) -> String;
+
+// Whether `text` ends with a line break; `otherwise` when it is empty.
+#[compiler::intrinsic("format.ends_line")]
+function ends_line(_ text: String, otherwise: Bool) -> Bool;
+
+#[meta::doc(#:md("Checks the fixed text of a `T \"...\"` literal at compile time. The checker calls `check_segment` once per decoded text part and reports a thrown `SegmentError` at its range."))]
+#[compiler::lang("interpolation_segments")]
+pub trait InterpolationSegments {
+    function check_segment(_ text: nv::lang::literals::TextLiteral, at position: SegmentPosition) -> Unit throws SegmentError;
+}
+
+#[meta::doc(#:md("Where a text part sits among the holes. `Only` is a literal with no holes."))]
+pub enum SegmentPosition {
+    Only,
+    First,
+    Between,
+    Last,
+}
+
+#[meta::doc(#:md("A malformed text part: `start` and `length` count decoded characters within it."))]
+pub struct SegmentError {
+    message: String,
+    start: Int,
+    length: Int,
 }

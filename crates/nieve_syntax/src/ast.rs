@@ -449,6 +449,17 @@ pub enum Expr {
     /// Any string form: `"..."`, a multiline string, or a raw string. The text keeps the prefix
     /// and the delimiters.
     String(Literal),
+    /// One text part of an interpolated string. An interpolated string lowers to a block that
+    /// builds it (see [`INTERPOLATION_LOCAL`]); each part refers to the whole literal, which the
+    /// checker decodes once, and to its position among the parts. `first` marks the part that
+    /// reports problems with the literal as a whole.
+    InterpolationText {
+        span: Range<usize>,
+        literal: Literal,
+        holes: Vec<Range<usize>>,
+        index: usize,
+        first: bool,
+    },
     /// A char literal, `'c'`.
     Char(Literal),
     /// A byte literal, `b'c'`.
@@ -587,6 +598,24 @@ pub enum DollarKind {
     Topic,
     Implicit(u32),
 }
+
+impl Block {
+    /// Whether this block is a lowered interpolated string.
+    pub fn is_interpolation(&self) -> bool {
+        matches!(
+            self.statements.first(),
+            Some(Statement::Binding(Binding { name: Some(name), .. }))
+                if name.text.as_str().starts_with(INTERPOLATION_LOCAL)
+        )
+    }
+}
+
+/// The prefix of the hidden builder local of a lowered interpolated string, followed by the
+/// literal's start offset. Source cannot name it.
+pub const INTERPOLATION_LOCAL: &str = "$interpolation";
+
+/// The callee of a lowered `\(...)` hole.
+pub const INTERPOLATE_CALLEE: &str = "nv::op::interpolate";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Argument {

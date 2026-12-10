@@ -19,8 +19,11 @@ function notes() -> nv::text::Markdown {
     #:md("**Release**")
 }
 
-function builder() -> nv::text::StringBuilder {
-    nv::text::StringBuilder(parts: ["release"])
+function builder() -> String {
+    var out = nv::text::StringBuilder::new(capacity: 16);
+    out.append("release");
+    out.append_char('!');
+    out.build()
 }
 
 struct Tagged<T> {

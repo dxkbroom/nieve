@@ -1,0 +1,3 @@
+function same(_ s: String) -> String {
+    "\(s)"
+}

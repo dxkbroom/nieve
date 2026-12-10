@@ -1,8 +1,8 @@
 use std::{collections::HashSet, sync::Arc};
 
 use crate::{
-    Code,
-    ast::ForLoop,
+    CallFix, Code,
+    ast::{Expr, ForLoop},
     semantic::{LangItem, effects::CallTarget, types::TraitType},
 };
 
@@ -62,11 +62,42 @@ impl SemanticModel {
                         }
                     }
                 }
-                Err(IterationError::NotIterable) => self.report(
-                    Code::NotIterable,
-                    format!("`{receiver}` does not implement `Iterable` or `Iterator`"),
-                    span,
-                ),
+                Err(IterationError::NotIterable) => {
+                    let text = receiver == Type::Builtin(Primitive::String);
+                    let message = if text {
+                        "`String` is not iterable: choose `.chars()`, `.graphemes()` or `.bytes()`"
+                            .to_string()
+                    } else {
+                        format!("`{receiver}` does not implement `Iterable` or `Iterator`")
+                    };
+                    let diagnostic = Code::NotIterable.diagnostic(message, span.clone());
+                    if text {
+                        let simple = loop_.iterable.as_ref().is_some_and(|iterable| {
+                            matches!(
+                                iterable,
+                                Expr::Name(_)
+                                    | Expr::Call { .. }
+                                    | Expr::Field { .. }
+                                    | Expr::String(_)
+                            )
+                        });
+                        for view in ["chars", "graphemes", "bytes"] {
+                            let mut edits = vec![(
+                                span.end..span.end,
+                                format!("{}.{view}()", if simple { "" } else { ")" }),
+                            )];
+                            if !simple {
+                                edits.insert(0, (span.start..span.start, "(".into()));
+                            }
+                            self.call_fixes.push(CallFix {
+                                diagnostic: diagnostic.clone(),
+                                label: format!("`.{view}()`"),
+                                edits,
+                            });
+                        }
+                    }
+                    self.diagnostics.push(diagnostic);
+                }
                 Err(IterationError::Ambiguous) => self.report(
                     Code::AmbiguousIteration,
                     format!("`{receiver}` has more than one applicable iteration implementation"),

@@ -1,0 +1,56 @@
+#![scope::import(nv::op, members: [interpolate])]
+
+function greeting(_ name: String, _ visits: Int) -> String {
+    "hello \(name), this is visit \(visits)"
+}
+
+function area(_ width: Int, _ height: Int) -> String {
+    "\(width) x \(height) = \(nv::op::multiply(width, height))"
+}
+
+function row(_ index: Int, _ ratio: Float, _ tag: Char) -> String {
+    "\(index, width: 3, fill: '0') | \(ratio, places: 2) | \(index, radix: .Hex, prefix: true) | \(tag)"
+}
+
+function nested(_ c: String) -> String {
+    "a \("b \(c)") \(debug(c))"
+}
+
+function multi(_ name: String) -> String {
+    """
+    Dear \(name),
+      thanks \(
+        name
+    ).
+    """
+}
+
+pub enum Currency {
+    Usd,
+    Eur,
+}
+
+pub struct Money {
+    cents: Int,
+}
+
+pub impl Display for Money {
+    function display(self, into var out: StringBuilder) -> Unit {
+        interpolate(&out, self.cents);
+    }
+}
+
+pub impl interpolate for StringBuilder {
+    function interpolate(var self, _ value: Money, currency: Currency = .Usd) -> Unit {
+        self.append("EUR ");
+        value.display(into: &self);
+    }
+}
+
+function money_row(_ index: Int, _ price: Money, _ ratio: Float) -> String {
+    "\(index, width: 3, fill: '0') | \(price, currency: .Eur) | \(ratio, places: 2)"
+}
+
+function money_plain(_ price: Money) -> String {
+    "total: \(price)"
+}

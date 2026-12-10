@@ -35,7 +35,7 @@ pub attribute targets(_ targets: Vec<AttributeTarget>);
 pub attribute doc(_ text: Markdown);
 
 #[compiler::lang("comptime_function")]
-#[meta::targets([.Function])]
+#[meta::targets([.Function, .Method])]
 pub attribute comptime();
 
 pub enum Retention {

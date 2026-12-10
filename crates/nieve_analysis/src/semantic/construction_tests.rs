@@ -516,19 +516,19 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
 
 #[test]
 fn bundled_types_outside_the_prelude_are_imported_or_qualified() {
-    let source = "#![scope::import(nv::text, types: [Text])]
+    let source = "#![scope::import(nv::text, types: [Utf8Error])]
 #![scope::import(nv::fs, as: files)]
-function name(_ value: Text, at path: files::Path) -> nv::text::Text { value }
+function name(_ value: Utf8Error, at path: files::Path) -> nv::text::Utf8Error { value }
 ";
     assert_eq!(codes(source), [] as [&str; 0]);
     assert_eq!(
-        codes("function name(_ value: Text) -> Path { value }"),
+        codes("function name(_ value: Utf8Error) -> Path { value }"),
         [Code::UnknownType, Code::UnknownType]
     );
     assert_eq!(
         codes(indoc! {r#"
-            #![scope::import(nv::text, types: [Text])]
-            struct Text { value: Int }"#}),
+            #![scope::import(nv::text, types: [Utf8Error])]
+            struct Utf8Error { value: Int }"#}),
         [Code::ImportConflict]
     );
     assert_eq!(
@@ -1126,4 +1126,20 @@ fn type_aliases_have_declaration_and_use_symbols() {
     assert_eq!(use_site.1.kind, crate::SymbolKind::TypeAlias);
     assert_eq!(use_site.1.signature, "type Errors = Int | String");
     assert_eq!(use_site.1.definition, declaration.1.definition);
+}
+
+#[test]
+fn a_parameter_type_owner_supplies_its_interpolate_overload() {
+    use std::path::Path;
+
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/workspaces/money")
+        .canonicalize()
+        .unwrap();
+    let app = workspace.join("packages/app");
+    let files = crate::test_support::read_tree(&workspace);
+    let analyzed = crate::test_support::Analyzed::tree(&files, &app);
+    let file = analyzed.file("app/src/main.nv");
+    let diagnostics = analyzed.analysis().diagnostics(file);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }

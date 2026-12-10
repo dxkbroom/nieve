@@ -383,6 +383,21 @@ fn large_text(functions: usize) -> String {
     text
 }
 
+/// The 8,000-function input with one interpolated literal of three holes in each body.
+fn large_interpolation_text(functions: usize) -> String {
+    let mut text = String::new();
+    for function in 0..functions {
+        text.push_str(&formatdoc! {r#"
+            pub function f{function}(input: Int) -> String {{
+                let local = add(input, 1);
+                "a \(input) b \(local, width: 4) c \({function})"
+            }}
+
+        "#});
+    }
+    text
+}
+
 struct Edit<'a> {
     offset: usize,
     before: &'a str,
@@ -567,6 +582,30 @@ impl Bench {
             })
             .collect()
     }
+}
+
+#[test]
+#[ignore = "timing probe; compares interpolated bodies with the plain input"]
+fn large_interpolation_report() {
+    let functions = 8_000;
+    let cold = |source: &str| {
+        let path = VfsPath::in_memory("/large/main.nv");
+        let mut times: Vec<f64> = (0..5)
+            .map(|_| {
+                let mut bench = Bench::large(&path, source);
+                let (elapsed, _) = bench.check();
+                elapsed.as_secs_f64() * 1e3
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times[times.len() / 2]
+    };
+    let plain = cold(&large_text(functions));
+    let interpolated = cold(&large_interpolation_text(functions));
+    println!(
+        "cold check median: plain {plain:.2} ms, interpolated {interpolated:.2} ms ({:+.1}%)",
+        (interpolated / plain - 1.0) * 100.0
+    );
 }
 
 #[test]

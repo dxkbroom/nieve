@@ -350,6 +350,16 @@ impl SemanticModel {
                     },
                 )
             }
+            PatternKind::String(value)
+                if super::super::literals::has_interpolation(value.text.as_str()) =>
+            {
+                self.report(
+                    Code::SyntaxInterpolationInPattern,
+                    "a string pattern cannot interpolate; it matches fixed text only".into(),
+                    value.span.clone(),
+                );
+                CheckedPattern::Opaque
+            }
             PatternKind::String(value) => {
                 let ty = self.string(value);
                 self.check_pattern_type(expected, ty.as_ref(), &value.span);

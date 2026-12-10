@@ -13,6 +13,18 @@ pub diagnostic byte_literal_non_ascii;
 #[diagnostic::level(.Error)]
 pub diagnostic char_literal_length;
 
+#[meta::doc(#:md("An interpolation `\\()` has no value."))]
+#[diagnostic::level(.Error)]
+pub diagnostic interpolation_empty;
+
+#[meta::doc(#:md("A string pattern contains an interpolation. Patterns match fixed text only."))]
+#[diagnostic::level(.Error)]
+pub diagnostic interpolation_in_pattern;
+
+#[meta::doc(#:md("The first entry of an interpolation has a label. The value comes first and has none."))]
+#[diagnostic::level(.Error)]
+pub diagnostic interpolation_value;
+
 #[meta::doc(#:md("The parser expected a token or construct that is not there."))]
 #[diagnostic::level(.Error)]
 pub diagnostic missing_token;

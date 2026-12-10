@@ -19,6 +19,51 @@ pub(crate) enum Intrinsic {
     DecodeText,
     DecodeChar,
     DecodeBytes,
+    GraphemeIsSingle,
+    GraphemeOf,
+    BytesIsHex,
+    BytesFromHex,
+    BytesIsBase64,
+    BytesFromBase64,
+    FormatInteger,
+    FormatFloat32,
+    FormatFloat64,
+    QuoteString,
+    QuoteChar,
+    QuoteBytes,
+    IsPositional,
+    StringIsEmpty,
+    BuilderNew,
+    BuilderAppend,
+    BuilderAppendChar,
+    BuilderByteCount,
+    BuilderIsEmpty,
+    BuilderClear,
+    BuilderBuild,
+    StringGraphemeCount,
+    StringLines,
+    StringSplit,
+    StringTrim,
+    StringUpper,
+    StringLower,
+    CharUpper,
+    CharLower,
+    CharIsAscii,
+    CharIsAlphabetic,
+    CharIsNumeric,
+    CharIsWhitespace,
+    CharScalar,
+    FormatPad,
+    FormatRadix,
+    FormatFloat32Places,
+    FormatFloat64Places,
+    StringByteCount,
+    StringCharCount,
+    StringContains,
+    StringStartsWith,
+    StringEndsWith,
+    MarkdownEscape,
+    EndsLine,
     IntegerFits,
     IntegerValue,
     Float32Value,
@@ -51,9 +96,54 @@ impl Intrinsic {
             "string.concat" => Self::Concatenate,
             "string.equals" => Self::EqualString,
             "string.less_than" => Self::LessString,
+            "string.is_empty" => Self::StringIsEmpty,
+            "string_builder.new" => Self::BuilderNew,
+            "string_builder.append" => Self::BuilderAppend,
+            "string_builder.append_char" => Self::BuilderAppendChar,
+            "string_builder.byte_count" => Self::BuilderByteCount,
+            "string_builder.is_empty" => Self::BuilderIsEmpty,
+            "string_builder.clear" => Self::BuilderClear,
+            "string_builder.build" => Self::BuilderBuild,
+            "string.grapheme_count" => Self::StringGraphemeCount,
+            "string.lines" => Self::StringLines,
+            "string.split" => Self::StringSplit,
+            "string.trim" => Self::StringTrim,
+            "string.upper" => Self::StringUpper,
+            "string.lower" => Self::StringLower,
+            "char.upper" => Self::CharUpper,
+            "char.lower" => Self::CharLower,
+            "char.is_ascii" => Self::CharIsAscii,
+            "char.is_alphabetic" => Self::CharIsAlphabetic,
+            "char.is_numeric" => Self::CharIsNumeric,
+            "char.is_whitespace" => Self::CharIsWhitespace,
+            "char.scalar" => Self::CharScalar,
+            "format.pad" => Self::FormatPad,
+            "format.radix" => Self::FormatRadix,
+            "format.float32_places" => Self::FormatFloat32Places,
+            "format.float64_places" => Self::FormatFloat64Places,
+            "string.byte_count" => Self::StringByteCount,
+            "string.char_count" => Self::StringCharCount,
+            "string.contains" => Self::StringContains,
+            "string.starts_with" => Self::StringStartsWith,
+            "string.ends_with" => Self::StringEndsWith,
             "literal.decode_text" => Self::DecodeText,
             "literal.decode_char" => Self::DecodeChar,
             "literal.decode_bytes" => Self::DecodeBytes,
+            "grapheme.is_single" => Self::GraphemeIsSingle,
+            "grapheme.of_checked" => Self::GraphemeOf,
+            "bytes.is_hex" => Self::BytesIsHex,
+            "bytes.from_hex" => Self::BytesFromHex,
+            "bytes.is_base64" => Self::BytesIsBase64,
+            "bytes.from_base64" => Self::BytesFromBase64,
+            "format.integer" => Self::FormatInteger,
+            "format.float32" => Self::FormatFloat32,
+            "format.float64" => Self::FormatFloat64,
+            "format.quote_string" => Self::QuoteString,
+            "format.quote_char" => Self::QuoteChar,
+            "format.quote_bytes" => Self::QuoteBytes,
+            "format.is_positional" => Self::IsPositional,
+            "format.markdown_escape" => Self::MarkdownEscape,
+            "format.ends_line" => Self::EndsLine,
             "literal.integer_fits" => Self::IntegerFits,
             "literal.integer_value" => Self::IntegerValue,
             "literal.float32_value" => Self::Float32Value,
@@ -107,11 +197,39 @@ impl Intrinsic {
                 Ok(Value::CodeObject(module.clone()))
             }
             (Self::Throw, [value]) => {
+                if let Value::Record { fields, .. } = value {
+                    let field = |wanted: &str| {
+                        fields
+                            .iter()
+                            .find(|(name, _)| name.as_str() == wanted)
+                            .map(|(_, value)| value)
+                    };
+                    let count = |value: Option<&Value>| match value {
+                        Some(Value::Integer {
+                            negative: false,
+                            magnitude,
+                        }) => usize::try_from(*magnitude).ok(),
+                        _ => None,
+                    };
+                    if let Some(Value::String(message)) = field("message")
+                        && let Some(start) = count(field("start"))
+                        && let Some(length) = count(field("length"))
+                    {
+                        return Err(ErrorKind::ThrownRange(message.to_string(), start, length));
+                    }
+                }
                 let message = match value {
                     Value::String(message) => Some(message.clone()),
-                    Value::Variant { name, .. } | Value::TypedVariant { name, .. } => {
-                        Some(name.to_string())
+                    Value::Variant {
+                        name, arguments, ..
                     }
+                    | Value::TypedVariant {
+                        name, arguments, ..
+                    } => Some(match arguments.as_slice() {
+                        // A variant carrying one message, such as `Malformed("...")`, shows it.
+                        [(_, Value::String(detail))] => format!("{name}: {detail}"),
+                        _ => name.to_string(),
+                    }),
                     Value::Record { owner, .. } => Some(owner.name.to_string()),
                     _ => None,
                 };
@@ -135,6 +253,198 @@ impl Intrinsic {
                     _ => Err(ErrorKind::MalformedText),
                 }
             }
+            (Self::GraphemeIsSingle, [Value::String(text)]) => {
+                use unicode_segmentation::UnicodeSegmentation;
+                Ok(Value::Boolean(text.graphemes(true).count() == 1))
+            }
+            // A grapheme is held as its text; the type keeps it apart from `String`.
+            (Self::GraphemeOf, [Value::String(text)]) => Ok(Value::String(text.clone())),
+            (Self::BytesIsHex, [Value::String(text)]) => {
+                Ok(Value::Boolean(hex_bytes(text).is_some()))
+            }
+            (Self::BytesFromHex, [Value::String(text)]) => hex_bytes(text)
+                .map(Value::Bytes)
+                .ok_or(ErrorKind::MalformedText),
+            (Self::BytesIsBase64, [Value::String(text)]) => {
+                Ok(Value::Boolean(base64_bytes(text).is_some()))
+            }
+            (Self::BytesFromBase64, [Value::String(text)]) => base64_bytes(text)
+                .map(Value::Bytes)
+                .ok_or(ErrorKind::MalformedText),
+            (
+                Self::FormatInteger,
+                [
+                    Value::Integer {
+                        negative,
+                        magnitude,
+                    },
+                ],
+            ) => Ok(Value::String(super::format::integer(*negative, *magnitude))),
+            (Self::FormatFloat32, [Value::Float(bits), Value::Boolean(debug)]) => {
+                let value = f64::from_bits(*bits);
+                // Float32 values are held widened; print the shortest text that reads back as
+                // the same Float32.
+                #[allow(clippy::cast_possible_truncation)]
+                let narrow = value as f32;
+                Ok(Value::String(super::format::float32(narrow, *debug)))
+            }
+            (Self::FormatFloat64, [Value::Float(bits), Value::Boolean(debug)]) => Ok(
+                Value::String(super::format::float64(f64::from_bits(*bits), *debug)),
+            ),
+            (Self::QuoteString, [Value::String(text)]) => {
+                Ok(Value::String(super::format::quote_string(text)))
+            }
+            (Self::QuoteChar, [Value::Char(value)]) => {
+                Ok(Value::String(super::format::quote_char(*value)))
+            }
+            (Self::QuoteBytes, [Value::Bytes(bytes)]) => {
+                Ok(Value::String(super::format::quote_bytes(bytes)))
+            }
+            (Self::BuilderNew, [..]) => Ok(Value::String(String::new())),
+            (Self::BuilderAppend, [Value::String(built), Value::String(text)]) => {
+                limited(format!("{built}{text}"))
+            }
+            (Self::BuilderAppendChar, [Value::String(built), Value::Char(value)]) => {
+                limited(format!("{built}{value}"))
+            }
+            (Self::BuilderByteCount, [Value::String(built)]) => Ok(count_value(built.len())),
+            (Self::BuilderIsEmpty, [Value::String(built)]) => Ok(Value::Boolean(built.is_empty())),
+            (Self::BuilderClear, [Value::String(_)]) => Ok(Value::String(String::new())),
+            (Self::BuilderBuild, [Value::String(built)]) => Ok(Value::String(built.clone())),
+            (Self::StringGraphemeCount, [Value::String(text)]) => {
+                use unicode_segmentation::UnicodeSegmentation;
+                Ok(count_value(text.graphemes(true).count()))
+            }
+            (Self::StringLines, [Value::String(text)]) => Ok(Value::List(
+                text.lines()
+                    .map(|line| Value::String(line.to_owned()))
+                    .collect(),
+            )),
+            (Self::StringSplit, [Value::String(text), Value::String(separator)]) => {
+                Ok(Value::List(if separator.is_empty() {
+                    vec![Value::String(text.clone())]
+                } else {
+                    text.split(separator.as_str())
+                        .map(|part| Value::String(part.to_owned()))
+                        .collect()
+                }))
+            }
+            (Self::StringTrim, [Value::String(text)]) => Ok(Value::String(text.trim().to_owned())),
+            (Self::StringUpper, [Value::String(text)]) => limited(text.to_uppercase()),
+            (Self::StringLower, [Value::String(text)]) => limited(text.to_lowercase()),
+            (Self::CharUpper, [Value::Char(value)]) => {
+                Ok(Value::String(value.to_uppercase().collect()))
+            }
+            (Self::CharLower, [Value::Char(value)]) => {
+                Ok(Value::String(value.to_lowercase().collect()))
+            }
+            (Self::CharIsAscii, [Value::Char(value)]) => Ok(Value::Boolean(value.is_ascii())),
+            (Self::CharIsAlphabetic, [Value::Char(value)]) => {
+                Ok(Value::Boolean(value.is_alphabetic()))
+            }
+            (Self::CharIsNumeric, [Value::Char(value)]) => Ok(Value::Boolean(value.is_numeric())),
+            (Self::CharIsWhitespace, [Value::Char(value)]) => {
+                Ok(Value::Boolean(value.is_whitespace()))
+            }
+            (Self::CharScalar, [Value::Char(value)]) => Ok(count_value(*value as usize)),
+            (
+                Self::FormatPad,
+                [
+                    Value::String(text),
+                    Value::Integer {
+                        negative,
+                        magnitude,
+                    },
+                    Value::Char(fill),
+                    align,
+                ],
+            ) => {
+                let width = if *negative {
+                    0
+                } else {
+                    usize::try_from(*magnitude).unwrap_or(usize::MAX)
+                };
+                if width > 1_048_576 {
+                    return Err(ErrorKind::ValueLimit);
+                }
+                let align = variant_name(align).ok_or(ErrorKind::Unsupported)?;
+                limited(super::format::pad(text, width, *fill, align))
+            }
+            (
+                Self::FormatRadix,
+                [
+                    Value::Integer {
+                        negative,
+                        magnitude,
+                    },
+                    radix,
+                    Value::Boolean(prefix),
+                    Value::Boolean(sign),
+                ],
+            ) => {
+                let radix = variant_name(radix).ok_or(ErrorKind::Unsupported)?;
+                Ok(Value::String(super::format::radix(
+                    *negative, *magnitude, radix, *prefix, *sign,
+                )))
+            }
+            (
+                Self::FormatFloat32Places,
+                [
+                    Value::Float(bits),
+                    Value::Integer {
+                        negative: false,
+                        magnitude,
+                    },
+                ],
+            ) => {
+                let places = usize::try_from(*magnitude)
+                    .map_err(|_| ErrorKind::ValueLimit)?
+                    .min(100);
+                // Float32 values are held widened.
+                #[allow(clippy::cast_possible_truncation)]
+                let value = f64::from_bits(*bits) as f32;
+                Ok(Value::String(format!("{value:.places$}")))
+            }
+            (
+                Self::FormatFloat64Places,
+                [
+                    Value::Float(bits),
+                    Value::Integer {
+                        negative: false,
+                        magnitude,
+                    },
+                ],
+            ) => {
+                let places = usize::try_from(*magnitude)
+                    .map_err(|_| ErrorKind::ValueLimit)?
+                    .min(100);
+                Ok(Value::String(format!("{:.places$}", f64::from_bits(*bits))))
+            }
+            (Self::StringIsEmpty, [Value::String(text)]) => Ok(Value::Boolean(text.is_empty())),
+            (Self::StringByteCount, [Value::String(text)]) => Ok(count_value(text.len())),
+            (Self::StringCharCount, [Value::String(text)]) => Ok(count_value(text.chars().count())),
+            (Self::StringContains, [Value::String(text), Value::String(needle)]) => {
+                Ok(Value::Boolean(text.contains(needle.as_str())))
+            }
+            (Self::StringStartsWith, [Value::String(text), Value::String(prefix)]) => {
+                Ok(Value::Boolean(text.starts_with(prefix.as_str())))
+            }
+            (Self::StringEndsWith, [Value::String(text), Value::String(suffix)]) => {
+                Ok(Value::Boolean(text.ends_with(suffix.as_str())))
+            }
+            (Self::MarkdownEscape, [Value::String(text), Value::Boolean(line_start)]) => Ok(
+                Value::String(super::format::markdown_escape(text, *line_start)),
+            ),
+            (Self::EndsLine, [Value::String(text), Value::Boolean(otherwise)]) => {
+                Ok(Value::Boolean(if text.is_empty() {
+                    *otherwise
+                } else {
+                    text.ends_with('\n')
+                }))
+            }
+            (Self::IsPositional, [Value::String(name)]) => Ok(Value::Boolean(
+                !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()),
+            )),
             (
                 Self::IntegerFits,
                 [
@@ -250,5 +560,116 @@ fn compare_integers(
         (false, true) => std::cmp::Ordering::Greater,
         (true, true) => right.cmp(&left),
         (false, false) => left.cmp(&right),
+    }
+}
+
+/// Hexadecimal byte pairs, optionally separated by single spaces between pairs.
+/// A string result, held to the 1 MiB value limit.
+fn limited(text: String) -> Result<Value, ErrorKind> {
+    if text.len() > 1_048_576 {
+        Err(ErrorKind::ValueLimit)
+    } else {
+        Ok(Value::String(text))
+    }
+}
+
+/// The variant name of an enum value such as `.Hex`.
+fn variant_name(value: &Value) -> Option<&str> {
+    match value {
+        Value::Variant { name, .. } | Value::TypedVariant { name, .. } => Some(name.as_str()),
+        _ => None,
+    }
+}
+
+/// A non-negative count as an `Int` value.
+fn count_value(count: usize) -> Value {
+    Value::Integer {
+        negative: false,
+        magnitude: u128::try_from(count).unwrap_or(u128::MAX),
+    }
+}
+
+fn hex_bytes(text: &str) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(text.len() / 2);
+    let mut rest = text.as_bytes();
+    while !rest.is_empty() {
+        if !bytes.is_empty() && rest[0] == b' ' {
+            rest = &rest[1..];
+        }
+        let [high, low, tail @ ..] = rest else {
+            return None;
+        };
+        let high = char::from(*high).to_digit(16)?;
+        let low = char::from(*low).to_digit(16)?;
+        bytes.push(u8::try_from(high * 16 + low).ok()?);
+        rest = tail;
+    }
+    Some(bytes)
+}
+
+/// Standard base64 with padding (RFC 4648, section 4).
+fn base64_bytes(text: &str) -> Option<Vec<u8>> {
+    fn digit(byte: u8) -> Option<u32> {
+        Some(u32::from(match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        }))
+    }
+    let input = text.as_bytes();
+    if !input.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(input.len() / 4 * 3);
+    let (chunks, _) = input.as_chunks::<4>();
+    let last = chunks.len().saturating_sub(1);
+    for (index, chunk) in chunks.iter().enumerate() {
+        let padding = chunk.iter().rev().take_while(|byte| **byte == b'=').count();
+        if padding > 2 || (padding > 0 && index != last) {
+            return None;
+        }
+        let mut group = 0u32;
+        for &byte in &chunk[..4 - padding] {
+            group = group << 6 | digit(byte)?;
+        }
+        group <<= 6 * padding;
+        let [_, first, second, third] = group.to_be_bytes();
+        let decoded = [first, second, third];
+        let kept = 3 - padding;
+        // Canonical form: bits dropped by padding must be zero.
+        if decoded[kept..].iter().any(|byte| *byte != 0) {
+            return None;
+        }
+        bytes.extend_from_slice(&decoded[..kept]);
+    }
+    Some(bytes)
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::{base64_bytes, hex_bytes};
+
+    #[test]
+    fn hex_pairs() {
+        assert_eq!(hex_bytes("7f 45 4c 46"), Some(vec![0x7f, 0x45, 0x4c, 0x46]));
+        assert_eq!(hex_bytes("7f454C46"), Some(vec![0x7f, 0x45, 0x4c, 0x46]));
+        assert_eq!(hex_bytes(""), Some(Vec::new()));
+        assert_eq!(hex_bytes("7g"), None);
+        assert_eq!(hex_bytes("7"), None);
+        assert_eq!(hex_bytes(" 7f"), None);
+    }
+
+    #[test]
+    fn base64_padded() {
+        assert_eq!(base64_bytes("TWFu"), Some(b"Man".to_vec()));
+        assert_eq!(base64_bytes("TWE="), Some(b"Ma".to_vec()));
+        assert_eq!(base64_bytes("TQ=="), Some(b"M".to_vec()));
+        assert_eq!(base64_bytes(""), Some(Vec::new()));
+        assert_eq!(base64_bytes("TQ"), None);
+        assert_eq!(base64_bytes("TR=="), None);
+        assert_eq!(base64_bytes("TQ==TWFu"), None);
     }
 }
