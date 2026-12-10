@@ -116,6 +116,12 @@ impl LiteralError {
 /// evaluator and `decode_text` all call it, so every consumer gets the same value and the same
 /// diagnostic ranges. Each form is decoded in one pass over the token.
 pub(crate) fn decode(source: &str) -> Result<Decoded, LiteralError> {
+    decode_marked(source, None)
+}
+
+/// [decode], where `hole` is the character that stands for an interpolation hole. A multiline line
+/// that holds only holes and whitespace takes no margin.
+fn decode_marked(source: &str, hole: Option<char>) -> Result<Decoded, LiteralError> {
     use crate::Code;
     let form = LiteralForm::of(source).ok_or_else(|| {
         LiteralError::new(
@@ -126,27 +132,29 @@ pub(crate) fn decode(source: &str) -> Result<Decoded, LiteralError> {
     })?;
     match form {
         LiteralForm::Plain => {
-            let body = quoted_body(source, 0, "\"", "\"")?;
+            let body = quoted_body(source, 0, "\"", "\"", true)?;
             let mut value = String::with_capacity(body.len());
             decode_line(source, body, Escapes::Text, &mut |c| value.push(c))?;
             Ok(Decoded::Text(value))
         }
-        LiteralForm::Multiline => decode_multiline(source, 3, "\"\"\"", true).map(Decoded::Text),
+        LiteralForm::Multiline => {
+            decode_multiline(source, 3, "\"\"\"", true, hole).map(Decoded::Text)
+        }
         LiteralForm::Raw {
             hashes,
             multiline: true,
         } => {
             let close = format!("\"\"\"{}", "#".repeat(hashes));
-            decode_multiline(source, 1 + hashes + 3, &close, false).map(Decoded::Text)
+            decode_multiline(source, 1 + hashes + 3, &close, false, hole).map(Decoded::Text)
         }
         LiteralForm::Raw { hashes, .. } => {
             let close = format!("\"{}", "#".repeat(hashes));
-            let body = quoted_body(source, 1 + hashes, "\"", &close)?;
+            let body = quoted_body(source, 1 + hashes, "\"", &close, false)?;
             raw_line(source, body.clone(), false)?;
             Ok(Decoded::Text(source[body].to_owned()))
         }
         LiteralForm::Char => {
-            let body = quoted_body(source, 0, "'", "'")?;
+            let body = quoted_body(source, 0, "'", "'", true)?;
             let mut chars = Vec::new();
             decode_line(source, body, Escapes::Char, &mut |c| chars.push(c))?;
             match chars.as_slice() {
@@ -167,7 +175,7 @@ pub(crate) fn decode(source: &str) -> Result<Decoded, LiteralError> {
             }
         }
         LiteralForm::Byte => {
-            let body = quoted_body(source, 1, "'", "'")?;
+            let body = quoted_body(source, 1, "'", "'", true)?;
             let mut bytes = Vec::new();
             decode_bytes_line(source, body, &mut bytes)?;
             match bytes.as_slice() {
@@ -180,14 +188,14 @@ pub(crate) fn decode(source: &str) -> Result<Decoded, LiteralError> {
             }
         }
         LiteralForm::Bytes => {
-            let body = quoted_body(source, 1, "\"", "\"")?;
+            let body = quoted_body(source, 1, "\"", "\"", true)?;
             let mut bytes = Vec::with_capacity(body.len());
             decode_bytes_line(source, body, &mut bytes)?;
             Ok(Decoded::Bytes(bytes))
         }
         LiteralForm::RawBytes { hashes } => {
             let close = format!("\"{}", "#".repeat(hashes));
-            let body = quoted_body(source, 2 + hashes, "\"", &close)?;
+            let body = quoted_body(source, 2 + hashes, "\"", &close, false)?;
             raw_line(source, body.clone(), true)?;
             Ok(Decoded::Bytes(source[body].as_bytes().to_vec()))
         }
@@ -200,23 +208,21 @@ fn quoted_body(
     prefix: usize,
     open: &str,
     close: &str,
+    escapes: bool,
 ) -> Result<std::ops::Range<usize>, LiteralError> {
     let start = prefix + open.len();
     let terminated = source.len() >= start + close.len()
         && source.ends_with(close)
-        && !ends_with_escape(&source[start..source.len() - close.len()], close, prefix);
+        && !(escapes && ends_with_escape(&source[start..source.len() - close.len()]));
     if !terminated {
         return Err(unterminated(prefix + open.len()));
     }
     Ok(start..source.len() - close.len())
 }
 
-/// Whether the closing delimiter is escaped. Raw literals (`prefix` counts a hash or an `r`) have
-/// no escapes; for the rest, an odd run of backslashes before the quote escapes it.
-fn ends_with_escape(body: &str, close: &str, prefix: usize) -> bool {
-    if close.len() > 1 || prefix > 1 {
-        return false;
-    }
+/// Whether the closing delimiter is escaped: an odd run of backslashes before it. Only forms with
+/// escapes ask; in a raw literal a backslash is an ordinary character.
+fn ends_with_escape(body: &str) -> bool {
     let run = body.len() - body.trim_end_matches('\\').len();
     run % 2 == 1
 }
@@ -494,6 +500,7 @@ fn decode_multiline(
     open: usize,
     close: &str,
     escaped: bool,
+    hole: Option<char>,
 ) -> Result<String, LiteralError> {
     use crate::Code;
     let Some(end) =
@@ -537,7 +544,11 @@ fn decode_multiline(
         if text.trim_matches([' ', '\t']).is_empty() {
             continue;
         }
-        if !text.starts_with(margin) {
+        // A line of only holes sits where the author put it: the margin is optional there.
+        let only_holes = hole.is_some_and(|hole| {
+            text.contains(hole) && text.chars().all(|c| c == hole || c == ' ' || c == '\t')
+        });
+        if !text.starts_with(margin) && !only_holes {
             let leading = text.len() - text.trim_start_matches([' ', '\t']).len();
             let range = if leading == 0 {
                 line.start..line.start + text.chars().next().map_or(0, char::len_utf8)
@@ -558,7 +569,8 @@ fn decode_multiline(
                 range,
             ));
         }
-        let body = line.start + margin.len()..line.end;
+        let skip = if text.starts_with(margin) { margin.len() } else { 0 };
+        let body = line.start + skip..line.end;
         if escaped {
             join = decode_line(source, body, Escapes::Text, &mut |c| value.push(c))?;
         } else {
@@ -577,7 +589,18 @@ pub(crate) fn string_value(source: &str) -> Option<String> {
     }
 }
 
-/// The first problem in a literal token.
+/// The values of every `\u{...}` escape written in `source`, whether or not it is really an escape.
+fn escaped_scalars(source: &str) -> Vec<u32> {
+    source
+        .split("\\u{")
+        .skip(1)
+        .filter_map(|rest| {
+            let digits = rest.split('}').next()?;
+            u32::from_str_radix(digits, 16).ok()
+        })
+        .collect()
+}
+
 /// Decode the text parts of an interpolated string. `holes` are the `\(...)` ranges relative to
 /// `source`. The holes are set aside before decoding, so escapes, the multiline margin and the raw
 /// character checks apply to the text exactly as they do to a literal with no holes, and the
@@ -586,11 +609,19 @@ pub(crate) fn interpolation_parts(
     source: &str,
     holes: &[std::ops::Range<usize>],
 ) -> Result<Vec<String>, LiteralError> {
-    // A noncharacter stands in for each hole; pick one the source does not contain.
-    let sentinel = ['\u{10ffff}', '\u{10fffe}', '\u{ffff}', '\u{fffe}']
-        .into_iter()
-        .find(|c| !source.contains(*c))
-        .unwrap_or('\u{10ffff}');
+    // A noncharacter stands in for each hole. It must be one that neither the source nor any
+    // `\u{...}` escape in it can produce, or the split below would find a part that is not a hole.
+    let escaped = escaped_scalars(source);
+    let Some(sentinel) = ('\u{fdd0}'..='\u{fdef}')
+        .chain(['\u{fffe}', '\u{ffff}', '\u{1fffe}', '\u{1ffff}', '\u{10fffe}', '\u{10ffff}'])
+        .find(|c| !source.contains(*c) && !escaped.contains(&(*c as u32)))
+    else {
+        return Err(LiteralError::new(
+            crate::Code::SyntaxStringEscape,
+            "cannot separate the text of this interpolated string",
+            0..source.len(),
+        ));
+    };
     let mut text = String::with_capacity(source.len());
     let mut shifts = Vec::with_capacity(holes.len());
     let mut last = 0;
@@ -613,7 +644,7 @@ pub(crate) fn interpolation_parts(
             .unwrap_or((0, 0));
         source_base + (at - text_base)
     };
-    match decode(&text) {
+    match decode_marked(&text, Some(sentinel)) {
         Ok(Decoded::Text(value)) => {
             let parts: Vec<String> = value.split(sentinel).map(str::to_owned).collect();
             if parts.len() == holes.len() + 1 {
@@ -664,7 +695,7 @@ pub(crate) fn literal_error(source: &str) -> Option<LiteralError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Decoded, decode};
+    use super::{Decoded, decode, interpolation_parts};
     use crate::Code;
 
     fn text(source: &str) -> String {
@@ -700,6 +731,43 @@ mod tests {
         assert_eq!(
             error(r##"r#"open"##),
             (Code::SyntaxUnterminatedString, 0..3)
+        );
+    }
+
+    #[test]
+    fn raw_strings_may_end_in_a_backslash() {
+        assert_eq!(text(r#"r"\""#), "\\");
+        assert_eq!(text(r#"r"C:\""#), "C:\\");
+        assert_eq!(text(r#"r"\\""#), "\\\\");
+        assert_eq!(text(r###"r#"a\"#"###), "a\\");
+        assert_eq!(
+            decode(r#"br"\""#).ok(),
+            Some(Decoded::Bytes(vec![b'\\']))
+        );
+        // A cooked literal still treats the backslash as escaping the quote.
+        assert_eq!(error(r#""\""#).0, Code::SyntaxUnterminatedString);
+    }
+
+    #[test]
+    fn a_hole_and_an_escaped_noncharacter_split_cleanly() {
+        let source = r#""a \u{fdd0} \u{10ffff} \(x) b""#;
+        let hole = source.find("\\(").unwrap()..source.find(") b").unwrap() + 1;
+        let parts = interpolation_parts(source, &[hole]).unwrap();
+        assert_eq!(parts, vec!["a \u{fdd0} \u{10ffff} ".to_owned(), " b".to_owned()]);
+    }
+
+    #[test]
+    fn a_line_of_only_a_hole_takes_no_margin() {
+        let source = "\"\"\"\n    one\n\\(name)\n    two\n    \"\"\"";
+        let start = source.find("\\(").unwrap();
+        let parts = interpolation_parts(source, &[start..start + 7]).unwrap();
+        assert_eq!(parts, vec!["one\n".to_owned(), "\ntwo".to_owned()]);
+        // Text that is not a hole still needs the margin.
+        let bad = "\"\"\"\n    one\nx\\(name)\n    \"\"\"";
+        let start = bad.find("\\(").unwrap();
+        assert_eq!(
+            interpolation_parts(bad, &[start..start + 7]).unwrap_err().code,
+            Code::SyntaxStringIndent
         );
     }
 
