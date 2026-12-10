@@ -55,7 +55,7 @@ impl Check {
     pub(super) fn run(self) -> Result<ExitCode, String> {
         let directory = self.file.is_dir();
         let unit = self.unit(directory)?;
-        let mut session = Session::new();
+        let mut session = Session::with_vfs(Box::new(super::run::shebang::ShebangVfs::std()));
         let hosts = self
             .host
             .iter()

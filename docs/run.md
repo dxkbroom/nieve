@@ -29,6 +29,18 @@ the projected spec and exit 0.
 
 The earlier `main(args: List<String>)` form still works: every word after `--` arrives as one list.
 
+## Shebang and completion
+
+A first line that starts with `#!` is accepted. The runner rewrites those two bytes to `//` so the
+line is a comment; the Tree-sitter grammar does not change.
+
+```text
+nieve complete echo.nv -- echo --l
+```
+
+`nieve complete` prints one candidate per line for a partial script command line, using the same
+projected spec that parsing and help use.
+
 ## Host package
 
 Scripts may import `sys::io`, `sys::env` and `sys::process`. `nieve run` implements their bodyless

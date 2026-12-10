@@ -24,7 +24,7 @@ pub(super) enum EntryCli {
 
 #[derive(Clone, Debug)]
 pub(super) struct ProjectedCli {
-    spec: Spec,
+    pub(super) spec: Spec,
     parameters: Vec<ProjectedParam>,
 }
 
