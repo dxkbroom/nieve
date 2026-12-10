@@ -69,6 +69,9 @@ pub(crate) enum Kind {
     ),
     Record(crate::semantic::ItemKey, Vec<(Name, Expression)>),
     Field(Box<Expression>, Name),
+    /// A call the host implements: a bodyless function declared in a host package. Only
+    /// runtime programs contain it; compile-time evaluation has no host.
+    Host(crate::semantic::BodyKey, Vec<Expression>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -123,6 +126,8 @@ pub(crate) enum ErrorKind {
     InvalidReflection,
     ReflectionCycle,
     Thrown(Option<String>),
+    /// The host refused or failed a call.
+    Host(String),
 }
 
 pub(crate) type Evaluate<'a> = dyn Fn(Expression) -> Result<Value, Error> + 'a;
@@ -168,28 +173,70 @@ pub(crate) type ReadResource<'a> = dyn Fn(&str) -> Option<Arc<str>> + 'a;
 pub(crate) type InspectType<'a> = dyn Fn(Reflection, &crate::semantic::Type, Option<&Value>, usize) -> Result<Arc<Value>, ErrorKind>
     + 'a;
 
+pub(crate) type HostCall<'a> =
+    dyn Fn(crate::semantic::BodyKey, Vec<Value>) -> Result<Value, ErrorKind> + 'a;
+
+/// The execution budget: steps charged per expression and per copied value, and the nesting
+/// depth of expressions and calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Limits {
+    pub(crate) fuel: u32,
+    pub(crate) depth: u16,
+}
+
+impl Limits {
+    pub(crate) const COMPILE_TIME: Self = Self {
+        fuel: FUEL_LIMIT,
+        depth: DEPTH_LIMIT,
+    };
+}
+
 pub(crate) fn evaluate_with_programs(
     expression: &Expression,
     program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     resource: &ReadResource<'_>,
     inspect_type: &InspectType<'_>,
 ) -> Result<Value, Error> {
+    evaluate_with_host(
+        expression,
+        Limits::COMPILE_TIME,
+        program,
+        resource,
+        inspect_type,
+        &|_, _| Err(ErrorKind::Unsupported),
+    )
+}
+
+/// Evaluate with a host that implements bodyless host functions. The runtime interpreter
+/// behind `nieve run` uses this with larger limits.
+pub(crate) fn evaluate_with_host(
+    expression: &Expression,
+    limits: Limits,
+    program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
+    resource: &ReadResource<'_>,
+    inspect_type: &InspectType<'_>,
+    host: &HostCall<'_>,
+) -> Result<Value, Error> {
     Evaluator {
-        fuel: FUEL_LIMIT,
+        fuel: limits.fuel,
+        depth_limit: limits.depth,
         locals: Vec::new(),
         program,
         resource,
         inspect_type,
+        host,
     }
     .expression(expression, 0)
 }
 
 struct Evaluator<'a> {
     fuel: u32,
+    depth_limit: u16,
     locals: Vec<(Name, Value)>,
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     resource: &'a ReadResource<'a>,
     inspect_type: &'a InspectType<'a>,
+    host: &'a HostCall<'a>,
 }
 
 impl Evaluator<'_> {
@@ -207,7 +254,7 @@ impl Evaluator<'_> {
             kind,
             span: term.span.clone(),
         };
-        if depth >= DEPTH_LIMIT {
+        if depth >= self.depth_limit {
             return Err(error(ErrorKind::DepthLimit));
         }
         let next = depth + 1;
@@ -281,6 +328,13 @@ impl Evaluator<'_> {
                     .map(|argument| self.expression(argument, next))
                     .collect::<Result<_, _>>()?;
                 intrinsic.execute(arguments, self.resource).map_err(error)
+            }
+            Kind::Host(key, arguments) => {
+                let arguments = arguments
+                    .iter()
+                    .map(|argument| self.expression(argument, next))
+                    .collect::<Result<_, _>>()?;
+                (self.host)(*key, arguments).map_err(error)
             }
             Kind::Reflect {
                 request,
@@ -369,7 +423,7 @@ impl Evaluator<'_> {
         depth: u16,
     ) -> Result<bool, Error> {
         self.tick(span)?;
-        if depth >= DEPTH_LIMIT {
+        if depth >= self.depth_limit {
             return Err(Error {
                 kind: ErrorKind::DepthLimit,
                 span: span.clone(),

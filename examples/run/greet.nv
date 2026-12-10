@@ -1,0 +1,15 @@
+// `main` can take the command-line arguments after `--` as a `List<String>`.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(sys::env, members: [var_or])]
+#![scope::import(nv::op, members: [concat])]
+
+function greeting(_ name: String) -> String {
+    concat(concat(var_or("NIEVE_GREETING", fallback: "Hello"), ", "), concat(name, "!"))
+}
+
+function main(args: List<String>) -> Unit {
+    println(args);
+    for name in args {
+        println(greeting(name));
+    }
+}

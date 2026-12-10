@@ -52,6 +52,19 @@ cmd check help="Report syntax diagnostics" {
     exit_code 1 "At least one error diagnostic"
     exit_code 2 "Invalid invocation or analysis could not be completed"
 }
+cmd run help="Run a script's entry function" {
+    flag --entry help="Name of the entry function" default=main {
+        arg <NAME>
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file to run. It can import the `sys::io`, `sys::env` and `sys::process` host modules"
+    arg "[ARGUMENTS]..." help="Arguments for the entry function, after `--`"
+    example "nieve run hello.nv" help="Run the `main` function of a script"
+    example "nieve run greet.nv -- ada grace" help="Pass arguments to a `main(args: List<String>)` entry"
+    exit_code 0 "The entry returned `Unit`, a non-integer value, or 0"
+    exit_code 1 "The file has error diagnostics, the run failed, or the entry returned 1"
+    exit_code 2 "Invalid invocation or analysis could not be completed"
+}
 cmd docs help="Read the embedded Nieve language reference" {
     flag --format help="Output format" global=#true default=terminal {
         arg <FORMAT> {

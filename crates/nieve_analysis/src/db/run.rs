@@ -1,0 +1,439 @@
+//! Run a checked program with the tree evaluator: the minimal interpreter behind `nieve run`.
+//!
+//! This reuses the compile-time evaluator (`crate::eval`) as a runtime interpreter. Runtime bodies
+//! are lowered on demand into the evaluator's instruction set, and calls to bodyless functions
+//! declared in host packages go to a [`Host`]. Host calls are synchronous here: there is no
+//! suspension, scheduler, Nieve IR or FuseVM yet. Constructs the evaluator cannot express (lambdas,
+//! `while`, `return`, field assignment, `var` parameter write-back, default arguments of runtime
+//! callables, ...) stop the run with [`RunError::Unsupported`].
+
+use std::{cell::RefCell, collections::HashMap, fmt, sync::Arc};
+
+use crate::eval::{self, Error, ErrorKind, Expression, Kind, Program, ProgramKey, Value};
+use crate::semantic::BodyKey;
+
+use super::{CallableKey, Db, FunctionId, PackageData, SourceFile};
+
+/// A value crossing the boundary between a running program and its host.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RunValue {
+    Unit,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    String(String),
+    List(Vec<RunValue>),
+    Map(Vec<(RunValue, RunValue)>),
+    /// A struct value, by its declared name.
+    Record {
+        name: String,
+        fields: Vec<(String, RunValue)>,
+    },
+    /// An enum value, by its variant name.
+    Variant {
+        name: String,
+        arguments: Vec<(Option<String>, RunValue)>,
+    },
+    /// A value the runner cannot represent for the host yet, in debug form.
+    Other(String),
+}
+
+impl RunValue {
+    fn write(&self, formatter: &mut fmt::Formatter<'_>, quoted: bool) -> fmt::Result {
+        match self {
+            Self::Unit => formatter.write_str("()"),
+            Self::Bool(value) => write!(formatter, "{value}"),
+            Self::Int(value) => write!(formatter, "{value}"),
+            Self::Float(value) => write!(formatter, "{value:?}"),
+            Self::String(value) if quoted => write!(formatter, "{value:?}"),
+            Self::String(value) => formatter.write_str(value),
+            Self::List(items) => {
+                formatter.write_str("[")?;
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    item.write(formatter, true)?;
+                }
+                formatter.write_str("]")
+            }
+            Self::Map(entries) => {
+                formatter.write_str("[")?;
+                if entries.is_empty() {
+                    formatter.write_str(":")?;
+                }
+                for (index, (key, value)) in entries.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    key.write(formatter, true)?;
+                    formatter.write_str(": ")?;
+                    value.write(formatter, true)?;
+                }
+                formatter.write_str("]")
+            }
+            Self::Record { name, fields } => {
+                write!(formatter, "{name}(")?;
+                for (index, (field, value)) in fields.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    write!(formatter, "{field}: ")?;
+                    value.write(formatter, true)?;
+                }
+                formatter.write_str(")")
+            }
+            Self::Variant { name, arguments } => {
+                write!(formatter, ".{name}")?;
+                if arguments.is_empty() {
+                    return Ok(());
+                }
+                formatter.write_str("(")?;
+                for (index, (label, value)) in arguments.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    if let Some(label) = label {
+                        write!(formatter, "{label}: ")?;
+                    }
+                    value.write(formatter, true)?;
+                }
+                formatter.write_str(")")
+            }
+            Self::Other(debug) => write!(formatter, "<{debug}>"),
+        }
+    }
+}
+
+/// Strings print without quotes at the top level and quoted inside collections.
+impl fmt::Display for RunValue {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write(formatter, false)
+    }
+}
+
+/// What implements the bodyless functions of host packages during a run.
+pub trait Host {
+    /// Perform one host call. An error ends the run with [`RunError::Host`].
+    fn call(
+        &mut self,
+        function: &CallableKey,
+        arguments: Vec<RunValue>,
+    ) -> Result<RunValue, String>;
+}
+
+/// The execution budget of a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunLimits {
+    /// Evaluation steps, charged per expression and per copied value.
+    pub fuel: u32,
+    /// Nesting depth of expressions and calls together.
+    pub depth: u16,
+}
+
+impl Default for RunLimits {
+    fn default() -> Self {
+        Self {
+            fuel: 100_000_000,
+            depth: 16_384,
+        }
+    }
+}
+
+/// Why a run did not finish with a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunError {
+    /// The file declares no callable with the entry name.
+    MissingEntry(String),
+    /// The entry has a signature the runner does not support.
+    InvalidEntry(String),
+    /// A callable uses a construct the interpreter cannot run yet.
+    Unsupported { function: Option<String> },
+    /// The program threw.
+    Thrown(Option<String>),
+    /// The host refused or failed a call.
+    Host(String),
+    /// The fuel or depth budget ran out.
+    Limit(&'static str),
+    /// Arithmetic failed: overflow or division by zero.
+    Arithmetic(&'static str),
+    /// Any other evaluation failure, in debug form.
+    Failed(String),
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingEntry(name) => {
+                write!(formatter, "no entry function `{name}` in this file")
+            }
+            Self::InvalidEntry(message) => formatter.write_str(message),
+            Self::Unsupported {
+                function: Some(function),
+            } => write!(
+                formatter,
+                "`{function}` uses a construct the interpreter cannot run yet"
+            ),
+            Self::Unsupported { function: None } => {
+                formatter.write_str("the program uses a construct the interpreter cannot run yet")
+            }
+            Self::Thrown(Some(message)) => write!(formatter, "uncaught error: {message}"),
+            Self::Thrown(None) => formatter.write_str("uncaught error"),
+            Self::Host(message) => write!(formatter, "host call failed: {message}"),
+            Self::Limit(what) => write!(formatter, "the run exceeded its {what} limit"),
+            Self::Arithmetic(what) => formatter.write_str(what),
+            Self::Failed(message) => write!(formatter, "evaluation failed: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for RunError {}
+
+/// Run the callable named `entry` declared in `file`, analyzed within `package`. The entry takes no
+/// parameters or one, which receives `arguments` as a `List<String>`. The caller is expected to
+/// have checked the program: a body with error diagnostics does not run.
+pub fn run_entry(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    entry: &str,
+    arguments: Vec<String>,
+    host: &mut dyn Host,
+    limits: RunLimits,
+) -> Result<RunValue, RunError> {
+    let inputs = &super::package_inputs(db, package).files;
+    let module = inputs
+        .iter()
+        .position(|&input| input == file)
+        .and_then(|index| super::package_modules(db, package).get(index))
+        .ok_or_else(|| RunError::MissingEntry(entry.to_owned()))?;
+    let module = module.path(db);
+    let candidates: Vec<_> = super::package_functions(db, package)
+        .iter()
+        .copied()
+        .filter(|function| {
+            let key = function.key(db);
+            key.module == *module && key.name == entry && key.kind == super::CallableKind::Function
+        })
+        .collect();
+    let function = match candidates.as_slice() {
+        [] => return Err(RunError::MissingEntry(entry.to_owned())),
+        [function] => *function,
+        _ => {
+            return Err(RunError::InvalidEntry(format!(
+                "`{entry}` is overloaded; the entry must be a single function"
+            )));
+        }
+    };
+    let key = super::effects::callable_body_key(db, function)
+        .ok_or_else(|| RunError::MissingEntry(entry.to_owned()))?;
+    let parameter_count = super::bodies::body_callable(db, function)
+        .as_ref()
+        .map_or(0, |info| info.parameter_count());
+    let call_arguments = match parameter_count {
+        0 => Vec::new(),
+        1 => vec![(
+            0,
+            Expression {
+                span: 0..0,
+                kind: Kind::Value(Value::List(
+                    arguments.into_iter().map(Value::String).collect(),
+                )),
+            },
+        )],
+        _ => {
+            return Err(RunError::InvalidEntry(format!(
+                "`{entry}` takes {parameter_count} parameters; an entry takes none or one `List<String>`"
+            )));
+        }
+    };
+    let call = Expression {
+        span: 0..0,
+        kind: Kind::Call {
+            target: key,
+            parameter_count,
+            arguments: call_arguments,
+        },
+    };
+
+    let programs: RefCell<HashMap<BodyKey, Arc<Program>>> = RefCell::default();
+    let unsupported: RefCell<Option<String>> = RefCell::default();
+    let host = RefCell::new(host);
+    let program = |key: ProgramKey| -> Result<Arc<Program>, ErrorKind> {
+        match key {
+            ProgramKey::Callable(body) => {
+                if let Some(program) = programs.borrow().get(&body) {
+                    return Ok(program.clone());
+                }
+                let compiled = runtime_program(db, package, body);
+                match compiled {
+                    Ok(program) => {
+                        programs.borrow_mut().insert(body, program.clone());
+                        Ok(program)
+                    }
+                    Err(kind) => {
+                        let mut failed = unsupported.borrow_mut();
+                        if failed.is_none() {
+                            *failed = super::effects::function_for_body(db, package, body)
+                                .map(|function| function.key(db).name.clone());
+                        }
+                        Err(kind)
+                    }
+                }
+            }
+            ProgramKey::Literal(body) => {
+                let function = super::effects::function_for_body(db, package, body)
+                    .ok_or(ErrorKind::InvalidLiteral)?;
+                super::evaluation::literal_program(db, function)
+            }
+            ProgramKey::Constant(item) => {
+                super::evaluation::constant_program_for(db, package, item)
+            }
+            ProgramKey::Attribute(item) => {
+                super::evaluation::attribute_program_for(db, package, item)
+            }
+        }
+    };
+    let call_host = |body: BodyKey, arguments: Vec<Value>| -> Result<Value, ErrorKind> {
+        let function = super::effects::function_for_body(db, package, body)
+            .ok_or(ErrorKind::InvalidCallable)?;
+        let arguments = arguments.iter().map(to_run_value).collect();
+        let result = host
+            .borrow_mut()
+            .call(function.key(db), arguments)
+            .map_err(ErrorKind::Host)?;
+        from_run_value(&result).ok_or_else(|| {
+            ErrorKind::Host(format!(
+                "`{}` returned a value the runner cannot pass to Nieve",
+                function.key(db).name
+            ))
+        })
+    };
+    let result = eval::evaluate_with_host(
+        &call,
+        eval::Limits {
+            fuel: limits.fuel,
+            depth: limits.depth,
+        },
+        &program,
+        &|name| super::evaluation::session_resource(db, name),
+        &|request, ty, item, from| {
+            super::reflection::inspect(db, package, request, ty, item, from, false)
+        },
+        &call_host,
+    );
+    match result {
+        Ok(value) => Ok(to_run_value(&value)),
+        Err(Error { kind, .. }) => Err(match kind {
+            ErrorKind::Unsupported | ErrorKind::InvalidCallable => RunError::Unsupported {
+                function: unsupported.into_inner(),
+            },
+            ErrorKind::Thrown(message) => RunError::Thrown(message),
+            ErrorKind::Host(message) => RunError::Host(message),
+            ErrorKind::FuelLimit => RunError::Limit("fuel"),
+            ErrorKind::DepthLimit => RunError::Limit("depth"),
+            ErrorKind::ValueLimit => RunError::Limit("value size"),
+            ErrorKind::Overflow => RunError::Arithmetic("integer overflow"),
+            ErrorKind::DivideByZero => RunError::Arithmetic("division by zero"),
+            other => RunError::Failed(format!("{other:?}")),
+        }),
+    }
+}
+
+/// Compile one callable for the runner: a host function forwards to the host, any other
+/// callable lowers its checked body.
+fn runtime_program(
+    db: &dyn Db,
+    package: PackageData,
+    key: BodyKey,
+) -> Result<Arc<Program>, ErrorKind> {
+    let function: FunctionId<'_> =
+        super::effects::function_for_body(db, package, key).ok_or(ErrorKind::InvalidCallable)?;
+    let scoped = super::package_scope(db, package);
+    let index = function.position(db).ok_or(ErrorKind::InvalidCallable)?;
+    if scoped.scope.is_host_callable(index) {
+        let info = scoped
+            .scope
+            .callable(index)
+            .ok_or(ErrorKind::InvalidCallable)?;
+        return Ok(crate::semantic::host_forwarding_program(key, info));
+    }
+    let info = super::bodies::body_callable(db, function)
+        .as_ref()
+        .ok_or(ErrorKind::InvalidCallable)?;
+    let (_, file) = super::bodies::body_owner(db, function).ok_or(ErrorKind::InvalidCallable)?;
+    let block = super::bodies::function_body(db, function)
+        .as_ref()
+        .ok_or(ErrorKind::InvalidCallable)?;
+    let model = super::bodies::infer_body(db, function)
+        .0
+        .as_ref()
+        .ok_or(ErrorKind::InvalidCallable)?;
+    let resolver = super::bodies::body_resolver(db, function, key, file);
+    crate::semantic::compile_runtime_body(block, model, info, &resolver).map_err(|error| error.kind)
+}
+
+fn to_run_value(value: &Value) -> RunValue {
+    match value {
+        Value::Integer {
+            negative,
+            magnitude,
+        } => i128::try_from(*magnitude)
+            .ok()
+            .map(|magnitude| if *negative { -magnitude } else { magnitude })
+            .and_then(|value| i64::try_from(value).ok())
+            .map_or_else(|| RunValue::Other(format!("{value:?}")), RunValue::Int),
+        Value::Float(bits) => RunValue::Float(f64::from_bits(*bits)),
+        Value::String(text) | Value::TextLiteral(text) => RunValue::String(text.clone()),
+        Value::Boolean(value) => RunValue::Bool(*value),
+        Value::Unit => RunValue::Unit,
+        Value::List(items) => RunValue::List(items.iter().map(to_run_value).collect()),
+        Value::Map(entries) => RunValue::Map(
+            entries
+                .iter()
+                .map(|(key, value)| (to_run_value(key), to_run_value(value)))
+                .collect(),
+        ),
+        Value::Record { owner, fields } => RunValue::Record {
+            name: owner.name.to_string(),
+            fields: fields
+                .iter()
+                .map(|(name, value)| (name.to_string(), to_run_value(value)))
+                .collect(),
+        },
+        Value::Variant { name, arguments }
+        | Value::TypedVariant {
+            name, arguments, ..
+        } => RunValue::Variant {
+            name: name.to_string(),
+            arguments: arguments
+                .iter()
+                .map(|(label, value)| (label.map(|label| label.to_string()), to_run_value(value)))
+                .collect(),
+        },
+        other => RunValue::Other(format!("{other:?}")),
+    }
+}
+
+fn from_run_value(value: &RunValue) -> Option<Value> {
+    Some(match value {
+        RunValue::Unit => Value::Unit,
+        RunValue::Bool(value) => Value::Boolean(*value),
+        RunValue::Int(value) => Value::Integer {
+            negative: *value < 0,
+            magnitude: u128::from(value.unsigned_abs()),
+        },
+        RunValue::Float(value) => Value::Float(value.to_bits()),
+        RunValue::String(text) => Value::String(text.clone()),
+        RunValue::List(items) => {
+            Value::List(items.iter().map(from_run_value).collect::<Option<_>>()?)
+        }
+        RunValue::Map(entries) => Value::Map(
+            entries
+                .iter()
+                .map(|(key, value)| Some((from_run_value(key)?, from_run_value(value)?)))
+                .collect::<Option<_>>()?,
+        ),
+        RunValue::Record { .. } | RunValue::Variant { .. } | RunValue::Other(_) => return None,
+    })
+}

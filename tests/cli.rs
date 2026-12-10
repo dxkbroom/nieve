@@ -1550,3 +1550,103 @@ fn a_user_package_called_nv_is_still_rejected() {
     assert!(text.contains("nv::semantic::annotation"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
+
+fn run_example(file: &str, arguments: &[&str]) -> (String, String, Option<i32>) {
+    let mut args = vec!["run", file];
+    if !arguments.is_empty() {
+        args.push("--");
+        args.extend_from_slice(arguments);
+    }
+    let output = nieve(&args);
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+        output.status.code(),
+    )
+}
+
+#[test]
+fn run_examples_check_against_the_sys_host_package() {
+    for path in example_nv_files("examples/run") {
+        let file = path.to_str().unwrap();
+        let check = nieve(&[
+            "check",
+            file,
+            "--host",
+            "src/cli/run/sys",
+            "--format",
+            "json",
+        ]);
+        assert!(check.status.success(), "{file}: {check:?}");
+        assert_eq!(check.stdout, b"[]\n", "{file}");
+    }
+}
+
+#[test]
+fn run_executes_the_entry_function() {
+    assert_eq!(
+        run_example("examples/run/hello.nv", &[]),
+        ("Hello from Nieve!\n".into(), String::new(), Some(0))
+    );
+    let (stdout, _, status) = run_example("examples/run/greet.nv", &["ada", "grace"]);
+    assert_eq!(status, Some(0));
+    assert_eq!(stdout, "[\"ada\", \"grace\"]\nHello, ada!\nHello, grace!\n");
+    let (stdout, _, status) = run_example("examples/run/fizzbuzz.nv", &[]);
+    assert_eq!(status, Some(0));
+    assert_eq!(
+        stdout.lines().collect::<Vec<_>>(),
+        [
+            "1", "2", "Fizz", "4", "Buzz", "Fizz", "7", "8", "Fizz", "Buzz", "11", "Fizz", "13",
+            "14", "FizzBuzz"
+        ]
+    );
+    let (stdout, _, status) = run_example("examples/run/shapes.nv", &[]);
+    assert_eq!(status, Some(0));
+    assert_eq!(
+        stdout,
+        indoc! {"
+            square area:
+            9
+            rectangle area:
+            10
+            point area:
+            0
+            19
+            Size(width: 2, height: 5)
+            shapes checked: point
+        "}
+    );
+}
+
+#[test]
+fn run_reports_exit_status_and_failures() {
+    assert_eq!(
+        run_example("examples/run/exit_status.nv", &[]),
+        (String::new(), "exiting with status 3\n".into(), Some(3))
+    );
+    assert_eq!(
+        run_example("examples/run/divide_by_zero.nv", &[]),
+        ("5\n".into(), "error: division by zero\n".into(), Some(1))
+    );
+    assert_eq!(
+        run_example("examples/run/unsupported_lambda.nv", &[]),
+        (
+            String::new(),
+            "error: `main` uses a construct the interpreter cannot run yet\n".into(),
+            Some(1)
+        )
+    );
+    let missing = nieve(&["run", "examples/run/hello.nv", "--entry", "start"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(missing.stderr).unwrap(),
+        "error: no entry function `start` in this file\n"
+    );
+    let invalid = nieve(&["run", "examples/semantics/invalid/unknown_function.nv"]);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(
+        String::from_utf8(invalid.stdout)
+            .unwrap()
+            .contains("nv::semantic::unknown_function")
+    );
+}

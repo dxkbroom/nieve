@@ -57,7 +57,71 @@ fn lowering<'a>(model: &'a SemanticModel, resolver: &'a dyn Resolver) -> Lowerin
         literal_calls: &model.literal_calls,
         entity_values: &model.entity_values,
         remaining: Cell::new(eval::FUEL_LIMIT),
+        runtime: false,
     }
+}
+
+/// Lower a checked runtime body for the interpreter behind `nieve run`. Calls to callables
+/// without a compile-time body become ordinary calls, which the runner compiles on demand.
+pub(crate) fn compile_runtime_body(
+    block: &Block,
+    model: &SemanticModel,
+    info: &FunctionInfo,
+    resolver: &dyn Resolver,
+) -> Result<Arc<Program>, Error> {
+    if let Some(error) = model
+        .diagnostics
+        .iter()
+        .find(|diagnostic| !diagnostic.is_warning())
+    {
+        return Err(Error {
+            kind: ErrorKind::Unsupported,
+            span: error.span.clone(),
+        });
+    }
+    let mut lower = lowering(model, resolver);
+    lower.runtime = true;
+    let body = lower.block(block, 0)?;
+    Ok(Arc::new(Program {
+        parameters: info
+            .parameters
+            .iter()
+            .map(|parameter| eval::Parameter {
+                name: parameter.binding.as_ref().map(|binding| binding.text),
+                default: None,
+            })
+            .collect(),
+        body,
+    }))
+}
+
+/// The program of a bodyless host function: it forwards its arguments to the host.
+pub(crate) fn host_forwarding_program(key: BodyKey, info: &FunctionInfo) -> Arc<Program> {
+    let names: Vec<_> = (0..info.parameters.len())
+        .map(|index| argument_field(index, None))
+        .collect();
+    Arc::new(Program {
+        parameters: names
+            .iter()
+            .map(|&name| eval::Parameter {
+                name: Some(name),
+                default: None,
+            })
+            .collect(),
+        body: Expression {
+            span: 0..0,
+            kind: Kind::Host(
+                key,
+                names
+                    .iter()
+                    .map(|&name| Expression {
+                        span: 0..0,
+                        kind: Kind::Local(name, None),
+                    })
+                    .collect(),
+            ),
+        },
+    })
 }
 
 pub(crate) fn compile_literal_body(
@@ -691,6 +755,7 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             eval::REFLECTION_CYCLE_DIAGNOSTIC,
             "attribute reflection depends on its own result".into(),
         ),
+        ErrorKind::Host(message) => (Code::EvalThrown, format!("host call failed: {message}")),
         ErrorKind::Thrown(message) => (
             Code::EvalThrown,
             message.map_or_else(
@@ -710,6 +775,8 @@ struct Lowering<'a> {
     literal_calls: &'a HashMap<Range<usize>, LiteralCall>,
     entity_values: &'a HashMap<Range<usize>, Value>,
     remaining: Cell<u32>,
+    /// Lower calls to runtime callables too, for the interpreter behind `nieve run`.
+    runtime: bool,
 }
 
 impl Lowering<'_> {
@@ -820,9 +887,36 @@ impl Lowering<'_> {
                         .map(|(label, term)| Ok((label.ok_or_else(unsupported)?, term)))
                         .collect::<Result<_, _>>()?;
                     Kind::Record(owner, fields)
-                } else if function.has_compile_time_body() {
-                    let slots = argument_slots(arguments, function).ok_or_else(unsupported)?;
-                    let mut bound = Vec::with_capacity(arguments.len());
+                } else if function.has_compile_time_body()
+                    || (self.runtime && function.const_intrinsic.is_none())
+                {
+                    let receiver = match callee.as_ref() {
+                        Expr::Field { base, .. }
+                            if self.runtime
+                                && function
+                                    .parameters
+                                    .first()
+                                    .and_then(|parameter| parameter.binding.as_ref())
+                                    .is_some_and(|binding| binding.text.as_str() == "self") =>
+                        {
+                            Some(base.as_ref())
+                        }
+                        _ => None,
+                    };
+                    let mut bound = Vec::with_capacity(arguments.len() + 1);
+                    let slots: Vec<usize> = match receiver {
+                        Some(base) => {
+                            bound.push((0, lower(base)?));
+                            let mut rest = function.clone();
+                            rest.parameters.remove(0);
+                            argument_slots(arguments, &rest)
+                                .ok_or_else(unsupported)?
+                                .into_iter()
+                                .map(|slot| slot + 1)
+                                .collect()
+                        }
+                        None => argument_slots(arguments, function).ok_or_else(unsupported)?,
+                    };
                     for (&slot, argument) in slots.iter().zip(arguments) {
                         let source = argument.value.as_ref().ok_or_else(unsupported)?;
                         if !matches!(source, Expr::DefaultArgument(_)) {

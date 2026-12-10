@@ -4,8 +4,10 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 packages, workspaces and loose scripts (syntax and semantic diagnostics, optionally against host
 packages) and prints syntax trees and ASTs. The language server works across packages with
 incremental sync: diagnostics, hover, definition, references, rename, completion, signature help,
-inlay hints and code actions. `nieve_embed` checks scripts for embedding hosts. Nothing executes
-Nieve code yet.
+inlay hints and code actions. `nieve_embed` checks scripts for embedding hosts. `nieve run` is a
+minimal interpreter: it reuses the compile-time tree evaluator to run a detached script's entry
+function, with a provisional `sys` host package. There is no Nieve IR, FuseVM backend or
+suspension yet.
 
 ## Commands
 
@@ -28,6 +30,10 @@ Nieve code yet.
   command arguments and handlers. A command with subcommands keeps each subcommand in its own file
   under the parent command's directory. Shared source loading and output formatting live in
   `src/source.rs` and `src/report.rs`.
+- `src/cli/run.rs` owns `nieve run` and implements the `sys` host package declared in
+  `src/cli/run/sys/`. `nieve_analysis::db::run_entry` (behind `Snapshot::run`) lowers runtime
+  bodies on demand into the compile-time evaluator's instructions and forwards bodyless host
+  functions to a `Host`. `examples/run/` holds runnable scripts.
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
 - `examples/syntax/` and `examples/semantics/` are the single-file language corpus. Valid files are
   one bit of functionality each (from the grammar, AST, and checker — not one file per reference

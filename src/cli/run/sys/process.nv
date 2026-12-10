@@ -1,0 +1,4 @@
+// The running process, implemented by `nieve run`.
+
+#[meta::doc(#:md("Ends the process with an exit status."))]
+pub function exit(_ code: Int) -> Unit;

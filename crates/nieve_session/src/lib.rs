@@ -8,6 +8,7 @@
 
 mod discovery;
 mod host;
+mod run;
 
 use std::{
     collections::HashMap,
@@ -24,7 +25,8 @@ use nieve_analysis::{
 use salsa::{Durability, Setter};
 
 pub use nieve_analysis::db::{
-    PackageData, PackageKind, ProjectDiagnostic, SourceFile, WorkspaceData,
+    Host, PackageData, PackageKind, ProjectDiagnostic, RunError, RunLimits, RunValue, SourceFile,
+    WorkspaceData,
 };
 pub use nieve_base::VfsPath;
 pub use salsa::Cancelled;

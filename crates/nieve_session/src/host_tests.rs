@@ -468,3 +468,75 @@ fn replacing_the_host_api_reruns_only_the_queries_that_read_it() {
     let edited = executed(&session, &log);
     assert_eq!(scopes(&edited), 0, "{edited:?}");
 }
+
+/// Records host calls and answers `spawn` with an id.
+struct Recorder(Vec<String>);
+
+impl crate::Host for Recorder {
+    fn call(
+        &mut self,
+        function: &crate::CallableKey,
+        arguments: Vec<crate::RunValue>,
+    ) -> Result<crate::RunValue, String> {
+        let [argument] = arguments.as_slice() else {
+            return Err("expected one argument".into());
+        };
+        self.0.push(format!(
+            "{}::{}({argument})",
+            function.module, function.name
+        ));
+        match function.name.as_str() {
+            "spawn" => Ok(crate::RunValue::Int(7)),
+            _ => Err(format!("{} is not granted", function.name)),
+        }
+    }
+}
+
+#[test]
+fn a_run_sends_bodyless_host_functions_to_the_host() {
+    let mut session = Session::new();
+    session.set_host_api(engine(WORLD)).unwrap();
+    let package = script(&mut session, SCRIPT);
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    let mut host = Recorder(Vec::new());
+    let result = snapshot
+        .run(
+            package,
+            file,
+            "main",
+            Vec::new(),
+            &mut host,
+            crate::RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(result, Ok(crate::RunValue::Int(7)));
+    assert_eq!(host.0, ["engine::world::spawn(Player(name: \"ada\"))"]);
+    drop(snapshot);
+
+    let refused = script(
+        &mut session,
+        indoc! {r#"
+            #![scope::import(engine::world, members: [despawn])]
+
+            function main() -> Int { despawn(1) }
+        "#},
+    );
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(refused)[0];
+    let result = snapshot
+        .run(
+            refused,
+            file,
+            "main",
+            Vec::new(),
+            &mut Recorder(Vec::new()),
+            crate::RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        result,
+        Err(crate::RunError::Host("despawn is not granted".into()))
+    );
+}

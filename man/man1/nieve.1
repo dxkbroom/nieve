@@ -26,6 +26,9 @@ Print the frontend abstract syntax tree
 \fBcheck\fR
 Report syntax diagnostics
 .TP
+\fBrun\fR
+Run a script's entry function
+.TP
 \fBdocs\fR
 Read the embedded Nieve language reference
 .TP
@@ -179,6 +182,54 @@ Check a script against the declarations a host application provides
 .PP
 .RS 4
 nieve check examples/host/scripts/joined.nv \-\-host examples/host/engine
+.RE
+.SH "NIEVE RUN"
+Run a script's entry function
+.PP
+\fBUsage:\fR nieve run [OPTIONS] <FILE> [<ARGUMENTS>] ...
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-entry\fR \fI<NAME>\fR
+Name of the entry function
+.RS
+\fIDefault: \fRmain
+.RE
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Nieve source file to run. It can import the `sys::io`, `sys::env` and `sys::process` host modules
+.TP
+\fB<ARGUMENTS>\fR
+Arguments for the entry function, after `\-\-`
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+The entry returned `Unit`, a non\-integer value, or 0
+.TP
+\fB1\fR
+The file has error diagnostics, the run failed, or the entry returned 1
+.TP
+\fB2\fR
+Invalid invocation or analysis could not be completed
+\fBExamples:\fR
+.PP
+Run the `main` function of a script
+.PP
+.RS 4
+nieve run hello.nv
+.RE
+.PP
+Pass arguments to a `main(args: List<String>)` entry
+.PP
+.RS 4
+nieve run greet.nv \-\- ada grace
 .RE
 .SH "NIEVE DOCS"
 Read the embedded Nieve language reference
