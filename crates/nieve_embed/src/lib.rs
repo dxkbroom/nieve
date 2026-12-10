@@ -4,7 +4,9 @@
 //! [`HostPackage`]s: `.nv` modules under a name it chooses, whose bodyless functions the host
 //! implements. Then it loads scripts, checks them and asks which host functions each one can
 //! reach. Analysis is incremental: reloading one script or replacing one host package re-checks
-//! only what depends on it. Nothing here runs a script yet.
+//! only what depends on it. [`Engine::call`] runs a function of a checked script with the
+//! minimal tree interpreter; the host answers its host calls through [`Host`]. Host calls are
+//! synchronous for now: no suspension yet.
 //!
 //! ```
 //! use indoc::indoc;
@@ -49,6 +51,8 @@
 //! ```
 
 use std::{collections::BTreeMap, fmt, ops::Range, sync::Arc};
+
+pub use nieve_session::{CallableKey, Host, RunError, RunLimits, RunValue};
 
 use nieve_session::{
     HostModuleSource, HostPackageSource, PackageData, PackageKind, Session, Snapshot, SourceFile,
@@ -244,6 +248,46 @@ impl Engine {
         Ok(calls)
     }
 
+    /// Run function `entry` of script `name` and return its value. `entry` takes no parameters
+    /// or one `List<String>`, which receives `arguments`. Calls to the bodyless functions of host
+    /// packages go to `host`, synchronously. A script with error diagnostics does not run.
+    ///
+    /// The engine stays loaded between calls: an embedder calls into the same scripts as often as
+    /// it likes, and lowered bodies are recomputed only after a script or host package changes.
+    /// The tree interpreter nests calls as Rust recursion, so deep recursion in a script needs a
+    /// thread with a large stack.
+    pub fn call(
+        &self,
+        name: &str,
+        entry: &str,
+        arguments: Vec<String>,
+        host: &mut dyn Host,
+        limits: RunLimits,
+    ) -> Result<RunValue, Error> {
+        let script = self.script(name)?;
+        let errors = self.check(name)?.iter().filter(|d| d.is_error()).count();
+        if errors > 0 {
+            return Err(Error::Invalid {
+                script: name.to_owned(),
+                errors,
+            });
+        }
+        self.session
+            .snapshot()
+            .run(script.unit, script.file, entry, arguments, host, limits)
+            .unwrap_or_else(|_| unreachable!("the engine is the only writer"))
+            .map_err(Error::Run)
+    }
+
+    /// The concrete syntax tree of script `name`, as `nieve tree` prints it.
+    pub fn syntax_tree(&self, name: &str) -> Result<String, Error> {
+        let script = self.script(name)?;
+        let snapshot = self.session.snapshot();
+        Ok(snapshot
+            .parse(script.file)
+            .pretty_tree(&snapshot.text(script.file)))
+    }
+
     fn script(&self, name: &str) -> Result<Script, Error> {
         self.scripts
             .get(name)
@@ -340,6 +384,10 @@ pub enum Error {
     /// The host API was refused, for example a package named `nv` or a module path that is not
     /// identifiers separated by `::`.
     InvalidHost(String),
+    /// The script has error diagnostics, so it cannot run.
+    Invalid { script: String, errors: usize },
+    /// The run stopped without a value.
+    Run(RunError),
 }
 
 impl fmt::Display for Error {
@@ -347,6 +395,10 @@ impl fmt::Display for Error {
         match self {
             Self::UnknownScript(name) => write!(formatter, "no script named `{name}` is loaded"),
             Self::InvalidHost(message) => formatter.write_str(message),
+            Self::Invalid { script, errors } => {
+                write!(formatter, "`{script}` has {errors} error(s) and cannot run")
+            }
+            Self::Run(error) => write!(formatter, "{error}"),
         }
     }
 }

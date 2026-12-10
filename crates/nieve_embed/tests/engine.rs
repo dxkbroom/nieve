@@ -363,3 +363,112 @@ fn checks_the_complete_route_script_and_reports_the_host_iterator_method() {
         ]
     );
 }
+
+/// Answers `spawn` with the next id and records every host call.
+#[derive(Default)]
+struct Recorder {
+    calls: Vec<String>,
+    next: i64,
+}
+
+impl nieve_embed::Host for Recorder {
+    fn call(
+        &mut self,
+        function: &nieve_embed::CallableKey,
+        arguments: Vec<nieve_embed::RunValue>,
+    ) -> Result<nieve_embed::RunValue, String> {
+        let shown: Vec<String> = arguments.iter().map(ToString::to_string).collect();
+        self.calls.push(format!(
+            "{}::{}({})",
+            function.module,
+            function.name,
+            shown.join(", ")
+        ));
+        match function.name.as_str() {
+            "spawn" => {
+                self.next += 1;
+                Ok(nieve_embed::RunValue::Int(self.next))
+            }
+            other => Err(format!("{other} is not granted")),
+        }
+    }
+}
+
+#[test]
+fn a_loaded_script_is_called_repeatedly_and_its_host_calls_reach_the_host() {
+    use nieve_embed::{RunError, RunLimits, RunValue};
+
+    let mut engine = engine();
+    engine.load("joined.nv", JOINED);
+    let mut host = Recorder::default();
+    for expected in 1..=3 {
+        let value = engine
+            .call(
+                "joined.nv",
+                "joined",
+                Vec::new(),
+                &mut host,
+                RunLimits::default(),
+            )
+            .unwrap();
+        assert_eq!(value, RunValue::Int(expected));
+    }
+    assert_eq!(host.calls, ["engine::world::spawn(ada)"; 3]);
+
+    // Reloading the script changes what the same engine runs.
+    engine.load("joined.nv", JOINED.replace("\"ada\"", "\"grace\""));
+    engine
+        .call(
+            "joined.nv",
+            "joined",
+            Vec::new(),
+            &mut host,
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(host.calls[3], "engine::world::spawn(grace)");
+
+    // A refused host call ends the run with the host's message.
+    engine.load(
+        "leave.nv",
+        indoc! {r#"
+            #![scope::import(engine::world, members: [despawn])]
+
+            function leave() -> Int { despawn(1) }
+        "#},
+    );
+    assert_eq!(
+        engine.call(
+            "leave.nv",
+            "leave",
+            Vec::new(),
+            &mut host,
+            RunLimits::default()
+        ),
+        Err(Error::Run(RunError::Host("despawn is not granted".into())))
+    );
+
+    // A script with errors does not run.
+    engine.load("broken.nv", "function main() -> Int { missing() }\n");
+    assert_eq!(
+        engine.call(
+            "broken.nv",
+            "main",
+            Vec::new(),
+            &mut host,
+            RunLimits::default()
+        ),
+        Err(Error::Invalid {
+            script: "broken.nv".into(),
+            errors: 1
+        })
+    );
+}
+
+#[test]
+fn the_syntax_tree_of_a_loaded_script_is_printable() {
+    let mut engine = engine();
+    engine.load("joined.nv", JOINED);
+    let tree = engine.syntax_tree("joined.nv").unwrap();
+    assert!(tree.contains("function_declaration"), "{tree}");
+}
