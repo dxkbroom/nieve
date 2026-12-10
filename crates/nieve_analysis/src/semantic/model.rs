@@ -401,10 +401,6 @@ pub(crate) struct PatternFields {
 }
 
 impl SemanticModel {
-    pub(crate) fn documentation_signature(&self) -> Option<&super::DocumentationSignature> {
-        Some(&self.doc_attribute.as_ref()?.signature)
-    }
-
     pub(crate) fn evaluated_documentation<'a>(
         &self,
         values: &'a [AttributeValue],

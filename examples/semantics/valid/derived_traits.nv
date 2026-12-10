@@ -26,7 +26,9 @@ function same_slot(_ left: SlotKey, _ right: SlotKey) -> Bool {
 }
 
 function fingerprint_slot(_ slot: SlotKey) -> UInt {
-    slot.hash()
+    var hasher = nv::op::Hasher();
+    slot.hash(into: &hasher);
+    hasher.finish()
 }
 
 struct Wrapper<T> {

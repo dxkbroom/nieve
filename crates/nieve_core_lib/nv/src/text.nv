@@ -20,9 +20,13 @@ pub struct Text {
 }
 
 pub impl nv::op::Hashable for String {
-    #[compiler::intrinsic("string.hash")]
-    function hash(self) -> UInt;
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        hasher.combine(hash_word(self));
+    }
 }
+
+#[compiler::intrinsic("string.hash")]
+function hash_word(_ value: String) -> nv::num::UInt;
 
 pub impl nv::op::less_than for String {
     #[compiler::intrinsic("string.less_than")]

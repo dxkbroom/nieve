@@ -1,35 +1,53 @@
-#[compiler::lang("scope_import")]
+#[meta::doc(#:md("How a scope attribute changes the names visible in the module it is written in."))]
+pub enum Effect {
+    #[meta::doc(#:md("Brings the selected names of a module into scope, or names the module with an alias."))]
+    #[compiler::lang("scope_import")]
+    Import,
+    #[meta::doc(#:md("Re-exports the selected names of a module from the module that writes it."))]
+    #[compiler::lang("scope_export")]
+    Export,
+    #[meta::doc(#:md("Activates the selected operation overloads of a provider module."))]
+    #[compiler::lang("scope_operations")]
+    Operations,
+}
+
+#[meta::doc(#:md("Makes an attribute declaration a scope rule. The attribute takes a `ModuleRef` and a selector: `types: Vec<TypeRef>`, `members: Vec<CallableRef>` or, for an import, an `as` alias `String`. Any package can declare one, and writing it as a module attribute changes the names in scope the same way `scope::import` does."))]
+#[compiler::lang("scope_effect")]
+#[meta::targets([.Attribute])]
+pub attribute rule(_ kind: Effect);
+
+#[scope::rule(.Import)]
 #[meta::targets([.Module])]
 pub attribute import(_ module: ModuleRef, #[refs::within(module)] types: Vec<TypeRef>);
 
-#[compiler::lang("scope_import")]
+#[scope::rule(.Import)]
 #[meta::targets([.Module])]
 pub attribute import(_ module: ModuleRef, #[refs::within(module)] members: Vec<CallableRef>);
 
-#[compiler::lang("scope_import")]
+#[scope::rule(.Import)]
 #[meta::targets([.Module])]
 pub attribute import(_ module: ModuleRef, as alias: String);
 
-#[compiler::lang("scope_import")]
+#[scope::rule(.Import)]
 #[meta::targets([.Module])]
 pub attribute import(_ object: nv::lang::resources::CodeObject, types: Vec<TypeRef>);
 
-#[compiler::lang("scope_import")]
+#[scope::rule(.Import)]
 #[meta::targets([.Module])]
 pub attribute import(_ object: nv::lang::resources::CodeObject, members: Vec<CallableRef>);
 
-#[compiler::lang("scope_import")]
+#[scope::rule(.Import)]
 #[meta::targets([.Module])]
 pub attribute import(_ object: nv::lang::resources::CodeObject, as alias: String);
 
-#[compiler::lang("scope_export")]
+#[scope::rule(.Export)]
 #[meta::targets([.Module])]
 pub attribute export(_ module: ModuleRef, #[refs::within(module)] types: Vec<TypeRef>);
 
-#[compiler::lang("scope_export")]
+#[scope::rule(.Export)]
 #[meta::targets([.Module])]
 pub attribute export(_ module: ModuleRef, #[refs::within(module)] members: Vec<CallableRef>);
 
-#[compiler::lang("scope_operations")]
+#[scope::rule(.Operations)]
 #[meta::targets([.Module])]
 pub attribute operations(_ provider: ModuleRef, #[refs::within(provider)] members: Vec<CallableRef>);

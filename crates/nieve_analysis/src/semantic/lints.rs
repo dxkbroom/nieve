@@ -72,7 +72,7 @@ pub(crate) fn apply_levels(
     diagnostics: Vec<Diagnostic>,
     root: tree_sitter::Node<'_>,
     text: &str,
-    role: &dyn Fn(&str) -> Option<Name>,
+    role: &dyn Fn(&str) -> Option<super::lang::Role>,
 ) -> Vec<Diagnostic> {
     let is_lint =
         |diagnostic: &Diagnostic| Code::of(diagnostic).filter(|code| code.level().is_lint());
@@ -107,7 +107,7 @@ pub(crate) fn apply_levels(
 fn directives(
     root: tree_sitter::Node<'_>,
     text: &str,
-    role: &dyn Fn(&str) -> Option<Name>,
+    role: &dyn Fn(&str) -> Option<super::lang::Role>,
 ) -> Vec<Directive> {
     let mut found = Vec::new();
     let mut stack = vec![root];
@@ -127,13 +127,13 @@ fn directives(
 fn directive(
     annotation: tree_sitter::Node<'_>,
     text: &str,
-    role: &dyn Fn(&str) -> Option<Name>,
+    role: &dyn Fn(&str) -> Option<super::lang::Role>,
 ) -> Option<Directive> {
     let name = annotation.child_by_field_name("name")?;
-    let level = match role(&normalize(text.get(name.byte_range())?))?.as_str() {
-        "lint_allow" => Level::Allow,
-        "lint_warn" => Level::Warn,
-        "lint_deny" => Level::Deny,
+    let level = match role(&normalize(text.get(name.byte_range())?))? {
+        super::lang::Role::LintAllow => Level::Allow,
+        super::lang::Role::LintWarn => Level::Warn,
+        super::lang::Role::LintDeny => Level::Deny,
         _ => return None,
     };
     let arguments = annotation.child_by_field_name("arguments")?;

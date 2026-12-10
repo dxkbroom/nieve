@@ -73,7 +73,7 @@ fn retention(db: &dyn Db, package: PackageData, attribute: ItemKey) -> Attribute
             scoped
                 .scope
                 .attribute_role(value.attribute)
-                .is_some_and(|role| role == "attribute_retention")
+                .is_some_and(|role| role == crate::semantic::Role::AttributeRetention)
         })
         .find_map(|value| {
             let ConstValue::Record { fields, .. } = &value.value else {

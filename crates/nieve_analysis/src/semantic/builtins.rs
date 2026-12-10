@@ -42,12 +42,12 @@ impl LiteralDefault {
         Self::Entries,
     ];
 
-    pub(super) fn role(self) -> &'static str {
+    pub(super) fn role(self) -> super::lang::Role {
         match self {
-            Self::Integer => "default_integer",
-            Self::Fractional => "default_fractional",
-            Self::Elements => "default_elements",
-            Self::Entries => "default_entries",
+            Self::Integer => super::lang::Role::DefaultInteger,
+            Self::Fractional => super::lang::Role::DefaultFractional,
+            Self::Elements => super::lang::Role::DefaultElements,
+            Self::Entries => super::lang::Role::DefaultEntries,
         }
     }
 }
@@ -104,7 +104,7 @@ impl CoreTypes {
         for (module, ast) in asts.iter().enumerate() {
             let path = format!("nv::{}", core::SOURCES[module].0);
             for (declaration, ty) in ast.types.iter().enumerate() {
-                if let Some(role) = core::annotation(&ty.annotations, super::lang::ATTRIBUTE)
+                if let Some(role) = super::lang::role_of(&ty.annotations)
                     && let Some(slot) = LiteralDefault::ALL
                         .iter()
                         .position(|item| item.role() == role)
@@ -153,10 +153,10 @@ impl CoreTypes {
         for (module, ast) in asts.iter().enumerate() {
             let path = format!("nv::{}", core::SOURCES[module].0);
             for constant in &ast.constants {
-                let role = core::annotation(&constant.annotations, super::lang::ATTRIBUTE);
+                let role = super::lang::role_of(&constant.annotations);
                 let (index, spelling) = match role {
-                    Some("bool_false") => (0, "false"),
-                    Some("bool_true") => (1, "true"),
+                    Some(super::lang::Role::BoolFalse) => (0, "false"),
+                    Some(super::lang::Role::BoolTrue) => (1, "true"),
                     _ => continue,
                 };
                 let Some(crate::ast::Expr::Boolean(value)) = &constant.value else {
@@ -174,17 +174,19 @@ impl CoreTypes {
         }
         let boolean_type = boolean_cases[0].filter(|ty| Some(*ty) == boolean_cases[1]);
         let mut effect_operators = HashMap::new();
+        // Effect operators are lang-item type constructors such as `pub type errors_of<E>;`.
         for (module, ast) in asts.iter().enumerate() {
-            for declaration in &ast.attributes {
-                let role = match core::annotation(&declaration.annotations, super::lang::ATTRIBUTE)
-                {
-                    Some("errors_of") => EffectOperator::ErrorsOf,
-                    Some("without_errors") => EffectOperator::WithoutErrors,
+            for declaration in &ast.types {
+                let operator = match super::lang::role_of(&declaration.annotations) {
+                    Some(super::lang::Role::ErrorsOf) => EffectOperator::ErrorsOf,
+                    Some(super::lang::Role::WithoutErrors) => EffectOperator::WithoutErrors,
                     _ => continue,
                 };
-                let path = format!("{}::{}", core::SOURCES[module].0, declaration.name.text);
-                effect_operators.insert(declaration.name.text, role);
-                effect_operators.insert(Name::new(&format!("nv::{path}")), role);
+                effect_operators.insert(declaration.name.text, operator);
+                for prefix in super::module::bundled_prefixes(core::SOURCES[module].0) {
+                    let path = format!("{prefix}::{}", declaration.name.text);
+                    effect_operators.insert(Name::new(&path), operator);
+                }
             }
         }
 

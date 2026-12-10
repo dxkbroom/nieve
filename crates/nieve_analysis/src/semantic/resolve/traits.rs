@@ -1102,7 +1102,8 @@ impl Scope<'_> {
         }
         self.operation(operation.as_str(), Some(actual), caller)
             .or_else(|| {
-                let role = super::OperationRole::parse(operation.as_str())?;
+                let role = super::super::lang::Role::parse(operation.as_str())
+                    .and_then(super::OperationRole::from_role)?;
                 self.operation(
                     self.resolver.operation_role_name(role)?.as_str(),
                     Some(actual),

@@ -10,20 +10,23 @@ use crate::ast::{
 
 use super::{InvocationCount, Outcome};
 use crate::semantic::{
+    AttributeTarget,
     constant::ConstValue,
-    core, lang,
-    module::{Modules, normalize},
+    core,
+    lang::{self, Role},
+    module::{Modules, bundled_prefixes, normalize},
+    resolve::target_list,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Role {
+pub(super) enum SignatureRole {
     CallsInPlace,
     Implies,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::semantic) struct Signature {
-    pub(super) role: Role,
+    pub(super) role: SignatureRole,
     labels: [Option<Name>; 2],
     owner: usize,
     name: Name,
@@ -66,14 +69,27 @@ impl Schema {
         files: impl IntoIterator<Item = (usize, &'a str, &'a SourceFile)>,
     ) -> Self {
         let mut schema = Self::default();
+        let files: Vec<_> = files.into_iter().collect();
+        // The targets attribute is found by its role, under the bundled path rule.
+        let targets: std::collections::HashSet<Name> = files
+            .iter()
+            .flat_map(|&(_, module, ast)| {
+                ast.attributes
+                    .iter()
+                    .filter(|item| lang::role_of(&item.annotations) == Some(Role::AttributeTargets))
+                    .flat_map(move |item| {
+                        bundled_prefixes(module)
+                            .into_iter()
+                            .map(move |prefix| Name::new(&format!("{prefix}::{}", item.name.text)))
+                    })
+            })
+            .collect();
+        let function_type = Name::new(AttributeTarget::FunctionType.name());
         for (owner, module, ast) in files {
-            let Some(namespace) = module.strip_prefix("lang::") else {
-                continue;
-            };
             for declaration in &ast.attributes {
-                let role = match core::annotation(&declaration.annotations, lang::ATTRIBUTE) {
-                    Some("contract_calls_in_place") => Role::CallsInPlace,
-                    Some("contract_implies") => Role::Implies,
+                let role = match lang::role_of(&declaration.annotations) {
+                    Some(Role::ContractCallsInPlace) => SignatureRole::CallsInPlace,
+                    Some(Role::ContractImplies) => SignatureRole::Implies,
                     _ => continue,
                 };
                 let [first, second] = declaration.parameters.as_slice() else {
@@ -85,17 +101,9 @@ impl Schema {
                     ParameterLabel::Positional(_) => None,
                 };
                 let function_type = declaration.annotations.iter().any(|annotation| {
-                    let crate::ast::AnnotationContent::Arguments(arguments) = &annotation.content
-                    else {
-                        return false;
-                    };
-                    annotation.name.text == "meta::targets"
-                        && matches!(arguments.as_slice(), [Argument {
-                            value: Some(Expr::Collection { items, .. }),
-                            ..
-                        }] if items.iter().any(|item| matches!(
-                            &item.value, Expr::VariantShorthand { name, .. } if name.text == "FunctionType"
-                        )))
+                    targets.contains(&Name::new(&normalize(annotation.name.text.as_str())))
+                        && target_list(annotation)
+                            .is_some_and(|targets| targets.contains(&function_type))
                 });
                 let signature = Signature {
                     role,
@@ -104,40 +112,40 @@ impl Schema {
                     name: declaration.name.text,
                     function_type,
                 };
-                for path in paths(module, namespace, declaration.name.text) {
+                for path in paths(module, declaration.name.text) {
                     schema.signatures.insert(path, signature.clone());
                 }
             }
             for item in &ast.enums {
-                let Some(role) = core::annotation(&item.annotations, lang::ATTRIBUTE) else {
+                let Some(role) = lang::role_of(&item.annotations) else {
                     continue;
                 };
                 for variant in &item.variants {
                     let Some(name) = variant.name.as_ref().map(|name| name.text) else {
                         continue;
                     };
-                    let variant_role = core::annotation(&variant.annotations, lang::ATTRIBUTE);
+                    let variant_role = lang::role_of(&variant.annotations);
                     match (role, variant_role, &variant.payload) {
-                        ("contract_call_count", Some(role), EnumPayload::Unit) => {
+                        (Role::ContractCallCount, Some(role), EnumPayload::Unit) => {
                             let count = match role {
-                                "contract_exactly_once" => InvocationCount::ExactlyOnce,
-                                "contract_at_most_once" => InvocationCount::AtMostOnce,
-                                "contract_at_least_once" => InvocationCount::AtLeastOnce,
-                                "contract_unknown_count" => InvocationCount::Unknown,
+                                Role::ContractExactlyOnce => InvocationCount::ExactlyOnce,
+                                Role::ContractAtMostOnce => InvocationCount::AtMostOnce,
+                                Role::ContractAtLeastOnce => InvocationCount::AtLeastOnce,
+                                Role::ContractUnknownCount => InvocationCount::Unknown,
                                 _ => continue,
                             };
                             schema.counts.insert(name, count);
                         }
                         (
-                            "contract_outcome",
-                            Some("contract_returned"),
+                            Role::ContractOutcome,
+                            Some(Role::ContractReturned),
                             EnumPayload::Positional(_),
                         ) => {
                             schema.outcomes.insert(name, OutcomeCase::Returned);
                         }
                         (
-                            "contract_outcome",
-                            Some("contract_returned_normally"),
+                            Role::ContractOutcome,
+                            Some(Role::ContractReturnedNormally),
                             EnumPayload::Unit,
                         ) => {
                             schema.outcomes.insert(name, OutcomeCase::ReturnedNormally);
@@ -154,7 +162,7 @@ impl Schema {
                 };
                 if let Some(name) = &function.name {
                     names.push(name.text);
-                    names.extend(paths(module, namespace, name.text));
+                    names.extend(paths(module, name.text));
                 }
             }
         }
@@ -311,10 +319,9 @@ pub(super) fn test_call(expression: &Expr) -> Option<(&Text, &Text, &TypeName)> 
     Some((callee, value, ty))
 }
 
-fn paths(module: &str, namespace: &str, name: Name) -> [Name; 3] {
-    [
-        Name::new(&format!("{namespace}::{name}")),
-        Name::new(&format!("nv::{namespace}::{name}")),
-        Name::new(&format!("nv::{module}::{name}")),
-    ]
+fn paths(module: &str, name: Name) -> Vec<Name> {
+    bundled_prefixes(module)
+        .into_iter()
+        .map(|prefix| Name::new(&format!("{prefix}::{name}")))
+        .collect()
 }

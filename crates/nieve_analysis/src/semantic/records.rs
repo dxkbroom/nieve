@@ -375,8 +375,16 @@ pub(super) fn collect(
             let ty = Type::Trait(Arc::new(TraitType {
                 key,
                 public: declaration.public,
+                // A bare storage name means the declaring module's type, not whatever the same
+                // spelling names where a literal is written.
                 default_storage: modules
-                    .type_attribute(&declaration.annotations, "default_storage"),
+                    .type_attribute(&declaration.annotations, super::lang::Role::DefaultStorage)
+                    .map(|path| match &modules.names[file] {
+                        Some(module) if !path.as_str().contains("::") => {
+                            nieve_base::Name::new(&format!("{module}::{path}"))
+                        }
+                        _ => path,
+                    }),
                 arity: declaration.type_parameters.len(),
                 arguments: Vec::new(),
                 type_slots: declaration
@@ -425,9 +433,9 @@ pub(super) fn collect(
             {
                 continue;
             }
-            let role = super::core::annotation(&item.annotations, super::lang::ATTRIBUTE);
+            let role = super::lang::role_of(&item.annotations);
             let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
-            let ty = if let Some(kind) = role.and_then(super::lang::ReferenceKind::parse) {
+            let ty = if let Some(kind) = role.and_then(super::lang::ReferenceKind::from_role) {
                 if !item.parameters.is_empty() {
                     continue;
                 }

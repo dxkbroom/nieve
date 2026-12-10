@@ -31,10 +31,34 @@ pub trait Equatable {
     function equals(self, _ rhs: Self) -> Bool;
 }
 
-#[meta::doc(#:md("Values with a hash compatible with equality."))]
+#[meta::doc(#:md("Values with a hash compatible with equality. A value feeds the parts that equality compares into a `Hasher`."))]
 #[compiler::lang("hashable")]
 pub trait Hashable: Equatable {
-    function hash(self) -> UInt;
+    function hash(self, into var hasher: Hasher) -> Unit;
+}
+
+#[meta::doc(#:md("Accumulates a hash. `Hashable` values write into it with `value.hash(into: &hasher)`, and `finish` reads the result."))]
+pub struct Hasher {
+    var state: UInt = #:UInt64(0),
+}
+
+impl Hasher {
+    #[meta::doc(#:md("Mixes one hash word into the state."))]
+    pub function combine(var self, _ word: UInt) -> Unit {
+        self.state = combine_hash(self.state, word);
+    }
+
+    #[meta::doc(#:md("The hash of everything written so far."))]
+    pub function finish(self) -> UInt {
+        self.state
+    }
+}
+
+#[meta::doc(#:md("Hashes one value with a fresh `Hasher`."))]
+pub function hash_of<T>(_ value: T) -> UInt when T: Hashable {
+    var hasher = Hasher();
+    value.hash(into: &hasher);
+    hasher.finish()
 }
 
 #[meta::doc(#:md("Values with a total order."))]
@@ -75,20 +99,18 @@ impl<T> Equatable for T {
 
 #[derive::template]
 impl<T> Hashable for T {
-    function hash(self) -> UInt {
-        var state = #:UInt64(0);
+    function hash(self, into var hasher: Hasher) -> Unit {
         for field in nv::lang::reflect::fields<Self>() {
-            state = nv::op::combine_hash(state, nv::lang::reflect::get(self, field).hash());
+            nv::lang::reflect::get(self, field).hash(into: &hasher);
         }
         for variant in nv::lang::reflect::variants<Self>() {
             if nv::lang::reflect::is_variant(self, variant) {
-                state = nv::op::combine_hash(state, variant.name.hash());
+                variant.name.hash(into: &hasher);
                 for field in variant.fields {
-                    state = nv::op::combine_hash(state, nv::lang::reflect::get(self, field).hash());
+                    nv::lang::reflect::get(self, field).hash(into: &hasher);
                 }
             }
         }
-        state
     }
 }
 

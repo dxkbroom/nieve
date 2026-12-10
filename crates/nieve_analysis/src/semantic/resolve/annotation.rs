@@ -54,7 +54,7 @@ impl AttributeTarget {
         })
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Package => "Package",
             Self::Module => "Module",
@@ -90,6 +90,8 @@ pub(crate) struct AttributeParameterCompletion {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct AttributeCompletion {
+    /// The declaration this entry names. One declaration is visible under several paths.
+    pub(crate) key: ItemKey,
     pub(crate) name: String,
     pub(crate) signature: String,
     pub(crate) arguments: String,
@@ -111,7 +113,7 @@ impl AttributeCompletion {
 pub(crate) struct DeclarationInfo {
     pub(super) key: ItemKey,
     pub(super) callable: FunctionInfo,
-    pub(super) role: Option<Name>,
+    pub(super) role: Option<super::super::lang::Role>,
     has_body: bool,
     completion: AttributeCompletion,
 }
@@ -223,10 +225,9 @@ pub(super) fn index_attachments(
         result.insert(owner, annotations, target, None);
     };
     for annotation in &ast.inner_annotations {
-        if !package
-            .modules
-            .scope_schema
-            .contains(annotation.annotation.name.text.as_str())
+        if !package.modules.selections[file]
+            .consumed
+            .contains(&annotation.annotation.name.span.start)
         {
             check(
                 std::slice::from_ref(&annotation.annotation),
@@ -592,7 +593,7 @@ fn declare(
     declaration.signature = signature.clone().into();
     declaration.id = DefKey::Item(key);
     declaration.kind = SymbolKind::Attribute;
-    let targets = declared_targets(item, model);
+    let targets = declared_targets(item, &package.modules, model);
     let arguments = callable
         .parameters
         .iter()
@@ -623,15 +624,18 @@ fn declare(
         role: package
             .modules
             .has_permission(key.file.index(), ProjectPermission::LangItems)
-            .then(|| {
-                core::annotation(&item.annotations, super::super::lang::ATTRIBUTE).map(Name::new)
-            })
+            .then(|| super::super::lang::role_of(&item.annotations))
             .flatten(),
         has_body: item.body.is_some(),
         completion: AttributeCompletion {
+            key,
             name: String::new(),
             signature,
-            arguments,
+            arguments: model
+                .doc_attribute
+                .as_ref()
+                .filter(|doc| doc.key == key)
+                .map_or(arguments, |doc| doc.signature.snippet()),
             parameters,
             targets,
             trusted_only: package.modules.names[key.file.index()].as_deref()
@@ -654,10 +658,9 @@ fn within_parameters(
         .iter()
         .enumerate()
         .map(|(slot, parameter)| {
-            let annotation = parameter
-                .annotations
-                .iter()
-                .find(|annotation| modules.has_attribute_role(annotation, "within"))?;
+            let annotation = parameter.annotations.iter().find(|annotation| {
+                modules.has_attribute_role(annotation, super::super::lang::Role::Within)
+            })?;
             let AnnotationContent::Arguments(arguments) = &annotation.content else {
                 return None;
             };
@@ -699,50 +702,57 @@ fn within_parameters(
         .collect()
 }
 
-fn declared_targets(item: &AttributeDeclaration, model: &mut SemanticModel) -> Option<Vec<Name>> {
-    let annotation = item.annotations.iter().find(|annotation| {
-        matches!(
-            annotation.name.text.as_str(),
-            "meta::targets" | "nv::meta::targets" | "nv::lang::meta::targets"
-        )
-    })?;
-    let targets = (|| {
-        let AnnotationContent::Arguments(arguments) = &annotation.content else {
-            return None;
-        };
-        let [
-            Argument {
-                label: None,
-                value:
-                    Some(Expr::Collection {
-                        target: None,
-                        entries: false,
-                        items,
-                        ..
-                    }),
-                ..
-            },
-        ] = arguments.as_slice()
-        else {
-            return None;
-        };
-        items
-            .iter()
-            .map(|item| {
-                if let Expr::VariantShorthand {
-                    name,
-                    type_arguments: None,
-                    arguments: None,
+/// The case names listed by a `#[meta::targets([.Case, ...])]` annotation.
+///
+/// Targets are read before attribute values are evaluated, because checking any attribute,
+/// `meta::targets` included, needs them. The annotation is found by its declared role.
+pub(crate) fn target_list(annotation: &Annotation) -> Option<Vec<Name>> {
+    let AnnotationContent::Arguments(arguments) = &annotation.content else {
+        return None;
+    };
+    let [
+        Argument {
+            label: None,
+            value:
+                Some(Expr::Collection {
+                    target: None,
+                    entries: false,
+                    items,
                     ..
-                } = &item.value
-                {
-                    Some(name.text)
-                } else {
-                    None
-                }
-            })
-            .collect::<Option<Vec<_>>>()
-    })();
+                }),
+            ..
+        },
+    ] = arguments.as_slice()
+    else {
+        return None;
+    };
+    items
+        .iter()
+        .map(|item| {
+            if let Expr::VariantShorthand {
+                name,
+                type_arguments: None,
+                arguments: None,
+                ..
+            } = &item.value
+            {
+                Some(name.text)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn declared_targets(
+    item: &AttributeDeclaration,
+    modules: &Modules,
+    model: &mut SemanticModel,
+) -> Option<Vec<Name>> {
+    let annotation = item.annotations.iter().find(|annotation| {
+        modules.has_attribute_role(annotation, super::super::lang::Role::AttributeTargets)
+    })?;
+    let targets = target_list(annotation);
     if targets.is_none() {
         model.report(
             Code::AnnotationTarget,
@@ -765,17 +775,22 @@ fn visible_names(
             continue;
         }
         let mut prefixes = Vec::new();
-        if let Some(path) = &modules.names[owner] {
-            prefixes.push(path.clone());
-            if let Some(short) = path.strip_prefix("nv::lang::") {
-                prefixes.push(format!("nv::{short}"));
-                if modules
-                    .resolve(file, short)
-                    .is_none_or(|target| target == owner)
+        if let Some(module) = modules.core_module(owner) {
+            // Bundled modules follow the one spelling rule shared with every bundled reader. A
+            // short form is offered only where it still names this module.
+            for prefix in
+                super::super::module::bundled_prefixes(super::super::core::SOURCES[module].0)
+            {
+                if prefix.starts_with("nv::")
+                    || modules
+                        .resolve(file, &prefix)
+                        .is_none_or(|target| target == owner)
                 {
-                    prefixes.push(short.to_owned());
+                    prefixes.push(prefix);
                 }
             }
+        } else if let Some(path) = &modules.names[owner] {
+            prefixes.push(path.clone());
             if let Some((_, local)) = path.split_once("::")
                 && modules.resolve(file, local) == Some(owner)
             {

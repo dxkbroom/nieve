@@ -299,7 +299,7 @@ pub(super) struct Modules {
     core_files: Vec<usize>,
     prelude: Option<usize>,
     host_files: Vec<bool>,
-    attributes_by_role: std::collections::HashMap<nieve_base::Name, nieve_base::Name>,
+    attributes_by_role: std::collections::HashMap<nieve_base::Name, super::lang::Role>,
     pub(super) scope_schema: super::scope::ScopeSchema,
     pub(super) selections: Vec<super::scope::ScopeSelections>,
     pub(super) loaders: Vec<(usize, crate::ast::Expr)>,
@@ -417,22 +417,12 @@ impl Modules {
         if core_permissions.contains(&nieve_syntax::ProjectPermission::LangItems) {
             for &file in &core_files {
                 let module = local_names[file].as_deref().expect("bundled module name");
-                let namespace = module.strip_prefix("lang::");
+                let prefixes = bundled_prefixes(module);
                 for declaration in &files[file].0.attributes {
-                    if let Some(role) =
-                        super::core::annotation(&declaration.annotations, super::lang::ATTRIBUTE)
-                    {
-                        let role = nieve_base::Name::new(role);
-                        let canonical = format!("nv::{module}::{}", declaration.name.text);
-                        attributes_by_role.insert(nieve_base::Name::new(&canonical), role);
-                        if let Some(namespace) = namespace {
-                            let short = format!("{namespace}::{}", declaration.name.text);
-                            attributes_by_role.insert(nieve_base::Name::new(&short), role);
-                            attributes_by_role
-                                .insert(nieve_base::Name::new(&format!("nv::{short}")), role);
-                        } else {
-                            let short = format!("{module}::{}", declaration.name.text);
-                            attributes_by_role.insert(nieve_base::Name::new(&short), role);
+                    if let Some(role) = super::lang::role_of(&declaration.annotations) {
+                        for prefix in &prefixes {
+                            let path = format!("{prefix}::{}", declaration.name.text);
+                            attributes_by_role.insert(nieve_base::Name::new(&path), role);
                         }
                     }
                 }
@@ -469,6 +459,33 @@ impl Modules {
                         .or_insert(target);
                 }
             }
+        }
+        // Attributes declared in packages can be scope effects too. They are read once the
+        // bundled effects have produced each file's imports and aliases.
+        let mut scope_schema = std::mem::take(&mut modules.scope_schema);
+        let added = scope_schema.add_package_rules(files, &modules);
+        modules.scope_schema = scope_schema;
+        for (file, added) in added.into_iter().enumerate() {
+            for import in &added.imports {
+                let Some(alias) = import
+                    .alias
+                    .as_ref()
+                    .filter(|alias| alias.text != super::prelude::RESERVED_ROOT)
+                else {
+                    continue;
+                };
+                if let Some(target) = modules.resolve(file, import.module.text.as_str()) {
+                    modules.aliases[file]
+                        .entry(alias.text.to_string())
+                        .or_insert(target);
+                }
+            }
+            let selections = &mut modules.selections[file];
+            selections.imports.extend(added.imports);
+            selections.exports.extend(added.exports);
+            selections.activations.extend(added.activations);
+            selections.diagnostics.extend(added.diagnostics);
+            selections.consumed.extend(added.consumed);
         }
         for file in 0..files.len() {
             let mut selections = std::mem::take(&mut modules.selections[file]);
@@ -525,24 +542,30 @@ impl Modules {
     }
 
     /// The `compiler::lang` role of the bundled attribute `name` names, as written.
-    pub(super) fn attribute_role(&self, name: &str) -> Option<nieve_base::Name> {
+    pub(super) fn attribute_role(&self, name: &str) -> Option<super::lang::Role> {
         self.attributes_by_role.get(name).copied()
     }
 
     pub(super) fn has_attribute_role(
         &self,
         annotation: &crate::ast::Annotation,
-        role: &str,
+        role: super::lang::Role,
     ) -> bool {
         self.attributes_by_role
             .get(normalize(annotation.name.text.as_str()).as_str())
-            .is_some_and(|name| *name == role)
+            .is_some_and(|declared| *declared == role)
     }
 
+    /// The type path named by the role attribute `role` among `annotations`.
+    ///
+    /// These arguments configure declarations (a trait's default storage, an operation's
+    /// provider), so they are read while declarations are collected, before attribute values are
+    /// evaluated. The annotation is found by its declared role, and callers resolve the path in
+    /// the declaring module.
     pub(super) fn type_attribute(
         &self,
         annotations: &[crate::ast::Annotation],
-        role: &str,
+        role: super::lang::Role,
     ) -> Option<nieve_base::Name> {
         annotations.iter().find_map(|annotation| {
             if !self.has_attribute_role(annotation, role) {
@@ -736,4 +759,20 @@ mod syntax_error_tests {
             semantic.len()
         );
     }
+}
+
+/// The module paths that reach a bundled module from any package, canonical path first.
+///
+/// A module under `nv::lang::<ns>` is also written `<ns>` and `nv::<ns>`; another bundled
+/// module is also written without the `nv::` root. Every reader of bundled declarations uses this
+/// one rule, so resolution and completion agree on the spellings.
+pub(super) fn bundled_prefixes(module: &str) -> Vec<String> {
+    let mut prefixes = vec![format!("nv::{module}")];
+    if let Some(namespace) = module.strip_prefix("lang::") {
+        prefixes.push(namespace.to_owned());
+        prefixes.push(format!("nv::{namespace}"));
+    } else {
+        prefixes.push(module.to_owned());
+    }
+    prefixes
 }

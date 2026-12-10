@@ -338,7 +338,7 @@ end), vim.inspect(attributes))
 assert(vim.iter(attributes):any(function(item)
     return item.label == "contract::calls_in_place" and item.detail:find("count: CallCount", 1, true)
 end), vim.inspect(attributes))
-assert(doc_attribute.detail == "attribute meta::doc(_ text: Markdown)", vim.inspect(doc_attribute))
+assert(doc_attribute.detail == "pub attribute doc(_ text: Markdown);", vim.inspect(doc_attribute))
 assert(doc_attribute.kind == 3 and doc_attribute.insertTextFormat == 2, vim.inspect(doc_attribute))
 assert(doc_attribute.textEdit.newText == 'meta::doc(#:md("$1"))$0', vim.inspect(doc_attribute))
 assert(vim.wait(3000, function()
@@ -502,9 +502,9 @@ assert(vim.wait(3000, function()
 end), "bundled scope file language server did not attach")
 local scope_reference
 for row, line in ipairs(vim.api.nvim_buf_get_lines(scope_buf, 0, -1, false)) do
-    local column = line:find("ModuleRef", 1, true)
+    local column = line:find(": ModuleRef", 1, true)
     if column then
-        scope_reference = { row - 1, column + 2 }
+        scope_reference = { row - 1, column + 4 }
         break
     end
 end
@@ -539,8 +539,10 @@ local core_attributes = assert(core_client:request_sync("textDocument/completion
     textDocument = { uri = vim.uri_from_bufnr(core_buf) },
     position = { line = primitive_line, character = 2 },
 }, 3000, core_buf)).result
-assert(vim.deep_equal(vim.tbl_map(function(item) return item.label end, core_attributes), {
-    "meta::doc", "compiler::lang", "compiler::primitive", "lint::allow", "lint::deny", "lint::warn",
+local core_labels = vim.tbl_map(function(item) return item.label end, core_attributes)
+table.sort(core_labels)
+assert(vim.deep_equal(core_labels, {
+    "compiler::lang", "compiler::primitive", "lint::allow", "lint::deny", "lint::warn", "meta::doc",
 }), vim.inspect(core_attributes))
 
 vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/workspaces/resize/packages/app/package.nv"))

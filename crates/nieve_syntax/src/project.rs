@@ -5,6 +5,37 @@ use tree_sitter::Node;
 use super::KeywordDocumentation;
 use crate::{Diagnostic, documentation};
 
+/// The manifest signatures, generated from the declarations in `nv/lang/project.nv`.
+mod schema {
+    pub(crate) struct Attribute {
+        pub(crate) name: &'static str,
+        pub(crate) parameters: &'static [Parameter],
+    }
+
+    pub(crate) struct Parameter {
+        pub(crate) label: Option<&'static str>,
+        pub(crate) kind: Kind,
+        #[allow(dead_code)]
+        pub(crate) default: bool,
+    }
+
+    #[derive(Clone, Copy)]
+    pub(crate) enum Kind {
+        /// A package name, the type with the `project_name` role.
+        Name,
+        /// A list of cases of the named enum.
+        List(&'static str),
+        /// One case of the named enum, or a call to a function that returns it.
+        Case(&'static str),
+    }
+
+    include!(concat!(env!("OUT_DIR"), "/manifest_schema.rs"));
+}
+
+/// A permission requested by a package manifest.
+pub use schema::ProjectPermission;
+use schema::{ATTRIBUTES, Attribute, Kind, ProjectDependencySource};
+
 pub(super) fn documentation(
     root: Node<'_>,
     source: &str,
@@ -24,20 +55,13 @@ pub(super) fn documentation(
     }
     let path_name = path_text(path, source)?;
     let member = manifest_member(&path_name)?;
-    if !matches!(member, "package" | "dependency") {
-        return None;
-    }
+    let attribute = ATTRIBUTES
+        .iter()
+        .find(|attribute| attribute.name == member)?;
     Some(KeywordDocumentation {
-        topic: documentation::find(&format!("project::{member}"))?,
+        topic: documentation::find(&format!("project::{}", attribute.name))?,
         span: path.byte_range(),
     })
-}
-
-/// A permission requested by a package manifest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ProjectPermission {
-    LangItems,
-    Intrinsics,
 }
 
 /// Information needed before module and type resolution can begin.
@@ -57,8 +81,8 @@ pub enum ProjectAnnotation {
 impl ProjectAnnotation {
     pub(super) fn into_parts(self) -> (&'static str, String, Range<usize>) {
         match self {
-            Self::Package { name, span, .. } => ("package", name, span),
-            Self::WorkspaceDependency { name, span } => ("dependency", name, span),
+            Self::Package { name, span, .. } => (schema::PACKAGE.name, name, span),
+            Self::WorkspaceDependency { name, span } => (schema::DEPENDENCY.name, name, span),
         }
     }
 }
@@ -87,7 +111,129 @@ fn read_directives<'tree, 'a>(
         .filter_map(move |node| directive(node, source))
 }
 
-/// Project graph discovery uses only the generic annotation tree and source text.
+/// A decoded manifest argument.
+enum Value {
+    Name(String, Range<usize>),
+    Cases(Vec<&'static str>),
+    Case(&'static str),
+}
+
+/// The case names of the declared manifest enum `name`.
+fn cases(name: &str) -> Vec<&'static str> {
+    match name {
+        "Permission" => ProjectPermission::CASES
+            .iter()
+            .map(|(case, _)| *case)
+            .collect(),
+        "DependencySource" => ProjectDependencySource::CASES
+            .iter()
+            .map(|(case, _)| *case)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn constructors(name: &str) -> Vec<(&'static str, &'static str)> {
+    let found: Vec<(&'static str, &'static str)> = match name {
+        "Permission" => ProjectPermission::CONSTRUCTORS
+            .iter()
+            .map(|(function, case)| (*function, case_name(ProjectPermission::CASES, *case)))
+            .collect(),
+        "DependencySource" => ProjectDependencySource::CONSTRUCTORS
+            .iter()
+            .map(|(function, case)| (*function, case_name(ProjectDependencySource::CASES, *case)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    found
+}
+
+fn case_name<T: PartialEq>(cases: &[(&'static str, T)], value: T) -> &'static str {
+    cases
+        .iter()
+        .find(|(_, case)| *case == value)
+        .map_or("", |(name, _)| *name)
+}
+
+/// Decode one argument value against the declared parameter kind.
+fn decode(kind: Kind, value: Node<'_>, source: &str) -> Option<Value> {
+    match kind {
+        Kind::Name => {
+            if !matches!(value.kind(), "identifier" | "qualified_name") {
+                return None;
+            }
+            Some(Value::Name(path_text(value, source)?, value.byte_range()))
+        }
+        Kind::List(element) => {
+            if value.kind() != "collection" {
+                return None;
+            }
+            let mut cursor = value.walk();
+            value
+                .named_children(&mut cursor)
+                .filter(|child| !child.is_extra())
+                .map(|case| shorthand(element, case, source))
+                .collect::<Option<Vec<_>>>()
+                .map(Value::Cases)
+        }
+        Kind::Case(name) => match value.kind() {
+            "variant_shorthand" => shorthand(name, value, source).map(Value::Case),
+            "call_expression" => {
+                let callee = source.get(value.child_by_field_name("callee")?.byte_range())?;
+                let arguments = value.child_by_field_name("arguments")?;
+                let mut cursor = arguments.walk();
+                if value.child_by_field_name("type_arguments").is_some()
+                    || arguments
+                        .named_children(&mut cursor)
+                        .any(|child| child.kind() == "argument")
+                {
+                    return None;
+                }
+                constructors(name)
+                    .into_iter()
+                    .find(|(function, _)| *function == callee)
+                    .map(|(_, case)| Value::Case(case))
+            }
+            _ => None,
+        },
+    }
+}
+
+fn shorthand(enumeration: &str, case: Node<'_>, source: &str) -> Option<&'static str> {
+    if case.kind() != "variant_shorthand"
+        || case.child_by_field_name("arguments").is_some()
+        || case.child_by_field_name("type_arguments").is_some()
+    {
+        return None;
+    }
+    let name = source.get(case.child_by_field_name("name")?.byte_range())?;
+    cases(enumeration).into_iter().find(|case| *case == name)
+}
+
+fn example(kind: Kind) -> String {
+    match kind {
+        Kind::Name => "a name".to_owned(),
+        Kind::List(element) => format!(
+            "[{}]",
+            cases(element)
+                .iter()
+                .map(|case| format!(".{case}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Kind::Case(name) => constructors(name).first().map_or_else(
+            || {
+                cases(name)
+                    .first()
+                    .map_or_else(String::new, |case| format!(".{case}"))
+            },
+            |(function, _)| format!("{function}()"),
+        ),
+    }
+}
+
+/// Project graph discovery uses only the generic annotation tree, source text and the declared
+/// manifest signatures.
 pub(crate) fn directive(
     node: Node<'_>,
     source: &str,
@@ -101,150 +247,162 @@ pub(crate) fn directive(
     let path = node.child_by_field_name("name")?;
     let name = path_text(path, source)?;
     let name = manifest_member(&name)?;
-    let fail = |span, message: &'static str| {
-        Err(Diagnostic::error("nv::project::annotation", message, span))
+    let fail =
+        |span, message: String| Err(Diagnostic::error("nv::project::annotation", message, span));
+    let Some(attribute) = ATTRIBUTES.iter().find(|attribute| attribute.name == name) else {
+        let names = ATTRIBUTES
+            .iter()
+            .map(|attribute| format!("`{}`", attribute.name))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        return Some(fail(
+            path.byte_range(),
+            format!("expected {names} after `project::`"),
+        ));
     };
-    let directive = match name {
-        "package" => "package",
-        "dependency" => "dependency",
-        _ => {
-            return Some(fail(
-                path.byte_range(),
-                "expected `package` or `dependency` after `project::`",
-            ));
-        }
+    let values = match bind(attribute, node, path, source) {
+        Ok(values) => values,
+        Err((span, message)) => return Some(fail(span, message)),
     };
-    let Some(list) = node.child_by_field_name("arguments") else {
-        return Some(fail(path.byte_range(), "expected a package name"));
+    let mut values = values.into_iter();
+    let Some(Some(Value::Name(name, span))) = values.next() else {
+        return Some(fail(
+            path.byte_range(),
+            "expected a package name".to_owned(),
+        ));
     };
-    let mut cursor = list.walk();
-    let mut args = list
-        .named_children(&mut cursor)
-        .filter(|node| node.kind() == "argument");
-    let Some(value) = args
+    if attribute.name == schema::DEPENDENCY.name {
+        let workspace = case_name(
+            ProjectDependencySource::CASES,
+            ProjectDependencySource::Workspace,
+        );
+        return Some(match values.next() {
+            Some(Some(Value::Case(case))) if case == workspace => {
+                Ok(ProjectAnnotation::WorkspaceDependency { name, span })
+            }
+            _ => {
+                let (label, kind) = attribute
+                    .parameters
+                    .get(1)
+                    .map_or(("source", Kind::Name), |p| {
+                        (p.label.unwrap_or_default(), p.kind)
+                    });
+                fail(
+                    span,
+                    format!(
+                        "expected `{label}: {}` for the {}",
+                        example(kind),
+                        attribute.name
+                    ),
+                )
+            }
+        });
+    }
+    let permissions = values
         .next()
-        .filter(|arg| arg.child_by_field_name("label").is_none())
-        .and_then(|arg| arg.child_by_field_name("value"))
-        .filter(|value| matches!(value.kind(), "identifier" | "qualified_name"))
-    else {
-        return Some(fail(path.byte_range(), "expected a package name"));
-    };
-    let name = path_text(value, source)?;
-    let span = value.byte_range();
-    if directive == "dependency" {
-        if !args
-            .next()
-            .is_some_and(|arg| workspace_argument(arg, source))
-        {
-            return Some(fail(
-                span,
-                "expected `source: workspace()` for the dependency",
-            ));
-        }
-        return Some(Ok(ProjectAnnotation::WorkspaceDependency { name, span }));
-    }
-    let mut permissions = None;
-    for arg in args {
-        if arg
-            .child_by_field_name("label")
-            .and_then(|label| source.get(label.byte_range()))
-            != Some("permissions")
-        {
-            continue;
-        }
-        if permissions.is_some() {
-            return Some(fail(
-                arg.byte_range(),
-                "package permissions can be specified only once",
-            ));
-        }
-        let Some(requested) = arg
-            .child_by_field_name("value")
-            .and_then(|node| permission_list(node, source))
-        else {
-            return Some(fail(
-                arg.byte_range(),
-                "expected a list of package permissions such as `[.LangItems, .Intrinsics]`",
-            ));
-        };
-        permissions = Some(requested);
-    }
+        .flatten()
+        .map(|value| match value {
+            Value::Cases(cases) => cases
+                .into_iter()
+                .filter_map(|case| {
+                    ProjectPermission::CASES
+                        .iter()
+                        .find(|(name, _)| *name == case)
+                        .map(|(_, permission)| *permission)
+                })
+                .collect(),
+            _ => Vec::new(),
+        })
+        .unwrap_or_default();
     Some(Ok(ProjectAnnotation::Package {
         name,
         span,
-        permissions: permissions.unwrap_or_default(),
+        permissions,
     }))
 }
 
-fn permission_list(node: Node<'_>, source: &str) -> Option<Vec<ProjectPermission>> {
-    if node.kind() != "collection" {
-        return None;
+/// Match the arguments of a manifest annotation to the declared parameters, positional ones in
+/// order and labeled ones by label. Labels the declaration does not have are ignored.
+fn bind(
+    attribute: &Attribute,
+    node: Node<'_>,
+    path: Node<'_>,
+    source: &str,
+) -> Result<Vec<Option<Value>>, (Range<usize>, String)> {
+    let mut values: Vec<Option<Value>> = attribute.parameters.iter().map(|_| None).collect();
+    let Some(list) = node.child_by_field_name("arguments") else {
+        return Err((path.byte_range(), "expected a package name".to_owned()));
+    };
+    let mut cursor = list.walk();
+    let mut positional = attribute
+        .parameters
+        .iter()
+        .enumerate()
+        .filter(|(_, parameter)| parameter.label.is_none())
+        .map(|(index, _)| index);
+    for argument in list
+        .named_children(&mut cursor)
+        .filter(|node| node.kind() == "argument")
+    {
+        let label = argument
+            .child_by_field_name("label")
+            .and_then(|label| source.get(label.byte_range()));
+        let slot = match label {
+            None => positional.next(),
+            Some(label) => attribute
+                .parameters
+                .iter()
+                .position(|parameter| parameter.label == Some(label)),
+        };
+        let Some(slot) = slot else { continue };
+        let parameter = &attribute.parameters[slot];
+        if values[slot].is_some() {
+            return Err((
+                argument.byte_range(),
+                format!(
+                    "{} {} can be specified only once",
+                    attribute.name,
+                    parameter.label.unwrap_or_default()
+                ),
+            ));
+        }
+        let value = argument
+            .child_by_field_name("value")
+            .and_then(|value| decode(parameter.kind, value, source));
+        match (value, parameter.kind, label) {
+            (Some(value), ..) => values[slot] = Some(value),
+            (None, Kind::List(element), Some(label)) => {
+                return Err((
+                    argument.byte_range(),
+                    format!(
+                        "expected a list of {} {label} such as `{}`",
+                        attribute.name,
+                        example(Kind::List(element))
+                    ),
+                ));
+            }
+            // A missing or malformed name or source is reported by the caller.
+            (None, ..) => {
+                if slot == 0 {
+                    break;
+                }
+            }
+        }
     }
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor)
-        .filter(|child| !child.is_extra())
-        .map(|case| {
-            if case.kind() != "variant_shorthand"
-                || case.child_by_field_name("arguments").is_some()
-                || case.child_by_field_name("type_arguments").is_some()
-            {
-                return None;
-            }
-            match source.get(case.child_by_field_name("name")?.byte_range())? {
-                "LangItems" => Some(ProjectPermission::LangItems),
-                "Intrinsics" => Some(ProjectPermission::Intrinsics),
-                _ => None,
-            }
-        })
-        .collect()
+    Ok(values)
 }
 
-fn workspace_argument(argument: Node<'_>, source: &str) -> bool {
-    let Some(label) = argument.child_by_field_name("label") else {
-        return false;
-    };
-    if source.get(label.byte_range()) != Some("source") {
-        return false;
-    }
-    let Some(value) = argument.child_by_field_name("value") else {
-        return false;
-    };
-    if value.child_by_field_name("type_arguments").is_some() {
-        return false;
-    }
-    match value.kind() {
-        "variant_shorthand" => {
-            value.child_by_field_name("arguments").is_none()
-                && value
-                    .child_by_field_name("name")
-                    .and_then(|name| source.get(name.byte_range()))
-                    == Some("Workspace")
-        }
-        "call_expression" => {
-            value
-                .child_by_field_name("callee")
-                .and_then(|callee| source.get(callee.byte_range()))
-                == Some("workspace")
-                && value.child_by_field_name("arguments").is_some_and(|args| {
-                    let mut cursor = args.walk();
-                    !args
-                        .named_children(&mut cursor)
-                        .any(|child| child.kind() == "argument")
-                })
-        }
-        _ => false,
-    }
-}
-
+/// The member of the manifest module that `path` names, under the bundled path spellings.
 fn manifest_member(path: &str) -> Option<&str> {
+    let namespace = schema::MODULE.strip_prefix("lang::")?;
     [
-        "project::",
-        "nv::project::",
-        "lang::project::",
-        "nv::lang::project::",
+        format!("{namespace}::"),
+        format!("nv::{namespace}::"),
+        format!("{}::", schema::MODULE),
+        format!("nv::{}::", schema::MODULE),
     ]
     .into_iter()
-    .find_map(|namespace| path.strip_prefix(namespace))
+    .find_map(|prefix| path.strip_prefix(prefix.as_str()))
 }
 
 fn path_text(node: Node<'_>, source: &str) -> Option<String> {

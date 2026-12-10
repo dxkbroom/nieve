@@ -24,6 +24,7 @@ pub enum AttributeTarget {
     Diagnostic,
 }
 
+#[compiler::lang("attribute_targets")]
 #[meta::targets([.Attribute])]
 pub attribute targets(_ targets: Vec<AttributeTarget>);
 

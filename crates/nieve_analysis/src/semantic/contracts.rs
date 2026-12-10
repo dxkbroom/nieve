@@ -253,8 +253,8 @@ pub(super) fn decode(
         }
         .ok_or("arguments do not match the declared contract signature")
         .and_then(|[first, second]| match signature.role {
-            schema::Role::CallsInPlace => calls_in_place(schema, first, second, slots),
-            schema::Role::Implies => implication(
+            schema::SignatureRole::CallsInPlace => calls_in_place(schema, first, second, slots),
+            schema::SignatureRole::Implies => implication(
                 schema,
                 first,
                 second,

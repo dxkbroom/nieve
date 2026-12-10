@@ -57,7 +57,9 @@ function tile_names() -> HashMap<GridKey, String> {
 ```
 
 The equality template compares each struct field, or the enum variant and its payload.
-The hashing template combines field hashes and includes the active variant for enum values.
+`Hashable` declares `hash(self, into var hasher: Hasher)`: a value writes the parts its equality
+compares into an `nv::op::Hasher`. The hashing template writes each field, and the active variant
+for enum values, into the hasher. `nv::op::hash_of(value)` hashes one value with a fresh hasher.
 Deriving `Hashable` requires an `Equatable` conformance and fields that implement `Hashable`.
 A field that fails the template's requirements is named in the diagnostic at the impl.
 
