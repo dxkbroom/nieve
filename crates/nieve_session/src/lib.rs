@@ -429,4 +429,6 @@ mod scope_tests;
 #[cfg(test)]
 mod signature_tests;
 #[cfg(test)]
+mod string_tooling_tests;
+#[cfg(test)]
 mod tests;

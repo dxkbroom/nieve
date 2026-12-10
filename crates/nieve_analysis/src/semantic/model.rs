@@ -336,6 +336,10 @@ pub struct SemanticModel {
     pub(crate) fields: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) methods: Arc<HashMap<ItemKey, Vec<FieldSymbol>>>,
     pub(crate) callable_signatures: HashMap<Name, Vec<CallableSignature>>,
+    /// For each interpolation hole, by the span of the hole, the `interpolate` overloads that
+    /// accept its builder and value, without the builder parameter. Completion and signature
+    /// help in a hole read these.
+    pub(crate) hole_signatures: Vec<(Range<usize>, Vec<CallableSignature>)>,
     pub(super) effects: Vec<super::effects::Effect>,
     /// Every callable that code names, whether it calls it or uses it as a value, with the
     /// declared callable whose body or parameter default names it (`None` for file-level code
@@ -517,6 +521,9 @@ impl SemanticModel {
             }
         });
         self.calls.iter_mut().for_each(|item| range(&mut item.span));
+        for (span, _) in &mut self.hole_signatures {
+            range(span);
+        }
         self.effects
             .iter_mut()
             .for_each(|item| range(&mut item.span));
@@ -591,6 +598,8 @@ impl SemanticModel {
             ..local.clone()
         }));
         self.calls.extend(body.calls.iter().cloned());
+        self.hole_signatures
+            .extend(body.hole_signatures.iter().cloned());
         self.effects.extend(body.effects.iter().cloned());
         self.function_uses
             .extend(body.function_uses.iter().copied());

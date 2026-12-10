@@ -8,6 +8,13 @@ pub(super) fn candidates<'s>(
     source: &str,
     mut callee: Node<'_>,
 ) -> Option<&'s [CallableSignature]> {
+    if callee.kind() == "\\(" {
+        return semantic
+            .hole_signatures
+            .iter()
+            .find(|(span, _)| span.start <= callee.start_byte() && callee.start_byte() < span.end)
+            .map(|(_, signatures)| signatures.as_slice());
+    }
     if callee.kind() == "Self" {
         while callee.kind() != "struct_declaration" {
             callee = callee.parent()?;

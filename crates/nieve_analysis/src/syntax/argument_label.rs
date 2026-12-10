@@ -17,7 +17,10 @@ pub(super) fn complete<'a>(
 ) -> Vec<Completion<'a>> {
     let start = offset - prefix.len();
     let mut tokens = call::tokens_before(root, start).peekable();
-    if !matches!(tokens.peek().map(|token| token.kind()), Some("(" | ",")) {
+    if !matches!(
+        tokens.peek().map(|token| token.kind()),
+        Some("(" | "," | "\\(")
+    ) {
         return Vec::new();
     }
     let Some((callee, index, mut labels)) = call::argument_context(tokens, source, start) else {

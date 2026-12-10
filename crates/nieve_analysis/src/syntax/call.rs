@@ -343,6 +343,16 @@ pub(super) fn argument_context_for<'tree, 'a>(
             _ if brackets > 0 => {}
             ">" => skip_type_arguments(&mut tokens)?,
             ")" => depth += 1,
+            // An interpolation hole, `"\(value, width: 4)"`: the `\(` stands for the callee.
+            "\\(" if depth == 0 => {
+                if current_label.is_none() && labels_rev.is_empty() {
+                    current_label = label_before(source, offset);
+                }
+                labels_rev.push(current_label);
+                labels_rev.reverse();
+                let index = labels_rev.len().saturating_sub(1);
+                return Some((token, index, labels_rev));
+            }
             "(" if depth == 0 => {
                 if current_label.is_none() && labels_rev.is_empty() {
                     current_label = label_before(source, offset);
