@@ -21,12 +21,11 @@ impl<T> Option<T> {
     pub function or_throw<E>(self, _ error: E) -> T throws E;
 
     #[compiler::intrinsic("option.map")]
-    #[compiler::lang("option_map")]
     #[contract::calls_in_place(transform, count: .AtMostOnce)]
-    pub function map<U>(
+    pub function map<U, effect F>(
         self,
-        _ transform: function(_ value: T) -> U
-    ) -> Option<U>;
+        _ transform: function(_ value: T) -> U effects F
+    ) -> Option<U> effects F;
 }
 
 // Either a successful value of type `T` or an error of type `E`.
@@ -41,24 +40,27 @@ impl<T, E> Result<T, E> {
     pub function unwrap_or(self, _ default: T) -> T;
 
     #[compiler::intrinsic("result.or_throw")]
-    #[compiler::lang("result_or_throw")]
     pub function or_throw(self) -> T throws E;
 
     #[compiler::intrinsic("result.map")]
-    #[compiler::lang("result_map")]
     #[contract::calls_in_place(transform, count: .AtMostOnce)]
-    pub function map<U>(
+    pub function map<U, effect F>(
         self,
-        _ transform: function(_ value: T) -> U
-    ) -> Result<U, E>;
+        _ transform: function(_ value: T) -> U effects F
+    ) -> Result<U, E> effects F;
 
     #[compiler::intrinsic("result.map_err")]
-    #[compiler::lang("result_map_err")]
     #[contract::calls_in_place(transform, count: .AtMostOnce)]
-    pub function map_err<F>(
+    pub function map_err<F, effect X>(
         self,
-        _ transform: function(_ error: E) -> F
-    ) -> Result<T, F>;
+        _ transform: function(_ error: E) -> F effects X
+    ) -> Result<T, F> effects X;
+}
+
+impl<T, E> Result<T, Report<E>> {
+    #[compiler::intrinsic("result.or_throw_report")]
+    #[op::most_specific]
+    pub function or_throw(self) -> T throws E;
 }
 
 // A typed error occurrence with attachments and provenance.
@@ -82,4 +84,27 @@ impl<E> Report<E> {
 
     #[compiler::intrinsic("report.change_context")]
     pub function change_context<F>(self, _ error: F) -> Report<F>;
+}
+
+#[compiler::lang("exit")]
+pub enum Exit<T, E> {
+    Success(T),
+    Failure(Cause<E>),
+}
+
+#[compiler::lang("cause")]
+pub enum Cause<E> {
+    Fail(Report<E>),
+    Defect(DefectInfo),
+    Cancelled(Cancellation),
+    Sequential { first: Cause<E>, second: Cause<E> },
+    Parallel { left: Cause<E>, right: Cause<E> },
+}
+
+pub struct DefectInfo {
+    message: String,
+}
+
+pub struct Cancellation {
+    reason: String,
 }

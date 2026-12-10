@@ -48,25 +48,17 @@ impl CallTarget {
     }
 
     pub(crate) fn apply_effects(&self, effects: &EffectSet) -> EffectSet {
-        let mut result = effects.clone().with_errors(self.each_error(effects));
-        if !effects.projections.is_empty() {
-            result.clear_projections();
-            for &projection in &effects.projections {
-                if let Some((_, effect)) = self
-                    .effect_arguments
-                    .iter()
-                    .find(|(name, _)| *name == projection)
-                {
-                    result.merge(effect);
-                } else {
-                    result.copy_projection(effects, projection);
-                }
-            }
-        }
+        let result = effects.clone().with_errors(self.each_error(effects));
+        let result = if self.effect_arguments.is_empty() {
+            result
+        } else {
+            result.apply_arguments(&self.effect_arguments)
+        };
         if self.handles_errors {
-            result = result.without_errors();
+            result.without_errors()
+        } else {
+            result
         }
-        result
     }
 
     /// The callee's errors with this call's type arguments substituted, one per callee error,

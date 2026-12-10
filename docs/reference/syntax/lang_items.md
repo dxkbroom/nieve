@@ -32,7 +32,10 @@ The role follows the declaration if its name changes. User packages cannot suppl
 | `default_entries` | Entry literals with neither a type prefix nor an expected type |
 | `documentation` | The attribute that supplies declaration documentation |
 
-The bundled control and outcome modules mark compiler-recognized callables with roles too.
-For example, the `try` role tells the checker to capture the deferred action's errors. The
-`compiler::intrinsic` annotation separately names the implementation hook of a bodyless
-declaration. The declaration supplies the callable's signature.
+The bundled operators `errors_of` and `without_errors` describe callback effects in
+signatures. The `most_specific_overload` attribute enables specificity ranking for
+the bundled Report overloads. `compiler::intrinsic` names the implementation hook
+of a bodyless declaration.
+
+The roles `widen`, `convert`, `narrow` and `provide` identify the bundled callables.
+The roles `exit` and `cause` identify the execution outcome types `Exit` and `Cause`.

@@ -4,8 +4,8 @@
 //! leaves the others equal. This visitor is the one place that knows where positions live.
 
 use super::{
-    AssociatedArgument, AttributeDeclaration, Constraint, Defer, EffectSpec, ForLoop,
-    InnerAnnotation, Trait, TraitImpl, WhileLoop,
+    AssociatedArgument, AttributeDeclaration, Constraint, Defer, EffectApplication, EffectSpec,
+    ForLoop, InnerAnnotation, Trait, TraitImpl, WhileLoop,
 };
 use std::ops::Range;
 
@@ -95,10 +95,11 @@ fields! {
     EnumField { annotations, span, name, ty }
     Field { annotations, span, name, ty, default }
     Function {
-        header_start, annotations, span, name, type_parameters, parameters, return_type,
+        header_start, annotations, span, name, type_parameters, effect_parameters, parameters, return_type,
         error_type, effects, constraints, body
     }
-    EffectSpec { span, errors, projection }
+    EffectSpec { span, errors, projection, application }
+    EffectApplication { operator, operand }
     Constraint { subject, bound }
     Trait { span, name, type_parameters, parents, associated_types, associated_effects, methods, annotations }
     TraitImpl {
@@ -179,6 +180,7 @@ impl MapPositions for EnumPayload {
 impl MapPositions for TypeKind {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
+            Self::EffectApplication(application) => application.map_positions(map),
             Self::Named {
                 name,
                 arguments,

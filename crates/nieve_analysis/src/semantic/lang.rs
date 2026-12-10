@@ -53,6 +53,8 @@ impl ReferenceKind {
 pub(crate) enum LangItem {
     Result,
     Report,
+    Exit,
+    Cause,
     Iterator,
     Iterable,
     Option,
@@ -87,6 +89,8 @@ impl LangItem {
         match self {
             Self::Result => "result",
             Self::Report => "report",
+            Self::Exit => "exit",
+            Self::Cause => "cause",
             Self::Iterator => "iterator",
             Self::Iterable => "iterable",
             Self::Option => "option",
@@ -134,6 +138,8 @@ impl LangItem {
         [
             Self::Result,
             Self::Report,
+            Self::Exit,
+            Self::Cause,
             Self::Iterator,
             Self::Iterable,
             Self::Option,
@@ -168,6 +174,8 @@ impl LangItem {
             (
                 Self::Result
                 | Self::Report
+                | Self::Exit
+                | Self::Cause
                 | Self::Option
                 | Self::ContractCallCount
                 | Self::ContractOutcome,
@@ -203,7 +211,7 @@ impl LangItem {
             _ => return false,
         };
         let expected_arity = match self {
-            Self::Result | Self::Entry => 2,
+            Self::Result | Self::Entry | Self::Exit => 2,
             Self::FromElements
             | Self::FromEntries
             | Self::Equatable
@@ -256,15 +264,11 @@ pub(super) enum CallableRole {
     NumericLiteral,
     DefaultTextLiteral,
     DocumentationLiteral,
-    Try,
-    TryReport,
-    Is,
-    Throw,
-    ResultOrThrow,
-    OptionMap,
-    ResultMap,
-    ResultMapErr,
     IteratorNext,
+    Widen,
+    Convert,
+    Narrow,
+    Provide,
     MemberwiseInitializer,
 }
 
@@ -272,15 +276,11 @@ impl CallableRole {
     pub(super) fn resolve(annotations: &[Annotation], model: &mut SemanticModel) -> Option<Self> {
         let name = super::core::annotation(annotations, ATTRIBUTE)?;
         let role = match name {
-            "try" => Self::Try,
-            "try_report" => Self::TryReport,
-            "is" => Self::Is,
-            "throw" => Self::Throw,
-            "result_or_throw" => Self::ResultOrThrow,
-            "option_map" => Self::OptionMap,
-            "result_map" => Self::ResultMap,
-            "result_map_err" => Self::ResultMapErr,
             "iterator_next" => Self::IteratorNext,
+            "widen" => Self::Widen,
+            "convert" => Self::Convert,
+            "narrow" => Self::Narrow,
+            "provide" => Self::Provide,
             "memberwise_initializer" => Self::MemberwiseInitializer,
             "numeric_literal" => Self::NumericLiteral,
             "default_text_literal" => Self::DefaultTextLiteral,

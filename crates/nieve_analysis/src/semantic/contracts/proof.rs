@@ -8,7 +8,7 @@ use crate::ast::{
 };
 
 use super::{Contract, Contracts, Outcome, Type};
-use crate::semantic::{CoreTypes, Resolver, core, lang::CallableRole, model::FunctionInfo};
+use crate::semantic::{CoreTypes, Resolver, core, model::FunctionInfo};
 
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct Proof {
@@ -514,8 +514,8 @@ impl Checker<'_> {
                 .and_then(|argument| argument.value.as_ref())
                 .is_some_and(|value| self.test_when(value, !wanted, tested, scope));
         }
-        match target.and_then(|target| target.role) {
-            Some(CallableRole::Is) if wanted && !scope.shadowed => {
+        match target.and_then(|target| target.const_intrinsic) {
+            Some(crate::eval::Intrinsic::TypeTest) if wanted && !scope.shadowed => {
                 let Some((_, name, ty)) = super::schema::test_call(expr) else {
                     return false;
                 };
@@ -743,8 +743,12 @@ impl Checker<'_> {
                 .then(Flow::INVOKE.may_stop());
         }
 
-        let target = callee.and_then(|expr| match expr {
-            Expr::Name(name) => self.unique_callee(name.text, scope),
+        let family = callee.and_then(|expr| match expr {
+            Expr::Name(name) => self.callable_family(name.text, scope),
+            _ => None,
+        });
+        let target = family.as_deref().and_then(|family| match family {
+            [key] => Some(self.resolver.function(*key)),
             _ => None,
         });
         let mut flow = self.optional(callee, scope);
@@ -752,18 +756,27 @@ impl Checker<'_> {
             let Some(value) = &argument.value else {
                 continue;
             };
-            // The bundled deferred handlers evaluate a block exactly once. Other contextual
-            // blocks may become escaping closures once overload resolution supplies a type.
-            let argument_flow = match (value, target.and_then(|target| target.role), position) {
-                (Expr::Block(block), Some(CallableRole::Try | CallableRole::TryReport), 0) => {
+            let argument_flow = match value {
+                Expr::Block(block)
+                    if target.is_some_and(|target| target.defers_argument(position)) =>
+                {
                     self.block(block, scope.clone()).catch()
                 }
-                (Expr::Block(block), _, _) => self.block(block, scope.clone()).deferred(),
+                Expr::Block(block) => self.block(block, scope.clone()).deferred(),
                 _ => self.expression(value, scope),
             };
             flow = flow.then(argument_flow);
         }
-        if target.is_some_and(|target| target.return_type.as_ref().is_some_and(Type::is_never)) {
+        if family.is_some_and(|family| {
+            !family.is_empty()
+                && family.iter().all(|&key| {
+                    self.resolver
+                        .function(key)
+                        .return_type
+                        .as_ref()
+                        .is_some_and(Type::is_never)
+                })
+        }) {
             flow.stop()
         } else if target.is_none_or(|target| target.error_type.is_some()) {
             flow.may_stop()
@@ -772,22 +785,27 @@ impl Checker<'_> {
         }
     }
 
-    fn unique_callee(&self, name: Name, scope: &Bindings) -> Option<&FunctionInfo> {
+    fn callable_family(
+        &self,
+        name: Name,
+        scope: &Bindings,
+    ) -> Option<std::borrow::Cow<'_, [super::super::BodyKey]>> {
         if scope.bound.contains(&name) {
             return None;
         }
-        let key = if let Some((module, member)) = name.as_str().rsplit_once("::") {
-            let family = self.resolver.qualified(module, member)?;
-            let [key] = family.as_slice() else {
-                return None;
-            };
-            *key
-        } else {
-            let family = self.resolver.family(name)?;
-            let [key] = family.as_ref() else { return None };
-            *key
-        };
-        Some(self.resolver.function(key))
+        if let Some((module, member)) = name.as_str().rsplit_once("::") {
+            return self
+                .resolver
+                .qualified(module, member)
+                .map(std::borrow::Cow::Owned);
+        }
+        self.resolver.family(name)
+    }
+
+    fn unique_callee(&self, name: Name, scope: &Bindings) -> Option<&FunctionInfo> {
+        let family = self.callable_family(name, scope)?;
+        let [key] = family.as_ref() else { return None };
+        Some(self.resolver.function(*key))
     }
 
     fn arguments(&self, arguments: &[Argument], scope: &Bindings) -> Flow {

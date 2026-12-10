@@ -85,6 +85,24 @@ type uses the selected implementation. The associated effects of a trait-typed v
 to the empty set. Use labeled arguments to select associated items, for example
 `Source<String, Read: suspend throws Offline>`.
 
+## Effect parameters
+
+Declare `effect E` alongside a callable's type parameters. A callback parameter
+with `effects E` supplies the effect argument. Use `effects E` on the outer callable
+to forward the callback's suspension and errors.
+
+```nieve
+function run<T, effect E>(_ action: function() -> T effects E) -> T effects E {
+    action()
+}
+```
+
+A call such as `run { read() }` infers the effect argument from the lambda.
+A named callback can supply its inferred effects as well. Use `errors_of(E)` in a
+type to project the union of the errors, or `effects without_errors(E)` to keep
+suspension after handling all the errors. This is how `try` returns an error as part
+of a `Result`. See [errors and outcomes](errors.md#try-and-try_report).
+
 ## Suspension
 
 Use `effects suspend` to allow suspension, or `effects suspend throws Offline` to allow both

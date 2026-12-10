@@ -27,6 +27,7 @@ pub(super) enum Mismatch {
         explicit: bool,
     },
     CannotInfer(usize),
+    CannotInferEffect(nieve_base::Name),
     Default {
         index: usize,
         expected: Type,
@@ -38,6 +39,38 @@ pub(super) enum Mismatch {
         error: Type,
         expected: Type,
     },
+}
+
+pub(super) fn captures_callback_effects(target: &FunctionInfo, expected: &Type) -> bool {
+    matches!(expected, Type::Function(function)
+        if function.effects.projections.iter().any(|&name| target.generic_effect(name).is_some()))
+}
+
+pub(super) fn infer_effect_arguments(
+    target: &FunctionInfo,
+    arguments: &[Option<Type>],
+    slots: &[usize],
+) -> Vec<(nieve_base::Name, super::types::EffectSet)> {
+    if target.effect_parameters.is_empty() {
+        return Vec::new();
+    }
+    let mut effects: Vec<(_, super::types::EffectSet)> = Vec::new();
+    for (actual, &slot) in arguments.iter().zip(slots) {
+        if let (Some(Type::Function(actual)), Some(Type::Function(expected))) =
+            (actual, target.parameters[slot].ty.as_ref())
+        {
+            for &name in &expected.effects.projections {
+                if target.generic_effect(name).is_none() {
+                    continue;
+                }
+                match effects.iter_mut().find(|(parameter, _)| *parameter == name) {
+                    Some((_, existing)) => existing.merge(&actual.effects),
+                    None => effects.push((name, actual.effects.clone())),
+                }
+            }
+        }
+    }
+    effects
 }
 
 type TraitCoercion<'a> = dyn Fn(&Type, &TraitType) -> Option<Type> + 'a;
@@ -73,6 +106,16 @@ pub(super) fn match_call(
     coerce: &TraitCoercion<'_>,
 ) -> Result<Vec<Option<Type>>, Mismatch> {
     let substitutions = infer_arguments(target, explicit, arguments, slots, coerce)?;
+    if !target.effect_parameters.is_empty() {
+        let effects = infer_effect_arguments(target, arguments, slots);
+        if let Some((name, _)) = target
+            .effect_parameters
+            .iter()
+            .find(|(name, _)| !effects.iter().any(|(bound, _)| bound == name))
+        {
+            return Err(Mismatch::CannotInferEffect(*name));
+        }
+    }
     if let Some(slot) = substitutions.iter().position(Option::is_none) {
         if slots.iter().any(|&parameter| {
             matches!(target.parameters[parameter].ty, Some(Type::Parameter { index, .. }) if index == slot)
@@ -165,8 +208,10 @@ fn match_argument(
         && target.type_parameter_owner() == Some(**function)
         && let Some(variable) = substitutions.get(slot)
     {
-        if let Some(previous) = variable {
-            if previous != actual {
+        if let Some(previous) = variable
+            && !(explicit.is_none() && previous.is_never())
+        {
+            if previous != actual && !(explicit.is_some() && actual.inhabits(previous)) {
                 let inferred_from = explicit
                     .is_none()
                     .then(|| {
@@ -288,19 +333,27 @@ fn match_argument(
             &got.return_type,
             coerce,
         )?;
+        if got.return_type.is_never()
+            && let Type::Parameter {
+                function, index, ..
+            } = &wanted.return_type
+            && target.type_parameter_owner() == Some(**function)
+            && let Some(slot) = substitutions.get_mut(*index)
+            && slot.is_none()
+        {
+            *slot = Some(Type::Builtin(super::types::Primitive::Never));
+        }
+        if captures_callback_effects(target, expected) {
+            return Ok(());
+        }
         if let Some(errors) = actual.throws_beyond(expected) {
-            if target.propagates_callback_throws() {
-                return Ok(());
-            }
             return Err(Mismatch::Escaping {
                 index,
                 error: errors[0].clone(),
                 expected: expected.clone(),
             });
         }
-        if !got.effects.without_errors().within(&wanted.effects)
-            && !target.propagates_callback_throws()
-        {
+        if !got.effects.without_errors().within(&wanted.effects) {
             return Err(Mismatch::Argument {
                 index,
                 expected: expected.clone(),
@@ -310,13 +363,6 @@ fn match_argument(
         return Ok(());
     }
     if let Some(errors) = actual.throws_beyond(expected) {
-        if target.propagates_callback_throws()
-            && let (Type::Function(actual_fn), Type::Function(expected_fn)) = (actual, expected)
-            && actual_fn.parameters == expected_fn.parameters
-            && actual_fn.return_type == expected_fn.return_type
-        {
-            return Ok(());
-        }
         return Err(Mismatch::Escaping {
             index,
             error: errors[0].clone(),
@@ -393,6 +439,11 @@ impl Mismatch {
                     argument_span(index),
                 )
             }
+            Self::CannotInferEffect(name) => (
+                "nv::semantic::effect_inference",
+                format!("cannot infer the effect parameter `{name}`"),
+                call_span.clone(),
+            ),
             Self::CannotInfer(parameter) => (
                 "nv::semantic::cannot_infer_type_argument",
                 format!(

@@ -37,6 +37,7 @@ pub struct TypeName {
 /// A written type: a path, a `function(...)` type, or a `|` union.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TypeKind {
+    EffectApplication(EffectApplication),
     Named {
         name: Text,
         arguments: Vec<TypeName>,
@@ -60,7 +61,9 @@ impl TypeName {
             TypeKind::Named {
                 name, arguments, ..
             } => Some((name, arguments)),
-            TypeKind::Function { .. } | TypeKind::Union { .. } => None,
+            TypeKind::Function { .. } | TypeKind::Union { .. } | TypeKind::EffectApplication(_) => {
+                None
+            }
         }
     }
 }
@@ -77,6 +80,13 @@ pub struct EffectSpec {
     pub suspends: bool,
     pub errors: Option<TypeName>,
     pub projection: Option<Text>,
+    pub application: Option<EffectApplication>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectApplication {
+    pub operator: Text,
+    pub operand: Text,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -323,6 +333,7 @@ pub struct Function {
     pub public: bool,
     pub name: Option<Text>,
     pub type_parameters: Vec<Text>,
+    pub effect_parameters: Vec<Text>,
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,
     pub error_type: Option<TypeName>,

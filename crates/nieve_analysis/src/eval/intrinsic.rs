@@ -31,6 +31,8 @@ pub(crate) enum Intrinsic {
     ReflectAttributes,
     ReflectItemsWith,
     Throw,
+    TypeTest,
+    Widen,
 }
 
 impl Intrinsic {
@@ -61,7 +63,9 @@ impl Intrinsic {
             "reflect.variants" => Self::ReflectVariants,
             "reflect.attributes" => Self::ReflectAttributes,
             "reflect.items_with" => Self::ReflectItemsWith,
-            "control.throw" => Self::Throw,
+            "control.throw" | "control.throw_report" => Self::Throw,
+            "control.is" => Self::TypeTest,
+            "type.widen" => Self::Widen,
             _ => return None,
         })
     }
@@ -82,6 +86,7 @@ impl Intrinsic {
         resource: &ReadResource<'_>,
     ) -> Result<Value, ErrorKind> {
         match (self, arguments.as_slice()) {
+            (Self::Widen, [value]) => Ok(value.clone()),
             (Self::FindResource, [Value::String(name)]) => {
                 resource(name).ok_or_else(|| ErrorKind::MissingResource(name.clone()))?;
                 Ok(Value::Resource(nieve_base::Name::new(name)))

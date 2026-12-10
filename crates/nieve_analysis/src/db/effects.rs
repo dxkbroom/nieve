@@ -36,6 +36,34 @@ pub(crate) fn function_effects<'db>(db: &'db dyn Db, function: FunctionId<'db>) 
     effects
 }
 
+/// A callback's effects are needed while checking the result of its caller. Keep that
+/// dependency in an effect-valued fixpoint so it never recurses through a body model.
+#[salsa::tracked(returns(ref), cycle_fn = recover, cycle_initial = initial)]
+pub(super) fn callback_effects<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> EffectSet {
+    if let Some(declared) = effect_ceiling(db, function) {
+        return declared.clone();
+    }
+    let mut effects = EffectSet::default();
+    let inferred = super::bodies::infer_callable_model(db, function);
+    let targets = declaration_effect_targets(db, function).iter().chain(
+        inferred
+            .as_ref()
+            .into_iter()
+            .flat_map(|(body, resolver)| body.effect_targets(resolver.owner)),
+    );
+    for target in targets {
+        if let Some(errors) = &target.value_errors {
+            effects.merge(&target.apply_effects(errors));
+        } else if let Some(callee) = function_for_body(db, function.package(db), target.id) {
+            effects.merge(&target.apply_effects(callback_effects(db, callee)));
+        }
+    }
+    if let Some(declared) = declared_errors(db, function) {
+        effects = effects.with_errors(declared.iter().cloned());
+    }
+    effects
+}
+
 #[salsa::tracked(returns(ref))]
 fn declared_errors<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<EffectSet> {
     let index = function.position(db)?;
@@ -115,10 +143,21 @@ fn initial<'db>(
 
 fn recover<'db>(
     _db: &'db dyn Db,
-    _cycle: &salsa::Cycle,
+    cycle: &salsa::Cycle,
     _last: &EffectSet,
     value: EffectSet,
     _function: FunctionId<'db>,
 ) -> EffectSet {
-    value
+    const MAX_EFFECT_ITERATIONS: u32 = 64;
+    if cycle.iteration() < MAX_EFFECT_ITERATIONS {
+        value
+    } else {
+        let mut conservative: EffectSet = [crate::semantic::Type::Builtin(
+            crate::semantic::Primitive::Any,
+        )]
+        .into_iter()
+        .collect();
+        conservative.suspends = true;
+        conservative
+    }
 }

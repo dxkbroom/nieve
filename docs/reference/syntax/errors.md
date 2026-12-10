@@ -49,8 +49,10 @@ function port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws Invali
 
 ## try and try_report
 
-`try` runs a deferred action and materializes a `Result` instead of throwing. `try_report` does the
-same with `Result<T, Report<E>>`. A trailing lambda may wrap the action.
+`try` runs a callback and captures its errors in `Result<T, E>`. `try_report` uses
+`Result<T, Report<E>>`. Their signatures infer the callback's effect, project its errors
+into the result type and preserve suspension. Pass a function value, a trailing lambda
+or a deferred expression.
 
 ```nieve
 function collected(_ input: String) -> Result<Int, ParseFailed> {

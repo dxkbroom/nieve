@@ -1,26 +1,48 @@
 #[meta::doc(#:md("Raises a typed error and ends the current path."))]
 #[compiler::intrinsic("control.throw")]
-#[compiler::lang("throw")]
 pub function throw<E>(_ error: E) -> Never throws E;
+
+#[meta::doc(#:md("Raises the error carried by a report and ends the current path."))]
+#[compiler::intrinsic("control.throw_report")]
+#[op::most_specific]
+pub function throw<E>(_ report: Report<E>) -> Never throws E;
 
 #[meta::doc(#:md("Runs a deferred action and materializes a `Result` instead of throwing."))]
 #[compiler::intrinsic("control.try")]
-#[compiler::lang("try")]
 #[contract::calls_in_place(action, count: .ExactlyOnce)]
-pub function try<T, E>(_ action: T) -> Result<T, E>;
+pub function try<T, effect E>(
+    _ action: function() -> T effects E
+) -> Result<T, errors_of(E)> effects without_errors(E);
 
 #[meta::doc(#:md("Runs a deferred action and materializes a `Result` whose error is a `Report`."))]
 #[compiler::intrinsic("control.try_report")]
-#[compiler::lang("try_report")]
 #[contract::calls_in_place(action, count: .ExactlyOnce)]
-pub function try_report<T, E>(_ action: T) -> Result<T, Report<E>>;
+pub function try_report<T, effect E>(
+    _ action: function() -> T effects E
+) -> Result<T, Report<errors_of(E)>> effects without_errors(E);
 
 #[meta::doc(#:md("Tests whether the value's runtime type is `T`."))]
 #[compiler::intrinsic("control.is")]
-#[compiler::lang("is")]
 pub function is<T>(_ value: Any) -> Bool;
 
 #[meta::doc(#:md("Returns the opposite boolean value."))]
 #[compiler::intrinsic("control.not")]
 #[contract::implies(when: .Returned(true), condition: negated(value))]
 pub function not(_ value: Bool) -> Bool;
+
+#[compiler::lang("widen")]
+#[compiler::intrinsic("type.widen")]
+pub function widen<T>(_ value: T) -> T;
+
+#[compiler::lang("convert")]
+#[compiler::intrinsic("type.convert")]
+pub function convert<T>(_ value: Any) -> T;
+
+#[compiler::lang("narrow")]
+#[compiler::intrinsic("type.narrow")]
+pub function narrow<T>(_ value: Any) -> Option<T>;
+
+#[compiler::lang("provide")]
+#[compiler::intrinsic("context.provide")]
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
+pub function provide<C, T, effect E>(_ context: C, _ action: function() -> T effects E) -> T effects E;

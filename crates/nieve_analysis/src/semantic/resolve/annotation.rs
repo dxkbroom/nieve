@@ -559,6 +559,7 @@ fn declare(
         public: item.public,
         name: Some(item.name.clone()),
         type_parameters: item.type_parameters.clone(),
+        effect_parameters: Vec::new(),
         parameters: item.parameters.clone(),
         return_type: item.return_type.clone(),
         error_type: None,
@@ -953,7 +954,8 @@ impl SemanticModel {
                     continue;
                 }
             };
-            let (contextual, mut argument_types) = probe.prepare_arguments(&masked, body, scope);
+            let (contextual, mut argument_types) =
+                probe.prepare_arguments(&masked, body, scope, false);
             let apply_entities = |types: &mut [Option<Type>]| {
                 for (ty, entity) in types.iter_mut().zip(&entity_types) {
                     if let Some(entity) = entity {

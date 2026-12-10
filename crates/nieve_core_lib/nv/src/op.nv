@@ -91,3 +91,7 @@ impl<T> Hashable for T {
         state
     }
 }
+
+#[compiler::lang("most_specific_overload")]
+#[meta::targets([.Function, .Method])]
+pub attribute most_specific();

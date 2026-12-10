@@ -86,6 +86,13 @@ struct CallSite<'call> {
     explicit_types: Option<&'call [Type]>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct LambdaInvocation {
+    in_place: bool,
+    infer_effects: bool,
+    implicit_thunk: bool,
+}
+
 enum CallKind<'call> {
     Ordinary,
     Delegation,
@@ -95,6 +102,9 @@ enum CallKind<'call> {
 pub(crate) trait Resolver: TypeLookup {
     fn in_derive(&self) -> bool {
         false
+    }
+    fn callback_effects(&self, _key: BodyKey) -> Option<EffectSet> {
+        None
     }
     fn source_file(&self) -> usize;
     fn evaluate_const(
@@ -176,7 +186,10 @@ impl TypeLookup for PackageResolver<'_> {
     }
 
     fn effect_named(&self, name: Name) -> Option<&EffectSet> {
-        self.types().effect_named(name)
+        self.callable
+            .and_then(|index| self.package.functions.get(index))
+            .and_then(|function| function.generic_effect(name))
+            .or_else(|| self.types().effect_named(name))
     }
 
     fn type_named(&self, name: &str) -> Option<&Type> {
@@ -632,8 +645,10 @@ fn empty_function(file: usize) -> FunctionInfo {
     FunctionInfo {
         phase: ast::CallablePhase::Runtime,
         comptime: false,
+        prefers_specific_overload: false,
         public: false,
         type_parameters: Vec::new(),
+        effect_parameters: Vec::new(),
         parameters: Vec::new(),
         bindings: HashMap::new(),
         return_type: None,
@@ -700,75 +715,12 @@ fn differs(expected: &Type, actual: &Type) -> bool {
     !actual.inhabits(expected)
 }
 
-fn callback_throws(
-    target: &FunctionInfo,
-    substitutions: &[Option<Type>],
-    arguments: &[Option<Type>],
-    slots: &[usize],
-) -> Option<EffectSet> {
-    if !target.propagates_callback_throws() {
-        return None;
-    }
-    let mut extra = EffectSet::default();
-    for (actual, &slot) in arguments.iter().zip(slots) {
-        let Some(actual) = actual else {
-            continue;
-        };
-        let Some(expected) = target
-            .parameters
-            .get(slot)
-            .and_then(|parameter| parameter.ty.as_ref())
-            .and_then(|ty| ty.substitute(substitutions))
-        else {
-            continue;
-        };
-        extra.extend(actual.throws_beyond(&expected).into_iter().flatten());
-        if let Type::Function(function) = actual {
-            extra.merge(&function.effects.without_errors());
-        }
-    }
-    (!extra.is_empty()).then_some(extra)
-}
-
-fn deferred_handler(scope: Scope<'_>, name: Name) -> Option<BodyKey> {
-    let family = if let Some((module, member)) = normalize(name.as_str()).rsplit_once("::") {
-        Cow::Owned(scope.resolver.qualified(module, member)?)
-    } else {
-        scope.resolver.family(name)?
-    };
-    let mut found = None;
-    for &key in family.as_ref() {
-        if matches!(
-            scope.resolver.function(key).role,
-            Some(CallableRole::Try | CallableRole::TryReport)
-        ) {
-            if found.is_some() {
-                return None;
-            }
-            found = Some(key);
-        }
-    }
-    found
-}
-
 fn call_errors(target: &super::effects::CallTarget, scope: Scope<'_>) -> Vec<Type> {
-    let thrown = target
+    let effects = target
         .value_errors
         .clone()
         .unwrap_or_else(|| super::effects::declared(scope.resolver.function(target.id)));
-    target.apply_effects(&thrown).iter().cloned().collect()
-}
-
-fn report_payload(scope: Scope<'_>, ty: Option<&Type>) -> Option<Type> {
-    let Type::Enum(actual) = ty? else {
-        return None;
-    };
-    let Type::Enum(report) = scope.resolver.lang_type(LangItem::Report)? else {
-        return None;
-    };
-    (actual.key == report.key)
-        .then(|| actual.arguments.first().cloned())
-        .flatten()
+    target.apply_effects(&effects).iter().cloned().collect()
 }
 
 impl SemanticModel {
@@ -813,7 +765,9 @@ fn declared_function_type(function: &FunctionInfo, resolver: &dyn Resolver) -> T
             })
             .collect(),
         function.return_type.clone().unwrap_or(Type::Hole),
-        super::effects::declared(function),
+        resolver
+            .callback_effects(function.body)
+            .unwrap_or_else(|| super::effects::declared(function)),
     )
     .with_contracts(resolver.contracts(function.body))
 }
@@ -1224,6 +1178,19 @@ pub(crate) fn analyze_scope(
                 owner,
                 &lang_items,
             );
+            if let Some(marker) = function.annotations.iter().find(|annotation| {
+                modules.has_attribute_role(annotation, "most_specific_overload")
+            }) {
+                if modules.has_permission(file, ProjectPermission::LangItems) {
+                    info.prefers_specific_overload = true;
+                } else {
+                    models[file].report(
+                        "nv::semantic::annotation",
+                        "only a trusted package can declare this overload preference".into(),
+                        marker.name.span.clone(),
+                    );
+                }
+            }
             if derived_paths.contains_key(&index) {
                 derive::describe_method(function, &mut info, &mut models[file]);
             }
@@ -2641,7 +2608,7 @@ pub(super) fn shape_type(ty: &Type) -> ShapeType {
         Type::Opaque(shape) => {
             ShapeType::Opaque(shape.key, shape.arguments.iter().map(shape_type).collect())
         }
-        Type::Trait(_) | Type::Associated { .. } | Type::EntityRef(..) => {
+        Type::Trait(_) | Type::Associated { .. } | Type::EntityRef(..) | Type::EffectErrors(_) => {
             ShapeType::Other(ty.clone())
         }
     }
@@ -2708,6 +2675,32 @@ fn build_function(
         })
         .collect();
 
+    let effect_parameters: Vec<_> = function
+        .effect_parameters
+        .iter()
+        .filter_map(|parameter| {
+            if !seen_types.insert(parameter.text) {
+                model.report(
+                    "nv::semantic::duplicate_type_parameter",
+                    format!(
+                        "`{}` is declared more than once as a generic parameter",
+                        parameter.text
+                    ),
+                    parameter.span.clone(),
+                );
+                return None;
+            }
+            let mut effects = EffectSet::default();
+            effects.insert_projection(parameter.text);
+            Some((parameter.text, effects))
+        })
+        .collect();
+    let effect_scope = (!effect_parameters.is_empty()).then(|| {
+        let mut scope = types.clone();
+        scope.effects.extend(effect_parameters.iter().cloned());
+        scope
+    });
+    let types = effect_scope.as_ref().unwrap_or(types);
     let bounds = traits::Bounds::resolve(
         &function.constraints,
         &type_parameters,
@@ -2860,7 +2853,6 @@ fn build_function(
             &function.annotations,
             &slots,
             return_type.as_ref(),
-            role,
             core::bodyless_kind(function, intrinsics, false) == Some(core::BodylessKind::Intrinsic),
             |ty| model.resolve_type(ty, &type_parameters, Some(binder), types),
         );
@@ -2961,8 +2953,10 @@ fn build_function(
     FunctionInfo {
         phase: function.phase,
         comptime: false,
+        prefers_specific_overload: false,
         public: function.public,
         type_parameters,
+        effect_parameters,
         parameters,
         bindings,
         return_type,
@@ -2988,118 +2982,6 @@ impl SemanticModel {
     /// Record that code in `body` names callable `index`.
     fn use_function(&mut self, body: Body<'_>, target: BodyKey) {
         self.function_uses.push((body.function.body, target));
-    }
-
-    fn call_deferred(
-        &mut self,
-        handler: BodyKey,
-        callee: &Text,
-        span: Range<usize>,
-        arguments: &[Argument],
-        body: Body<'_>,
-        scope: Scope<'_>,
-    ) -> Option<Type> {
-        let target = scope.resolver.function(handler);
-        let definition = target.definition;
-        let report = target.role == Some(CallableRole::TryReport);
-        if arguments.len() != 1 {
-            self.report(
-                "nv::semantic::argument_count",
-                argument_count_message(1, arguments.len()),
-                span.clone(),
-            );
-            return None;
-        }
-        let argument = &arguments[0];
-        if argument.label.is_some() {
-            self.report(
-                "nv::semantic::argument_label",
-                "argument 1 is positional".into(),
-                argument
-                    .label
-                    .as_ref()
-                    .map_or_else(|| argument.span.clone(), |label| label.span.clone()),
-            );
-            return None;
-        }
-        self.reject_borrows(arguments);
-        let start = self.effects.len();
-        let in_place = scope.resolver.contracts(handler).invocation(0).is_some();
-        let lambda = control_flow::LambdaFrame::new(
-            body.lambda,
-            None,
-            in_place,
-            body.defer_depth,
-            argument
-                .value
-                .as_ref()
-                .map_or(span.start, |value| expression_span(value).start),
-        );
-        let success = argument.value.as_ref().and_then(|value| {
-            if matches!(value, Expr::Block(_)) {
-                let value = self.resolve_expression(
-                    value,
-                    Body {
-                        lambda: Some(&lambda),
-                        ..body
-                    },
-                    scope,
-                );
-                self.join_lambda_gives(&lambda, value)
-            } else {
-                self.resolve_expression(value, body, scope)
-            }
-        });
-        let captured = &self.effects[start..];
-        let mut errors = EffectSet::default();
-        for effect in captured {
-            errors.extend(call_errors(&effect.target, scope));
-        }
-        for effect in &mut self.effects[start..] {
-            effect.target.handles_errors = true;
-        }
-        let success = success?;
-        let error = Type::union(errors.iter().cloned());
-        let payload = if report {
-            self.applied_lang_enum(scope, LangItem::Report, vec![error.clone()], &span)?
-        } else {
-            error.clone()
-        };
-        let result = if success.is_never()
-            && errors.iter().next().is_none()
-            && self.crossed_lambdas.contains(&lambda.anchor)
-        {
-            success.clone()
-        } else {
-            self.applied_lang_enum(
-                scope,
-                LangItem::Result,
-                vec![success.clone(), payload],
-                &span,
-            )?
-        };
-        let substitutions = vec![Some(success), Some(error)];
-        self.use_function(body, handler);
-        if !body.unreachable {
-            self.effects.push(super::effects::Effect {
-                caller: (!body.pure).then_some(body.function.body),
-                target: super::effects::CallTarget {
-                    id: handler,
-                    substitutions,
-                    value_errors: Some(EffectSet::default()),
-                    effect_arguments: Vec::new(),
-                    handles_errors: false,
-                },
-                span: span.clone(),
-                delegation: false,
-            });
-        }
-        self.references.push(Reference {
-            span: callee.span.clone(),
-            target: definition,
-            kind: SymbolKind::Function,
-        });
-        Some(result)
     }
 
     fn check_default(
@@ -3144,11 +3026,13 @@ impl SemanticModel {
         arguments: &[Argument],
         body: Body<'_>,
         scope: Scope<'_>,
+        contextual: bool,
     ) -> (bool, Vec<Option<Type>>) {
-        if !arguments
-            .iter()
-            .filter_map(|arg| arg.value.as_ref())
-            .any(needs_collection_context)
+        if !contextual
+            && !arguments
+                .iter()
+                .filter_map(|arg| arg.value.as_ref())
+                .any(needs_collection_context)
         {
             return (false, self.argument_types(arguments, body, scope));
         }
@@ -3168,6 +3052,39 @@ impl SemanticModel {
             })
             .collect();
         (true, types)
+    }
+
+    fn defers_call_argument(
+        &self,
+        callee: Option<&Expr>,
+        arguments: &[Argument],
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> bool {
+        let Some(Expr::Name(name)) = callee else {
+            return false;
+        };
+        if arguments.is_empty()
+            || self.has_local(name.text.as_str(), name.span.start)
+            || body.function.bindings.contains_key(&name.text)
+        {
+            return false;
+        }
+        let family = if let Some((module, member)) = name.text.as_str().rsplit_once("::") {
+            scope
+                .resolver
+                .qualified(module, member.trim())
+                .map(Cow::Owned)
+        } else {
+            scope.resolver.family(name.text)
+        };
+        family.is_some_and(|family| {
+            family.iter().any(|&key| {
+                let callable = scope.resolver.function(key);
+                !callable.effect_parameters.is_empty()
+                    && (0..callable.parameters.len()).any(|slot| callable.defers_argument(slot))
+            })
+        })
     }
 
     fn reflection_type_argument(
@@ -3285,7 +3202,15 @@ impl SemanticModel {
                         expected.as_ref(),
                         body,
                         scope,
-                        contracts.invocation(slot).is_some(),
+                        LambdaInvocation {
+                            in_place: contracts.invocation(slot).is_some(),
+                            infer_effects: expected.as_ref().is_some_and(|ty| {
+                                super::inference::captures_callback_effects(target, ty)
+                            }),
+                            implicit_thunk: target.defers_argument(slot)
+                                && contracts.invocation(slot)
+                                    == Some(contracts::InvocationCount::ExactlyOnce),
+                        },
                     )
                 });
                 body.unreachable |= resolved == Some(Type::Builtin(Primitive::Never));
@@ -3303,10 +3228,28 @@ impl SemanticModel {
         slots: &[usize],
     ) -> Result<(Vec<Option<Type>>, Vec<Diagnostic>), super::inference::Mismatch> {
         let coerce = |actual: &Type, expected: &_| scope.coercion(actual, expected, body.function);
+        let eager_types;
+        let probe_types = if !target.effect_parameters.is_empty() {
+            eager_types = call
+                .argument_types
+                .iter()
+                .zip(slots)
+                .map(|(actual, &slot)| {
+                    if target.defers_argument(slot) && !matches!(actual, Some(Type::Function(_))) {
+                        None
+                    } else {
+                        actual.clone()
+                    }
+                })
+                .collect::<Vec<_>>();
+            &eager_types
+        } else {
+            call.argument_types
+        };
         let mut substitutions = super::inference::infer_arguments(
             target,
             call.explicit_types,
-            call.argument_types,
+            probe_types,
             slots,
             &coerce,
         )?;
@@ -3358,6 +3301,34 @@ impl SemanticModel {
         });
     }
 
+    fn apply_effect_operator(
+        &mut self,
+        application: &ast::EffectApplication,
+        operator: super::builtins::EffectOperator,
+        types: &dyn TypeLookup,
+    ) -> Option<EffectSet> {
+        if self.core.effect_operator(application.operator.text) != Some(operator) {
+            self.report(
+                "nv::semantic::unknown_effect",
+                format!(
+                    "unknown effect operator `{}` in this position",
+                    application.operator.text
+                ),
+                application.operator.span.clone(),
+            );
+            return None;
+        }
+        let Some(effect) = types.effect_named(application.operand.text) else {
+            self.report(
+                "nv::semantic::unknown_effect",
+                format!("unknown effect `{}`", application.operand.text),
+                application.operand.span.clone(),
+            );
+            return None;
+        };
+        Some(effect.clone())
+    }
+
     pub(super) fn resolve_effects(
         &mut self,
         spec: &ast::EffectSpec,
@@ -3365,6 +3336,15 @@ impl SemanticModel {
         owner: Option<FunctionKey>,
         types: &dyn TypeLookup,
     ) -> EffectSet {
+        if let Some(application) = &spec.application {
+            return self
+                .apply_effect_operator(
+                    application,
+                    super::builtins::EffectOperator::WithoutErrors,
+                    types,
+                )
+                .map_or_else(EffectSet::default, |effect| effect.without_errors());
+        }
         if let Some(projection) = &spec.projection {
             if let Some(effect) = types.effect_named(projection.text) {
                 if let Some(owner) = types.effect_owner(projection.text) {
@@ -3483,7 +3463,6 @@ impl SemanticModel {
                     annotations,
                     &slots,
                     Some(&return_type),
-                    None,
                     false,
                     |ty| self.resolve_type(ty, parameters, owner, types),
                 );
@@ -3494,6 +3473,13 @@ impl SemanticModel {
                 )
             }
             TypeKind::Named { .. } => self.resolve_named_type(ty, parameters, owner, types),
+            TypeKind::EffectApplication(application) => self
+                .apply_effect_operator(
+                    application,
+                    super::builtins::EffectOperator::ErrorsOf,
+                    types,
+                )
+                .map(|effect| effect.errors_type()),
         }
     }
 
@@ -3790,24 +3776,58 @@ impl SemanticModel {
         expected: Option<&Type>,
         body: Body<'_>,
         scope: Scope<'_>,
-        in_place: bool,
+        invocation: LambdaInvocation,
     ) -> Option<Type> {
-        if in_place && matches!(expected, Some(Type::Function(_))) {
+        if (invocation.in_place || invocation.infer_effects)
+            && matches!(expected, Some(Type::Function(_)))
+        {
             match value {
                 Expr::Block(block) => {
-                    return self.resolve_lambda(&[], block, expected, body, scope, true);
+                    return self.resolve_lambda(&[], block, expected, body, scope, invocation);
                 }
                 Expr::Lambda {
                     parameters,
                     body: lambda,
                     ..
                 } => {
-                    return self.resolve_lambda(parameters, lambda, expected, body, scope, true);
+                    return self
+                        .resolve_lambda(parameters, lambda, expected, body, scope, invocation);
                 }
                 _ => {}
             }
         }
-        self.resolve_expected(value, expected, body, scope)
+        let captured = self.effects.len();
+        let context = if invocation.implicit_thunk
+            && let Some(Type::Function(function)) = expected
+            && !matches!(value, Expr::Name(_))
+        {
+            Some(&function.return_type).filter(|ty| !ty.contains_hole())
+        } else {
+            expected
+        };
+        let result = self.resolve_expected(value, context, body, scope)?;
+        if invocation.implicit_thunk && !matches!(result, Type::Function(_)) {
+            let effects = self.capture_callback_effects(captured, scope);
+            return Some(Type::function(Vec::new(), result, effects));
+        }
+        Some(result)
+    }
+
+    fn capture_callback_effects(&mut self, start: usize, scope: Scope<'_>) -> EffectSet {
+        let mut effects = EffectSet::default();
+        for effect in &self.effects[start..] {
+            let declared = effect
+                .target
+                .value_errors
+                .clone()
+                .or_else(|| scope.resolver.callback_effects(effect.target.id))
+                .unwrap_or_else(|| {
+                    super::effects::declared(scope.resolver.function(effect.target.id))
+                });
+            effects.merge(&effect.target.apply_effects(&declared));
+        }
+        self.effects.truncate(start);
+        effects
     }
 
     fn resolve_lambda(
@@ -3817,7 +3837,7 @@ impl SemanticModel {
         expected: Option<&Type>,
         body: Body<'_>,
         scope: Scope<'_>,
-        in_place: bool,
+        invocation: LambdaInvocation,
     ) -> Option<Type> {
         let Some(Type::Function(function_ty)) = expected else {
             self.report(
@@ -3934,7 +3954,7 @@ impl SemanticModel {
         let refinements: Vec<_> = scope
             .refinements
             .iter()
-            .filter(|fact| in_place || !fact.can_change())
+            .filter(|fact| invocation.in_place || !fact.can_change())
             .cloned()
             .collect();
         let lambda_scope = Scope {
@@ -3945,7 +3965,7 @@ impl SemanticModel {
         let lambda = control_flow::LambdaFrame::new(
             body.lambda,
             Some(&function_ty.return_type),
-            in_place,
+            invocation.in_place,
             body.defer_depth,
             block.span.start,
         );
@@ -3953,16 +3973,18 @@ impl SemanticModel {
             lambda: Some(&lambda),
             ..body
         };
+        let effect_start = self.effects.len();
         let result = self.resolve_block(block, body, lambda_scope, Some(&function_ty.return_type));
+        let effects = if invocation.infer_effects {
+            self.capture_callback_effects(effect_start, scope)
+        } else {
+            function_ty.effects.clone()
+        };
         if function_ty.return_type.contains_hole() {
             if let Some(actual) = self.join_lambda_gives(&lambda, result) {
                 return Some(
-                    Type::function(
-                        function_ty.parameters.clone(),
-                        actual,
-                        function_ty.effects.clone(),
-                    )
-                    .with_contracts(function_ty.contracts.clone()),
+                    Type::function(function_ty.parameters.clone(), actual, effects.clone())
+                        .with_contracts(function_ty.contracts.clone()),
                 );
             }
             return expected.cloned();
@@ -3980,7 +4002,18 @@ impl SemanticModel {
                     .unwrap_or_else(|| block.span.clone()),
             );
         }
-        expected.cloned()
+        if invocation.infer_effects {
+            Some(
+                Type::function(
+                    function_ty.parameters.clone(),
+                    function_ty.return_type.clone(),
+                    effects,
+                )
+                .with_contracts(function_ty.contracts.clone()),
+            )
+        } else {
+            expected.cloned()
+        }
     }
 
     fn declare_scoped_binding(
@@ -4968,7 +5001,8 @@ impl SemanticModel {
                 self.resolve_variant_shorthand(expression, expected, body, scope)
             }
             Expr::Construct { span, arguments } => {
-                let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
+                let (contextual, argument_types) =
+                    self.prepare_arguments(arguments, body, scope, false);
                 let Some(owner) = function.owner.filter(|_| body.initializer_body) else {
                     self.report(
                         "nv::semantic::invalid_field_construction",
@@ -4999,7 +5033,14 @@ impl SemanticModel {
             }
             Expr::Block(block) => {
                 if matches!(expected, Some(Type::Function(_))) {
-                    self.resolve_lambda(&[], block, expected, body, scope, false)
+                    self.resolve_lambda(
+                        &[],
+                        block,
+                        expected,
+                        body,
+                        scope,
+                        LambdaInvocation::default(),
+                    )
                 } else if !implicit_indices_in_block(block).is_empty() {
                     self.report(
                         "nv::semantic::untyped_lambda",
@@ -5032,7 +5073,14 @@ impl SemanticModel {
                     }
                 }
                 if matches!(expected, Some(Type::Function(_))) {
-                    self.resolve_lambda(parameters, lambda_body, expected, body, scope, false)
+                    self.resolve_lambda(
+                        parameters,
+                        lambda_body,
+                        expected,
+                        body,
+                        scope,
+                        LambdaInvocation::default(),
+                    )
                 } else {
                     self.report(
                         "nv::semantic::untyped_lambda",
@@ -5173,13 +5221,6 @@ impl SemanticModel {
                 type_arguments,
                 arguments,
             } => {
-                if let Some(Expr::Name(name)) = callee.as_deref()
-                    && !self.has_local(name.text.as_str(), name.span.start)
-                    && !body.function.bindings.contains_key(&name.text)
-                    && let Some(handler) = deferred_handler(scope, name.text)
-                {
-                    return self.call_deferred(handler, name, span.clone(), arguments, body, scope);
-                }
                 if scope.resolver.in_derive()
                     && let Some(Expr::Name(name)) = callee.as_deref()
                     && let Some(result) = self.reflected_projection(name, arguments, body, scope)
@@ -5192,7 +5233,15 @@ impl SemanticModel {
                         self.reflection_type_argument(callee, arguments, body, scope)
                     })
                     .map_or_else(
-                        || self.prepare_arguments(arguments, body, scope),
+                        || {
+                            let contextual = self.defers_call_argument(
+                                callee.as_deref(),
+                                arguments,
+                                body,
+                                scope,
+                            );
+                            self.prepare_arguments(arguments, body, scope, contextual)
+                        },
                         |ty| (false, vec![Some(ty)]),
                     );
                 if !contextual
@@ -5415,7 +5464,10 @@ impl SemanticModel {
                         Some(&parameter.ty),
                         body,
                         scope,
-                        function.contracts.invocation(slots[index]).is_some(),
+                        LambdaInvocation {
+                            in_place: function.contracts.invocation(slots[index]).is_some(),
+                            ..LambdaInvocation::default()
+                        },
                     )
                 })
             } else {
@@ -5543,7 +5595,8 @@ impl SemanticModel {
                 .resolve_variant_name(&callee, expected, scope)
                 .flatten(),
             Some(arguments) => {
-                let (contextual, argument_types) = self.prepare_arguments(arguments, body, scope);
+                let (contextual, argument_types) =
+                    self.prepare_arguments(arguments, body, scope, false);
                 self.resolve_variant_call(
                     CallSite {
                         callee: &callee,
@@ -6152,7 +6205,7 @@ impl SemanticModel {
             return None;
         }
         let applicable: Vec<_> = by_types.iter().map(|(index, _, _)| *index).collect();
-        if operation.is_some() && by_types.len() > 1 {
+        if by_types.len() > 1 {
             let dominated: HashSet<_> = by_types
                 .iter()
                 .filter_map(|(index, _, slots)| {
@@ -6160,12 +6213,15 @@ impl SemanticModel {
                         .iter()
                         .any(|(other, _, other_slots)| {
                             index != other
+                                && (operation.is_some()
+                                    || functions[*other].prefers_specific_overload)
                                 && stronger_match(
                                     &functions[*other],
                                     other_slots,
                                     &functions[*index],
                                     slots,
                                     arguments,
+                                    operation.is_some(),
                                 )
                         })
                         .then_some(*index)
@@ -6402,9 +6458,14 @@ impl SemanticModel {
                         .is_some_and(|indices| indices.len() > 1)
             )
         });
-        if contextual || needs_function_expected {
-            self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
-        }
+        let contextual_types;
+        let observed_arguments = if contextual || needs_function_expected {
+            contextual_types =
+                self.contextual_arguments(arguments, body, scope, target, slots, &substitutions);
+            &contextual_types
+        } else {
+            argument_types
+        };
         self.check_call_places(
             call,
             slots,
@@ -6422,7 +6483,7 @@ impl SemanticModel {
             body,
             scope,
         );
-        let mut value_errors = if method_overrides
+        let value_errors = if method_overrides
             .iter()
             .any(|method| method.body == target.body)
         {
@@ -6433,33 +6494,14 @@ impl SemanticModel {
         } else {
             None
         };
-        if let Some(callback_effects) =
-            callback_throws(target, &substitutions, argument_types, slots)
-        {
-            value_errors
-                .get_or_insert_with(EffectSet::default)
-                .merge(&callback_effects);
-        }
-        if target.role == Some(CallableRole::Throw)
-            && let Some(payload) =
-                report_payload(scope, argument_types.first().and_then(Option::as_ref))
-        {
-            value_errors = Some(std::iter::once(payload).collect());
-        }
-        if target.role == Some(CallableRole::ResultOrThrow)
-            && let Some(payload) =
-                report_payload(scope, substitutions.get(1).and_then(Option::as_ref))
-        {
-            value_errors = Some(std::iter::once(payload).collect());
-        }
         let specialized = arguments.iter().any(Argument::is_partial_hole);
         if !specialized {
             let first = slots
                 .iter()
                 .position(|slot| *slot == 0)
                 .and_then(|index| arguments[index].value.as_ref());
-            match target.role {
-                Some(CallableRole::Is) => self.record_type_test(
+            match target.const_intrinsic {
+                Some(crate::eval::Intrinsic::TypeTest) => self.record_type_test(
                     call_span,
                     first,
                     substitutions.first().and_then(Option::as_ref),
@@ -6478,7 +6520,12 @@ impl SemanticModel {
                 _ => {}
             }
         }
-        let effect_arguments = scope.effect_arguments(target, &substitutions, body.function);
+        let mut effect_arguments = scope.effect_arguments(target, &substitutions, body.function);
+        effect_arguments.extend(super::inference::infer_effect_arguments(
+            target,
+            observed_arguments,
+            slots,
+        ));
         let call_target = super::effects::CallTarget {
             id: target.body,
             substitutions,
@@ -6505,25 +6552,43 @@ impl SemanticModel {
             },
         });
         self.bind_argument_labels(arguments, target, slots);
-        let result = if specialized {
+        let exits_through_callback = !specialized
+            && observed_arguments.iter().zip(arguments).zip(slots).any(
+                |((actual, argument), &slot)| {
+                    target.defers_argument(slot)
+                        && matches!(actual, Some(Type::Function(callback))
+                        if callback.return_type.is_never() && !callback.effects.may_throw())
+                        && argument.value.as_ref().is_some_and(|value| {
+                            self.crossed_lambdas.contains(&expression_span(value).start)
+                        })
+                },
+            );
+        let result = if exits_through_callback {
+            Some(Type::Builtin(Primitive::Never))
+        } else if specialized {
             if argument_types
                 .iter()
                 .any(|ty| matches!(ty, Some(Type::Builtin(Primitive::Never))))
             {
                 Some(Type::Builtin(Primitive::Never))
             } else {
-                Some(partial_application_type(
-                    target,
-                    arguments,
-                    slots,
-                    &call_target.substitutions,
-                ))
+                Some(
+                    partial_application_type(target, arguments, slots, &call_target.substitutions)
+                        .apply_effect_arguments(&call_target.effect_arguments),
+                )
             }
         } else {
             target
                 .return_type
                 .as_ref()
                 .and_then(|ty| ty.substitute(&call_target.substitutions))
+                .map(|ty| {
+                    if call_target.effect_arguments.is_empty() {
+                        ty
+                    } else {
+                        ty.apply_effect_arguments(&call_target.effect_arguments)
+                    }
+                })
                 .map(|ty| scope.materialize(ty, body.function))
         };
         if operation.is_some()
@@ -6546,8 +6611,12 @@ impl SemanticModel {
             } else {
                 callee.text
             };
-            let signature =
-                callable_signature(name.as_str(), target, Some(&call_target.substitutions));
+            let signature = effect_signature(
+                name.as_str(),
+                target,
+                Some(&call_target.substitutions),
+                &call_target.effect_arguments,
+            );
             self.calls.push(ResolvedCall {
                 target: call_target,
                 span: callee.span.clone(),
@@ -6714,11 +6783,23 @@ fn callable_signature(
     target: &FunctionInfo,
     substitutions: Option<&[Option<Type>]>,
 ) -> CallableSignature {
+    effect_signature(name, target, substitutions, &[])
+}
+
+fn effect_signature(
+    name: &str,
+    target: &FunctionInfo,
+    substitutions: Option<&[Option<Type>]>,
+    effects: &[(Name, EffectSet)],
+) -> CallableSignature {
     let render_type = |ty: Option<&Type>| {
         ty.and_then(|ty| {
             substitutions.map_or_else(|| Some(ty.clone()), |types| ty.substitute(types))
         })
-        .map_or_else(|| "?".into(), |ty| ty.to_string())
+        .map_or_else(
+            || "?".into(),
+            |ty| ty.apply_effect_arguments(effects).to_string(),
+        )
     };
     let parameters: Vec<_> = target
         .parameters
@@ -6743,8 +6824,21 @@ fn callable_signature(
         format!("{name}({params})")
     } else {
         let visibility = if target.public { "pub " } else { "" };
-        let generics = if !target.type_parameters.is_empty() && substitutions.is_none() {
-            format!("<{}>", target.type_parameters.join(", "))
+        let generics = if substitutions.is_none()
+            && (!target.type_parameters.is_empty() || !target.effect_parameters.is_empty())
+        {
+            let names: Vec<_> = target
+                .type_parameters
+                .iter()
+                .map(ToString::to_string)
+                .chain(
+                    target
+                        .effect_parameters
+                        .iter()
+                        .map(|(name, _)| format!("effect {name}")),
+                )
+                .collect();
+            format!("<{}>", names.join(", "))
         } else {
             String::new()
         };
@@ -6753,10 +6847,9 @@ fn callable_signature(
             render_type(target.return_type.as_ref())
         )
     };
-    if let Some(effects) = &target.effect_clause {
-        let effects =
-            substitutions.map_or_else(|| effects.clone(), |types| effects.substitute(types));
-        if let Some(effect_label) = effects.label() {
+    if let Some(clause) = &target.effect_clause {
+        let clause = substitutions.map_or_else(|| clause.clone(), |types| clause.substitute(types));
+        if let Some(effect_label) = clause.apply_arguments(effects).label() {
             label.push(' ');
             label.push_str(&effect_label);
         }
@@ -6778,6 +6871,7 @@ fn stronger_match(
     right: &FunctionInfo,
     right_slots: &[usize],
     arguments: &[Argument],
+    prefer_fewer_defaults: bool,
 ) -> bool {
     let mut stricter = false;
     for ((&left_slot, &right_slot), argument) in left_slots.iter().zip(right_slots).zip(arguments) {
@@ -6799,8 +6893,9 @@ fn stronger_match(
         .filter(|argument| matches!(argument.value, Some(Expr::DefaultArgument(_))))
         .count();
     stricter
-        || left.parameters.len() - left_slots.len() + defaults
-            < right.parameters.len() - right_slots.len() + defaults
+        || prefer_fewer_defaults
+            && left.parameters.len() - left_slots.len() + defaults
+                < right.parameters.len() - right_slots.len() + defaults
 }
 
 fn specificity(left: &ShapeType, right: &ShapeType) -> Option<bool> {

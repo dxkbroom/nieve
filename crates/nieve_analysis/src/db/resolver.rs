@@ -44,7 +44,12 @@ impl TypeLookup for BodyResolver<'_> {
     }
 
     fn effect_named(&self, name: Name) -> Option<&EffectSet> {
-        named_effect(self.db, self.package, self.file, self.implementation, name).as_ref()
+        body_callable(self.db, self.function)
+            .as_ref()
+            .and_then(|callable| callable.generic_effect(name))
+            .or_else(|| {
+                named_effect(self.db, self.package, self.file, self.implementation, name).as_ref()
+            })
     }
 
     fn type_named(&self, name: &str) -> Option<&Type> {
@@ -83,6 +88,11 @@ impl TypeLookup for BodyResolver<'_> {
 impl Resolver for BodyResolver<'_> {
     fn in_derive(&self) -> bool {
         self.template_file.is_some()
+    }
+
+    fn callback_effects(&self, key: BodyKey) -> Option<EffectSet> {
+        let function = super::effects::function_for_body(self.db, self.package, key)?;
+        Some(super::effects::callback_effects(self.db, function).clone())
     }
 
     fn source_file(&self) -> usize {

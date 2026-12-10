@@ -212,6 +212,15 @@ fn callable(
         span(&function.span)
     )?;
     let indent = indent + 2;
+    for effect in &function.effect_parameters {
+        writeln!(
+            f,
+            "{:indent$}Effect parameter {} {}",
+            "",
+            effect.text,
+            span(&effect.span)
+        )?;
+    }
     for parameter in &function.type_parameters {
         writeln!(f, "{:indent$}TypeParameter {}", "", text(Some(parameter)))?;
     }
@@ -660,6 +669,13 @@ fn literal(value: &Literal) -> impl Display + '_ {
 fn effect_spec(spec: Option<&EffectSpec>) -> impl Display + '_ {
     fmt::from_fn(move |f| {
         let Some(spec) = spec else { return Ok(()) };
+        if let Some(application) = &spec.application {
+            return write!(
+                f,
+                "{}({})",
+                application.operator.text, application.operand.text
+            );
+        }
         if let Some(projection) = &spec.projection {
             return write!(f, "{}", projection.text);
         }
@@ -680,6 +696,13 @@ fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
     fmt::from_fn(move |f| match ty {
         Some(ty) => {
             match &ty.kind {
+                TypeKind::EffectApplication(application) => {
+                    write!(
+                        f,
+                        "{}({})",
+                        application.operator.text, application.operand.text
+                    )?;
+                }
                 TypeKind::Named {
                     name,
                     arguments,

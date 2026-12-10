@@ -10,6 +10,9 @@ module.exports = grammar({
     [$.collection_impl, $.type_name], [$.parameter, $._binding_type_parameter],
     [$.operation_impl, $.type_name], [$.operation_impl, $.collection_impl, $.type_name],
     [$.type_arguments, $.trait_arguments],
+    [$.effect_application, $._primary_expression],
+    [$.effect_application, $.type_name],
+    [$.effect_application, $.effect_specification],
   ],
 
   rules: {
@@ -63,8 +66,14 @@ module.exports = grammar({
 
     effect_specification: $ => choice(
       $.effect_set,
+      $.effect_application,
       field('projection', choice($._identifier, $.qualified_name)),
       field('projection', $.incomplete_effect_projection),
+    ),
+
+    effect_application: $ => seq(
+      field('operator', choice($._identifier, $.qualified_name)),
+      '(', field('operand', choice($._identifier, $.qualified_name)), ')',
     ),
 
     incomplete_effect_projection: $ => seq($._identifier, '::'),
@@ -90,7 +99,7 @@ module.exports = grammar({
 
     trait_method: $ => seq(
       repeat($.annotation), 'function', field('name', $._identifier),
-      optional(field('type_parameters', $.type_parameters)),
+      optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list), '->', field('return_type', $.type_name),
       optional($._effect_clause), optional(field('constraints', $.constraints)), ';',
     ),
@@ -117,7 +126,7 @@ module.exports = grammar({
     function_declaration: $ => seq(
       repeat($.annotation), optional(field('visibility', 'pub')),
       field('kind', choice('function', 'literal', 'loader', 'searcher')),
-      field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
+      field('name', $._identifier), optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
       optional($._effect_clause), optional(field('constraints', $.constraints)),
@@ -182,6 +191,8 @@ module.exports = grammar({
     parameter_list: $ => seq('(', commaList($.parameter), ')'),
 
     type_parameters: $ => seq('<', nonemptyCommaList($._identifier), '>'),
+    callable_parameters: $ => seq('<', nonemptyCommaList(choice($._identifier, $.effect_parameter)), '>'),
+    effect_parameter: $ => seq('effect', field('name', $._identifier)),
     type_arguments: $ => seq('<', nonemptyCommaList($.type_name), '>'),
 
     trait_arguments: $ => seq('<',
@@ -204,6 +215,7 @@ module.exports = grammar({
     // Function types and unions are the same node with different fields, so
     // highlights and recovery that look for `type_name` still match.
     type_name: $ => choice(
+      prec.dynamic(-1, $.effect_application),
       prec.left(1, seq(field('left', $.type_name), '|', field('right', $.type_name))),
       prec.right(2, seq(
         repeat($.annotation), 'function',

@@ -52,12 +52,19 @@ impl LiteralDefault {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum EffectOperator {
+    ErrorsOf,
+    WithoutErrors,
+}
+
 /// Bundled type declarations and literal defaults, derived from one analysis's core library.
 pub(crate) struct CoreTypes {
     types: HashMap<String, BuiltinTypeInfo>,
     prelude_types: HashMap<String, String>,
     literal_defaults: [Option<Name>; 4],
     boolean_type: Option<Primitive>,
+    effect_operators: HashMap<Name, EffectOperator>,
 }
 
 impl CoreTypes {
@@ -166,12 +173,34 @@ impl CoreTypes {
             }
         }
         let boolean_type = boolean_cases[0].filter(|ty| Some(*ty) == boolean_cases[1]);
+        let mut effect_operators = HashMap::new();
+        for (module, ast) in asts.iter().enumerate() {
+            for declaration in &ast.attributes {
+                let role = match core::annotation(&declaration.annotations, super::lang::ATTRIBUTE)
+                {
+                    Some("errors_of") => EffectOperator::ErrorsOf,
+                    Some("without_errors") => EffectOperator::WithoutErrors,
+                    _ => continue,
+                };
+                let path = format!("{}::{}", core::SOURCES[module].0, declaration.name.text);
+                effect_operators.insert(declaration.name.text, role);
+                effect_operators.insert(Name::new(&format!("nv::{path}")), role);
+            }
+        }
+
         Self {
             types,
             prelude_types,
             literal_defaults,
             boolean_type,
+            effect_operators,
         }
+    }
+
+    pub(super) fn effect_operator(&self, name: Name) -> Option<EffectOperator> {
+        self.effect_operators
+            .get(&Name::new(&normalize(name.as_str())))
+            .copied()
     }
 
     pub(super) fn boolean_type(&self) -> Option<Primitive> {

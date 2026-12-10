@@ -557,8 +557,10 @@ pub(super) fn memberwise(
     super::FunctionInfo {
         phase: crate::ast::CallablePhase::Runtime,
         comptime: false,
+        prefers_specific_overload: false,
         public: record.declaration.public,
         type_parameters,
+        effect_parameters: Vec::new(),
         parameters,
         bindings: HashMap::new(),
         return_type,

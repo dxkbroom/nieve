@@ -206,32 +206,41 @@ fn body_identity<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<(Bod
 /// Resolve a body against its own declaration and the names it uses.
 #[salsa::tracked(returns(ref), no_eq)]
 pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> BodyInference {
-    let Some((key, file)) = body_identity(db, function) else {
-        return BodyInference(None);
-    };
-    BodyInference(function_body(db, function).as_ref().map(|block| {
-        let resolver = body_resolver(db, function, key, file);
-        let mut model = infer_callable(
-            super::core_types(db),
-            body_locals(db, function),
-            key,
-            block,
-            &resolver,
-        );
-        if body_callable(db, function)
-            .as_ref()
-            .is_some_and(|info| !info.contracts.is_empty())
-        {
-            model.extend_diagnostics(contract_proof(db, function).diagnostics.iter().cloned());
-        }
-        if resolver.template_file.is_some()
-            && let Some(source) = body_source(db, function)
-            && let Some(ast::Item::TraitImpl(implementation)) = item_ast(db, source.item).as_deref()
-        {
-            model.anchor_derived_body(file, &implementation.target.span);
-        }
-        model
-    }))
+    BodyInference(
+        infer_callable_model(db, function).map(|(mut model, resolver)| {
+            if body_callable(db, function)
+                .as_ref()
+                .is_some_and(|info| !info.contracts.is_empty())
+            {
+                model.extend_diagnostics(contract_proof(db, function).diagnostics.iter().cloned());
+            }
+            if resolver.template_file.is_some()
+                && let Some(source) = body_source(db, function)
+                && let Some(ast::Item::TraitImpl(implementation)) =
+                    item_ast(db, source.item).as_deref()
+            {
+                model.anchor_derived_body(resolver.file, &implementation.target.span);
+            }
+            model
+        }),
+    )
+}
+
+pub(super) fn infer_callable_model<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<(SemanticModel, super::resolver::BodyResolver<'db>)> {
+    let (key, file) = body_identity(db, function)?;
+    let block = function_body(db, function).as_ref()?;
+    let resolver = body_resolver(db, function, key, file);
+    let model = infer_callable(
+        super::core_types(db),
+        body_locals(db, function),
+        key,
+        block,
+        &resolver,
+    );
+    Some((model, resolver))
 }
 
 pub(super) fn body_resolver<'db>(

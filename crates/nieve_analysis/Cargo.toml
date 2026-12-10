@@ -15,12 +15,12 @@ salsa = "=0.28.7"
 smol_str = "0.3"
 tree-sitter = "0.26"
 
+[dev-dependencies]
+indoc = "2"
+
 [build-dependencies]
 nieve_core_lib = { path = "../nieve_core_lib" }
 nieve_syntax = { path = "../nieve_syntax" }
-
-[dev-dependencies]
-indoc = "2"
 
 [features]
 assembly_probe = []

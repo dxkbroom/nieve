@@ -1,0 +1,87 @@
+struct ReadFailure {}
+
+function run<T, effect E>(_ action: function() -> T effects E) -> T effects E {
+    action()
+}
+
+function read() -> Int throws ReadFailure {
+    throw(ReadFailure())
+}
+
+function read_through_callback() -> Int throws ReadFailure {
+    run(read)
+}
+
+function read_through_lambda() -> Int throws ReadFailure {
+    run { read() }
+}
+
+function pure_through_callback() -> Int {
+    run { 3 }
+}
+
+function catch_effects<T, effect E>(
+    _ action: function() -> T effects E
+) -> Result<T, errors_of(E)> effects without_errors(E) {
+    try { action() }
+}
+
+function catch_callback() -> Result<Int, ReadFailure> {
+    catch_effects(read)
+}
+
+function repeated<T, effect E>(_ count: Int, _ action: function() -> T effects E) -> T {
+    if less_than(count, 1) {
+        action()
+    } else {
+        repeated(subtract(count, 1), action)
+    }
+}
+
+function nested_result() -> Result<Result<Int, ReadFailure>, Never> {
+    try { try { read() } }
+}
+
+function repeat_read() -> Int throws ReadFailure {
+    repeated(3, read)
+}
+
+function map_read(_ input: Option<Int>) -> Option<Int> throws ReadFailure {
+    input.map { add($0, read()) }
+}
+
+function rethrow(_ report: Report<ReadFailure>) -> Never throws ReadFailure {
+    throw(report)
+}
+
+function widen_value(_ value: Int) -> Int | String {
+    widen<Int | String>(value)
+}
+
+function inferred_read() -> Int {
+    throw(ReadFailure())
+}
+
+function inferred_callback_result() -> Result<Int, ReadFailure> {
+    try(inferred_read)
+}
+
+function inferred_lambda_result() -> Result<Int, ReadFailure> {
+    try { inferred_read() }
+}
+
+function recursive_read(_ stop: Bool) -> Int {
+    if stop {
+        throw(ReadFailure())
+    } else {
+        run { recursive_helper() }
+    }
+}
+
+function recursive_helper() -> Int {
+    recursive_read(true)
+}
+
+function recursive_callback_result() -> Result<Int, ReadFailure> {
+    try(recursive_helper)
+}

@@ -337,6 +337,13 @@ fn associated_types(node: Node<'_>, source: &str) -> Vec<(Text, TypeName)> {
     .collect()
 }
 
+fn effect_application(node: Node<'_>, source: &str) -> Option<super::EffectApplication> {
+    Some(super::EffectApplication {
+        operator: field(node, "operator", source)?,
+        operand: field(node, "operand", source)?,
+    })
+}
+
 fn effect_spec(node: Node<'_>, source: &str) -> EffectSpec {
     let mut cursor = node.walk();
     let set = node
@@ -346,6 +353,12 @@ fn effect_spec(node: Node<'_>, source: &str) -> EffectSpec {
     EffectSpec {
         span: node.byte_range(),
         suspends: set.child_by_field_name("suspends").is_some(),
+        application: children(node, "effect_application", |node| {
+            effect_application(node, source)
+        })
+        .into_iter()
+        .flatten()
+        .next(),
         errors: type_field(set, "errors", source),
         projection: node
             .child_by_field_name("projection")
@@ -454,6 +467,17 @@ fn function(node: Node<'_>, source: &str) -> Function {
         public: node.child_by_field_name("visibility").is_some(),
         name: field(node, "name", source),
         type_parameters: type_parameters(node, source),
+        effect_parameters: node
+            .child_by_field_name("type_parameters")
+            .map(|list| {
+                children(list, "effect_parameter", |parameter| {
+                    field(parameter, "name", source)
+                })
+                .into_iter()
+                .flatten()
+                .collect()
+            })
+            .unwrap_or_default(),
         parameters: node
             .child_by_field_name("parameters")
             .map(|list| children(list, "parameter", |node| parameter(node, source)))
@@ -1053,6 +1077,19 @@ fn type_field(node: Node<'_>, name: &str, source: &str) -> Option<TypeName> {
 
 fn type_name(node: Node<'_>, source: &str) -> Option<TypeName> {
     let span = node.byte_range();
+    if let Some(application) = children(node, "effect_application", |node| {
+        effect_application(node, source)
+    })
+    .into_iter()
+    .flatten()
+    .next()
+    {
+        return Some(TypeName {
+            span,
+            kind: TypeKind::EffectApplication(application),
+        });
+    }
+
     if let Some(left) = node.child_by_field_name("left") {
         let right = node.child_by_field_name("right")?;
         let mut members = Vec::new();

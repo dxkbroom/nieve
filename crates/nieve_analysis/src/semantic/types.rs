@@ -97,6 +97,7 @@ include!(concat!(env!("OUT_DIR"), "/primitive_display.rs"));
 pub(crate) enum Type {
     Builtin(Primitive),
     Hole,
+    EffectErrors(Name),
     Applied(Primitive, Arc<[Type]>),
     Struct(Arc<NominalType>),
     Enum(Arc<NominalType>),
@@ -405,13 +406,7 @@ impl EffectSet {
     }
 
     pub(super) fn insert_projection(&mut self, projection: Name) {
-        match self
-            .projections
-            .binary_search_by_key(&projection.as_str(), |name| name.as_str())
-        {
-            Ok(_) => {}
-            Err(index) => self.projections.insert(index, projection),
-        }
+        self.insert_projection_with_bounds(projection, false, false);
     }
 
     pub(super) fn insert_projection_with_bounds(
@@ -420,12 +415,27 @@ impl EffectSet {
         non_suspending: bool,
         infallible: bool,
     ) {
-        self.insert_projection(projection);
-        if non_suspending && !self.non_suspending.contains(&projection) {
-            self.non_suspending.push(projection);
-        }
-        if infallible && !self.infallible.contains(&projection) {
-            self.infallible.push(projection);
+        match self
+            .projections
+            .binary_search_by_key(&projection.as_str(), |name| name.as_str())
+        {
+            Ok(_) => {
+                if !non_suspending {
+                    self.non_suspending.retain(|name| *name != projection);
+                }
+                if !infallible {
+                    self.infallible.retain(|name| *name != projection);
+                }
+            }
+            Err(index) => {
+                self.projections.insert(index, projection);
+                if non_suspending {
+                    self.non_suspending.push(projection);
+                }
+                if infallible {
+                    self.infallible.push(projection);
+                }
+            }
         }
     }
 
@@ -461,10 +471,13 @@ impl EffectSet {
 
     pub(super) fn within(&self, allowed: &Self) -> bool {
         (!self.suspends || allowed.suspends)
-            && self
-                .projections
-                .iter()
-                .all(|projection| allowed.projections.contains(projection))
+            && self.projections.iter().all(|projection| {
+                allowed.projections.contains(projection)
+                    && (!allowed.infallible.contains(projection)
+                        || self.infallible.contains(projection))
+                    && (!allowed.non_suspending.contains(projection)
+                        || self.non_suspending.contains(projection))
+            })
             && self
                 .errors
                 .iter()
@@ -479,6 +492,45 @@ impl EffectSet {
             .retain(|name| !result.non_suspending.contains(name));
         result.non_suspending.clear();
         result.infallible.clone_from(&result.projections);
+        result
+    }
+
+    pub(super) fn masks_errors(&self, projection: Name) -> bool {
+        self.infallible.contains(&projection)
+    }
+
+    pub(super) fn errors_type(&self) -> Type {
+        Type::union(
+            self.errors.iter().cloned().chain(
+                self.projections
+                    .iter()
+                    .filter(|name| !self.infallible.contains(name))
+                    .map(|&name| Type::EffectErrors(name)),
+            ),
+        )
+    }
+
+    pub(super) fn apply_arguments(&self, arguments: &[(Name, EffectSet)]) -> Self {
+        if arguments.is_empty() {
+            return self.clone();
+        }
+        let mut result = self.clone().with_errors(
+            self.iter()
+                .flat_map(|error| error.apply_effect_arguments(arguments).members().to_vec())
+                .filter(|error| !error.is_never()),
+        );
+        result.clear_projections();
+        for &projection in &self.projections {
+            if let Some((_, effect)) = arguments.iter().find(|(name, _)| *name == projection) {
+                if self.infallible.contains(&projection) {
+                    result.merge(&effect.without_errors());
+                } else {
+                    result.merge(effect);
+                }
+            } else {
+                result.copy_projection(self, projection);
+            }
+        }
         result
     }
 
@@ -600,7 +652,9 @@ impl Type {
 
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
-            Self::Builtin(_) | Self::Hole | Self::EntityRef(..) => Some(self.clone()),
+            Self::Builtin(_) | Self::Hole | Self::EntityRef(..) | Self::EffectErrors(_) => {
+                Some(self.clone())
+            }
             Self::Trait(trait_type) => trait_type
                 .map_types(|ty| ty.substitute(types))
                 .map(|ty| Self::Trait(Arc::new(ty))),
@@ -652,6 +706,54 @@ impl Type {
 }
 
 impl Type {
+    pub(super) fn apply_effect_arguments(&self, arguments: &[(Name, EffectSet)]) -> Self {
+        if arguments.is_empty() {
+            return self.clone();
+        }
+        let apply = |ty: &Self| ty.apply_effect_arguments(arguments);
+        match self {
+            Self::EffectErrors(name) => arguments
+                .iter()
+                .find(|(parameter, _)| parameter == name)
+                .map_or_else(|| self.clone(), |(_, effect)| effect.errors_type()),
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => {
+                self.with_nominal_arguments(shape.arguments.iter().map(apply).collect())
+            }
+            Self::Applied(primitive, types) => {
+                Self::Applied(*primitive, types.iter().map(apply).collect())
+            }
+            Self::Function(function) => Self::function(
+                function
+                    .parameters
+                    .iter()
+                    .map(|parameter| FunctionParam {
+                        ty: apply(&parameter.ty),
+                        ..parameter.clone()
+                    })
+                    .collect(),
+                apply(&function.return_type),
+                function.effects.apply_arguments(arguments),
+            )
+            .with_contracts(
+                function
+                    .contracts
+                    .map_types(|ty| Some(apply(ty)))
+                    .expect("total substitution"),
+            ),
+            Self::Trait(trait_type) => Self::Trait(Arc::new(
+                trait_type
+                    .map_types(|ty| Some(apply(ty)))
+                    .expect("total substitution"),
+            )),
+            Self::Associated { subject, name } => Self::Associated {
+                subject: subject.as_deref().map(|ty| Box::new(apply(ty))),
+                name: *name,
+            },
+            Self::Union(members) => Self::union(members.iter().map(apply)),
+            _ => self.clone(),
+        }
+    }
+
     pub(super) fn partially_substitute(&self, types: &[Option<Self>]) -> Self {
         self.substitute_partial(types, None)
     }
@@ -747,6 +849,9 @@ impl Type {
 
 impl Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Self::EffectErrors(name) = self {
+            return write!(f, "errors_of({name})");
+        }
         if let Self::Applied(name, arguments) = self {
             write!(f, "{}<", primitive_display_name(name.hook()))?;
             for (index, argument) in arguments.iter().enumerate() {
@@ -817,6 +922,7 @@ impl Display for Type {
             | Self::Function(_)
             | Self::Union(_)
             | Self::Trait(_)
+            | Self::EffectErrors(_)
             | Self::Associated { .. } => unreachable!(),
         })
     }
@@ -897,5 +1003,57 @@ mod tests {
             ty.substitute(&[Some(error("Timeout", 2))]),
             Some(substituted)
         );
+    }
+}
+
+#[cfg(test)]
+mod effect_algebra_tests {
+    use super::*;
+
+    #[test]
+    fn errors_of_projects_the_substituted_error_union() {
+        let name = Name::new("E");
+        let left = Type::Builtin(Primitive::Bool);
+        let right = Type::Builtin(Primitive::String);
+        let mut variable = EffectSet::default();
+        variable.insert_projection(name);
+        assert_eq!(
+            format!("{}", variable.errors_type()),
+            format!("errors_of({name})")
+        );
+
+        let mut actual: EffectSet = [left.clone(), right.clone()].into_iter().collect();
+        actual.suspends = true;
+        let projected = variable
+            .errors_type()
+            .apply_effect_arguments(&[(name, actual)]);
+        assert_eq!(projected, Type::union([left, right]));
+    }
+
+    #[test]
+    fn without_errors_keeps_suspension_after_handling() {
+        let name = Name::new("E");
+        let error = Type::Builtin(Primitive::Bool);
+        let mut variable = EffectSet::default();
+        variable.insert_projection(name);
+        let mut actual: EffectSet = [error.clone()].into_iter().collect();
+        actual.suspends = true;
+        let arguments = [(name, actual)];
+        assert_eq!(
+            variable.errors_type().apply_effect_arguments(&arguments),
+            error
+        );
+
+        let residual = variable.without_errors();
+        assert!(residual.errors_type().is_never());
+        assert!(residual.within(&variable));
+        assert!(!variable.within(&residual));
+        let applied = residual.apply_arguments(&arguments);
+        assert!(applied.may_suspend());
+        assert!(!applied.may_throw());
+
+        let mut joined = residual;
+        joined.merge(&variable);
+        assert_eq!(joined, variable);
     }
 }

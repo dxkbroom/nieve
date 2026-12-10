@@ -28,6 +28,8 @@
 (enum_field name: (identifier) @property)
 (boolean) @keyword
 (type_parameters (identifier) @type)
+(effect_parameter name: (identifier) @type)
+(effect_application operator: (identifier) @function.builtin operand: (identifier) @type)
 (function_declaration name: (identifier) @function)
 "self" @variable.parameter
 (inherent_impl (type_name name: [(identifier) (qualified_name)] @type))

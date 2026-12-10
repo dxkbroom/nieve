@@ -207,11 +207,13 @@ const INTRINSIC_NAMES: &[&str] = &[
     "collection.next",
     "collection.push",
     "collection.size",
+    "context.provide",
     "contract.is",
     "contract.negated",
     "control.is",
     "control.not",
     "control.throw",
+    "control.throw_report",
     "control.try",
     "control.try_report",
     "derive.memberwise",
@@ -249,11 +251,15 @@ const INTRINSIC_NAMES: &[&str] = &[
     "result.map",
     "result.map_err",
     "result.or_throw",
+    "result.or_throw_report",
     "result.unwrap_or",
     "string.concat",
     "string.equals",
     "string.hash",
     "string.less_than",
+    "type.convert",
+    "type.narrow",
+    "type.widen",
     "uint64.hash_mix",
 ];
 
@@ -338,7 +344,7 @@ mod tests {
         );
         let mut analyzed = Analyzed::source("");
         analyzed.edit_bundled(|source| {
-            if !source.contains("compiler::intrinsic(\"control.try\")") {
+            if !source.contains("pub function try<T, effect E>(") {
                 return source.to_owned();
             }
             source.to_owned()

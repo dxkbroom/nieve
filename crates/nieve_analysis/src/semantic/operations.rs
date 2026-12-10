@@ -270,6 +270,7 @@ impl Operations {
             | Type::Function(_)
             | Type::Union(_)
             | Type::Associated { .. }
+            | Type::EffectErrors(_)
             | Type::EntityRef(..) => {
                 return None;
             }

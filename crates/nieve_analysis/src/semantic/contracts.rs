@@ -237,7 +237,6 @@ pub(super) fn decode(
     annotations: &[Annotation],
     slots: &[Slot<'_>],
     return_type: Option<&Type>,
-    intrinsic: Option<super::lang::CallableRole>,
     allows_negation: bool,
     mut resolve: impl FnMut(&TypeName) -> Option<Type>,
 ) -> (Vec<DeclaredContract>, Vec<Diagnostic>) {
@@ -253,16 +252,7 @@ pub(super) fn decode(
         }
         .ok_or("arguments do not match the declared contract signature")
         .and_then(|[first, second]| match signature.role {
-            schema::Role::CallsInPlace => calls_in_place(
-                schema,
-                first,
-                second,
-                slots,
-                matches!(
-                    intrinsic,
-                    Some(super::lang::CallableRole::Try | super::lang::CallableRole::TryReport)
-                ),
-            ),
+            schema::Role::CallsInPlace => calls_in_place(schema, first, second, slots),
             schema::Role::Implies => implication(
                 schema,
                 first,
@@ -310,14 +300,13 @@ fn calls_in_place(
     action: &Expr,
     count: &Expr,
     slots: &[Slot<'_>],
-    deferred_intrinsic: bool,
 ) -> Result<Contract, &'static str> {
     let Expr::Name(name) = action else {
         return Err("the callback argument must name a parameter");
     };
     let slot = parameter_slot(name.text, slots)
         .ok_or("the named callback is not a unique parameter of this callable")?;
-    if !deferred_intrinsic && !matches!(slots[slot].ty, Some(Type::Function(_))) {
+    if !matches!(slots[slot].ty, Some(Type::Function(_))) {
         return Err("the named parameter must have a function type");
     }
     let count = ConstValue::read(count, &|_| None)

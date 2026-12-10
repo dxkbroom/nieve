@@ -98,8 +98,10 @@ impl Eq for Parameter {}
 pub(crate) struct FunctionInfo {
     pub(crate) phase: crate::ast::CallablePhase,
     pub(super) comptime: bool,
+    pub(super) prefers_specific_overload: bool,
     pub(super) public: bool,
     pub(super) type_parameters: Vec<Name>,
+    pub(super) effect_parameters: Vec<(Name, super::types::EffectSet)>,
     pub(super) parameters: Vec<Parameter>,
     pub(super) bindings: HashMap<Name, Option<usize>>,
     pub(super) return_type: Option<Type>,
@@ -117,6 +119,44 @@ pub(crate) struct FunctionInfo {
 }
 
 impl FunctionInfo {
+    pub(crate) fn generic_effect(&self, name: Name) -> Option<&super::types::EffectSet> {
+        self.effect_parameters
+            .iter()
+            .find_map(|(parameter, effects)| (*parameter == name).then_some(effects))
+    }
+
+    pub(super) fn defers_argument(&self, slot: usize) -> bool {
+        self.handles_callback_errors(slot)
+            && self.contracts.iter().any(|declaration| {
+                matches!(
+                    declaration.contract,
+                    super::contracts::Contract::CallsInPlace {
+                        slot: parameter,
+                        count: super::contracts::InvocationCount::ExactlyOnce,
+                    } if parameter == slot
+                )
+            })
+            && matches!(self.parameters[slot].ty.as_ref(),
+                Some(Type::Function(function)) if function.parameters.is_empty())
+    }
+
+    pub(super) fn handles_callback_errors(&self, slot: usize) -> bool {
+        let Some(Type::Function(callback)) = self
+            .parameters
+            .get(slot)
+            .and_then(|parameter| parameter.ty.as_ref())
+        else {
+            return false;
+        };
+        self.effect_clause.as_ref().is_some_and(|effects| {
+            callback
+                .effects
+                .projections
+                .iter()
+                .any(|&projection| effects.masks_errors(projection))
+        })
+    }
+
     pub(super) fn has_compile_time_body(&self) -> bool {
         self.comptime
             || matches!(
@@ -127,13 +167,6 @@ impl FunctionInfo {
 
     pub(crate) fn parameter_reference(&self, name: Name) -> Option<DefKey> {
         self.parameters[*self.bindings.get(&name)?.as_ref()?].binding_id
-    }
-
-    pub(super) fn propagates_callback_throws(&self) -> bool {
-        matches!(
-            self.role,
-            Some(CallableRole::OptionMap | CallableRole::ResultMap | CallableRole::ResultMapErr)
-        )
     }
 
     /// The key of a declared callable; `None` for struct builders and file-level bodies.

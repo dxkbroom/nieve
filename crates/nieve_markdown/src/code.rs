@@ -218,7 +218,11 @@ mod tests {
             }
         "#};
         let lines = format("nieve", source).unwrap();
-        let joined = lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n");
+        let joined = lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(joined.contains("struct UploadChunk"));
 
         let highlights = highlights(source).unwrap();
@@ -233,9 +237,11 @@ mod tests {
         assert!(has("init", HighlightKind::Keyword));
         assert!(has("Self", HighlightKind::Type));
         let param = source.find("init(offset").unwrap() + "init(".len();
-        assert!(highlights.iter().any(|item| {
-            item.span.start == param && item.kind == HighlightKind::Parameter
-        }));
+        assert!(
+            highlights
+                .iter()
+                .any(|item| { item.span.start == param && item.kind == HighlightKind::Parameter })
+        );
         assert!(!has("UploadChunk", HighlightKind::Function));
     }
 
@@ -243,8 +249,13 @@ mod tests {
     fn still_wraps_expression_only_fences() {
         let highlights = highlights("choose(first: 1, second: 2)\n").unwrap();
         assert!(highlights.iter().any(|item| {
-            item.kind == HighlightKind::Function && &"choose(first: 1, second: 2)\n"[item.span.clone()] == "choose"
+            item.kind == HighlightKind::Function
+                && &"choose(first: 1, second: 2)\n"[item.span.clone()] == "choose"
         }));
-        assert!(highlights.iter().any(|item| item.kind == HighlightKind::Number));
+        assert!(
+            highlights
+                .iter()
+                .any(|item| item.kind == HighlightKind::Number)
+        );
     }
 }
