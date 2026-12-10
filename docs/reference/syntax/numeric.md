@@ -53,3 +53,10 @@ const VALID_MASK = #:fits_mask(0xff);
 An annotation checks compatibility with the literal's own type. For example,
 `let port: UInt16 = 8080;` is a type error. Write `let port = #:UInt16(8080);` and let the typed
 literal determine the binding type.
+
+## Numbers in text
+
+Every bundled number type implements `Display` and `Debug`, so `"\(count)"` works for any of them.
+Integers take `radix`, `prefix`, `sign`, `width`, `fill` and `align` in a hole, and floats take
+`places`. A float shows the shortest text that reads back as the same value; `Display` writes `1`
+for `1.0` and `Debug` keeps the `.0`. See [text types](text.md#formatting-labels).

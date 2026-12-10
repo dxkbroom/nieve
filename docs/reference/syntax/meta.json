@@ -30,6 +30,7 @@
     "mutation",
     "numeric",
     "string",
+    "text",
     "collection",
     "comment"
   ]

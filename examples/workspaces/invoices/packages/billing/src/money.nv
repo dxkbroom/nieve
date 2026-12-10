@@ -1,0 +1,52 @@
+// An amount of money with its own Display and its own interpolation label.
+#![scope::import(nv::op, members: [interpolate])]
+#![scope::import(nv::text, types: [StringBuilder])]
+
+pub enum Currency {
+    Usd,
+    Eur,
+}
+
+impl Currency {
+    pub function code(self) -> String {
+        match self {
+            .Usd -> "USD",
+            .Eur -> "EUR",
+        }
+    }
+}
+
+pub struct Money {
+    major: Int,
+    minor: Int,
+    currency: Currency,
+}
+
+pub impl Display for Money {
+    function display(self, into var out: StringBuilder) -> Unit {
+        out.append(self.currency.code());
+        out.append(" ");
+        interpolate(&out, self.major);
+        out.append(".");
+        interpolate(&out, self.minor, width: 2, fill: '0');
+    }
+}
+
+// A labeled overload: \(price, symbol: true) writes "$19.05" or "EUR 19.05".
+pub impl interpolate for StringBuilder {
+    function interpolate(var self, _ value: Money, symbol: Bool) -> Unit {
+        match value.currency {
+            .Usd -> {
+                if symbol {
+                    self.append("$");
+                } else {
+                    self.append("USD ");
+                };
+            },
+            .Eur -> self.append("EUR "),
+        };
+        interpolate(&self, value.major);
+        self.append(".");
+        interpolate(&self, value.minor, width: 2, fill: '0');
+    }
+}

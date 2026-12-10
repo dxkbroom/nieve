@@ -162,6 +162,12 @@ let value = #:BigInt(999999999999999999999999999999);
 let price = #:Decimal(0.1);
 ```
 
+A literal callable receives source text, so its argument cannot contain `\(` holes
+(`nv::semantic::literal_argument`). Interpolated typed text, `Sql "select \(id)"`, does not call a
+literal: the type implements `FromInterpolation` and builds the value from fixed text parts and
+holes at run time, and `InterpolationSegments` can check the fixed parts at compile time. Without
+holes, `T "text"` still prefers a visible `literal` that returns `T`.
+
 Overload resolution uses the selected family, labels, arity, generic arguments, source argument
 categories and semantic constraints. Do not invoke several parsers as probes and select whichever
 accepts the input. Ambiguity is diagnosed; ranking between source-aware and evaluated arguments
@@ -248,8 +254,10 @@ symbols.
 
 ## 9. Open decisions
 
-Exact literal declaration grammar, type-associated extension/coherence policy, source-aware argument
-types, eligibility and materializability, composite and interpolated literals, error-to-diagnostic
+Interpolated literals are settled: they lower to `FromInterpolation` builders, not literal calls
+(`4). Still open: exact literal declaration grammar, type-associated extension/coherence policy,
+source-aware argument types, eligibility and materializability, composite literals,
+error-to-diagnostic
 conversion, overload ranking, default evaluation, phase order, imports and bootstrap availability,
 and language-service registration. The syntax direction and separation from expected-type-driven
 interpretation are accepted; domain types and callback APIs remain illustrative.

@@ -1,0 +1,48 @@
+// A query whose interpolated values become bound parameters, never query text.
+#![scope::import(nv::text, types: [StringBuilder])]
+
+pub enum SqlValue {
+    Text(String),
+    Number(Int),
+}
+
+pub struct Sql {
+    text: String,
+    binds: Vec<SqlValue>,
+}
+
+pub struct SqlBuilder {
+    var text: StringBuilder,
+    var binds: Vec<SqlValue>,
+}
+
+pub impl InterpolationBuilder for SqlBuilder {
+    function append_literal(var self, _ text: String) -> Unit {
+        self.text.append(text);
+    }
+}
+
+pub impl FromInterpolation for Sql {
+    type Builder = SqlBuilder;
+    effect Build = ;
+
+    function begin(literal_length: Int, interpolations: Int) -> SqlBuilder {
+        SqlBuilder(text: StringBuilder::new(capacity: literal_length), binds: [])
+    }
+
+    function finish(_ builder: SqlBuilder) -> Sql {
+        Sql(text: builder.text.build(), binds: builder.binds)
+    }
+}
+
+pub impl nv::op::interpolate for SqlBuilder {
+    function interpolate(var self, _ value: String) -> Unit {
+        self.text.append("?");
+        self.binds.push(SqlValue::Text(value));
+    }
+
+    function interpolate(var self, _ value: Int) -> Unit {
+        self.text.append("?");
+        self.binds.push(SqlValue::Number(value));
+    }
+}

@@ -12,6 +12,8 @@ server binary, restart it with `:LspRestart` so new actions show up.
 | Kind | When | Action |
 | :--- | :--- | :--- |
 | Quick fix | A diagnostic with a known repair | Import a missing name, rename a constant, or qualify an ambiguous call |
+| Quick fix | `redundant_interpolation` | Replace `"\(s)"` with `s` |
+| Quick fix | `not_interpolatable` | Wrap the value in `debug(...)` |
 | Refactor | On a callable that throws | Add the inferred `throws` clause, or omit an explicit one so effects stay inferred |
 | Refactor | On a `let` binding | Add the inferred type annotation, or omit an explicit `: Type` so the type stays inferred |
 
