@@ -1,0 +1,36 @@
+struct Label {
+    text: String,
+}
+
+#[meta::targets([.Statement])]
+attribute checked(_ value: Label);
+
+literal label(_ source: nv::lang::literals::TextLiteral) -> Label {
+    #[checked(#:label("example"))]
+    let text = nv::lang::literals::decode_text(source);
+    Label(text: text)
+}
+
+function label_value() -> Label {
+    Label "release"
+}
+
+function notes() -> nv::text::Markdown {
+    #:md("**Release**")
+}
+
+function builder() -> nv::text::StringBuilder {
+    nv::text::StringBuilder(parts: ["release"])
+}
+
+struct Tagged<T> {
+    text: String,
+}
+
+literal tagged<T>(_ source: nv::lang::literals::TextLiteral) -> Tagged<T> {
+    Tagged<T>(text: nv::lang::literals::decode_text(source))
+}
+
+function tagged_value() -> Tagged<Int> {
+    Tagged<Int> "release"
+}

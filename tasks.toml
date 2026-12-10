@@ -42,11 +42,7 @@ run = "cargo clean"
 [fmt]
 description = "Format Rust, Markdown, and TOML"
 alias = ["format"]
-run = [
-  "cargo fmt --all",
-  "rumdl fmt",
-  "tombi format"
-]
+run = ["cargo fmt --all", "rumdl fmt", "tombi format"]
 
 [lint]
 description = "Lint TOML, Markdown and Rust"

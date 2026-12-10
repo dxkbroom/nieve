@@ -61,7 +61,7 @@ pub(super) fn complete<'a>(
         let Some(parameter) = call::parameter_at(parameters, index) else {
             continue;
         };
-        let Some(label) = call::external_label(parameter, source) else {
+        let Some(label) = call::external_label(parameter, definition) else {
             continue;
         };
         let Some(name) = definition.get(label.byte_range()) else {
@@ -199,6 +199,46 @@ function main() -> Int {
     }
 
     #[test]
+    fn skips_positional_parameters_declared_in_other_files() {
+        use indoc::indoc;
+
+        let marked = indoc! {"
+            #![scope::import(money, types: [Money])]
+
+            function total(_ price: Money, _ shipping: Money) -> Money {
+                add(price, ¦shipping)
+            }
+        "};
+        let offset = marked.find('¦').unwrap();
+        let main = marked.replace('¦', "");
+        let analyzed = crate::test_support::Analyzed::package(
+            &[
+                ("/shop/package.nv", "#![project::package(shop)]"),
+                ("/shop/src/main.nv", &main),
+                (
+                    "/shop/src/money.nv",
+                    indoc! {"
+                        pub struct Money { cents: Int }
+                        pub impl nv::op::add for Money {
+                            function add(self, _ rhs: Money) -> Money { self }
+                        }
+                    "},
+                ),
+            ],
+            "/shop",
+        );
+        let file = analyzed.file("src/main.nv");
+        let labels: Vec<_> = analyzed
+            .analysis()
+            .completions(&analyzed.sources(), file, offset)
+            .into_iter()
+            .filter(|item| matches!(item.kind, SymbolKind::ArgumentLabel))
+            .map(|item| item.name)
+            .collect();
+        assert!(labels.is_empty(), "{labels:?}");
+    }
+
+    #[test]
     fn completes_labels_for_enum_record_variants() {
         let cases = [
             ("Event::Moved(¦)", &["x", "y"][..]),
@@ -230,4 +270,3 @@ function main() -> Int {
         }
     }
 }
-

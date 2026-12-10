@@ -23,6 +23,11 @@ function resume_delay() -> Int {
 }
 ```
 
+The bundled memberwise initializer template supplies a constructor for a struct that
+declares no initializer. Field names label the arguments and field defaults supply omitted
+values. Find the declaration behind a constructor's argument label at the corresponding
+field.
+
 Named construction uses labeled arguments, the same form [enums](enum.md) use for named-field
 variants: `RetryPolicy(max_attempts: 5)` and `Event::Moved(x: 0, y: 0)`.
 

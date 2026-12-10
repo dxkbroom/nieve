@@ -1,0 +1,9 @@
+#![scope::import(load(find("catalog")), members: [value])]
+
+searcher find(_ key: String) -> nv::lang::resources::Resource {
+    nv::lang::resources::find(key)
+}
+
+loader load(_ source: nv::lang::resources::Resource) -> nv::lang::resources::CodeObject {
+    nv::lang::resources::module(nv::lang::resources::read(source))
+}

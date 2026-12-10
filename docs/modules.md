@@ -73,9 +73,15 @@ brings the public overloads of each selected name into the importing file. Funct
 are private to their file. Importing a name that is already in scope is an error. A sibling file
 that uses the same function declares its own import.
 
-Neovim completion offers the import directive, module paths, and public member names while you type.
-The code actions menu offers a quick fix when a public function in the package can resolve an
-unknown name.
+The bundled `nv::lang::scope` module declares `scope::import` as an attribute. The first
+argument names a module. The `types:` and `members:` overloads restrict their lists to names
+from that module. Use `as: "Ports"` to introduce a qualifier for the module.
+
+Neovim completion reads the declared parameter labels and reference types. It offers module
+paths and the public names that fit the selected argument. A selected name refers to the
+declaration or overload set in that module, even when the importing file has a similarly named
+declaration. The code actions menu offers a quick fix when a public function in the package can
+resolve an unknown name.
 
 ## Decentralized packages
 
@@ -141,8 +147,9 @@ Use `#![scope::import(printing::press, as: Press)]` to bind a module alias. For 
 file. Import the operation identity separately to use `resize(...)`.
 
 The frontend bundles [the `nv` package](../crates/nieve_core_lib/nv/src/prelude.nv). Its source
-declares the curated prelude, literal default type names, public aliases, and core operation
-signatures. A restricted bootstrap lets the bundled package bind primitive type and callable hooks.
+declares the curated prelude, public aliases, and core operation signatures. The types used for
+unqualified literals declare their [language roles](reference/syntax/lang_items.md) beside the type
+definitions. A restricted bootstrap lets the bundled package bind primitive type and callable hooks.
 The public API is analyzed alongside ordinary modules.
 
 Everything Nieve ships lives under `nv`; there is no separate standard library. The modules are:

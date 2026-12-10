@@ -38,8 +38,14 @@ initializers `[]` and `[:]` need type arguments from a prefix or their context.
 | `IndexMap<K, V>` | `Map<K, V>` | Insertion order |
 | `TreeMap<K, V>` | `Map<K, V>` | By key |
 
-Hash-based storage requires the `equals` and `hash` operations on its keys or elements. Tree
-storage requires `less_than`. The operations compare the key or element values.
+`Vec` is a compiler primitive. The other storage types are opaque generic declarations in
+`nv::collections`. Their declared `FromElements` or `FromEntries` conformances determine which
+values the brackets accept.
+
+Hash maps and hash sets require keys or elements that implement `nv::op::Hashable`. Tree maps
+and tree sets require `nv::op::Ordered`. Both traits refine `Equatable`. For example, the
+declaration `pub type HashMap<K, V> when K: nv::op::Hashable;` constrains `K` wherever the type
+is used. A user-defined key can implement `Equatable` and `Hashable` to meet that constraint.
 
 `Collection`, `List`, `Set`, and `Map` are [traits](traits.md). A trait annotation keeps the trait
 as the type of the binding and selects the trait's default storage for a literal. For example,
@@ -68,10 +74,10 @@ Use [`for`](loops.md#iterate-with-for) to iterate over a collection. A map yield
 
 ## Custom collections
 
-A struct can implement the `FromElements` or `FromEntries` trait in the file that declares
-it. Each trait permits one conformance per struct. The associated types specify what the checker
-accepts inside the brackets. Use their names in the construction method’s signature. The checker
-resolves them to the types assigned in that `impl`.
+A type can implement the `FromElements` or `FromEntries` trait like any other [trait](traits.md).
+Each trait permits one conformance per type. The associated types specify what the checker accepts
+inside the brackets. Use their names in the construction method’s signature. The checker resolves
+them to the types assigned in that `impl`.
 
 ### Constructing from elements
 

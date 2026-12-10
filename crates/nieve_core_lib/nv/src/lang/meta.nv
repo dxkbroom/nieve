@@ -1,0 +1,47 @@
+#![scope::import(nv::text, types: [Markdown])]
+
+#[meta::doc(#:md("Where an attribute may be written."))]
+pub enum AttributeTarget {
+    Package,
+    Module,
+    Function,
+    FunctionType,
+    Method,
+    Parameter,
+    Struct,
+    Field,
+    Enum,
+    Variant,
+    Trait,
+    Operation,
+    Implementation,
+    TypeAlias,
+    Constant,
+    Attribute,
+    Statement,
+    MatchArm,
+    Lambda,
+    Diagnostic,
+}
+
+#[meta::targets([.Attribute])]
+pub attribute targets(_ targets: Vec<AttributeTarget>);
+
+#[compiler::lang("documentation")]
+#[meta::targets([.Function, .Method, .Struct, .Field, .Enum, .Variant, .Trait, .Operation,
+    .TypeAlias, .Constant, .Attribute, .Module, .Diagnostic])]
+#[meta::doc(#:md("Attaches Markdown documentation to a declaration."))]
+pub attribute doc(_ text: Markdown);
+
+#[compiler::lang("comptime_function")]
+#[meta::targets([.Function])]
+pub attribute comptime();
+
+pub enum Retention {
+    Compile,
+    Runtime,
+}
+
+#[compiler::lang("attribute_retention")]
+#[meta::targets([.Attribute])]
+pub attribute retention(_ level: Retention);

@@ -1,10 +1,10 @@
-// Text types: `String` for quoted literals and the reserved `Text`.
+// Text types: `String` for quoted literals and `Text` for text values.
 
 #[meta::doc(#:md("The type of double-quoted string literals. Strings accept Unicode characters and escapes."))]
 #[compiler::primitive("string")]
 pub type String;
 
-pub impl nv::op::equals for String {
+pub impl nv::op::Equatable for String {
     #[compiler::intrinsic("string.equals")]
     function equals(self, _ rhs: String) -> Bool;
 }
@@ -14,11 +14,12 @@ pub impl nv::op::concat for String {
     function concat(self, _ rhs: String) -> String;
 }
 
-#[meta::doc(#:md("A built-in name reserved for text. Quoted literals have type `String`."))]
-#[compiler::primitive("text")]
-pub type Text;
+#[meta::doc(#:md("A wrapper for text values. Quoted literals have type `String`."))]
+pub struct Text {
+    value: String,
+}
 
-pub impl nv::op::hash for String {
+pub impl nv::op::Hashable for String {
     #[compiler::intrinsic("string.hash")]
     function hash(self) -> UInt;
 }
@@ -26,4 +27,29 @@ pub impl nv::op::hash for String {
 pub impl nv::op::less_than for String {
     #[compiler::intrinsic("string.less_than")]
     function less_than(self, _ rhs: String) -> Bool;
+}
+
+// Markdown text for declaration documentation.
+pub struct Markdown {
+    source: String,
+}
+
+pub struct StringBuilder {
+    parts: Vec<String>,
+}
+
+#[compiler::lang("default_text_literal")]
+pub literal String(_ source: nv::lang::literals::TextLiteral) -> String {
+    nv::lang::literals::decode_text(source)
+}
+
+#[compiler::lang("documentation_literal")]
+pub literal md(_ source: nv::lang::literals::TextLiteral) -> Markdown {
+    Markdown(source: nv::lang::literals::decode_text(source))
+}
+
+pub impl nv::op::Ordered for String {
+    function less_than(self, _ rhs: String) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
 }

@@ -13,12 +13,14 @@ use nieve_base::{FileId, Name};
 /// The kind of a named file-level item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ItemKind {
+    Attribute,
     Struct,
     Enum,
     Type,
     Trait,
     Constant,
     Operation,
+    Diagnostic,
 }
 
 /// A struct, constant or operation, keyed by file, kind, and name. The ordinal distinguishes
@@ -32,10 +34,15 @@ pub(crate) struct ItemKey {
 }
 
 impl ItemKey {
+    pub(crate) fn attribute(file: usize, name: Name, ordinal: usize) -> Self {
+        Self::new(file, ItemKind::Attribute, name, ordinal)
+    }
+
     /// Give the struct's type parameters an identity shared by its fields and initializers.
     pub(super) fn struct_binder(self) -> FunctionKey {
         debug_assert_eq!(self.kind, ItemKind::Struct);
         FunctionKey {
+            attribute: false,
             file: self.file,
             name: self.name,
             overload: usize::MAX,
@@ -58,6 +65,7 @@ impl ItemKey {
 /// unrelated functions are added or removed around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct FunctionKey {
+    pub(crate) attribute: bool,
     pub(crate) file: FileId,
     pub(crate) name: Name,
     pub(crate) overload: usize,
@@ -78,6 +86,11 @@ pub(crate) enum BodyKey {
 pub(crate) enum DefKey {
     Item(ItemKey),
     Function(FunctionKey),
+    Module(FileId),
+    AttributeSite {
+        owner: BodyKey,
+        offset: usize,
+    },
     BuiltinType {
         module: usize,
         declaration: usize,
@@ -124,6 +137,7 @@ pub(crate) enum DefKey {
 impl DefKey {
     pub(crate) fn defining_file(self, origins: &[super::ModuleOrigin]) -> Option<FileId> {
         match self {
+            Self::Module(file) => Some(file),
             Self::Item(item)
             | Self::AssociatedEffect { owner: item, .. }
             | Self::Field { owner: item, .. }
@@ -133,7 +147,9 @@ impl DefKey {
             | Self::Parameter { owner, .. }
             | Self::Label { owner, .. }
             | Self::TypeParameter { owner, .. } => Some(owner.file),
-            Self::LoopLabel { owner, .. } | Self::Local { owner, .. } => Some(match owner {
+            Self::LoopLabel { owner, .. }
+            | Self::Local { owner, .. }
+            | Self::AttributeSite { owner, .. } => Some(match owner {
                 BodyKey::Function(function) => function.file,
                 BodyKey::Item(item) => item.file,
                 BodyKey::File(file) => file,
@@ -166,6 +182,7 @@ pub(crate) fn function_keys(
         .map(|(file, name)| {
             let overload = seen.entry((file, name)).or_default();
             let key = FunctionKey {
+                attribute: false,
                 file: FileId::new(file),
                 name,
                 overload: *overload,

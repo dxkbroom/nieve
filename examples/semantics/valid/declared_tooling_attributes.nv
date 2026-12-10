@@ -1,0 +1,7 @@
+function sql_service(_ request: String) -> String { request }
+
+#[tooling::embedded(parameter: source, service: sql_service)]
+function query(_ source: String) -> String { source }
+
+#[capability::requires("network")]
+function fetch_rates() -> Int { 1 }

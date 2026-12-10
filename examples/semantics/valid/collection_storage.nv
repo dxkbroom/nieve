@@ -1,4 +1,5 @@
-#![scope::import(nv::op, members: [get, hash])]
+#![scope::import(nv::op, members: [get])]
+#![scope::import(nv::op, types: [Equatable, Hashable])]
 
 function samples() -> Unit {
     let delays = [100, 250, 250];
@@ -11,6 +12,8 @@ function samples() -> Unit {
     let chain = LinkedList [1, 2];
     let set: HashSet<Int> = [1, 2];
     let tree: TreeMap<String, Int> = ["cold": 2];
+    let explicit = HashMap<String, Int> ["hot": 3];
+    let contextual: Deque<Int> = Deque [];
 }
 
 function total(_ values: Collection<Int>) -> Int {
@@ -66,7 +69,7 @@ function run() -> Int {
 }
 
 function fingerprint(_ key: String) -> UInt {
-    hash(key)
+    key.hash()
 }
 
 function concrete_iteration(_ values: Vec<Int>) -> Int {
@@ -75,4 +78,32 @@ function concrete_iteration(_ values: Vec<Int>) -> Int {
         count = add(count, 1);
     }
     count
+}
+
+struct CustomerKey {
+    value: Int,
+}
+
+impl Equatable for CustomerKey {
+    function equals(self, _ rhs: Self) -> Bool {
+        nv::op::equals(self.value, rhs.value)
+    }
+}
+
+impl Hashable for CustomerKey {
+    function hash(self) -> UInt {
+        self.value.hash()
+    }
+}
+
+function customer_records() -> HashMap<CustomerKey, String> {
+    [CustomerKey(value: 1): "one"]
+}
+
+function singleton<T>(_ key: T) -> HashSet<T> when T: nv::op::Hashable {
+    [key]
+}
+
+function equivalent<T>(_ left: T, _ right: T) -> Bool when T: nv::op::Equatable {
+    nv::op::equals(left, right)
 }

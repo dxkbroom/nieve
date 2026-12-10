@@ -2,5 +2,6 @@
 // declares `Path`.
 
 #[meta::doc(#:md("A path used to identify a file or other resource."))]
-#[compiler::primitive("path")]
-pub type Path;
+pub struct Path {
+    value: String,
+}

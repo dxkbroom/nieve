@@ -1,8 +1,8 @@
 # Numeric types
 
-The checker supports built-in numeric types, default numeric literals, and explicit built-in numeric
-interpretation. Exact arithmetic contracts remain open. See the
-[numeric literals reference](reference/syntax/numeric.md) for the supported syntax.
+The checker supports built-in numeric types, default numeric literals, and explicit numeric
+interpretation through bundled and custom literal callables. Exact arithmetic contracts remain
+open. See the [numeric literals reference](reference/syntax/numeric.md) for the supported syntax.
 
 ## 1. Numeric vocabulary
 
@@ -104,16 +104,15 @@ let invalid = widen<UInt64>(small);       // Error: no numeric subtyping implied
 let union = widen<UInt8 | UInt64>(small); // Valid under proposed union rules
 ```
 
-Conceptual signature (constraint spelling illustrative):
+The bundled declaration takes the target type as its parameter and result:
 
-```text
-function widen<Target, Source>(_ value: Source) -> Target
-when Source: SubtypeOf<Target>;
+```nieve
+function widen<Target>(_ value: Target) -> Target;
 ```
 
-The target is explicit and source inferred. `narrow<T>`, `convert<T>` and `is<T>` serve different
-purposes and need separate contracts. Widening is not an assertion, unchecked cast or arithmetic
-promotion. This specification does not promise that widening is representation-free.
+The checker verifies the source against the explicit target. `narrow<T>`, `convert<T>` and `is<T>`
+serve different purposes and need separate contracts. Widening is not an assertion, unchecked cast
+or arithmetic promotion. This specification does not promise that widening is representation-free.
 
 ## 5. Numeric contracts and operations
 

@@ -1,0 +1,21 @@
+#[meta::targets([.Function])]
+attribute describes(
+    _ source: ModuleRef,
+    #[refs::within(source)] types: Vec<TypeRef>,
+    #[refs::within(source)] members: Vec<CallableRef>,
+    parameter: ParamRef,
+    lint: LintRef
+);
+
+#[describes(nv::text, types: [String, Markdown], members: [], parameter: value,
+    lint: nv::semantic::unreachable_code)]
+function inspect(_ value: Int) -> Int { value }
+
+struct Tile {
+    width: Int,
+}
+
+attribute records(_ category: TypeRef);
+
+#[records(Tile)]
+function count() -> Int { 4 }

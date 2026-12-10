@@ -87,30 +87,6 @@ impl Package {
     }
 }
 
-/// The package name a manifest declares, falling back to the root directory name.
-pub(crate) fn name_from_manifest(root: &Path, manifest: &str) -> String {
-    if let Ok(parsed) = crate::parse(manifest)
-        && let Some((_, name)) = parsed
-            .project_directives(manifest)
-            .find(|(directive, _)| *directive == "package")
-    {
-        return name;
-    }
-    // Preserve name discovery for manifests using the proposed extra fields.
-    if let Some(name) = manifest
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("#![project::package("))
-        .map(|line| line.split([',', ')']).next().unwrap_or_default().trim())
-        .find(|name| !name.is_empty())
-    {
-        return name.to_owned();
-    }
-    root.file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("package")
-        .to_owned()
-}
-
 fn check_root(path: &Path, optional: bool) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_dir() => Ok(true),

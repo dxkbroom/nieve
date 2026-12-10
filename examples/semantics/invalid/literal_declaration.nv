@@ -1,0 +1,3 @@
+literal missing_source(_ input: String) -> String {
+    input
+}

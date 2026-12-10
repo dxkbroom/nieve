@@ -1,0 +1,502 @@
+// Diagnostics for names, types, effects and declarations.
+// The analyzer reports each one as `nv::semantic::<name>`.
+
+#[meta::doc(#:md("More than one overload matches a call equally well."))]
+#[diagnostic::level(.Error)]
+pub diagnostic ambiguous_call;
+
+#[meta::doc(#:md("A `for` loop subject has more than one applicable iteration implementation."))]
+#[diagnostic::level(.Error)]
+pub diagnostic ambiguous_iteration;
+
+#[meta::doc(#:md("An attribute is misplaced, repeated, or not permitted for this package."))]
+#[diagnostic::level(.Error)]
+pub diagnostic annotation;
+
+#[meta::doc(#:md("Attribute arguments do not match any signature of the attribute."))]
+#[diagnostic::level(.Error)]
+pub diagnostic annotation_argument;
+
+#[meta::doc(#:md("An attribute is used on a target its declaration does not list."))]
+#[diagnostic::level(.Error)]
+pub diagnostic annotation_target;
+
+#[meta::doc(#:md("A call passes more or fewer arguments than the callable accepts."))]
+#[diagnostic::level(.Error)]
+pub diagnostic argument_count;
+
+#[meta::doc(#:md("An argument label is missing, unexpected, or out of order."))]
+#[diagnostic::level(.Error)]
+pub diagnostic argument_label;
+
+#[meta::doc(#:md("An argument does not have the parameter type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic argument_type;
+
+#[meta::doc(#:md("An assigned value does not have the type of its place."))]
+#[diagnostic::level(.Error)]
+pub diagnostic assignment_type;
+
+#[meta::doc(#:md("An attribute body uses an expression the compile-time evaluator does not support."))]
+#[diagnostic::level(.Error)]
+pub diagnostic attribute_body;
+
+#[meta::doc(#:md("An attribute declaration has an invalid signature."))]
+#[diagnostic::level(.Error)]
+pub diagnostic attribute_declaration;
+
+#[meta::doc(#:md("A binding value does not have its declared type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic binding_type;
+
+#[meta::doc(#:md("The branches of an expression produce incompatible types."))]
+#[diagnostic::level(.Error)]
+pub diagnostic branch_type;
+
+#[meta::doc(#:md("`break` is used outside a loop."))]
+#[diagnostic::level(.Error)]
+pub diagnostic break_outside_loop;
+
+#[meta::doc(#:md("A compile-time callable has no valid compile-time body."))]
+#[diagnostic::level(.Error)]
+pub diagnostic callable_body;
+
+#[meta::doc(#:md("A type argument cannot be inferred from the arguments."))]
+#[diagnostic::level(.Error)]
+pub diagnostic cannot_infer_type_argument;
+
+#[meta::doc(#:md("A variant shorthand does not identify one enum."))]
+#[diagnostic::level(.Error)]
+pub diagnostic cannot_infer_variant;
+
+#[meta::doc(#:md("The element type of a collection literal cannot be inferred."))]
+#[diagnostic::level(.Error)]
+pub diagnostic collection_inference;
+
+#[meta::doc(#:md("A collection literal item does not fit the collection type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic collection_item_type;
+
+#[meta::doc(#:md("A collection literal is built for a type that cannot be constructed from it."))]
+#[diagnostic::level(.Error)]
+pub diagnostic collection_target;
+
+#[meta::doc(#:md("A compile-time callable is not declared at module scope."))]
+#[diagnostic::level(.Error)]
+pub diagnostic compile_callable_owner;
+
+#[meta::doc(#:md("A compile-time helper has an unsupported signature or body."))]
+#[diagnostic::level(.Error)]
+pub diagnostic compile_time_helper;
+
+#[meta::doc(#:md("A composition stage is not a callable that accepts the previous result."))]
+#[diagnostic::level(.Error)]
+pub diagnostic composition_stage;
+
+#[meta::doc(#:md("A condition is not `Bool`."))]
+#[diagnostic::level(.Error)]
+pub diagnostic condition_type;
+
+#[meta::doc(#:md("Constant names use `UPPER_SNAKE_CASE`."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic constant_name;
+
+#[meta::doc(#:md("`continue` is used outside a loop."))]
+#[diagnostic::level(.Error)]
+pub diagnostic continue_outside_loop;
+
+#[meta::doc(#:md("A default argument does not have the parameter type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic default_argument_type;
+
+#[meta::doc(#:md("A default argument refers to a parameter that is not bound yet."))]
+#[diagnostic::level(.Error)]
+pub diagnostic default_parameter_scope;
+
+#[meta::doc(#:md("A field default does not have the field type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic default_type;
+
+#[meta::doc(#:md("A derive template cannot be applied to a field of the implementing type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic derive_field;
+
+#[meta::doc(#:md("A name is bound twice in the same scope or pattern."))]
+#[diagnostic::level(.Error)]
+pub diagnostic duplicate_binding;
+
+#[meta::doc(#:md("A declaration name is already declared in this module."))]
+#[diagnostic::level(.Error)]
+pub diagnostic duplicate_declaration;
+
+#[meta::doc(#:md("A field is declared or supplied twice."))]
+#[diagnostic::level(.Error)]
+pub diagnostic duplicate_field;
+
+#[meta::doc(#:md("A loop label repeats the label of an enclosing loop."))]
+#[diagnostic::level(.Error)]
+pub diagnostic duplicate_loop_label;
+
+#[meta::doc(#:md("A type name is already declared in this module."))]
+#[diagnostic::level(.Error)]
+pub diagnostic duplicate_type;
+
+#[meta::doc(#:md("A type parameter is declared more than once."))]
+#[diagnostic::level(.Error)]
+pub diagnostic duplicate_type_parameter;
+
+#[meta::doc(#:md("An enum variant is declared twice."))]
+#[diagnostic::level(.Error)]
+pub diagnostic duplicate_variant;
+
+#[meta::doc(#:md("An implementation has more effects than the trait method allows."))]
+#[diagnostic::level(.Error)]
+pub diagnostic effect_exceeds_bound;
+
+#[meta::doc(#:md("An effect parameter cannot be inferred from the call."))]
+#[diagnostic::level(.Error)]
+pub diagnostic effect_inference;
+
+#[meta::doc(#:md("A callable throws an error its signature does not declare."))]
+#[diagnostic::level(.Error)]
+pub diagnostic escaping_error;
+
+#[meta::doc(#:md("Overlapping places are used in one call while one of them is writable."))]
+#[diagnostic::level(.Error)]
+pub diagnostic exclusive_access;
+
+#[meta::doc(#:md("`give` is used outside a lambda."))]
+#[diagnostic::level(.Error)]
+pub diagnostic give_outside_lambda;
+
+#[meta::doc(#:md("An assignment targets an immutable place."))]
+#[diagnostic::level(.Error)]
+pub diagnostic immutable_assignment;
+
+#[meta::doc(#:md("A `var self` method is called on a receiver that is not writable."))]
+#[diagnostic::level(.Error)]
+pub diagnostic immutable_receiver;
+
+#[meta::doc(#:md("An `impl` subject is neither a trait nor an operation."))]
+#[diagnostic::level(.Error)]
+pub diagnostic impl_subject;
+
+#[meta::doc(#:md("An implicit `$n` parameter does not belong to the nearest lambda."))]
+#[diagnostic::level(.Error)]
+pub diagnostic implicit_parameter;
+
+#[meta::doc(#:md("An imported name is already in scope."))]
+#[diagnostic::level(.Error)]
+pub diagnostic import_conflict;
+
+#[meta::doc(#:md("An import names a module that is not visible from this package."))]
+#[diagnostic::level(.Error)]
+pub diagnostic import_outside_package;
+
+#[meta::doc(#:md("A type has no initializer accessible from this module."))]
+#[diagnostic::level(.Error)]
+pub diagnostic inaccessible_initializer;
+
+#[meta::doc(#:md("Inherent methods are added to a type defined in another package."))]
+#[diagnostic::level(.Error)]
+pub diagnostic inherent_impl;
+
+#[meta::doc(#:md("Initializer delegation forms a cycle."))]
+#[diagnostic::level(.Error)]
+pub diagnostic initializer_cycle;
+
+#[meta::doc(#:md("`Self` delegation is used outside an initializer body."))]
+#[diagnostic::level(.Error)]
+pub diagnostic invalid_delegation;
+
+#[meta::doc(#:md("`Self` field construction is used outside an initializer body."))]
+#[diagnostic::level(.Error)]
+pub diagnostic invalid_field_construction;
+
+#[meta::doc(#:md("A bodyless callable has no authorized compiler hook or host implementation."))]
+#[diagnostic::level(.Error)]
+pub diagnostic invalid_intrinsic;
+
+#[meta::doc(#:md("A jump leaves a `defer` block."))]
+#[diagnostic::level(.Error)]
+pub diagnostic jump_out_of_defer;
+
+#[meta::doc(#:md("A jump leaves a lambda that has no calls-in-place guarantee."))]
+#[diagnostic::level(.Error)]
+pub diagnostic jump_out_of_lambda;
+
+#[meta::doc(#:md("A lambda has a different number of parameters than its expected function type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic lambda_arity;
+
+#[meta::doc(#:md("A lambda parameter mode differs from the expected parameter mode."))]
+#[diagnostic::level(.Error)]
+pub diagnostic lambda_parameter_mode;
+
+#[meta::doc(#:md("A language role is unknown, duplicated, missing, or declared without permission."))]
+#[diagnostic::level(.Error)]
+pub diagnostic lang_item;
+
+#[meta::doc(#:md("The `else` block of a `let ... else` does not diverge."))]
+#[diagnostic::level(.Error)]
+pub diagnostic let_else_must_diverge;
+
+#[meta::doc(#:md("A literal callable receives arguments that do not match its source form."))]
+#[diagnostic::level(.Error)]
+pub diagnostic literal_argument;
+
+#[meta::doc(#:md("A literal callable has no valid compile-time body."))]
+#[diagnostic::level(.Error)]
+pub diagnostic literal_body;
+
+#[meta::doc(#:md("A literal callable declaration has an unsupported signature."))]
+#[diagnostic::level(.Error)]
+pub diagnostic literal_declaration;
+
+#[meta::doc(#:md("A literal callable rejected its source text."))]
+#[diagnostic::level(.Error)]
+pub diagnostic literal_thrown;
+
+#[meta::doc(#:md("An import calls something other than a loader returning a `CodeObject`."))]
+#[diagnostic::level(.Error)]
+pub diagnostic loader_import;
+
+#[meta::doc(#:md("A writable-place argument is passed without `&`."))]
+#[diagnostic::level(.Error)]
+pub diagnostic missing_ampersand;
+
+#[meta::doc(#:md("An omitted argument has no default in any matching overload."))]
+#[diagnostic::level(.Error)]
+pub diagnostic missing_default;
+
+#[meta::doc(#:md("A construction omits a field that has no default."))]
+#[diagnostic::level(.Error)]
+pub diagnostic missing_field;
+
+#[meta::doc(#:md("The session did not supply a resource the program reads."))]
+#[diagnostic::level(.Error)]
+pub diagnostic missing_resource;
+
+#[meta::doc(#:md("A lambda mixes explicit parameters with implicit `$n` parameters."))]
+#[diagnostic::level(.Error)]
+pub diagnostic mixed_lambda_parameters;
+
+#[meta::doc(#:md("No overload matches a call."))]
+#[diagnostic::level(.Error)]
+pub diagnostic no_match;
+
+#[meta::doc(#:md("A `match` does not cover every value of its subject."))]
+#[diagnostic::level(.Error)]
+pub diagnostic non_exhaustive_match;
+
+#[meta::doc(#:md("A constant is initialized from something other than a literal or an earlier constant."))]
+#[diagnostic::level(.Error)]
+pub diagnostic nonconstant_initializer;
+
+#[meta::doc(#:md("A called expression is not callable."))]
+#[diagnostic::level(.Error)]
+pub diagnostic not_callable;
+
+#[meta::doc(#:md("A `for` loop subject implements neither `Iterable` nor `Iterator`."))]
+#[diagnostic::level(.Error)]
+pub diagnostic not_iterable;
+
+#[meta::doc(#:md("`&` is applied to an expression that is not a writable place."))]
+#[diagnostic::level(.Error)]
+pub diagnostic not_writable_place;
+
+#[meta::doc(#:md("A numeric literal does not fit its target type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic numeric_literal;
+
+#[meta::doc(#:md("A pattern destructures a value whose representation is opaque."))]
+#[diagnostic::level(.Error)]
+pub diagnostic opaque_pattern;
+
+#[meta::doc(#:md("An operations provider does not supply an operation that is in scope."))]
+#[diagnostic::level(.Error)]
+pub diagnostic operation_activation;
+
+#[meta::doc(#:md("An operation overload is not named after its operation."))]
+#[diagnostic::level(.Error)]
+pub diagnostic operation_name;
+
+#[meta::doc(#:md("An operation overload does not take `self` as its first parameter."))]
+#[diagnostic::level(.Error)]
+pub diagnostic operation_receiver;
+
+#[meta::doc(#:md("`$` is used outside a call argument."))]
+#[diagnostic::level(.Error)]
+pub diagnostic partial_hole;
+
+#[meta::doc(#:md("A pattern binding shadows a name already in scope."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic pattern_shadows;
+
+#[meta::doc(#:md("A pattern does not match the type of its subject."))]
+#[diagnostic::level(.Error)]
+pub diagnostic pattern_type;
+
+#[meta::doc(#:md("A pipeline stage has no unlabeled parameter to receive its input."))]
+#[diagnostic::level(.Error)]
+pub diagnostic pipeline_insertion;
+
+#[meta::doc(#:md("A pipeline stage cannot accept the inserted value."))]
+#[diagnostic::level(.Error)]
+pub diagnostic pipeline_stage;
+
+#[meta::doc(#:md("`$$` is used outside a pipeline stage."))]
+#[diagnostic::level(.Error)]
+pub diagnostic pipeline_topic;
+
+#[meta::doc(#:md("A pipeline passes a value to a slot that needs a writable place."))]
+#[diagnostic::level(.Error)]
+pub diagnostic pipeline_var_slot;
+
+#[meta::doc(#:md("A private member is used from another module."))]
+#[diagnostic::level(.Error)]
+pub diagnostic private_member;
+
+#[meta::doc(#:md("Reflecting an attribute value requires evaluating that same value."))]
+#[diagnostic::level(.Error)]
+pub diagnostic reflection_cycle;
+
+#[meta::doc(#:md("Reflection is applied to a type that is not concrete or not of the requested kind."))]
+#[diagnostic::level(.Error)]
+pub diagnostic reflection_target;
+
+#[meta::doc(#:md("A pattern that can fail is used where every value must match."))]
+#[diagnostic::level(.Error)]
+pub diagnostic refutable_pattern;
+
+#[meta::doc(#:md("The reserved root `nv` is bound to another module."))]
+#[diagnostic::level(.Error)]
+pub diagnostic reserved_name;
+
+#[meta::doc(#:md("A resource callable has an unsupported signature or body."))]
+#[diagnostic::level(.Error)]
+pub diagnostic resource_callable;
+
+#[meta::doc(#:md("`return` is used outside a function or initializer body."))]
+#[diagnostic::level(.Error)]
+pub diagnostic return_outside_body;
+
+#[meta::doc(#:md("A returned value does not have the declared return type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic return_type;
+
+#[meta::doc(#:md("A declaration shadows a name the prelude exports."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic shadows_prelude;
+
+#[meta::doc(#:md("An expression may suspend where suspension is forbidden."))]
+#[diagnostic::level(.Error)]
+pub diagnostic suspend_not_allowed;
+
+#[meta::doc(#:md("A `defer` block throws instead of handling its error."))]
+#[diagnostic::level(.Error)]
+pub diagnostic throw_out_of_defer;
+
+#[meta::doc(#:md("An associated type or effect argument is duplicated or unknown."))]
+#[diagnostic::level(.Error)]
+pub diagnostic trait_associated_argument;
+
+#[meta::doc(#:md("A trait bound or constraint is invalid or unsatisfied."))]
+#[diagnostic::level(.Error)]
+pub diagnostic trait_bound;
+
+#[meta::doc(#:md("A trait implementation is incomplete, duplicated, or does not fit the trait."))]
+#[diagnostic::level(.Error)]
+pub diagnostic trait_impl;
+
+#[meta::doc(#:md("Arguments infer different types for one type parameter."))]
+#[diagnostic::level(.Error)]
+pub diagnostic type_argument_conflict;
+
+#[meta::doc(#:md("A type is applied to the wrong number of type arguments."))]
+#[diagnostic::level(.Error)]
+pub diagnostic type_argument_count;
+
+#[meta::doc(#:md("A type alias declaration is incomplete."))]
+#[diagnostic::level(.Error)]
+pub diagnostic type_declaration;
+
+#[meta::doc(#:md("A type test names a type that cannot be tested at run time."))]
+#[diagnostic::level(.Error)]
+pub diagnostic type_test_unsupported;
+
+#[meta::doc(#:md("A typed literal names a target that does not accept it."))]
+#[diagnostic::level(.Error)]
+pub diagnostic typed_literal_annotation;
+
+#[meta::doc(#:md("`&` is passed to a by-value parameter."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unexpected_ampersand;
+
+#[meta::doc(#:md("An effect name or effect operator is unknown in this position."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_effect;
+
+#[meta::doc(#:md("A field name is not declared by the type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_field;
+
+#[meta::doc(#:md("A called function is not declared or imported."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_function;
+
+#[meta::doc(#:md("A typed literal names no visible literal callable, or more than one."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_literal;
+
+#[meta::doc(#:md("A jump names a loop label that no enclosing loop has."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_loop_label;
+
+#[meta::doc(#:md("A module has no member with the imported name."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_member;
+
+#[meta::doc(#:md("A type has no method with the called name."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_method;
+
+#[meta::doc(#:md("A module path does not name a visible module."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_module;
+
+#[meta::doc(#:md("A name cannot be resolved in this scope."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_name;
+
+#[meta::doc(#:md("A type name cannot be resolved in this scope."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_type;
+
+#[meta::doc(#:md("An enum has no variant with the given name or shape."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_variant;
+
+#[meta::doc(#:md("A labeled payload is supplied without labels, or a positional payload with them."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unlabeled_field;
+
+#[meta::doc(#:md("Code follows an expression that never completes."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic unreachable_code;
+
+#[meta::doc(#:md("A `match` arm cannot match because earlier arms cover it."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic unreachable_pattern;
+
+#[meta::doc(#:md("A lambda has no expected function type to check against."))]
+#[diagnostic::level(.Error)]
+pub diagnostic untyped_lambda;
+
+#[meta::doc(#:md("An escaping lambda or partial application retains a writable place."))]
+#[diagnostic::level(.Error)]
+pub diagnostic var_capture_escapes;
+
+#[meta::doc(#:md("A writable-place parameter has a default value."))]
+#[diagnostic::level(.Error)]
+pub diagnostic var_parameter_default;

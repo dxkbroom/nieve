@@ -1,10 +1,10 @@
 //! Editor features that combine the syntax tree with semantic analysis.
 
+pub(crate) mod annotation_argument;
 mod argument_label;
 mod call;
 mod contextual_call;
 mod field_construction;
-mod import_completion;
 mod inlay;
 mod pattern;
 mod signature_help;
@@ -30,30 +30,60 @@ pub struct CallableDeclaration<'a> {
     pub declaration: Cow<'a, str>,
 }
 
-/// Documentation for the built-in type named at `offset`, from syntax alone.
+/// Documentation from the bundled declaration of the built-in type named at `offset`.
 pub fn builtin_type_documentation(
     parsed: &ParsedSource,
     source: &str,
     offset: usize,
 ) -> Option<BuiltinTypeDocumentation> {
+    let mut db = crate::db::Database::default();
+    crate::db::load_core(&mut db);
+    crate::db::builtin_type_documentation_at(&db, parsed, source, offset)
+}
+
+pub(crate) fn builtin_type_at(
+    parsed: &ParsedSource,
+    source: &str,
+    offset: usize,
+    core: &semantic::CoreTypes,
+) -> Option<(semantic::DefKey, String, Range<usize>)> {
     let root = parsed.root();
     if offset >= root.end_byte() {
         return None;
     }
-    let token = root.descendant_for_byte_range(offset, offset + 1)?;
+    let member = root.descendant_for_byte_range(offset, offset + 1)?;
+    let owner = member.parent()?;
+    let token = if owner.kind() == "qualified_name" && member.next_named_sibling().is_none() {
+        owner
+    } else {
+        member
+    };
     let parent = token.parent()?;
     let field = match parent.kind() {
         "type_name" => "name",
-        "numeric_literal" => "type",
+        "typed_literal" if parent.child_by_field_name("type_arguments").is_none() => {
+            let arguments = parent.child_by_field_name("arguments")?;
+            let argument = arguments.named_child(0)?;
+            if arguments.named_child_count() != 1
+                || argument.child_by_field_name("label").is_some()
+                || !matches!(
+                    argument.child_by_field_name("value")?.kind(),
+                    "integer" | "float"
+                )
+            {
+                return None;
+            }
+            "target"
+        }
         _ => return None,
     };
     if token.is_missing() || parent.child_by_field_name(field)? != token {
         return None;
     }
-    let span = token.byte_range();
+    let span = member.byte_range();
     let name = source.get(span.clone())?;
-    let core = semantic::CoreTypes::bundled();
-    let info = core.info(name)?;
+    let path = crate::semantic::normalize(source.get(token.byte_range())?);
+    let info = core.info(&path)?;
     let signature = if info.parameters.is_empty() {
         name.to_owned()
     } else {
@@ -66,11 +96,7 @@ pub fn builtin_type_documentation(
                 .join(", ")
         )
     };
-    Some(BuiltinTypeDocumentation {
-        signature,
-        description: info.description.clone(),
-        span,
-    })
+    Some((info.key(), signature, span))
 }
 
 impl<'a> ModuleAnalysis {
@@ -145,12 +171,20 @@ impl<'a> ModuleAnalysis {
         file: FileId,
         offset: usize,
     ) -> Vec<Completion<'a>> {
+        let (parsed, source) = files[file.index()];
+        if let Some(items) =
+            annotation_argument::complete(parsed.root(), source, offset, file.index(), None, || {
+                (self.model(file.index()), self.scope.as_ref())
+            })
+        {
+            return items;
+        }
         file_completions(
             files,
             file.index(),
             offset,
             self.is_bundled(file.index()),
-            self.package_layout(),
+            || self.model(file.index()),
             || self.model(file.index()),
         )
     }
@@ -165,21 +199,117 @@ impl<'a> ModuleAnalysis {
     }
 }
 
+fn attribute_completions<'a>(
+    model: &semantic::SemanticModel,
+    prefix: &str,
+    range: std::ops::Range<usize>,
+    source: &'a str,
+    bundled: bool,
+    target: Option<semantic::AttributeTarget>,
+) -> Vec<Completion<'a>> {
+    let mut items = Vec::new();
+    if model
+        .visible_attributes
+        .iter()
+        .any(|entry| entry.documentation && target.is_none_or(|target| entry.allows(target)))
+        && let Some(signature) = model.documentation_signature()
+    {
+        let snippet = signature.snippet();
+        items.extend(
+            signature
+                .names(!prefix.is_empty())
+                .filter(|name| name.starts_with(prefix))
+                .map(|name| {
+                    let mut item = attribute::call_completion(
+                        name.to_owned(),
+                        signature.signature(name),
+                        &snippet,
+                        source,
+                        range.clone(),
+                    );
+                    item.kind = SymbolKind::Attribute;
+                    item
+                }),
+        );
+    }
+    items.extend(
+        model
+            .visible_attributes
+            .iter()
+            .filter(|entry| {
+                (!entry.trusted_only || bundled)
+                    && !entry.documentation
+                    && entry.name.starts_with(prefix)
+                    && (!prefix.is_empty()
+                        || (!entry.name.starts_with("nv::") && !entry.name.starts_with("lang::")))
+                    && target.is_none_or(|target| entry.allows(target))
+            })
+            .map(|entry| {
+                let mut item = attribute::call_completion(
+                    entry.name.clone(),
+                    entry.signature.clone(),
+                    &entry.arguments,
+                    source,
+                    range.clone(),
+                );
+                item.kind = SymbolKind::Attribute;
+                item
+            }),
+    );
+    items
+}
+
+pub(crate) fn manifest_completions<'a, 'm>(
+    parsed: &ParsedSource,
+    source: &'a str,
+    offset: usize,
+    model: impl FnOnce() -> &'m semantic::SemanticModel,
+) -> Vec<Completion<'a>> {
+    let Some((_, range, prefix)) = attribute::name_edit(parsed.root(), source, offset, "#![")
+    else {
+        return Vec::new();
+    };
+    attribute_completions(
+        model(),
+        prefix,
+        range,
+        source,
+        false,
+        Some(semantic::AttributeTarget::Package),
+    )
+}
+
 pub(crate) fn file_completions<'a, 'm>(
     files: &[(&ParsedSource, &'a str)],
     file: usize,
     offset: usize,
     bundled: bool,
-    layout: Option<(&[std::path::PathBuf], &std::path::Path)>,
+    scope_model: impl Fn() -> &'m semantic::SemanticModel,
     model: impl FnOnce() -> &'m semantic::SemanticModel,
 ) -> Vec<Completion<'a>> {
     let (parsed, source) = files[file];
     let root = parsed.root();
-    if let Some(items) = attribute::complete(root, source, offset, bundled) {
+    if let Some(items) = attribute::complete(root, source, offset, |prefix, range, node| {
+        attribute_completions(
+            scope_model(),
+            prefix,
+            range,
+            source,
+            bundled,
+            node.and_then(semantic::AttributeTarget::from_syntax),
+        )
+    }) {
         return items;
     }
-    if let Some(items) = import_completion::at(files, file, offset, layout) {
-        return items;
+    if let Some((_, range, prefix)) = attribute::name_edit(root, source, offset, "#![") {
+        return attribute_completions(
+            scope_model(),
+            prefix,
+            range,
+            source,
+            bundled,
+            Some(semantic::AttributeTarget::Module),
+        );
     }
     if let Some(items) = field_construction::complete(root, source, offset) {
         return items;
@@ -268,7 +398,7 @@ fn module_callables<'tree, 'a>(
                 continue;
             };
             if let Some(node) = callable_at(parsed, start)
-                && matches!(node.kind(), "function_declaration" | "operation_function")
+                && node.kind() == "function_declaration"
             {
                 functions.push(call::Callable { node, source });
             }
@@ -285,7 +415,7 @@ fn callable_at(parsed: &ParsedSource, start: usize) -> Option<Node<'_>> {
         .filter(|node| {
             matches!(
                 node.kind(),
-                "function_declaration" | "initializer_declaration" | "operation_function"
+                "function_declaration" | "initializer_declaration"
             )
         })
 }

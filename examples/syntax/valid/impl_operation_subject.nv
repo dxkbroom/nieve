@@ -1,0 +1,14 @@
+struct Money {
+    cents: Int,
+}
+
+// `nv::op::add` resolves to an operation, so this block contributes an overload to it.
+impl nv::op::add for Money {
+    function add(self, _ rhs: Money) -> Money {
+        Money(cents: add(self.cents, rhs.cents))
+    }
+}
+
+function total(_ left: Money, _ right: Money) -> Money {
+    add(left, right)
+}

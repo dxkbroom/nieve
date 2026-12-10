@@ -15,7 +15,6 @@ pub type Int32;
 
 #[meta::doc(#:md("A signed 64-bit integer. Also known as `Int`."))]
 #[compiler::primitive("int64")]
-#[compiler::display("Int")]
 pub type Int64;
 
 #[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
@@ -36,7 +35,6 @@ pub type UInt32;
 
 #[meta::doc(#:md("A unsigned 64-bit integer. Also known as `UInt`."))]
 #[compiler::primitive("uint64")]
-#[compiler::display("UInt")]
 pub type UInt64;
 
 #[meta::doc(#:md("An unsigned integer with the width given in bits by its type name."))]
@@ -49,16 +47,18 @@ pub type Float32;
 
 #[meta::doc(#:md("A 64-bit binary floating-point number. Also known as `Float`."))]
 #[compiler::primitive("float64")]
-#[compiler::display("Float")]
 pub type Float64;
 
 #[meta::doc(#:md("An alias of `Int64` and the default type for integer literals."))]
+#[compiler::lang("default_integer")]
 pub type Int = Int64;
 
 #[meta::doc(#:md("An alias of `UInt64`."))]
+#[compiler::lang("preferred_unsigned")]
 pub type UInt = UInt64;
 
 #[meta::doc(#:md("An alias of `Float64` and the default type for fractional and exponent-form literals."))]
+#[compiler::lang("default_fractional")]
 pub type Float = Float64;
 
 #[meta::doc(#:md("An alias of `UInt8`."))]
@@ -94,13 +94,178 @@ pub impl nv::op::multiply for Int64 {
     function multiply(self, _ rhs: Int64) -> Int64;
 }
 
-pub impl nv::op::equals for Int64 {
+pub impl nv::op::Equatable for Int64 {
     #[meta::doc(#:md("Tests whether two signed 64-bit integers have the same value."))]
     #[compiler::intrinsic("int64.equals")]
     function equals(self, _ rhs: Int64) -> Bool;
 }
 
-pub impl nv::op::hash for Int64 {
+pub impl nv::op::Hashable for Int64 {
     #[compiler::intrinsic("int64.hash")]
     function hash(self) -> UInt;
+}
+
+// The literal declarations own integer bounds. The conversion hook materializes a checked
+// source integer in the return type of its declaration.
+
+#[compiler::intrinsic("literal.integer_value")]
+function int8_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int8;
+
+#[compiler::lang("numeric_literal")]
+pub literal Int8(_ source: nv::lang::literals::IntegerLiteral) -> Int8 throws nv::lang::literals::LiteralError {
+    let min = "-128";
+    let max = "127";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        int8_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function int16_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int16;
+
+#[compiler::lang("numeric_literal")]
+pub literal Int16(_ source: nv::lang::literals::IntegerLiteral) -> Int16 throws nv::lang::literals::LiteralError {
+    let min = "-32768";
+    let max = "32767";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        int16_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function int32_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int32;
+
+#[compiler::lang("numeric_literal")]
+pub literal Int32(_ source: nv::lang::literals::IntegerLiteral) -> Int32 throws nv::lang::literals::LiteralError {
+    let min = "-2147483648";
+    let max = "2147483647";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        int32_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function int64_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int64;
+
+#[compiler::lang("numeric_literal")]
+pub literal Int64(_ source: nv::lang::literals::IntegerLiteral) -> Int64 throws nv::lang::literals::LiteralError {
+    let min = "-9223372036854775808";
+    let max = "9223372036854775807";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        int64_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function int128_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int128;
+
+#[compiler::lang("numeric_literal")]
+pub literal Int128(_ source: nv::lang::literals::IntegerLiteral) -> Int128 throws nv::lang::literals::LiteralError {
+    let min = "-170141183460469231731687303715884105728";
+    let max = "170141183460469231731687303715884105727";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        int128_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function uint8_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt8;
+
+#[compiler::lang("numeric_literal")]
+pub literal UInt8(_ source: nv::lang::literals::IntegerLiteral) -> UInt8 throws nv::lang::literals::LiteralError {
+    let min = "0";
+    let max = "255";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        uint8_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function uint16_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt16;
+
+#[compiler::lang("numeric_literal")]
+pub literal UInt16(_ source: nv::lang::literals::IntegerLiteral) -> UInt16 throws nv::lang::literals::LiteralError {
+    let min = "0";
+    let max = "65535";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        uint16_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function uint32_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt32;
+
+#[compiler::lang("numeric_literal")]
+pub literal UInt32(_ source: nv::lang::literals::IntegerLiteral) -> UInt32 throws nv::lang::literals::LiteralError {
+    let min = "0";
+    let max = "4294967295";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        uint32_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function uint64_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt64;
+
+#[compiler::lang("numeric_literal")]
+pub literal UInt64(_ source: nv::lang::literals::IntegerLiteral) -> UInt64 throws nv::lang::literals::LiteralError {
+    let min = "0";
+    let max = "18446744073709551615";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        uint64_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.integer_value")]
+function uint128_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt128;
+
+#[compiler::lang("numeric_literal")]
+pub literal UInt128(_ source: nv::lang::literals::IntegerLiteral) -> UInt128 throws nv::lang::literals::LiteralError {
+    let min = "0";
+    let max = "340282366920938463463374607431768211455";
+    if not(nv::lang::literals::integer_fits(source, min, max)) {
+        throw(nv::lang::literals::LiteralError::OutOfRange(min: min, max: max))
+    } else {
+        uint128_literal_value(source)
+    }
+}
+
+#[compiler::intrinsic("literal.float32_value")]
+function float32_literal_value(_ source: nv::lang::literals::NumberLiteral) -> Float32 throws nv::lang::literals::LiteralError;
+
+#[compiler::lang("numeric_literal")]
+pub literal Float32(_ source: nv::lang::literals::NumberLiteral) -> Float32 throws nv::lang::literals::LiteralError {
+    float32_literal_value(source)
+}
+
+#[compiler::intrinsic("literal.float64_value")]
+function float64_literal_value(_ source: nv::lang::literals::NumberLiteral) -> Float64 throws nv::lang::literals::LiteralError;
+
+#[compiler::lang("numeric_literal")]
+pub literal Float64(_ source: nv::lang::literals::NumberLiteral) -> Float64 throws nv::lang::literals::LiteralError {
+    float64_literal_value(source)
+}
+
+pub impl nv::op::Ordered for Int64 {
+    function less_than(self, _ rhs: Int64) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
 }

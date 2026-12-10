@@ -11,7 +11,40 @@ use crate::{
     syntax::{file_call_signature, file_completions},
 };
 
-use super::{Db, PackageData, SourceFile, analysis_paths, file_model, package_inputs};
+use super::{
+    Db, PackageData, SourceFile, analysis_paths, file_model, package_inputs, package_scope,
+};
+
+pub fn builtin_type_documentation(
+    db: &dyn Db,
+    file: SourceFile,
+    offset: usize,
+) -> Option<crate::BuiltinTypeDocumentation> {
+    builtin_type_documentation_at(db, file.parse(db).source(), file.text(db), offset)
+}
+
+pub(crate) fn builtin_type_documentation_at(
+    db: &dyn Db,
+    parsed: &ParsedSource,
+    source: &str,
+    offset: usize,
+) -> Option<crate::BuiltinTypeDocumentation> {
+    let (key, signature, span) =
+        crate::syntax::builtin_type_at(parsed, source, offset, super::core_types(db))?;
+    let package = super::SessionConfig::get(db).core(db);
+    let inputs = package_inputs(db, package);
+    let index = key.defining_file(&inputs.origins)?.index();
+    let model = &package_scope(db, package).models[index];
+    let description = model
+        .evaluated_documentation(super::attributes::attributes_of(db, package, key))
+        .unwrap_or_default()
+        .to_owned();
+    Some(crate::BuiltinTypeDocumentation {
+        signature,
+        description,
+        span,
+    })
+}
 
 pub fn symbol_at(
     db: &dyn Db,
@@ -26,9 +59,12 @@ pub fn symbol_at(
     }
     let inputs = package_inputs(db, package);
     let target = inputs.files[key.defining_file(&inputs.origins)?.index()];
-    let declaration = file_model(db, package, target)
-        .as_ref()?
-        .symbol_for(key, kind)?;
+    let target_model = file_model(db, package, target).as_ref()?;
+    let mut declaration = target_model.symbol_for(key, kind)?;
+    let attributes = super::attributes::attributes_of(db, package, key);
+    if let Some(documentation) = target_model.evaluated_documentation(attributes) {
+        declaration.documentation = Some(documentation.to_owned());
+    }
     Some((target, model.with_occurrence_signature(offset, declaration)))
 }
 
@@ -86,6 +122,31 @@ fn reference_names(db: &dyn Db, package: PackageData, file: SourceFile) -> HashS
         .map_or_else(HashSet::new, |model| model.reference_names())
 }
 
+/// Complete a manifest using the bundled attributes whose target is a package.
+pub fn manifest_completions<'a>(
+    db: &dyn Db,
+    parsed: &crate::ParsedSource,
+    source: &'a str,
+    offset: usize,
+) -> Vec<Completion<'a>> {
+    let core = super::SessionConfig::get(db).core(db);
+    let scoped = || package_scope(db, core);
+    crate::syntax::annotation_argument::complete(
+        parsed.root(),
+        source,
+        offset,
+        0,
+        Some(crate::semantic::AttributeTarget::Package),
+        || {
+            let scoped = scoped();
+            (&scoped.models[0], &scoped.scope)
+        },
+    )
+    .unwrap_or_else(|| {
+        crate::syntax::manifest_completions(parsed, source, offset, || &scoped().models[0])
+    })
+}
+
 pub fn completions(
     db: &dyn Db,
     package: PackageData,
@@ -97,6 +158,20 @@ pub fn completions(
         return Vec::new();
     };
     let sources = sources(db, &inputs.files);
+    let (parsed, source) = sources[index];
+    if let Some(items) = crate::syntax::annotation_argument::complete(
+        parsed.root(),
+        source,
+        offset,
+        index,
+        None,
+        || {
+            let scoped = package_scope(db, package);
+            (&scoped.models[index], &scoped.scope)
+        },
+    ) {
+        return items;
+    }
     let paths = analysis_paths(db, package);
     let bundled = matches!(inputs.origins[index], ModuleOrigin::Bundled(_))
         || paths.is_some()
@@ -106,9 +181,7 @@ pub fn completions(
         index,
         offset,
         bundled,
-        paths
-            .as_ref()
-            .map(|(paths, root)| (paths.as_slice(), root.as_path())),
+        || &package_scope(db, package).models[index],
         || {
             file_model(db, package, file)
                 .as_ref()

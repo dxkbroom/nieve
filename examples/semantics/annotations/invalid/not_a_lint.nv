@@ -1,0 +1,2 @@
+#[lint::allow(nv::semantic::unknown_name, reason: #:md("Errors cannot be allowed."))]
+function example() -> Int { 1 }

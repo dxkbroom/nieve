@@ -2,6 +2,7 @@ use super::{
     Body, BodyKey, DefKey, Name, Primitive, Range, Scope, SemanticModel, Type, differs,
     expression_span,
 };
+use crate::Code;
 use crate::ast::{Argument, BindingKind, Expr};
 use crate::semantic::contracts::{Contract, Contracts, Outcome};
 
@@ -213,7 +214,7 @@ impl SemanticModel {
         let Some(ty) = ty else { return };
         if !ty.runtime_testable() {
             self.report(
-                "nv::semantic::type_test_unsupported",
+                Code::TypeTestUnsupported,
                 format!(
                     "`{ty}` cannot be tested at runtime; use a concrete type without type arguments"
                 ),
@@ -241,19 +242,6 @@ impl SemanticModel {
             },
             negated: None,
         });
-    }
-
-    pub(super) fn record_negation(&mut self, span: &Range<usize>, argument: Option<&Expr>) {
-        if let Some(value) = argument {
-            let range = expression_span(value);
-            if range != *span {
-                self.refinement_calls.push(RefinementCall {
-                    span: span.clone(),
-                    facts: Facts::default(),
-                    negated: Some(range),
-                });
-            }
-        }
     }
 
     pub(super) fn record_implications(
@@ -299,10 +287,16 @@ impl SemanticModel {
                 Outcome::Bool(false) => facts.on_false.push(fact),
             }
         }
+        let negated = contracts
+            .negated_slot()
+            .and_then(|slot| slots.iter().position(|candidate| *candidate == slot))
+            .and_then(|index| arguments[index].value.as_ref())
+            .map(expression_span)
+            .filter(|range| range != span);
         self.refinement_calls.push(RefinementCall {
             span: span.clone(),
             facts,
-            negated: None,
+            negated,
         });
     }
 
@@ -340,7 +334,7 @@ impl SemanticModel {
             && differs(&Type::Builtin(Primitive::Bool), actual)
         {
             self.report(
-                "nv::semantic::condition_type",
+                Code::ConditionType,
                 format!("expected `Bool`, found `{actual}`"),
                 expression_span(condition),
             );
@@ -396,7 +390,7 @@ impl SemanticModel {
             }
             (Some(left), Some(right)) => {
                 self.report(
-                    "nv::semantic::branch_type",
+                    Code::BranchType,
                     format!("branches have different types `{left}` and `{right}`"),
                     expression_span(expression),
                 );
@@ -410,8 +404,22 @@ impl SemanticModel {
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use crate::test_support::diagnostics;
     use indoc::indoc;
+
+    #[test]
+    fn the_bundled_negation_contract_swaps_both_refinements() {
+        let source = indoc! {r#"
+            function text(_ value: Int | String) -> String {
+                if not(is<Int>(value)) { value } else { "integer" }
+            }
+            function number(_ value: Int | String) -> Int {
+                if not(is<Int>(value)) { 0 } else { value }
+            }
+        "#};
+        assert!(diagnostics(source).is_empty(), "{:?}", diagnostics(source));
+    }
 
     #[test]
     fn assignment_and_escaping_lambdas_discard_narrowing_of_var() {
@@ -428,10 +436,7 @@ mod tests {
         "#};
         let diagnostics = diagnostics(source);
         let actual: Vec<_> = diagnostics.iter().map(|d| d.code).collect();
-        assert_eq!(
-            actual,
-            ["nv::semantic::return_type", "nv::semantic::binding_type"]
-        );
+        assert_eq!(actual, [Code::ReturnType, Code::BindingType]);
     }
 
     #[test]
@@ -439,7 +444,7 @@ mod tests {
         let source = indoc! {r#"
             struct User { name: String }
             struct Guest {}
-            #[contract::implies(when: returned(true), condition: is<User>(visitor))]
+            #[contract::implies(when: .Returned(true), condition: is<User>(visitor))]
             function member(_ visitor: User | Guest) -> Bool { is<User>(visitor) }
             function incorrect(_ visitor: User | Guest) -> String {
                 if member(visitor) { "member" } else { visitor.name }
@@ -447,6 +452,6 @@ mod tests {
         "#};
         let diagnostics = diagnostics(source);
         let actual: Vec<_> = diagnostics.iter().map(|d| d.code).collect();
-        assert_eq!(actual, ["nv::semantic::unknown_field"]);
+        assert_eq!(actual, [Code::UnknownField]);
     }
 }

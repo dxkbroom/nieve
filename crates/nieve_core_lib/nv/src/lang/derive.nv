@@ -1,0 +1,9 @@
+#[compiler::lang("derive_template")]
+#[meta::targets([.Implementation])]
+#[meta::doc(#:md("Supplies the methods for an empty implementation of the same trait."))]
+pub attribute template();
+
+#[compiler::lang("memberwise_initializer")]
+#[compiler::intrinsic("derive.memberwise")]
+#[meta::doc(#:md("Constructs a struct from its declared fields when it has no initializer."))]
+function memberwise<T>(_ fields: Vec<nv::lang::reflect::Field>) -> T;

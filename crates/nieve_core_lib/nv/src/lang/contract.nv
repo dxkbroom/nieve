@@ -1,0 +1,38 @@
+#[compiler::lang("contract_call_count")]
+pub enum CallCount {
+    #[compiler::lang("contract_exactly_once")]
+    ExactlyOnce,
+    #[compiler::lang("contract_at_most_once")]
+    AtMostOnce,
+    #[compiler::lang("contract_at_least_once")]
+    AtLeastOnce,
+    #[compiler::lang("contract_unknown_count")]
+    Unknown,
+}
+
+#[compiler::lang("contract_outcome")]
+pub enum Outcome {
+    #[compiler::lang("contract_returned")]
+    Returned(Bool),
+    #[compiler::lang("contract_returned_normally")]
+    ReturnedNormally,
+}
+
+#[compiler::lang("contract_type_test")]
+pub type TypeTest;
+
+#[compiler::intrinsic("contract.is")]
+pub function is<T>(_ value: ParamRef) -> TypeTest;
+
+#[compiler::intrinsic("contract.negated")]
+pub function negated(_ value: ParamRef) -> TypeTest;
+
+#[meta::doc(#:md("Guarantees how often a callback parameter is invoked, and that it cannot escape."))]
+#[compiler::lang("contract_calls_in_place")]
+#[meta::targets([.Function, .Method, .FunctionType])]
+pub attribute calls_in_place(_ slot: ParamRef, count: CallCount);
+
+#[meta::doc(#:md("Guarantees a parameter has a more specific type for a selected outcome."))]
+#[compiler::lang("contract_implies")]
+#[meta::targets([.Function, .Method, .FunctionType])]
+pub attribute implies(when outcome: Outcome, condition: TypeTest);

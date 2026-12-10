@@ -1,0 +1,10 @@
+literal message(_ source: nv::lang::literals::TextLiteral) -> String {
+    nv::lang::literals::decode_text(source)
+}
+
+const HELLO = #:message("hello");
+
+attribute text(_ value: String);
+
+#[text(#:message("hello"))]
+function greeting() -> String { HELLO }

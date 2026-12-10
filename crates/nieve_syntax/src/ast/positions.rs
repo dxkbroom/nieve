@@ -4,17 +4,16 @@
 //! leaves the others equal. This visitor is the one place that knows where positions live.
 
 use super::{
-    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, LiteralDefaults, Trait, TraitImpl,
-    WhileLoop,
+    AssociatedArgument, AttributeDeclaration, Constraint, Defer, DiagnosticDeclaration,
+    EffectApplication, EffectSpec, ForLoop, ImplDeclaration, InnerAnnotation, Trait, WhileLoop,
 };
 use std::ops::Range;
 
 use super::{
-    Annotation, AnnotationContent, Argument, Binding, Block, CollectionImpl, CollectionItem, Enum,
-    EnumField, EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal,
-    MatchArm, ModuleImport, Operation, OperationImpl, Parameter, ParameterLabel, Pattern,
-    PatternArgument, PatternKind, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind,
-    TypeName,
+    Annotation, AnnotationContent, Argument, Binding, Block, CollectionItem, Enum, EnumField,
+    EnumPayload, EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, MatchArm,
+    Operation, Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile,
+    Statement, Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 /// Visit every byte position of a node, letting `map` replace it.
@@ -79,41 +78,41 @@ fields! {
     Literal { span }
     TypeName { span, kind }
     SourceFile {
-        imports, functions, structs, enums, constants, collection_impls, operations, operation_impls,
-        inherent_impls, traits, trait_impls, activations, exports, literal_defaults, types
+        functions, structs, enums, constants, operations, inherent_impls, traits, impls, types,
+        attributes, diagnostics, inner_annotations
     }
     Annotation { name, content }
+    InnerAnnotation { span, annotation, arguments_end }
+    AttributeDeclaration { header_end, name, type_parameters, parameters, return_type, body, annotations }
     Operation { name, annotations }
-    OperationImpl { name, target, functions }
+    DiagnosticDeclaration { span, name, annotations }
     InherentImpl { span, type_parameters, target, functions, annotations }
-    TypeDeclaration { name, parameters, target, annotations }
-    CollectionImpl { trait_name, target, associated_types, constructor }
-    ModuleImport { span, module, path, members, alias }
-    Struct { span, name, type_parameters, fields, initializers }
-    Enum { span, name, type_parameters, variants }
-    EnumVariant { span, name, payload }
-    EnumField { span, name, ty }
-    Field { span, name, ty, default }
+    TypeDeclaration { name, parameters, constraints, target, annotations }
+    Struct { span, name, type_parameters, fields, initializers, annotations }
+    Enum { span, name, type_parameters, variants, annotations }
+    EnumVariant { annotations, span, name, payload }
+    EnumField { annotations, span, name, ty }
+    Field { annotations, span, name, ty, default }
     Function {
-        header_start, annotations, span, name, type_parameters, parameters, return_type,
+        header_start, annotations, span, name, type_parameters, effect_parameters, parameters, return_type,
         error_type, effects, constraints, body
     }
-    EffectSpec { span, errors, projection }
+    EffectSpec { span, errors, projection, application }
+    EffectApplication { operator, operand }
     Constraint { subject, bound }
-    LiteralDefaults { integer, fractional, elements, entries }
     Trait { span, name, type_parameters, parents, associated_types, associated_effects, methods, annotations }
-    TraitImpl {
-        span, type_parameters, target, trait_type, constraints, associated_types, associated_effects, functions
+    ImplDeclaration {
+        annotations, span, type_parameters, target, subject, constraints, associated_types, associated_effects, functions
     }
-    Parameter { span, external_label, binding, ty, default }
-    Block { span, statements, tail, scope_end }
-    Binding { span, name, ty, value, pattern, else_branch }
+    Parameter { annotations, span, external_label, binding, ty, default }
+    Block { statement_annotations, span, statements, tail, scope_end }
+    Binding { annotations, span, name, ty, value, pattern, else_branch }
     Argument { span, label, value }
     CollectionItem { key, value }
     WhileLoop { span, label, condition, pattern, body }
     ForLoop { span, label, pattern, iterable, body }
     Defer { span, exit, body }
-    MatchArm { span, pattern, guard, value }
+    MatchArm { annotations, span, pattern, guard, value }
     Pattern { span, kind, alias }
     PatternArgument { span, label, pattern }
 }
@@ -121,7 +120,7 @@ fields! {
 impl MapPositions for AnnotationContent {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
-            Self::String(value) | Self::Markdown(value) => value.map_positions(map),
+            Self::String(value) => value.map_positions(map),
             Self::Arguments(arguments) => arguments.map_positions(map),
         }
     }
@@ -150,25 +149,18 @@ impl MapPositions for PatternKind {
 impl MapPositions for Item {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
-            Self::Import(item) | Self::Activation(item) => item.map_positions(map),
             Self::Function(item) => item.map_positions(map),
             Self::Struct(item) => item.map_positions(map),
             Self::Enum(item) => item.map_positions(map),
             Self::Constant(item) => item.map_positions(map),
-            Self::CollectionImpl(item) => item.map_positions(map),
             Self::Operation(item) => item.map_positions(map),
-            Self::OperationImpl(item) => item.map_positions(map),
             Self::InherentImpl(item) => item.map_positions(map),
             Self::Trait(item) => item.map_positions(map),
-            Self::TraitImpl(item) => item.map_positions(map),
-            Self::CoreDirective {
-                export,
-                literal_defaults,
-            } => {
-                export.map_positions(map);
-                literal_defaults.map_positions(map);
-            }
+            Self::Impl(item) => item.map_positions(map),
             Self::Type(item) => item.map_positions(map),
+            Self::Attribute(item) => item.map_positions(map),
+            Self::Diagnostic(item) => item.map_positions(map),
+            Self::InnerAnnotation(item) => item.map_positions(map),
         }
     }
 }
@@ -186,6 +178,7 @@ impl MapPositions for EnumPayload {
 impl MapPositions for TypeKind {
     fn map_positions(&mut self, map: &mut dyn FnMut(usize) -> usize) {
         match self {
+            Self::EffectApplication(application) => application.map_positions(map),
             Self::Named {
                 name,
                 arguments,
@@ -269,11 +262,21 @@ impl MapPositions for Expr {
             | Self::Float(literal)
             | Self::String(literal)
             | Self::Boolean(literal) => literal.map_positions(map),
-            Self::NumericLiteral {
+            Self::TypedLiteral {
+                span,
+                target,
+                type_arguments,
+                arguments,
+            } => {
+                span.map_positions(map);
+                target.map_positions(map);
+                type_arguments.map_positions(map);
+                arguments.map_positions(map);
+            }
+            Self::TypedText {
                 span,
                 target,
                 value,
-                fractional: _,
             } => {
                 span.map_positions(map);
                 target.map_positions(map);
@@ -291,11 +294,13 @@ impl MapPositions for Expr {
             }
             Self::Block(block) => block.map_positions(map),
             Self::Lambda {
+                annotations,
                 span,
                 parameters,
                 body,
             } => {
                 span.map_positions(map);
+                annotations.map_positions(map);
                 parameters.map_positions(map);
                 body.map_positions(map);
             }

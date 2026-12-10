@@ -5,6 +5,11 @@ They describe semantic entities, configure environments and produce typed effect
 documentation, diagnostics and framework metadata use the same mechanism rather than independent
 statement or comment DSLs.
 
+The [attributes reference](reference/syntax/attribute.md) describes the current frontend,
+including declared signatures, constant arguments, evaluated bodies, checked targets, and typed
+entity references. `refs::within` ties a reference parameter to an earlier module parameter.
+The sections below also describe proposed reflection behavior.
+
 ## Attachment
 
 ```nieve
@@ -26,7 +31,7 @@ sequence. Requiring them at the beginning of the block is preferred.
 function process() {
     {
         #![scope::import(std::json, members: [decode])]
-        #![lint::allow(lint::unused_variable, reason: "Legacy format")]
+        #![lint::allow(nv::semantic::constant_name, reason: #:md("Legacy format"))]
         // decode and policy apply to this block.
     }
 }
@@ -79,23 +84,32 @@ attribute allow(
 
 ## Declarations and namespaces
 
+The bundled package uses `#[compiler::lang("role")]` on outcome types and iteration traits.
+The [language role reference](reference/syntax/lang_items.md) lists the current roles and consumers.
+
 Attributes use the dedicated `attribute` keyword and share the callable signature grammar with
 functions, loaders and searchers. They can themselves have meta-attributes. Compiler-known bootstrap
 facilities establish the primitive contract without circular self-definition.
 
-The foundational namespaces belong to the `nv::lang` module of the bundled `nv` package, and the
-prelude makes their short names such as `meta` and `scope` available everywhere. Today the frontend
-still recognizes `scope`, `compiler`, `meta` and `project` attributes directly; declaring them in
-`nv::lang` source is follow-up work. The exact inventory is not finalized.
+The foundational namespaces belong to the bundled `nv::lang` hierarchy. The frontend reads the
+[documentation attribute](reference/syntax/documentation.md) from `nv::lang::meta`. User-defined
+attributes resolve through the same callable declarations, with an optional body evaluated for
+each use. The remaining namespaces follow the design below.
 
 | Namespace | Proposed core facilities |
 | --- | --- |
 | `nv::lang::meta` | `targets`, `repeatable`, `retention`, `doc`, `since`, `deprecated` |
 | `nv::lang::scope` | `import`, `export`, `prelude` |
 | `nv::lang::project` | `workspace`, `package`, `dependency`, extension registration |
-| `nv::lang::lint` | `allow`, `warn`, `deny` |
+| `nv::lang::lint` | `allow`, `warn`, `deny` (implemented) |
+| `nv::lang::diagnostic` | `level` (implemented) |
 | `nv::lang::reflect` | Reflection policy |
-| `nv::lang::capability` | Capability requirements |
+| `nv::lang::capability` | `requires` (declared, not enforced), capability requirements |
+| `nv::lang::tooling` | `embedded` (declared, not enforced) |
+
+`nv::lang::tooling::embedded` and `nv::lang::capability::requires` are declared with their
+targets and parameters. The checker validates and stores their values and shows them on hover. No
+tool, analysis pass or host reads them yet.
 
 `phase` and `inherit` are possible meta-attributes. Prefer a small compiler-known substrate,
 standard-library definitions and independently supplied ecosystem attributes. Test and entrypoint
@@ -147,6 +161,16 @@ The compiler, analyzer, custom lint rules, docs, LSP and host consume shared mat
 Schema identities must be meaningful across tool and artifact boundaries; raw process-local Rust
 TypeId alone is insufficient.
 
+## Values and retention
+
+Each checked application stores a value with the declaration or syntax it annotates. An attribute
+with a body stores its return value. A bodyless attribute stores a record of the bound arguments
+in declaration order, including defaults.
+
+`#[meta::retention(.Runtime)]` on the attribute declaration marks its values for runtime
+retention. The default is `.Compile`. Both levels are available during checking. Runtime
+execution and emission of retained metadata are future backend work.
+
 ## Documentation and reflection
 
 ```nieve
@@ -165,10 +189,72 @@ and bundled type declarations for symbol documentation. The signature supplies t
 identities; typed Markdown supplies prose. Do not require JSDoc/PHPDoc-style tags duplicating
 semantic information.
 
-Reflection may expose retained attribute arguments and effects on packages, modules, files and
-declarations. Compile-time reflection may see richer semantic information than runtime reflection.
-Candidate retention levels are source, analysis, artifact and runtime. Retaining an effect does not
-require re-executing its attribute.
+`nv::lang::reflect::fields<T>()` returns the fields of an instantiated struct in declaration
+order. `nv::lang::reflect::variants<T>()` returns an instantiated enum's variants and payload
+fields. A field descriptor includes its name, rendered type, zero-based index, and opaque
+`FieldRef` identity. Positional enum payloads use `"0"` as the field name.
+
+`nv::lang::reflect::attributes<A>(of: Subject)` returns the values of `Subject`'s attributes
+whose declared result type is `A`. Use `Any` to read every stored value, including the argument
+records of bodyless attributes. The `of:` argument accepts a visible type name or a `TypeRef`
+value.
+
+`nv::lang::reflect::items_with<A>()` returns a `Vec<TypeRef>` for types with matching values in
+the package containing the reflection call. Pass those references to `attributes<A>` to read
+their values. If reaching a value requires evaluating an application that depends on that same
+value, the checker reports `nv::semantic::reflection_cycle`.
+
+For example, the field reported for `Box<String>` below has type `String`.
+
+```nieve
+struct Box<T> {
+    value: T,
+}
+
+attribute describe() -> Vec<nv::lang::reflect::Field> {
+    nv::lang::reflect::fields<Box<String>>()
+}
+
+#[describe]
+function label() -> Unit {}
+```
+
+## Diagnostics and lints
+
+Every analyzer diagnostic code is a `diagnostic` declaration in the bundled module
+`nv::lang::diagnostics::<domain>`, reported as `nv::<domain>::<name>`. Each declaration carries
+`#[meta::doc(...)]` and `#[diagnostic::level(...)]`. The analyzer's Rust `Code` enum is generated
+from those declarations, so a code has one definition, one spelling and one documented level.
+
+```nieve
+#[meta::doc(#:md("Constant names use `UPPER_SNAKE_CASE`."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic constant_name;
+```
+
+`Level` has four variants. `.Error` marks a language error. `.Allow`, `.Warn` and `.Deny` mark a
+lint, reported as nothing, a warning or an error by default.
+
+```nieve
+#[compiler::lang("lint_allow")]
+#[meta::targets([.Module, .Function, .Method, .Struct, .Enum, .Trait, .Implementation,
+    .TypeAlias, .Constant, .Operation, .Attribute, .Statement])]
+pub attribute allow(_ lint: LintRef, reason: Markdown);
+```
+
+`lint::warn` and `lint::deny` take only the `LintRef`. A `LintRef` resolves a code's full path to
+its declaration, so hover and go-to-definition reach the documented `diagnostic`. A reference to an
+`.Error` code reports `nv::annotation::not_a_lint`: lint attributes cannot suppress mandatory
+language errors. Style rules such as `nv::semantic::constant_name` and
+`nv::semantic::shadows_prelude` are lints. Rebinding the reserved `nv` root
+(`nv::semantic::reserved_name`) and naming a package `nv` remain errors.
+
+The checker applies lint attributes after collecting a file's diagnostics. For each lint report,
+the innermost `lint::*` attribute that names its code and covers its span sets the level. A
+statement annotation covers its statement, a declaration annotation the declaration, and a module
+annotation the file. An allowed lint is dropped. A user package may declare `diagnostic` items; they
+are checked and documented, but `LintRef` resolves only the bundled codes until custom lint rules
+exist.
 
 ## Ordering and inheritance
 

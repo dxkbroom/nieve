@@ -1,0 +1,7 @@
+literal example(_ source: nv::lang::literals::TextLiteral) -> String {
+    nv::lang::literals::decode_text(source)
+}
+
+function use_literal() -> String {
+    #:example(input: "s")
+}

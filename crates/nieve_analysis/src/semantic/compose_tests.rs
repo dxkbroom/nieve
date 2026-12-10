@@ -1,9 +1,10 @@
+use crate::Code;
 use indoc::indoc;
 
-fn codes(source: &str) -> Vec<&'static str> {
+fn codes(source: &str) -> Vec<Code> {
     crate::test_support::diagnostics(source)
         .into_iter()
-        .map(|diagnostic| diagnostic.code)
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
         .collect()
 }
 
@@ -49,7 +50,7 @@ fn a_labeled_later_stage_needs_an_adapter() {
                 identity >> greet
             }
         "#}),
-        ["nv::semantic::composition_stage"]
+        [Code::CompositionStage]
     );
     assert!(
         codes(indoc! {r#"
@@ -80,10 +81,7 @@ fn a_call_in_composition_is_not_a_hole() {
                 multiply(2) >> multiply
             }
         "#}),
-        [
-            "nv::semantic::argument_count",
-            "nv::semantic::composition_stage"
-        ]
+        [Code::ArgumentCount, Code::CompositionStage]
     );
 }
 

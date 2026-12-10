@@ -1,2 +1,2 @@
-#[contract::implies(when: returned(true), condition: is<Int>(value))]
+#[contract::implies(when: .Returned(true), condition: is<Int>(value))]
 function always(_ value: Any) -> Bool { true }

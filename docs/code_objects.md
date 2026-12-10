@@ -38,6 +38,31 @@ CodeObjects.
 
 ## Resource pipeline
 
+The checker runs loader-backed imports during scope resolution. A `searcher` returns a
+`Resource` and a `loader` returns a `CodeObject`. Hosts register named UTF-8 contents with
+`Session::set_resource` and withdraw them with `Session::remove_resource`. Names are session
+keys. The checker reads only the registered contents.
+
+```nieve
+#![scope::import(load(find("catalog")), members: [value])]
+
+searcher find(_ name: String) -> nv::lang::resources::Resource {
+    nv::lang::resources::find(name)
+}
+
+loader load(_ resource: nv::lang::resources::Resource) -> nv::lang::resources::CodeObject {
+    nv::lang::resources::module(nv::lang::resources::read(resource))
+}
+```
+
+If the session registers `catalog` with contents `app::first`, the example imports the public
+callable `value` from that module. The import can also select `types:` or bind a module alias
+with `as:`. The CodeObject identifies an existing module visible to the importing package.
+Changing a resource's contents rechecks the import. A loader resolves its own names from the
+scope established by ordinary imports, so it cannot depend on bindings that a loader import adds.
+
+## Proposed resource interfaces
+
 ```text
 Query → Searcher → Resource → Loader → CodeObject → Import → Scope bindings
 Symbol → Resolver → CodeObject
@@ -76,7 +101,6 @@ deterministic for declared inputs, cacheable and subject to permissions.
 
 ## Open decisions
 
-Resource ownership and lazy reading, error contracts, CodeObject identity and primary-value
-representation, loader registration/bootstrap, import name arguments (`Name`), aliases, cyclic
-resolution and external resource pinning. `Resource`, `CodeObject` and the APIs above are conceptual
-contracts, not finalized standard library declarations.
+Resource ownership and lazy reading, error contracts, identity and primary values for generated
+CodeObjects, cyclic resolution between generated interfaces, and external resource pinning remain
+open.

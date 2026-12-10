@@ -92,7 +92,8 @@ mod tests {
             ),
             &documents.view(),
         );
-        let tokens: SemanticTokens = serde_json::from_value(response.response_result.unwrap()).unwrap();
+        let tokens: SemanticTokens =
+            serde_json::from_value(response.response_result.unwrap()).unwrap();
         assert_eq!(
             super::options().legend.token_types,
             vec![SemanticTokenType::INTERFACE]

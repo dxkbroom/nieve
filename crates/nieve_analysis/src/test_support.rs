@@ -11,8 +11,8 @@ use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
 use crate::db::{
-    Database, PackageData, PackageKind, SourceFile, WorkspaceData, load_core, package_analysis,
-    package_inputs,
+    Database, PackageData, PackageKind, SessionConfig, SourceFile, WorkspaceData, load_core,
+    package_analysis, package_inputs,
 };
 use crate::{
     CallSignatureHelp, Completion, Diagnostic, FileId, ModuleAnalysis, ParsedSource, SemanticModel,
@@ -166,6 +166,17 @@ impl Analyzed {
     /// The first file's diagnostics, syntax errors included.
     pub(crate) fn diagnostics(&self) -> Vec<Diagnostic> {
         self.analysis().diagnostics(FileId::new(0)).to_vec()
+    }
+
+    pub(crate) fn edit_bundled(&mut self, mut edit: impl FnMut(&str) -> String) {
+        let core = SessionConfig::get(&self.db).core(&self.db);
+        for file in core.files(&self.db).clone() {
+            let old = file.text(&self.db);
+            let new = edit(old);
+            if old.as_ref() != new {
+                file.set_parsed_text(&mut self.db, new.into());
+            }
+        }
     }
 
     /// The first file's semantic model.

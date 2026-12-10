@@ -1,59 +1,3 @@
-use super::types::Primitive;
-
-pub(super) fn number_type(
-    primitive: Option<Primitive>,
-    target: &str,
-    value: &str,
-    fractional: bool,
-) -> Result<(), String> {
-    let digits = value.replace('_', "");
-    let (negative, radix, magnitude) = integer_parts(&digits);
-    let primitive = primitive.map(Primitive::hook).unwrap_or_default();
-    let out_of_range = || format!("numeric literal is out of range for `{target}`");
-    match primitive {
-        "float64" | "float32" => {
-            if radix != 10 {
-                return Err(format!("`{target}` requires decimal input"));
-            }
-            let finite = if primitive == "float32" {
-                digits.parse::<f32>().is_ok_and(f32::is_finite)
-            } else {
-                digits.parse::<f64>().is_ok_and(f64::is_finite)
-            };
-            return finite.then_some(()).ok_or_else(out_of_range);
-        }
-        _ => {}
-    }
-    let (signed, width) = match primitive {
-        "int8" => (true, 8),
-        "int16" => (true, 16),
-        "int32" => (true, 32),
-        "int64" => (true, 64),
-        "int128" => (true, 128),
-        "uint8" => (false, 8),
-        "uint16" => (false, 16),
-        "uint32" => (false, 32),
-        "uint64" => (false, 64),
-        "uint128" => (false, 128),
-        _ => return Err(format!("unknown numeric literal target `{target}`")),
-    };
-    if fractional {
-        return Err(format!("`{target}` requires an integer literal"));
-    }
-    let limit = match (signed, negative, width) {
-        (false, true, _) => return Err(out_of_range()),
-        (false, false, 128) => u128::MAX,
-        (false, false, width) => (1 << width) - 1,
-        (true, true, width) => 1 << (width - 1),
-        (true, false, width) => (1 << (width - 1)) - 1,
-    };
-    u128::from_str_radix(magnitude, radix)
-        .ok()
-        .filter(|value| *value <= limit)
-        .map(|_| ())
-        .ok_or_else(out_of_range)
-}
-
 fn integer_parts(digits: &str) -> (bool, u32, &str) {
     let unsigned = digits.strip_prefix('-').unwrap_or(digits);
     let (radix, magnitude) = match unsigned.as_bytes().get(..2) {
@@ -65,14 +9,30 @@ fn integer_parts(digits: &str) -> (bool, u32, &str) {
     (digits.starts_with('-'), radix, magnitude)
 }
 
-pub(super) fn integer_value(source: &str) -> Option<(bool, u128)> {
-    let digits = source.replace('_', "");
+pub(crate) fn integer_token(source: &str) -> Option<(bool, u128)> {
+    let digits = without_separators(source);
     let (negative, radix, value) = integer_parts(&digits);
-    let magnitude = u128::from_str_radix(value, radix).ok()?;
+    Some((negative, u128::from_str_radix(value, radix).ok()?))
+}
+
+pub(super) fn integer_value(source: &str) -> Option<(bool, u128)> {
+    let (negative, magnitude) = integer_token(source)?;
     Some((negative && magnitude != 0, magnitude))
 }
 
-pub(super) fn string_value(source: &str) -> Option<String> {
+pub(crate) fn without_separators(source: &str) -> std::borrow::Cow<'_, str> {
+    if source.contains('_') {
+        std::borrow::Cow::Owned(source.replace('_', ""))
+    } else {
+        std::borrow::Cow::Borrowed(source)
+    }
+}
+
+pub(crate) fn is_decimal(source: &str) -> bool {
+    integer_parts(source).1 == 10
+}
+
+pub(crate) fn string_value(source: &str) -> Option<String> {
     let mut value = String::new();
     decode_string(source, |character| value.push(character)).ok()?;
     Some(value)
@@ -83,7 +43,11 @@ pub(super) fn string_escape_error(source: &str) -> Option<std::ops::Range<usize>
 }
 
 fn decode_string(source: &str, mut push: impl FnMut(char)) -> Result<(), std::ops::Range<usize>> {
-    let mut characters = source[1..source.len() - 1].char_indices().peekable();
+    let contents = source
+        .strip_prefix('"')
+        .and_then(|source| source.strip_suffix('"'))
+        .ok_or(0..source.len())?;
+    let mut characters = contents.char_indices().peekable();
     while let Some((offset, character)) = characters.next() {
         if character != '\\' {
             push(character);

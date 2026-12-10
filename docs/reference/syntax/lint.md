@@ -1,0 +1,55 @@
+---
+id: nv::syntax::lint
+aliases: [lint, lints, lint::allow, lint::warn, lint::deny, LintRef, diagnostic, diagnostic::level]
+title: Lints and diagnostic codes
+description: Change the level of a lint with lint attributes, and declare diagnostic codes.
+---
+
+Every problem the checker reports has a code such as `nv::semantic::constant_name`. Each code has
+a default level. A code at level `.Error` is a language error, and every check that reports it
+fails. Any other level marks a lint, a style or hygiene rule you can turn up or down where it
+applies. The diagnostic codes topic lists every code with its level.
+
+## Change a lint's level
+
+`lint::allow`, `lint::warn` and `lint::deny` take the lint's code as a `LintRef`. Attach one to a
+declaration, a statement inside a block, or the whole module with `#![...]`.
+
+```nieve
+#[lint::allow(nv::semantic::constant_name, reason: #:md("Mirrors the wire format."))]
+const max_retries = 3;
+
+#[lint::deny(nv::semantic::constant_name)]
+function retries() -> Int {
+    const backoff_steps = max_retries;
+    backoff_steps
+}
+```
+
+- `lint::allow` stops reporting the lint. It requires a `reason:` that says why.
+- `lint::warn` reports the lint as a warning, which leaves `nieve check` passing.
+- `lint::deny` reports the lint as an error.
+
+When several lint attributes cover the same report, the innermost one decides. An annotation on a
+statement covers that statement, an annotation on a declaration covers the declaration, and a
+module annotation covers the file.
+
+A `LintRef` names a declared code by its full path. Naming an unknown code reports
+`nv::annotation::invalid_reference`. Naming a language error reports `nv::annotation::not_a_lint`,
+because lint attributes cannot silence errors.
+
+## Declare a diagnostic
+
+A `diagnostic` declaration names a code and carries its documentation and default level. The
+bundled module `nv::lang::diagnostics::<domain>` declares the checker's codes. The checker reports
+each one as `nv::<domain>::<name>`.
+
+```nieve
+#[meta::doc(#:md("A lookup took longer than its budget."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic slow_lookup;
+```
+
+`diagnostic::level` takes a `nv::lang::diagnostic::Level`: `.Allow`, `.Warn`, `.Deny` or `.Error`.
+A package may declare its own diagnostics. The checker stores their documentation and level, but
+only reports and accepts as a `LintRef` the codes the bundled package declares.

@@ -8,12 +8,15 @@ pub operation subtract;
 pub operation divide;
 
 #[meta::doc(#:md("Returns true when the first value is smaller than the second."))]
+#[compiler::lang("less_than")]
 pub operation less_than;
 
 #[meta::doc(#:md("Multiplies two values."))]
 pub operation multiply;
 
 #[meta::doc(#:md("Tests whether two values are equal."))]
+#[compiler::lang("equals")]
+#[op::provided_by(Equatable)]
 pub operation equals;
 
 #[meta::doc(#:md("Joins values in order."))]
@@ -22,5 +25,73 @@ pub operation concat;
 #[meta::doc(#:md("Retrieves a value by index or key."))]
 pub operation get;
 
-#[meta::doc(#:md("Computes a hash compatible with equality for a value."))]
-pub operation hash;
+#[meta::doc(#:md("Values that can be compared for equality."))]
+#[compiler::lang("equatable")]
+pub trait Equatable {
+    function equals(self, _ rhs: Self) -> Bool;
+}
+
+#[meta::doc(#:md("Values with a hash compatible with equality."))]
+#[compiler::lang("hashable")]
+pub trait Hashable: Equatable {
+    function hash(self) -> UInt;
+}
+
+#[meta::doc(#:md("Values with a total order."))]
+pub trait Ordered: Equatable {
+    function less_than(self, _ rhs: Self) -> Bool;
+}
+
+#[compiler::lang("provided_by")]
+#[meta::targets([.Operation])]
+pub attribute provided_by(_ provider: TypeRef);
+
+#[compiler::intrinsic("uint64.hash_mix")]
+function combine_hash(_ state: UInt, _ value: UInt) -> UInt;
+
+#[derive::template]
+impl<T> Equatable for T {
+    function equals(self, _ rhs: Self) -> Bool {
+        for field in nv::lang::reflect::fields<Self>() {
+            if not(nv::op::equals(nv::lang::reflect::get(self, field), nv::lang::reflect::get(rhs, field))) {
+                return false
+            }
+        }
+        for variant in nv::lang::reflect::variants<Self>() {
+            if nv::lang::reflect::is_variant(self, variant) {
+                if not(nv::lang::reflect::is_variant(rhs, variant)) {
+                    return false
+                };
+                for field in variant.fields {
+                    if not(nv::op::equals(nv::lang::reflect::get(self, field), nv::lang::reflect::get(rhs, field))) {
+                        return false
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+#[derive::template]
+impl<T> Hashable for T {
+    function hash(self) -> UInt {
+        var state = #:UInt64(0);
+        for field in nv::lang::reflect::fields<Self>() {
+            state = nv::op::combine_hash(state, nv::lang::reflect::get(self, field).hash());
+        }
+        for variant in nv::lang::reflect::variants<Self>() {
+            if nv::lang::reflect::is_variant(self, variant) {
+                state = nv::op::combine_hash(state, variant.name.hash());
+                for field in variant.fields {
+                    state = nv::op::combine_hash(state, nv::lang::reflect::get(self, field).hash());
+                }
+            }
+        }
+        state
+    }
+}
+
+#[compiler::lang("most_specific_overload")]
+#[meta::targets([.Function, .Method])]
+pub attribute most_specific();

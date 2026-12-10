@@ -1,3 +1,5 @@
+mod attribute_render;
+mod attributes;
 mod binding_fix;
 mod builtins;
 mod constant_name;
@@ -8,43 +10,60 @@ mod effects;
 mod import_fix;
 mod imports;
 mod inference;
-mod literals;
+mod lang;
+mod lints;
+pub(crate) mod literals;
 pub(crate) mod model;
 mod module;
 mod operations;
 mod prelude;
 mod records;
 mod resolve;
+mod scope;
 mod signature;
 mod source_text;
 mod throws_fix;
 mod types;
 
+pub(crate) use attributes::DocumentationSignature;
+pub(crate) use resolve::{
+    AttributeCompletion, AttributeDeclarationInfo, AttributeIndex, AttributeParameterCompletion,
+    AttributeTarget, check_attribute_uses, empty_model,
+};
+pub(crate) mod constant;
+pub use binding_fix::BindingFix;
 pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
 pub use constant_name::ConstantNameFix;
 pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
-pub(crate) use def_key::{BodyKey, DefKey, ItemKey};
+pub(crate) use def_key::{BodyKey, DefKey, ItemKey, ItemKind};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
-pub use binding_fix::BindingFix;
 pub use import_fix::ImportFix;
+pub(crate) use lang::{LangItem, OperationRole, ReferenceKind};
+pub(crate) use lints::apply_levels as apply_lint_levels;
+pub(crate) use model::{AttributeRetention, AttributeValue};
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};
-pub use throws_fix::ThrowsFix;
 pub use module::{ModuleAnalysis, ModuleOrigin, PackageOrigin, Speculation};
-pub(crate) use module::{module_path, with_syntax_errors};
+pub(crate) use module::{module_path, normalize, with_syntax_errors};
 pub(crate) use operations::Candidates;
-pub(crate) use records::{EnumShape, TypeLookup};
-pub(crate) use resolve::traits::Conformance;
+pub(crate) use records::{EnumShape, TypeLookup, VariantShapePayload};
+pub(crate) use resolve::traits::{Bounds, Conformance};
 pub(crate) use resolve::{
-    CollectionImpl, MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
+    AttributeCompilation, compile_literal_body, evaluation_diagnostic, expression_span,
 };
+pub(crate) use resolve::{
+    MethodOwner, NodePath, PackageScope, Resolver, analyze_scope, infer_callable,
+    resolve_deferred_attributes,
+};
+pub(crate) use scope::{LoadedImport, LoadedImports};
 pub(crate) use signature::ScopeKeys;
 pub use signature::{
     CallableKey, CallableKind, EnumData, EnumKey, FieldData, FunctionSignature, ModuleScope,
     ParameterSignature, StructData, StructKey, VariantData, VariantPayload,
 };
 pub(crate) use source_text::{SourcePiece, SourceText};
-pub(crate) use types::{EffectSet, Type};
+pub use throws_fix::ThrowsFix;
+pub(crate) use types::{EffectSet, Primitive, Type};
 
 #[cfg(test)]
 mod compose_tests;
@@ -101,6 +120,7 @@ mod purity_tests {
 
 #[cfg(test)]
 mod ownership_tests {
+    use crate::Code;
     use crate::test_support::Analyzed;
     use crate::{FileId, ast::SourceFile, parse};
 
@@ -128,7 +148,7 @@ function main() -> Int { area(width: 2, height: missing) }"
             .iter()
             .map(|diagnostic| diagnostic.code)
             .collect();
-        assert_eq!(codes, ["nv::semantic::unknown_name"]);
+        assert_eq!(codes, [Code::UnknownName]);
         let symbol = model.symbol_at(call).unwrap();
         assert!(symbol.signature.contains("area(width: Int, height: Int)"));
     }

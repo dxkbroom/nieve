@@ -1,12 +1,13 @@
 // Collection behavior is independent of storage.
 
-#[collection::default_storage(Vec)]
+#[collection::default_storage(nv::collections::Vec)]
+#[compiler::lang("collection")]
 pub trait Collection<T>: Iterable<T> {
     function size(self) -> Int;
     function contains(self, _ value: T) -> Bool when T: equals;
 }
 
-#[collection::default_storage(Vec)]
+#[collection::default_storage(nv::collections::Vec)]
 pub trait List<T>: Collection<T> {
     function get(self, at index: Int) -> Option<T>;
 }
@@ -17,10 +18,10 @@ pub impl<T> nv::op::get for List<T> {
     }
 }
 
-#[collection::default_storage(IndexSet)]
+#[collection::default_storage(nv::collections::IndexSet)]
 pub trait Set<T>: Collection<T> {}
 
-#[collection::default_storage(IndexMap)]
+#[collection::default_storage(nv::collections::IndexMap)]
 pub trait Map<K, V>: Collection<Entry<K, V>> {
     function get(self, _ key: K) -> Option<V>;
 }
@@ -31,11 +32,13 @@ pub impl<K, V> nv::op::get for Map<K, V> {
     }
 }
 
+#[compiler::lang("from_elements")]
 pub trait FromElements {
     type Element;
     function from_elements(_ input: Vec<Element>) -> Self;
 }
 
+#[compiler::lang("from_entries")]
 pub trait FromEntries {
     type Key;
     type Value;
@@ -43,6 +46,7 @@ pub trait FromEntries {
 }
 
 // Maps iterate over key-value entries.
+#[compiler::lang("entry")]
 pub struct Entry<K, V> {
     key: K,
     value: V,
@@ -61,6 +65,7 @@ pub impl<T> Iterator<T> for CollectionIterator<T> {
 
 #[meta::doc(#:md("A contiguous list and the default storage for element literals."))]
 #[compiler::primitive("list")]
+#[compiler::lang("default_elements")]
 pub type Vec<T>;
 
 pub impl<T> Iterable<T> for Vec<T> {
@@ -101,7 +106,6 @@ pub impl<T> nv::op::concat for Vec<T> {
 }
 
 #[meta::doc(#:md("An ordered list with efficient updates at both ends."))]
-#[compiler::primitive("deque")]
 pub type Deque<T>;
 
 pub impl<T> Iterable<T> for Deque<T> {
@@ -142,7 +146,6 @@ pub impl<T> nv::op::concat for Deque<T> {
 }
 
 #[meta::doc(#:md("A node-based list."))]
-#[compiler::primitive("linked_list")]
 pub type LinkedList<T>;
 
 pub impl<T> Iterable<T> for LinkedList<T> {
@@ -183,17 +186,16 @@ pub impl<T> nv::op::concat for LinkedList<T> {
 }
 
 #[meta::doc(#:md("An unordered hash-based set."))]
-#[compiler::primitive("set")]
-pub type HashSet<T>;
+pub type HashSet<T> when T: nv::op::Hashable;
 
-pub impl<T> Iterable<T> for HashSet<T> {
+pub impl<T> Iterable<T> for HashSet<T> when T: nv::op::Hashable {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
     function iterator(self) -> Iter;
 }
 
-pub impl<T> Collection<T> for HashSet<T> {
+pub impl<T> Collection<T> for HashSet<T> when T: nv::op::Hashable {
     #[compiler::intrinsic("collection.size")]
     function size(self) -> Int;
 
@@ -201,9 +203,9 @@ pub impl<T> Collection<T> for HashSet<T> {
     function contains(self, _ value: T) -> Bool when T: equals;
 }
 
-pub impl<T> Set<T> for HashSet<T> {}
+pub impl<T> Set<T> for HashSet<T> when T: nv::op::Hashable {}
 
-pub impl<T> FromElements for HashSet<T> {
+pub impl<T> FromElements for HashSet<T> when T: nv::op::Hashable {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
@@ -211,17 +213,16 @@ pub impl<T> FromElements for HashSet<T> {
 }
 
 #[meta::doc(#:md("A hash-based set in insertion order."))]
-#[compiler::primitive("index_set")]
-pub type IndexSet<T>;
+pub type IndexSet<T> when T: nv::op::Hashable;
 
-pub impl<T> Iterable<T> for IndexSet<T> {
+pub impl<T> Iterable<T> for IndexSet<T> when T: nv::op::Hashable {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
     function iterator(self) -> Iter;
 }
 
-pub impl<T> Collection<T> for IndexSet<T> {
+pub impl<T> Collection<T> for IndexSet<T> when T: nv::op::Hashable {
     #[compiler::intrinsic("collection.size")]
     function size(self) -> Int;
 
@@ -229,9 +230,9 @@ pub impl<T> Collection<T> for IndexSet<T> {
     function contains(self, _ value: T) -> Bool when T: equals;
 }
 
-pub impl<T> Set<T> for IndexSet<T> {}
+pub impl<T> Set<T> for IndexSet<T> when T: nv::op::Hashable {}
 
-pub impl<T> FromElements for IndexSet<T> {
+pub impl<T> FromElements for IndexSet<T> when T: nv::op::Hashable {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
@@ -239,17 +240,16 @@ pub impl<T> FromElements for IndexSet<T> {
 }
 
 #[meta::doc(#:md("A set ordered by its elements."))]
-#[compiler::primitive("tree_set")]
-pub type TreeSet<T>;
+pub type TreeSet<T> when T: nv::op::Ordered;
 
-pub impl<T> Iterable<T> for TreeSet<T> {
+pub impl<T> Iterable<T> for TreeSet<T> when T: nv::op::Ordered {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
     function iterator(self) -> Iter;
 }
 
-pub impl<T> Collection<T> for TreeSet<T> {
+pub impl<T> Collection<T> for TreeSet<T> when T: nv::op::Ordered {
     #[compiler::intrinsic("collection.size")]
     function size(self) -> Int;
 
@@ -257,9 +257,9 @@ pub impl<T> Collection<T> for TreeSet<T> {
     function contains(self, _ value: T) -> Bool when T: equals;
 }
 
-pub impl<T> Set<T> for TreeSet<T> {}
+pub impl<T> Set<T> for TreeSet<T> when T: nv::op::Ordered {}
 
-pub impl<T> FromElements for TreeSet<T> {
+pub impl<T> FromElements for TreeSet<T> when T: nv::op::Ordered {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
@@ -267,17 +267,16 @@ pub impl<T> FromElements for TreeSet<T> {
 }
 
 #[meta::doc(#:md("An unordered hash-based map."))]
-#[compiler::primitive("map")]
-pub type HashMap<K, V>;
+pub type HashMap<K, V> when K: nv::op::Hashable;
 
-pub impl<K, V> Iterable<Entry<K, V>> for HashMap<K, V> {
+pub impl<K, V> Iterable<Entry<K, V>> for HashMap<K, V> when K: nv::op::Hashable {
     type Iter = CollectionIterator<Entry<K, V>>;
 
     #[compiler::intrinsic("collection.iterator")]
     function iterator(self) -> Iter;
 }
 
-pub impl<K, V> Collection<Entry<K, V>> for HashMap<K, V> {
+pub impl<K, V> Collection<Entry<K, V>> for HashMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.size")]
     function size(self) -> Int;
 
@@ -285,17 +284,17 @@ pub impl<K, V> Collection<Entry<K, V>> for HashMap<K, V> {
     function contains(self, _ value: Entry<K, V>) -> Bool;
 }
 
-pub impl<K, V> Map<K, V> for HashMap<K, V> {
+pub impl<K, V> Map<K, V> for HashMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
 }
 
-pub impl<K, V> nv::op::get for HashMap<K, V> {
+pub impl<K, V> nv::op::get for HashMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
 }
 
-pub impl<K, V> FromEntries for HashMap<K, V> {
+pub impl<K, V> FromEntries for HashMap<K, V> when K: nv::op::Hashable {
     type Key = K;
     type Value = V;
 
@@ -304,17 +303,17 @@ pub impl<K, V> FromEntries for HashMap<K, V> {
 }
 
 #[meta::doc(#:md("A hash-based map in insertion order and the default for entry literals."))]
-#[compiler::primitive("index_map")]
-pub type IndexMap<K, V>;
+#[compiler::lang("default_entries")]
+pub type IndexMap<K, V> when K: nv::op::Hashable;
 
-pub impl<K, V> Iterable<Entry<K, V>> for IndexMap<K, V> {
+pub impl<K, V> Iterable<Entry<K, V>> for IndexMap<K, V> when K: nv::op::Hashable {
     type Iter = CollectionIterator<Entry<K, V>>;
 
     #[compiler::intrinsic("collection.iterator")]
     function iterator(self) -> Iter;
 }
 
-pub impl<K, V> Collection<Entry<K, V>> for IndexMap<K, V> {
+pub impl<K, V> Collection<Entry<K, V>> for IndexMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.size")]
     function size(self) -> Int;
 
@@ -322,17 +321,17 @@ pub impl<K, V> Collection<Entry<K, V>> for IndexMap<K, V> {
     function contains(self, _ value: Entry<K, V>) -> Bool;
 }
 
-pub impl<K, V> Map<K, V> for IndexMap<K, V> {
+pub impl<K, V> Map<K, V> for IndexMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
 }
 
-pub impl<K, V> nv::op::get for IndexMap<K, V> {
+pub impl<K, V> nv::op::get for IndexMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
 }
 
-pub impl<K, V> FromEntries for IndexMap<K, V> {
+pub impl<K, V> FromEntries for IndexMap<K, V> when K: nv::op::Hashable {
     type Key = K;
     type Value = V;
 
@@ -341,17 +340,16 @@ pub impl<K, V> FromEntries for IndexMap<K, V> {
 }
 
 #[meta::doc(#:md("A map ordered by key."))]
-#[compiler::primitive("tree_map")]
-pub type TreeMap<K, V>;
+pub type TreeMap<K, V> when K: nv::op::Ordered;
 
-pub impl<K, V> Iterable<Entry<K, V>> for TreeMap<K, V> {
+pub impl<K, V> Iterable<Entry<K, V>> for TreeMap<K, V> when K: nv::op::Ordered {
     type Iter = CollectionIterator<Entry<K, V>>;
 
     #[compiler::intrinsic("collection.iterator")]
     function iterator(self) -> Iter;
 }
 
-pub impl<K, V> Collection<Entry<K, V>> for TreeMap<K, V> {
+pub impl<K, V> Collection<Entry<K, V>> for TreeMap<K, V> when K: nv::op::Ordered {
     #[compiler::intrinsic("collection.size")]
     function size(self) -> Int;
 
@@ -359,17 +357,17 @@ pub impl<K, V> Collection<Entry<K, V>> for TreeMap<K, V> {
     function contains(self, _ value: Entry<K, V>) -> Bool;
 }
 
-pub impl<K, V> Map<K, V> for TreeMap<K, V> {
+pub impl<K, V> Map<K, V> for TreeMap<K, V> when K: nv::op::Ordered {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
 }
 
-pub impl<K, V> nv::op::get for TreeMap<K, V> {
+pub impl<K, V> nv::op::get for TreeMap<K, V> when K: nv::op::Ordered {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
 }
 
-pub impl<K, V> FromEntries for TreeMap<K, V> {
+pub impl<K, V> FromEntries for TreeMap<K, V> when K: nv::op::Ordered {
     type Key = K;
     type Value = V;
 

@@ -1,11 +1,12 @@
 use std::{collections::HashMap, sync::Arc};
 
-use crate::ast::{Constraint, Function, TraitImpl};
+use crate::ast::{Constraint, Function, ImplDeclaration};
 
 use super::{
     BodyKey, EffectSet, FunctionInfo, FunctionKey, ItemKey, Name, Scope, SemanticModel, Type,
     TypeLookup, TypeScope,
 };
+use crate::Code;
 use crate::semantic::{module::Modules, source_text::Input, types::TraitType};
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -29,6 +30,7 @@ impl Bounds {
         owner: FunctionKey,
         model: &mut SemanticModel,
         types: &TypeScope,
+        lang_items: &HashMap<super::LangItem, Type>,
     ) -> Self {
         let mut bounds = Self::default();
         for constraint in constraints {
@@ -43,33 +45,42 @@ impl Bounds {
                 .position(|name| name.as_str() == parameter)
             else {
                 model.report(
-                    "nv::semantic::trait_bound",
+                    Code::TraitBound,
                     format!("`{parameter}` is not a type parameter"),
                     constraint.subject.span.clone(),
                 );
                 continue;
             };
             if let Some(projection) = projection {
-                let bound = match constraint.bound.named().map(|(name, _)| name.text.as_str()) {
-                    Some("NonSuspending") => EffectBound::NonSuspending,
-                    Some("Infallible") => EffectBound::Infallible,
-                    _ => {
-                        model.report(
-                            "nv::semantic::trait_bound",
-                            "an associated effect expects a NonSuspending or Infallible bound"
-                                .into(),
-                            constraint.bound.span.clone(),
-                        );
-                        continue;
-                    }
+                let declared = constraint
+                    .bound
+                    .named()
+                    .filter(|(_, arguments)| arguments.is_empty())
+                    .and_then(|(name, _)| types.type_named(&super::normalize(name.text.as_str())));
+                let Some(bound) = [
+                    (super::LangItem::NonSuspending, EffectBound::NonSuspending),
+                    (super::LangItem::Infallible, EffectBound::Infallible),
+                ]
+                .into_iter()
+                .find_map(|(role, bound)| {
+                    declared
+                        .is_some_and(|ty| Some(ty) == lang_items.get(&role))
+                        .then_some(bound)
+                }) else {
+                    model.report(
+                        Code::TraitBound,
+                        "an associated effect expects a NonSuspending or Infallible bound".into(),
+                        constraint.bound.span.clone(),
+                    );
+                    continue;
                 };
                 bounds.effects.push((slot, projection, bound));
             } else if let Some((name, arguments)) = constraint.bound.named()
                 && arguments.is_empty()
-                && name
-                    .text
-                    .as_str()
-                    .starts_with(|character: char| character.is_ascii_lowercase())
+                && name.text.as_str().rsplit("::").next().is_some_and(|name| {
+                    name.trim_start()
+                        .starts_with(|character: char| character.is_ascii_lowercase())
+                })
             {
                 bounds.operations.push((slot, name.text));
             } else if let Some(Type::Trait(ty)) =
@@ -84,7 +95,7 @@ impl Bounds {
                 .any(|ty| ty.effect_slots.contains(&projection))
             {
                 model.report(
-                    "nv::semantic::trait_bound",
+                    Code::TraitBound,
                     format!(
                         "`{}::{projection}` is not an associated effect of a bound",
                         parameters[slot]
@@ -152,7 +163,7 @@ pub(super) struct PendingTrait {
 
 pub(super) struct PendingImpl<'a> {
     file: usize,
-    declaration: &'a TraitImpl,
+    declaration: &'a ImplDeclaration,
     receiver: Type,
     trait_type: Arc<TraitType>,
     methods: Vec<usize>,
@@ -175,40 +186,6 @@ struct Implementation {
 }
 
 impl Traits {
-    pub(super) fn register_collection(
-        &mut self,
-        owner: ItemKey,
-        entries: bool,
-        implementation: &super::CollectionImpl,
-        types: &TypeScope,
-    ) {
-        let (name, method) = if entries {
-            ("FromEntries", "from_entries")
-        } else {
-            ("FromElements", "from_elements")
-        };
-        let Some(Type::Trait(shape)) = types.type_named(&format!("nv::collections::{name}")) else {
-            return;
-        };
-        let mut trait_type = (**shape).clone();
-        trait_type.associated_types = shape
-            .type_slots
-            .iter()
-            .copied()
-            .zip(implementation.inputs.iter().cloned())
-            .collect();
-        self.implementations.push(Implementation {
-            file: owner.file.index(),
-            public: false,
-            receiver: Type::record(owner, 0),
-            parameters: 0,
-            conformance: Conformance {
-                trait_type: Arc::new(trait_type),
-                methods: vec![(Name::new(method), implementation.function)],
-            },
-        });
-    }
-
     pub(super) fn is_method_signature(&self, method: BodyKey) -> bool {
         self.methods.iter().any(|(_, _, body)| *body == method)
     }
@@ -296,7 +273,9 @@ fn match_receiver(pattern: &Type, receiver: &Type, arguments: &mut [Option<Type>
         (Type::Applied(left, left_arguments), Type::Applied(right, right_arguments)) => {
             left == right && recurse(left_arguments, right_arguments, arguments)
         }
-        (Type::Struct(left), Type::Struct(right)) | (Type::Enum(left), Type::Enum(right)) => {
+        (Type::Struct(left), Type::Struct(right))
+        | (Type::Enum(left), Type::Enum(right))
+        | (Type::Opaque(left), Type::Opaque(right)) => {
             left.key == right.key && recurse(&left.arguments, &right.arguments, arguments)
         }
         (pattern, receiver) => pattern == receiver,
@@ -307,8 +286,19 @@ type Pending<'a> = (
     Vec<PendingTrait>,
     Vec<PendingImpl<'a>>,
     std::collections::HashSet<usize>,
+    HashMap<usize, super::NodePath>,
 );
 
+pub(super) fn implementation_binder(file: usize, ordinal: usize) -> FunctionKey {
+    FunctionKey {
+        attribute: false,
+        file: crate::FileId::new(file),
+        name: Name::new("impl"),
+        overload: ordinal,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn collect<'a>(
     files: &[Input<'a>],
     types: &[TypeScope],
@@ -316,10 +306,13 @@ pub(super) fn collect<'a>(
     models: &mut [SemanticModel],
     declarations: &mut Vec<(usize, &'a Function, Option<usize>)>,
     function_scopes: &mut HashMap<usize, TypeScope>,
+    derived: &'a HashMap<(usize, usize), super::derive::Instance>,
+    operation_impls: &std::collections::HashSet<(usize, usize)>,
 ) -> Pending<'a> {
     let mut definitions = Vec::new();
     let mut implementations = Vec::new();
     let mut functions = std::collections::HashSet::new();
+    let mut derived_paths = HashMap::new();
     for (file, (ast, _)) in files.iter().enumerate() {
         for declaration in &ast.traits {
             let Some(Type::Trait(ty)) = types[file].type_named(declaration.name.text.as_str())
@@ -366,6 +359,7 @@ pub(super) fn collect<'a>(
                 .map(|parameter| parameter.text)
                 .collect::<Vec<_>>();
             let owner = FunctionKey {
+                attribute: false,
                 file: ty.key.file,
                 name: ty.key.name,
                 overload: usize::MAX,
@@ -382,7 +376,7 @@ pub(super) fn collect<'a>(
                     )?;
                     if !matches!(bound, Type::Trait(_)) {
                         models[file].report(
-                            "nv::semantic::trait_bound",
+                            Code::TraitBound,
                             "an associated type bound must be a trait".into(),
                             name.span.clone(),
                         );
@@ -399,7 +393,7 @@ pub(super) fn collect<'a>(
                         models[file].resolve_type(parent, &binders, Some(owner), &scope)?;
                     if !matches!(&parent_type, Type::Trait(parent) if parent.key != ty.key) {
                         models[file].report(
-                            "nv::semantic::trait_bound",
+                            Code::TraitBound,
                             "a parent must be a different trait".into(),
                             parent.span.clone(),
                         );
@@ -415,27 +409,30 @@ pub(super) fn collect<'a>(
                 parents,
             });
         }
-        for (ordinal, declaration) in ast.trait_impls.iter().enumerate() {
+        for (ordinal, declaration) in ast.impls.iter().enumerate() {
+            if operation_impls.contains(&(file, ordinal))
+                || super::derive::marked(declaration, modules)
+            {
+                continue;
+            }
             let mut scope = types[file].clone();
             let parameters = declaration
                 .type_parameters
                 .iter()
                 .map(|parameter| parameter.text)
                 .collect::<Vec<_>>();
-            let binder = FunctionKey {
-                file: crate::FileId::new(file),
-                name: Name::new("impl"),
-                overload: ordinal,
-            };
+            let binder = implementation_binder(file, ordinal);
             let model = &mut models[file];
-            let Some(Type::Trait(trait_type)) =
-                model.resolve_type(&declaration.trait_type, &parameters, Some(binder), &scope)
-            else {
-                model.report(
-                    "nv::semantic::trait_impl",
-                    "an implementation needs a declared trait".into(),
-                    declaration.trait_type.span.clone(),
-                );
+            let subject =
+                model.resolve_type(&declaration.subject, &parameters, Some(binder), &scope);
+            let Some(Type::Trait(trait_type)) = subject else {
+                if let Some(ty) = subject {
+                    model.report(
+                        Code::ImplSubject,
+                        format!("`{ty}` is not a trait or operation"),
+                        declaration.subject.span.clone(),
+                    );
+                }
                 continue;
             };
             let Some(receiver) =
@@ -448,7 +445,7 @@ pub(super) fn collect<'a>(
                 && !receiver_file.is_some_and(|owner| modules.can_impl(file, owner))
             {
                 model.report(
-                    "nv::semantic::trait_impl",
+                    Code::TraitImpl,
                     "an implementation must belong to the package of its trait or its type".into(),
                     declaration.span.clone(),
                 );
@@ -461,7 +458,7 @@ pub(super) fn collect<'a>(
                     || trait_type.associated_type(name.text).is_some()
                 {
                     model.report(
-                        "nv::semantic::trait_impl",
+                        Code::TraitImpl,
                         format!("unexpected or duplicate associated type `{}`", name.text),
                         name.span.clone(),
                     );
@@ -477,7 +474,7 @@ pub(super) fn collect<'a>(
                     || scope.effects.contains_key(&name.text)
                 {
                     model.report(
-                        "nv::semantic::trait_impl",
+                        Code::TraitImpl,
                         format!("unexpected or duplicate associated effect `{}`", name.text),
                         name.span.clone(),
                     );
@@ -494,7 +491,7 @@ pub(super) fn collect<'a>(
             for &name in &trait_type.type_slots {
                 if trait_type.associated_type(name).is_none() {
                     model.report(
-                        "nv::semantic::trait_impl",
+                        Code::TraitImpl,
                         format!("missing associated type `{name}`"),
                         declaration.span.clone(),
                     );
@@ -503,15 +500,38 @@ pub(super) fn collect<'a>(
             for &name in &trait_type.effect_slots {
                 if !scope.effects.contains_key(&name) {
                     model.report(
-                        "nv::semantic::trait_impl",
+                        Code::TraitImpl,
                         format!("missing associated effect `{name}`"),
                         declaration.span.clone(),
                     );
                 }
             }
+            let derived = derived.get(&(file, ordinal));
             let mut methods = Vec::new();
-            for method in &declaration.functions {
+            let declarations_to_add = if let Some(derived) = derived {
+                scope = types[derived.template_file].clone();
+                scope.insert("Self".into(), receiver.clone());
+                scope.insert(derived.parameter.to_string(), receiver.clone());
+                if !matches!(
+                    model.resolve_type(&derived.trait_type, &[], None, &scope),
+                    Some(Type::Trait(template)) if template.arguments == trait_type.arguments
+                ) {
+                    model.report(
+                        Code::TraitImpl,
+                        "the derive template does not apply to these trait arguments".into(),
+                        declaration.subject.span.clone(),
+                    );
+                    continue;
+                }
+                &derived.methods
+            } else {
+                &declaration.functions
+            };
+            for (slot, method) in declarations_to_add.iter().enumerate() {
                 let index = declarations.len();
+                if let Some(derived) = derived {
+                    derived_paths.insert(index, derived.path(ordinal, slot));
+                }
                 methods.push(index);
                 functions.insert(index);
                 declarations.push((file, method, None));
@@ -526,7 +546,7 @@ pub(super) fn collect<'a>(
             });
         }
     }
-    (definitions, implementations, functions)
+    (definitions, implementations, functions, derived_paths)
 }
 
 pub(super) fn finish(
@@ -587,7 +607,7 @@ pub(super) fn finish(
             });
             let Some(index) = index else {
                 model.report(
-                    "nv::semantic::trait_impl",
+                    Code::TraitImpl,
                     format!(
                         "missing implementation of method `{}` with its declared signature",
                         name.text
@@ -600,7 +620,7 @@ pub(super) fn finish(
             let bound = crate::semantic::effects::declared(&expected);
             if !crate::semantic::effects::declared(&functions[index]).within(&bound) {
                 model.report(
-                    "nv::semantic::effect_exceeds_bound",
+                    Code::EffectExceedsBound,
                     format!("`{}` exceeds the trait method's effect bound", name.text),
                     declarations[index].1.name.as_ref().unwrap().span.clone(),
                 );
@@ -611,7 +631,7 @@ pub(super) fn finish(
         for index in remaining {
             if let Some(name) = declarations[index].1.name.as_ref() {
                 model.report(
-                    "nv::semantic::trait_impl",
+                    Code::TraitImpl,
                     format!("`{}` does not match a trait method", name.text),
                     name.span.clone(),
                 );
@@ -623,7 +643,7 @@ pub(super) fn finish(
                 && other.conformance.trait_type.arguments == implementation.trait_type.arguments
         }) {
             model.report(
-                "nv::semantic::trait_impl",
+                Code::TraitImpl,
                 "this trait is already implemented for this type".into(),
                 implementation.declaration.span.clone(),
             );
@@ -664,7 +684,7 @@ pub(super) fn finish(
                 .any(|candidate| satisfies(&candidate.trait_type, &parent, false))
             {
                 models[implementation.file].report(
-                    "nv::semantic::trait_bound",
+                    Code::TraitBound,
                     format!(
                         "`{}` also needs a conformance to `{parent}`",
                         implementation.receiver
@@ -688,7 +708,7 @@ pub(super) fn finish(
                 && !matches!(ty, Type::Trait(actual) if satisfies(actual, &bound, false))
             {
                 models[implementation.file].report(
-                    "nv::semantic::trait_bound",
+                    Code::TraitBound,
                     format!(
                         "associated type `{name}` has type `{ty}`, which does not satisfy `{bound}`"
                     ),
@@ -801,7 +821,7 @@ fn replace_associated(value: &Type, receiver: &Type, trait_type: &TraitType) -> 
         Type::Applied(name, args) => {
             Type::Applied(*name, args.iter().map(replace).collect::<Option<_>>()?)
         }
-        Type::Struct(shape) | Type::Enum(shape) => value
+        Type::Struct(shape) | Type::Enum(shape) | Type::Opaque(shape) => value
             .with_nominal_arguments(shape.arguments.iter().map(replace).collect::<Option<_>>()?),
         Type::Union(members) => {
             Type::union(members.iter().map(replace).collect::<Option<Vec<_>>>()?)
@@ -864,9 +884,8 @@ impl Scope<'_> {
             Type::Parameter { index, .. } => caller
                 .bounds
                 .for_parameter(*index)
-                .cloned()
                 .map(|instance| {
-                    let mut instance = (*instance).clone();
+                    let mut instance = (**instance).clone();
                     for &name in &instance.effect_slots {
                         if instance
                             .associated_effects
@@ -910,7 +929,7 @@ impl Scope<'_> {
                 }
             }
         }
-        return expanded.into_iter();
+        expanded.into_iter()
     }
 
     pub(super) fn trait_member_symbols(
@@ -956,11 +975,24 @@ impl Scope<'_> {
         name: Name,
         caller: &FunctionInfo,
     ) -> (Vec<BodyKey>, Vec<FunctionInfo>) {
+        self.dispatch_trait(receiver, name, caller, None)
+    }
+
+    pub(super) fn dispatch_trait(
+        self,
+        receiver: &Type,
+        name: Name,
+        caller: &FunctionInfo,
+        provider: Option<ItemKey>,
+    ) -> (Vec<BodyKey>, Vec<FunctionInfo>) {
         if !matches!(receiver, Type::Trait(_) | Type::Parameter { .. }) {
             let methods = self
                 .resolver
                 .trait_implementations(receiver)
                 .into_iter()
+                .filter(|implementation| {
+                    provider.is_none_or(|key| implementation.trait_type.key == key)
+                })
                 .flat_map(|implementation| implementation.methods)
                 .filter_map(|(method, key)| (name == method).then_some(key))
                 .collect();
@@ -969,6 +1001,9 @@ impl Scope<'_> {
         let mut methods = Vec::new();
         let mut specialized = Vec::new();
         for instance in self.instances(receiver, caller) {
+            if provider.is_some_and(|key| instance.key != key) {
+                continue;
+            }
             for method in self.resolver.trait_methods(instance.key, name) {
                 methods.push(method);
                 specialized.push(specialize_method(
@@ -982,13 +1017,13 @@ impl Scope<'_> {
         (methods, specialized)
     }
 
-    pub(super) fn bound_failure(
+    pub(super) fn type_bound_failure(
         self,
-        target: &FunctionInfo,
+        bounds: &Bounds,
         substitutions: &[Option<Type>],
         caller: &FunctionInfo,
-    ) -> Option<(&'static str, String)> {
-        for (slot, expected) in &target.bounds.traits {
+    ) -> Option<String> {
+        for (slot, expected) in &bounds.traits {
             let actual = substitutions.get(*slot)?.as_ref()?;
             let Type::Trait(expected) = Type::Trait(expected.clone()).substitute(substitutions)?
             else {
@@ -998,11 +1033,20 @@ impl Scope<'_> {
                 .instances(actual, caller)
                 .any(|instance| satisfies(&instance, &expected, false))
             {
-                return Some((
-                    "nv::semantic::trait_bound",
-                    format!("`{actual}` does not satisfy `{expected}`"),
-                ));
+                return Some(format!("`{actual}` does not satisfy `{expected}`"));
             }
+        }
+        None
+    }
+
+    pub(super) fn bound_failure(
+        self,
+        target: &FunctionInfo,
+        substitutions: &[Option<Type>],
+        caller: &FunctionInfo,
+    ) -> Option<(Code, String)> {
+        if let Some(message) = self.type_bound_failure(&target.bounds, substitutions, caller) {
+            return Some((Code::TraitBound, message));
         }
         for &(slot, name, bound) in &target.bounds.effects {
             let actual = substitutions.get(slot)?.as_ref()?;
@@ -1013,10 +1057,8 @@ impl Scope<'_> {
             };
             if !valid {
                 let (code, bound) = match bound {
-                    EffectBound::NonSuspending => {
-                        ("nv::semantic::suspend_not_allowed", "NonSuspending")
-                    }
-                    EffectBound::Infallible => ("nv::semantic::trait_bound", "Infallible"),
+                    EffectBound::NonSuspending => (Code::SuspendNotAllowed, "NonSuspending"),
+                    EffectBound::Infallible => (Code::TraitBound, "Infallible"),
                 };
                 return Some((
                     code,
@@ -1039,7 +1081,7 @@ impl Scope<'_> {
         for (actual, operation) in operations {
             if !self.supports_operation(actual, operation, caller) {
                 return Some((
-                    "nv::semantic::trait_bound",
+                    Code::TraitBound,
                     format!("`{actual}` does not provide operation `{operation}`"),
                 ));
             }
@@ -1053,11 +1095,20 @@ impl Scope<'_> {
         operation: Name,
         caller: &FunctionInfo,
     ) -> bool {
-        if let Type::Parameter { index, .. } = actual {
-            return caller.bounds.operation(*index, operation);
+        if let Type::Parameter { index, .. } = actual
+            && caller.bounds.operation(*index, operation)
+        {
+            return true;
         }
-        self.operation(operation.as_str(), Some(actual))
-            .or_else(|| self.operation(&format!("nv::op::{operation}"), Some(actual)))
+        self.operation(operation.as_str(), Some(actual), caller)
+            .or_else(|| {
+                let role = super::OperationRole::parse(operation.as_str())?;
+                self.operation(
+                    self.resolver.operation_role_name(role)?.as_str(),
+                    Some(actual),
+                    caller,
+                )
+            })
             .is_some_and(|operation| !operation.functions.is_empty())
     }
 
@@ -1112,13 +1163,14 @@ impl Scope<'_> {
                 .instances(subject, caller)
                 .find_map(|instance| instance.associated_type(name).cloned())
                 .unwrap_or(ty),
-            Type::Struct(ref shape) | Type::Enum(ref shape) => ty.with_nominal_arguments(
-                shape
-                    .arguments
-                    .iter()
-                    .map(|arg| self.materialize(arg.clone(), caller))
-                    .collect(),
-            ),
+            Type::Struct(ref shape) | Type::Enum(ref shape) | Type::Opaque(ref shape) => ty
+                .with_nominal_arguments(
+                    shape
+                        .arguments
+                        .iter()
+                        .map(|arg| self.materialize(arg.clone(), caller))
+                        .collect(),
+                ),
             Type::Applied(primitive, arguments) => Type::Applied(
                 primitive,
                 arguments

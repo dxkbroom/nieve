@@ -1,0 +1,6 @@
+attribute label(_ value: Int);
+
+function next() -> Int { 2 }
+
+#[label(next())]
+function report() -> Int { 1 }

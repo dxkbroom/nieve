@@ -1,0 +1,30 @@
+// Diagnostics for package and workspace manifests.
+// The analyzer reports each one as `nv::project::<name>`.
+
+#[meta::doc(#:md("A package or workspace manifest directive is malformed."))]
+#[diagnostic::level(.Error)]
+pub diagnostic annotation;
+
+#[meta::doc(#:md("Package dependencies form a cycle."))]
+#[diagnostic::level(.Error)]
+pub diagnostic dependency_cycle;
+
+#[meta::doc(#:md("Two packages in one workspace use the same name."))]
+#[diagnostic::level(.Error)]
+pub diagnostic duplicate_package_name;
+
+#[meta::doc(#:md("A workspace manifest appears inside another workspace."))]
+#[diagnostic::level(.Error)]
+pub diagnostic nested_workspace;
+
+#[meta::doc(#:md("A workspace member names a package outside the workspace directory."))]
+#[diagnostic::level(.Error)]
+pub diagnostic package_outside_workspace;
+
+#[meta::doc(#:md("A package uses the reserved name `nv`."))]
+#[diagnostic::level(.Error)]
+pub diagnostic reserved_package_name;
+
+#[meta::doc(#:md("A dependency names a package that the workspace does not contain."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unknown_dependency;

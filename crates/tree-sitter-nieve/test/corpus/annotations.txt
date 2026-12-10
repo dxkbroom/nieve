@@ -1,0 +1,206 @@
+==================
+Package annotations
+==================
+
+#![project::package(mosaic)]
+#![project::dependency(imaging, source: workspace())]
+
+---
+
+(source_file
+  (inner_annotation
+    (module_path
+      (identifier)
+      (identifier))
+    (argument_list
+      (argument
+        (identifier))))
+  (inner_annotation
+    (module_path
+      (identifier)
+      (identifier))
+    (argument_list
+      (argument
+        (identifier))
+      (argument
+        (identifier)
+        (call_expression
+          (identifier)
+          (argument_list))))))
+
+==================
+Module and declaration annotations
+==================
+
+#![scope::import(nv::op, members: [concat])]
+
+#[meta::doc(#:md("The tile count."))]
+function count() -> Int { 4 }
+
+---
+
+(source_file
+  (inner_annotation
+    (module_path
+      (identifier)
+      (identifier))
+    (argument_list
+      (argument
+        (qualified_name
+          (identifier)
+          (identifier)))
+      (argument
+        (identifier)
+        (collection
+          (identifier)))))
+  (function_declaration
+    (annotation
+      (module_path
+        (identifier)
+        (identifier))
+      (argument_list
+        (argument
+          (typed_literal
+            (identifier)
+            (argument_list
+              (argument
+                (string)))))))
+    (identifier)
+    (parameter_list)
+    (type_name
+      (identifier))
+    (block
+      (integer))))
+
+==================
+Generic attribute declaration
+==================
+
+pub attribute sample<T>(_ label: String, _ value: T) -> T { value }
+
+---
+
+(source_file
+  (attribute_declaration
+    (identifier)
+    (type_parameters
+      (identifier))
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_name
+          (identifier)))
+      (parameter
+        (identifier)
+        (type_name
+          (identifier))))
+    (type_name
+      (identifier))
+    (block
+      (identifier))))
+
+==================
+Statement and expression annotation targets
+==================
+
+function measure(#[tag("input")] _ width: Int) -> Int {
+    #[tag("statement")]
+    let apply: function(_ value: Int) -> Int = #[tag("lambda")] { _ value: Int -> value };
+    match apply(width) {
+        #[tag("arm")] 0 -> 4,
+        value -> value,
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter
+        (annotation
+          (module_path
+            (identifier))
+          (argument_list
+            (argument
+              (string))))
+        (identifier)
+        (type_name
+          (identifier))))
+    (type_name
+      (identifier))
+    (block
+      (annotation
+        (module_path
+          (identifier))
+        (argument_list
+          (argument
+            (string))))
+      (let_statement
+        (identifier)
+        (type_name
+          (parameter_list
+            (parameter
+              (identifier)
+              (type_name
+                (identifier))))
+          (type_name
+            (identifier)))
+        (lambda_expression
+          (annotation
+            (module_path
+              (identifier))
+            (argument_list
+              (argument
+                (string))))
+          (lambda_parameters
+            (lambda_parameter
+              (identifier)
+              (type_name
+                (identifier))))
+          (identifier)))
+      (match_expression
+        (call_expression
+          (identifier)
+          (argument_list
+            (argument
+              (identifier))))
+        (match_arm
+          (annotation
+            (module_path
+              (identifier))
+            (argument_list
+              (argument
+                (string))))
+          (pattern
+            (integer))
+          (integer))
+        (match_arm
+          (pattern
+            (identifier))
+          (identifier))))))
+
+==================
+Unclosed annotation before a function
+==================
+
+#[tag("unfinished")
+function measure() -> Int { 4 }
+
+---
+
+(source_file
+  (function_declaration
+    (annotation
+      (module_path
+        (identifier))
+      (argument_list
+        (argument
+          (string))))
+    (identifier)
+    (parameter_list)
+    (type_name
+      (identifier))
+    (block
+      (integer))))

@@ -22,19 +22,33 @@ A minus sign belongs immediately before the digits or base prefix. Use underscor
 Decimal fractions require digits on both sides of the point. Decimal exponents accept an optional
 sign.
 
-Use `#:` to select a built-in numeric type explicitly. Integer targets accept integers and check the
-target's signedness and range. Floating-point targets accept decimal integers and decimal fractions
-or exponents. The checker rounds decimal input to the target precision and diagnoses overflow.
+Use `#:` to select a numeric literal callable explicitly. The bundled integer callables check
+their signedness and range. The bundled floating-point callables accept decimal integers and
+decimal fractions or exponents, round to the target precision, and diagnose overflow.
 
 ```nieve
 const PORT = #:UInt16(8080);
 const HIGHEST_BYTE = #:Byte(0xff);
 const OPACITY = #:Float32(0.75);
+const LOW_PORT = #:nv::num::UInt16(80);
 ```
 
 The integer types are `Int8`, `Int16`, `Int32`, `Int64`, `Int128` and their unsigned `UInt`
 counterparts. `UInt` aliases `UInt64` and `Byte` aliases `UInt8`. The floating-point types are
 `Float32` and `Float64`.
+
+A custom literal can accept an `IntegerLiteral` for integer tokens or a `NumberLiteral` for
+integer and fractional tokens. The source token is passed to that callable with its original
+spelling, including radix prefixes and digit separators. For example, `integer_fits` checks a
+source integer against two exact bounds.
+
+```nieve
+literal fits_mask(_ source: nv::lang::literals::IntegerLiteral) -> Bool {
+    nv::lang::literals::integer_fits(source, "0", "255")
+}
+
+const VALID_MASK = #:fits_mask(0xff);
+```
 
 An annotation checks compatibility with the literal's own type. For example,
 `let port: UInt16 = 8080;` is a type error. Write `let port = #:UInt16(8080);` and let the typed

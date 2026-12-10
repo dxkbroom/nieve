@@ -1,0 +1,34 @@
+#[compiler::lang("field_ref")]
+pub type FieldRef;
+
+#[compiler::lang("reflected_field")]
+pub struct Field {
+    name: String,
+    type_name: String,
+    index: UInt,
+    identity: FieldRef,
+}
+
+#[compiler::lang("reflected_variant")]
+pub struct Variant {
+    name: String,
+    fields: Vec<Field>,
+}
+
+#[compiler::intrinsic("reflect.fields")]
+pub function fields<T>() -> Vec<Field>;
+
+#[compiler::intrinsic("reflect.variants")]
+pub function variants<T>() -> Vec<Variant>;
+
+#[compiler::intrinsic("reflect.attributes")]
+pub function attributes<A>(of item: TypeRef) -> Vec<A>;
+
+#[compiler::intrinsic("reflect.items_with")]
+pub function items_with<A>() -> Vec<TypeRef>;
+
+#[compiler::intrinsic("reflect.get")]
+pub function get<T>(_ value: T, _ field: Field) -> Any;
+
+#[compiler::intrinsic("reflect.is_variant")]
+pub function is_variant<T>(_ value: T, _ variant: Variant) -> Bool;

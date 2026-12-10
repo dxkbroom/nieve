@@ -1,0 +1,13 @@
+attribute estimate(_ value: Int);
+
+#[estimate({
+    var total = 0;
+    for item in [1, 2, 3] {
+        total = add(total, item);
+    }
+    match total {
+        6 -> 12,
+        _ -> 0,
+    }
+})]
+function conduct() -> Int { 12 }

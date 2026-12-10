@@ -1,0 +1,12 @@
+enum Estimate {
+    Approved(Int),
+    Declined,
+}
+
+attribute estimate(_ value: Int);
+
+#[estimate(match Estimate::Approved(12) {
+    .Approved(value) -> value,
+    .Declined -> 0,
+})]
+function conduct() -> Int { 12 }

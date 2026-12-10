@@ -1,11 +1,13 @@
 mod coverage;
 
 use super::{
-    Body, CallSite, DefKey, Name, Primitive, Range, Reference, Scope, SemanticModel, SymbolKind,
-    Text, Type, differs, expression_span, normalize, records,
+    Body, CallKind, CallSite, DefKey, Name, Primitive, Range, Reference, Scope, SemanticModel,
+    SymbolKind, Text, Type, differs, expression_span, normalize, records,
 };
+use crate::Code;
 use crate::ast::{Argument, Expr, MatchArm, Pattern, PatternArgument, PatternKind};
 use crate::semantic::{
+    LangItem,
     literals::{integer_value, string_value},
     model::{MatchPattern, MatchPatterns},
 };
@@ -125,7 +127,10 @@ impl SemanticModel {
             unreachable: body.unreachable || diverges,
             ..body
         };
-        let coverage = Coverage { scope };
+        let coverage = Coverage {
+            scope,
+            boolean_type: self.core.boolean_type(),
+        };
         let mut covered = Vec::new();
         let candidates = input
             .as_ref()
@@ -139,6 +144,13 @@ impl SemanticModel {
         let mut complete_patterns = true;
         let mut result = Some(Type::Builtin(Primitive::Never));
         for arm in arms {
+            if !arm.annotations.is_empty() {
+                scope.resolver.check_attributes(
+                    self,
+                    &arm.annotations,
+                    super::AttributeTarget::MatchArm,
+                );
+            }
             if let Some(input) = input.as_ref() {
                 completion.slots.push((
                     after,
@@ -168,7 +180,7 @@ impl SemanticModel {
                 {
                     if coverage.witness(&covered, &checked, ty).is_none() {
                         self.report(
-                            "nv::semantic::unreachable_pattern",
+                            Code::UnreachablePattern,
                             "this arm is unreachable".into(),
                             pattern.span.clone(),
                         );
@@ -185,7 +197,7 @@ impl SemanticModel {
                 let ty = self.resolve_expression(guard, arm_body, scope)?;
                 if differs(&Type::Builtin(Primitive::Bool), &ty) {
                     self.report(
-                        "nv::semantic::condition_type",
+                        Code::ConditionType,
                         format!("expected `Bool`, found `{ty}`"),
                         expression_span(guard),
                     );
@@ -217,7 +229,7 @@ impl SemanticModel {
                 (Some(earlier), Some(next)) => {
                     if !input.as_ref().is_some_and(Type::is_never) {
                         self.report(
-                            "nv::semantic::branch_type",
+                            Code::BranchType,
                             format!("arms have different types `{earlier}` and `{next}`"),
                             span.clone(),
                         );
@@ -245,7 +257,7 @@ impl SemanticModel {
             }
             if !missing.is_empty() {
                 self.report(
-                    "nv::semantic::non_exhaustive_match",
+                    Code::NonExhaustiveMatch,
                     format!("`match` is not exhaustive; missing {}", missing.join(", ")),
                     span.clone(),
                 );
@@ -271,6 +283,7 @@ impl SemanticModel {
         }) {
             let coverage = Coverage {
                 scope: context.scope,
+                boolean_type: self.core.boolean_type(),
             };
             let mut covered = Vec::new();
             if checked.proves_coverage() {
@@ -282,7 +295,7 @@ impl SemanticModel {
                     _ => "match the item inside the loop to handle missing cases",
                 };
                 self.report(
-                    "nv::semantic::refutable_pattern",
+                    Code::RefutablePattern,
                     format!(
                         "this pattern can miss `{}`; {help}",
                         coverage.describe(&missing)
@@ -322,7 +335,7 @@ impl SemanticModel {
                 CheckedPattern::Case(Constructor::Bool(*value), Vec::new())
             }
             PatternKind::Integer(value) => {
-                let ty = self.number(self.core.literal_defaults.0, value, false);
+                let ty = self.default_number(value, false, context.body, context.scope);
                 self.check_pattern_type(expected, ty.as_ref(), &value.span);
                 integer_value(&value.text).map_or(
                     CheckedPattern::Opaque,
@@ -395,7 +408,11 @@ impl SemanticModel {
             }
         };
         if let Some(alias) = &pattern.alias {
-            self.bind_pattern_name(alias, checked.member(expected), context);
+            self.bind_pattern_name(
+                alias,
+                checked.member(expected, self.core.boolean_type()),
+                context,
+            );
         }
         checked
     }
@@ -411,7 +428,7 @@ impl SemanticModel {
             && differs(expected, actual)
         {
             self.report(
-                "nv::semantic::pattern_type",
+                Code::PatternType,
                 format!("expected a pattern for `{expected}`, found `{actual}`"),
                 span.clone(),
             );
@@ -426,7 +443,7 @@ impl SemanticModel {
     ) {
         if !context.bindings.insert(name.text) {
             self.report(
-                "nv::semantic::duplicate_binding",
+                Code::DuplicateBinding,
                 format!("pattern already binds `{}`", name.text),
                 name.span.clone(),
             );
@@ -451,7 +468,7 @@ impl SemanticModel {
                 .is_some()
         {
             self.report(
-                "nv::semantic::pattern_shadows",
+                Code::PatternShadows,
                 format!(
                     "pattern binding `{}` shadows a name already in scope",
                     name.text
@@ -475,7 +492,7 @@ impl SemanticModel {
     ) {
         let Some((target, actual)) = context.scope.resolver.pattern_constant(name.text) else {
             self.report(
-                "nv::semantic::unknown_name",
+                Code::UnknownName,
                 format!("unknown constant `{}` in pattern", name.text),
                 name.span.clone(),
             );
@@ -494,19 +511,32 @@ impl SemanticModel {
             return;
         }
 
+        let Some(equals) = context
+            .scope
+            .resolver
+            .operation_role_name(super::OperationRole::Equals)
+        else {
+            self.report(
+                Code::LangItem,
+                "missing bundled lang item `equals`".into(),
+                name.span.clone(),
+            );
+            return;
+        };
         let callee = Text {
-            text: Name::new("nv::op::equals"),
+            text: equals,
             span: name.span.start..name.span.start,
         };
-        let Some(operation) = context
-            .scope
-            .operation(callee.text.as_str(), Some(expected))
+        let Some(operation) =
+            context
+                .scope
+                .operation(callee.text.as_str(), Some(expected), context.body.function)
         else {
             return;
         };
         if operation.functions.is_empty() {
             self.report(
-                "nv::semantic::no_match",
+                Code::NoMatch,
                 format!("no visible overload of `equals` accepts `{expected}`"),
                 name.span.clone(),
             );
@@ -529,9 +559,8 @@ impl SemanticModel {
             context.body,
             context.scope,
             &operation.functions,
-            false,
-            Some(&operation),
-            &[],
+            CallKind::Operation(&operation),
+            &operation.specialized,
         );
         self.check_pattern_type(
             Some(&Type::Builtin(Primitive::Bool)),
@@ -610,7 +639,7 @@ impl SemanticModel {
                         (Some(_), Some(_)) => {
                             if !path.is_empty() {
                                 self.report(
-                                    "nv::semantic::cannot_infer_variant",
+                                    Code::CannotInferVariant,
                                     format!("more than one union member has variant `.{path}`; qualify its name"),
                                     name.span.clone(),
                                 );
@@ -635,9 +664,9 @@ impl SemanticModel {
             if !shorthand || expected.is_some_and(|ty| !ty.is_never()) {
                 self.report(
                     if shorthand {
-                        "nv::semantic::cannot_infer_variant"
+                        Code::CannotInferVariant
                     } else {
-                        "nv::semantic::unknown_type"
+                        Code::UnknownType
                     },
                     format!("cannot resolve constructor pattern `{}`", name.text),
                     name.span.clone(),
@@ -646,12 +675,15 @@ impl SemanticModel {
             self.recover_pattern_fields(arguments, context);
             return CheckedPattern::Opaque;
         };
-        if let Some(Type::Enum(report)) = context.scope.resolver.type_named("nv::outcome::Report")
+        if let Some(Type::Enum(report)) = context.scope.resolver.lang_type(LangItem::Report)
             && report.key == enumeration.key
         {
             self.report(
-                "nv::semantic::opaque_pattern",
-                "`Report` cannot be destructured; bind it and call `report.error()`".into(),
+                Code::OpaquePattern,
+                format!(
+                    "`{}` cannot be destructured; bind it and call `report.error()`",
+                    report.key.name
+                ),
                 name.span.clone(),
             );
             self.recover_pattern_fields(arguments, context);
@@ -675,7 +707,7 @@ impl SemanticModel {
             .find(|variant| variant.name.is_some_and(|name| name == variant_key))
         else {
             self.report(
-                "nv::semantic::unknown_variant",
+                Code::UnknownVariant,
                 format!("unknown variant `{variant_name}`"),
                 name.span.clone(),
             );
@@ -714,7 +746,7 @@ impl SemanticModel {
             records::VariantShapePayload::Unit if arguments.is_none() => Vec::new(),
             records::VariantShapePayload::Unit => {
                 self.report(
-                    "nv::semantic::argument_count",
+                    Code::ArgumentCount,
                     format!("unit variant `{variant_name}` has no payload"),
                     name.span.clone(),
                 );
@@ -738,7 +770,7 @@ impl SemanticModel {
                     }
                     [argument] => {
                         self.report(
-                            "nv::semantic::argument_label",
+                            Code::ArgumentLabel,
                             format!("variant `{variant_name}` has an unlabeled payload"),
                             argument.span.clone(),
                         );
@@ -747,7 +779,7 @@ impl SemanticModel {
                     }
                     _ => {
                         self.report(
-                            "nv::semantic::argument_count",
+                            Code::ArgumentCount,
                             format!("variant `{variant_name}` takes one payload pattern"),
                             name.span.clone(),
                         );
@@ -802,7 +834,7 @@ impl SemanticModel {
                     .position(|field| field.name == Some(label.text))
                 else {
                     self.report(
-                        "nv::semantic::unknown_field",
+                        Code::UnknownField,
                         format!("`{}` has no field `{}`", name.text, label.text),
                         label.span.clone(),
                     );
@@ -810,7 +842,7 @@ impl SemanticModel {
                 };
                 if index < next {
                     self.report(
-                        "nv::semantic::argument_label",
+                        Code::ArgumentLabel,
                         "pattern fields must appear once in declaration order".into(),
                         label.span.clone(),
                     );
@@ -829,7 +861,7 @@ impl SemanticModel {
             });
             if argument.label.is_none() {
                 self.report(
-                    "nv::semantic::argument_label",
+                    Code::ArgumentLabel,
                     format!("fields of `{}` require labels in patterns", name.text),
                     argument.span.clone(),
                 );
@@ -852,7 +884,7 @@ impl SemanticModel {
                 .collect();
             if !missing.is_empty() {
                 self.report(
-                    "nv::semantic::missing_field",
+                    Code::MissingField,
                     format!(
                         "pattern for `{}` does not mention {}; write `..` to ignore the remaining fields",
                         name.text, missing.join(", "),

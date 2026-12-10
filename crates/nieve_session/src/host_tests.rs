@@ -227,6 +227,98 @@ fn bodyless_functions_stay_errors_outside_host_packages() {
 }
 
 #[test]
+fn a_registered_host_manifest_authorizes_only_its_requested_compiler_permissions() {
+    let world = indoc! {r#"
+        #[compiler::intrinsic("int64.add")]
+        pub function sum(_ left: Int, _ right: Int) -> Int;
+
+        pub function external() -> Int;
+    "#};
+    let mut session = Session::new();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+        function main() -> Int { engine::world::sum(1, engine::world::external()) }
+    "#},
+    );
+    for manifest in [
+        "#![project::package(engine, permissions: [.LangItems])]",
+        "#![project::package(other, permissions: [.Intrinsics])]",
+        "#![project::package(engine, permissions: [.Intrinsics, .Invalid])]",
+        "#![project::package(engine, permissions: [.Intrinsics])]",
+    ] {
+        let mut packages = engine(world);
+        packages[0].modules.push(HostModuleSource {
+            path: "package".into(),
+            text: manifest.into(),
+        });
+        session.set_host_api(packages).unwrap();
+        let host = session
+            .file(&super::host_module_path("engine", "world"))
+            .unwrap();
+        let snapshot = session.snapshot();
+        let diagnostics = snapshot.diagnostics(package, host).unwrap().unwrap();
+        if manifest == "#![project::package(engine, permissions: [.Intrinsics])]" {
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            let file = snapshot.package_files(package)[0];
+            let calls = snapshot.host_calls(package, file).unwrap();
+            assert_eq!(calls.len(), 1, "{calls:?}");
+            assert_eq!(calls[0].name, "external");
+            assert!(!snapshot.package_files(package).iter().any(|&file| {
+                snapshot.path(file) == &super::host_module_path("engine", "package")
+            }));
+        } else {
+            let file = snapshot.package_files(package)[0];
+            let calls = snapshot.host_calls(package, file).unwrap();
+            assert_eq!(
+                calls
+                    .iter()
+                    .map(|call| call.name.as_str())
+                    .collect::<Vec<_>>(),
+                ["external", "sum"]
+            );
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|error| error.code == "nv::semantic::invalid_intrinsic"),
+                "{diagnostics:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_host_cannot_override_an_existing_bundled_lang_item() {
+    let mut session = Session::new();
+    let mut packages = engine(indoc! {r#"
+        #[compiler::lang("option")]
+        pub enum Maybe<T> { Some(T), None }
+    "#});
+    packages[0].modules.push(HostModuleSource {
+        path: "package".into(),
+        text: "#![project::package(engine, permissions: [.LangItems])]".into(),
+    });
+    session.set_host_api(packages).unwrap();
+    let package = script(
+        &mut session,
+        "function sample() -> Option<Int> { .Some(1) }",
+    );
+    assert!(codes(&session, package).is_empty());
+    let host = session
+        .file(&super::host_module_path("engine", "world"))
+        .unwrap();
+    let snapshot = session.snapshot();
+    let diagnostics = snapshot.diagnostics(package, host).unwrap().unwrap();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|error| error.code == "nv::semantic::lang_item"
+                && error.message.contains("already")),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn host_calls_follow_calls_through_script_functions() {
     let mut session = Session::new();
     session.set_host_api(engine(WORLD)).unwrap();

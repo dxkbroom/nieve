@@ -1,5 +1,5 @@
 use super::super::{BodyKey, Name, Primitive, Scope, Type, records};
-use crate::semantic::model::ItemKey;
+use crate::semantic::{LangItem, model::ItemKey};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Constructor {
@@ -20,7 +20,11 @@ pub(super) enum CheckedPattern {
 }
 
 impl CheckedPattern {
-    pub(super) fn member<'a>(&self, expected: Option<&'a Type>) -> Option<&'a Type> {
+    pub(super) fn member<'a>(
+        &self,
+        expected: Option<&'a Type>,
+        boolean_type: Option<Primitive>,
+    ) -> Option<&'a Type> {
         let expected = expected?;
         let Self::Case(constructor, _) = self else {
             return Some(expected);
@@ -32,7 +36,9 @@ impl CheckedPattern {
                 (Constructor::Struct(left), Type::Struct(right)) => *left == right.key,
                 (Constructor::Variant(left, _), Type::Enum(right)) => *left == right.key,
                 (Constructor::Unit, Type::Builtin(Primitive::Unit)) => true,
-                (Constructor::Bool(_), Type::Builtin(Primitive::Bool)) => true,
+                (Constructor::Bool(_), Type::Builtin(primitive)) => {
+                    Some(*primitive) == boolean_type
+                }
                 _ => false,
             })
             .or(Some(expected))
@@ -49,6 +55,7 @@ impl CheckedPattern {
 
 pub(super) struct Coverage<'s> {
     pub scope: Scope<'s>,
+    pub boolean_type: Option<Primitive>,
 }
 
 impl Coverage<'_> {
@@ -123,9 +130,8 @@ impl Coverage<'_> {
             (_, missing) => {
                 let default: Vec<_> = matrix
                     .iter()
-                    .filter_map(|row| {
-                        matches!(row[0], CheckedPattern::Any).then(|| row[1..].to_vec())
-                    })
+                    .filter(|row| matches!(row[0], CheckedPattern::Any))
+                    .map(|row| row[1..].to_vec())
                     .collect();
                 let mut witness = self.useful(&default, tail, remaining)?;
                 let first = match missing {
@@ -177,7 +183,7 @@ impl Coverage<'_> {
         ty: Option<&Type>,
     ) -> Option<Vec<(Constructor, Vec<Option<Type>>)>> {
         Some(match ty? {
-            Type::Builtin(Primitive::Bool) => vec![
+            Type::Builtin(primitive) if Some(*primitive) == self.boolean_type => vec![
                 (Constructor::Bool(false), Vec::new()),
                 (Constructor::Bool(true), Vec::new()),
             ],
@@ -192,12 +198,10 @@ impl Coverage<'_> {
                 }
             }
             Type::Enum(shape) => {
-                if shape.key.name == "Report"
-                    && matches!(
-                        self.scope.resolver.type_named("nv::outcome::Report"),
-                        Some(Type::Enum(report)) if report.key == shape.key
-                    )
-                {
+                if matches!(
+                    self.scope.resolver.lang_type(LangItem::Report),
+                    Some(Type::Enum(report)) if report.key == shape.key
+                ) {
                     return None;
                 }
                 let shape = self.scope.resolver.enum_shape(shape.key)?;

@@ -5,3 +5,8 @@ function quota(_ entry: Entry<String, Int>) -> Int {
 function quota_for(_ name: String) -> Entry<String, Int> {
     Entry(key: name, value: 3)
 }
+
+function quota_from_pattern(_ entry: Entry<String, Int>) -> Int {
+    let Entry(key: _, value:) = entry;
+    value
+}

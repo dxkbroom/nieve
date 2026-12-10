@@ -4,27 +4,35 @@
 //! tree) and stores the parse next to the text as one input. Queries start from that parse.
 //! Nothing here reads the disk.
 
+mod attributes;
 mod bodies;
 mod diagnostics;
 mod effects;
+mod evaluation;
 mod graph;
 mod host;
 mod ide;
 mod items;
 mod lookup;
+mod reflection;
 mod resolver;
 mod signatures;
 
 pub use bodies::function_body;
 pub use diagnostics::{FileDiagnostics, file_diagnostics, package_diagnostics};
 pub use graph::{
-    Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, codes, package_graph,
+    Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, package_graph,
     package_inputs, package_manifest, workspace_packages,
 };
 pub use host::{function_host_calls, module_host_calls};
-pub use ide::{call_signature, completions, references_at, symbol_at};
+pub(crate) use ide::builtin_type_documentation_at;
+pub use ide::{
+    builtin_type_documentation, call_signature, completions, manifest_completions, references_at,
+    symbol_at,
+};
 pub use items::{ItemId, ItemTree, item_ast, item_tree};
 pub use lookup::{items_named, methods_named, operation_overloads};
+pub use nieve_syntax::ProjectPermission;
 pub use signatures::{
     CallableKey, CallableKind, EnumData, EnumId, EnumKey, FieldData, FunctionId, FunctionSignature,
     ModuleId, ModuleScope, ParameterSignature, StructData, StructId, StructKey, VariantData,
@@ -38,7 +46,7 @@ use std::sync::{Arc, Mutex};
 use nieve_base::VfsPath;
 use salsa::{Durability, Setter};
 
-use crate::{ModuleAnalysis, ParsedSource, ast, parse};
+use crate::{Code, ModuleAnalysis, ParsedSource, ast, parse};
 use crate::{ast::MapPositions as _, semantic::SourceText};
 /// The query surface of Nieve analysis.
 #[salsa::db]
@@ -217,6 +225,8 @@ pub struct SessionConfig {
     pub packages: Vec<PackageData>,
     #[returns(ref)]
     pub workspaces: Vec<WorkspaceData>,
+    #[returns(ref)]
+    pub resources: HashMap<String, Arc<str>>,
 }
 
 /// A package a host application provides under a name it chooses. Its modules are ordinary
@@ -268,6 +278,56 @@ pub(crate) fn core_types(_db: &dyn Db) -> Arc<crate::semantic::CoreTypes> {
 /// Item trees leave bodies out, so editing inside a body does not re-run this query.
 #[salsa::tracked(returns(ref), no_eq)]
 pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage {
+    let has_loader = package_inputs(db, package).files.iter().any(|&file| {
+        item_tree(db, file).ast.inner_annotations.iter().any(|attribute| {
+            matches!(&attribute.annotation.content, crate::ast::AnnotationContent::Arguments(arguments)
+                if arguments.first().is_some_and(|arg| matches!(arg.value, Some(crate::ast::Expr::Call { .. }))))
+        })
+    });
+    if !has_loader {
+        return assemble_package_scope(db, package, None);
+    }
+    let bootstrap = bootstrap_scope(db, package);
+    let loaded = bootstrap
+        .scope
+        .loader_imports()
+        .iter()
+        .map(|(file, expression)| {
+            let span = crate::semantic::expression_span(expression);
+            let (program, call) =
+                bootstrap
+                    .scope
+                    .compile_loader_call(core_types(db), *file, expression);
+            let module = program
+                .and_then(|program| {
+                    evaluation::evaluate_loader(db, package, program)
+                        .map_err(crate::semantic::evaluation_diagnostic)
+                })
+                .and_then(|value| match value {
+                    crate::eval::Value::CodeObject(module) => Ok(module),
+                    _ => Err(Code::LoaderImport
+                        .diagnostic("a loader must return a CodeObject", span.clone())),
+                });
+            (
+                (*file, span.start),
+                crate::semantic::LoadedImport { module, call },
+            )
+        })
+        .collect();
+    assemble_package_scope(db, package, Some(&loaded))
+}
+
+/// The early scope includes ordinary imports but excludes every loader-backed import.
+#[salsa::tracked(returns(ref), no_eq)]
+fn bootstrap_scope(db: &dyn Db, package: PackageData) -> ScopedPackage {
+    assemble_package_scope(db, package, None)
+}
+
+fn assemble_package_scope(
+    db: &dyn Db,
+    package: PackageData,
+    imports: Option<&crate::semantic::LoadedImports>,
+) -> ScopedPackage {
     let inputs = package_inputs(db, package);
     let trees: Vec<_> = inputs
         .files
@@ -279,11 +339,18 @@ pub(crate) fn package_scope(db: &dyn Db, package: PackageData) -> ScopedPackage 
         .map(|tree| (&tree.ast, SourceText(&tree.text)))
         .collect();
     let core = core_types(db).clone();
-    let (scope, models) = crate::semantic::analyze_scope(&files, &inputs.origins, &core);
+    let (scope, models) = crate::semantic::analyze_scope(
+        &files,
+        &inputs.origins,
+        &inputs.core_permissions,
+        &inputs.host_permissions,
+        &core,
+        imports,
+    );
     let modules = module_paths(db, package).clone();
     let keys = scope.keys(modules);
     ScopedPackage {
-        scope,
+        scope: Arc::new(scope),
         models,
         keys,
     }
@@ -313,7 +380,7 @@ fn module_paths(db: &dyn Db, package: PackageData) -> Vec<String> {
 /// The result of [`package_scope`]: the scope bodies resolve against, and each file's model
 /// before bodies.
 pub(crate) struct ScopedPackage {
-    pub(crate) scope: crate::semantic::PackageScope,
+    pub(crate) scope: Arc<crate::semantic::PackageScope>,
     pub(crate) models: Vec<crate::semantic::SemanticModel>,
     /// Stable keys of the scope's callables and structs.
     pub(crate) keys: crate::semantic::ScopeKeys,
@@ -335,6 +402,7 @@ pub(crate) fn file_model(
     let index = inputs.files.iter().position(|&input| input == file)?;
     let ScopedPackage { scope, models, .. } = package_scope(db, package);
     let mut model = models[index].clone();
+    model.append_body(file_attribute_model(db, package, file, index));
     for &function in diagnostics::file_functions(db, package, file) {
         if let Some(body) = bodies::body_projected_model(db, function) {
             model.append_body(body);
@@ -346,6 +414,12 @@ pub(crate) fn file_model(
             .unwrap_or_default()
     };
     scope.label_effects(index, &mut model, &escaping);
+    scope.label_contracts(index, &mut model);
+    model.read_documentation(|key| {
+        models[index]
+            .evaluated_documentation(attributes::attributes_of(db, package, key))
+            .map(str::to_owned)
+    });
     model.map_positions(index, &|owner, position| {
         items::item_span_map(db, inputs.files[owner]).absolute(position)
     });
@@ -355,6 +429,65 @@ pub(crate) fn file_model(
             .unwrap_or_default(),
     );
     Some(Arc::new(model))
+}
+
+/// Attribute bodies and typed literal arguments can resolve against the already indexed
+/// declarations. Run them outside package scope, where their bodies can be queried independently.
+#[salsa::tracked(returns(ref), no_eq)]
+fn file_attribute_model(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+    index: usize,
+) -> crate::semantic::SemanticModel {
+    let scoped = package_scope(db, package);
+    let tree = item_tree(db, file);
+    let evaluate = |expression| evaluation::evaluate_in_package(db, package, expression);
+    let mut model = crate::semantic::empty_model(core_types(db));
+    for &owner in &attributes::attachments(db, package, file, index).order {
+        if let Some(values) =
+            attributes::declaration_attributes(db, package, file, index, owner, None)
+        {
+            model.append_body(values);
+        }
+    }
+    let mut ordinals = std::collections::HashMap::new();
+    for attribute in &tree.ast.attributes {
+        let name = attribute.name.text;
+        let ordinal = ordinals.entry(name).or_insert(0);
+        let key = crate::semantic::ItemKey::attribute(index, name, *ordinal);
+        *ordinal += 1;
+        if attribute.body.is_none()
+            && !attribute
+                .parameters
+                .iter()
+                .any(|param| param.default.is_some())
+        {
+            continue;
+        }
+        let Some(body) = evaluation::attribute_body(db, package, key) else {
+            continue;
+        };
+        let Some(start) = tree
+            .attribute_item(name, key.ordinal)
+            .and_then(|item| items::item_start(db, file, item))
+        else {
+            continue;
+        };
+        let mut body_model = body.model.clone();
+        if !body.model.deferred_attributes.is_empty()
+            && let Some(annotations) =
+                scoped
+                    .scope
+                    .check_attribute_body_annotations(key, &body.model, &evaluate)
+        {
+            body_model.append_body(&annotations);
+        }
+        let spans = items::item_span_map(db, file);
+        body_model.map_positions(index, &|_, position| spans.relative(start + position));
+        model.append_body(&body_model);
+    }
+    model
 }
 
 /// Interface occurrences in the requesting file, with declaration flags.
@@ -381,7 +514,12 @@ pub fn package_analysis(db: &dyn Db, package: PackageData) -> ModuleAnalysis {
         .iter()
         .map(|&file| file_model(db, package, file).clone().unwrap())
         .collect();
-    ModuleAnalysis::from_models(models, inputs.origins.clone(), analysis_paths(db, package))
+    ModuleAnalysis::from_models(
+        models,
+        inputs.origins.clone(),
+        analysis_paths(db, package),
+        Arc::clone(&package_scope(db, package).scope),
+    )
 }
 
 /// Input paths and the source root of a user package, which import completion and fixes read.
@@ -440,16 +578,34 @@ impl Scratch {
         let mut scratch = Database::default();
         let config = load_core(&mut scratch);
         let original = SessionConfig::get(db);
+        let original_core = original.core(db);
+        let copied_core = config.core(&scratch);
+        let files: HashMap<_, _> = original_core
+            .files(db)
+            .iter()
+            .copied()
+            .zip(copied_core.files(&scratch).iter().copied())
+            .chain(
+                original_core
+                    .manifest(db)
+                    .zip(copied_core.manifest(&scratch)),
+            )
+            .collect();
+        for (&source, &destination) in &files {
+            let text = source.text(db);
+            if text != destination.text(&scratch) {
+                destination.set_parse_and_text(
+                    &mut scratch,
+                    source.parse(db).clone(),
+                    text.clone(),
+                    None,
+                );
+            }
+        }
         let mut copier = Copier {
             db,
-            files: original
-                .core(db)
-                .files(db)
-                .iter()
-                .copied()
-                .zip(config.core(&scratch).files(&scratch).iter().copied())
-                .collect(),
-            packages: HashMap::from([(original.core(db), config.core(&scratch))]),
+            files,
+            packages: HashMap::from([(original_core, copied_core)]),
         };
         let packages: Vec<_> = original
             .packages(db)
@@ -491,6 +647,9 @@ impl Scratch {
             .collect();
         config.set_packages(&mut scratch).to(packages);
         config.set_workspaces(&mut scratch).to(workspaces);
+        config
+            .set_resources(&mut scratch)
+            .to(original.resources(db).clone());
         HostApi::get(&scratch).set_packages(&mut scratch).to(hosts);
         debug_assert_eq!(inputs, package_inputs(&scratch, target).files);
         let texts = inputs
@@ -607,7 +766,7 @@ pub fn load_core(db: &mut dyn Db) -> SessionConfig {
     let _host = HostApi::builder(Vec::new())
         .durability(Durability::HIGH)
         .new(db);
-    SessionConfig::builder(core, Vec::new(), Vec::new())
+    SessionConfig::builder(core, Vec::new(), Vec::new(), HashMap::new())
         .durability(Durability::HIGH)
         .new(db)
 }
@@ -650,6 +809,7 @@ pub fn probe_file_model(db: &dyn Db, package: PackageData, file: SourceFile) {
 
 #[cfg(test)]
 mod tests {
+    use crate::Code;
     use indoc::indoc;
     use std::sync::{Arc, Mutex};
 
@@ -683,6 +843,163 @@ mod tests {
             text.into(),
             Durability::LOW,
         )
+    }
+
+    #[test]
+    fn reflected_shapes_specialize_fields_and_backdate_unrelated_types() {
+        use super::{PackageData, PackageKind, attributes, file_model};
+        use crate::eval::Value;
+        use salsa::Setter;
+        let log = Log::default();
+        let mut db = Database::with_event_log(log.clone());
+        let config = load_core(&mut db);
+        let text = include_str!("../../../examples/semantics/valid/reflect_shapes.nv");
+        let input = file(&db, "reflection.nv", text);
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            PackageKind::Detached,
+            None,
+            vec![input],
+        );
+        config.set_packages(&mut db).to(vec![package]);
+        let offset = text.find("describe").unwrap();
+        let fetch = |db: &Database, offset| {
+            let model = file_model(db, package, input).as_ref().unwrap();
+            assert!(model.diagnostics().is_empty(), "{:?}", model.diagnostics());
+            let (owner, _) = model.occurrence_at(offset).unwrap();
+            attributes::attributes_of(db, package, owner).clone()
+        };
+        let before = fetch(&db, offset);
+        let [fields, variants] = before.as_ref() else {
+            panic!("expected both reflections")
+        };
+        let Value::List(fields) = &fields.value else {
+            panic!("expected fields")
+        };
+        assert!(matches!(fields.as_slice(), [Value::Record { fields, .. }]
+            if matches!(&fields[1].1, Value::String(ty) if ty == "String")
+                && matches!(&fields[3].1, Value::FieldRef { owner: crate::semantic::Type::Struct(owner), index: 0, .. }
+                    if owner.arguments.len() == 1)));
+        let Value::List(variants) = &variants.value else {
+            panic!("expected variants")
+        };
+        assert_eq!(variants.len(), 3);
+        let Value::Record { fields, .. } = &variants[2] else {
+            panic!("expected a variant")
+        };
+        let Value::List(payload) = &fields[1].1 else {
+            panic!("expected a payload")
+        };
+        assert!(matches!(payload.as_slice(), [Value::Record { fields, .. }]
+            if matches!(&fields[1].1, Value::String(ty) if ty == "String")));
+        executed(&db, &log);
+
+        let member = text.find("value: T").unwrap() + "value: ".len();
+        assert!(input.edit_text(&mut db, member..member + 1, "Bool"));
+        let after = fetch(&db, offset + 3);
+        assert_ne!(before[0].value, after[0].value);
+        assert_eq!(before[1].value, after[1].value);
+        assert_eq!(
+            executed(&db, &log)
+                .iter()
+                .filter(|(name, _)| name == "reflect")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn attribute_bodies_run_with_constants_and_defaults_and_recheck_after_edits() {
+        use crate::eval::{Expression, Kind, Value};
+        let log = Log::default();
+        let mut db = Database::with_event_log(log.clone());
+        let config = load_core(&mut db);
+        let text = indoc! {r#"
+            pub const BASE = 40;
+            attribute score(_ base: Int, bonus value: Int = add(base, 2)) -> Int {
+                value
+            }
+            #[score(BASE)]
+            function checked() -> Unit {}
+            function unrelated() -> Int { 0 }
+        "#};
+        let input = file(&db, "score.nv", text);
+        let package = super::PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            super::PackageKind::Detached,
+            None,
+            vec![input],
+        );
+        use salsa::Setter as _;
+        config.set_packages(&mut db).to(vec![package]);
+        let name = nieve_base::Name::new("score");
+        let attribute = crate::semantic::ItemKey::attribute(0, name, 0);
+        let value = super::evaluation::evaluate_in_package(
+            &db,
+            package,
+            Expression {
+                span: 0..0,
+                kind: Kind::Attribute(
+                    attribute,
+                    vec![
+                        Some(Value::Integer {
+                            negative: false,
+                            magnitude: 40,
+                        }),
+                        None,
+                    ],
+                ),
+            },
+        );
+        assert_eq!(
+            value,
+            Ok(Value::Integer {
+                negative: false,
+                magnitude: 42
+            })
+        );
+        assert!(
+            super::file_diagnostics(&db, package, input)
+                .as_ref()
+                .unwrap()
+                .is_empty()
+        );
+        executed(&db, &log);
+
+        let text = text.replace(
+            "function unrelated() -> Int { 0 }",
+            "function unrelated() -> Int { 1 }",
+        );
+        input.set_parsed_text(&mut db, text.clone().into());
+        assert!(
+            super::file_diagnostics(&db, package, input)
+                .as_ref()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !executed(&db, &log)
+                .iter()
+                .any(|(query, _)| query == "attribute_body")
+        );
+
+        let edited = text.replace("    value", "    divide(value, 0)");
+        input.set_parsed_text(&mut db, edited.clone().into());
+        let diagnostics = super::file_diagnostics(&db, package, input)
+            .as_ref()
+            .unwrap();
+        let [diagnostic] = diagnostics.as_slice() else {
+            panic!("{diagnostics:?}")
+        };
+        assert_eq!(diagnostic.code, Code::EvalArithmetic);
+        assert_eq!(&edited[diagnostic.span.clone()], "score");
+        assert!(
+            executed(&db, &log)
+                .iter()
+                .any(|(query, _)| query == "attribute_body")
+        );
     }
 
     #[test]
@@ -798,7 +1115,7 @@ mod tests {
             .iter()
             .find(|file| file.path(&db).as_path().ends_with("src/prelude.nv"))
             .unwrap();
-        assert!(!ast_file(&db, *prelude).exports.is_empty());
+        assert!(!ast_file(&db, *prelude).inner_annotations.is_empty());
     }
 
     #[test]

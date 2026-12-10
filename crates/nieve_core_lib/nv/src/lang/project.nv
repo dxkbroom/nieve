@@ -1,0 +1,21 @@
+#[compiler::lang("project_name")]
+pub type Name;
+
+pub enum Permission {
+    LangItems,
+    Intrinsics,
+}
+
+pub enum DependencySource {
+    Workspace,
+}
+
+pub function workspace() -> DependencySource { .Workspace }
+
+#[meta::doc(#:md("Declares the identity and requested compiler permissions of a package."))]
+#[meta::targets([.Package])]
+pub attribute package(_ name: Name, permissions: Vec<Permission> = []);
+
+#[meta::doc(#:md("Adds a dependency on a package in the same workspace."))]
+#[meta::targets([.Package])]
+pub attribute dependency(_ name: Name, source: DependencySource);

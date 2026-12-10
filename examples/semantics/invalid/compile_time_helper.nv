@@ -1,0 +1,4 @@
+#[meta::comptime]
+function evaluate() -> Int effects suspend {
+    42
+}

@@ -34,11 +34,37 @@ fn body_source<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<BodySo
     Some(BodySource { file, item, path })
 }
 
+#[salsa::tracked(returns(copy))]
+fn template_file<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<usize> {
+    match body_source(db, function)?.path {
+        NodePath::Derived { template_file, .. } => Some(template_file),
+        _ => None,
+    }
+}
+
 /// The body syntax of a callable, in coordinates relative to its owning item. Missing when the
 /// declaration has no body.
 #[salsa::tracked(returns(ref))]
 pub fn function_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<ast::Block> {
     let source = body_source(db, function)?;
+    if let NodePath::Derived {
+        template_file,
+        template_impl,
+        index,
+        ..
+    } = source.path
+    {
+        let file = package_inputs(db, function.package(db)).files[template_file];
+        let path = NodePath::TraitFunction {
+            implementation: template_impl,
+            index,
+        };
+        let (_, item) = item_tree(db, file).callable_item(path)?;
+        return path
+            .item_function(item_ast(db, item).as_deref()?)?
+            .body
+            .clone();
+    }
     let item = item_ast(db, source.item).as_deref()?;
     source.path.item_function(item)?.body.clone()
 }
@@ -180,29 +206,43 @@ fn body_identity<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<(Bod
 /// Resolve a body against its own declaration and the names it uses.
 #[salsa::tracked(returns(ref), no_eq)]
 pub(crate) fn infer_body<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> BodyInference {
-    let Some((key, file)) = body_identity(db, function) else {
-        return BodyInference(None);
-    };
-    BodyInference(function_body(db, function).as_ref().map(|block| {
-        let resolver = body_resolver(db, function, key, file);
-        let mut model = infer_callable(
-            super::core_types(db),
-            body_locals(db, function),
-            key,
-            block,
-            &resolver,
-        );
-        if body_callable(db, function)
-            .as_ref()
-            .is_some_and(|info| !info.contracts.is_empty())
-        {
-            model.extend_diagnostics(contract_proof(db, function).diagnostics.iter().cloned());
-        }
-        model
-    }))
+    BodyInference(
+        infer_callable_model(db, function).map(|(mut model, resolver)| {
+            if body_callable(db, function)
+                .as_ref()
+                .is_some_and(|info| !info.contracts.is_empty())
+            {
+                model.extend_diagnostics(contract_proof(db, function).diagnostics.iter().cloned());
+            }
+            if resolver.template_file.is_some()
+                && let Some(source) = body_source(db, function)
+                && let Some(ast::Item::Impl(implementation)) = item_ast(db, source.item).as_deref()
+            {
+                model.anchor_derived_body(resolver.file, &implementation.target.span);
+            }
+            model
+        }),
+    )
 }
 
-fn body_resolver<'db>(
+pub(super) fn infer_callable_model<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<(SemanticModel, super::resolver::BodyResolver<'db>)> {
+    let (key, file) = body_identity(db, function)?;
+    let block = function_body(db, function).as_ref()?;
+    let resolver = body_resolver(db, function, key, file);
+    let model = infer_callable(
+        super::core_types(db),
+        body_locals(db, function),
+        key,
+        block,
+        &resolver,
+    );
+    Some((model, resolver))
+}
+
+pub(super) fn body_resolver<'db>(
     db: &'db dyn Db,
     function: FunctionId<'db>,
     key: BodyKey,
@@ -214,10 +254,15 @@ fn body_resolver<'db>(
         file,
         function,
         owner: key,
+        template_file: template_file(db, function),
+        defer_compile_attributes: true,
+        compiling_resources: matches!(
+            function.key(db).kind,
+            super::CallableKind::Loader | super::CallableKind::Searcher
+        ),
         implementation: matches!(
             function.key(db).kind,
-            super::CallableKind::CollectionConstructor
-                | super::CallableKind::OperationFunction
+            super::CallableKind::OperationFunction
                 | super::CallableKind::Method
                 | super::CallableKind::AssociatedFunction
         )
@@ -225,12 +270,30 @@ fn body_resolver<'db>(
     }
 }
 
+/// Attribute uses in a compile-time body can themselves call literals. Validate them after
+/// inferring the body so those calls can compile that same body without a Salsa query cycle.
+#[salsa::tracked(returns(ref), no_eq)]
+pub(super) fn deferred_body_attributes<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<SemanticModel> {
+    let body = infer_body(db, function).0.as_ref()?;
+    let (key, file) = body_identity(db, function)?;
+    let resolver = super::resolver::BodyResolver {
+        defer_compile_attributes: false,
+        ..body_resolver(db, function, key, file)
+    };
+    Some(crate::semantic::resolve_deferred_attributes(
+        body, file, &resolver, key,
+    ))
+}
+
 #[salsa::tracked(returns(ref))]
 pub(super) fn contract_proof<'db>(
     db: &'db dyn Db,
     function: FunctionId<'db>,
 ) -> crate::semantic::contracts::proof::Proof {
-    use crate::semantic::{ModuleOrigin, contracts::proof};
+    use crate::semantic::contracts::proof;
     let Some((key, file)) = body_identity(db, function) else {
         return proof::Proof::default();
     };
@@ -249,15 +312,9 @@ pub(super) fn contract_proof<'db>(
     else {
         return proof::Proof::default();
     };
-    let bundled = matches!(
-        package_inputs(db, function.package(db)).origins[file],
-        ModuleOrigin::Bundled(_)
-    );
     proof::declaration(
         info,
-        &ast.annotations,
-        ast.body.as_ref(),
-        bundled,
+        ast,
         &body_resolver(db, function, key, file),
         super::core_types(db),
     )
@@ -276,6 +333,11 @@ pub(crate) fn body_projected_model<'db>(
     #[cfg(feature = "assembly_probe")]
     crate::assembly_probe::record_body_model_clone();
     let mut projected = body.clone();
+    if !body.deferred_attributes.is_empty()
+        && let Some(attributes) = deferred_body_attributes(db, function)
+    {
+        projected.append_body(attributes);
+    }
     project_body_spans(db, function, file_index, &mut projected);
     Some(Arc::new(projected))
 }

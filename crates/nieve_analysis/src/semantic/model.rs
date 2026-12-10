@@ -4,9 +4,9 @@ use std::{ops::Range, sync::Arc};
 use nieve_base::Name;
 
 pub(crate) use super::def_key::{BodyKey, DefKey, FunctionKey, ItemKey, ItemKind};
-use super::types::Type;
-use crate::Diagnostic;
+use super::{lang::CallableRole, types::Type};
 use crate::ast::BindingKind;
+use crate::{Code, Diagnostic};
 
 pub use nieve_syntax::SymbolKind;
 
@@ -96,8 +96,12 @@ impl Eq for Parameter {}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct FunctionInfo {
+    pub(crate) phase: crate::ast::CallablePhase,
+    pub(super) comptime: bool,
+    pub(super) prefers_specific_overload: bool,
     pub(super) public: bool,
     pub(super) type_parameters: Vec<Name>,
+    pub(super) effect_parameters: Vec<(Name, super::types::EffectSet)>,
     pub(super) parameters: Vec<Parameter>,
     pub(super) bindings: HashMap<Name, Option<usize>>,
     pub(super) return_type: Option<Type>,
@@ -109,16 +113,60 @@ pub(crate) struct FunctionInfo {
     pub(super) effect_clause: Option<super::types::EffectSet>,
     pub(super) bounds: super::resolve::traits::Bounds,
     pub(super) trait_effect_bound: Option<super::types::EffectSet>,
-    pub(super) intrinsic: Option<String>,
+    pub(super) role: Option<CallableRole>,
+    pub(super) const_intrinsic: Option<crate::eval::Intrinsic>,
     pub(crate) contracts: Vec<super::contracts::DeclaredContract>,
 }
 
 impl FunctionInfo {
-    pub(super) fn propagates_callback_throws(&self) -> bool {
-        matches!(
-            self.intrinsic.as_deref(),
-            Some("option.map" | "result.map" | "result.map_err")
-        )
+    pub(crate) fn generic_effect(&self, name: Name) -> Option<&super::types::EffectSet> {
+        self.effect_parameters
+            .iter()
+            .find_map(|(parameter, effects)| (*parameter == name).then_some(effects))
+    }
+
+    pub(super) fn defers_argument(&self, slot: usize) -> bool {
+        self.handles_callback_errors(slot)
+            && self.contracts.iter().any(|declaration| {
+                matches!(
+                    declaration.contract,
+                    super::contracts::Contract::CallsInPlace {
+                        slot: parameter,
+                        count: super::contracts::InvocationCount::ExactlyOnce,
+                    } if parameter == slot
+                )
+            })
+            && matches!(self.parameters[slot].ty.as_ref(),
+                Some(Type::Function(function)) if function.parameters.is_empty())
+    }
+
+    pub(super) fn handles_callback_errors(&self, slot: usize) -> bool {
+        let Some(Type::Function(callback)) = self
+            .parameters
+            .get(slot)
+            .and_then(|parameter| parameter.ty.as_ref())
+        else {
+            return false;
+        };
+        self.effect_clause.as_ref().is_some_and(|effects| {
+            callback
+                .effects
+                .projections
+                .iter()
+                .any(|&projection| effects.masks_errors(projection))
+        })
+    }
+
+    pub(super) fn has_compile_time_body(&self) -> bool {
+        self.comptime
+            || matches!(
+                self.phase,
+                crate::ast::CallablePhase::Loader | crate::ast::CallablePhase::Searcher
+            )
+    }
+
+    pub(crate) fn parameter_reference(&self, name: Name) -> Option<DefKey> {
+        self.parameters[*self.bindings.get(&name)?.as_ref()?].binding_id
     }
 
     /// The key of a declared callable; `None` for struct builders and file-level bodies.
@@ -206,11 +254,55 @@ pub(crate) struct CallableParameter {
 /// One callable's associated effects, indexed by the callable's source span.
 pub(crate) type EffectCompletions = (Range<usize>, Vec<(Name, Name)>);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AttributeValue {
+    pub(crate) attribute: ItemKey,
+    pub(crate) span: Range<usize>,
+    pub(crate) value: super::constant::ConstValue,
+    pub(crate) value_type: Option<Type>,
+    pub(crate) retention: AttributeRetention,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AttributeRetention {
+    #[default]
+    Compile,
+    Runtime,
+}
+
+fn documentation_text(value: &AttributeValue) -> Option<&str> {
+    use super::constant::ConstValue;
+    let ConstValue::Record { fields, .. } = &value.value else {
+        return None;
+    };
+    let [(_, text)] = fields.as_slice() else {
+        return None;
+    };
+    match text {
+        ConstValue::String(text) => Some(text),
+        ConstValue::Record { fields, .. } => match fields.as_slice() {
+            [(_, ConstValue::String(markdown))] => Some(markdown),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Resolved declarations, references and semantic diagnostics for one source file.
 #[derive(Clone)]
 pub struct SemanticModel {
+    pub(crate) deferred_attributes: Vec<(super::AttributeTarget, Vec<crate::ast::Annotation>)>,
+    pub(super) derive: Option<Box<super::resolve::derive::State>>,
+    pub(super) opaque_type_uses: Vec<(Type, Range<usize>, Option<FunctionKey>)>,
+    pub(super) literal_calls: HashMap<Range<usize>, super::resolve::LiteralCall>,
+    pub(super) entity_values: HashMap<Range<usize>, super::constant::ConstValue>,
+    /// Evaluated attribute values and their semantic attachment targets.
+    pub(crate) attribute_values: Vec<(DefKey, AttributeValue)>,
+    pub(crate) visible_attributes: Vec<super::AttributeCompletion>,
+    pub(super) doc_attribute: Option<Arc<super::attributes::DocumentationAttribute>>,
     pub(super) declarations: Vec<Declaration>,
     pub(super) documentation: HashMap<DefKey, String>,
+    pub(super) documentation_sources: Vec<(DefKey, DefKey)>,
     pub(super) provenance: HashMap<DefKey, String>,
     pub(super) references: Vec<Reference>,
     pub(super) diagnostics: Vec<Diagnostic>,
@@ -309,6 +401,43 @@ pub(crate) struct PatternFields {
 }
 
 impl SemanticModel {
+    pub(crate) fn documentation_signature(&self) -> Option<&super::DocumentationSignature> {
+        Some(&self.doc_attribute.as_ref()?.signature)
+    }
+
+    pub(crate) fn evaluated_documentation<'a>(
+        &self,
+        values: &'a [AttributeValue],
+    ) -> Option<&'a str> {
+        let key = self.doc_attribute.as_ref()?.key;
+        values
+            .iter()
+            .filter(|value| value.attribute == key)
+            .find_map(documentation_text)
+    }
+
+    pub(crate) fn read_documentation(&mut self, resolve: impl Fn(DefKey) -> Option<String>) {
+        let Some(key) = self.doc_attribute.as_ref().map(|attribute| attribute.key) else {
+            return;
+        };
+        for (owner, value) in &self.attribute_values {
+            if value.attribute == key
+                && let Some(text) = documentation_text(value)
+            {
+                self.documentation
+                    .entry(*owner)
+                    .or_insert_with(|| text.to_owned());
+            }
+        }
+        for &(owner, source) in &self.documentation_sources {
+            if let std::collections::hash_map::Entry::Vacant(entry) =
+                self.documentation.entry(owner)
+                && let Some(text) = resolve(source)
+            {
+                entry.insert(text);
+            }
+        }
+    }
     pub(crate) fn effect_targets(
         &self,
         caller: BodyKey,
@@ -316,6 +445,43 @@ impl SemanticModel {
         self.effects
             .iter()
             .filter_map(move |effect| (effect.caller == Some(caller)).then_some(&effect.target))
+    }
+
+    /// Generated expressions have no source positions in the implementing module.
+    pub(crate) fn anchor_derived_body(&mut self, file: usize, anchor: &Range<usize>) {
+        self.references.clear();
+        self.locals.clear();
+        self.map_positions(file, &|_, _| anchor.start);
+        for diagnostic in &mut self.diagnostics {
+            diagnostic.span = anchor.clone();
+        }
+        for effect in &mut self.effects {
+            effect.span = anchor.clone();
+        }
+    }
+
+    pub(crate) fn derived_field_failures(&self) -> &[(DefKey, Diagnostic)] {
+        self.derive
+            .as_ref()
+            .map_or(&[], |state| state.failures.as_slice())
+    }
+
+    pub(crate) fn derived_field_diagnostics(
+        &self,
+        failures: &[(DefKey, Diagnostic)],
+    ) -> Vec<Diagnostic> {
+        failures
+            .iter()
+            .filter_map(|(key, diagnostic)| {
+                let declaration = self
+                    .declarations
+                    .iter()
+                    .find(|declaration| declaration.id == *key)?;
+                let mut diagnostic = diagnostic.clone();
+                diagnostic.span = declaration.span.clone();
+                Some(diagnostic)
+            })
+            .collect()
     }
 
     /// Rewrite every byte position, for results computed in other coordinates. `map` takes the
@@ -332,6 +498,9 @@ impl SemanticModel {
         self.references
             .iter_mut()
             .for_each(|item| range(&mut item.span));
+        for (_, attribute) in &mut self.attribute_values {
+            range(&mut attribute.span);
+        }
         self.diagnostics
             .iter_mut()
             .for_each(|item| range(&mut item.span));
@@ -411,6 +580,8 @@ impl SemanticModel {
         let offset = self.declarations.len();
         self.declarations.extend(body.declarations.iter().cloned());
         self.references.extend(body.references.iter().cloned());
+        self.attribute_values
+            .extend(body.attribute_values.iter().cloned());
         self.diagnostics.extend(body.diagnostics.iter().cloned());
         self.locals.extend(body.locals.iter().map(|local| Local {
             declaration: local.declaration + offset,
@@ -630,13 +801,15 @@ impl SemanticModel {
                 .iter()
                 .filter(|diagnostic| {
                     matches!(
-                        diagnostic.code,
-                        "nv::semantic::import_conflict"
-                            | "nv::semantic::duplicate_declaration"
-                            | "nv::semantic::duplicate_binding"
-                            | "nv::semantic::duplicate_type"
-                            | "nv::semantic::duplicate_field"
-                            | "nv::semantic::duplicate_type_parameter"
+                        Code::of(diagnostic),
+                        Some(
+                            Code::ImportConflict
+                                | Code::DuplicateDeclaration
+                                | Code::DuplicateBinding
+                                | Code::DuplicateType
+                                | Code::DuplicateField
+                                | Code::DuplicateTypeParameter
+                        )
                     )
                 })
                 .count()

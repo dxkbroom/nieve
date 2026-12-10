@@ -1,0 +1,8 @@
+struct Estimate {
+    total: Int,
+}
+
+attribute estimate(_ value: Int);
+
+#[estimate(Estimate(total: 12).total)]
+function conduct() -> Int { 12 }

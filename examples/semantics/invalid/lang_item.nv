@@ -1,0 +1,5 @@
+#[compiler::lang("result")]
+pub enum UserResult<T, E> {
+    Ok(T),
+    Err(E),
+}

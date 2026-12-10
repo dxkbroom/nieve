@@ -1,42 +1,10 @@
 use tree_sitter::Node;
 
-use super::{attribute, project};
+use super::attribute;
 use crate::Diagnostic;
 
 pub(super) fn collect_diagnostics(root: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
     collect_errors(root, diagnostics);
-    let mut cursor = root.walk();
-    for import in root
-        .named_children(&mut cursor)
-        .filter(|node| node.kind() == "module_import")
-    {
-        if import.has_error() || import.child_by_field_name("alias").is_some() {
-            continue;
-        }
-        let (container, message) = match import.child_by_field_name("selector") {
-            None => (import, "expected `members: [name]` after the comma"),
-            Some(selector) if selector.child_by_field_name("member").is_none() => (
-                selector,
-                if selector
-                    .child_by_field_name("category")
-                    .is_some_and(|node| node.kind() == "types")
-                {
-                    "expected at least one type name inside `types: []`"
-                } else {
-                    "expected at least one member name inside `members: []`"
-                },
-            ),
-            Some(_) => continue,
-        };
-        if let Some(close) = container.child_by_field_name("close") {
-            let offset = close.start_byte();
-            diagnostics.push(Diagnostic {
-                code: "nv::syntax::missing_token",
-                message: message.to_owned(),
-                span: offset..offset,
-            });
-        }
-    }
     diagnostics.sort_by_key(|diagnostic| diagnostic.span.start);
 }
 
@@ -111,38 +79,45 @@ fn missing_recovered_part(node: Node<'_>) -> Option<(usize, &'static str)> {
 }
 
 fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
-    if let Some((offset, message)) =
-        attribute::missing_part(node).or_else(|| project::missing_part(node))
-    {
-        diagnostics.push(Diagnostic {
-            code: "nv::syntax::missing_token",
-            message: message.to_owned(),
-            span: offset..offset,
-        });
+    if let Some((offset, message)) = attribute::missing_part(node) {
+        diagnostics.push(Diagnostic::error(
+            "nv::syntax::missing_token",
+            message.to_owned(),
+            offset..offset,
+        ));
     } else if node.is_missing() {
-        diagnostics.push(Diagnostic {
-            code: "nv::syntax::missing_token",
-            message: missing_token_message(node),
-            span: node.byte_range(),
-        });
+        diagnostics.push(Diagnostic::error(
+            "nv::syntax::missing_token",
+            missing_token_message(node),
+            node.byte_range(),
+        ));
     } else if node.is_error() {
-        diagnostics.push(Diagnostic {
-            code: "nv::syntax::unexpected_input",
-            message: "unexpected input".to_owned(),
-            span: node.byte_range(),
-        });
+        diagnostics.push(Diagnostic::error(
+            "nv::syntax::unexpected_input",
+            "unexpected input".to_owned(),
+            node.byte_range(),
+        ));
     } else if node.kind() == "identifier"
         && let Some(keyword) = node.child(0)
     {
+        // Contextual annotation labels are valid even when the parser wraps the keyword.
+        if matches!(keyword.kind(), "when" | "as")
+            && let Some(parent) = node.parent()
+            && (parent.kind() == "argument" && parent.child_by_field_name("label") == Some(node)
+                || parent.kind() == "parameter"
+                    && parent.child_by_field_name("external_label") == Some(node))
+        {
+            return;
+        }
         // Ordinary identifiers are leaves. A recovered reserved word wraps its token.
-        diagnostics.push(Diagnostic {
-            code: "nv::syntax::reserved_keyword",
-            message: format!(
+        diagnostics.push(Diagnostic::error(
+            "nv::syntax::reserved_keyword",
+            format!(
                 "`{}` is reserved and cannot be used as an identifier",
                 keyword.kind()
             ),
-            span: node.byte_range(),
-        });
+            node.byte_range(),
+        ));
     } else if node.child_count() != 0 {
         // The grammar also produces nodes for some incomplete constructs.
         let start = diagnostics.len();
@@ -156,20 +131,20 @@ fn collect_errors(node: Node<'_>, diagnostics: &mut Vec<Diagnostic>) {
                 .child_by_field_name("value")
                 .and_then(|value| value.child_by_field_name("trailing_lambda"))
         {
-            diagnostics.push(Diagnostic {
-                code: "nv::syntax::unexpected_input",
-                message: "put the lambda inside the call's parentheses before `else`".into(),
-                span: lambda.byte_range(),
-            });
+            diagnostics.push(Diagnostic::error(
+                "nv::syntax::unexpected_input",
+                "put the lambda inside the call's parentheses before `else`",
+                lambda.byte_range(),
+            ));
         }
         if diagnostics.len() == start
             && let Some((offset, message)) = missing_recovered_part(node)
         {
-            diagnostics.push(Diagnostic {
-                code: "nv::syntax::missing_token",
-                message: message.to_owned(),
-                span: offset..offset,
-            });
+            diagnostics.push(Diagnostic::error(
+                "nv::syntax::missing_token",
+                message.to_owned(),
+                offset..offset,
+            ));
         }
     }
 }
@@ -180,15 +155,8 @@ mod tests {
     use indoc::{formatdoc, indoc};
 
     #[test]
-    fn reports_incomplete_imports_without_swallowing_the_next_function() {
-        for (suffix, closing, message) in [
-            (" )]", ')', "expected `members: [name]` after the comma"),
-            (
-                " members: [])]",
-                ']',
-                "expected at least one member name inside `members: []`",
-            ),
-        ] {
+    fn keeps_incomplete_import_arguments_and_the_following_function() {
+        for suffix in [" )]", " members: [])]"] {
             let header = format!("#![scope::import(network::ports,{suffix}");
             let source = formatdoc! {r#"
                 {header}
@@ -196,13 +164,8 @@ mod tests {
                 function listener_port() -> Int {{ https_port() }}"#};
             let parsed = parse(&source).unwrap();
             assert_eq!(parsed.ast(&source).functions.len(), 1);
-            let diagnostics = parsed.syntax_diagnostics();
-            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-            let diagnostic = &diagnostics[0];
-            assert_eq!(diagnostic.code, "nv::syntax::missing_token");
-            assert_eq!(diagnostic.message, message);
-            let offset = header.find(closing).unwrap();
-            assert_eq!(diagnostic.span, offset..offset);
+            assert!(parsed.syntax_diagnostics().is_empty());
+            assert_eq!(parsed.ast(&source).inner_annotations.len(), 1);
         }
     }
 

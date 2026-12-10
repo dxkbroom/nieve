@@ -32,7 +32,9 @@ fn actions(documents: &View, params: CodeActionParams) -> Option<Vec<CodeAction>
             kinds.iter().any(|requested| {
                 requested.as_str().is_empty()
                     || requested == kind
-                    || kind.as_str().starts_with(&format!("{}.", requested.as_str()))
+                    || kind
+                        .as_str()
+                        .starts_with(&format!("{}.", requested.as_str()))
             })
         })
     };
@@ -316,7 +318,9 @@ function fail() -> Int {
         // Neovim's default `gra` sends no `only` filter.
         let actions = actions_at(explicit, explicit.find("fail").unwrap(), &[]);
         assert!(
-            actions.iter().any(|action| action["title"] == "Omit throws Failed"),
+            actions
+                .iter()
+                .any(|action| action["title"] == "Omit throws Failed"),
             "{actions:?}"
         );
         let omit = actions

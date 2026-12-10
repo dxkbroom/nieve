@@ -3,11 +3,12 @@ use std::{collections::HashSet, ops::Range};
 use nieve_base::{Diagnostic, Name};
 
 use crate::ast::{
-    Annotation, Argument, Block, DollarKind, Expr, ForLoop, JumpKind, Pattern, PatternKind,
+    Argument, Block, DollarKind, Expr, ForLoop, Function, JumpKind, Pattern, PatternKind,
     Statement, WhileLoop,
 };
 
 use super::{Contract, Contracts, Outcome, Type};
+use crate::Code;
 use crate::semantic::{CoreTypes, Resolver, core, model::FunctionInfo};
 
 #[derive(Default, PartialEq, Eq)]
@@ -18,28 +19,24 @@ pub(crate) struct Proof {
 
 pub(crate) fn declaration(
     function: &FunctionInfo,
-    annotations: &[Annotation],
-    block: Option<&Block>,
-    bundled: bool,
+    syntax: &Function,
     resolver: &dyn Resolver,
     core_types: &CoreTypes,
 ) -> Proof {
-    if block.is_none() {
+    let Some(block) = syntax.body.as_ref() else {
+        let intrinsics =
+            resolver.allows_compiler_attributes(nieve_syntax::ProjectPermission::Intrinsics);
         return Proof {
-            verified: if bundled
-                && core::valid_hook(
-                    function.intrinsic.as_deref(),
-                    function,
-                    resolver.type_named("nv::collections::Entry"),
-                ) {
+            verified: if core::bodyless_kind(syntax, intrinsics, false)
+                == Some(core::BodylessKind::Intrinsic)
+            {
                 Contracts::from_declarations(&function.contracts)
             } else {
                 Contracts::default()
             },
             diagnostics: Vec::new(),
         };
-    }
-    let block = block.expect("a callable with a body");
+    };
     let names: Vec<_> = function
         .parameters
         .iter()
@@ -47,7 +44,7 @@ pub(crate) fn declaration(
         .collect();
     let mut proof = Proof::default();
     for declared in &function.contracts {
-        let span = annotations.get(declared.annotation).map_or_else(
+        let span = syntax.annotations.get(declared.annotation).map_or_else(
             || block.span.start..block.span.start,
             |annotation| annotation.name.span.clone(),
         );
@@ -74,7 +71,9 @@ pub(crate) fn declaration(
 
 pub(in crate::semantic) fn slot_of(contract: &Contract) -> usize {
     match contract {
-        Contract::CallsInPlace { slot, .. } | Contract::Implies { slot, .. } => *slot,
+        Contract::CallsInPlace { slot, .. }
+        | Contract::Negates { slot }
+        | Contract::Implies { slot, .. } => *slot,
     }
 }
 
@@ -99,22 +98,18 @@ pub(in crate::semantic) fn verify(
     };
     let flow = checker.block(block, scope.clone());
     match contract {
-        Contract::CallsInPlace { .. } if flow.escapes => Some(Diagnostic {
-            code: "nv::contract::escaping_callback",
-            message: format!("callback `{name}` can escape the call"),
-            span,
-        }),
+        Contract::CallsInPlace { .. } if flow.escapes => Some(
+            Code::ContractEscapingCallback
+                .diagnostic(format!("callback `{name}` can escape the call"), span),
+        ),
         Contract::CallsInPlace { count, .. }
             if join(flow.normal, flow.local_exits())
                 .is_some_and(|(min, max)| !count.allows(min, max)) =>
         {
-            Some(Diagnostic {
-                code: "nv::contract::invocation_count",
-                message: format!(
-                    "callback `{name}` does not satisfy `.{count:?}` on every normal exit"
-                ),
+            Some(Code::ContractInvocationCount.diagnostic(
+                format!("callback `{name}` does not satisfy `.{count:?}` on every normal exit"),
                 span,
-            })
+            ))
         }
         Contract::Implies {
             outcome, target, ..
@@ -123,11 +118,10 @@ pub(in crate::semantic) fn verify(
                 .is_some_and(|ty| ty.members().iter().all(|member| member.inhabits(target)))
             && !checker.implies(block, scope, *outcome, target, false) =>
         {
-            Some(Diagnostic {
-                code: "nv::contract::unverified",
-                message: format!("cannot prove that `{name}` has type `{target}` for this outcome"),
+            Some(Code::ContractUnverified.diagnostic(
+                format!("cannot prove that `{name}` has type `{target}` for this outcome"),
                 span,
-            })
+            ))
         }
         _ => None,
     }
@@ -502,24 +496,29 @@ impl Checker<'_> {
             return false;
         };
         let target = self.unique_callee(callee.text, scope);
-        match target.and_then(|target| target.intrinsic.as_deref()) {
-            Some("control.not") => {
-                let [argument] = arguments.as_slice() else {
-                    return false;
-                };
-                argument
-                    .value
-                    .as_ref()
-                    .is_some_and(|value| self.test_when(value, !wanted, tested, scope))
-            }
-            Some("control.is") if wanted && !scope.shadowed => {
-                let Some((name, ty)) = super::type_test(expr) else {
+        if let Some(slot) = target.and_then(|target| {
+            target
+                .contracts
+                .iter()
+                .find_map(|declaration| match declaration.contract {
+                    Contract::Negates { slot } => Some(slot),
+                    _ => None,
+                })
+        }) {
+            return arguments
+                .get(slot)
+                .and_then(|argument| argument.value.as_ref())
+                .is_some_and(|value| self.test_when(value, !wanted, tested, scope));
+        }
+        match target.and_then(|target| target.const_intrinsic) {
+            Some(crate::eval::Intrinsic::TypeTest) if wanted && !scope.shadowed => {
+                let Some((_, name, ty)) = super::schema::test_call(expr) else {
                     return false;
                 };
                 let Some((target, arguments)) = ty.named() else {
                     return false;
                 };
-                if name != self.name || !arguments.is_empty() {
+                if name.text != self.name || !arguments.is_empty() {
                     return false;
                 }
                 let path = super::super::module::normalize(target.text.as_str());
@@ -740,8 +739,12 @@ impl Checker<'_> {
                 .then(Flow::INVOKE.may_stop());
         }
 
-        let target = callee.and_then(|expr| match expr {
-            Expr::Name(name) => self.unique_callee(name.text, scope),
+        let family = callee.and_then(|expr| match expr {
+            Expr::Name(name) => self.callable_family(name.text, scope),
+            _ => None,
+        });
+        let target = family.as_deref().and_then(|family| match family {
+            [key] => Some(self.resolver.function(*key)),
             _ => None,
         });
         let mut flow = self.optional(callee, scope);
@@ -749,22 +752,27 @@ impl Checker<'_> {
             let Some(value) = &argument.value else {
                 continue;
             };
-            // The bundled deferred handlers evaluate a block exactly once. Other contextual
-            // blocks may become escaping closures once overload resolution supplies a type.
-            let argument_flow = match (
-                value,
-                target.and_then(|target| target.intrinsic.as_deref()),
-                position,
-            ) {
-                (Expr::Block(block), Some("control.try" | "control.try_report"), 0) => {
+            let argument_flow = match value {
+                Expr::Block(block)
+                    if target.is_some_and(|target| target.defers_argument(position)) =>
+                {
                     self.block(block, scope.clone()).catch()
                 }
-                (Expr::Block(block), _, _) => self.block(block, scope.clone()).deferred(),
+                Expr::Block(block) => self.block(block, scope.clone()).deferred(),
                 _ => self.expression(value, scope),
             };
             flow = flow.then(argument_flow);
         }
-        if target.is_some_and(|target| target.return_type.as_ref().is_some_and(Type::is_never)) {
+        if family.is_some_and(|family| {
+            !family.is_empty()
+                && family.iter().all(|&key| {
+                    self.resolver
+                        .function(key)
+                        .return_type
+                        .as_ref()
+                        .is_some_and(Type::is_never)
+                })
+        }) {
             flow.stop()
         } else if target.is_none_or(|target| target.error_type.is_some()) {
             flow.may_stop()
@@ -773,22 +781,27 @@ impl Checker<'_> {
         }
     }
 
-    fn unique_callee(&self, name: Name, scope: &Bindings) -> Option<&FunctionInfo> {
+    fn callable_family(
+        &self,
+        name: Name,
+        scope: &Bindings,
+    ) -> Option<std::borrow::Cow<'_, [super::super::BodyKey]>> {
         if scope.bound.contains(&name) {
             return None;
         }
-        let key = if let Some((module, member)) = name.as_str().rsplit_once("::") {
-            let family = self.resolver.qualified(module, member)?;
-            let [key] = family.as_slice() else {
-                return None;
-            };
-            *key
-        } else {
-            let family = self.resolver.family(name)?;
-            let [key] = family.as_ref() else { return None };
-            *key
-        };
-        Some(self.resolver.function(key))
+        if let Some((module, member)) = name.as_str().rsplit_once("::") {
+            return self
+                .resolver
+                .qualified(module, member)
+                .map(std::borrow::Cow::Owned);
+        }
+        self.resolver.family(name)
+    }
+
+    fn unique_callee(&self, name: Name, scope: &Bindings) -> Option<&FunctionInfo> {
+        let family = self.callable_family(name, scope)?;
+        let [key] = family.as_ref() else { return None };
+        Some(self.resolver.function(*key))
     }
 
     fn arguments(&self, arguments: &[Argument], scope: &Bindings) -> Flow {

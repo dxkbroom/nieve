@@ -1,9 +1,10 @@
+use crate::Code;
 use indoc::indoc;
 
-fn codes(source: &str) -> Vec<&'static str> {
+fn codes(source: &str) -> Vec<Code> {
     crate::test_support::diagnostics(source)
         .into_iter()
-        .map(|diagnostic| diagnostic.code)
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
         .collect()
 }
 
@@ -49,10 +50,7 @@ fn mixed_parameters_arity_and_missing_context_are_errors() {
             }
             function run() -> Int { apply({ a -> $0 }, 1) }
         "#}),
-        [
-            "nv::semantic::mixed_lambda_parameters",
-            "nv::semantic::implicit_parameter"
-        ]
+        [Code::MixedLambdaParameters, Code::ImplicitParameter]
     );
     assert!(
         codes(indoc! {r#"
@@ -61,11 +59,11 @@ fn mixed_parameters_arity_and_missing_context_are_errors() {
         }
         function run() -> Int { apply({ $1 }, 1) }
     "#})
-        .contains(&"nv::semantic::lambda_arity")
+        .contains(&Code::LambdaArity)
     );
     assert_eq!(
         codes("function run() -> Int { { $0 } }"),
-        ["nv::semantic::untyped_lambda"]
+        [Code::UntypedLambda]
     );
 }
 
@@ -88,6 +86,6 @@ fn trailing_lambda_on_a_method_uses_the_last_parameter() {
             function show(_ value: Int) -> Int { value }
             function run() -> Int { show { $0 } }
         "#})
-        .contains(&"nv::semantic::untyped_lambda")
+        .contains(&Code::UntypedLambda)
     );
 }

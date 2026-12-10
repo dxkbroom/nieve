@@ -245,7 +245,11 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
             let offset = position::byte_offset(document.text, params.position)?;
             if method == "textDocument/completion" {
                 if documents::is_package_manifest(&params.text_document.uri) {
-                    let items = document.parsed.package_completions(document.text, offset);
+                    let items = unwind(documents.snapshot().manifest_completions(
+                        document.parsed,
+                        document.text,
+                        offset,
+                    ));
                     return Some(serde_json::to_value(completion_items(
                         document.text,
                         items,
@@ -284,16 +288,13 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
                 }));
             }
             let at = documents.at(&params.text_document.uri, offset)?;
-            let symbol = unwind(documents.snapshot().symbol_at(at));
+            let snapshot = documents.snapshot();
+            let symbol = unwind(snapshot.symbol_at(at));
             if method == "textDocument/hover"
                 && symbol.as_ref().is_none_or(|(_, symbol)| {
                     symbol.kind == nieve_analysis::SymbolKind::BuiltinType
                 })
-                && let Some(builtin) = nieve_analysis::builtin_type_documentation(
-                    document.parsed,
-                    document.text,
-                    offset,
-                )
+                && let Some(builtin) = unwind(snapshot.builtin_type_documentation(at))
             {
                 // Name the declaration the reference resolved to, such as `nv::outcome::Option`.
                 let origin = symbol
@@ -301,12 +302,16 @@ fn dispatch(request: Request, documents: &View, hierarchical_symbols: bool) -> R
                     .and_then(|(_, symbol)| symbol.origin.as_deref())
                     .map(|origin| format!("\n\n{origin}"))
                     .unwrap_or_default();
+                let description = symbol
+                    .as_ref()
+                    .and_then(|(_, symbol)| symbol.documentation.as_deref())
+                    .unwrap_or(&builtin.description);
                 return Some(serde_json::to_value(Hover {
                     contents: HoverContents::Markup(MarkupContent {
                         kind: MarkupKind::Markdown,
                         value: format!(
                             "**Built-in type**\n\n{}{origin}\n\n```nieve\n{}\n```",
-                            builtin.description, builtin.signature
+                            description, builtin.signature
                         ),
                     }),
                     range: Some(position::lsp_range(document.text, builtin.span)),
@@ -383,6 +388,7 @@ fn completion_items(
                 SymbolKind::ArgumentLabel => (CompletionItemKind::FIELD, 0),
                 SymbolKind::Parameter | SymbolKind::Local => (CompletionItemKind::VARIABLE, 1),
                 SymbolKind::Function | SymbolKind::Operation => (CompletionItemKind::FUNCTION, 2),
+                SymbolKind::Attribute => (CompletionItemKind::FUNCTION, 2),
                 SymbolKind::Module => (CompletionItemKind::MODULE, 2),
                 SymbolKind::Keyword => (CompletionItemKind::KEYWORD, 2),
                 SymbolKind::Reference => (CompletionItemKind::REFERENCE, 2),
@@ -394,6 +400,7 @@ fn completion_items(
                 SymbolKind::Trait => (CompletionItemKind::INTERFACE, 2),
                 SymbolKind::Field => (CompletionItemKind::FIELD, 1),
                 SymbolKind::Constant => (CompletionItemKind::CONSTANT, 1),
+                SymbolKind::Diagnostic => (CompletionItemKind::REFERENCE, 2),
             };
             let mut insert_text_format = None;
             let text_edit = item.edit.map(|edit| {

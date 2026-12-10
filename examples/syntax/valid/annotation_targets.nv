@@ -1,0 +1,38 @@
+#![mark("module")]
+
+#[meta::targets([.Module, .Function, .Method, .Parameter, .Struct, .Field, .Enum, .Variant,
+    .Implementation, .Constant, .Attribute, .Statement, .MatchArm, .Lambda])]
+#[mark("attribute")]
+attribute mark(_ description: String);
+
+#[mark("record")]
+struct Tile {
+    #[mark("field")]
+    width: Int,
+}
+
+#[mark("choices")]
+enum Mode {
+    #[mark("variant")]
+    Fixed { #[mark("payload")] width: Int },
+}
+
+#[mark("constant")]
+pub const WIDTH: Int = 4;
+
+#[mark("implementation")]
+impl Tile {
+    #[mark("method")]
+    function size(_ self: Tile) -> Int { self.width }
+}
+
+#[mark("function")]
+function twice(#[mark("parameter")] _ width: Int) -> Int {
+    #[mark("statement")]
+    let scale: function(_ value: Int) -> Int =
+        #[mark("lambda")] { #[mark("lambda parameter")] _ value: Int -> add(value, value) };
+    match scale(width) {
+        #[mark("match arm")] 0 -> WIDTH,
+        value -> value,
+    }
+}

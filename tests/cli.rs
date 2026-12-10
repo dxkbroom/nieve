@@ -145,6 +145,73 @@ fn syntax_examples_report_errors_and_keep_the_parse_tree() {
 }
 
 #[test]
+fn collection_key_constraints_apply_to_types_and_literals() {
+    let file = "examples/semantics/invalid/trait_bound.nv";
+    let output = nieve(&["check", file, "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let source = fs::read_to_string(file).unwrap();
+    let bounds: Vec<_> = diagnostics
+        .iter()
+        .filter_map(|diagnostic| {
+            if diagnostic["code"] != "nv::semantic::trait_bound" {
+                return None;
+            }
+            let start = diagnostic["span"]["start"].as_u64().unwrap() as usize;
+            let end = diagnostic["span"]["end"].as_u64().unwrap() as usize;
+            Some((&source[start..end], diagnostic["message"].as_str().unwrap()))
+        })
+        .collect();
+    assert_eq!(
+        bounds,
+        [
+            ("read(Empty())", "`Empty` does not satisfy `Source`"),
+            (
+                "HashMap<Unkeyed, Int>",
+                "`Unkeyed` does not satisfy `Hashable`"
+            ),
+            (
+                "TreeSet [Unkeyed()]",
+                "`Unkeyed` does not satisfy `Ordered`"
+            ),
+            (
+                "HashSet [Unkeyed()]",
+                "`Unkeyed` does not satisfy `Hashable`"
+            ),
+            (
+                "TreeMap [Unkeyed(): 1]",
+                "`Unkeyed` does not satisfy `Ordered`"
+            ),
+        ],
+    );
+}
+
+#[test]
+fn derived_field_errors_point_at_the_field_and_the_impl() {
+    let file = "examples/semantics/invalid/derive_field.nv";
+    let output = nieve(&["check", file, "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let source = fs::read_to_string(file).unwrap();
+    let mut anchors: Vec<_> = diagnostics
+        .iter()
+        .filter_map(|diagnostic| {
+            let message = diagnostic["message"].as_str()?;
+            if diagnostic["code"] != "nv::semantic::derive_field"
+                || !message.starts_with("cannot derive for field `payload`")
+            {
+                return None;
+            }
+            let start = diagnostic["span"]["start"].as_u64()? as usize;
+            let end = diagnostic["span"]["end"].as_u64()? as usize;
+            Some(&source[start..end])
+        })
+        .collect();
+    anchors.sort_unstable();
+    assert_eq!(anchors, ["RejectedKey", "payload"]);
+}
+
+#[test]
 fn lsp_probes_query_a_stdio_server() {
     let file = "examples/syntax/valid/function_syntax.nv";
     let hover = nieve(&["lsp", "hover", file, "6:5"]);
@@ -272,6 +339,8 @@ fn check_reports_semantic_diagnostics() {
     assert_valid_examples("examples/semantics/valid");
     assert_invalid_examples("examples/semantics/invalid", "nv::semantic::");
     assert_invalid_examples("examples/semantics/contracts/invalid", "nv::contract::");
+    assert_invalid_examples("examples/semantics/annotations/invalid", "nv::annotation::");
+    assert_invalid_examples("examples/semantics/eval/invalid", "nv::eval::");
 
     let cases = [
         (
@@ -458,11 +527,10 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
     assert_eq!(broken.status.code(), Some(1), "{broken:?}");
     let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&broken.stdout).unwrap();
     let insertion = broken_import.find(')').unwrap();
-    // The syntax error comes first, then what the recovered file means: the import selects
-    // nothing, so `helper` is unknown.
+    // The incomplete annotation selects nothing, so the recovered call is unresolved.
     assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
     assert_eq!(diagnostics[1]["code"], "nv::semantic::unknown_function");
-    assert_eq!(diagnostics[0]["code"], "nv::syntax::missing_token");
+    assert_eq!(diagnostics[0]["code"], "nv::semantic::annotation");
     assert_eq!(
         diagnostics[0]["message"],
         "expected `members: [name]` after the comma"
@@ -686,9 +754,9 @@ fn imported_functions_work_in_checks_and_lsp() {
         "pub function https_port() -> Int"
     );
     for (position, label, replacement) in [
-        ("1:4", "scope::import", "#![scope::import"),
+        ("1:4", "scope::import", "scope::import"),
         ("1:28", "ports", "ports"),
-        ("1:35", "members", "members"),
+        ("1:35", "members:", "members"),
         ("1:47", "https_port", "https_port"),
     ] {
         let items = query("completion", file, position);
@@ -1406,6 +1474,14 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
         "packages/right/src/lib.nv",
         "function right() -> Int { 1 }\n",
     );
+    write(
+        "packages/bad/package.nv",
+        indoc! {r#"
+            #![project::package(bad)]
+            #![project::dependency(audio, source: workspace("unexpected"))]
+        "#},
+    );
+    write("packages/bad/src/main.nv", "function main() -> Int { 1 }\n");
 
     let codes = |package: &str| {
         let path = fixture.0.join("packages").join(package);
@@ -1422,4 +1498,6 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
     assert_eq!(codes("app"), ["nv::project::unknown_dependency"]);
     assert_eq!(codes("left"), ["nv::project::duplicate_package_name"]);
     assert_eq!(codes("right"), ["nv::project::duplicate_package_name"]);
+    assert_eq!(codes("bad"), ["nv::project::annotation"]);
+    assert_eq!(codes("bad/package.nv"), ["nv::project::annotation"]);
 }

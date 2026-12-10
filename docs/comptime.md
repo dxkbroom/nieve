@@ -45,6 +45,50 @@ explicitly selects literal interpretation inside such contexts.
 The attributes above illustrate separate attachment modes, not a valid combined attachment sequence
 on their own.
 
+## Attribute evaluation
+
+Nieve checks the argument with ordinary name, overload, and type resolution before evaluating it.
+Integer arithmetic, Boolean and string comparisons, string concatenation, conditionals, matches,
+local bindings, and loops over list values are supported. Expressions can construct enum values,
+construct records by supplying every field, and read fields of those records. Calls use either a
+supported compiler intrinsic or a compile-time helper selected by overload resolution.
+
+```nieve
+attribute estimate(_ value: Int, bonus extra: Int = 2) -> Int {
+    add(value, extra)
+}
+
+#[estimate(if less_than(2, 3) { 10 } else { 0 })]
+function conduct() -> Int { 12 }
+```
+
+An attribute body uses the evaluated arguments as parameters. Omitted arguments are evaluated
+from their defaults in parameter order. The body runs in the declaration's scope and can read
+compile-time constants. Evaluation has an execution budget and a nesting limit. Integer overflow,
+division by zero, and throws report diagnostics at the use that triggered evaluation.
+
+## Compile-time helpers
+
+Mark a module-level function with `#[meta::comptime]` to let compile-time expressions call it.
+Its body must use the supported evaluator constructs, and its parameters must be immutable.
+It can declare `throws`. The evaluator has no host callbacks or suspension.
+
+```nieve
+#[meta::comptime]
+function doubled(_ value: Int) -> Int {
+    add(value, value)
+}
+
+attribute capacity(_ value: Int);
+
+#[capacity(doubled(4))]
+function configure() -> Unit {}
+```
+
+Calls in ordinary function bodies still use normal function resolution. The same helper can be
+called from a literal interpreter, an attribute expression, or a resource loader. Nested
+compile-time calls share the invoking expression's execution budget and nesting limit.
+
 ## Macro direction
 
 A macro is a proposed specialized callable that materializes syntax, rather than a value or

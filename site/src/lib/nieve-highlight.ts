@@ -13,31 +13,28 @@ const classes: Record<string, string> = {
   'type.interface': 'nv-type-interface',
   function: 'nv-function',
   'function.call': 'nv-function',
+  attribute: 'nv-function',
   'variable.parameter': 'nv-parameter',
 };
 
-const topLevelItems = new Set([
-  'module_import',
-  'operation_activation',
-  'core_directive',
-  'project_directive',
-  'function_declaration',
-  'struct_declaration',
-  'enum_declaration',
-  'const_declaration',
-  'collection_impl',
-  'operation_declaration',
-  'operation_impl',
-  'inherent_impl',
-  'type_declaration',
-  'trait_declaration',
-  'trait_impl',
-]);
+type NodeType = { type: string; named: boolean; children?: { types: { type: string; named: boolean }[] } };
+
+// The grammar's generated node types list what a source file holds directly. The terminal
+// renderer reads the same file through `nieve_syntax::TOP_LEVEL_ITEMS`.
+async function readTopLevelItems() {
+  const nodeTypes: NodeType[] = JSON.parse(
+    await readFile(resolve(import.meta.dirname, '../../../crates/tree-sitter-nieve/src/node-types.json'), 'utf8'),
+  );
+  const root = nodeTypes.find((node) => node.named && node.type === 'source_file');
+  if (!root?.children) throw new Error('The Nieve grammar does not describe source_file children');
+  return new Set(root.children.types.filter((child) => child.named).map((child) => child.type));
+}
 
 let highlighter: ReturnType<typeof createHighlighter> | undefined;
 
 async function createHighlighter() {
   await Parser.init();
+  const topLevelItems = await readTopLevelItems();
   const language = await Language.load(resolve(import.meta.dirname, '../../.generated/nieve.wasm'));
   const query = new Query(
     language,

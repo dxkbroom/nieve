@@ -1,0 +1,3 @@
+#[meta::doc(#:md("Associates an embedded language service with a source parameter. The value is stored; no tool runs the service yet."))]
+#[meta::targets([.Function])]
+pub attribute embedded(parameter: ParamRef, service: CallableRef);

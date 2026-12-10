@@ -31,10 +31,17 @@ pub struct ItemLocation {
 }
 
 pub(crate) fn item_start(db: &dyn Db, file: SourceFile, item: ItemId) -> Option<usize> {
+    item_starts(db, file).get(&item).copied()
+}
+
+/// Project positions by stable item identity. Insertions may move later items without replacing
+/// their syntax inputs, so body queries must look up each item's current position.
+#[salsa::tracked(returns(ref))]
+fn item_starts(db: &dyn Db, file: SourceFile) -> HashMap<ItemId, usize> {
     file.items(db)
         .iter()
-        .find(|location| location.id == item)
-        .map(|location| location.start)
+        .map(|location| (location.id, location.start))
+        .collect()
 }
 
 #[salsa::tracked(returns(ref))]
@@ -167,7 +174,6 @@ fn nodes<'tree>(
 fn item_key<'text>(node: Node<'_>, text: &'text str) -> (u16, &'text str) {
     let name = node
         .child_by_field_name("name")
-        .or_else(|| node.child_by_field_name("operation"))
         .or_else(|| node.child_by_field_name("target"))
         .or_else(|| node.child_by_field_name("module"))
         .map_or("", |name| &text[name.byte_range()]);
@@ -226,18 +232,18 @@ fn item_body_ranges(db: &dyn Db, file: SourceFile) -> Vec<Range<usize>> {
         let Some(item) = item_ast(db, location.id) else {
             continue;
         };
-        let mut add = |function: &ast::Function| {
-            if let Some(body) = &function.body {
+        let mut add_body = |body: &Option<ast::Block>| {
+            if let Some(body) = body {
                 ranges.push(location.start + body.span.start..location.start + body.span.end);
             }
         };
+        let mut add = |function: &ast::Function| add_body(&function.body);
         match item.as_ref() {
+            ast::Item::Attribute(item) => add_body(&item.body),
             ast::Item::Function(function) => add(function),
             ast::Item::Struct(item) => item.initializers.iter().for_each(add),
-            ast::Item::CollectionImpl(item) => add(&item.constructor),
-            ast::Item::OperationImpl(item) => item.functions.iter().for_each(add),
             ast::Item::InherentImpl(item) => item.functions.iter().for_each(add),
-            ast::Item::TraitImpl(item) => item.functions.iter().for_each(add),
+            ast::Item::Impl(item) => item.functions.iter().for_each(add),
             _ => {}
         }
     }
@@ -250,25 +256,32 @@ pub struct ItemTree {
     pub(crate) ast: ast::SourceFile,
     pub(crate) text: Vec<SourcePiece>,
     functions: Vec<(usize, ItemId)>,
+    attributes: Vec<ItemId>,
     structs: Vec<(usize, ItemId)>,
-    collections: Vec<(usize, ItemId)>,
-    operations: Vec<(usize, ItemId)>,
     inherent_impls: Vec<(usize, ItemId)>,
     traits: Vec<(usize, ItemId)>,
-    trait_impls: Vec<(usize, ItemId)>,
+    impls: Vec<(usize, ItemId)>,
 }
 
 impl ItemTree {
+    pub(super) fn attribute_item(&self, name: nieve_base::Name, ordinal: usize) -> Option<ItemId> {
+        self.ast
+            .attributes
+            .iter()
+            .zip(&self.attributes)
+            .filter(|(attribute, _)| attribute.name.text == name)
+            .nth(ordinal)
+            .map(|(_, &id)| id)
+    }
+
     pub(crate) fn callable_item(&self, path: NodePath) -> Option<(usize, ItemId)> {
         match path {
             NodePath::Function(index) => self.functions.get(index),
             NodePath::Initializer { owner, .. } => self.structs.get(owner),
-            NodePath::CollectionConstructor(index) => self.collections.get(index),
             NodePath::TraitMethod { declaration, .. } => self.traits.get(declaration),
-            NodePath::TraitFunction { implementation, .. } => self.trait_impls.get(implementation),
-            NodePath::OperationFunction { implementation, .. } => {
-                self.operations.get(implementation)
-            }
+            NodePath::TraitFunction { implementation, .. }
+            | NodePath::OperationFunction { implementation, .. }
+            | NodePath::Derived { implementation, .. } => self.impls.get(implementation),
             NodePath::InherentFunction { implementation, .. } => {
                 self.inherent_impls.get(implementation)
             }
@@ -286,12 +299,11 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
         ast: ast::SourceFile::default(),
         text: scope_text(db, file).clone(),
         functions: Vec::new(),
+        attributes: Vec::new(),
         structs: Vec::new(),
-        collections: Vec::new(),
-        operations: Vec::new(),
         inherent_impls: Vec::new(),
         traits: Vec::new(),
-        trait_impls: Vec::new(),
+        impls: Vec::new(),
     };
     for (index, location) in file.items(db).iter().enumerate() {
         let Some(mut header) = item_header(db, location.id).clone() else {
@@ -299,13 +311,12 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
         };
         let item = (index, location.id);
         match &header {
+            ast::Item::Attribute(_) => tree.attributes.push(location.id),
             ast::Item::Function(_) => tree.functions.push(item),
             ast::Item::Struct(_) => tree.structs.push(item),
-            ast::Item::CollectionImpl(_) => tree.collections.push(item),
-            ast::Item::OperationImpl(_) => tree.operations.push(item),
             ast::Item::InherentImpl(_) => tree.inherent_impls.push(item),
             ast::Item::Trait(_) => tree.traits.push(item),
-            ast::Item::TraitImpl(_) => tree.trait_impls.push(item),
+            ast::Item::Impl(_) => tree.impls.push(item),
             _ => {}
         }
         header.map_positions(&mut |position| spans.relative(location.start + position));
@@ -353,20 +364,24 @@ fn item_header(db: &dyn Db, id: ItemId) -> Option<ast::Item> {
 
 fn strip_bodies(item: &mut ast::Item) {
     match item {
+        ast::Item::Attribute(item) => strip_block(&mut item.body),
         ast::Item::Function(function) => strip_body(function),
         ast::Item::Struct(item) => item.initializers.iter_mut().for_each(strip_body),
-        ast::Item::CollectionImpl(item) => strip_body(&mut item.constructor),
-        ast::Item::OperationImpl(item) => item.functions.iter_mut().for_each(strip_body),
         ast::Item::InherentImpl(item) => item.functions.iter_mut().for_each(strip_body),
-        ast::Item::TraitImpl(item) => item.functions.iter_mut().for_each(strip_body),
+        ast::Item::Impl(item) => item.functions.iter_mut().for_each(strip_body),
         _ => {}
     }
 }
 
 fn strip_body(function: &mut ast::Function) {
-    if let Some(body) = &mut function.body {
+    strip_block(&mut function.body);
+}
+
+fn strip_block(block: &mut Option<ast::Block>) {
+    if let Some(body) = block {
         let start = body.span.start;
         *body = ast::Block {
+            statement_annotations: Vec::new(),
             span: start..start,
             statements: Vec::new(),
             tail: None,
@@ -396,27 +411,22 @@ fn for_each_body(ast: &mut ast::SourceFile, visit: &mut dyn FnMut(&mut ast::Bloc
                 .flat_map(|item| item.initializers.iter_mut()),
         )
         .chain(
-            ast.collection_impls
-                .iter_mut()
-                .map(|item| &mut item.constructor),
-        )
-        .chain(
-            ast.operation_impls
-                .iter_mut()
-                .flat_map(|item| item.functions.iter_mut()),
-        )
-        .chain(
             ast.inherent_impls
                 .iter_mut()
                 .flat_map(|item| item.functions.iter_mut()),
+        )
+        .chain(
+            ast.impls
+                .iter_mut()
+                .flat_map(|item| item.functions.iter_mut()),
         );
-    let functions = functions.chain(
-        ast.trait_impls
-            .iter_mut()
-            .flat_map(|item| item.functions.iter_mut()),
-    );
     for function in functions {
         if let Some(body) = &mut function.body {
+            visit(body);
+        }
+    }
+    for attribute in &mut ast.attributes {
+        if let Some(body) = &mut attribute.body {
             visit(body);
         }
     }
@@ -465,6 +475,26 @@ mod tests {
         "#});
         assert_eq!(before.functions[1], after.functions[1]);
         assert_ne!(before.functions[0], after.functions[0]);
+    }
+
+    #[test]
+    fn an_attribute_body_edit_keeps_its_header_positions() {
+        let (_, mut before) = mapped(indoc! {r#"
+            attribute sample<T>(_ value: T) -> T { value }
+            function later() -> Int { 2 }
+        "#});
+        let (_, mut after) = mapped(indoc! {r#"
+            attribute sample<T>(_ value: T) -> T {
+                let local = value;
+                local
+            }
+            function later() -> Int { 2 }
+        "#});
+        assert_ne!(before.attributes, after.attributes);
+        super::strip_block(&mut before.attributes[0].body);
+        super::strip_block(&mut after.attributes[0].body);
+        assert_eq!(before.attributes, after.attributes);
+        assert_eq!(before.functions, after.functions);
     }
 
     #[test]

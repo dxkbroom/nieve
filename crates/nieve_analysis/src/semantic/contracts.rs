@@ -1,23 +1,19 @@
 pub(crate) mod proof;
+pub(crate) mod schema;
+
+pub(crate) use schema::Schema;
 
 use std::fmt;
 
 use nieve_base::{Diagnostic, Name};
 
-use crate::ast::{Annotation, AnnotationContent, Argument, Expr, TypeName};
+use crate::ast::{Annotation, AnnotationContent, Expr, TypeName};
 
-use super::types::{Primitive, Type};
-
-pub(super) const NAMES: &[&str] = &[
-    "contract::calls_in_place",
-    "nv::contract::calls_in_place",
-    "contract::implies",
-    "nv::contract::implies",
-];
-
-pub(super) fn is_contract(name: &str) -> bool {
-    NAMES.contains(&name)
-}
+use super::{
+    constant::ConstValue,
+    types::{Primitive, Type},
+};
+use crate::Code;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum InvocationCount {
@@ -55,11 +51,28 @@ pub(crate) enum Contract {
         slot: usize,
         count: InvocationCount,
     },
+    Negates {
+        slot: usize,
+    },
     Implies {
         outcome: Outcome,
         slot: usize,
         target: Type,
     },
+}
+
+impl Contract {
+    pub(super) fn order_key(&self) -> (u8, usize, Outcome, String) {
+        match self {
+            Self::CallsInPlace { slot, .. } => (0, *slot, Outcome::Normal, String::new()),
+            Self::Negates { slot } => (2, *slot, Outcome::Normal, String::new()),
+            Self::Implies {
+                outcome,
+                slot,
+                target,
+            } => (1, *slot, *outcome, target.to_string()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -76,14 +89,7 @@ impl Contracts {
 
     pub(super) fn push(&mut self, contract: Contract) {
         self.0.push(contract);
-        self.0.sort_by_cached_key(|contract| match contract {
-            Contract::CallsInPlace { slot, .. } => (0, *slot, Outcome::Normal, String::new()),
-            Contract::Implies {
-                outcome,
-                slot,
-                target,
-            } => (1, *slot, *outcome, target.to_string()),
-        });
+        self.0.sort_by_cached_key(Contract::order_key);
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -100,6 +106,13 @@ impl Contracts {
                 slot: callback,
                 count,
             } if *callback == slot => Some(*count),
+            _ => None,
+        })
+    }
+
+    pub(super) fn negated_slot(&self) -> Option<usize> {
+        self.iter().find_map(|contract| match contract {
+            Contract::Negates { slot } => Some(*slot),
             _ => None,
         })
     }
@@ -133,6 +146,7 @@ impl Contracts {
                         && target == test
                         && (outcome == expected || *outcome == Outcome::Normal)
                 }
+                (Contract::Negates { slot }, Contract::Negates { slot: other }) => slot == other,
                 _ => false,
             })
         })
@@ -165,28 +179,39 @@ impl Contracts {
         binding: impl Fn(usize) -> Option<Name>,
     ) -> fmt::Result {
         for contract in &self.0 {
-            match contract {
-                Contract::CallsInPlace { slot, count } => {
-                    let name = slot_name(binding(*slot), *slot);
-                    write!(f, "#[contract::calls_in_place({name}, count: .{count:?})] ")?;
-                }
+            let outcome = |outcome| match outcome {
+                Outcome::Normal => ".ReturnedNormally".into(),
+                Outcome::Bool(value) => format!(".Returned({value})"),
+            };
+            let implies = |outcome, condition| {
+                (
+                    "contract::implies",
+                    [
+                        (Some(Name::new("when")), outcome),
+                        (Some(Name::new("condition")), condition),
+                    ],
+                )
+            };
+            let name = |slot| slot_name(binding(slot), slot);
+            let (path, arguments) = match contract {
+                Contract::CallsInPlace { slot, count } => (
+                    "contract::calls_in_place",
+                    [
+                        (None, name(*slot)),
+                        (Some(Name::new("count")), format!(".{count:?}")),
+                    ],
+                ),
+                Contract::Negates { slot } => implies(
+                    outcome(Outcome::Bool(true)),
+                    format!("negated({})", name(*slot)),
+                ),
                 Contract::Implies {
-                    outcome,
+                    outcome: result,
                     slot,
                     target,
-                } => {
-                    let name = slot_name(binding(*slot), *slot);
-                    let outcome = match outcome {
-                        Outcome::Normal => "returned_normally()",
-                        Outcome::Bool(true) => "returned(true)",
-                        Outcome::Bool(false) => "returned(false)",
-                    };
-                    write!(
-                        f,
-                        "#[contract::implies(when: {outcome}, condition: is<{target}>({name}))] "
-                    )?;
-                }
-            }
+                } => implies(outcome(*result), format!("is<{target}>({})", name(*slot))),
+            };
+            super::attribute_render::write_application(f, path, arguments)?;
         }
         Ok(())
     }
@@ -200,6 +225,7 @@ fn slot_name(name: Option<Name>, slot: usize) -> String {
 pub(crate) struct DeclaredContract {
     pub(crate) contract: Contract,
     pub(crate) annotation: usize,
+    pub(super) span: std::ops::Range<usize>,
 }
 
 pub(super) struct Slot<'s> {
@@ -208,28 +234,36 @@ pub(super) struct Slot<'s> {
 }
 
 pub(super) fn decode(
+    schema: &Schema,
     annotations: &[Annotation],
     slots: &[Slot<'_>],
     return_type: Option<&Type>,
-    deferred_intrinsic: bool,
+    allows_negation: bool,
     mut resolve: impl FnMut(&TypeName) -> Option<Type>,
 ) -> (Vec<DeclaredContract>, Vec<Diagnostic>) {
     let mut contracts: Vec<DeclaredContract> = Vec::new();
     let mut diagnostics = Vec::new();
     for (index, annotation) in annotations.iter().enumerate() {
-        let name = annotation.name.text.as_str();
-        if !is_contract(name) {
+        let Some(signature) = schema.signature(annotation) else {
             continue;
-        }
-        let result = match &annotation.content {
-            AnnotationContent::Arguments(args) if name.ends_with("::calls_in_place") => {
-                calls_in_place(args, slots, deferred_intrinsic)
-            }
-            AnnotationContent::Arguments(args) => {
-                implication(args, slots, return_type, &mut resolve)
-            }
-            _ => Err("expected symbolic contract arguments"),
         };
+        let result = match &annotation.content {
+            AnnotationContent::Arguments(args) => signature.bind(args),
+            _ => None,
+        }
+        .ok_or("arguments do not match the declared contract signature")
+        .and_then(|[first, second]| match signature.role {
+            schema::Role::CallsInPlace => calls_in_place(schema, first, second, slots),
+            schema::Role::Implies => implication(
+                schema,
+                first,
+                second,
+                slots,
+                return_type,
+                allows_negation,
+                &mut resolve,
+            ),
+        });
         match result {
             Ok(contract) => {
                 let duplicate = contracts.iter().any(|previous| {
@@ -244,6 +278,7 @@ pub(super) fn decode(
                     contracts.push(DeclaredContract {
                         contract,
                         annotation: index,
+                        span: annotation.name.span.clone(),
                     });
                 }
             }
@@ -254,102 +289,64 @@ pub(super) fn decode(
 }
 
 fn invalid(annotation: &Annotation, message: &str) -> Diagnostic {
-    Diagnostic {
-        code: "nv::contract::invalid_contract",
-        message: message.into(),
-        span: annotation.name.span.clone(),
-    }
+    Code::ContractInvalidContract.diagnostic(message, annotation.name.span.clone())
 }
 
 fn calls_in_place(
-    args: &[Argument],
+    schema: &Schema,
+    action: &Expr,
+    count: &Expr,
     slots: &[Slot<'_>],
-    deferred_intrinsic: bool,
 ) -> Result<Contract, &'static str> {
-    let [action, count] = args else {
-        return Err("expected a callback parameter and a labeled `count:` argument");
+    let Expr::Name(name) = action else {
+        return Err("the callback argument must name a parameter");
     };
-    let Some(Expr::Name(name)) = action.value.as_ref().filter(|_| action.label.is_none()) else {
-        return Err("the first argument must name a callback parameter");
-    };
-    let slot = slots
-        .iter()
-        .position(|slot| slot.name == Some(name.text))
-        .ok_or("the named callback is not a parameter of this callable")?;
-    if !deferred_intrinsic && !matches!(slots[slot].ty, Some(Type::Function(_))) {
+    let slot = parameter_slot(name.text, slots)
+        .ok_or("the named callback is not a unique parameter of this callable")?;
+    if !matches!(slots[slot].ty, Some(Type::Function(_))) {
         return Err("the named parameter must have a function type");
     }
-    let Some(Expr::VariantShorthand {
-        name,
-        type_arguments: None,
-        arguments: None,
-        ..
-    }) = count.value.as_ref().filter(|_| {
-        count
-            .label
-            .as_ref()
-            .is_some_and(|label| label.text == "count")
-    })
-    else {
-        return Err("expected `count:` followed by an invocation-count case");
-    };
-    let count = match name.text.as_str() {
-        "ExactlyOnce" => InvocationCount::ExactlyOnce,
-        "AtMostOnce" => InvocationCount::AtMostOnce,
-        "AtLeastOnce" => InvocationCount::AtLeastOnce,
-        "Unknown" => InvocationCount::Unknown,
-        _ => return Err("unknown invocation-count case"),
-    };
+    let count = ConstValue::read(count, &|_| None)
+        .ok()
+        .and_then(|value| schema.count(value))
+        .ok_or("expected an invocation-count case")?;
     Ok(Contract::CallsInPlace { slot, count })
 }
 
 fn implication(
-    args: &[Argument],
+    schema: &Schema,
+    when: &Expr,
+    condition: &Expr,
     slots: &[Slot<'_>],
     return_type: Option<&Type>,
+    allows_negation: bool,
     resolve: &mut impl FnMut(&TypeName) -> Option<Type>,
 ) -> Result<Contract, &'static str> {
-    let [when, condition] = args else {
-        return Err("expected `when:` and `condition:` arguments");
-    };
-    let labeled =
-        |arg: &Argument, name: &str| arg.label.as_ref().is_some_and(|label| label.text == name);
-    let Some(Expr::Call {
-        callee,
-        arguments,
-        type_arguments: None,
-        ..
-    }) = when.value.as_ref().filter(|_| labeled(when, "when"))
-    else {
-        return Err("expected `when: returned(true)`, `returned(false)`, or `returned_normally()`");
-    };
-    let outcome = match (callee.as_deref(), arguments.as_slice()) {
-        (Some(Expr::Name(name)), []) if name.text == "returned_normally" => Outcome::Normal,
-        (Some(Expr::Name(name)), [argument])
-            if name.text == "returned" && argument.label.is_none() =>
+    let outcome = ConstValue::read(when, &|_| None)
+        .ok()
+        .and_then(|value| schema.outcome(value))
+        .ok_or("expected an outcome case")?;
+    if matches!(outcome, Outcome::Bool(_))
+        && !matches!(return_type, Some(Type::Builtin(Primitive::Bool)))
+    {
+        return Err("a condition on a boolean result requires a `Bool` return type");
+    }
+    if let Some(name) = schema.negation(condition) {
+        let slot = parameter_slot(name.text, slots)
+            .ok_or("the negated value must name a unique parameter")?;
+        if !allows_negation
+            || outcome != Outcome::Bool(true)
+            || slots[slot].ty != Some(&Type::Builtin(Primitive::Bool))
         {
-            let Some(Expr::Boolean(value)) = &argument.value else {
-                return Err("`returned` must take `true` or `false`");
-            };
-            if !matches!(return_type, Some(Type::Builtin(Primitive::Bool))) {
-                return Err("a condition on a boolean result requires a `Bool` return type");
-            }
-            Outcome::Bool(value.text == "true")
+            return Err("negation needs an intrinsic, a Boolean parameter, and a true result");
         }
-        _ => return Err("expected `returned(true)`, `returned(false)`, or `returned_normally()`"),
-    };
-    let Some((name, ty)) = condition
-        .value
-        .as_ref()
-        .filter(|_| labeled(condition, "condition"))
-        .and_then(type_test)
-    else {
-        return Err("the condition must be a type test `is<T>(parameter)`");
-    };
-    let slot = slots
-        .iter()
-        .position(|slot| slot.name == Some(name))
-        .ok_or("the tested value is not a parameter of this callable")?;
+        return Ok(Contract::Negates { slot });
+    }
+    let (name, ty) = schema
+        .type_test(condition)
+        .ok_or("the condition must be a constant type test")?;
+    let slot = parameter_slot(name.text, slots)
+        .ok_or("the tested value is not a unique parameter of this callable")?;
     let target = resolve(ty).ok_or("cannot resolve the type tested by this contract")?;
     if !target.runtime_testable() {
         return Err("a contract must test a concrete runtime type without type arguments");
@@ -361,29 +358,11 @@ fn implication(
     })
 }
 
-fn type_test(expression: &Expr) -> Option<(Name, &TypeName)> {
-    let Expr::Call {
-        callee,
-        arguments,
-        type_arguments: Some(types),
-        ..
-    } = expression
-    else {
-        return None;
-    };
-    let Some(Expr::Name(callee)) = callee.as_deref() else {
-        return None;
-    };
-    if !matches!(callee.text.as_str(), "is" | "nv::control::is") {
-        return None;
-    }
-    let [argument] = arguments.as_slice() else {
-        return None;
-    };
-    let [ty] = types.as_slice() else { return None };
-    let Some(Expr::Name(value)) = argument.value.as_ref().filter(|_| argument.label.is_none())
-    else {
-        return None;
-    };
-    Some((value.text, ty))
+fn parameter_slot(name: Name, slots: &[Slot<'_>]) -> Option<usize> {
+    let mut matching = slots
+        .iter()
+        .enumerate()
+        .filter(|(_, slot)| slot.name == Some(name));
+    let (slot, _) = matching.next()?;
+    matching.next().is_none().then_some(slot)
 }

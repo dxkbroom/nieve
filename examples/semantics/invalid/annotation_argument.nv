@@ -1,0 +1,5 @@
+#[meta::targets([.Function])]
+attribute rank(_ value: Int);
+
+#[rank("first", "second")]
+function count() -> Int { 4 }

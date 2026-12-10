@@ -63,11 +63,6 @@ fn let_bindings(ast: &SourceFile) -> Vec<&Binding> {
             collect_block(body, &mut bindings);
         }
     }
-    for item in &ast.collection_impls {
-        if let Some(body) = &item.constructor.body {
-            collect_block(body, &mut bindings);
-        }
-    }
     bindings
 }
 
@@ -76,10 +71,7 @@ fn callables(ast: &SourceFile) -> Vec<&Function> {
     for item in &ast.inherent_impls {
         functions.extend(item.functions.iter());
     }
-    for item in &ast.operation_impls {
-        functions.extend(item.functions.iter());
-    }
-    for item in &ast.trait_impls {
+    for item in &ast.impls {
         functions.extend(item.functions.iter());
     }
     functions
@@ -173,6 +165,7 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
             }
         }
         Expr::Construct { arguments, .. }
+        | Expr::TypedLiteral { arguments, .. }
         | Expr::VariantShorthand {
             arguments: Some(arguments),
             ..
@@ -208,7 +201,7 @@ fn collect_expr<'a>(expr: &'a Expr, bindings: &mut Vec<&'a Binding>) {
         | Expr::Integer(_)
         | Expr::Float(_)
         | Expr::String(_)
-        | Expr::NumericLiteral { .. }
+        | Expr::TypedText { .. }
         | Expr::Unit(_)
         | Expr::Boolean(_)
         | Expr::Dollar { .. }

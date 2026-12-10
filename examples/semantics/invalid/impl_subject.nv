@@ -1,0 +1,13 @@
+struct Point {
+    x: Int,
+}
+
+function some_function(_ point: Point) -> Point {
+    point
+}
+
+impl some_function for Point {
+    function some_function(self) -> Point {
+        self
+    }
+}

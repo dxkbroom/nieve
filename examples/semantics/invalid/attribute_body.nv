@@ -1,0 +1,5 @@
+function runtime_only() -> String { "value" }
+
+attribute compiled() -> String {
+    runtime_only()
+}

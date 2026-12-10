@@ -11,60 +11,39 @@ use nieve_base::Name;
 use super::{
     def_key::{ItemKey, ItemKind},
     model::{DefKey, SemanticModel},
-    module::{Modules, path_name},
+    module::Modules,
 };
-use crate::Diagnostic;
+use crate::Code;
 
 /// Warning reported when a declaration hides a prelude name.
-pub(crate) const SHADOWS_PRELUDE: &str = "nv::semantic::shadows_prelude";
+pub(crate) const SHADOWS_PRELUDE: Code = Code::ShadowsPrelude;
 /// Error reported when user code tries to rebind the reserved `nv` root.
-pub(crate) const RESERVED_NAME: &str = "nv::semantic::reserved_name";
+pub(crate) const RESERVED_NAME: Code = Code::ReservedName;
 /// The package root that user code cannot rebind.
 pub(super) const RESERVED_ROOT: &str = "nv";
-
-/// The callable and operation names the prelude exports, with their qualified paths.
-fn members(files: &[super::source_text::Input<'_>], modules: &Modules) -> HashMap<Name, String> {
-    let prelude = modules
-        .resolve(modules.core_file(), "nv::prelude")
-        .expect("bundled prelude");
-    files[prelude]
-        .0
-        .exports
-        .iter()
-        .filter(|export| !export.types)
-        .flat_map(|export| {
-            let module = path_name(&export.path);
-            export
-                .members
-                .iter()
-                .map(move |member| (member.text, format!("{module}::{}", member.text)))
-        })
-        .collect()
-}
 
 /// Report declarations that shadow the prelude and imports that rebind `nv`.
 pub(super) fn check(
     files: &[super::source_text::Input<'_>],
     modules: &Modules,
+    members: &HashMap<Name, String>,
     models: &mut [SemanticModel],
 ) {
-    let members = members(files, modules);
     for (file, (ast, _)) in files.iter().enumerate() {
         if modules.core_module(file).is_some() {
             continue;
         }
         let model = &mut models[file];
-        for import in &ast.imports {
+        for import in &modules.selections[file].imports {
             if let Some(alias) = import
                 .alias
                 .as_ref()
                 .filter(|alias| alias.text == RESERVED_ROOT)
             {
-                model.diagnostics.push(Diagnostic {
-                    code: RESERVED_NAME,
-                    message: "`nv` is reserved for the bundled package".into(),
-                    span: alias.span.clone(),
-                });
+                model.diagnostics.push(RESERVED_NAME.diagnostic(
+                    "`nv` is reserved for the bundled package",
+                    alias.span.clone(),
+                ));
             }
         }
         for declaration in &ast.structs {
@@ -98,12 +77,11 @@ pub(super) fn check(
 }
 
 fn shadowed(model: &mut SemanticModel, kind: &str, name: &crate::ast::Text, path: &str) {
-    model.diagnostics.push(Diagnostic {
-        code: SHADOWS_PRELUDE,
-        message: format!(
+    model.diagnostics.push(SHADOWS_PRELUDE.diagnostic(
+        format!(
             "{kind} `{}` shadows `{path}` from the prelude; use `{path}` to reach the bundled one",
             name.text
         ),
-        span: name.span.clone(),
-    });
+        name.span.clone(),
+    ));
 }

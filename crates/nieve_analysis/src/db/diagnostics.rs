@@ -13,7 +13,7 @@ use super::{
     items::item_span_map,
     package_functions, package_inputs, package_scope,
 };
-use crate::semantic::{ProjectedBodyForDiagnostics, with_syntax_errors};
+use crate::semantic::{ProjectedBodyForDiagnostics, apply_lint_levels, with_syntax_errors};
 
 /// The diagnostics of one file of a package's analysis inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,15 +72,37 @@ pub fn file_diagnostics(
         initializer_delegations(db, package),
         &escaping,
     );
+    let evaluate = |expression| super::evaluation::evaluate_in_package(db, package, expression);
+    diagnostics.extend(scoped.models[index].scoped_literal_diagnostics(&evaluate));
+    diagnostics.extend(
+        super::file_attribute_model(db, package, file, index)
+            .diagnostics()
+            .iter()
+            .cloned(),
+    );
+    let derives = scope.derives_for_subject_file(index);
+    if !derives.is_empty() {
+        let functions = package_functions(db, package);
+        for &method in derives {
+            if let BodyInference(Some(body)) = infer_body(db, functions[method]) {
+                diagnostics.extend(
+                    scoped.models[index].derived_field_diagnostics(body.derived_field_failures()),
+                );
+            }
+        }
+    }
     let spans = item_span_map(db, file);
     for diagnostic in &mut diagnostics {
         diagnostic.span =
             spans.absolute(diagnostic.span.start)..spans.absolute(diagnostic.span.end);
     }
-    Some(with_syntax_errors(
-        file.parse(db).source().syntax_diagnostics(),
-        &diagnostics,
-    ))
+    let parsed = file.parse(db).source();
+    let diagnostics = apply_lint_levels(diagnostics, parsed.root(), file.text(db), &|name| {
+        scope.attribute_name_role(name)
+    });
+    let mut recovered = parsed.syntax_diagnostics();
+    recovered.extend(parsed.project_annotation_diagnostics(file.text(db)));
+    Some(with_syntax_errors(recovered, &diagnostics))
 }
 
 /// Diagnostics and effects for one body, projected into segmented file coordinates for merging.
@@ -93,6 +115,13 @@ pub(crate) fn body_file_diagnostics<'db>(
         return None;
     };
     let mut slice = ProjectedBodyForDiagnostics::from_body(body);
+    if !body.deferred_attributes.is_empty()
+        && let Some(attributes) = bodies::deferred_body_attributes(db, function)
+    {
+        slice
+            .diagnostics
+            .extend(attributes.diagnostics().iter().cloned());
+    }
     bodies::project_body_diagnostic_spans(db, function, &mut slice);
     Some(slice)
 }

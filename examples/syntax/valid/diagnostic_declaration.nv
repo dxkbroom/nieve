@@ -1,0 +1,4 @@
+/// Declares a diagnostic code with its documentation and default level.
+#[meta::doc(#:md("A lookup took longer than its budget."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic slow_lookup;

@@ -37,21 +37,23 @@ invocation are tracked separately. In partial application, bound arguments evalu
 construction and callee effects belong to the derived callable. Virtual-machine cancellation and
 runtime defects are outside the typed error set.
 
-## Proposed general effect parameters
+## Callable effect parameters
 
-The current generic projection is a trait's associated effect. A future `effect E` binder could
-describe effects of arbitrary callbacks. Contextual requirements need their own kind and evidence.
-Representation, syntax, and constraints for those binders remain open.
+A callable can declare an `effect E` binder alongside its type parameters. A callback parameter's
+`effects E` clause binds the set of effects that the argument can perform. Use the same binder on
+the outer callable to propagate those effects. The checker infers effect arguments from the callback
+types, including the inferred effects of named functions and contextual lambdas. See
+[traits and effects](reference/syntax/traits.md#effect-parameters).
 
 ## Small verified transformations
 
 `satisfy(E,R)` discharges contextual dependencies provided by R. `errors_of(E)` projects expected
 error types; `without_errors(E)` removes handled immediate expected errors, not defects,
 cancellation, requirements or suspension. `merge_effects(A,B)` is an illustrative set composition.
-These names are compile-time semantic operations, not reserved keywords or arbitrary runtime
-functions. A transformation in a signature must be verified against the implementation; it does not
-create authority or magically handle an effect. Ordinary userland wrappers should express the same
-contracts:
+The bundled roles `errors_of` and `without_errors` identify operators evaluated by the effect
+algebra. The context transformations remain a design sketch. A transformation in a signature must be
+verified against the implementation; it does not create authority or magically handle an effect.
+Ordinary userland wrappers should express the same contracts:
 
 ```text
 function with_testing<T, effect E>(
@@ -72,22 +74,28 @@ Scala context functions and Koka.
 function throw<E>(_ error: E) -> Never throws E;
 function throw<E>(_ report: Report<E>) -> Never throws E;
 function try<T, effect E>(
-    _ action: deferred T effects E,
+    _ action: function() -> T effects E,
 ) -> Result<T, errors_of(E)>
 effects without_errors(E);
 function try_report<T, effect E>(
-    _ action: deferred T effects E,
+    _ action: function() -> T effects E,
 ) -> Result<T, Report<errors_of(E)>>
 effects without_errors(E);
 ```
 
-These signatures sketch future effect-polymorphic notation. The frontend recognizes `try` and
-`try_report` by their bundled identities. A handler captures typed errors in its result and
-propagates suspension.
-`try { ... }` is the same function with a trailing lambda. `deferred T` is not user-facing syntax.
-Error types must be constrained to valid expected-error types; disambiguation of Report overloads
-remains necessary. `throw`, `try`, `try_report`, `provide` use ordinary callable invocation syntax,
-recognized by resolved identity. See [errors](errors.md).
+These are callable signatures in the bundled library. The type projection captures
+the callback's expected errors in the result, and the effect projection preserves
+suspension. A call can pass a function value or use a trailing lambda. The verified
+in-place contract gives the handler its deferred expression form as well.
+
+The specialized `throw` and `or_throw` declarations for `Report<E>` select the
+payload type `E` as the thrown effect. A declaration attribute lets these overloads
+take precedence over broader signatures. See [errors](errors.md).
+
+The bundled declarations identify `widen`, `convert`, `narrow`, `provide`, `Exit`
+and `Cause` by role. `widen<Target>(value)` checks that the argument inhabits the
+explicit target type. Conversion, narrowing, contextual provision and execution
+outcome semantics keep their design status beyond the declared signatures.
 
 ## Immediate versus lifetime effects
 

@@ -1,39 +1,39 @@
 use nieve_base::Name;
 use std::collections::{HashMap, HashSet};
 
-use crate::{
-    Diagnostic,
-    ast::{Function, OperationImpl, Text},
-};
+use crate::ast::{Function, ImplDeclaration, Text};
 
 use super::{
     core,
+    lang::OperationRole,
     model::{
         BodyKey, Declaration, DefKey, FunctionInfo, ItemKey, ItemKind, Reference, SemanticModel,
         SymbolKind,
     },
-    module::{Modules, normalize, path_name},
+    module::{Modules, normalize},
     types::{Primitive, Type},
 };
+use crate::Code;
 
 type OperationId = ItemKey;
 
 struct Operation {
     name: Name,
     public: bool,
-    documentation: Option<String>,
+    provided_by: Option<ItemKey>,
     functions: Vec<Contribution>,
 }
 
 struct Contribution {
     function: usize,
     provider: usize,
-    owner: usize,
+    default_provider: bool,
     public: bool,
 }
 
 pub(super) struct Operations {
     declarations: HashMap<OperationId, Operation>,
+    roles: HashMap<OperationRole, OperationId>,
     by_module: Vec<HashMap<Name, OperationId>>,
     bindings: Vec<HashMap<Name, OperationId>>,
     enabled: Vec<HashSet<(OperationId, usize)>>,
@@ -44,6 +44,8 @@ pub(crate) struct Candidates {
     pub(super) functions: Vec<BodyKey>,
     pub(super) providers: HashMap<BodyKey, String>,
     pub(super) operation: DefKey,
+    pub(super) provided_by: Option<ItemKey>,
+    pub(super) specialized: Vec<FunctionInfo>,
 }
 
 impl Candidates {
@@ -69,34 +71,84 @@ impl Candidates {
 impl Operations {
     pub(super) fn collect(
         files: &[super::source_text::Input<'_>],
+        modules: &Modules,
+        types: &[super::records::TypeScope],
         models: &mut [SemanticModel],
     ) -> Self {
         let mut operations = Self {
             declarations: HashMap::new(),
+            roles: HashMap::new(),
             by_module: vec![HashMap::new(); files.len()],
             bindings: vec![HashMap::new(); files.len()],
             enabled: vec![HashSet::new(); files.len()],
         };
-        for (file, (ast, _)) in files.iter().enumerate() {
+        for file in modules.bundled_first() {
+            let (ast, _) = files[file];
             let model = &mut models[file];
             for operation in &ast.operations {
-                core::check_annotations(&operation.annotations, &[], model);
+                let trusted =
+                    modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems);
+                let allowed: &[_] = if trusted {
+                    &[super::lang::ATTRIBUTE]
+                } else {
+                    &[]
+                };
+                core::check_annotations(&operation.annotations, allowed, model);
                 let id = ItemKey::new(file, ItemKind::Operation, operation.name.text, 0);
                 if operations.by_module[file].contains_key(&operation.name.text) {
-                    model.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::duplicate_declaration",
-                        message: format!("operation `{}` is already declared", operation.name.text),
-                        span: operation.name.span.clone(),
-                    });
+                    model
+                        .diagnostics
+                        .push(Code::DuplicateDeclaration.diagnostic(
+                            format!("operation `{}` is already declared", operation.name.text),
+                            operation.name.span.clone(),
+                        ));
                     continue;
                 }
+                if trusted
+                    && let Some(role) =
+                        core::annotation(&operation.annotations, super::lang::ATTRIBUTE)
+                {
+                    match OperationRole::parse(role) {
+                        Some(role) => match operations.roles.entry(role) {
+                            std::collections::hash_map::Entry::Vacant(entry) => {
+                                entry.insert(id);
+                            }
+                            std::collections::hash_map::Entry::Occupied(_) => model.report(
+                                Code::LangItem,
+                                "operation role is already declared".into(),
+                                operation.name.span.clone(),
+                            ),
+                        },
+                        None => model.report(
+                            Code::LangItem,
+                            format!("unknown operation role `{role}`"),
+                            operation.name.span.clone(),
+                        ),
+                    }
+                }
+                let provided_by = modules
+                    .type_attribute(&operation.annotations, "provided_by")
+                    .and_then(|provider| {
+                        if let (true, Some(Type::Trait(trait_type))) =
+                            (trusted, types[file].get(provider.as_str()))
+                        {
+                            Some(trait_type.key)
+                        } else {
+                            model.report(
+                                Code::Annotation,
+                                "a bundled operation provider must name a trait".into(),
+                                operation.name.span.clone(),
+                            );
+                            None
+                        }
+                    });
                 operations.by_module[file].insert(operation.name.text, id);
                 operations.declarations.insert(
                     id,
                     Operation {
                         name: operation.name.text,
                         public: operation.public,
-                        documentation: core::documentation(&operation.annotations),
+                        provided_by,
                         functions: Vec::new(),
                     },
                 );
@@ -111,161 +163,169 @@ impl Operations {
                     .into(),
                     kind: SymbolKind::Operation,
                 });
-                if let Some(docs) = core::documentation(&operation.annotations) {
-                    model.documentation.insert(declaration(id), docs);
-                }
             }
         }
         operations.bindings.clone_from(&operations.by_module);
         operations
     }
 
-    pub(super) fn operation_import(
+    pub(super) fn declared_in(&self, file: usize, name: Name) -> Option<ItemKey> {
+        self.by_module[file].get(&name).copied()
+    }
+
+    pub(super) fn bind_import(
         &mut self,
         file: usize,
-        target: usize,
+        id: ItemKey,
         member: &Text,
         model: &mut SemanticModel,
         clashes: bool,
-    ) -> bool {
-        let Some(&id) = self.by_module[target].get(&member.text) else {
-            return false;
-        };
+    ) -> Option<DefKey> {
         let operation = &self.declarations[&id];
-        if !operation.public && file != target {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::private_member",
-                message: format!("operation `{}` is private", member.text),
-                span: member.span.clone(),
-            });
+        if !operation.public && file != id.file.index() {
+            model.diagnostics.push(Code::PrivateMember.diagnostic(
+                format!("operation `{}` is private", member.text),
+                member.span.clone(),
+            ));
         } else if clashes || self.bindings[file].contains_key(&member.text) {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::import_conflict",
-                message: format!("name `{}` is already in scope", member.text),
-                span: member.span.clone(),
-            });
+            model.diagnostics.push(Code::ImportConflict.diagnostic(
+                format!("name `{}` is already in scope", member.text),
+                member.span.clone(),
+            ));
         } else {
             self.bindings[file].insert(operation.name, id);
+            let target = declaration(id);
             model.references.push(Reference {
                 span: member.span.clone(),
-                target: declaration(id),
+                target,
                 kind: SymbolKind::Operation,
             });
+            return Some(target);
         }
-        true
+        None
     }
 
-    pub(super) fn prelude(
+    pub(super) fn bind_prelude(
         &mut self,
-        modules: &Modules,
-        files: &[super::source_text::Input<'_>],
+        id: ItemKey,
+        name: Name,
         names: &[super::resolve::Families],
     ) {
-        let prelude = modules
-            .resolve(modules.core_file(), "nv::prelude")
-            .expect("bundled prelude");
-        for export in &files[prelude].0.exports {
-            if export.types {
-                continue;
-            }
-            let target = modules
-                .resolve(prelude, &path_name(&export.path))
-                .expect("nv export resolves");
-            for member in &export.members {
-                let Some(&id) = self.by_module[target].get(&member.text) else {
-                    continue;
-                };
-                for (bindings, local) in self.bindings.iter_mut().zip(names) {
-                    if !local.contains_key(&member.text) {
-                        bindings.entry(member.text).or_insert(id);
-                    }
-                }
+        for (bindings, local) in self.bindings.iter_mut().zip(names) {
+            if !local.contains_key(&name) {
+                bindings.entry(name).or_insert(id);
             }
         }
     }
 
-    pub(super) fn register(
-        &mut self,
+    /// The operation an `impl` subject names, once its file's imports are bound.
+    pub(super) fn subject(
+        &self,
         file: usize,
-        overload: (&OperationImpl, &Function),
-        callable: (usize, &FunctionInfo),
+        implementation: &ImplDeclaration,
         modules: &Modules,
         model: &mut SemanticModel,
     ) -> Option<OperationId> {
-        let (implementation, function) = overload;
-        let (index, info) = callable;
-        let Some(id) = self.identity(file, implementation.name.text.as_str(), modules) else {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::unknown_operation",
-                message: format!("unknown operation `{}`", implementation.name.text),
-                span: implementation.name.span.clone(),
-            });
+        let (name, _) = implementation.subject.named()?;
+        let Some(id) = self.identity(file, name.text.as_str(), modules) else {
+            model.diagnostics.push(Code::ImplSubject.diagnostic(
+                format!("`{}` is not a trait or operation", name.text),
+                name.span.clone(),
+            ));
             return None;
         };
-        let operation = self.declarations.get_mut(&id)?;
-        if function
-            .name
-            .as_ref()
-            .is_some_and(|name| name.text != operation.name)
-        {
-            model.diagnostics.push(Diagnostic {
-                code: "nv::semantic::operation_name",
-                message: format!("the overload must be named `{}`", operation.name),
-                span: function.name.as_ref()?.span.clone(),
-            });
-            return None;
+        model.references.push(Reference {
+            span: name.span.clone(),
+            target: declaration(id),
+            kind: SymbolKind::Operation,
+        });
+        Some(id)
+    }
+
+    /// Add one function of an operation `impl` as an overload of `id`.
+    pub(super) fn register(
+        &mut self,
+        file: usize,
+        id: OperationId,
+        overload: (&ImplDeclaration, &Function),
+        callable: (usize, &FunctionInfo),
+        modules: &Modules,
+        model: &mut SemanticModel,
+    ) -> bool {
+        let (implementation, function) = overload;
+        let (index, info) = callable;
+        let Some(operation) = self.declarations.get_mut(&id) else {
+            return false;
+        };
+        let Some(name) = &function.name else {
+            return false;
+        };
+        if name.text != operation.name {
+            model.diagnostics.push(Code::OperationName.diagnostic(
+                format!("the overload must be named `{}`", operation.name),
+                name.span.clone(),
+            ));
+            return false;
         }
-        let receiver = info.parameters.first()?.ty.as_ref()?;
+        if !function.parameters.first().is_some_and(|parameter| {
+            parameter
+                .binding
+                .as_ref()
+                .is_some_and(|binding| binding.text == "self")
+        }) {
+            model.diagnostics.push(Code::OperationReceiver.diagnostic(
+                "an operation overload takes `self` as its first parameter",
+                name.span.clone(),
+            ));
+            return false;
+        }
+        let Some(receiver) = info
+            .parameters
+            .first()
+            .and_then(|receiver| receiver.ty.as_ref())
+        else {
+            return false;
+        };
         let owner = match receiver {
-            Type::Struct(shape) => shape.key.file.index(),
+            Type::Struct(shape) | Type::Opaque(shape) => shape.key.file.index(),
             Type::Enum(enumeration) => enumeration.key.file.index(),
             Type::Trait(trait_type) => trait_type.key.file.index(),
             Type::Builtin(_) | Type::Applied(..) => modules.core_file(),
             Type::Parameter { .. } => {
-                model.diagnostics.push(Diagnostic {
-                    code: "nv::semantic::operation_receiver",
-                    message: "an operation implementation must name a receiver type".into(),
-                    span: implementation.target.span.clone(),
-                });
-                return None;
+                model.diagnostics.push(Code::OperationReceiver.diagnostic(
+                    "an operation implementation must name a receiver type",
+                    implementation.target.span.clone(),
+                ));
+                return false;
             }
-            Type::Hole | Type::Function(_) | Type::Union(_) | Type::Associated { .. } => {
-                return None;
+            Type::Hole
+            | Type::Function(_)
+            | Type::Union(_)
+            | Type::Associated { .. }
+            | Type::EffectErrors(_)
+            | Type::EntityRef(..) => {
+                return false;
             }
         };
         operation.functions.push(Contribution {
             function: index,
             provider: file,
-            owner,
-            public: function.public,
+            default_provider: modules.same_package(file, owner)
+                || modules.same_package(file, id.file.index()),
+            public: info.public,
         });
-        if let Some(docs) = &operation.documentation {
-            model
-                .documentation
-                .entry(info.definition)
-                .or_insert_with(|| docs.clone());
-        }
-        if let Some(provider) = &modules.names[file] {
+        model
+            .documentation_sources
+            .push((info.definition, declaration(id)));
+        if let Some(provider) = &modules.names[file]
+            && let Some((subject, _)) = implementation.subject.named()
+        {
             model.provenance.insert(
                 info.definition,
-                format!(
-                    "{} from {provider}",
-                    normalize(implementation.name.text.as_str())
-                ),
+                format!("{} from {provider}", normalize(subject.text.as_str())),
             );
         }
-        if !model
-            .references
-            .iter()
-            .any(|reference| reference.span == implementation.name.span)
-        {
-            model.references.push(Reference {
-                span: implementation.name.span.clone(),
-                target: declaration(id),
-                kind: SymbolKind::Operation,
-            });
-        }
-        Some(id)
+        true
     }
 
     fn identity(&self, file: usize, name: &str, modules: &Modules) -> Option<OperationId> {
@@ -278,6 +338,16 @@ impl Operations {
         }
     }
 
+    pub(super) fn reference_names(
+        &self,
+        file: usize,
+        owner: usize,
+    ) -> impl Iterator<Item = Name> + '_ {
+        self.by_module[owner].iter().filter_map(move |(&name, id)| {
+            (file == owner || self.declarations[id].public).then_some(name)
+        })
+    }
+
     pub(super) fn remove(&mut self, id: OperationId, index: usize) {
         self.declarations
             .get_mut(&id)
@@ -286,44 +356,56 @@ impl Operations {
             .retain(|item| item.function != index);
     }
 
-    pub(super) fn activate(
-        &mut self,
-        files: &[super::source_text::Input<'_>],
-        modules: &Modules,
-        models: &mut [SemanticModel],
-    ) {
-        for (file, (ast, _)) in files.iter().enumerate() {
-            for activation in &ast.activations {
-                let provider_name = path_name(&activation.path);
-                let provider = modules.resolve(file, &provider_name);
+    pub(super) fn activate(&mut self, modules: &Modules, models: &mut [SemanticModel]) {
+        use super::constant::ConstValue;
+        for (file, selections) in modules.selections.iter().enumerate() {
+            for activation in &selections.activations {
+                let mut values = Vec::with_capacity(activation.members.len());
                 for member in &activation.members {
-                    let matches: Vec<_> = self
-                        .declarations
-                        .iter()
-                        .filter(|(_, operation)| {
-                            operation.name == member.text
-                                && operation.functions.iter().any(|c| {
-                                    Some(c.provider) == provider && (c.public || c.provider == file)
-                                })
-                        })
-                        .map(|(&id, _)| id)
-                        .collect();
-                    let id = self.bindings[file]
-                        .get(&member.text)
-                        .filter(|id| matches.contains(id))
-                        .copied();
-                    if let (Some(id), Some(provider)) = (id, provider) {
+                    let resolved = activation.target.and_then(|provider| {
+                        let &id = self.bindings[file].get(&member.text)?;
+                        self.declarations[&id]
+                            .functions
+                            .iter()
+                            .any(|contribution| {
+                                contribution.provider == provider
+                                    && (contribution.public || provider == file)
+                            })
+                            .then_some((id, provider))
+                    });
+                    if let Some((id, provider)) = resolved {
                         self.enabled[file].insert((id, provider));
-                    } else {
-                        models[file].diagnostics.push(Diagnostic {
-                            code: "nv::semantic::operation_activation",
-                            message: format!("provider `{provider_name}` does not supply the in-scope operation `{}`", member.text),
+                        let target = declaration(id);
+                        models[file].references.push(Reference {
                             span: member.span.clone(),
+                            target,
+                            kind: SymbolKind::Operation,
                         });
+                        values.push(ConstValue::Callables(vec![target]));
+                    } else {
+                        let provider_name = normalize(activation.module.text.as_str());
+                        models[file]
+                            .diagnostics
+                            .push(Code::OperationActivation.diagnostic(
+                                format!(
+                                    "provider `{provider_name}` does not supply the in-scope operation `{}`",
+                                    member.text
+                                ),
+                                member.span.clone(),
+                            ));
                     }
+                }
+                if values.len() == activation.members.len() {
+                    activation.store(file, &mut models[file], ConstValue::List(values));
                 }
             }
         }
+    }
+
+    pub(super) fn role_name(&self, role: OperationRole, modules: &Modules) -> Option<Name> {
+        let operation = self.roles.get(&role)?;
+        let module = modules.names[operation.file.index()].as_deref()?;
+        Some(Name::new(&format!("{module}::{}", operation.name)))
     }
 
     pub(super) fn visible_names(&self, file: usize) -> impl Iterator<Item = Name> + '_ {
@@ -380,12 +462,16 @@ impl Operations {
             functions: Vec::new(),
             providers: HashMap::new(),
             operation: declaration(operation),
+            provided_by: (!provider_only)
+                .then_some(self.declarations[&operation].provided_by)
+                .flatten(),
+            specialized: Vec::new(),
         };
         for contribution in &self.declarations[&operation].functions {
             let visible = if provider_only {
                 Some(contribution.provider) == provider
             } else {
-                modules.same_package(contribution.provider, contribution.owner)
+                contribution.default_provider
                     || contribution.provider == file
                     || self.enabled[file].contains(&(operation, contribution.provider))
             };
@@ -418,6 +504,15 @@ fn receiver_matches(pattern: &Type, actual: &Type) -> bool {
                 && lhs
                     .iter()
                     .zip(rhs.iter())
+                    .all(|(left, right)| receiver_matches(left, right))
+        }
+        (Type::Opaque(left), Type::Opaque(right)) => {
+            left.key == right.key
+                && left.arguments.len() == right.arguments.len()
+                && left
+                    .arguments
+                    .iter()
+                    .zip(right.arguments.iter())
                     .all(|(left, right)| receiver_matches(left, right))
         }
         (Type::Trait(left), Type::Trait(right)) => {

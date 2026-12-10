@@ -65,10 +65,14 @@ impl nv::op::get for Image {
 }
 ```
 
-Use `impl<T> nv::op::get for List<T>` to bind a generic receiver parameter. An operation
-implementation is not automatically an inherent member. `image.get(...)` requires an official member
-or an explicitly established member mapping; `get(image, x: 1, y: 2)` uses operation resolution.
-Preserve the distinction between `.` and qualified extension calls.
+Use `impl<T> nv::op::get for List<T>` to bind a generic receiver parameter. Operation and trait
+implementations share one `impl Subject for Type { ... }` form. Name resolution decides what the
+subject is: a path that names a trait implements that trait, a path that names an operation
+contributes overloads to it, and anything else is `nv::semantic::impl_subject`. The spelling of the
+subject never selects the kind. Every function in an operation block takes `self` first. An
+operation implementation is not automatically an inherent member. `image.get(...)` requires an
+official member or an explicitly established member mapping; `get(image, x: 1, y: 2)` uses operation
+resolution. Preserve the distinction between `.` and qualified extension calls.
 
 Each implementation owns its argument labels, arity, types, output, defaults, effects and
 documentation. The operation owns the semantic meaning and dispatch convention. Implementations may
@@ -189,8 +193,10 @@ used directly. See [loops](reference/syntax/loops.md#iterate-with-for) and
 [traits and effects](reference/syntax/traits.md).
 
 Operations select overloads by verb and provider. Traits supply named signatures and
-associated items. A `when T: equals` bound asks for the `equals` operation on the type
-parameter. Hash-based storage requires `equals` and `hash`; tree storage uses `less_than`.
+associated items. The bundled `equals` operation links to `Equatable` through
+`#[op::provided_by(Equatable)]`. Calls can use the equality method of a concrete receiver
+or the method guaranteed by a type parameter’s `Equatable` bound. Hash-based storage
+declares a `Hashable` bound and tree storage declares an `Ordered` bound.
 See [operation calls](reference/syntax/operations.md) and
 [collection initializers](reference/syntax/collection.md).
 

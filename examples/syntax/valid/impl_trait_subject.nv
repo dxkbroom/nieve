@@ -1,0 +1,13 @@
+#![scope::import(nv::op, types: [Equatable])]
+
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+// `Equatable` resolves to a trait, so this block implements its methods.
+impl Equatable for Point {
+    function equals(self, _ rhs: Point) -> Bool {
+        if nv::op::equals(self.x, rhs.x) { nv::op::equals(self.y, rhs.y) } else { false }
+    }
+}

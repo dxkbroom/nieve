@@ -435,14 +435,17 @@ fn type_slot_completions<'a>(
             .filter(|node| node.kind() == "type_declaration")
             .filter_map(|node| type_alias_candidate(node, prefix, source)),
     );
-    items.extend(semantic.prelude_type_names().filter_map(|name| {
-        name.starts_with(prefix).then(|| Completion {
-            name: name.to_string().into(),
-            signature: format!("type {name}").into(),
-            kind: SymbolKind::BuiltinType,
-            edit: None,
-        })
-    }));
+    items.extend(
+        semantic
+            .prelude_type_names()
+            .filter(|name| name.starts_with(prefix))
+            .map(|name| Completion {
+                name: name.to_string().into(),
+                signature: format!("type {name}").into(),
+                kind: SymbolKind::BuiltinType,
+                edit: None,
+            }),
+    );
     let mut seen = HashSet::new();
     items.retain(|item| seen.insert(item.name.clone()));
     items.sort_by(|left, right| left.name.cmp(&right.name));
@@ -1233,6 +1236,7 @@ function fail() -> F¦ {
             names,
             [
                 "Failed",
+                "Field",
                 "Float",
                 "Float32",
                 "Float64",

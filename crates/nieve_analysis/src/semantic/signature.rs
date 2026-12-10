@@ -13,8 +13,10 @@ use super::resolve::{NodePath, PackageScope};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum CallableKind {
     Function,
+    Literal,
+    Loader,
+    Searcher,
     Initializer,
-    CollectionConstructor,
     OperationFunction,
     /// An instance method declared in an inherent `impl`, with a `self` receiver.
     Method,
@@ -215,15 +217,18 @@ impl PackageScope {
                 let (module, name, kind) = match self.declarations.get(index) {
                     Some((file, declaration, owner)) => {
                         let kind = match self.paths[index] {
-                            NodePath::Function(_) => CallableKind::Function,
+                            NodePath::Function(_) => match declaration.phase {
+                                crate::ast::CallablePhase::Runtime => CallableKind::Function,
+                                crate::ast::CallablePhase::Literal => CallableKind::Literal,
+                                crate::ast::CallablePhase::Loader => CallableKind::Loader,
+                                crate::ast::CallablePhase::Searcher => CallableKind::Searcher,
+                            },
                             NodePath::Initializer { .. } => CallableKind::Initializer,
-                            NodePath::CollectionConstructor(_) => {
-                                CallableKind::CollectionConstructor
-                            }
                             NodePath::OperationFunction { .. } => CallableKind::OperationFunction,
                             NodePath::InherentFunction { .. }
                             | NodePath::TraitMethod { .. }
-                            | NodePath::TraitFunction { .. } => {
+                            | NodePath::TraitFunction { .. }
+                            | NodePath::Derived { .. } => {
                                 if is_self_receiver(declaration) {
                                     CallableKind::Method
                                 } else {

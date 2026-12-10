@@ -9,8 +9,8 @@ publish = false
 [dependencies]
 nieve_session = { path = "../nieve_session" }
 
-[lints.rust]
-unsafe_code = "forbid"
-
 [dev-dependencies]
 indoc = "2"
+
+[lints.rust]
+unsafe_code = "forbid"

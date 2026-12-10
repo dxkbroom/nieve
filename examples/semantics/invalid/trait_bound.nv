@@ -6,3 +6,14 @@ function read<S>(_ source: S) -> Unit when S: Source { () }
 function read_empty() -> Unit {
     read(Empty())
 }
+
+struct Unkeyed {}
+
+function missing_key_traits(_ table: HashMap<Unkeyed, Int>) -> Unit {
+    let tree = TreeSet [Unkeyed()];
+}
+
+function missing_literal_key_traits() -> Unit {
+    let hashed = HashSet [Unkeyed()];
+    let sorted = TreeMap [Unkeyed(): 1];
+}

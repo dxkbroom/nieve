@@ -1,0 +1,16 @@
+#[meta::doc(#:md("How a diagnostic is reported. Only `.Error` diagnostics are not lints."))]
+pub enum Level {
+    #[meta::doc(#:md("The lint is not reported unless a `lint::warn` or `lint::deny` raises it."))]
+    Allow,
+    #[meta::doc(#:md("The lint is reported as a warning."))]
+    Warn,
+    #[meta::doc(#:md("The lint is reported as an error."))]
+    Deny,
+    #[meta::doc(#:md("The diagnostic is a language error. Lint attributes cannot change it."))]
+    Error,
+}
+
+#[compiler::lang("diagnostic_level")]
+#[meta::doc(#:md("Sets the default level of a diagnostic declaration."))]
+#[meta::targets([.Diagnostic])]
+pub attribute level(_ level: Level);

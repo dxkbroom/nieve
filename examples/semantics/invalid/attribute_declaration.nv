@@ -1,0 +1,3 @@
+#[compiler::lang("documentation")]
+#[meta::targets([.Function])]
+pub attribute note(_ text: String);

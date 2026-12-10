@@ -1,0 +1,3 @@
+#[compiler::lang("default_storage")]
+#[meta::targets([.Trait])]
+pub attribute default_storage(_ storage: TypeRef);

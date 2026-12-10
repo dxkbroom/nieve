@@ -1,15 +1,15 @@
 use super::{
-    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, JumpKind, Trait, TraitImpl,
+    AssociatedArgument, Constraint, Defer, EffectSpec, ForLoop, ImplDeclaration, JumpKind, Trait,
     WhileLoop,
 };
 use tree_sitter::Node;
 
 use super::{
-    Annotation, AnnotationContent, Argument, Binding, BindingKind, Block, CollectionImpl,
-    CollectionItem, DollarKind, Enum, EnumField, EnumPayload, EnumVariant, Expr, Field, Function,
-    InherentImpl, Item, Literal, MatchArm, ModuleImport, Name, Operation, OperationImpl, Parameter,
-    ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement, Struct, Text,
-    TypeDeclaration, TypeKind, TypeName,
+    Annotation, AnnotationContent, Argument, AttributeDeclaration, Binding, BindingKind, Block,
+    CallablePhase, CollectionItem, DiagnosticDeclaration, DollarKind, Enum, EnumField, EnumPayload,
+    EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation,
+    Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement,
+    Struct, Text, TypeDeclaration, TypeKind, TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -29,47 +29,51 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             public: node.child_by_field_name("visibility").is_some(),
             annotations: annotations(node, source),
         }),
-        "operation_impl" => {
-            let implementation = operation_impl(node, source)?;
-            if trait_name(implementation.name.text) {
-                Item::TraitImpl(TraitImpl {
-                    span: node.byte_range(),
-                    public: node.child_by_field_name("visibility").is_some(),
-                    type_parameters: type_parameters(node, source),
-                    trait_type: named_type(implementation.name),
-                    target: implementation.target,
-                    constraints: Vec::new(),
-                    associated_types: Vec::new(),
-                    associated_effects: Vec::new(),
-                    functions: implementation.functions,
-                })
-            } else {
-                Item::OperationImpl(implementation)
-            }
-        }
+        "diagnostic_declaration" => Item::Diagnostic(DiagnosticDeclaration {
+            span: node.byte_range(),
+            name: field(node, "name", source)?,
+            public: node.child_by_field_name("visibility").is_some(),
+            annotations: annotations(node, source),
+        }),
         "trait_declaration" => Item::Trait(trait_declaration(node, source)?),
-        "trait_impl" => Item::TraitImpl(trait_impl(node, source)?),
+        "impl_declaration" => Item::Impl(impl_declaration(node, source)?),
         "inherent_impl" => Item::InherentImpl(inherent_impl(node, source)?),
         "type_declaration" => Item::Type(TypeDeclaration {
             name: field(node, "name", source)?,
             public: node.child_by_field_name("visibility").is_some(),
             parameters: type_parameters(node, source),
+            constraints: constraints(node, source),
             target: type_field(node, "target", source),
             annotations: annotations(node, source),
         }),
-        "operation_activation" => Item::Activation(module_import(node, source)?),
-        "core_directive" => Item::CoreDirective {
-            export: module_import(node, source),
-            literal_defaults: literal_defaults(node, source),
-        },
-        "module_import" => Item::Import(module_import(node, source)?),
-        "function_declaration" => Item::Function(function(node, source)),
+        "attribute_declaration" => Item::Attribute(AttributeDeclaration {
+            header_end: node
+                .child_by_field_name("body")
+                .map_or(node.end_byte(), |body| body.start_byte()),
+            name: field(node, "name", source)?,
+            public: node.child_by_field_name("visibility").is_some(),
+            type_parameters: type_parameters(node, source),
+            parameters: children(
+                node.child_by_field_name("parameters")?,
+                "parameter",
+                |node| parameter(node, source),
+            ),
+            return_type: type_field(node, "return_type", source),
+            body: node
+                .child_by_field_name("body")
+                .map(|node| block(node, source)),
+            annotations: annotations(node, source),
+        }),
+        "inner_annotation" => inner_annotation(node, source)?,
+        "function_declaration" => Item::Function(Box::new(function(node, source))),
         "struct_declaration" => Item::Struct(Struct {
             span: node.byte_range(),
+            annotations: annotations(node, source),
             public: node.child_by_field_name("visibility").is_some(),
             name: field(node, "name", source),
             type_parameters: type_parameters(node, source),
             fields: children(node, "struct_field", |field_node| Field {
+                annotations: annotations(field_node, source),
                 span: field_node.byte_range(),
                 name: field(field_node, "name", source),
                 ty: type_field(field_node, "type", source),
@@ -82,6 +86,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
         }),
         "enum_declaration" => Item::Enum(Enum {
             span: node.byte_range(),
+            annotations: annotations(node, source),
             public: node.child_by_field_name("visibility").is_some(),
             name: field(node, "name", source),
             type_parameters: type_parameters(node, source),
@@ -89,113 +94,50 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
                 enum_variant(variant, source)
             }),
         }),
-        "collection_impl" => {
-            let name = field(node, "trait", source)?;
-            let target = field(node, "target", source)?;
-            let constructor = node.child_by_field_name("constructor")?;
-            if matches!(name.text.as_str(), "FromElements" | "FromEntries")
-                || field(constructor, "name", source).is_some_and(|name| {
-                    matches!(name.text.as_str(), "from_elements" | "from_entries")
-                })
-            {
-                Item::CollectionImpl(CollectionImpl {
-                    trait_name: name,
-                    target,
-                    associated_types: associated_types(node, source),
-                    constructor: function(constructor, source),
-                })
-            } else {
-                let target = named_type(target);
-                let method = method_function(constructor, source, &target, &[]);
-                Item::TraitImpl(TraitImpl {
-                    span: node.byte_range(),
-                    public: false,
-                    type_parameters: Vec::new(),
-                    target,
-                    trait_type: named_type(name),
-                    constraints: Vec::new(),
-                    associated_types: associated_types(node, source),
-                    associated_effects: Vec::new(),
-                    functions: vec![method],
-                })
-            }
-        }
         "const_declaration" => Item::Constant(binding(node, source)),
         _ => return None,
     })
 }
 
-fn literal_defaults(node: Node<'_>, source: &str) -> Option<super::LiteralDefaults> {
-    Some(super::LiteralDefaults {
-        integer: field(node, "integer", source)?,
-        fractional: field(node, "fractional", source)?,
-        elements: field(node, "elements", source),
-        entries: field(node, "entries", source),
-    })
-}
-
-fn module_import(node: Node<'_>, source: &str) -> Option<ModuleImport> {
-    if node.has_error() {
+fn inner_annotation(node: Node<'_>, source: &str) -> Option<Item> {
+    if node.has_error() || crate::project::directive(node, source).is_some() {
         return None;
     }
-    let module = node.child_by_field_name("module")?;
-    let selector = node.child_by_field_name("selector");
-    let alias = field(node, "alias", source);
-    let path = children(module, "identifier", |child| text(child, source))
-        .into_iter()
-        .collect::<Option<_>>()?;
-    let members: Vec<_> = if let Some(selector) = selector {
-        let mut cursor = selector.walk();
-        selector
-            .children_by_field_name("member", &mut cursor)
-            .map(|child| text(child, source))
-            .collect::<Option<_>>()?
-    } else {
-        Vec::new()
-    };
-    if members.is_empty() && alias.is_none() {
-        return None;
-    }
-    Some(ModuleImport {
+    Some(Item::InnerAnnotation(super::InnerAnnotation {
         span: node.byte_range(),
-        module: module.byte_range(),
-        path,
-        members,
-        alias,
-        types: selector
-            .and_then(|node| node.child_by_field_name("category"))
-            .is_some_and(|node| node.kind() == "types"),
-    })
+        annotation: annotation(node, source)?,
+        arguments_end: node
+            .child_by_field_name("arguments")
+            .and_then(|args| args.child_by_field_name("close"))
+            .map_or(node.end_byte(), |close| close.start_byte()),
+    }))
 }
 
 fn annotations(node: Node<'_>, source: &str) -> Vec<Annotation> {
-    children(node, "annotation", |node| {
-        let content = if let Some(list) = node.child_by_field_name("contract_arguments") {
-            AnnotationContent::Arguments(children(list, "contract_argument", |node| Argument {
-                span: node.byte_range(),
-                label: field(node, "label", source),
-                value: expression_field(node, "value", source),
-            }))
-        } else {
-            let content = node.child_by_field_name("content")?;
-            let value = literal(
-                content.child_by_field_name("text").unwrap_or(content),
-                source,
-            )?;
-            if content.kind() == "markdown_literal" {
-                AnnotationContent::Markdown(value)
-            } else {
-                AnnotationContent::String(value)
-            }
-        };
-        Some(Annotation {
-            name: field(node, "name", source)?,
-            content,
-        })
-    })
-    .into_iter()
-    .flatten()
-    .collect()
+    children(node, "annotation", |node| annotation(node, source))
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+fn annotation(node: Node<'_>, source: &str) -> Option<Annotation> {
+    node.child_by_field_name("close")?;
+    let name = field(node, "name", source)?;
+    let arguments = node
+        .child_by_field_name("arguments")
+        .map(|list| arguments(list, source))
+        .unwrap_or_default();
+    let content = match arguments.as_slice() {
+        [
+            Argument {
+                label: None,
+                value: Some(Expr::String(value)),
+                ..
+            },
+        ] => AnnotationContent::String(value.clone()),
+        _ => AnnotationContent::Arguments(arguments),
+    };
+    Some(Annotation { name, content })
 }
 
 fn enum_variant(node: Node<'_>, source: &str) -> EnumVariant {
@@ -203,6 +145,7 @@ fn enum_variant(node: Node<'_>, source: &str) -> EnumVariant {
         EnumPayload::Positional(Some(payload))
     } else if has_child_kind(node, "{") {
         EnumPayload::Named(children(node, "enum_field", |field_node| EnumField {
+            annotations: annotations(field_node, source),
             span: field_node.byte_range(),
             name: field(field_node, "name", source),
             ty: type_field(field_node, "type", source),
@@ -211,6 +154,7 @@ fn enum_variant(node: Node<'_>, source: &str) -> EnumVariant {
         EnumPayload::Unit
     };
     EnumVariant {
+        annotations: annotations(node, source),
         span: node.byte_range(),
         name: field(node, "name", source),
         payload,
@@ -241,13 +185,6 @@ fn inherent_impl(node: Node<'_>, source: &str) -> Option<InherentImpl> {
         target,
         annotations: annotations(node, source),
     })
-}
-
-fn trait_name(name: Name) -> bool {
-    name.as_str()
-        .rsplit("::")
-        .next()
-        .is_some_and(|last| last.starts_with(|character: char| character.is_ascii_uppercase()))
 }
 
 fn named_type(name: Text) -> TypeName {
@@ -304,11 +241,12 @@ fn trait_declaration(node: Node<'_>, source: &str) -> Option<Trait> {
     })
 }
 
-fn trait_impl(node: Node<'_>, source: &str) -> Option<TraitImpl> {
+fn impl_declaration(node: Node<'_>, source: &str) -> Option<ImplDeclaration> {
     let target = type_field(node, "target", source)?;
     let parameters = type_parameters(node, source);
     let constraints = constraints(node, source);
-    Some(TraitImpl {
+    Some(ImplDeclaration {
+        annotations: annotations(node, source),
         span: node.byte_range(),
         public: node.child_by_field_name("visibility").is_some(),
         associated_types: associated_types(node, source),
@@ -329,7 +267,7 @@ fn trait_impl(node: Node<'_>, source: &str) -> Option<TraitImpl> {
         }),
         type_parameters: parameters,
         target,
-        trait_type: type_field(node, "trait", source)?,
+        subject: type_field(node, "subject", source)?,
         constraints,
     })
 }
@@ -346,6 +284,13 @@ fn associated_types(node: Node<'_>, source: &str) -> Vec<(Text, TypeName)> {
     .collect()
 }
 
+fn effect_application(node: Node<'_>, source: &str) -> Option<super::EffectApplication> {
+    Some(super::EffectApplication {
+        operator: field(node, "operator", source)?,
+        operand: field(node, "operand", source)?,
+    })
+}
+
 fn effect_spec(node: Node<'_>, source: &str) -> EffectSpec {
     let mut cursor = node.walk();
     let set = node
@@ -355,6 +300,12 @@ fn effect_spec(node: Node<'_>, source: &str) -> EffectSpec {
     EffectSpec {
         span: node.byte_range(),
         suspends: set.child_by_field_name("suspends").is_some(),
+        application: children(node, "effect_application", |node| {
+            effect_application(node, source)
+        })
+        .into_iter()
+        .flatten()
+        .next(),
         errors: type_field(set, "errors", source),
         projection: node
             .child_by_field_name("projection")
@@ -408,47 +359,41 @@ fn method_function(
     function
 }
 
-fn operation_impl(node: Node<'_>, source: &str) -> Option<OperationImpl> {
-    let target = type_field(node, "target", source)?;
-    Some(OperationImpl {
-        name: field(node, "operation", source)?,
-        functions: children(node, "operation_function", |item| {
-            let mut function = function(item, source);
-            function.public = node.child_by_field_name("visibility").is_some();
-            function.type_parameters = type_parameters(node, source);
-            function.parameters = children(item, "parameter", |arg| parameter(arg, source));
-            if let Some(receiver) = field(item, "receiver", source) {
-                function.parameters.insert(
-                    0,
-                    Parameter {
-                        span: receiver.span.clone(),
-                        mutable: item.child_by_field_name("mode").is_some(),
-                        external_label: ParameterLabel::Positional(receiver.clone()),
-                        binding: Some(receiver),
-                        ty: Some(target.clone()),
-                        default: None,
-                    },
-                );
-            }
-            function
-        }),
-        target,
-    })
-}
-
 fn function(node: Node<'_>, source: &str) -> Function {
     let mut cursor = node.walk();
     let header_start = node
         .children(&mut cursor)
-        .find(|child| matches!(child.kind(), "pub" | "function" | "init"))
+        .find(|child| {
+            matches!(
+                child.kind(),
+                "pub" | "function" | "init" | "literal" | "loader" | "searcher"
+            )
+        })
         .map_or(node.start_byte(), |child| child.start_byte());
     Function {
+        phase: match node.child_by_field_name("kind").map(|node| node.kind()) {
+            Some("literal") => CallablePhase::Literal,
+            Some("loader") => CallablePhase::Loader,
+            Some("searcher") => CallablePhase::Searcher,
+            _ => CallablePhase::Runtime,
+        },
         header_start,
         annotations: annotations(node, source),
         span: node.byte_range(),
         public: node.child_by_field_name("visibility").is_some(),
         name: field(node, "name", source),
         type_parameters: type_parameters(node, source),
+        effect_parameters: node
+            .child_by_field_name("type_parameters")
+            .map(|list| {
+                children(list, "effect_parameter", |parameter| {
+                    field(parameter, "name", source)
+                })
+                .into_iter()
+                .flatten()
+                .collect()
+            })
+            .unwrap_or_default(),
         parameters: node
             .child_by_field_name("parameters")
             .map(|list| children(list, "parameter", |node| parameter(node, source)))
@@ -468,6 +413,7 @@ fn function(node: Node<'_>, source: &str) -> Function {
 fn parameter(node: Node<'_>, source: &str) -> Parameter {
     if let Some(receiver) = field(node, "receiver", source) {
         return Parameter {
+            annotations: annotations(node, source),
             span: node.byte_range(),
             mutable: node.child_by_field_name("mode").is_some(),
             external_label: ParameterLabel::Positional(receiver.clone()),
@@ -482,6 +428,7 @@ fn parameter(node: Node<'_>, source: &str) -> Parameter {
         None => ParameterLabel::Implicit,
     };
     Parameter {
+        annotations: annotations(node, source),
         span: node.byte_range(),
         mutable: node.child_by_field_name("mode").is_some(),
         external_label,
@@ -493,50 +440,63 @@ fn parameter(node: Node<'_>, source: &str) -> Parameter {
 
 fn block(node: Node<'_>, source: &str) -> Block {
     let mut cursor = node.walk();
+    let mut pending = Vec::new();
+    let mut statement_annotations = Vec::new();
     let statements = node
         .named_children(&mut cursor)
-        .filter_map(|child| match child.kind() {
-            "let_statement" | "const_declaration" => {
-                Some(Statement::Binding(binding(child, source)))
+        .filter_map(|child| {
+            if child.kind() == "annotation" {
+                pending.extend(annotation(child, source));
+                return None;
             }
-            "defer_statement" => {
-                let body = child.child_by_field_name("body")?;
-                Some(Statement::Defer(Defer {
-                    span: child.byte_range(),
-                    exit: field(body, "exit", source),
-                    body: Box::new(block(body, source)),
-                }))
-            }
-            "while_statement" => {
-                let (condition, pattern) = condition(child, source);
-                Some(Statement::While(WhileLoop {
+            let statement = match child.kind() {
+                "let_statement" | "const_declaration" => {
+                    Some(Statement::Binding(binding(child, source)))
+                }
+                "defer_statement" => {
+                    let body = child.child_by_field_name("body")?;
+                    Some(Statement::Defer(Defer {
+                        span: child.byte_range(),
+                        exit: field(body, "exit", source),
+                        body: Box::new(block(body, source)),
+                    }))
+                }
+                "while_statement" => {
+                    let (condition, pattern) = condition(child, source);
+                    Some(Statement::While(WhileLoop {
+                        span: child.byte_range(),
+                        label: field(child, "label", source),
+                        condition,
+                        pattern,
+                        body: Box::new(block(child.child_by_field_name("body")?, source)),
+                    }))
+                }
+                "for_statement" => Some(Statement::For(ForLoop {
                     span: child.byte_range(),
                     label: field(child, "label", source),
-                    condition,
-                    pattern,
+                    pattern: pattern(child.child_by_field_name("pattern")?, source),
+                    iterable: expression_field(child, "iterable", source),
                     body: Box::new(block(child.child_by_field_name("body")?, source)),
-                }))
+                })),
+                "assignment" => Some(Statement::Assignment {
+                    span: child.byte_range(),
+                    target: expression_field(child, "target", source),
+                    value: expression_field(child, "value", source),
+                }),
+                "expression_statement" => Some(Statement::Expression {
+                    span: child.byte_range(),
+                    value: expression_field(child, "value", source),
+                }),
+                _ => None,
+            }?;
+            if !pending.is_empty() {
+                statement_annotations.push((child.byte_range(), std::mem::take(&mut pending)));
             }
-            "for_statement" => Some(Statement::For(ForLoop {
-                span: child.byte_range(),
-                label: field(child, "label", source),
-                pattern: pattern(child.child_by_field_name("pattern")?, source),
-                iterable: expression_field(child, "iterable", source),
-                body: Box::new(block(child.child_by_field_name("body")?, source)),
-            })),
-            "assignment" => Some(Statement::Assignment {
-                span: child.byte_range(),
-                target: expression_field(child, "target", source),
-                value: expression_field(child, "value", source),
-            }),
-            "expression_statement" => Some(Statement::Expression {
-                span: child.byte_range(),
-                value: expression_field(child, "value", source),
-            }),
-            _ => None,
+            Some(statement)
         })
         .collect();
     Block {
+        statement_annotations,
         span: node.byte_range(),
         statements,
         tail: expression_field(node, "tail", source),
@@ -564,6 +524,7 @@ fn mutable(node: Node<'_>) -> bool {
 
 fn binding(node: Node<'_>, source: &str) -> Binding {
     Binding {
+        annotations: annotations(node, source),
         span: node.byte_range(),
         kind: match node.kind() {
             "const_declaration" => BindingKind::Const,
@@ -608,15 +569,27 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "integer" => literal(node, source).map(Expr::Integer),
         "float" => literal(node, source).map(Expr::Float),
         "string" => literal(node, source).map(Expr::String),
-        "numeric_literal" => {
-            let value = node.child_by_field_name("value")?;
-            Some(Expr::NumericLiteral {
+        "typed_literal" => {
+            let target = field(node, "target", source)?;
+            let types = node.child_by_field_name("type_arguments").map(|args| {
+                children(args, "type_name", |item| type_name(item, source))
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            });
+            let arguments = arguments(node.child_by_field_name("arguments")?, source);
+            Some(Expr::TypedLiteral {
                 span: node.byte_range(),
-                target: field(node, "type", source)?,
-                value: literal(value, source)?,
-                fractional: value.kind() == "float",
+                target,
+                type_arguments: types,
+                arguments,
             })
         }
+        "typed_text" => Some(Expr::TypedText {
+            span: node.byte_range(),
+            target: type_field(node, "type", source)?,
+            value: literal(node.child_by_field_name("value")?, source)?,
+        }),
         "collection" | "typed_collection" => {
             let target = type_field(node, "type", source);
             let collection = node.child_by_field_name("value").unwrap_or(node);
@@ -718,6 +691,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
             span: node.byte_range(),
             scrutinee: Box::new(expression_field(node, "scrutinee", source)?),
             arms: children(node, "match_arm", |arm| MatchArm {
+                annotations: annotations(arm, source),
                 span: arm.byte_range(),
                 pattern: arm
                     .child_by_field_name("pattern")
@@ -737,6 +711,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                     // An else-if is the tail expression of an implicit else block.
                     Box::new(if branch.kind() == "if_expression" {
                         Block {
+                            statement_annotations: Vec::new(),
                             span: branch.byte_range(),
                             statements: Vec::new(),
                             tail: expression(branch, source),
@@ -750,6 +725,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         }
         "block" => Some(Expr::Block(Box::new(block(node, source)))),
         "lambda_expression" => Some(Expr::Lambda {
+            annotations: annotations(node, source),
             span: node.byte_range(),
             parameters: node
                 .child_by_field_name("parameters")
@@ -911,7 +887,8 @@ fn expression_range(expression: &Expr) -> std::ops::Range<usize> {
         Expr::Block(block) => block.span.clone(),
         Expr::Lambda { span, .. }
         | Expr::Collection { span, .. }
-        | Expr::NumericLiteral { span, .. }
+        | Expr::TypedLiteral { span, .. }
+        | Expr::TypedText { span, .. }
         | Expr::Call { span, .. }
         | Expr::PartialApply { span, .. }
         | Expr::Field { span, .. }
@@ -1016,6 +993,19 @@ fn type_field(node: Node<'_>, name: &str, source: &str) -> Option<TypeName> {
 
 fn type_name(node: Node<'_>, source: &str) -> Option<TypeName> {
     let span = node.byte_range();
+    if let Some(application) = children(node, "effect_application", |node| {
+        effect_application(node, source)
+    })
+    .into_iter()
+    .flatten()
+    .next()
+    {
+        return Some(TypeName {
+            span,
+            kind: TypeKind::EffectApplication(application),
+        });
+    }
+
     if let Some(left) = node.child_by_field_name("left") {
         let right = node.child_by_field_name("right")?;
         let mut members = Vec::new();
@@ -1145,8 +1135,7 @@ mod tests {
         "#};
         let file = ast(source);
         assert_eq!(file.inherent_impls.len(), 2);
-        assert_eq!(file.operation_impls.len(), 0);
-        assert_eq!(file.collection_impls.len(), 0);
+        assert_eq!(file.impls.len(), 0);
         let user = &file.inherent_impls[0];
         assert_eq!(user.target.named().unwrap().0.text.as_str(), "User");
         assert_eq!(user.functions.len(), 1);
@@ -1268,7 +1257,7 @@ mod tests {
     }
 
     #[test]
-    fn does_not_parse_operation_impls_as_inherent() {
+    fn lowers_every_impl_subject_to_one_form() {
         let source = indoc! {r#"
             pub impl nv::op::get for List<Int> {
                 function get(self, at index: Int) -> Option<Int>;
@@ -1279,18 +1268,37 @@ mod tests {
                     Readings(values: values)
                 }
             }
+            impl resize for Image {
+                function resize(var self, width pixels: Int) -> Image { self }
+            }
             impl User {
                 function display_name(self) -> String { self.name }
             }
         "#};
         let file = ast(source);
-        assert_eq!(file.operation_impls.len(), 1);
-        assert_eq!(file.collection_impls.len(), 1);
+        assert_eq!(file.impls.len(), 3);
         assert_eq!(file.inherent_impls.len(), 1);
-        assert_eq!(file.operation_impls[0].name.text.as_str(), "nv::op::get");
+        let subjects: Vec<_> = file
+            .impls
+            .iter()
+            .map(|item| item.subject.named().unwrap().0.text.as_str())
+            .collect();
+        assert_eq!(subjects, ["nv::op::get", "FromElements", "resize"]);
+        assert!(file.impls[0].public);
+        assert_eq!(file.impls[1].associated_types[0].0.text.as_str(), "Element");
+        let receiver = &file.impls[2].functions[0].parameters[0];
+        assert!(receiver.mutable);
         assert_eq!(
-            file.collection_impls[0].trait_name.text.as_str(),
-            "FromElements"
+            receiver
+                .ty
+                .as_ref()
+                .unwrap()
+                .named()
+                .unwrap()
+                .0
+                .text
+                .as_str(),
+            "Image"
         );
         assert_eq!(
             file.inherent_impls[0]
@@ -1322,5 +1330,66 @@ mod tests {
             "later"
         );
         assert!(!parsed.syntax_diagnostics().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod annotation_tests {
+    use indoc::indoc;
+
+    use crate::{
+        ast::{AnnotationContent, Expr},
+        parse,
+    };
+
+    #[test]
+    fn annotation_arguments_use_the_expression_grammar() {
+        let source = indoc! {r#"
+            #[sample(items: [1, 2], text: #:md("Notes"))]
+            function f() -> Unit { () }
+        "#};
+        let parsed = parse(source).unwrap();
+        assert!(parsed.syntax_diagnostics().is_empty());
+        let ast = parsed.ast(source);
+        let AnnotationContent::Arguments(arguments) = &ast.functions[0].annotations[0].content
+        else {
+            panic!("expected two annotation arguments");
+        };
+        assert_eq!(arguments.len(), 2);
+        assert!(matches!(arguments[0].value, Some(Expr::Collection { .. })));
+        assert!(matches!(
+            arguments[1].value,
+            Some(Expr::TypedLiteral { .. })
+        ));
+    }
+
+    #[test]
+    fn lowers_the_attribute_signature_and_body() {
+        let source = indoc! {r#"
+            pub attribute sample<T>(_ value: T) -> T { value }
+        "#};
+        let parsed = parse(source).unwrap();
+        assert!(parsed.syntax_diagnostics().is_empty());
+        let ast = parsed.ast(source);
+        let [declaration] = ast.attributes.as_slice() else {
+            panic!("expected one attribute declaration");
+        };
+        assert!(declaration.public);
+        assert_eq!(declaration.type_parameters[0].text, "T");
+        assert_eq!(
+            declaration
+                .return_type
+                .as_ref()
+                .unwrap()
+                .named()
+                .unwrap()
+                .0
+                .text,
+            "T"
+        );
+        assert!(matches!(
+            declaration.body.as_ref().unwrap().tail,
+            Some(Expr::Name(_))
+        ));
     }
 }

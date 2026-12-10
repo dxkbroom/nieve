@@ -9,17 +9,8 @@ use std::{
 };
 
 use super::{Db, HostApi, PackageData, PackageKind, SessionConfig, SourceFile, WorkspaceData};
-use crate::{Diagnostic, ModuleOrigin, PackageOrigin};
-
-/// Diagnostic codes for manifest and workspace errors.
-pub mod codes {
-    pub const RESERVED_PACKAGE_NAME: &str = "nv::project::reserved_package_name";
-    pub const UNKNOWN_DEPENDENCY: &str = "nv::project::unknown_dependency";
-    pub const DUPLICATE_PACKAGE_NAME: &str = "nv::project::duplicate_package_name";
-    pub const DEPENDENCY_CYCLE: &str = "nv::project::dependency_cycle";
-    pub const NESTED_WORKSPACE: &str = "nv::project::nested_workspace";
-    pub const PACKAGE_OUTSIDE_WORKSPACE: &str = "nv::project::package_outside_workspace";
-}
+use crate::{Code, Diagnostic, ModuleOrigin, PackageOrigin};
+use nieve_syntax::{ProjectAnnotation, ProjectPermission};
 
 /// What a `package.nv` declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +20,9 @@ pub struct Manifest {
     /// The span of the declared name, if any.
     pub name_span: Option<Range<usize>>,
     pub dependencies: Vec<Dependency>,
+    /// Permissions requested by the manifest. Trust is established by the session.
+    pub requested_permissions: Vec<ProjectPermission>,
+    annotation_diagnostics: Vec<Diagnostic>,
 }
 
 /// A `#![project::dependency(name, source: workspace())]` directive.
@@ -48,36 +42,53 @@ pub struct ProjectDiagnostic {
 /// Parse a package manifest into its name and dependencies.
 #[salsa::tracked(returns(ref))]
 pub fn package_manifest(db: &dyn Db, package: PackageData) -> Manifest {
-    let root = package.root(db).as_path();
+    let root_name = || {
+        package
+            .root(db)
+            .as_path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("package")
+            .to_owned()
+    };
     let Some(file) = package.manifest(db) else {
         return Manifest {
-            name: crate::package::name_from_manifest(root, ""),
+            name: root_name(),
             name_span: None,
             dependencies: Vec::new(),
+            requested_permissions: Vec::new(),
+            annotation_diagnostics: Vec::new(),
         };
     };
     let text = file.text(db);
+    let parsed = file.parse(db).source();
     let mut name = None;
     let mut dependencies = Vec::new();
-    for (directive, argument, span) in file.parse(db).source().project_directive_spans(text) {
-        match directive {
-            "package" if name.is_none() => name = Some((argument, span)),
-            "dependency" => dependencies.push(Dependency {
+    let mut requested_permissions = Vec::new();
+    for annotation in parsed.project_annotations(text) {
+        match annotation {
+            ProjectAnnotation::Package {
                 name: argument,
                 span,
-            }),
+                permissions,
+            } if name.is_none() => {
+                name = Some((argument, span));
+                requested_permissions = permissions;
+            }
+            ProjectAnnotation::WorkspaceDependency { name, span } => {
+                dependencies.push(Dependency { name, span })
+            }
             _ => {}
         }
     }
-    let (name, name_span) = match name {
-        Some((name, span)) => (name, Some(span)),
-        // Keep accepting manifests that use the proposed extra fields.
-        None => (crate::package::name_from_manifest(root, text), None),
-    };
+    let (name, name_span) =
+        name.map_or_else(|| (root_name(), None), |(name, span)| (name, Some(span)));
     Manifest {
         name,
         name_span,
         dependencies,
+        requested_permissions,
+        annotation_diagnostics: parsed.project_annotation_diagnostics(text),
     }
 }
 
@@ -145,16 +156,9 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
     packages.dedup();
 
     let mut diagnostics = Vec::new();
-    let mut report = |file: Option<SourceFile>, code, message, span: Range<usize>| {
+    let mut report = |file: Option<SourceFile>, diagnostic: Diagnostic| {
         if let Some(file) = file {
-            diagnostics.push(ProjectDiagnostic {
-                file,
-                diagnostic: Diagnostic {
-                    code,
-                    message,
-                    span,
-                },
-            });
+            diagnostics.push(ProjectDiagnostic { file, diagnostic });
         }
     };
 
@@ -165,12 +169,16 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
             continue;
         }
         let manifest = package_manifest(db, package);
+        for diagnostic in &manifest.annotation_diagnostics {
+            report(package.manifest(db), diagnostic.clone());
+        }
         if manifest.name == "nv" {
             report(
                 package.manifest(db),
-                codes::RESERVED_PACKAGE_NAME,
-                "the package name `nv` is reserved for the bundled package".to_owned(),
-                manifest.name_span.clone().unwrap_or(0..0),
+                Code::ProjectReservedPackageName.diagnostic(
+                    "the package name `nv` is reserved for the bundled package".to_owned(),
+                    manifest.name_span.clone().unwrap_or(0..0),
+                ),
             );
         }
         if HostApi::get(db)
@@ -180,12 +188,13 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
         {
             report(
                 package.manifest(db),
-                codes::RESERVED_PACKAGE_NAME,
-                format!(
-                    "the package name `{}` is taken by a package the host provides",
-                    manifest.name
+                Code::ProjectReservedPackageName.diagnostic(
+                    format!(
+                        "the package name `{}` is taken by a package the host provides",
+                        manifest.name
+                    ),
+                    manifest.name_span.clone().unwrap_or(0..0),
                 ),
-                manifest.name_span.clone().unwrap_or(0..0),
             );
         }
         let mut containing: Vec<_> = workspaces
@@ -216,10 +225,8 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                         edge_spans.insert((package, target), dependency.span.clone());
                     }
                 }
-                None => report(
-                    package.manifest(db),
-                    codes::UNKNOWN_DEPENDENCY,
-                    if containing.is_empty() {
+                None => {
+                    let message = if containing.is_empty() {
                         format!(
                             "`{}` cannot be resolved: `source: workspace()` needs this package to be in a workspace",
                             dependency.name
@@ -229,9 +236,12 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                             "no package named `{}` in this package's workspace",
                             dependency.name
                         )
-                    },
-                    dependency.span.clone(),
-                ),
+                    };
+                    report(
+                        package.manifest(db),
+                        Code::ProjectUnknownDependency.diagnostic(message, dependency.span.clone()),
+                    );
+                }
             }
         }
         edges.insert(package, resolved);
@@ -248,9 +258,10 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
             let next = cycle[(index + 1) % cycle.len()];
             report(
                 package.manifest(db),
-                codes::DEPENDENCY_CYCLE,
-                message.clone(),
-                edge_spans.get(&(package, next)).cloned().unwrap_or(0..0),
+                Code::ProjectDependencyCycle.diagnostic(
+                    message.clone(),
+                    edge_spans.get(&(package, next)).cloned().unwrap_or(0..0),
+                ),
             );
         }
     }
@@ -277,15 +288,16 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                     .collect();
                 report(
                     member.manifest(db),
-                    codes::DUPLICATE_PACKAGE_NAME,
-                    format!(
-                        "another package in this workspace is also named `{name}`: {}",
-                        others.join(", ")
+                    Code::ProjectDuplicatePackageName.diagnostic(
+                        format!(
+                            "another package in this workspace is also named `{name}`: {}",
+                            others.join(", ")
+                        ),
+                        package_manifest(db, member)
+                            .name_span
+                            .clone()
+                            .unwrap_or(0..0),
                     ),
-                    package_manifest(db, member)
-                        .name_span
-                        .clone()
-                        .unwrap_or(0..0),
                 );
             }
         }
@@ -299,25 +311,27 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
         }) {
             report(
                 inner.manifest(db),
-                codes::NESTED_WORKSPACE,
-                format!(
-                    "workspaces cannot nest: this workspace is inside the workspace at {}",
-                    outer.root(db).as_path().display()
+                Code::ProjectNestedWorkspace.diagnostic(
+                    format!(
+                        "workspaces cannot nest: this workspace is inside the workspace at {}",
+                        outer.root(db).as_path().display()
+                    ),
+                    0..0,
                 ),
-                0..0,
             );
         }
         for &member in workspace_packages(db, inner) {
             if !member.root(db).as_path().starts_with(root) {
                 report(
                     member.manifest(db).or(inner.manifest(db)),
-                    codes::PACKAGE_OUTSIDE_WORKSPACE,
-                    format!(
-                        "package `{}` must be inside its workspace at {}",
-                        package_manifest(db, member).name,
-                        root.display()
+                    Code::ProjectPackageOutsideWorkspace.diagnostic(
+                        format!(
+                            "package `{}` must be inside its workspace at {}",
+                            package_manifest(db, member).name,
+                            root.display()
+                        ),
+                        0..0,
                     ),
-                    0..0,
                 );
             }
         }
@@ -382,6 +396,8 @@ fn cycles(
 pub struct PackageInputs {
     pub files: Vec<SourceFile>,
     pub origins: Vec<ModuleOrigin>,
+    pub(crate) core_permissions: Vec<ProjectPermission>,
+    pub(crate) host_permissions: HashMap<Arc<str>, Vec<ProjectPermission>>,
 }
 
 /// The files of `package` and of everything it depends on, sorted by path, followed by the
@@ -427,18 +443,36 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
         files.sort_by(|(left, _), (right, _)| left.path(db).cmp(right.path(db)));
         files.dedup_by(|(left, _), (right, _)| left == right);
     }
+    let mut host_permissions = HashMap::new();
     if package != core {
         for &host in HostApi::get(db).packages(db) {
             let name: Arc<str> = host.name(db).as_str().into();
-            files.extend(host.modules(db).iter().map(|(module, file)| {
-                (
-                    *file,
-                    ModuleOrigin::Host {
-                        package: name.clone(),
-                        module: module.clone(),
-                    },
-                )
-            }));
+            let modules = host.modules(db);
+            let manifest = modules
+                .iter()
+                .find(|(module, _)| module == "package")
+                .and_then(|(_, file)| {
+                    host_manifest_permissions(db, *file, &name)
+                        .map(|permissions| (*file, permissions))
+                });
+            let manifest_file = manifest.as_ref().map(|(file, _)| *file);
+            if let Some((_, permissions)) = manifest {
+                host_permissions.insert(name.clone(), permissions);
+            }
+            files.extend(
+                modules
+                    .iter()
+                    .filter(|(_, file)| Some(*file) != manifest_file)
+                    .map(|(module, file)| {
+                        (
+                            *file,
+                            ModuleOrigin::Host {
+                                package: name.clone(),
+                                module: module.clone(),
+                            },
+                        )
+                    }),
+            );
         }
     }
     files.extend(
@@ -448,7 +482,37 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
             .map(|(module, &file)| (file, ModuleOrigin::Bundled(module))),
     );
     let (files, origins) = files.into_iter().unzip();
-    PackageInputs { files, origins }
+    PackageInputs {
+        files,
+        origins,
+        core_permissions: package_manifest(db, core).requested_permissions.clone(),
+        host_permissions,
+    }
+}
+
+/// Only the manifest of an explicitly registered host package may authorize its modules.
+fn host_manifest_permissions(
+    db: &dyn Db,
+    file: SourceFile,
+    expected_name: &str,
+) -> Option<Vec<ProjectPermission>> {
+    let text = file.text(db);
+    let parsed = file.parse(db).source();
+    if !parsed.syntax_diagnostics().is_empty()
+        || !parsed.project_annotation_diagnostics(text).is_empty()
+    {
+        return None;
+    }
+    let mut packages = parsed
+        .project_annotations(text)
+        .filter_map(|annotation| match annotation {
+            ProjectAnnotation::Package {
+                name, permissions, ..
+            } => Some((name, permissions)),
+            _ => None,
+        });
+    let (name, permissions) = packages.next()?;
+    (name == expected_name && packages.next().is_none()).then_some(permissions)
 }
 
 fn module_path(root: &Path, path: &Path) -> String {

@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{Diagnostic, FileId, ParsedSource};
+use crate::{Code, Diagnostic, FileId, ParsedSource};
 
 use super::{
     SemanticModel, Symbol,
@@ -14,6 +14,7 @@ use super::{
 /// builds it.
 pub struct ModuleAnalysis {
     models: Vec<std::sync::Arc<SemanticModel>>,
+    pub(crate) scope: std::sync::Arc<super::PackageScope>,
     /// The origin of every input.
     origins: Vec<ModuleOrigin>,
     /// Input paths and the current package's source root, which import completion and fixes
@@ -109,11 +110,13 @@ impl ModuleAnalysis {
         models: Vec<std::sync::Arc<SemanticModel>>,
         origins: Vec<ModuleOrigin>,
         paths: Option<(Vec<PathBuf>, PathBuf)>,
+        scope: std::sync::Arc<super::PackageScope>,
     ) -> Self {
         Self {
             models,
             origins,
             paths,
+            scope,
         }
     }
 
@@ -269,7 +272,24 @@ impl ModuleAnalysis {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct Permissions {
+    lang_items: bool,
+    intrinsics: bool,
+}
+
+impl Permissions {
+    fn new(requested: &[nieve_syntax::ProjectPermission]) -> Self {
+        use nieve_syntax::ProjectPermission::{Intrinsics, LangItems};
+        Self {
+            lang_items: requested.contains(&LangItems),
+            intrinsics: requested.contains(&Intrinsics),
+        }
+    }
+}
+
 pub(super) struct Modules {
+    permissions: Vec<Permissions>,
     pub(super) names: Vec<Option<String>>,
     pub(super) packages: Vec<Option<PathBuf>>,
     local_names: Vec<Option<String>>,
@@ -277,11 +297,27 @@ pub(super) struct Modules {
     dependencies: std::collections::HashMap<PathBuf, std::collections::HashSet<String>>,
     pub(super) aliases: Vec<std::collections::HashMap<String, usize>>,
     core_files: Vec<usize>,
+    prelude: Option<usize>,
     host_files: Vec<bool>,
+    attributes_by_role: std::collections::HashMap<nieve_base::Name, nieve_base::Name>,
+    pub(super) scope_schema: super::scope::ScopeSchema,
+    pub(super) selections: Vec<super::scope::ScopeSelections>,
+    pub(super) loaders: Vec<(usize, crate::ast::Expr)>,
 }
 
 impl Modules {
-    pub(super) fn new(files: &[super::source_text::Input<'_>], origins: &[ModuleOrigin]) -> Self {
+    pub(super) fn new(
+        files: &[super::source_text::Input<'_>],
+        origins: &[ModuleOrigin],
+        core_permissions: &[nieve_syntax::ProjectPermission],
+        host_permissions: &std::collections::HashMap<
+            std::sync::Arc<str>,
+            Vec<nieve_syntax::ProjectPermission>,
+        >,
+        loaded: Option<&super::scope::LoadedImports>,
+    ) -> Self {
+        let core_capabilities = Permissions::new(core_permissions);
+        let mut permissions = vec![Permissions::default(); files.len()];
         let mut names = vec![None; files.len()];
         let mut packages = vec![None; files.len()];
         let mut local_names = vec![None; files.len()];
@@ -301,6 +337,7 @@ impl Modules {
                     package_names[index] = Some(package.name.clone());
                 }
                 &ModuleOrigin::Bundled(module) => {
+                    permissions[index] = core_capabilities;
                     let name = super::core::SOURCES[module].0;
                     names[index] = Some(format!("nv::{name}"));
                     local_names[index] = Some(name.to_owned());
@@ -314,6 +351,9 @@ impl Modules {
                     package_names[index] = Some(package.to_string());
                     packages[index] = Some(PathBuf::from(format!("<host {package}>")));
                     host_files[index] = true;
+                    if let Some(requested) = host_permissions.get(package) {
+                        permissions[index] = Permissions::new(requested);
+                    }
                 }
                 ModuleOrigin::Detached => {}
             }
@@ -322,7 +362,84 @@ impl Modules {
             .into_iter()
             .map(|file| file.expect("every bundled nv module is an analysis input"))
             .collect();
+        let prelude = core_permissions
+            .contains(&nieve_syntax::ProjectPermission::LangItems)
+            .then(|| {
+                core_files
+                    .iter()
+                    .copied()
+                    .find(|&file| super::lang::is_prelude(files[file].0))
+            })
+            .flatten();
+        let scope_schema = super::scope::ScopeSchema::new(
+            core_files
+                .iter()
+                .copied()
+                .filter(|_| core_permissions.contains(&nieve_syntax::ProjectPermission::LangItems))
+                .map(|file| {
+                    (
+                        file,
+                        local_names[file].as_deref().expect("bundled module name"),
+                        files[file].0,
+                    )
+                }),
+        );
+        let mut selections: Vec<_> = files
+            .iter()
+            .map(|(ast, _)| scope_schema.decode(ast))
+            .collect();
+        let mut loaders = Vec::new();
+        for (file, selections) in selections.iter_mut().enumerate() {
+            selections.imports.retain_mut(|import| {
+                let Some(expression) = &import.loader else {
+                    return true;
+                };
+                match loaded
+                    .and_then(|loaded| loaded.get(&(file, import.module.span.start)))
+                    .map(|import| &import.module)
+                {
+                    Some(Ok(module)) => {
+                        import.module.text = nieve_base::Name::new(module);
+                        true
+                    }
+                    Some(Err(diagnostic)) => {
+                        selections.diagnostics.push(diagnostic.clone());
+                        false
+                    }
+                    None => {
+                        loaders.push((file, expression.clone()));
+                        false
+                    }
+                }
+            });
+        }
+        let mut attributes_by_role = std::collections::HashMap::new();
+        if core_permissions.contains(&nieve_syntax::ProjectPermission::LangItems) {
+            for &file in &core_files {
+                let module = local_names[file].as_deref().expect("bundled module name");
+                let namespace = module.strip_prefix("lang::");
+                for declaration in &files[file].0.attributes {
+                    if let Some(role) =
+                        super::core::annotation(&declaration.annotations, super::lang::ATTRIBUTE)
+                    {
+                        let role = nieve_base::Name::new(role);
+                        let canonical = format!("nv::{module}::{}", declaration.name.text);
+                        attributes_by_role.insert(nieve_base::Name::new(&canonical), role);
+                        if let Some(namespace) = namespace {
+                            let short = format!("{namespace}::{}", declaration.name.text);
+                            attributes_by_role.insert(nieve_base::Name::new(&short), role);
+                            attributes_by_role
+                                .insert(nieve_base::Name::new(&format!("nv::{short}")), role);
+                        } else {
+                            let short = format!("{module}::{}", declaration.name.text);
+                            attributes_by_role.insert(nieve_base::Name::new(&short), role);
+                        }
+                    }
+                }
+            }
+        }
         let mut modules = Self {
+            permissions,
             names,
             packages,
             local_names,
@@ -330,10 +447,15 @@ impl Modules {
             dependencies,
             aliases: (0..files.len()).map(|_| Default::default()).collect(),
             core_files,
+            prelude,
             host_files,
+            scope_schema,
+            attributes_by_role,
+            selections,
+            loaders,
         };
-        for (file, (ast, _)) in files.iter().enumerate() {
-            for import in &ast.imports {
+        for file in 0..files.len() {
+            for import in &modules.selections[file].imports {
                 let Some(alias) = import
                     .alias
                     .as_ref()
@@ -341,12 +463,24 @@ impl Modules {
                 else {
                     continue;
                 };
-                if let Some(target) = modules.resolve(file, &path_name(&import.path)) {
+                if let Some(target) = modules.resolve(file, import.module.text.as_str()) {
                     modules.aliases[file]
                         .entry(alias.text.to_string())
                         .or_insert(target);
                 }
             }
+        }
+        for file in 0..files.len() {
+            let mut selections = std::mem::take(&mut modules.selections[file]);
+            for selection in selections
+                .imports
+                .iter_mut()
+                .chain(&mut selections.exports)
+                .chain(&mut selections.activations)
+            {
+                selection.target = modules.resolve(file, selection.module.text.as_str());
+            }
+            modules.selections[file] = selections;
         }
         modules
     }
@@ -390,6 +524,88 @@ impl Modules {
                 .is_some_and(|(dependencies, package)| dependencies.contains(package))
     }
 
+    /// The `compiler::lang` role of the bundled attribute `name` names, as written.
+    pub(super) fn attribute_role(&self, name: &str) -> Option<nieve_base::Name> {
+        self.attributes_by_role.get(name).copied()
+    }
+
+    pub(super) fn has_attribute_role(
+        &self,
+        annotation: &crate::ast::Annotation,
+        role: &str,
+    ) -> bool {
+        self.attributes_by_role
+            .get(normalize(annotation.name.text.as_str()).as_str())
+            .is_some_and(|name| *name == role)
+    }
+
+    pub(super) fn type_attribute(
+        &self,
+        annotations: &[crate::ast::Annotation],
+        role: &str,
+    ) -> Option<nieve_base::Name> {
+        annotations.iter().find_map(|annotation| {
+            if !self.has_attribute_role(annotation, role) {
+                return None;
+            }
+            let crate::ast::AnnotationContent::Arguments(arguments) = &annotation.content else {
+                return None;
+            };
+            let [
+                crate::ast::Argument {
+                    label: None,
+                    value: Some(crate::ast::Expr::Name(name)),
+                    ..
+                },
+            ] = arguments.as_slice()
+            else {
+                return None;
+            };
+            Some(nieve_base::Name::new(&normalize(name.text.as_str())))
+        })
+    }
+
+    pub(super) fn module_spellings(&self, file: usize) -> Vec<&str> {
+        let mut paths = Vec::new();
+        for (target, path) in self.names.iter().enumerate() {
+            let Some(path) = path else {
+                continue;
+            };
+            if self.can_access(file, target) {
+                paths.push(path.as_str());
+            }
+            if self.same_package(file, target)
+                && let Some(short) = &self.local_names[target]
+            {
+                paths.push(short.as_str());
+            }
+        }
+        paths.extend(self.aliases[file].keys().map(String::as_str));
+        paths
+    }
+
+    pub(super) fn has_permission(
+        &self,
+        file: usize,
+        permission: nieve_syntax::ProjectPermission,
+    ) -> bool {
+        let Some(permissions) = self.permissions.get(file) else {
+            return false;
+        };
+        match permission {
+            nieve_syntax::ProjectPermission::LangItems => permissions.lang_items,
+            nieve_syntax::ProjectPermission::Intrinsics => permissions.intrinsics,
+        }
+    }
+
+    /// Bundled definitions have precedence over role declarations supplied by a host.
+    pub(super) fn bundled_first(&self) -> impl Iterator<Item = usize> {
+        self.core_files
+            .iter()
+            .copied()
+            .chain((0..self.names.len()).filter(|file| !self.core_files.contains(file)))
+    }
+
     pub(super) fn core_module(&self, file: usize) -> Option<usize> {
         self.core_files.iter().position(|&index| index == file)
     }
@@ -407,11 +623,7 @@ impl Modules {
     ) -> Diagnostic {
         let (package, module) = path.split_once("::").unwrap_or((path, ""));
         if self.names[file].is_some() || package == "nv" || self.host_package(package) {
-            return Diagnostic {
-                code: "nv::semantic::unknown_module",
-                message: format!("unknown module `{path}`"),
-                span,
-            };
+            return Code::UnknownModule.diagnostic(format!("unknown module `{path}`"), span);
         }
         let message = if module.is_empty() {
             format!(
@@ -425,11 +637,7 @@ impl Modules {
                  host package that provides `{package}`"
             )
         };
-        Diagnostic {
-            code: "nv::semantic::import_outside_package",
-            message,
-            span,
-        }
+        Code::ImportOutsidePackage.diagnostic(message, span)
     }
 
     /// Whether a loaded host package is named `name`.
@@ -453,6 +661,10 @@ impl Modules {
         self.core_files[0]
     }
 
+    pub(super) fn prelude(&self) -> Option<usize> {
+        self.prelude
+    }
+
     pub(super) fn same_package(&self, left: usize, right: usize) -> bool {
         left == right
             || self.packages[left].is_some() && self.packages[left] == self.packages[right]
@@ -466,16 +678,9 @@ impl Modules {
     }
 }
 
-pub(super) fn normalize(path: &str) -> String {
+pub(crate) fn normalize(path: &str) -> String {
     path.split("::")
         .map(str::trim)
-        .collect::<Vec<_>>()
-        .join("::")
-}
-
-pub(super) fn path_name(path: &[crate::ast::Text]) -> String {
-    path.iter()
-        .map(|part| part.text)
         .collect::<Vec<_>>()
         .join("::")
 }
@@ -492,42 +697,38 @@ mod thread_tests {
 #[cfg(test)]
 mod syntax_error_tests {
     use super::with_syntax_errors;
-    use crate::Diagnostic;
+    use crate::{Code, Diagnostic};
 
-    fn diagnostic(code: &'static str, span: std::ops::Range<usize>) -> Diagnostic {
-        Diagnostic {
-            code,
-            message: String::new(),
-            span,
-        }
+    fn diagnostic(code: Code, label: &str, span: std::ops::Range<usize>) -> Diagnostic {
+        code.diagnostic(label, span)
     }
 
     #[test]
     fn semantic_diagnostics_overlapping_a_syntax_error_are_left_out() {
         let syntax = vec![
-            diagnostic("nv::syntax::unexpected_input", 10..14),
-            diagnostic("nv::syntax::missing_token", 30..30),
+            diagnostic(Code::SyntaxUnexpectedInput, "unexpected", 10..14),
+            diagnostic(Code::SyntaxMissingToken, "missing", 30..30),
         ];
         let semantic = [
-            diagnostic("nv::semantic::kept_before", 0..5),
-            diagnostic("nv::semantic::inside", 11..12),
-            diagnostic("nv::semantic::straddles", 13..20),
-            diagnostic("nv::semantic::kept_between", 20..29),
-            diagnostic("nv::semantic::at_missing_token", 30..31),
-            diagnostic("nv::semantic::kept_after", 31..35),
+            diagnostic(Code::UnknownName, "kept before", 0..5),
+            diagnostic(Code::UnknownName, "inside", 11..12),
+            diagnostic(Code::UnknownName, "straddles", 13..20),
+            diagnostic(Code::UnknownName, "kept between", 20..29),
+            diagnostic(Code::UnknownName, "at missing token", 30..31),
+            diagnostic(Code::UnknownName, "kept after", 31..35),
         ];
-        let codes: Vec<_> = with_syntax_errors(syntax, &semantic)
+        let labels: Vec<_> = with_syntax_errors(syntax, &semantic)
             .into_iter()
-            .map(|diagnostic| diagnostic.code)
+            .map(|diagnostic| diagnostic.message)
             .collect();
         assert_eq!(
-            codes,
+            labels,
             [
-                "nv::semantic::kept_before",
-                "nv::syntax::unexpected_input",
-                "nv::semantic::kept_between",
-                "nv::syntax::missing_token",
-                "nv::semantic::kept_after",
+                "kept before",
+                "unexpected",
+                "kept between",
+                "missing",
+                "kept after",
             ]
         );
         assert_eq!(

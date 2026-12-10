@@ -79,9 +79,27 @@ impl Snapshot {
         })
     }
 
+    /// Completion for a package manifest, including an unsaved manifest without a package yet.
+    pub fn manifest_completions<'a>(
+        &self,
+        parsed: &ParsedSource,
+        source: &'a str,
+        offset: usize,
+    ) -> Result<Vec<Completion<'a>>, Cancelled> {
+        self.catch(|| db::manifest_completions(&self.db, parsed, source, offset))
+    }
+
     /// The declaration or reference at a position and the file that defines it.
     pub fn symbol_at(&self, at: FilePosition) -> Result<Option<(SourceFile, Symbol)>, Cancelled> {
         self.catch(|| db::symbol_at(&self.db, at.package, at.file, at.offset))
+    }
+
+    /// Bundled type documentation for a type occurrence in a source file.
+    pub fn builtin_type_documentation(
+        &self,
+        at: FilePosition,
+    ) -> Result<Option<nieve_analysis::BuiltinTypeDocumentation>, Cancelled> {
+        self.catch(|| db::builtin_type_documentation(&self.db, at.file, at.offset))
     }
 
     /// Interface references and declarations in one file.

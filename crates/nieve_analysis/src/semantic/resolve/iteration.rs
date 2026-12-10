@@ -1,8 +1,9 @@
 use std::{collections::HashSet, sync::Arc};
 
 use crate::{
+    Code,
     ast::ForLoop,
-    semantic::{effects::CallTarget, types::TraitType},
+    semantic::{LangItem, effects::CallTarget, types::TraitType},
 };
 
 use super::{
@@ -19,6 +20,8 @@ struct IteratorCalls {
 enum IterationError {
     NotIterable,
     Ambiguous,
+    MissingLangItem(LangItem),
+    MissingNextMethod,
 }
 
 impl SemanticModel {
@@ -28,6 +31,9 @@ impl SemanticModel {
         body: Body<'_>,
         scope: Scope<'_>,
     ) -> Option<Type> {
+        if scope.resolver.in_derive() && self.resolve_reflected_loop(loop_, body, scope) {
+            return Some(Type::Builtin(Primitive::Unit));
+        }
         let iterable = loop_.iterable.as_ref().and_then(|iterable| {
             self.resolve_expression(iterable, body, scope)
                 .map(|ty| (ty, expression_span(iterable)))
@@ -57,13 +63,19 @@ impl SemanticModel {
                     }
                 }
                 Err(IterationError::NotIterable) => self.report(
-                    "nv::semantic::not_iterable",
+                    Code::NotIterable,
                     format!("`{receiver}` does not implement `Iterable` or `Iterator`"),
                     span,
                 ),
                 Err(IterationError::Ambiguous) => self.report(
-                    "nv::semantic::ambiguous_iteration",
+                    Code::AmbiguousIteration,
                     format!("`{receiver}` has more than one applicable iteration implementation"),
+                    span,
+                ),
+                Err(IterationError::MissingLangItem(role)) => self.missing_lang_item(role, span),
+                Err(IterationError::MissingNextMethod) => self.report(
+                    Code::LangItem,
+                    "missing bundled lang item `iterator_next`".into(),
                     span,
                 ),
             }
@@ -102,11 +114,11 @@ impl Scope<'_> {
         receiver: &Type,
         caller: &FunctionInfo,
     ) -> Result<IteratorCalls, IterationError> {
-        let Some(Type::Trait(iterator)) = self.resolver.type_named("nv::iter::Iterator") else {
-            return Err(IterationError::NotIterable);
+        let Some(Type::Trait(iterator)) = self.resolver.lang_type(LangItem::Iterator) else {
+            return Err(IterationError::MissingLangItem(LangItem::Iterator));
         };
-        let Some(Type::Trait(iterable)) = self.resolver.type_named("nv::iter::Iterable") else {
-            return Err(IterationError::NotIterable);
+        let Some(Type::Trait(iterable)) = self.resolver.lang_type(LangItem::Iterable) else {
+            return Err(IterationError::MissingLangItem(LangItem::Iterable));
         };
         let instances: Vec<_> = self.instances(receiver, caller).collect();
         let direct = unique(
@@ -148,8 +160,21 @@ impl Scope<'_> {
                 .ok_or(IterationError::NotIterable)?;
             (associated, next, Some((method, EffectSet::default())))
         };
+        let next_name = self
+            .resolver
+            .trait_method_names(iterator.key)
+            .into_iter()
+            .find(|name| {
+                self.resolver
+                    .trait_methods(iterator.key, *name)
+                    .iter()
+                    .any(|key| {
+                        self.resolver.function(*key).role == Some(super::CallableRole::IteratorNext)
+                    })
+            })
+            .ok_or(IterationError::MissingNextMethod)?;
         let method = self
-            .iteration_method(&receiver, &next, Name::new("next"))
+            .iteration_method(&receiver, &next, next_name)
             .ok_or(IterationError::NotIterable)?;
         let effects = next
             .associated_effect(Name::new("Next"))

@@ -1,0 +1,19 @@
+#[compiler::lang("text_literal")]
+pub type TextLiteral;
+
+#[compiler::lang("integer_literal")]
+pub type IntegerLiteral;
+
+#[compiler::lang("number_literal")]
+pub type NumberLiteral;
+
+pub enum LiteralError {
+    OutOfRange { min: String, max: String },
+    Malformed(String),
+}
+
+#[compiler::intrinsic("literal.decode_text")]
+pub function decode_text(_ source: TextLiteral) -> String;
+
+#[compiler::intrinsic("literal.integer_fits")]
+pub function integer_fits(_ source: IntegerLiteral, _ min: String, _ max: String) -> Bool;

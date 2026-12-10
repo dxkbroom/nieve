@@ -1,0 +1,18 @@
+// Diagnostics for callable contracts.
+// The analyzer reports each one as `nv::contract::<name>`.
+
+#[meta::doc(#:md("A callback guaranteed to run in place can escape the call."))]
+#[diagnostic::level(.Error)]
+pub diagnostic escaping_callback;
+
+#[meta::doc(#:md("A contract attribute is malformed or names parameters it cannot constrain."))]
+#[diagnostic::level(.Error)]
+pub diagnostic invalid_contract;
+
+#[meta::doc(#:md("A callable does not invoke a callback as often as its contract promises."))]
+#[diagnostic::level(.Error)]
+pub diagnostic invocation_count;
+
+#[meta::doc(#:md("The checker cannot prove that a callable keeps its declared contract."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unverified;

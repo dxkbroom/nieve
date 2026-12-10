@@ -1,0 +1,8 @@
+// These declarations identify compile-time operators used in callable signatures.
+#[compiler::lang("errors_of")]
+#[meta::targets([])]
+pub attribute errors_of();
+
+#[compiler::lang("without_errors")]
+#[meta::targets([])]
+pub attribute without_errors();

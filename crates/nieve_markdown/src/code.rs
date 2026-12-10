@@ -1,4 +1,4 @@
-use nieve_syntax::{Highlight, HighlightKind};
+use nieve_syntax::{HighlightKind, highlight_fragment as highlights};
 
 use crate::{Line, Role};
 
@@ -78,50 +78,6 @@ fn parse(info: &str) -> Result<(&str, Options<'_>), String> {
     Ok((language, options))
 }
 
-fn highlights(code: &str) -> Result<Vec<Highlight>, String> {
-    let parsed = nieve_syntax::parse(code)?;
-    if has_top_level_item(&parsed) {
-        return Ok(parsed.highlights(code));
-    }
-    // A reference fence can contain an expression rather than a whole source file.
-    let prefix = "function example() -> Int {\n";
-    let wrapped = format!("{prefix}{code}\n}}");
-    Ok(nieve_syntax::parse(&wrapped)?
-        .highlights(&wrapped)
-        .into_iter()
-        .filter_map(|item| {
-            let start = item.span.start.checked_sub(prefix.len())?;
-            let end = item.span.end.checked_sub(prefix.len())?;
-            (end <= code.len()).then_some(Highlight {
-                span: start..end,
-                kind: item.kind,
-            })
-        })
-        .collect())
-}
-
-fn has_top_level_item(parsed: &nieve_syntax::ParsedSource) -> bool {
-    let root = parsed.root();
-    root.named_children(&mut root.walk()).any(|node| {
-        matches!(
-            node.kind(),
-            "module_import"
-                | "operation_activation"
-                | "core_directive"
-                | "project_directive"
-                | "function_declaration"
-                | "struct_declaration"
-                | "enum_declaration"
-                | "const_declaration"
-                | "collection_impl"
-                | "operation_declaration"
-                | "operation_impl"
-                | "inherent_impl"
-                | "type_declaration"
-        )
-    })
-}
-
 fn role(kind: HighlightKind) -> Role {
     match kind {
         HighlightKind::Keyword => Role::Keyword,
@@ -141,6 +97,31 @@ mod tests {
 
     fn text(lines: &[Line]) -> Vec<&str> {
         lines.iter().map(|line| line.text.as_str()).collect()
+    }
+
+    #[test]
+    fn recognizes_trait_declaration_and_impl_fences_as_top_level_items() {
+        for source in [
+            indoc! {r#"
+                trait Drawable {
+                    function draw(self) -> Unit;
+                }
+            "#},
+            indoc! {r#"
+                impl Drawable for Icon {
+                    function draw(self) -> Unit { () }
+                }
+            "#},
+            indoc! {r#"
+                impl nv::op::add for Money {
+                    function add(self, _ rhs: Money) -> Money { self }
+                }
+            "#},
+        ] {
+            let parsed = nieve_syntax::parse(source).unwrap();
+            assert!(parsed.has_top_level_item());
+            assert!(!highlights(source).unwrap().is_empty());
+        }
     }
 
     #[test]
@@ -198,7 +179,11 @@ mod tests {
             }
         "#};
         let lines = format("nieve", source).unwrap();
-        let joined = lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n");
+        let joined = lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(joined.contains("struct UploadChunk"));
 
         let highlights = highlights(source).unwrap();
@@ -213,9 +198,11 @@ mod tests {
         assert!(has("init", HighlightKind::Keyword));
         assert!(has("Self", HighlightKind::Type));
         let param = source.find("init(offset").unwrap() + "init(".len();
-        assert!(highlights.iter().any(|item| {
-            item.span.start == param && item.kind == HighlightKind::Parameter
-        }));
+        assert!(
+            highlights
+                .iter()
+                .any(|item| { item.span.start == param && item.kind == HighlightKind::Parameter })
+        );
         assert!(!has("UploadChunk", HighlightKind::Function));
     }
 
@@ -223,8 +210,13 @@ mod tests {
     fn still_wraps_expression_only_fences() {
         let highlights = highlights("choose(first: 1, second: 2)\n").unwrap();
         assert!(highlights.iter().any(|item| {
-            item.kind == HighlightKind::Function && &"choose(first: 1, second: 2)\n"[item.span.clone()] == "choose"
+            item.kind == HighlightKind::Function
+                && &"choose(first: 1, second: 2)\n"[item.span.clone()] == "choose"
         }));
-        assert!(highlights.iter().any(|item| item.kind == HighlightKind::Number));
+        assert!(
+            highlights
+                .iter()
+                .any(|item| item.kind == HighlightKind::Number)
+        );
     }
 }

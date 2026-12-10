@@ -11,3 +11,15 @@ struct Chunk {
 function resume() -> Chunk throws Unexpected {
     Chunk(offset: 0)
 }
+
+function through_callback<T, effect E>(_ action: function() -> T effects E) -> T effects E {
+    action()
+}
+
+function callback_escape() -> Int throws Never {
+    through_callback { throw(Invalid()) }
+}
+
+function report_escape(_ report: Report<Invalid>) -> Never throws Never {
+    throw(report)
+}

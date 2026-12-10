@@ -4,6 +4,7 @@ use std::{borrow::Cow, ops::Range};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SymbolKind {
     ArgumentLabel,
+    Attribute,
     Function,
     Operation,
     Parameter,
@@ -19,6 +20,7 @@ pub enum SymbolKind {
     BuiltinType,
     Field,
     Constant,
+    Diagnostic,
 }
 
 pub struct Completion<'a> {

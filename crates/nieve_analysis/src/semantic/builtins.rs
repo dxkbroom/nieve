@@ -3,27 +3,68 @@ use std::collections::{HashMap, HashSet};
 use nieve_base::Name;
 
 use crate::{
-    Diagnostic,
+    Code, Diagnostic,
     syntax::ast::{SourceFile, Text},
 };
 
-use super::{core, module::path_name, types::Primitive};
+use super::{core, module::normalize, types::Primitive};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct BuiltinTypeInfo {
     pub(crate) parameters: Box<[Name]>,
-    pub(crate) description: String,
     pub(super) module: usize,
     pub(super) declaration: usize,
     pub(super) primitive: Primitive,
+}
+
+impl BuiltinTypeInfo {
+    pub(crate) fn key(&self) -> super::DefKey {
+        super::DefKey::BuiltinType {
+            module: self.module,
+            declaration: self.declaration,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum LiteralDefault {
+    Integer,
+    Fractional,
+    Elements,
+    Entries,
+}
+
+impl LiteralDefault {
+    const ALL: [Self; 4] = [
+        Self::Integer,
+        Self::Fractional,
+        Self::Elements,
+        Self::Entries,
+    ];
+
+    pub(super) fn role(self) -> &'static str {
+        match self {
+            Self::Integer => "default_integer",
+            Self::Fractional => "default_fractional",
+            Self::Elements => "default_elements",
+            Self::Entries => "default_entries",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum EffectOperator {
+    ErrorsOf,
+    WithoutErrors,
 }
 
 /// Bundled type declarations and literal defaults, derived from one analysis's core library.
 pub(crate) struct CoreTypes {
     types: HashMap<String, BuiltinTypeInfo>,
     prelude_types: HashMap<String, String>,
-    pub(super) literal_defaults: (Name, Name),
-    pub(super) collection_defaults: (Name, Name),
+    literal_defaults: [Option<Name>; 4],
+    boolean_type: Option<Primitive>,
+    effect_operators: HashMap<Name, EffectOperator>,
 }
 
 impl CoreTypes {
@@ -34,26 +75,24 @@ impl CoreTypes {
     /// Panics when the bundled package declares an unknown primitive or a duplicate name, which
     /// is a build defect.
     pub(crate) fn new(asts: &[SourceFile]) -> Self {
-        let prelude = core::SOURCES
+        let prelude = asts
             .iter()
-            .position(|(name, _)| *name == "prelude")
-            .unwrap();
-        let exports: HashSet<_> = asts[prelude]
-            .exports
-            .iter()
-            .filter(|export| export.types)
-            .flat_map(|export| {
-                let module = path_name(&export.path);
-                export
-                    .members
-                    .iter()
-                    .map(move |member| (module.clone(), member.text))
-            })
-            .collect();
+            .position(super::lang::is_prelude)
+            .expect("bundled prelude role");
+        let scope_schema = super::scope::ScopeSchema::new(
+            core::SOURCES
+                .iter()
+                .zip(asts)
+                .enumerate()
+                .map(|(file, ((module, _), ast))| (file, *module, ast)),
+        );
+        let prelude = scope_schema.decode(&asts[prelude]);
+        let mut exports = HashSet::new();
         let mut prelude_types = HashMap::new();
-        for export in asts[prelude].exports.iter().filter(|export| export.types) {
-            let module = path_name(&export.path);
+        for export in prelude.exports.iter().filter(|export| export.types) {
+            let module = normalize(export.module.text.as_str());
             for member in &export.members {
+                exports.insert((module.clone(), member.text));
                 prelude_types.insert(
                     member.text.to_string(),
                     format!("{module}::{}", member.text),
@@ -61,9 +100,22 @@ impl CoreTypes {
             }
         }
         let mut types = HashMap::new();
+        let mut literal_defaults = [None; 4];
         for (module, ast) in asts.iter().enumerate() {
             let path = format!("nv::{}", core::SOURCES[module].0);
             for (declaration, ty) in ast.types.iter().enumerate() {
+                if let Some(role) = core::annotation(&ty.annotations, super::lang::ATTRIBUTE)
+                    && let Some(slot) = LiteralDefault::ALL
+                        .iter()
+                        .position(|item| item.role() == role)
+                {
+                    literal_defaults[slot] = Some(match LiteralDefault::ALL[slot] {
+                        LiteralDefault::Elements | LiteralDefault::Entries => {
+                            Name::new(&format!("{path}::{}", ty.name.text))
+                        }
+                        _ => ty.name.text,
+                    });
+                }
                 let primitive = ty.target.as_ref().map_or(ty, |target| {
                     let target_name = target
                         .named()
@@ -83,7 +135,6 @@ impl CoreTypes {
                     .unwrap_or_else(|| panic!("unknown compiler primitive `{hook}`"));
                 let info = BuiltinTypeInfo {
                     parameters: ty.parameters.iter().map(|name| name.text).collect(),
-                    description: core::documentation(&ty.annotations).unwrap_or_default(),
                     primitive,
                     module,
                     declaration,
@@ -98,29 +149,66 @@ impl CoreTypes {
                 }
             }
         }
-        let defaults = core::literal_defaults(asts);
+        let mut boolean_cases = [None; 2];
+        for (module, ast) in asts.iter().enumerate() {
+            let path = format!("nv::{}", core::SOURCES[module].0);
+            for constant in &ast.constants {
+                let role = core::annotation(&constant.annotations, super::lang::ATTRIBUTE);
+                let (index, spelling) = match role {
+                    Some("bool_false") => (0, "false"),
+                    Some("bool_true") => (1, "true"),
+                    _ => continue,
+                };
+                let Some(crate::ast::Expr::Boolean(value)) = &constant.value else {
+                    continue;
+                };
+                let Some((name, [])) = constant.ty.as_ref().and_then(|ty| ty.named()) else {
+                    continue;
+                };
+                if value.text.as_str() == spelling {
+                    boolean_cases[index] = types
+                        .get(&format!("{path}::{}", name.text))
+                        .map(|info| info.primitive);
+                }
+            }
+        }
+        let boolean_type = boolean_cases[0].filter(|ty| Some(*ty) == boolean_cases[1]);
+        let mut effect_operators = HashMap::new();
+        for (module, ast) in asts.iter().enumerate() {
+            for declaration in &ast.attributes {
+                let role = match core::annotation(&declaration.annotations, super::lang::ATTRIBUTE)
+                {
+                    Some("errors_of") => EffectOperator::ErrorsOf,
+                    Some("without_errors") => EffectOperator::WithoutErrors,
+                    _ => continue,
+                };
+                let path = format!("{}::{}", core::SOURCES[module].0, declaration.name.text);
+                effect_operators.insert(declaration.name.text, role);
+                effect_operators.insert(Name::new(&format!("nv::{path}")), role);
+            }
+        }
+
         Self {
             types,
             prelude_types,
-            literal_defaults: (defaults.integer.text, defaults.fractional.text),
-            collection_defaults: (
-                defaults
-                    .elements
-                    .as_ref()
-                    .expect("bundled element default")
-                    .text,
-                defaults
-                    .entries
-                    .as_ref()
-                    .expect("bundled entry default")
-                    .text,
-            ),
+            literal_defaults,
+            boolean_type,
+            effect_operators,
         }
     }
 
-    /// Parse the bundled package and index it. Prefer the analysis's own index when one exists.
-    pub(crate) fn bundled() -> Self {
-        Self::new(&core::CoreLibrary::parse().asts())
+    pub(super) fn effect_operator(&self, name: Name) -> Option<EffectOperator> {
+        self.effect_operators
+            .get(&Name::new(&normalize(name.as_str())))
+            .copied()
+    }
+
+    pub(super) fn boolean_type(&self) -> Option<Primitive> {
+        self.boolean_type
+    }
+
+    pub(super) fn literal_default(&self, kind: LiteralDefault) -> Option<Name> {
+        self.literal_defaults[kind as usize]
     }
 
     pub(crate) fn info(&self, name: &str) -> Option<&BuiltinTypeInfo> {
@@ -144,17 +232,20 @@ impl CoreTypes {
     }
 
     /// Short names the prelude exports for type positions (`Int`, `Never`, …).
+    pub(super) fn type_names(&self) -> impl Iterator<Item = &str> {
+        self.types.keys().map(String::as_str)
+    }
+
     pub(crate) fn prelude_type_names(&self) -> impl Iterator<Item = &str> {
         self.prelude_types.keys().map(String::as_str)
     }
 
     pub(super) fn check_type(&self, diagnostics: &mut Vec<Diagnostic>, ty: &Text) {
         if !self.is_builtin_type(ty.text.as_str()) {
-            diagnostics.push(Diagnostic {
-                code: "nv::semantic::unknown_type",
-                message: format!("unknown type `{}`", ty.text),
-                span: ty.span.clone(),
-            });
+            diagnostics.push(
+                Code::UnknownType
+                    .diagnostic(format!("unknown type `{}`", ty.text), ty.span.clone()),
+            );
         }
     }
 
@@ -171,7 +262,7 @@ mod tests {
     use crate::semantic::core;
 
     #[test]
-    fn primitive_names_match_the_bundled_declarations() {
+    fn indexes_the_bundled_primitive_declarations_and_aliases() {
         let asts = core::CoreLibrary::parse().asts();
         let types = CoreTypes::new(&asts);
         let mut seen = Vec::new();
@@ -181,9 +272,6 @@ mod tests {
                     continue;
                 };
                 let primitive = Primitive::from_hook(hook).unwrap();
-                let display = core::annotation(&ty.annotations, "compiler::display")
-                    .unwrap_or(ty.name.text.as_str());
-                assert_eq!(primitive.display(), display, "display name of `{hook}`");
                 seen.push(primitive);
             }
         }

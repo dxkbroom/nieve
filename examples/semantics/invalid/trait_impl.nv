@@ -7,3 +7,9 @@ trait Source<T> {
 impl Source<Int> for Constant {
     function read(self) -> Bool { true }
 }
+
+struct Participant {}
+
+impl nv::op::Equatable for Participant {
+    function equals(self, _ rhs: Self) -> Int { 0 }
+}

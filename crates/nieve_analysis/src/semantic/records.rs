@@ -5,19 +5,19 @@ use std::{
 };
 
 use super::{
-    def_key::{BodyKey, ItemKey, ItemKind},
-    model::{Declaration, DefKey, FunctionInfo, Parameter, SemanticModel, SymbolKind},
-    module::{Modules, path_name},
+    constant::ConstValue,
+    def_key::{ItemKey, ItemKind},
+    model::{Declaration, DefKey, Parameter, SemanticModel, SymbolKind},
+    module::{Modules, normalize},
     source_text::{Input, SourceText},
     types::{NominalType, TraitType, Type},
 };
-use crate::{
-    Diagnostic,
-    ast::{Enum, EnumPayload, Struct},
-};
+use crate::Code;
+use crate::ast::{Enum, EnumPayload, Struct};
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct TypeScope {
+    pub(super) contracts: Arc<super::contracts::Schema>,
     names: HashMap<String, Type>,
     /// User `type` aliases kept by name so uses can point at the declaration after expansion.
     pub(super) aliases: HashMap<String, ItemKey>,
@@ -27,6 +27,7 @@ pub(crate) struct TypeScope {
 }
 
 pub(crate) trait TypeLookup {
+    fn contract_schema(&self) -> &super::contracts::Schema;
     fn type_named(&self, name: &str) -> Option<&Type>;
     fn type_alias(&self, name: &str) -> Option<ItemKey>;
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo>;
@@ -39,6 +40,10 @@ pub(crate) trait TypeLookup {
 }
 
 impl TypeLookup for TypeScope {
+    fn contract_schema(&self) -> &super::contracts::Schema {
+        &self.contracts
+    }
+
     fn effect_owner(&self, name: nieve_base::Name) -> Option<ItemKey> {
         self.effect_owners.get(&name).copied()
     }
@@ -174,18 +179,36 @@ pub(super) fn collect(
     let mut enumerations = Vec::new();
     let mut positions = HashMap::new();
     let mut enum_positions = HashMap::new();
-    let mut scopes = vec![TypeScope::default(); files.len()];
+    let contracts = Arc::new(super::contracts::Schema::new(
+        files.iter().enumerate().filter_map(|(file, (ast, _))| {
+            if !modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems) {
+                return None;
+            }
+            Some((
+                file,
+                modules.names[file].as_deref()?.strip_prefix("nv::")?,
+                *ast,
+            ))
+        }),
+    ));
+    let mut scopes: Vec<_> = (0..files.len())
+        .map(|file| TypeScope {
+            contracts: contracts.visible_in(modules, file),
+            ..TypeScope::default()
+        })
+        .collect();
     for (file, (ast, source)) in files.iter().enumerate() {
         for (ordinal, declaration) in ast.structs.iter().enumerate() {
             let Some(name) = &declaration.name else {
                 continue;
             };
             if scopes[file].contains_key(name.text.as_str()) {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::duplicate_type",
-                    message: format!("type `{}` is already declared", name.text),
-                    span: name.span.clone(),
-                });
+                models[file]
+                    .diagnostics
+                    .push(Code::DuplicateType.diagnostic(
+                        format!("type `{}` is already declared", name.text),
+                        name.span.clone(),
+                    ));
                 continue;
             }
             let key = ItemKey::new(file, ItemKind::Struct, name.text, 0);
@@ -234,11 +257,12 @@ pub(super) fn collect(
                 continue;
             };
             if scopes[file].contains_key(name.text.as_str()) {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::duplicate_type",
-                    message: format!("type `{}` is already declared", name.text),
-                    span: name.span.clone(),
-                });
+                models[file]
+                    .diagnostics
+                    .push(Code::DuplicateType.diagnostic(
+                        format!("type `{}` is already declared", name.text),
+                        name.span.clone(),
+                    ));
                 continue;
             }
             let key = ItemKey::new(file, ItemKind::Enum, name.text, 0);
@@ -287,11 +311,12 @@ pub(super) fn collect(
                     continue;
                 };
                 if !seen.insert(variant_name.text) {
-                    models[file].diagnostics.push(Diagnostic {
-                        code: "nv::semantic::duplicate_variant",
-                        message: format!("variant `{}` is already declared", variant_name.text),
-                        span: variant_name.span.clone(),
-                    });
+                    models[file]
+                        .diagnostics
+                        .push(Code::DuplicateVariant.diagnostic(
+                            format!("variant `{}` is already declared", variant_name.text),
+                            variant_name.span.clone(),
+                        ));
                     continue;
                 }
                 if let Some(signature) = source.get(variant.span.clone()) {
@@ -340,7 +365,7 @@ pub(super) fn collect(
             let name = declaration.name.text;
             if scopes[file].contains_key(name.as_str()) {
                 models[file].report(
-                    "nv::semantic::duplicate_type",
+                    Code::DuplicateType,
                     format!("type `{name}` is already declared"),
                     declaration.name.span.clone(),
                 );
@@ -350,20 +375,8 @@ pub(super) fn collect(
             let ty = Type::Trait(Arc::new(TraitType {
                 key,
                 public: declaration.public,
-                default_storage: declaration.annotations.iter().find_map(|annotation| {
-                    use crate::ast::{AnnotationContent, Expr};
-                    if annotation.name.text != "collection::default_storage" {
-                        return None;
-                    }
-                    let AnnotationContent::Arguments(args) = &annotation.content else {
-                        return None;
-                    };
-                    let [arg] = args.as_slice() else { return None };
-                    let Some(Expr::Name(name)) = &arg.value else {
-                        return None;
-                    };
-                    Some(name.text)
-                }),
+                default_storage: modules
+                    .type_attribute(&declaration.annotations, "default_storage"),
                 arity: declaration.type_parameters.len(),
                 arguments: Vec::new(),
                 type_slots: declaration
@@ -402,24 +415,82 @@ pub(super) fn collect(
     }
     let mut exports = scopes.clone();
     for (file, (ast, source)) in files.iter().enumerate() {
+        if !modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems) {
+            continue;
+        }
+        for item in &ast.types {
+            if item.target.is_some()
+                || scopes[file].contains_key(item.name.text.as_str())
+                || super::core::annotation(&item.annotations, "compiler::primitive").is_some()
+            {
+                continue;
+            }
+            let role = super::core::annotation(&item.annotations, super::lang::ATTRIBUTE);
+            let key = ItemKey::new(file, ItemKind::Type, item.name.text, 0);
+            let ty = if let Some(kind) = role.and_then(super::lang::ReferenceKind::parse) {
+                if !item.parameters.is_empty() {
+                    continue;
+                }
+                Type::EntityRef(kind, key)
+            } else if !item.parameters.is_empty()
+                || role.is_some_and(super::lang::LangItem::is_opaque)
+            {
+                Type::opaque(key, item.parameters.len())
+            } else {
+                continue;
+            };
+            if modules.core_module(file).is_none() {
+                let tail = source.tail(item.name.span.start).unwrap_or_default();
+                let header = tail
+                    .split_once(';')
+                    .map_or(tail, |(header, _)| header)
+                    .trim_end();
+                let visibility = if item.public { "pub " } else { "" };
+                models[file].declarations.push(Declaration {
+                    id: DefKey::Item(key),
+                    span: item.name.span.clone(),
+                    signature: format!("{visibility}type {header};").into(),
+                    kind: SymbolKind::TypeAlias,
+                });
+            }
+            let name = item.name.text.to_string();
+            scopes[file].aliases.insert(name.clone(), key);
+            scopes[file].insert(name.clone(), ty.clone());
+            if item.public {
+                exports[file].aliases.insert(name.clone(), key);
+                exports[file].insert(name, ty);
+            }
+        }
+    }
+    for (file, (ast, source)) in files.iter().enumerate() {
         if modules.core_module(file).is_some() {
             continue;
         }
         for declaration in &ast.types {
             let Some(target) = &declaration.target else {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::type_declaration",
-                    message: "a type alias needs a right-hand type".into(),
-                    span: declaration.name.span.clone(),
-                });
+                if modules.has_permission(file, nieve_syntax::ProjectPermission::LangItems)
+                    && matches!(
+                        scopes[file].get(declaration.name.text.as_str()),
+                        Some(Type::Opaque(_) | Type::EntityRef(..))
+                    )
+                {
+                    continue;
+                }
+                models[file]
+                    .diagnostics
+                    .push(Code::TypeDeclaration.diagnostic(
+                        "a type alias needs a right-hand type",
+                        declaration.name.span.clone(),
+                    ));
                 continue;
             };
             if scopes[file].contains_key(declaration.name.text.as_str()) {
-                models[file].diagnostics.push(Diagnostic {
-                    code: "nv::semantic::duplicate_type",
-                    message: format!("type `{}` is already declared", declaration.name.text),
-                    span: declaration.name.span.clone(),
-                });
+                models[file]
+                    .diagnostics
+                    .push(Code::DuplicateType.diagnostic(
+                        format!("type `{}` is already declared", declaration.name.text),
+                        declaration.name.span.clone(),
+                    ));
                 continue;
             }
             let Some(ty) = models[file].resolve_type(target, &[], None, &scopes[file]) else {
@@ -450,98 +521,61 @@ pub(super) fn collect(
             }
         }
     }
-    for (file, (ast, _)) in files.iter().enumerate() {
-        for import in ast.imports.iter().filter(|import| import.types) {
-            let path = path_name(&import.path);
-            let Some(target) = modules.resolve(file, &path) else {
-                models[file].diagnostics.push(modules.unresolved_import(
+    let select_type = |target: usize, name: nieve_base::Name, core: &super::CoreTypes| {
+        let scope = &exports[target];
+        let local = name.as_str();
+        if let Some(ty) = scope.get(local) {
+            if nominal_item(ty).is_some()
+                && !nominal_is_public(ty, &records, &enumerations, &positions, &enum_positions)
+            {
+                return Err((Code::PrivateMember, "is private"));
+            }
+            return Ok(ScopedType::Declared {
+                ty: ty.clone(),
+                alias: scope.aliases.get(local).copied(),
+            });
+        }
+        if modules.core_module(target).is_some()
+            && let Some(module) = &modules.names[target]
+            && let Some(info) = core.info(&format!("{module}::{name}"))
+        {
+            return Ok(ScopedType::Builtin(info.clone()));
+        }
+        Err((Code::UnknownMember, "is absent from this module"))
+    };
+    for (file, selections) in modules.selections.iter().enumerate() {
+        let model = &mut models[file];
+        for import in selections.imports.iter().filter(|import| import.types) {
+            let Some(target) = import.target else {
+                model.diagnostics.push(modules.unresolved_import(
                     file,
-                    &path,
-                    import.module.clone(),
+                    &normalize(import.module.text.as_str()),
+                    import.module.span.clone(),
                 ));
                 continue;
             };
-            let bundled_module = modules.names[target]
-                .as_deref()
-                .filter(|_| modules.core_module(target).is_some());
+            let mut values = Vec::with_capacity(import.members.len());
             for member in &import.members {
-                let ty = exports[target].get(member.text.as_str()).cloned();
-                let bundled = bundled_module
-                    .filter(|_| ty.is_none())
-                    .and_then(|module| {
-                        models[file]
-                            .core
-                            .info(&format!("{module}::{}", member.text))
-                    })
-                    .cloned();
-                if let Some(info) = bundled {
-                    let local = member.text.as_str();
-                    if scopes[file].contains_key(local)
-                        || scopes[file].builtin_aliases.contains_key(local)
-                    {
-                        models[file].diagnostics.push(Diagnostic {
-                            code: "nv::semantic::import_conflict",
-                            message: format!("type `{}` is already in scope", member.text),
-                            span: member.span.clone(),
-                        });
-                        continue;
+                let local = member.text.as_str();
+                match select_type(target, member.text, &model.core) {
+                    Ok(selected) if !selected.conflicts(&scopes[file], local) => {
+                        values.extend(selected.reference(member, model));
+                        selected.bind(&mut scopes[file], local);
                     }
-                    models[file].references.push(super::model::Reference {
-                        span: member.span.clone(),
-                        target: DefKey::BuiltinType {
-                            module: info.module,
-                            declaration: info.declaration,
-                        },
-                        kind: SymbolKind::BuiltinType,
-                    });
-                    scopes[file].builtin_aliases.insert(local.to_owned(), info);
-                    continue;
-                }
-                let error = match &ty {
-                    Some(imported)
-                        if nominal_item(imported).is_some()
-                            && !nominal_is_public(
-                                imported,
-                                &records,
-                                &enumerations,
-                                &positions,
-                                &enum_positions,
-                            ) =>
-                    {
-                        Some(("nv::semantic::private_member", "is private"))
-                    }
-                    Some(_) if scopes[file].contains_key(member.text.as_str()) => {
-                        Some(("nv::semantic::import_conflict", "is already in scope"))
-                    }
-                    None => Some(("nv::semantic::unknown_member", "is absent from this module")),
-                    _ => None,
-                };
-                if let Some((code, message)) = error {
-                    models[file].diagnostics.push(Diagnostic {
-                        code,
-                        message: format!("type `{}` {message}", member.text),
-                        span: member.span.clone(),
-                    });
-                } else if let Some(imported) = ty {
-                    if let Some((key, kind)) = nominal_item(&imported) {
-                        scopes[file].insert(member.text.to_string(), imported);
-                        models[file].references.push(super::model::Reference {
-                            span: member.span.clone(),
-                            target: DefKey::Item(key),
-                            kind,
-                        });
-                    } else if let Some(key) = exports[target].aliases.get(member.text.as_str()) {
-                        scopes[file].aliases.insert(member.text.to_string(), *key);
-                        scopes[file].insert(member.text.to_string(), imported);
-                        models[file].references.push(super::model::Reference {
-                            span: member.span.clone(),
-                            target: DefKey::Item(*key),
-                            kind: SymbolKind::TypeAlias,
-                        });
-                    } else {
-                        scopes[file].insert(member.text.to_string(), imported);
+                    result => {
+                        let (code, message) = result
+                            .err()
+                            .unwrap_or((Code::ImportConflict, "is already in scope"));
+                        model.report(
+                            code,
+                            format!("type `{local}` {message}"),
+                            member.span.clone(),
+                        );
                     }
                 }
+            }
+            if values.len() == import.members.len() {
+                import.store(file, model, ConstValue::List(values));
             }
         }
     }
@@ -600,29 +634,31 @@ pub(super) fn collect(
             }
         }
     }
-    if let Some(prelude) = modules.resolve(modules.core_file(), "nv::prelude") {
-        let mut exported = Vec::new();
-        for export in files[prelude]
-            .0
+    if let Some(prelude) = modules.prelude() {
+        let model = &mut models[prelude];
+        for export in modules.selections[prelude]
             .exports
             .iter()
             .filter(|export| export.types)
         {
-            let path = path_name(&export.path);
-            let Some(target) = modules.resolve(prelude, &path) else {
+            let Some(target) = export.target else {
                 continue;
             };
+            let mut values = Vec::with_capacity(export.members.len());
             for member in &export.members {
-                if let Some(ty) = exports[target].get(member.text.as_str()) {
-                    exported.push((member.text.to_string(), ty.clone()));
+                let Ok(selected) = select_type(target, member.text, &model.core) else {
+                    continue;
+                };
+                values.extend(selected.reference(member, model));
+                for scope in &mut scopes {
+                    let local = member.text.as_str();
+                    if !selected.conflicts(scope, local) {
+                        selected.bind(scope, local);
+                    }
                 }
             }
-        }
-        for scope in &mut scopes {
-            for (name, ty) in &exported {
-                if !scope.contains_key(name) {
-                    scope.insert(name.clone(), ty.clone());
-                }
+            if values.len() == export.members.len() {
+                export.store(prelude, model, ConstValue::List(values));
             }
         }
     }
@@ -632,6 +668,62 @@ pub(super) fn collect(
         scopes,
         positions,
         enum_positions,
+    }
+}
+
+/// A type selector is resolved in its source module before it can change the importing scope.
+enum ScopedType {
+    Builtin(super::BuiltinTypeInfo),
+    Declared { ty: Type, alias: Option<ItemKey> },
+}
+
+impl ScopedType {
+    fn conflicts(&self, scope: &TypeScope, name: &str) -> bool {
+        scope.contains_key(name)
+            || matches!(self, Self::Builtin(_)) && scope.builtin_aliases.contains_key(name)
+    }
+
+    fn bind(&self, scope: &mut TypeScope, name: &str) {
+        match self {
+            Self::Builtin(info) => {
+                scope.builtin_aliases.insert(name.to_owned(), info.clone());
+            }
+            Self::Declared { ty, alias } => {
+                if let Some(alias) = alias {
+                    scope.aliases.insert(name.to_owned(), *alias);
+                }
+                scope.insert(name.to_owned(), ty.clone());
+            }
+        }
+    }
+
+    fn reference(
+        &self,
+        member: &crate::ast::Text,
+        model: &mut SemanticModel,
+    ) -> Option<ConstValue> {
+        let (target, kind) = match self {
+            Self::Builtin(info) => (
+                DefKey::BuiltinType {
+                    module: info.module,
+                    declaration: info.declaration,
+                },
+                SymbolKind::BuiltinType,
+            ),
+            Self::Declared {
+                alias: Some(alias), ..
+            } => (DefKey::Item(*alias), SymbolKind::TypeAlias),
+            Self::Declared { ty, alias: None } => {
+                let (key, kind) = nominal_item(ty)?;
+                (DefKey::Item(key), kind)
+            }
+        };
+        model.references.push(super::model::Reference {
+            span: member.span.clone(),
+            target,
+            kind,
+        });
+        Some(ConstValue::Type(target))
     }
 }
 
@@ -684,6 +776,7 @@ pub(super) fn resolve_payloads(
             .map(|parameter| parameter.text)
             .collect();
         let owner = super::def_key::FunctionKey {
+            attribute: false,
             file: enumeration.key.file,
             name: enumeration.key.name,
             overload: 0,
@@ -715,12 +808,12 @@ pub(super) fn resolve_payloads(
     }
 }
 
-pub(super) fn builder(
+pub(super) fn register_fields(
     record: &Record,
     scope: &TypeScope,
     model: &mut SemanticModel,
     source: SourceText<'_>,
-) -> FunctionInfo {
+) -> (Vec<nieve_base::Name>, Vec<Parameter>) {
     let mut seen = HashSet::new();
     let binder = record.key.struct_binder();
     let type_parameters: Vec<_> = record
@@ -731,7 +824,7 @@ pub(super) fn builder(
         .map(|(index, parameter)| {
             if !seen.insert(parameter.text) {
                 model.report(
-                    "nv::semantic::duplicate_type_parameter",
+                    Code::DuplicateTypeParameter,
                     format!(
                         "type parameter `{}` is declared more than once",
                         parameter.text
@@ -749,15 +842,6 @@ pub(super) fn builder(
                 kind: SymbolKind::TypeParameter,
             });
             parameter.text
-        })
-        .collect();
-    let arguments = type_parameters
-        .iter()
-        .enumerate()
-        .map(|(index, name)| Type::Parameter {
-            function: Arc::new(binder),
-            index,
-            name: *name,
         })
         .collect();
     let mut seen = HashSet::new();
@@ -778,11 +862,10 @@ pub(super) fn builder(
             };
             if let Some(name) = &item.name {
                 if !seen.insert(name.text) {
-                    model.diagnostics.push(Diagnostic {
-                        code: "nv::semantic::duplicate_field",
-                        message: format!("field `{}` is already declared", name.text),
-                        span: name.span.clone(),
-                    });
+                    model.diagnostics.push(Code::DuplicateField.diagnostic(
+                        format!("field `{}` is already declared", name.text),
+                        name.span.clone(),
+                    ));
                 }
                 let kind = if item.mutable { "var" } else { "let" };
                 let ty = ty.as_ref().map(|ty| ty.to_string()).unwrap_or_default();
@@ -818,20 +901,5 @@ pub(super) fn builder(
             }
         })
         .collect();
-    FunctionInfo {
-        public: record.declaration.public,
-        type_parameters,
-        parameters,
-        bindings: HashMap::new(),
-        return_type: Some(record.ty.with_nominal_arguments(arguments)),
-        owner: None,
-        definition: DefKey::Item(record.key),
-        body: BodyKey::Item(record.key),
-        error_type: None,
-        effect_clause: None,
-        trait_effect_bound: None,
-        bounds: Default::default(),
-        intrinsic: None,
-        contracts: Vec::new(),
-    }
+    (type_parameters, parameters)
 }

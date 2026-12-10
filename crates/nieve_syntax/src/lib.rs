@@ -16,7 +16,8 @@ mod tree;
 
 pub use completion::{Completion, CompletionEdit, SymbolKind};
 pub use folding::{Fold, FoldKind};
-pub use highlight::{Highlight, HighlightKind};
+pub use highlight::{Highlight, HighlightKind, TOP_LEVEL_ITEMS, highlight_fragment};
+pub use project::{ProjectAnnotation, ProjectPermission};
 pub use reparse::same_syntax_shape;
 
 use std::ops::Range;
@@ -63,6 +64,11 @@ impl ParsedSource {
         highlight::collect(self.tree.root_node(), source)
     }
 
+    /// Whether the file holds a declaration or inner attribute rather than only an expression.
+    pub fn has_top_level_item(&self) -> bool {
+        highlight::has_top_level_item(self.tree.root_node())
+    }
+
     pub fn folding_ranges(&self, source: &str) -> Vec<Fold> {
         folding::collect(self.tree.root_node(), source)
     }
@@ -71,13 +77,9 @@ impl ParsedSource {
         selection::ranges(self.tree.root_node(), offset)
     }
 
-    pub fn package_completions(&self, source: &str, offset: usize) -> Vec<Completion<'static>> {
-        project::complete(self.tree.root_node(), source, offset)
-    }
-
     /// The `project::*` directives of a manifest, with their single argument.
     pub fn project_directives(&self, source: &str) -> impl Iterator<Item = (&'static str, String)> {
-        project::directives(self.tree.root_node(), source)
+        self.project_directive_spans(source)
             .map(|(directive, name, _)| (directive, name))
     }
 
@@ -86,7 +88,18 @@ impl ParsedSource {
         &self,
         source: &str,
     ) -> impl Iterator<Item = (&'static str, String, std::ops::Range<usize>)> {
+        self.project_annotations(source)
+            .map(ProjectAnnotation::into_parts)
+    }
+
+    /// Typed annotation data available during package discovery.
+    pub fn project_annotations(&self, source: &str) -> impl Iterator<Item = ProjectAnnotation> {
         project::directives(self.tree.root_node(), source)
+    }
+
+    /// Invalid declarations in the syntactic package-manifest bootstrap.
+    pub fn project_annotation_diagnostics(&self, source: &str) -> Vec<Diagnostic> {
+        project::diagnostics(self.tree.root_node(), source)
     }
 
     /// Report the syntax errors recovered while parsing.
@@ -101,7 +114,7 @@ impl ParsedSource {
         source: &str,
         offset: usize,
     ) -> Option<KeywordDocumentation> {
-        attribute::documentation(self.tree.root_node(), source, offset)
+        project::documentation(self.tree.root_node(), source, offset)
     }
 
     pub fn keyword_documentation(&self, offset: usize) -> Option<KeywordDocumentation> {
@@ -113,6 +126,7 @@ impl ParsedSource {
             .root_node()
             .descendant_for_byte_range(offset, offset + 1)?;
         let topic = match token.kind() {
+            "attribute" => "nv::syntax::attribute",
             "function" | "return" => "nv::syntax::function",
             "for" | "in" | "while" | "break" | "continue" => "nv::syntax::loops",
             "trait" | "effect" | "effects" | "suspend" | "when" => "nv::syntax::traits",
@@ -125,7 +139,8 @@ impl ParsedSource {
             "impl" => "nv::syntax::methods",
             "throws" => "nv::syntax::errors",
             "type" => "nv::syntax::generics",
-            _ => return project::documentation(token, offset),
+            "diagnostic" => "nv::syntax::lint",
+            _ => return None,
         };
         if token.is_missing() {
             return None;

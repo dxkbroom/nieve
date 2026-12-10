@@ -574,6 +574,8 @@ dependencies = [
  "indoc",
  "nieve_base",
  "nieve_docs",
+ "serde",
+ "serde_json",
  "smol_str",
  "tree-sitter",
  "tree-sitter-nieve",

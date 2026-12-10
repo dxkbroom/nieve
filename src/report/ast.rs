@@ -10,34 +10,29 @@ use nieve_analysis::ast::{
 pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
     fmt::from_fn(move |f| {
         writeln!(f, "SourceFile")?;
-        for import in &ast.imports {
-            let path = import
-                .path
-                .iter()
-                .map(|part| part.text)
-                .collect::<Vec<_>>()
-                .join("::");
-            let members = import
-                .members
-                .iter()
-                .map(|member| member.text)
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(f, "  Import {path} [{members}] {}", span(&import.span))?;
+        for item in &ast.inner_annotations {
+            writeln!(
+                f,
+                "  InnerAnnotation {} {}",
+                item.annotation.name.text,
+                span(&item.span)
+            )?;
+            if let nieve_analysis::ast::AnnotationContent::Arguments(values) =
+                &item.annotation.content
+            {
+                arguments(f, values, 2)?;
+            }
         }
         for operation in &ast.operations {
             writeln!(f, "  Operation {}", operation.name.text)?;
         }
-        for implementation in &ast.operation_impls {
+        for diagnostic in &ast.diagnostics {
             writeln!(
                 f,
-                "  OperationImpl {} for {}",
-                implementation.name.text,
-                type_name(Some(&implementation.target))
+                "  Diagnostic {} {}",
+                diagnostic.name.text,
+                span(&diagnostic.span)
             )?;
-            for function in &implementation.functions {
-                callable(f, function, "Function", 2)?;
-            }
         }
         for implementation in &ast.inherent_impls {
             writeln!(
@@ -76,11 +71,11 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
                 callable(f, function, "Function", 2)?;
             }
         }
-        for implementation in &ast.trait_impls {
+        for implementation in &ast.impls {
             writeln!(
                 f,
-                "  TraitImpl {} for {} {}",
-                type_name(Some(&implementation.trait_type)),
+                "  Impl {} for {} {}",
+                type_name(Some(&implementation.subject)),
                 type_name(Some(&implementation.target)),
                 span(&implementation.span)
             )?;
@@ -106,6 +101,9 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
         }
         for ty in &ast.types {
             writeln!(f, "  Type {}", ty.name.text)?;
+        }
+        for attribute in &ast.attributes {
+            writeln!(f, "  Attribute {}", attribute.name.text)?;
         }
         for constant in &ast.constants {
             binding(f, constant, 1)?;
@@ -166,22 +164,6 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
                 }
             }
         }
-        for implementation in &ast.collection_impls {
-            writeln!(
-                f,
-                "  CollectionImpl {} for {}",
-                implementation.trait_name.text, implementation.target.text
-            )?;
-            for (name, ty) in &implementation.associated_types {
-                writeln!(
-                    f,
-                    "    AssociatedType {} = {}",
-                    name.text,
-                    type_name(Some(ty))
-                )?;
-            }
-            callable(f, &implementation.constructor, "Function", 2)?;
-        }
         for function in &ast.functions {
             callable(f, function, "Function", 1)?;
         }
@@ -197,14 +179,29 @@ fn callable(
 ) -> fmt::Result {
     let indent = depth * 2;
     let visibility = if function.public { "Public " } else { "" };
+    let label = match function.phase {
+        nieve_analysis::ast::CallablePhase::Runtime => kind,
+        nieve_analysis::ast::CallablePhase::Literal => "Literal",
+        nieve_analysis::ast::CallablePhase::Loader => "Loader",
+        nieve_analysis::ast::CallablePhase::Searcher => "Searcher",
+    };
     writeln!(
         f,
-        "{:indent$}{visibility}{kind} {} {}",
+        "{:indent$}{visibility}{label} {} {}",
         "",
         text(function.name.as_ref()),
         span(&function.span)
     )?;
     let indent = indent + 2;
+    for effect in &function.effect_parameters {
+        writeln!(
+            f,
+            "{:indent$}Effect parameter {} {}",
+            "",
+            effect.text,
+            span(&effect.span)
+        )?;
+    }
     for parameter in &function.type_parameters {
         writeln!(f, "{:indent$}TypeParameter {}", "", text(Some(parameter)))?;
     }
@@ -372,20 +369,25 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
         Some(Expr::Integer(value)) => writeln!(f, "{:indent$}Integer {}", "", literal(value)),
         Some(Expr::Float(value)) => writeln!(f, "{:indent$}Float {}", "", literal(value)),
         Some(Expr::String(value)) => writeln!(f, "{:indent$}String {}", "", literal(value)),
-        Some(Expr::NumericLiteral {
+        Some(Expr::TypedText {
             span: range,
             target,
             value,
+        }) => writeln!(
+            f,
+            "{:indent$}TypedText {} {} {}",
+            "",
+            type_name(Some(target)),
+            literal(value),
+            span(range)
+        ),
+        Some(Expr::TypedLiteral {
+            target,
+            arguments: values,
             ..
         }) => {
-            writeln!(
-                f,
-                "{:indent$}NumericLiteral {} {} {}",
-                "",
-                target.text,
-                value.text,
-                span(range)
-            )
+            writeln!(f, "{:indent$}TypedLiteral {}", "", target.text)?;
+            arguments(f, values, depth + 1)
         }
         Some(Expr::Collection {
             span: range,
@@ -498,6 +500,7 @@ fn expression(f: &mut fmt::Formatter<'_>, expr: Option<&Expr>, depth: usize) -> 
             span: range,
             parameters,
             body,
+            ..
         }) => {
             writeln!(f, "{:indent$}Lambda {}", "", span(range))?;
             for parameter in parameters {
@@ -647,6 +650,13 @@ fn literal(value: &Literal) -> impl Display + '_ {
 fn effect_spec(spec: Option<&EffectSpec>) -> impl Display + '_ {
     fmt::from_fn(move |f| {
         let Some(spec) = spec else { return Ok(()) };
+        if let Some(application) = &spec.application {
+            return write!(
+                f,
+                "{}({})",
+                application.operator.text, application.operand.text
+            );
+        }
         if let Some(projection) = &spec.projection {
             return write!(f, "{}", projection.text);
         }
@@ -667,6 +677,13 @@ fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
     fmt::from_fn(move |f| match ty {
         Some(ty) => {
             match &ty.kind {
+                TypeKind::EffectApplication(application) => {
+                    write!(
+                        f,
+                        "{}({})",
+                        application.operator.text, application.operand.text
+                    )?;
+                }
                 TypeKind::Named {
                     name,
                     arguments,

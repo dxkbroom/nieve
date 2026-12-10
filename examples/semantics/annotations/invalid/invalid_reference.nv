@@ -1,0 +1,9 @@
+attribute names_type(_ syntax: TypeRef);
+
+function helper() -> Int { 1 }
+
+#[names_type(helper)]
+function example() -> Int { 1 }
+
+#[lint::warn(nv::semantic::no_such_lint)]
+function unknown_lint() -> Int { 1 }

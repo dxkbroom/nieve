@@ -37,6 +37,7 @@ pub struct TypeName {
 /// A written type: a path, a `function(...)` type, or a `|` union.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TypeKind {
+    EffectApplication(EffectApplication),
     Named {
         name: Text,
         arguments: Vec<TypeName>,
@@ -60,7 +61,9 @@ impl TypeName {
             TypeKind::Named {
                 name, arguments, ..
             } => Some((name, arguments)),
-            TypeKind::Function { .. } | TypeKind::Union { .. } => None,
+            TypeKind::Function { .. } | TypeKind::Union { .. } | TypeKind::EffectApplication(_) => {
+                None
+            }
         }
     }
 }
@@ -77,6 +80,13 @@ pub struct EffectSpec {
     pub suspends: bool,
     pub errors: Option<TypeName>,
     pub projection: Option<Text>,
+    pub application: Option<EffectApplication>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectApplication {
+    pub operator: Text,
+    pub operand: Text,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,66 +108,53 @@ pub struct Trait {
     pub annotations: Vec<Annotation>,
 }
 
+/// `impl Subject for Target { ... }`. Name resolution decides whether the subject is a trait or
+/// an operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TraitImpl {
+pub struct ImplDeclaration {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub public: bool,
     pub type_parameters: Vec<Text>,
     pub target: TypeName,
-    pub trait_type: TypeName,
+    pub subject: TypeName,
     pub constraints: Vec<Constraint>,
     pub associated_types: Vec<(Text, TypeName)>,
     pub associated_effects: Vec<(Text, Option<EffectSpec>)>,
     pub functions: Vec<Function>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LiteralDefaults {
-    pub integer: Text,
-    pub fractional: Text,
-    pub elements: Option<Text>,
-    pub entries: Option<Text>,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceFile {
-    pub imports: Vec<ModuleImport>,
     pub functions: Vec<Function>,
     pub structs: Vec<Struct>,
     pub enums: Vec<Enum>,
     pub constants: Vec<Binding>,
-    pub collection_impls: Vec<CollectionImpl>,
     pub operations: Vec<Operation>,
-    pub operation_impls: Vec<OperationImpl>,
     pub inherent_impls: Vec<InherentImpl>,
     pub traits: Vec<Trait>,
-    pub trait_impls: Vec<TraitImpl>,
-    pub activations: Vec<ModuleImport>,
-    pub exports: Vec<ModuleImport>,
-    pub literal_defaults: Option<LiteralDefaults>,
+    pub impls: Vec<ImplDeclaration>,
     pub types: Vec<TypeDeclaration>,
+    pub attributes: Vec<AttributeDeclaration>,
+    pub diagnostics: Vec<DiagnosticDeclaration>,
+    pub inner_annotations: Vec<InnerAnnotation>,
 }
 
 /// One top-level syntax item, with spans in the caller's coordinate system.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
-    Import(ModuleImport),
-    Function(Function),
+    Function(Box<Function>),
     Struct(Struct),
     Enum(Enum),
     Constant(Binding),
-    CollectionImpl(CollectionImpl),
     Operation(Operation),
-    OperationImpl(OperationImpl),
     InherentImpl(InherentImpl),
     Trait(Trait),
-    TraitImpl(TraitImpl),
-    Activation(ModuleImport),
-    CoreDirective {
-        export: Option<ModuleImport>,
-        literal_defaults: Option<LiteralDefaults>,
-    },
+    Impl(ImplDeclaration),
     Type(TypeDeclaration),
+    Attribute(AttributeDeclaration),
+    Diagnostic(DiagnosticDeclaration),
+    InnerAnnotation(InnerAnnotation),
 }
 
 impl Item {
@@ -173,28 +170,18 @@ impl SourceFile {
     /// Append an item in source order.
     pub fn push_item(&mut self, item: Item) {
         match item {
-            Item::Import(item) => self.imports.push(item),
-            Item::Function(item) => self.functions.push(item),
+            Item::Function(item) => self.functions.push(*item),
             Item::Struct(item) => self.structs.push(item),
             Item::Enum(item) => self.enums.push(item),
             Item::Constant(item) => self.constants.push(item),
-            Item::CollectionImpl(item) => self.collection_impls.push(item),
             Item::Operation(item) => self.operations.push(item),
-            Item::OperationImpl(item) => self.operation_impls.push(item),
             Item::InherentImpl(item) => self.inherent_impls.push(item),
             Item::Trait(item) => self.traits.push(item),
-            Item::TraitImpl(item) => self.trait_impls.push(item),
-            Item::Activation(item) => self.activations.push(item),
-            Item::CoreDirective {
-                export,
-                literal_defaults,
-            } => {
-                self.exports.extend(export);
-                if self.literal_defaults.is_none() {
-                    self.literal_defaults = literal_defaults;
-                }
-            }
+            Item::Impl(item) => self.impls.push(item),
             Item::Type(item) => self.types.push(item),
+            Item::Attribute(item) => self.attributes.push(item),
+            Item::Diagnostic(item) => self.diagnostics.push(item),
+            Item::InnerAnnotation(item) => self.inner_annotations.push(item),
         }
     }
 }
@@ -206,9 +193,27 @@ pub struct Annotation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InnerAnnotation {
+    pub span: Range<usize>,
+    pub annotation: Annotation,
+    pub arguments_end: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttributeDeclaration {
+    pub header_end: usize,
+    pub name: Text,
+    pub public: bool,
+    pub type_parameters: Vec<Text>,
+    pub parameters: Vec<Parameter>,
+    pub return_type: Option<TypeName>,
+    pub body: Option<Block>,
+    pub annotations: Vec<Annotation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnnotationContent {
     String(Literal),
-    Markdown(Literal),
     Arguments(Vec<Argument>),
 }
 
@@ -219,11 +224,13 @@ pub struct Operation {
     pub annotations: Vec<Annotation>,
 }
 
+/// `diagnostic name;`: a diagnostic code with its documentation and default level.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OperationImpl {
+pub struct DiagnosticDeclaration {
+    pub span: Range<usize>,
     pub name: Text,
-    pub target: TypeName,
-    pub functions: Vec<Function>,
+    pub public: bool,
+    pub annotations: Vec<Annotation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -231,6 +238,7 @@ pub struct TypeDeclaration {
     pub name: Text,
     pub public: bool,
     pub parameters: Vec<Text>,
+    pub constraints: Vec<Constraint>,
     pub target: Option<TypeName>,
     pub annotations: Vec<Annotation>,
 }
@@ -246,26 +254,9 @@ pub struct InherentImpl {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CollectionImpl {
-    pub trait_name: Text,
-    pub target: Text,
-    pub associated_types: Vec<(Text, TypeName)>,
-    pub constructor: Function,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModuleImport {
-    pub span: Range<usize>,
-    pub module: Range<usize>,
-    pub path: Vec<Text>,
-    pub members: Vec<Text>,
-    pub types: bool,
-    pub alias: Option<Text>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Struct {
     pub span: Range<usize>,
+    pub annotations: Vec<Annotation>,
     pub public: bool,
     pub name: Option<Text>,
     pub type_parameters: Vec<Text>,
@@ -276,6 +267,7 @@ pub struct Struct {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Enum {
     pub span: Range<usize>,
+    pub annotations: Vec<Annotation>,
     pub public: bool,
     pub name: Option<Text>,
     pub type_parameters: Vec<Text>,
@@ -284,6 +276,7 @@ pub struct Enum {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnumVariant {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub name: Option<Text>,
     pub payload: EnumPayload,
@@ -298,6 +291,7 @@ pub enum EnumPayload {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnumField {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub name: Option<Text>,
     pub ty: Option<TypeName>,
@@ -305,6 +299,7 @@ pub struct EnumField {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub name: Option<Text>,
     pub ty: Option<TypeName>,
@@ -312,14 +307,24 @@ pub struct Field {
     pub default: Option<Expr>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallablePhase {
+    Runtime,
+    Literal,
+    Loader,
+    Searcher,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
+    pub phase: CallablePhase,
     pub header_start: usize,
     pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub public: bool,
     pub name: Option<Text>,
     pub type_parameters: Vec<Text>,
+    pub effect_parameters: Vec<Text>,
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeName>,
     pub error_type: Option<TypeName>,
@@ -330,6 +335,7 @@ pub struct Function {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parameter {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub mutable: bool,
     pub external_label: ParameterLabel,
@@ -347,6 +353,7 @@ pub enum ParameterLabel {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
+    pub statement_annotations: Vec<(Range<usize>, Vec<Annotation>)>,
     pub span: Range<usize>,
     pub statements: Vec<Statement>,
     pub tail: Option<Expr>,
@@ -362,6 +369,7 @@ pub enum BindingKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub kind: BindingKind,
     pub public: bool,
@@ -439,11 +447,16 @@ pub enum Expr {
     Integer(Literal),
     Float(Literal),
     String(Literal),
-    NumericLiteral {
+    TypedText {
+        span: Range<usize>,
+        target: TypeName,
+        value: Literal,
+    },
+    TypedLiteral {
         span: Range<usize>,
         target: Text,
-        value: Literal,
-        fractional: bool,
+        type_arguments: Option<Vec<TypeName>>,
+        arguments: Vec<Argument>,
     },
     Collection {
         span: Range<usize>,
@@ -455,6 +468,7 @@ pub enum Expr {
     Unit(Range<usize>),
     Block(Box<Block>),
     Lambda {
+        annotations: Vec<Annotation>,
         span: Range<usize>,
         parameters: Vec<Parameter>,
         body: Box<Block>,
@@ -518,6 +532,7 @@ pub enum Expr {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchArm {
+    pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
     pub pattern: Option<Pattern>,
     pub guard: Option<Expr>,

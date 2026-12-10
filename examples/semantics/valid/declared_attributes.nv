@@ -1,0 +1,19 @@
+#[meta::targets([.Function])]
+attribute label(_ text: String);
+
+#[meta::targets([.Function])]
+attribute label(_ number: Int);
+
+pub const LABEL: String = "tiles";
+
+#[label(LABEL)]
+function count() -> Int { 4 }
+
+#[label(8)]
+function limit() -> Int { 8 }
+
+#[meta::targets([.Function])]
+attribute indexed();
+
+#[indexed]
+function start() -> Unit { () }

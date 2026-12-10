@@ -1,0 +1,18 @@
+// Diagnostics the parser reports while recovering from invalid source.
+// The analyzer reports each one as `nv::syntax::<name>`.
+
+#[meta::doc(#:md("The parser expected a token or construct that is not there."))]
+#[diagnostic::level(.Error)]
+pub diagnostic missing_token;
+
+#[meta::doc(#:md("A reserved word is written where an identifier is expected."))]
+#[diagnostic::level(.Error)]
+pub diagnostic reserved_keyword;
+
+#[meta::doc(#:md("A string literal contains an escape sequence that does not denote a character."))]
+#[diagnostic::level(.Error)]
+pub diagnostic string_escape;
+
+#[meta::doc(#:md("The parser cannot fit this input into the surrounding construct."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unexpected_input;

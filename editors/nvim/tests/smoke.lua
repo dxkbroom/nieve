@@ -283,11 +283,11 @@ vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
 local map_hover = "A hash-based map in insertion order and the default for entry literals."
 local list_hover = "A contiguous list and the default storage for element literals."
 local unsigned_hover = "An unsigned integer with the width given in bits by its type name."
-assert_hover({ 2, 21 }, map_hover, " Built-in type ", "@type.nieve", true, true)
+assert_hover({ 2, 21 }, map_hover, " Declaration ", "@type.nieve", true, true)
 assert_hover({ 2, 38 }, list_hover, " Built-in type ", "@type.nieve", true, true)
-assert_hover({ 3, 4 }, map_hover, " Built-in type ", "@type.nieve", true, true)
+assert_hover({ 3, 4 }, map_hover, " Declaration ", "@type.nieve", true, true)
 assert_hover({ 1, 15 }, unsigned_hover, " Built-in type ", "@type.nieve", true, true)
-assert_hover({ 2, 21 }, "nv::collections::IndexMap", " Built-in type ", "@type.nieve", true, true)
+assert_hover({ 2, 21 }, "nv::collections::IndexMap", " Declaration ", "@type.nieve", true, true)
 
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
     "struct Option { value: Int }",
@@ -319,10 +319,10 @@ end
 assert_markdown_capture(10, "markup.strong")
 assert_markdown_capture(23, "markup.raw")
 vim.api.nvim_win_close(doc_win, true)
-assert_hover({ 1, 4 }, "Attach Markdown documentation to a Nieve declaration.",
-    " Syntax reference ", "@attribute.nieve", true, true)
-assert_hover({ 1, 8 }, "Attach Markdown documentation to a Nieve declaration.",
-    " Syntax reference ", "@attribute.nieve", true, true)
+assert_hover({ 1, 4 }, "Attaches Markdown documentation to a declaration.",
+    " Declaration ", "@function.nieve", true, true)
+assert_hover({ 1, 8 }, "Attaches Markdown documentation to a declaration.",
+    " Declaration ", "@function.nieve", true, true)
 
 local function attribute_items(line, character)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { line, "function one() -> Int { 1 }" })
@@ -332,16 +332,21 @@ local function attribute_items(line, character)
     }, 3000, buf)).result
 end
 local attributes = attribute_items("#[]", 2)
-assert(#attributes == 1 and attributes[1].label == "meta::doc", vim.inspect(attributes))
-assert(attributes[1].detail == 'meta::doc(#:md("Description"))', vim.inspect(attributes))
-assert(attributes[1].kind == 3 and attributes[1].insertTextFormat == 2, vim.inspect(attributes))
-assert(attributes[1].textEdit.newText == 'meta::doc(#:md("$1"))$0', vim.inspect(attributes))
+local doc_attribute = assert(vim.iter(attributes):find(function(item)
+    return item.label == "meta::doc"
+end), vim.inspect(attributes))
+assert(vim.iter(attributes):any(function(item)
+    return item.label == "contract::calls_in_place" and item.detail:find("count: CallCount", 1, true)
+end), vim.inspect(attributes))
+assert(doc_attribute.detail == "attribute meta::doc(_ text: Markdown)", vim.inspect(doc_attribute))
+assert(doc_attribute.kind == 3 and doc_attribute.insertTextFormat == 2, vim.inspect(doc_attribute))
+assert(doc_attribute.textEdit.newText == 'meta::doc(#:md("$1"))$0', vim.inspect(doc_attribute))
 assert(vim.wait(3000, function()
     local diagnostics = vim.diagnostic.get(buf)
-    return #diagnostics == 1 and diagnostics[1].message == "expected an attribute name after `#[`, such as `meta::doc`"
+    return #diagnostics == 1 and diagnostics[1].message == "expected an attribute name after `#[`"
 end))
 vim.api.nvim_win_set_cursor(0, { 1, 2 })
-vim.snippet.expand(attributes[1].textEdit.newText)
+vim.snippet.expand(doc_attribute.textEdit.newText)
 local expanded = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
 assert(expanded == '#[meta::doc(#:md(""))]', expanded)
 assert(vim.snippet.active() and vim.api.nvim_win_get_cursor(0)[2] == expanded:find('""', 1, true),
@@ -355,10 +360,15 @@ local edit = qualified[1].textEdit
 assert(edit.newText == 'nv::meta::doc(#:md("$1"))$0' and edit.range.start.character == 2
     and edit.range["end"].character == 16, vim.inspect(edit))
 local existing_call = attribute_items('#[meta::doc(#:md("Keep this"))]', 8)
-assert(#existing_call == 1 and existing_call[1].textEdit.newText == "meta::doc"
-    and existing_call[1].insertTextFormat == nil, vim.inspect(existing_call))
+local existing_doc = assert(vim.iter(existing_call):find(function(item)
+    return item.label == "meta::doc"
+end), vim.inspect(existing_call))
+assert(existing_doc.textEdit.newText == "meta::doc"
+    and existing_doc.insertTextFormat == nil, vim.inspect(existing_doc))
 local unclosed = attribute_items("#[", 2)
-assert(#unclosed == 1 and unclosed[1].textEdit.newText == 'meta::doc(#:md("$1"))]$0', vim.inspect(unclosed))
+assert(vim.iter(unclosed):any(function(item)
+    return item.label == "meta::doc" and item.textEdit.newText == 'meta::doc(#:md("$1"))]$0'
+end), vim.inspect(unclosed))
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, source)
 
 local custom_hover = function() end
@@ -501,7 +511,7 @@ local core_attributes = assert(core_client:request_sync("textDocument/completion
     position = { line = primitive_line, character = 2 },
 }, 3000, core_buf)).result
 assert(vim.deep_equal(vim.tbl_map(function(item) return item.label end, core_attributes), {
-    "meta::doc", "compiler::primitive", "compiler::display",
+    "meta::doc", "compiler::lang", "compiler::primitive", "lint::allow", "lint::deny", "lint::warn",
 }), vim.inspect(core_attributes))
 
 vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/workspaces/resize/packages/app/package.nv"))
@@ -523,12 +533,24 @@ local manifest_items = assert(manifest_client:request_sync("textDocument/complet
 }, 3000, manifest_buf)).result
 assert(#manifest_items == 1 and manifest_items[1].label == "project::dependency", vim.inspect(manifest_items))
 assert(manifest_items[1].kind == 3 and manifest_items[1].insertTextFormat == 2
-    and manifest_items[1].textEdit.newText == "project::dependency($1, source: workspace())$0",
+    and manifest_items[1].detail:find("source: DependencySource", 1, true)
+    and manifest_items[1].textEdit.newText == "project::dependency($1, source: $2)$0",
     vim.inspect(manifest_items))
 assert(vim.wait(3000, function()
     local diagnostics = vim.diagnostic.get(manifest_buf)
     return #diagnostics == 1
         and diagnostics[1].message == "expected `package` or `dependency` after `project::`"
 end), vim.inspect(vim.diagnostic.get(manifest_buf)))
+
+local permission_prefix = "#![project::package(app, permissions: [."
+vim.api.nvim_buf_set_lines(manifest_buf, 0, 1, false, { permission_prefix .. "])]" })
+local permission_items = assert(manifest_client:request_sync("textDocument/completion", {
+    textDocument = { uri = vim.uri_from_bufnr(manifest_buf) },
+    position = { line = 0, character = #permission_prefix },
+}, 3000, manifest_buf)).result
+assert(vim.deep_equal(vim.tbl_map(function(item) return item.label end, permission_items), {
+    "Intrinsics",
+    "LangItems",
+}), vim.inspect(permission_items))
 
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, code actions, and unsaved diagnostics passed")

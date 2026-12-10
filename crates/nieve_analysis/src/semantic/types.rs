@@ -29,20 +29,11 @@ pub(crate) enum Primitive {
     Float32,
     Float64,
     Vec,
-    LinkedList,
-    Deque,
-    HashSet,
-    TreeSet,
-    IndexSet,
-    HashMap,
-    IndexMap,
-    TreeMap,
+
     Any,
     Bool,
     Never,
-    Path,
     String,
-    Text,
     Unit,
 }
 
@@ -61,20 +52,10 @@ impl Primitive {
         Self::Float32,
         Self::Float64,
         Self::Vec,
-        Self::LinkedList,
-        Self::Deque,
-        Self::HashSet,
-        Self::TreeSet,
-        Self::IndexSet,
-        Self::HashMap,
-        Self::IndexMap,
-        Self::TreeMap,
         Self::Any,
         Self::Bool,
         Self::Never,
-        Self::Path,
         Self::String,
-        Self::Text,
         Self::Unit,
     ];
 
@@ -101,80 +82,28 @@ impl Primitive {
             Self::Float32 => "float32",
             Self::Float64 => "float64",
             Self::Vec => "list",
-            Self::HashSet => "set",
-            Self::HashMap => "map",
-            Self::IndexMap => "index_map",
             Self::Any => "any",
             Self::Bool => "bool",
             Self::Never => "never",
-            Self::Path => "path",
             Self::String => "string",
-            Self::Text => "text",
             Self::Unit => "unit",
-            Self::Deque => "deque",
-            Self::LinkedList => "linked_list",
-            Self::TreeMap => "tree_map",
-            Self::IndexSet => "index_set",
-            Self::TreeSet => "tree_set",
-        }
-    }
-
-    pub(super) fn collection_arity(self) -> Option<usize> {
-        match self {
-            Self::Vec
-            | Self::Deque
-            | Self::LinkedList
-            | Self::HashSet
-            | Self::IndexSet
-            | Self::TreeSet => Some(1),
-            Self::HashMap | Self::IndexMap | Self::TreeMap => Some(2),
-            _ => None,
-        }
-    }
-
-    /// The name diagnostics and hovers show, matching the bundled `compiler::display` attribute.
-    pub(crate) fn display(self) -> &'static str {
-        match self {
-            Self::Int8 => "Int8",
-            Self::Int16 => "Int16",
-            Self::Int32 => "Int32",
-            Self::Int64 => "Int",
-            Self::Int128 => "Int128",
-            Self::UInt8 => "UInt8",
-            Self::UInt16 => "UInt16",
-            Self::UInt32 => "UInt32",
-            Self::UInt64 => "UInt",
-            Self::UInt128 => "UInt128",
-            Self::Float32 => "Float32",
-            Self::Float64 => "Float",
-            Self::Vec => "Vec",
-            Self::LinkedList => "LinkedList",
-            Self::Deque => "Deque",
-            Self::HashSet => "HashSet",
-            Self::TreeSet => "TreeSet",
-            Self::IndexSet => "IndexSet",
-            Self::HashMap => "HashMap",
-            Self::IndexMap => "IndexMap",
-            Self::TreeMap => "TreeMap",
-            Self::Any => "Any",
-            Self::Bool => "Bool",
-            Self::Never => "Never",
-            Self::Path => "Path",
-            Self::String => "String",
-            Self::Text => "Text",
-            Self::Unit => "Unit",
         }
     }
 }
+
+include!(concat!(env!("OUT_DIR"), "/primitive_display.rs"));
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Type {
     Builtin(Primitive),
     Hole,
+    EffectErrors(Name),
     Applied(Primitive, Arc<[Type]>),
     Struct(Arc<NominalType>),
     Enum(Arc<NominalType>),
     Trait(Arc<TraitType>),
+    EntityRef(super::lang::ReferenceKind, ItemKey),
+    Opaque(Arc<NominalType>),
     Associated {
         subject: Option<Box<Type>>,
         name: Name,
@@ -198,7 +127,7 @@ pub(crate) struct NominalType {
 }
 
 impl NominalType {
-    pub(super) fn member_type(&self, ty: Option<&Type>) -> Option<Type> {
+    pub(crate) fn member_type(&self, ty: Option<&Type>) -> Option<Type> {
         ty?.substitute(&self.arguments.iter().cloned().map(Some).collect::<Vec<_>>())
     }
 }
@@ -328,12 +257,12 @@ impl FunctionParam {
         })
     }
 
-    fn partially_substitute(&self, types: &[Option<Type>]) -> Self {
+    fn substitute_partial(&self, types: &[Option<Type>], binder: Option<&FunctionKey>) -> Self {
         Self {
             mutable: self.mutable,
             label: self.label,
             binding: self.binding,
-            ty: self.ty.partially_substitute(types),
+            ty: self.ty.substitute_partial(types, binder),
             has_default: self.has_default,
         }
     }
@@ -477,13 +406,7 @@ impl EffectSet {
     }
 
     pub(super) fn insert_projection(&mut self, projection: Name) {
-        match self
-            .projections
-            .binary_search_by_key(&projection.as_str(), |name| name.as_str())
-        {
-            Ok(_) => {}
-            Err(index) => self.projections.insert(index, projection),
-        }
+        self.insert_projection_with_bounds(projection, false, false);
     }
 
     pub(super) fn insert_projection_with_bounds(
@@ -492,12 +415,27 @@ impl EffectSet {
         non_suspending: bool,
         infallible: bool,
     ) {
-        self.insert_projection(projection);
-        if non_suspending && !self.non_suspending.contains(&projection) {
-            self.non_suspending.push(projection);
-        }
-        if infallible && !self.infallible.contains(&projection) {
-            self.infallible.push(projection);
+        match self
+            .projections
+            .binary_search_by_key(&projection.as_str(), |name| name.as_str())
+        {
+            Ok(_) => {
+                if !non_suspending {
+                    self.non_suspending.retain(|name| *name != projection);
+                }
+                if !infallible {
+                    self.infallible.retain(|name| *name != projection);
+                }
+            }
+            Err(index) => {
+                self.projections.insert(index, projection);
+                if non_suspending {
+                    self.non_suspending.push(projection);
+                }
+                if infallible {
+                    self.infallible.push(projection);
+                }
+            }
         }
     }
 
@@ -533,10 +471,13 @@ impl EffectSet {
 
     pub(super) fn within(&self, allowed: &Self) -> bool {
         (!self.suspends || allowed.suspends)
-            && self
-                .projections
-                .iter()
-                .all(|projection| allowed.projections.contains(projection))
+            && self.projections.iter().all(|projection| {
+                allowed.projections.contains(projection)
+                    && (!allowed.infallible.contains(projection)
+                        || self.infallible.contains(projection))
+                    && (!allowed.non_suspending.contains(projection)
+                        || self.non_suspending.contains(projection))
+            })
             && self
                 .errors
                 .iter()
@@ -551,6 +492,45 @@ impl EffectSet {
             .retain(|name| !result.non_suspending.contains(name));
         result.non_suspending.clear();
         result.infallible.clone_from(&result.projections);
+        result
+    }
+
+    pub(super) fn masks_errors(&self, projection: Name) -> bool {
+        self.infallible.contains(&projection)
+    }
+
+    pub(super) fn errors_type(&self) -> Type {
+        Type::union(
+            self.errors.iter().cloned().chain(
+                self.projections
+                    .iter()
+                    .filter(|name| !self.infallible.contains(name))
+                    .map(|&name| Type::EffectErrors(name)),
+            ),
+        )
+    }
+
+    pub(super) fn apply_arguments(&self, arguments: &[(Name, EffectSet)]) -> Self {
+        if arguments.is_empty() {
+            return self.clone();
+        }
+        let mut result = self.clone().with_errors(
+            self.iter()
+                .flat_map(|error| error.apply_effect_arguments(arguments).members().to_vec())
+                .filter(|error| !error.is_never()),
+        );
+        result.clear_projections();
+        for &projection in &self.projections {
+            if let Some((_, effect)) = arguments.iter().find(|(name, _)| *name == projection) {
+                if self.infallible.contains(&projection) {
+                    result.merge(&effect.without_errors());
+                } else {
+                    result.merge(effect);
+                }
+            } else {
+                result.copy_projection(self, projection);
+            }
+        }
         result
     }
 
@@ -646,6 +626,14 @@ impl Type {
         }))
     }
 
+    pub(super) fn opaque(key: ItemKey, arity: usize) -> Self {
+        Self::Opaque(Arc::new(NominalType {
+            key,
+            arity,
+            arguments: Arc::new([]),
+        }))
+    }
+
     pub(super) fn with_nominal_arguments(&self, arguments: Arc<[Type]>) -> Self {
         let with = |shape: &NominalType| {
             Arc::new(NominalType {
@@ -657,13 +645,16 @@ impl Type {
         match self {
             Self::Struct(shape) => Self::Struct(with(shape)),
             Self::Enum(shape) => Self::Enum(with(shape)),
-            _ => unreachable!("only structs and enums have nominal arguments"),
+            Self::Opaque(shape) => Self::Opaque(with(shape)),
+            _ => unreachable!("only nominal types have nominal arguments"),
         }
     }
 
     pub(super) fn substitute(&self, types: &[Option<Self>]) -> Option<Self> {
         match self {
-            Self::Builtin(_) | Self::Hole => Some(self.clone()),
+            Self::Builtin(_) | Self::Hole | Self::EntityRef(..) | Self::EffectErrors(_) => {
+                Some(self.clone())
+            }
             Self::Trait(trait_type) => trait_type
                 .map_types(|ty| ty.substitute(types))
                 .map(|ty| Self::Trait(Arc::new(ty))),
@@ -674,7 +665,7 @@ impl Type {
                 },
                 name: *name,
             }),
-            Self::Struct(shape) | Self::Enum(shape) => Some(
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => Some(
                 self.with_nominal_arguments(
                     shape
                         .arguments
@@ -715,59 +706,120 @@ impl Type {
 }
 
 impl Type {
-    pub(super) fn partially_substitute(&self, types: &[Option<Self>]) -> Self {
+    pub(super) fn apply_effect_arguments(&self, arguments: &[(Name, EffectSet)]) -> Self {
+        if arguments.is_empty() {
+            return self.clone();
+        }
+        let apply = |ty: &Self| ty.apply_effect_arguments(arguments);
         match self {
-            Self::Parameter { index, .. } => {
+            Self::EffectErrors(name) => arguments
+                .iter()
+                .find(|(parameter, _)| parameter == name)
+                .map_or_else(|| self.clone(), |(_, effect)| effect.errors_type()),
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => {
+                self.with_nominal_arguments(shape.arguments.iter().map(apply).collect())
+            }
+            Self::Applied(primitive, types) => {
+                Self::Applied(*primitive, types.iter().map(apply).collect())
+            }
+            Self::Function(function) => Self::function(
+                function
+                    .parameters
+                    .iter()
+                    .map(|parameter| FunctionParam {
+                        ty: apply(&parameter.ty),
+                        ..parameter.clone()
+                    })
+                    .collect(),
+                apply(&function.return_type),
+                function.effects.apply_arguments(arguments),
+            )
+            .with_contracts(
+                function
+                    .contracts
+                    .map_types(|ty| Some(apply(ty)))
+                    .expect("total substitution"),
+            ),
+            Self::Trait(trait_type) => Self::Trait(Arc::new(
+                trait_type
+                    .map_types(|ty| Some(apply(ty)))
+                    .expect("total substitution"),
+            )),
+            Self::Associated { subject, name } => Self::Associated {
+                subject: subject.as_deref().map(|ty| Box::new(apply(ty))),
+                name: *name,
+            },
+            Self::Union(members) => Self::union(members.iter().map(apply)),
+            _ => self.clone(),
+        }
+    }
+
+    pub(super) fn partially_substitute(&self, types: &[Option<Self>]) -> Self {
+        self.substitute_partial(types, None)
+    }
+
+    pub(super) fn substitute_partial(
+        &self,
+        types: &[Option<Self>],
+        binder: Option<&FunctionKey>,
+    ) -> Self {
+        match self {
+            Self::Parameter {
+                function, index, ..
+            } if binder.is_none_or(|binder| binder == function.as_ref()) => {
                 types.get(*index).cloned().flatten().unwrap_or(Self::Hole)
             }
             Self::Trait(trait_type) => Self::Trait(Arc::new(
                 trait_type
-                    .map_types(|ty| Some(ty.partially_substitute(types)))
+                    .map_types(|ty| Some(ty.substitute_partial(types, binder)))
                     .unwrap(),
             )),
             Self::Associated { subject, name } => Self::Associated {
                 subject: subject
                     .as_deref()
-                    .map(|ty| Box::new(ty.partially_substitute(types))),
+                    .map(|ty| Box::new(ty.substitute_partial(types, binder))),
                 name: *name,
             },
-            Self::Struct(shape) | Self::Enum(shape) => self.with_nominal_arguments(
-                shape
-                    .arguments
-                    .iter()
-                    .map(|ty| ty.partially_substitute(types))
-                    .collect(),
-            ),
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => self
+                .with_nominal_arguments(
+                    shape
+                        .arguments
+                        .iter()
+                        .map(|ty| ty.substitute_partial(types, binder))
+                        .collect(),
+                ),
             Self::Applied(name, arguments) => Self::Applied(
                 *name,
                 arguments
                     .iter()
-                    .map(|ty| ty.partially_substitute(types))
+                    .map(|ty| ty.substitute_partial(types, binder))
                     .collect(),
             ),
             Self::Function(function) => Self::function(
                 function
                     .parameters
                     .iter()
-                    .map(|parameter| parameter.partially_substitute(types))
+                    .map(|parameter| parameter.substitute_partial(types, binder))
                     .collect(),
-                function.return_type.partially_substitute(types),
+                function.return_type.substitute_partial(types, binder),
                 function.effects.clone().with_errors(
                     function
                         .effects
                         .iter()
-                        .map(|ty| ty.partially_substitute(types)),
+                        .map(|ty| ty.substitute_partial(types, binder)),
                 ),
             )
             .with_contracts(
                 function
                     .contracts
-                    .map_types(|ty| Some(ty.partially_substitute(types)))
+                    .map_types(|ty| Some(ty.substitute_partial(types, binder)))
                     .expect("partial substitution always produces a type"),
             ),
-            Self::Union(members) => {
-                Self::union(members.iter().map(|ty| ty.partially_substitute(types)))
-            }
+            Self::Union(members) => Self::union(
+                members
+                    .iter()
+                    .map(|ty| ty.substitute_partial(types, binder)),
+            ),
             _ => self.clone(),
         }
     }
@@ -777,7 +829,7 @@ impl Type {
             Self::Hole => true,
             Self::Trait(trait_type) => trait_type.arguments.iter().any(Self::contains_hole),
             Self::Associated { subject, .. } => subject.as_deref().is_some_and(Self::contains_hole),
-            Self::Struct(shape) | Self::Enum(shape) => {
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => {
                 shape.arguments.iter().any(Self::contains_hole)
             }
             Self::Applied(_, args) => args.iter().any(Self::contains_hole),
@@ -797,8 +849,11 @@ impl Type {
 
 impl Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Self::EffectErrors(name) = self {
+            return write!(f, "errors_of({name})");
+        }
         if let Self::Applied(name, arguments) = self {
-            write!(f, "{}<", name.display())?;
+            write!(f, "{}<", primitive_display_name(name.hook()))?;
             for (index, argument) in arguments.iter().enumerate() {
                 if index > 0 {
                     f.write_str(", ")?;
@@ -807,7 +862,8 @@ impl Display for Type {
             }
             return f.write_str(">");
         }
-        if let Self::Struct(enumeration) | Self::Enum(enumeration) = self
+        if let Self::Struct(enumeration) | Self::Enum(enumeration) | Self::Opaque(enumeration) =
+            self
             && !enumeration.arguments.is_empty()
         {
             write!(f, "{}<", enumeration.key.name)?;
@@ -855,14 +911,18 @@ impl Display for Type {
             return name.fmt(f);
         }
         f.write_str(match self {
-            Self::Builtin(primitive) => primitive.display(),
-            Self::Struct(shape) | Self::Enum(shape) => shape.key.name.as_str(),
+            Self::Builtin(primitive) => primitive_display_name(primitive.hook()),
+            Self::Struct(shape) | Self::Enum(shape) | Self::Opaque(shape) => {
+                shape.key.name.as_str()
+            }
             Self::Parameter { name, .. } => name.as_str(),
+            Self::EntityRef(_, key) => key.name.as_str(),
             Self::Hole => "?",
             Self::Applied(..)
             | Self::Function(_)
             | Self::Union(_)
             | Self::Trait(_)
+            | Self::EffectErrors(_)
             | Self::Associated { .. } => unreachable!(),
         })
     }
@@ -913,6 +973,7 @@ mod tests {
     fn function_types_render_and_substitute() {
         let parameter = Type::Parameter {
             function: std::sync::Arc::new(FunctionKey {
+                attribute: false,
                 file: crate::FileId::new(0),
                 name: Name::new("f"),
                 overload: 0,
@@ -942,5 +1003,57 @@ mod tests {
             ty.substitute(&[Some(error("Timeout", 2))]),
             Some(substituted)
         );
+    }
+}
+
+#[cfg(test)]
+mod effect_algebra_tests {
+    use super::*;
+
+    #[test]
+    fn errors_of_projects_the_substituted_error_union() {
+        let name = Name::new("E");
+        let left = Type::Builtin(Primitive::Bool);
+        let right = Type::Builtin(Primitive::String);
+        let mut variable = EffectSet::default();
+        variable.insert_projection(name);
+        assert_eq!(
+            format!("{}", variable.errors_type()),
+            format!("errors_of({name})")
+        );
+
+        let mut actual: EffectSet = [left.clone(), right.clone()].into_iter().collect();
+        actual.suspends = true;
+        let projected = variable
+            .errors_type()
+            .apply_effect_arguments(&[(name, actual)]);
+        assert_eq!(projected, Type::union([left, right]));
+    }
+
+    #[test]
+    fn without_errors_keeps_suspension_after_handling() {
+        let name = Name::new("E");
+        let error = Type::Builtin(Primitive::Bool);
+        let mut variable = EffectSet::default();
+        variable.insert_projection(name);
+        let mut actual: EffectSet = [error.clone()].into_iter().collect();
+        actual.suspends = true;
+        let arguments = [(name, actual)];
+        assert_eq!(
+            variable.errors_type().apply_effect_arguments(&arguments),
+            error
+        );
+
+        let residual = variable.without_errors();
+        assert!(residual.errors_type().is_never());
+        assert!(residual.within(&variable));
+        assert!(!variable.within(&residual));
+        let applied = residual.apply_arguments(&arguments);
+        assert!(applied.may_suspend());
+        assert!(!applied.may_throw());
+
+        let mut joined = residual;
+        joined.merge(&variable);
+        assert_eq!(joined, variable);
     }
 }
