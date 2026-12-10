@@ -166,6 +166,42 @@ pub(crate) fn quote_bytes(value: &[u8]) -> String {
     text
 }
 
+/// Escape `text` for Markdown: a backslash before `\`, a backtick, `*`, `_`, `[`, `]`, `<`, `>`,
+/// `&`, `~` and `|` anywhere, and before a leading `#`, `-`, `+` or the dot of `digits.` at the
+/// start of a line. `line_start` says whether `text` begins a line.
+pub(super) fn markdown_escape(text: &str, line_start: bool) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for (index, line) in text.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        let mut rest = line;
+        if index > 0 || line_start {
+            let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+            out.push_str(&line[..indent]);
+            rest = &line[indent..];
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            if rest.starts_with(['#', '-', '+']) {
+                out.push('\\');
+            } else if digits > 0 && rest[digits..].starts_with('.') {
+                out.push_str(&rest[..digits]);
+                out.push('\\');
+                rest = &rest[digits..];
+            }
+        }
+        for ch in rest.chars() {
+            if matches!(
+                ch,
+                '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '&' | '~' | '|'
+            ) {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +255,15 @@ mod tests {
         assert_eq!(quote_char('"'), "'\"'");
         assert_eq!(quote_bytes(b"\x7fELF"), "b\"\\x7fELF\"");
         assert_eq!(quote_bytes(b"a\"\n"), "b\"a\\\"\\n\"");
+    }
+
+    #[test]
+    fn markdown_escapes_inline_and_line_start_markers() {
+        assert_eq!(markdown_escape("a*b_c", false), "a\\*b\\_c");
+        assert_eq!(markdown_escape("# x", true), "\\# x");
+        assert_eq!(markdown_escape("# x", false), "# x");
+        assert_eq!(markdown_escape("1. a\n- b", false), "1. a\n\\- b");
+        assert_eq!(markdown_escape("12. a", true), "12\\. a");
+        assert_eq!(markdown_escape("`x` <b>", false), "\\`x\\` \\<b\\>");
     }
 }

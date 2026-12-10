@@ -570,7 +570,7 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
         "identifier" | "self" | "qualified_name" => text(node, source).map(Expr::Name),
         "integer" => literal(node, source).map(Expr::Integer),
         "float" => literal(node, source).map(Expr::Float),
-        "string" if has_child_kind(node, "interpolation") => interpolated(node, source),
+        "string" if has_child_kind(node, "interpolation") => interpolated(node, source, None),
         "string" | "raw_string" => literal(node, source).map(Expr::String),
         "char" => literal(node, source).map(Expr::Char),
         "byte" => literal(node, source).map(Expr::Byte),
@@ -590,6 +590,23 @@ fn expression(node: Node<'_>, source: &str) -> Option<Expr> {
                 type_arguments: types,
                 arguments,
             })
+        }
+        "typed_text"
+            if node
+                .child_by_field_name("value")
+                .is_some_and(|value| has_child_kind(value, "interpolation")) =>
+        {
+            let prefix = node.child_by_field_name("type")?;
+            let path: String = source
+                .get(prefix.byte_range())?
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect();
+            interpolated(
+                node.child_by_field_name("value")?,
+                source,
+                Some((path, prefix.byte_range(), node.byte_range())),
+            )
         }
         "typed_text" => Some(Expr::TypedText {
             span: node.byte_range(),
@@ -999,7 +1016,14 @@ fn arguments(node: Node<'_>, source: &str) -> Vec<Argument> {
 ///
 /// Text parts with no source emit nothing. Each hole call is spanned by its hole and its callee
 /// by the `\(`, so hover and diagnostics land on the hole.
-fn interpolated(node: Node<'_>, source: &str) -> Option<Expr> {
+/// `target` is a type prefix, `T "...\(x)..."`: its path, the span of the prefix, and the span of
+/// the whole expression. A prefixed literal builds through `T::begin`, `append_literal` and
+/// `T::finish` from `FromInterpolation` instead of the bundled `StringBuilder`.
+fn interpolated(
+    node: Node<'_>,
+    source: &str,
+    target: Option<(String, std::ops::Range<usize>, std::ops::Range<usize>)>,
+) -> Option<Expr> {
     let literal = literal(node, source)?;
     let span = literal.span.clone();
     let start = span.start;
@@ -1014,12 +1038,19 @@ fn interpolated(node: Node<'_>, source: &str) -> Option<Expr> {
     let close = span.end.saturating_sub(delimiter).max(open);
     // Each literal has its own hidden local, so a nested literal never aliases its parent's. A
     // literal that is one hole and no text, `"\(x)"`, is marked with `~` for the
-    // `redundant_interpolation` check.
-    let lone = holes.len() == 1 && holes[0].start_byte() == open && holes[0].end_byte() == close;
-    let hidden = format!(
-        "{INTERPOLATION_LOCAL}{start}{}",
-        if lone { "~" } else { "" }
-    );
+    // `redundant_interpolation` check. A prefixed literal carries its target after `@`, which
+    // diagnostics about its holes name.
+    let lone = target.is_none()
+        && holes.len() == 1
+        && holes[0].start_byte() == open
+        && holes[0].end_byte() == close;
+    let hidden = match &target {
+        Some((path, ..)) => format!("{INTERPOLATION_LOCAL}{start}@{path}"),
+        None => format!(
+            "{INTERPOLATION_LOCAL}{start}{}",
+            if lone { "~" } else { "" }
+        ),
+    };
     let local = |at: usize| {
         Expr::Name(Text {
             text: Name::new(&hidden),
@@ -1065,21 +1096,45 @@ fn interpolated(node: Node<'_>, source: &str) -> Option<Expr> {
         public: false,
         name: Some(name(&hidden, start)),
         ty: None,
-        value: Some(Expr::Call {
-            span: start..start,
-            callee: Some(Box::new(Expr::Name(name(
-                "nv::text::StringBuilder::new",
-                start,
-            )))),
-            type_arguments: None,
-            arguments: vec![Argument {
+        value: Some(match &target {
+            None => Expr::Call {
                 span: start..start,
-                label: Some(name("capacity", start)),
-                value: Some(Expr::Integer(Literal {
-                    text: (text_length + 8 * holes.len()).to_string().into(),
+                callee: Some(Box::new(Expr::Name(name(
+                    "nv::text::StringBuilder::new",
+                    start,
+                )))),
+                type_arguments: None,
+                arguments: vec![Argument {
                     span: start..start,
-                })),
-            }],
+                    label: Some(name("capacity", start)),
+                    value: Some(Expr::Integer(Literal {
+                        text: (text_length + 8 * holes.len()).to_string().into(),
+                        span: start..start,
+                    })),
+                }],
+            },
+            Some((path, prefix, _)) => {
+                let count = |label: &str, value: usize| Argument {
+                    span: start..start,
+                    label: Some(name(label, start)),
+                    value: Some(Expr::Integer(Literal {
+                        text: value.to_string().into(),
+                        span: start..start,
+                    })),
+                };
+                Expr::Call {
+                    span: prefix.clone(),
+                    callee: Some(Box::new(Expr::Name(Text {
+                        text: Name::new(&format!("{path}::begin")),
+                        span: prefix.clone(),
+                    }))),
+                    type_arguments: None,
+                    arguments: vec![
+                        count("literal_length", text_length),
+                        count("interpolations", holes.len()),
+                    ],
+                }
+            }
         }),
         pattern: None,
         else_branch: None,
@@ -1103,7 +1158,15 @@ fn interpolated(node: Node<'_>, source: &str) -> Option<Expr> {
             };
             statements.push(Statement::Expression {
                 span: part.clone(),
-                value: Some(method(part.clone(), "append", vec![argument])),
+                value: Some(method(
+                    part.clone(),
+                    if target.is_some() {
+                        "append_literal"
+                    } else {
+                        "append"
+                    },
+                    vec![argument],
+                )),
             });
         }
         let Some(hole) = holes.get(index) else {
@@ -1133,13 +1196,32 @@ fn interpolated(node: Node<'_>, source: &str) -> Option<Expr> {
             }),
         });
     }
+    // The tail sits inside the closing delimiter, where the hidden local is still in scope.
+    let (tail, whole) = match target {
+        None => (method(close..close, "build", Vec::new()), span.clone()),
+        Some((path, prefix, whole)) => (
+            Expr::Call {
+                span: prefix.clone(),
+                callee: Some(Box::new(Expr::Name(Text {
+                    text: Name::new(&format!("{path}::finish")),
+                    span: prefix,
+                }))),
+                type_arguments: None,
+                arguments: vec![Argument {
+                    span: close..close,
+                    label: None,
+                    value: Some(local(close)),
+                }],
+            },
+            whole,
+        ),
+    };
     Some(Expr::Block(Box::new(Block {
         statement_annotations: Vec::new(),
-        span: span.clone(),
+        span: whole.clone(),
         statements,
-        // Inside the closing delimiter, where the hidden local is still in scope.
-        tail: Some(method(close..close, "build", Vec::new())),
-        scope_end: span.end,
+        tail: Some(tail),
+        scope_end: whole.end,
     })))
 }
 

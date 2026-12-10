@@ -48,6 +48,9 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 ## `nv::semantic`
 
 - `nv::semantic::ambiguous_call` (error): More than one overload matches a call equally well.
+- `nv::semantic::interpolation_target` (error): A prefixed interpolated literal names a type that
+  does not implement `FromInterpolation`. Literal callables run at compile time and cannot take
+  `\(...)`.
 - `nv::semantic::ambiguous_iteration` (error): A `for` loop subject has more than one applicable
   iteration implementation.
 - `nv::semantic::annotation` (error): An attribute is misplaced, repeated, or not permitted for this

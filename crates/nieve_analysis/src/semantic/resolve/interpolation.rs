@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use crate::{
     Code,
-    ast::{Argument, Expr, INTERPOLATE_CALLEE, INTERPOLATION_LOCAL},
+    ast::{Argument, Block, Expr, INTERPOLATE_CALLEE, INTERPOLATION_LOCAL, Statement},
 };
 
 use super::{Body, Primitive, Scope, SemanticModel, Type};
@@ -28,7 +28,82 @@ pub(super) fn is_hole(callee: Option<&Expr>, arguments: &[Argument]) -> bool {
         )
 }
 
+/// The target path and prefix span of a lowered prefixed literal, `T "...\\(x)..."`.
+pub(super) fn typed_target(block: &Block) -> Option<(&str, Range<usize>)> {
+    if !block.is_interpolation() {
+        return None;
+    }
+    let Some(Statement::Binding(binding)) = block.statements.first() else {
+        return None;
+    };
+    let (_, path) = binding.name.as_ref()?.text.as_str().split_once('@')?;
+    let Some(Expr::Call { span, .. }) = binding.value.as_ref() else {
+        return None;
+    };
+    Some((path, span.clone()))
+}
+
 impl SemanticModel {
+    /// Check that the prefix of `T "...\\(x)..."` implements `FromInterpolation` before the
+    /// lowered `T::begin` ... `T::finish` block resolves, so a missing impl is one diagnostic.
+    pub(super) fn resolve_interpolation_target(
+        &mut self,
+        expression: &Expr,
+        block: &Block,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let (path, prefix) = typed_target(block)?;
+        let path = path.to_owned();
+        let name = super::normalize(&path);
+        let target = scope.resolver.type_named(&name).cloned().or_else(|| {
+            let info = scope
+                .resolver
+                .builtin_alias(&name)
+                .or_else(|| self.core.info(&name))?;
+            Some(if info.parameters.is_empty() {
+                Type::Builtin(info.primitive)
+            } else {
+                Type::Applied(info.primitive, vec![Type::Hole; info.parameters.len()].into())
+            })
+        });
+        let Some(target) = target else {
+            self.report(
+                Code::UnknownType,
+                format!("unknown type `{path}`"),
+                prefix,
+            );
+            return None;
+        };
+        let conforms = match scope.resolver.lang_type(super::LangItem::FromInterpolation) {
+            Some(Type::Trait(role)) => {
+                let key = role.key;
+                scope
+                    .resolver
+                    .trait_implementations(&target)
+                    .iter()
+                    .any(|conformance| conformance.trait_type.key == key)
+            }
+            _ => false,
+        };
+        if !conforms {
+            self.report(
+                Code::InterpolationTarget,
+                format!(
+                    "`{path}` cannot be built from an interpolated literal; implement `FromInterpolation` for `{path}` (literal callables run at compile time and cannot take `\\(...)`)"
+                ),
+                prefix,
+            );
+            return None;
+        }
+        let span = block.span.clone();
+        let outer = self.hooked_expression.replace(span);
+        let result = self.resolve_expression_type(expression, expected, body, scope);
+        self.hooked_expression = outer;
+        result
+    }
+
     pub(super) fn resolve_interpolation_hole(
         &mut self,
         expression: &Expr,
@@ -96,6 +171,19 @@ impl SemanticModel {
                 span.clone(),
             );
         }
+        let target = match arguments.first().and_then(|argument| argument.value.as_ref()) {
+            Some(Expr::Borrow { target, .. }) => match target.as_ref() {
+                Expr::Name(name) => name
+                    .text
+                    .as_str()
+                    .split_once('@')
+                    .map_or("String", |(_, path)| path)
+                    .to_owned(),
+                _ => "String".to_owned(),
+            },
+            _ => "String".to_owned(),
+        };
+        let typed = target != "String";
         let labels: Vec<_> = arguments[2..]
             .iter()
             .filter_map(|argument| argument.label.as_ref())
@@ -115,7 +203,7 @@ impl SemanticModel {
                     .to_owned();
                 *diagnostic = Code::NotInterpolatable.diagnostic(
                     format!(
-                        "`{shown}` cannot be interpolated into `String`; implement `Display` for `{shown}`, or write `\\(debug(value))`"
+                        "`{shown}` cannot be interpolated into `{target}`; implement `Display` for `{shown}`, or write `\\(debug(value))`"
                     ),
                     span.clone(),
                 );
@@ -124,10 +212,12 @@ impl SemanticModel {
             {
                 let unknown = labels
                     .iter()
-                    .find(|label| !BUNDLED_LABELS.contains(&label.text.as_str()));
+                    .find(|label| typed || !BUNDLED_LABELS.contains(&label.text.as_str()));
                 *diagnostic = match unknown {
                     Some(label) => {
-                        let suggestion = closest(label.text.as_str())
+                        let suggestion = (!typed)
+                            .then(|| closest(label.text.as_str()))
+                            .flatten()
                             .map(|known| format!(", try `{known}`"))
                             .unwrap_or_default();
                         Code::ArgumentLabel.diagnostic(
@@ -136,7 +226,7 @@ impl SemanticModel {
                         )
                     }
                     None => Code::NotInterpolatable.diagnostic(
-                        "this value cannot be interpolated into `String` with these labels; implement `Display` for its type, or write `\\(debug(value))`".to_owned(),
+                        format!("this value cannot be interpolated into `{target}` with these labels; implement `Display` for its type, or write `\\(debug(value))`"),
                         span.clone(),
                     ),
                 };

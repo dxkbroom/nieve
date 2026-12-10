@@ -32,6 +32,8 @@ pub(crate) enum Intrinsic {
     QuoteChar,
     QuoteBytes,
     IsPositional,
+    MarkdownEscape,
+    EndsLine,
     IntegerFits,
     IntegerValue,
     Float32Value,
@@ -80,6 +82,8 @@ impl Intrinsic {
             "format.quote_char" => Self::QuoteChar,
             "format.quote_bytes" => Self::QuoteBytes,
             "format.is_positional" => Self::IsPositional,
+            "format.markdown_escape" => Self::MarkdownEscape,
+            "format.ends_line" => Self::EndsLine,
             "literal.integer_fits" => Self::IntegerFits,
             "literal.integer_value" => Self::IntegerValue,
             "literal.float32_value" => Self::Float32Value,
@@ -214,6 +218,16 @@ impl Intrinsic {
             }
             (Self::QuoteBytes, [Value::Bytes(bytes)]) => {
                 Ok(Value::String(super::format::quote_bytes(bytes)))
+            }
+            (Self::MarkdownEscape, [Value::String(text), Value::Boolean(line_start)]) => Ok(
+                Value::String(super::format::markdown_escape(text, *line_start).into()),
+            ),
+            (Self::EndsLine, [Value::String(text), Value::Boolean(otherwise)]) => {
+                Ok(Value::Boolean(if text.is_empty() {
+                    *otherwise
+                } else {
+                    text.ends_with('\n')
+                }))
             }
             (Self::IsPositional, [Value::String(name)]) => Ok(Value::Boolean(
                 !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()),

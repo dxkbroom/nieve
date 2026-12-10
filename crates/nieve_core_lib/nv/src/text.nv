@@ -1204,3 +1204,104 @@ function float64_places(_ value: Float64, _ places: Int) -> String;
 
 #[compiler::intrinsic("format.pad")]
 function pad(_ text: String, _ width: Int, _ fill: Char, _ align: Align) -> String;
+
+// Typed interpolated literals: `T "text \(value)"` builds through `FromInterpolation`. The checker
+// lowers the literal to `T::begin`, one `append_literal` per decoded text part, one `interpolate`
+// per hole, and `T::finish`.
+
+#[meta::doc(#:md("Receives the decoded fixed text of an interpolated literal."))]
+#[compiler::lang("interpolation_builder")]
+pub trait InterpolationBuilder {
+    function append_literal(var self, _ text: String) -> Unit;
+}
+
+#[meta::doc(#:md("A type built from an interpolated literal written `T \"... \\(value) ...\"`."))]
+#[compiler::lang("from_interpolation")]
+pub trait FromInterpolation {
+    type Builder: InterpolationBuilder;
+    effect Build;
+
+    function begin(literal_length: Int, interpolations: Int) -> Builder;
+    function finish(_ builder: Builder) -> Self effects Build;
+}
+
+pub impl InterpolationBuilder for StringBuilder {
+    function append_literal(var self, _ text: String) -> Unit {
+        self.append(text);
+    }
+}
+
+pub impl FromInterpolation for String {
+    type Builder = StringBuilder;
+    effect Build = ;
+
+    function begin(literal_length: Int, interpolations: Int) -> StringBuilder {
+        StringBuilder::new(capacity: add(literal_length, multiply(8, interpolations)))
+    }
+
+    function finish(_ builder: StringBuilder) -> String {
+        builder.build()
+    }
+}
+
+#[meta::doc(#:md("Builds `Markdown` from an interpolated literal. `String` and `Display` values are escaped; `Markdown` values are written raw."))]
+pub struct MarkdownBuilder {
+    var source: StringBuilder,
+    var line_start: Bool,
+}
+
+impl MarkdownBuilder {
+    function write_escaped(var self, _ text: String) -> Unit {
+        self.source.append(markdown_escape(text, line_start: self.line_start));
+        self.line_start = ends_line(text, otherwise: self.line_start);
+    }
+}
+
+pub impl InterpolationBuilder for MarkdownBuilder {
+    function append_literal(var self, _ text: String) -> Unit {
+        self.source.append(text);
+        self.line_start = ends_line(text, otherwise: self.line_start);
+    }
+}
+
+pub impl FromInterpolation for Markdown {
+    type Builder = MarkdownBuilder;
+    effect Build = ;
+
+    function begin(literal_length: Int, interpolations: Int) -> MarkdownBuilder {
+        MarkdownBuilder(
+            source: StringBuilder::new(capacity: add(literal_length, multiply(16, interpolations))),
+            line_start: true,
+        )
+    }
+
+    function finish(_ builder: MarkdownBuilder) -> Markdown {
+        Markdown(source: builder.source.build())
+    }
+}
+
+pub impl nv::op::interpolate for MarkdownBuilder {
+    function interpolate(var self, _ text: String) -> Unit {
+        self.write_escaped(text);
+    }
+
+    function interpolate(var self, _ markdown: Markdown) -> Unit {
+        self.source.append(markdown.source);
+        self.line_start = ends_line(markdown.source, otherwise: self.line_start);
+    }
+
+    function interpolate<T>(var self, _ value: T) -> Unit when T: Display {
+        var text = StringBuilder::new();
+        value.display(into: &text);
+        self.write_escaped(text.build());
+    }
+}
+
+// Backslash-escapes \, a backtick, *, _, [, ], <, >, &, ~ and |, and a leading #, -, + or
+// `digits.` at the start of a line.
+#[compiler::intrinsic("format.markdown_escape")]
+function markdown_escape(_ text: String, line_start: Bool) -> String;
+
+// Whether `text` ends with a line break; `otherwise` when it is empty.
+#[compiler::intrinsic("format.ends_line")]
+function ends_line(_ text: String, otherwise: Bool) -> Bool;

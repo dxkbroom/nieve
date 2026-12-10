@@ -81,6 +81,8 @@ roles! {
     FromEntries => "from_entries",
     Hashable => "hashable",
     Display => "display",
+    InterpolationBuilder => "interpolation_builder",
+    FromInterpolation => "from_interpolation",
     Debug => "debug",
     Infallible => "infallible",
     IntegerLiteral => "integer_literal",
@@ -182,6 +184,8 @@ pub(crate) enum LangItem {
     Equatable,
     Hashable,
     Display,
+    InterpolationBuilder,
+    FromInterpolation,
     Debug,
     Entry,
     NonSuspending,
@@ -229,6 +233,8 @@ impl LangItem {
             Self::Equatable => "equatable",
             Self::Hashable => "hashable",
             Self::Display => "display",
+            Self::InterpolationBuilder => "interpolation_builder",
+            Self::FromInterpolation => "from_interpolation",
             Self::Debug => "debug",
             Self::Entry => "entry",
             Self::NonSuspending => "non_suspending",
@@ -288,6 +294,8 @@ impl LangItem {
             Role::Equatable => Self::Equatable,
             Role::Hashable => Self::Hashable,
             Role::Display => Self::Display,
+            Role::InterpolationBuilder => Self::InterpolationBuilder,
+            Role::FromInterpolation => Self::FromInterpolation,
             Role::Debug => Self::Debug,
             Role::Entry => Self::Entry,
             Role::NonSuspending => Self::NonSuspending,
@@ -333,6 +341,8 @@ impl LangItem {
                 | Self::Equatable
                 | Self::Hashable
                 | Self::Display
+                | Self::InterpolationBuilder
+                | Self::FromInterpolation
                 | Self::Debug
                 | Self::NonSuspending
                 | Self::Infallible,
@@ -366,6 +376,8 @@ impl LangItem {
             | Self::Equatable
             | Self::Hashable
             | Self::Display
+            | Self::InterpolationBuilder
+            | Self::FromInterpolation
             | Self::Debug
             | Self::NonSuspending
             | Self::Infallible

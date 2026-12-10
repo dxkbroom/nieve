@@ -1,0 +1,7 @@
+pub struct Plain {
+    text: String,
+}
+
+function build(_ id: Int) -> Plain {
+    Plain "id = \(id)"
+}

@@ -1249,7 +1249,8 @@ function fail() -> F¦ {
                 "Float32",
                 "Float64",
                 "FromElements",
-                "FromEntries"
+                "FromEntries",
+                "FromInterpolation"
             ]
         );
     }

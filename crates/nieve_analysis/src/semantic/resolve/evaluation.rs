@@ -513,6 +513,22 @@ impl SemanticModel {
                         if input.is_some() && parameter.ty.as_ref() == input)
             })
             .collect();
+        // Without a literal callable, a `FromInterpolation` target builds plain text at run time
+        // through `begin`, one `append_literal` and `finish`.
+        if candidates.is_empty()
+            && !bytes
+            && let Some(Type::Trait(role)) = scope.resolver.lang_type(LangItem::FromInterpolation)
+        {
+            let role = role.key;
+            if scope
+                .resolver
+                .trait_implementations(&ty)
+                .iter()
+                .any(|conformance| conformance.trait_type.key == role)
+            {
+                return Some(ty);
+            }
+        }
         let [key] = candidates.as_slice() else {
             let message = if candidates.is_empty() {
                 format!("no visible text literal callable returns `{ty}`")

@@ -5015,6 +5015,12 @@ impl SemanticModel {
                 return self.resolve_concat_chain(expression, span, expected, body, scope);
             }
         }
+        if let Expr::Block(block) = expression
+            && self.hooked_expression.as_ref() != Some(&block.span)
+            && interpolation::typed_target(block).is_some()
+        {
+            return self.resolve_interpolation_target(expression, block, expected, body, scope);
+        }
         let function = body.function;
         match expression {
             Expr::DefaultArgument(_) => None,
@@ -6056,7 +6062,11 @@ impl SemanticModel {
             if let Some(key) = owner {
                 let methods = scope.resolver.inherent_methods(key, Name::new(member));
                 if methods.is_empty() {
-                    scope.resolver.qualified(module, member).map(Cow::Owned)
+                    scope
+                        .resolver
+                        .qualified(module, member)
+                        .or_else(|| static_trait_functions(scope, &self.core, module, member))
+                        .map(Cow::Owned)
                 } else {
                     Some(Cow::Owned(methods))
                 }
@@ -7858,6 +7868,33 @@ pub(crate) fn expression_span(expression: &Expr) -> Range<usize> {
         | Expr::If { span, .. }
         | Expr::VariantShorthand { span, .. } => span.clone(),
     }
+}
+
+/// `Type::name` for a function that `Type` implements from a trait, such as the `begin` and
+/// `finish` of `FromInterpolation` that a prefixed interpolated literal calls.
+fn static_trait_functions(
+    scope: Scope<'_>,
+    core: &CoreTypes,
+    module: &str,
+    member: &str,
+) -> Option<Vec<BodyKey>> {
+    let receiver = scope.resolver.type_named(module).cloned().or_else(|| {
+        let info = scope
+            .resolver
+            .builtin_alias(module)
+            .or_else(|| core.info(module))?;
+        info.parameters
+            .is_empty()
+            .then_some(Type::Builtin(info.primitive))
+    })?;
+    let functions: Vec<_> = scope
+        .resolver
+        .trait_implementations(&receiver)
+        .into_iter()
+        .flat_map(|conformance| conformance.methods)
+        .filter_map(|(name, key)| (name.as_str() == member).then_some(key))
+        .collect();
+    (!functions.is_empty()).then_some(functions)
 }
 
 #[cfg(test)]
