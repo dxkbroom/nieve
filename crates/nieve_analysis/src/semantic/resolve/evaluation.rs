@@ -1100,8 +1100,12 @@ impl Lowering<'_> {
                     } else {
                         None
                     };
-                    let mutated = receiver
-                        .filter(|_| function.parameters.first().is_some_and(|first| first.mutable));
+                    let mutated = receiver.filter(|_| {
+                        function
+                            .parameters
+                            .first()
+                            .is_some_and(|first| first.mutable)
+                    });
                     let arguments = receiver
                         .into_iter()
                         .map(lower)
@@ -1166,9 +1170,7 @@ impl Lowering<'_> {
                 name,
                 arguments: None,
                 ..
-            } if self.enum_value(name).is_none()
-                && !self.variants.contains_key(&name.span.end) =>
-            {
+            } if self.enum_value(name).is_none() && !self.variants.contains_key(&name.span.end) => {
                 Kind::Value(Value::Variant {
                     name: Name::new(name.text.as_str().trim_start_matches('.')),
                     arguments: Vec::new(),

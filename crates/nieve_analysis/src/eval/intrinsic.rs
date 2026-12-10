@@ -316,7 +316,9 @@ impl Intrinsic {
                 Ok(count_value(text.graphemes(true).count()))
             }
             (Self::StringLines, [Value::String(text)]) => Ok(Value::List(
-                text.lines().map(|line| Value::String(line.to_owned())).collect(),
+                text.lines()
+                    .map(|line| Value::String(line.to_owned()))
+                    .collect(),
             )),
             (Self::StringSplit, [Value::String(text), Value::String(separator)]) => {
                 Ok(Value::List(if separator.is_empty() {
@@ -349,12 +351,19 @@ impl Intrinsic {
                 Self::FormatPad,
                 [
                     Value::String(text),
-                    Value::Integer { negative, magnitude },
+                    Value::Integer {
+                        negative,
+                        magnitude,
+                    },
                     Value::Char(fill),
                     align,
                 ],
             ) => {
-                let width = if *negative { 0 } else { usize::try_from(*magnitude).unwrap_or(usize::MAX) };
+                let width = if *negative {
+                    0
+                } else {
+                    usize::try_from(*magnitude).unwrap_or(usize::MAX)
+                };
                 if width > 1_048_576 {
                     return Err(ErrorKind::ValueLimit);
                 }
@@ -364,7 +373,10 @@ impl Intrinsic {
             (
                 Self::FormatRadix,
                 [
-                    Value::Integer { negative, magnitude },
+                    Value::Integer {
+                        negative,
+                        magnitude,
+                    },
                     radix,
                     Value::Boolean(prefix),
                     Value::Boolean(sign),
@@ -375,15 +387,37 @@ impl Intrinsic {
                     *negative, *magnitude, radix, *prefix, *sign,
                 )))
             }
-            (Self::FormatFloat32Places, [Value::Float(bits), Value::Integer { negative: false, magnitude }]) => {
-                let places = usize::try_from(*magnitude).map_err(|_| ErrorKind::ValueLimit)?.min(100);
+            (
+                Self::FormatFloat32Places,
+                [
+                    Value::Float(bits),
+                    Value::Integer {
+                        negative: false,
+                        magnitude,
+                    },
+                ],
+            ) => {
+                let places = usize::try_from(*magnitude)
+                    .map_err(|_| ErrorKind::ValueLimit)?
+                    .min(100);
                 // Float32 values are held widened.
                 #[allow(clippy::cast_possible_truncation)]
                 let value = f64::from_bits(*bits) as f32;
                 Ok(Value::String(format!("{value:.places$}")))
             }
-            (Self::FormatFloat64Places, [Value::Float(bits), Value::Integer { negative: false, magnitude }]) => {
-                let places = usize::try_from(*magnitude).map_err(|_| ErrorKind::ValueLimit)?.min(100);
+            (
+                Self::FormatFloat64Places,
+                [
+                    Value::Float(bits),
+                    Value::Integer {
+                        negative: false,
+                        magnitude,
+                    },
+                ],
+            ) => {
+                let places = usize::try_from(*magnitude)
+                    .map_err(|_| ErrorKind::ValueLimit)?
+                    .min(100);
                 Ok(Value::String(format!("{:.places$}", f64::from_bits(*bits))))
             }
             (Self::StringIsEmpty, [Value::String(text)]) => Ok(Value::Boolean(text.is_empty())),

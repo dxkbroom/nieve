@@ -6264,8 +6264,32 @@ impl SemanticModel {
         let mut contextual_errors = Vec::new();
         let mut bound_failure = None;
         let coerce = |actual: &Type, expected: &_| scope.coercion(actual, expected, body.function);
+        // In an operation family, a matched non-generic overload dominates any generic candidate
+        // it is stronger than, so that candidate (and its bound and contextual checks) can be
+        // skipped without changing the selection. Large families such as the bundled
+        // `interpolate` overloads rely on this.
+        let generic = |index: &BodyKey| !functions[*index].type_parameters.is_empty();
+        if operation.is_some() && by_labels.len() > 4 {
+            by_labels.sort_by_key(|(index, _)| generic(index));
+        }
+        let mut concrete: Vec<(BodyKey, &[usize])> = Vec::new();
         for (index, slots) in &by_labels {
             let target = &functions[*index];
+            if operation.is_some()
+                && generic(index)
+                && concrete.iter().any(|(other, other_slots)| {
+                    stronger_match(
+                        &functions[*other],
+                        other_slots,
+                        target,
+                        slots,
+                        arguments,
+                        true,
+                    )
+                })
+            {
+                continue;
+            }
             let resolved;
             let argument_types = if contextual {
                 let (types, diagnostics) =
@@ -6299,6 +6323,9 @@ impl SemanticModel {
                     {
                         bound_failure = Some(failure);
                     } else {
+                        if target.type_parameters.is_empty() {
+                            concrete.push((*index, slots));
+                        }
                         by_types.push((*index, substitutions, slots));
                     }
                 }

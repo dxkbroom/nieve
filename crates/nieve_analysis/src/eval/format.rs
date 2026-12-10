@@ -184,7 +184,13 @@ pub(super) fn pad(text: &str, width: usize, fill: char, align: &str) -> String {
 }
 
 /// An integer in `radix` (a `Radix` variant name), with an optional base prefix and sign.
-pub(super) fn radix(negative: bool, magnitude: u128, radix: &str, prefix: bool, sign: bool) -> String {
+pub(super) fn radix(
+    negative: bool,
+    magnitude: u128,
+    radix: &str,
+    prefix: bool,
+    sign: bool,
+) -> String {
     let (marker, digits) = match radix {
         "Binary" => ("0b", format!("{magnitude:b}")),
         "Octal" => ("0o", format!("{magnitude:o}")),
