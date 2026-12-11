@@ -464,15 +464,94 @@ impl Scope<'_> {
     ) -> Option<Candidates> {
         let mut candidates = self.resolver.operation(name)?;
         candidates.filter_receiver(receiver, self.resolver);
-        if let (Some(receiver), Some(provider), DefKey::Item(operation)) =
-            (receiver, candidates.provided_by, candidates.operation)
+        // Prefer concrete operation overloads when they match. Use a `provided_by` trait
+        // only when no overload accepts the receiver (e.g. a type parameter bound).
+        if candidates.functions.is_empty()
+            && let (Some(receiver), Some(provider), DefKey::Item(operation)) =
+                (receiver, candidates.provided_by, candidates.operation)
         {
             let (methods, specialized) =
                 self.dispatch_trait(receiver, operation.name, caller, Some(provider));
             candidates.functions.extend(methods);
             candidates.specialized = specialized;
         }
+        if candidates.functions.is_empty()
+            && let Some(receiver) = receiver
+            && let (methods, specialized) = self.operation_bound_dispatch(receiver, name, caller)
+            && !methods.is_empty()
+        {
+            candidates.functions = methods;
+            candidates.specialized = specialized;
+        }
         Some(candidates)
+    }
+
+    /// A `when T: add` (or other operation-name) bound supplies that operation for `T`.
+    fn operation_bound_dispatch(
+        self,
+        receiver: &Type,
+        name: &str,
+        caller: &FunctionInfo,
+    ) -> (Vec<BodyKey>, Vec<FunctionInfo>) {
+        let Type::Parameter { index, .. } = receiver else {
+            return (Vec::new(), Vec::new());
+        };
+        let operation = Name::new(name);
+        if !caller.bounds.operation(*index, operation) {
+            return (Vec::new(), Vec::new());
+        }
+        let Some(candidates) = self.resolver.operation(name) else {
+            return (Vec::new(), Vec::new());
+        };
+        let Some(&key) = candidates.functions.first() else {
+            return (Vec::new(), Vec::new());
+        };
+        let template = self.resolver.function(key);
+        let Some(pattern) = template
+            .parameters
+            .first()
+            .and_then(|parameter| parameter.ty.clone())
+        else {
+            return (Vec::new(), Vec::new());
+        };
+        let mut specialized = template.clone();
+        let rewrite = |ty: &Type| rewrite_bound_receiver(ty, &pattern, receiver);
+        for parameter in &mut specialized.parameters {
+            parameter.ty = parameter.ty.as_ref().and_then(rewrite);
+        }
+        specialized.return_type = specialized.return_type.as_ref().and_then(rewrite);
+        specialized.error_type = specialized.error_type.as_ref().and_then(rewrite);
+        (vec![key], vec![specialized])
+    }
+}
+
+fn rewrite_bound_receiver(ty: &Type, pattern: &Type, receiver: &Type) -> Option<Type> {
+    if ty == pattern {
+        return Some(receiver.clone());
+    }
+    match ty {
+        Type::Applied(name, args) => Some(Type::Applied(
+            *name,
+            args.iter()
+                .map(|arg| rewrite_bound_receiver(arg, pattern, receiver))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Struct(shape) | Type::Enum(shape) | Type::Opaque(shape) => Some(
+            ty.with_nominal_arguments(
+                shape
+                    .arguments
+                    .iter()
+                    .map(|arg| rewrite_bound_receiver(arg, pattern, receiver))
+                    .collect::<Option<_>>()?,
+            ),
+        ),
+        Type::Union(members) => Some(Type::union(
+            members
+                .iter()
+                .map(|member| rewrite_bound_receiver(member, pattern, receiver))
+                .collect::<Option<Vec<_>>>()?,
+        )),
+        _ => Some(ty.clone()),
     }
 }
 
@@ -4755,7 +4834,14 @@ impl SemanticModel {
         let (methods, specialized) = if methods.is_empty() {
             receiver.as_ref().map_or_else(
                 || (methods, specialized),
-                |receiver| scope.trait_dispatch(receiver, name.text, body.function),
+                |receiver| {
+                    let via_trait = scope.trait_dispatch(receiver, name.text, body.function);
+                    if !via_trait.0.is_empty() {
+                        via_trait
+                    } else {
+                        scope.operation_bound_dispatch(receiver, name.text.as_str(), body.function)
+                    }
+                },
             )
         } else {
             (methods, specialized)

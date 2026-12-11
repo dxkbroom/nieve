@@ -173,7 +173,28 @@ The frontend checks these signatures. See [numeric literals](numeric.md) for the
 types and aliases.
 
 The bundled `equals(left, right)` operation uses the receiver’s `nv::op::Equatable`
-conformance via `#[op::provided_by(Equatable)]`. A `Hashable` value writes the parts its
-equality compares into a hasher with `value.hash(into: &hasher)`, and `nv::op::hash_of(value)`
-returns a hash that agrees with its equality. Hash-based [collections](collection.md)
-declare a `Hashable` bound on keys or elements.
+conformance via `#[op::provided_by(Equatable)]`. `less_than` links to `Ordered` the same way.
+A `Hashable` value writes the parts its equality compares into a hasher with
+`value.hash(into: &hasher)`, and `nv::op::hash_of(value)` returns a hash that agrees with its
+equality. Hash-based [collections](collection.md) declare a `Hashable` bound on keys or
+elements.
+
+## Bounds
+
+A type-parameter constraint can name either a trait or an operation:
+
+- `when T: nv::op::Ordered` (or `Equatable`) makes that trait’s methods available on `T`, and
+  operations linked with `#[op::provided_by(...)]` resolve for `T` as well (`less_than`,
+  `equals`).
+- `when T: add` names the operation itself. Free `add(a, b)` and the method spelling `a.add(b)`
+  both type-check for `T`; a concrete call such as `add(1, 2)` still uses the `Int` overload.
+
+```nieve
+function max_of<T>(_ a: T, _ b: T) -> T when T: nv::op::Ordered {
+    if less_than(a, b) { b } else { a }
+}
+
+function sum_of<T>(_ a: T, _ b: T) -> T when T: add {
+    a.add(b)
+}
+```
