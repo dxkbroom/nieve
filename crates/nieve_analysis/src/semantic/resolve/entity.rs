@@ -129,6 +129,10 @@ pub(super) fn read(
                 ConstValue::Lint(code)
             }),
         },
+        ReferenceKind::Requirement => resolver.requirement_reference(name_key).map(|key| {
+            reference(key, SymbolKind::Requirement);
+            ConstValue::Requirement(key)
+        }),
     };
     value.ok_or_else(|| invalid(expression, format!("unknown `{expected}` name `{path}`")))
 }
@@ -311,6 +315,14 @@ impl super::PackageScope {
                 .filter(|code| code.level().is_lint())
                 .map(|code| (code.as_str().to_owned(), SymbolKind::Diagnostic))
                 .collect(),
+            ReferenceKind::Requirement => {
+                let owner = owner.unwrap_or(file);
+                self.requirements
+                    .names_in(owner)
+                    .filter(|(_, info)| file == owner || info.public)
+                    .map(|(name, _)| (name.to_string(), SymbolKind::Requirement))
+                    .collect()
+            }
         }
     }
 }

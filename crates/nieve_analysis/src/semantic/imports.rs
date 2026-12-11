@@ -45,7 +45,7 @@ pub(super) fn resolve_imports(
             selections
                 .imports
                 .iter()
-                .filter(|import| !import.types)
+                .filter(|import| !import.types && !import.requirements)
                 .map(move |import| (file, import))
         })
         .map(|(file, import)| {

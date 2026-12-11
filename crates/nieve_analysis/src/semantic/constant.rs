@@ -41,6 +41,7 @@ pub(crate) enum ConstValue {
         target: super::Type,
     },
     Lint(crate::Code),
+    Requirement(DefKey),
     Variant {
         name: Name,
         arguments: Vec<(Option<Name>, ConstValue)>,

@@ -194,6 +194,13 @@ impl Resolver for BodyResolver<'_> {
             .parameter_reference(name)
     }
 
+    fn requirement_reference(&self, name: Name) -> Option<DefKey> {
+        package_scope(self.db, self.package)
+            .scope
+            .scope(self.file, None)
+            .requirement_reference(name)
+    }
+
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
         lang_type(self.db, self.package, role).as_ref()
     }

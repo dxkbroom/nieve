@@ -114,6 +114,7 @@ roles! {
     ReflectedField => "reflected_field",
     ReflectedVariant => "reflected_variant",
     Report => "report",
+    RequirementRef => "requirement_ref",
     Resource => "resource",
     Result => "result",
     ScopeEffect => "scope_effect",
@@ -145,6 +146,7 @@ pub(crate) enum ReferenceKind {
     Callable,
     Parameter,
     Lint,
+    Requirement,
 }
 
 impl ReferenceKind {
@@ -155,6 +157,7 @@ impl ReferenceKind {
             Self::Callable => "callable_ref",
             Self::Parameter => "param_ref",
             Self::Lint => "lint_ref",
+            Self::Requirement => "requirement_ref",
         }
     }
 
@@ -165,6 +168,7 @@ impl ReferenceKind {
             Role::CallableRef => Self::Callable,
             Role::ParamRef => Self::Parameter,
             Role::LintRef => Self::Lint,
+            Role::RequirementRef => Self::Requirement,
             _ => return None,
         })
     }

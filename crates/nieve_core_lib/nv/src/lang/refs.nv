@@ -13,6 +13,9 @@ pub type ParamRef;
 #[compiler::lang("lint_ref")]
 pub type LintRef;
 
+#[compiler::lang("requirement_ref")]
+pub type RequirementRef;
+
 #[compiler::lang("within")]
 #[meta::targets([.Parameter])]
 pub attribute within(_ scope: ParamRef);

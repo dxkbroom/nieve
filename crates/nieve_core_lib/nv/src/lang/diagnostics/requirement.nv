@@ -1,0 +1,34 @@
+// Diagnostics for named contextual requirements.
+// The analyzer reports each one as `nv::requirement::<name>`.
+
+#[meta::doc(#:md("An entry point, an explicit contract, or a host start needs a requirement nobody provides."))]
+#[diagnostic::level(.Error)]
+pub diagnostic unsatisfied;
+
+#[meta::doc(#:md("The body needs a requirement that the written `requires` clause does not cover."))]
+#[diagnostic::level(.Error)]
+pub diagnostic not_in_contract;
+
+#[meta::doc(#:md("`provide` receives a value whose type is not the requirement's declared type."))]
+#[diagnostic::level(.Error)]
+pub diagnostic provider_type;
+
+#[meta::doc(#:md("Guest code tries to `provide` a `#[requirement::host]` requirement."))]
+#[diagnostic::level(.Error)]
+pub diagnostic host_only;
+
+#[meta::doc(#:md("A runtime requirement is used where only compile-time evaluation is allowed."))]
+#[diagnostic::level(.Error)]
+pub diagnostic runtime_in_comptime;
+
+#[meta::doc(#:md("A written `requires` clause names a requirement the body never needs."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic unused_in_contract;
+
+#[meta::doc(#:md("A `provide` whose body never looks the requirement up."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic unused_provide;
+
+#[meta::doc(#:md("A script reaches a host requirement its `run::grants` does not declare."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic undeclared_grant;

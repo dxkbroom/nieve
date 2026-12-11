@@ -19,6 +19,7 @@ mod module;
 mod operations;
 mod prelude;
 mod records;
+mod requirements;
 mod resolve;
 mod scope;
 mod signature;

@@ -140,6 +140,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn module_reference(&self, path: Name) -> Option<FileId>;
     fn reference_module_name(&self, module: FileId) -> Option<Name>;
     fn parameter_reference(&self, name: Name) -> Option<DefKey>;
+    fn requirement_reference(&self, name: Name) -> Option<DefKey>;
     fn lang_type(&self, role: LangItem) -> Option<&Type>;
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn contracts(&self, key: BodyKey) -> Contracts;
@@ -307,6 +308,24 @@ impl Resolver for PackageResolver<'_> {
         self.attribute_owner
             .or_else(|| self.callable.map(|index| &self.package.functions[index]))?
             .parameter_reference(name)
+    }
+
+    fn requirement_reference(&self, name: Name) -> Option<DefKey> {
+        let path = normalize(name.as_str());
+        let (owner, member) = match path.rsplit_once("::") {
+            Some((module, member)) => (self.package.modules.resolve(self.file, module)?, member),
+            None => (self.file, path.as_str()),
+        };
+        let info = if owner == self.file {
+            self.package.requirements.lookup(owner, Name::new(member))?
+        } else {
+            let info = self
+                .package
+                .requirements
+                .in_module(owner, Name::new(member))?;
+            info.public.then_some(info)?
+        };
+        Some(DefKey::Item(info.key))
     }
 
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
@@ -988,6 +1007,9 @@ pub(crate) fn analyze_scope(
     }
     let mut operations = Operations::collect(files, &modules, &types, &mut models);
     super::lints::declare(files, &mut models);
+    let mut requirements =
+        super::requirements::Requirements::declare(files, &modules, &types, &mut models);
+    requirements.resolve_imports(&modules, &mut models);
     let mut records = collected.records;
     let mut enumerations = collected.enumerations;
     let record_positions = collected.positions;
@@ -1800,6 +1822,7 @@ pub(crate) fn analyze_scope(
         methods.sort_unstable();
     }
     let mut scope = PackageScope {
+        requirements,
         callable_positions,
         derives_by_subject_file,
         declarations: declarations
@@ -2011,6 +2034,7 @@ pub(crate) struct PackageScope {
     pub(crate) paths: Vec<NodePath>,
     pub(super) functions: Vec<FunctionInfo>,
     operations: Operations,
+    requirements: super::requirements::Requirements,
     modules: Modules,
     pub(super) families: Vec<Families>,
     names: Vec<Families>,

@@ -1,0 +1,9 @@
+/// Requirement items land in scope; lookups and provide come in later PRs.
+#[meta::doc(#:md("Where log lines go."))]
+pub requirement logger: Int;
+
+requirement replica: Bool;
+
+function load() -> Int requires logger, replica {
+    1
+}
