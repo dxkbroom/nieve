@@ -85,6 +85,21 @@ evaluates reflected field and variant lists during specialization and type-check
 iteration with a compile-time member binding. The derive design uses typed reflection and
 excludes token macros.
 
+## Forwarding associated effects
+
+An `impl` may set an associated effect to another type's projection, such as `I::Next`. Callers
+of the impl then see those effects; an empty `effect Next = ;` still rejects bodies that exceed
+it.
+
+```nieve
+impl<T, I> Iterator<T> for Wrap<T, I> when I: Iterator<T> {
+    effect Next = I::Next;
+    function next(var self) -> Option<T> {
+        self.inner.next()
+    }
+}
+```
+
 ## Generic bounds
 
 A `when` clause can require a trait on a type parameter. Use `T::Item` for an associated type
