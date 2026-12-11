@@ -34,6 +34,15 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
                 span(&diagnostic.span)
             )?;
         }
+        for requirement in &ast.requirements {
+            writeln!(
+                f,
+                "  Requirement {} type={} {}",
+                requirement.name.text,
+                type_name(Some(&requirement.ty)),
+                span(&requirement.span)
+            )?;
+        }
         for implementation in &ast.inherent_impls {
             writeln!(
                 f,
@@ -240,6 +249,19 @@ fn callable(
     }
     if let Some(effects) = &function.effects {
         writeln!(f, "{:indent$}Effects {}", "", effect_spec(Some(effects)))?;
+    }
+    for required in &function.requires {
+        if let Some(pending) = &required.pending {
+            writeln!(
+                f,
+                "{:indent$}Requires {} ({})",
+                "",
+                text(Some(&required.name)),
+                effect_spec(Some(pending))
+            )?;
+        } else {
+            writeln!(f, "{:indent$}Requires {}", "", text(Some(&required.name)))?;
+        }
     }
     for constraint in &function.constraints {
         writeln!(

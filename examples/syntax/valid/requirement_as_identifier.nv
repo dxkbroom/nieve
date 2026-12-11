@@ -1,0 +1,4 @@
+function requirement(_ requirement: Int) -> Int {
+    let requirement = requirement;
+    requirement
+}

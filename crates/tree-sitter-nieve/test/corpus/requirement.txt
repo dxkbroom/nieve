@@ -1,0 +1,92 @@
+==================
+Requirement declarations
+==================
+
+pub requirement logger: Int;
+
+requirement replica: Bool;
+
+---
+
+(source_file
+  (requirement_declaration
+    (identifier)
+    (type_name
+      (identifier)))
+  (requirement_declaration
+    (identifier)
+    (type_name
+      (identifier))))
+
+==================
+Requirement as an ordinary identifier
+==================
+
+function requirement(_ requirement: Int) -> Int {
+  let requirement = requirement;
+  requirement
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_name
+          (identifier))))
+    (type_name
+      (identifier))
+    (block
+      (let_statement
+        (identifier)
+        (identifier))
+      (identifier))))
+
+==================
+Requires clauses
+==================
+
+function load() -> Int requires logger {
+  1
+}
+
+function start() -> Int
+effects suspend
+requires logger, task_scope(suspend throws Failed) {
+  1
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (type_name
+      (identifier))
+    (requires_clause
+      (required
+        (identifier)))
+    (block
+      (integer)))
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (type_name
+      (identifier))
+    (effect_specification
+      (effect_set))
+    (requires_clause
+      (required
+        (identifier))
+      (required
+        (identifier)
+        (effect_specification
+          (effect_set
+            (type_name
+              (identifier))))))
+    (block
+      (integer))))

@@ -5,7 +5,8 @@
 
 use super::{
     AssociatedArgument, AttributeDeclaration, Constraint, Defer, DiagnosticDeclaration,
-    EffectApplication, EffectSpec, ForLoop, ImplDeclaration, InnerAnnotation, Trait, WhileLoop,
+    EffectApplication, EffectSpec, ForLoop, ImplDeclaration, InnerAnnotation, Required,
+    RequirementDeclaration, Trait, WhileLoop,
 };
 use std::ops::Range;
 
@@ -79,13 +80,15 @@ fields! {
     TypeName { span, kind }
     SourceFile {
         functions, structs, enums, constants, operations, inherent_impls, traits, impls, types,
-        attributes, diagnostics, inner_annotations
+        attributes, diagnostics, requirements, inner_annotations
     }
     Annotation { name, content }
     InnerAnnotation { span, annotation, arguments_end }
     AttributeDeclaration { header_end, name, type_parameters, parameters, return_type, body, annotations }
     Operation { name, annotations }
     DiagnosticDeclaration { span, name, annotations }
+    RequirementDeclaration { span, name, ty, annotations }
+    Required { name, pending }
     InherentImpl { span, type_parameters, target, functions, annotations }
     TypeDeclaration { name, parameters, constraints, target, annotations }
     Struct { span, name, type_parameters, fields, initializers, annotations }
@@ -95,7 +98,7 @@ fields! {
     Field { annotations, span, name, ty, default }
     Function {
         header_start, annotations, span, name, type_parameters, effect_parameters, parameters, return_type,
-        error_type, effects, constraints, body
+        error_type, effects, requires, constraints, body
     }
     EffectSpec { span, errors, projection, application }
     EffectApplication { operator, operand }
@@ -160,6 +163,7 @@ impl MapPositions for Item {
             Self::Type(item) => item.map_positions(map),
             Self::Attribute(item) => item.map_positions(map),
             Self::Diagnostic(item) => item.map_positions(map),
+            Self::Requirement(item) => item.map_positions(map),
             Self::InnerAnnotation(item) => item.map_positions(map),
         }
     }

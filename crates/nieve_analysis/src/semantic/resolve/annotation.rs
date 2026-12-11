@@ -567,6 +567,7 @@ fn declare(
         return_type: item.return_type.clone(),
         error_type: None,
         effects: None,
+        requires: Vec::new(),
         constraints: Vec::new(),
         body: None,
     };

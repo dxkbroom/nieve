@@ -9,6 +9,7 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 
 - [Operations](operations.md) covers shared verbs, contributions from other packages, and provider
   selection.
+- [Requirements](requirements.md) covers `requirement` declarations and `requires` clauses.
 - [Declaration documentation](documentation.md) covers attaching Markdown for hover.
 - [Function declarations](function.md), [parameters](parameter.md), and [calls](call.md) cover
   labels, defaults, result types, effect declarations, and `function(...)` types. A `type` alias may

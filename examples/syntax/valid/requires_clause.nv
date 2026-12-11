@@ -1,0 +1,11 @@
+function load(_ id: Int) -> Int
+effects suspend
+requires logger {
+    // Parse-only: lookups and inference land in later PRs.
+    id
+}
+
+function start(_ dir: Int) -> Int
+requires task_scope(suspend), filesystem {
+    dir
+}
