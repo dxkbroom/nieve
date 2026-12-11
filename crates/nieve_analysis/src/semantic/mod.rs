@@ -66,7 +66,7 @@ pub use signature::{
 pub(crate) use source_text::{SourcePiece, SourceText};
 pub use test_discovery::{DiscoveredTest, TestCompanion};
 pub use throws_fix::ThrowsFix;
-pub(crate) use types::{EffectSet, Primitive, Type};
+pub(crate) use types::{EffectSet, Primitive, TraitType, Type};
 
 #[cfg(test)]
 mod compose_tests;

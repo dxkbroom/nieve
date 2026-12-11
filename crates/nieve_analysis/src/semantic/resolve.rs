@@ -57,7 +57,7 @@ use super::{
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeLookup, TypeScope};
 use super::source_text::{Input, SourceText};
-use super::types::{EffectSet, FunctionParam, NominalType, Primitive, Type};
+use super::types::{EffectSet, FunctionParam, NominalType, Primitive, TraitType, Type};
 
 use patterns::{PatternRequirement, PatternScope};
 
@@ -157,6 +157,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
     fn trait_parents(&self, owner: ItemKey) -> Vec<Type>;
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type>;
+    fn declaring_trait(&self, method: BodyKey) -> Option<Arc<TraitType>>;
     fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance>;
     fn opaque_bounds(&self, key: ItemKey) -> Option<&traits::Bounds>;
 }
@@ -430,6 +431,10 @@ impl Resolver for PackageResolver<'_> {
 
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type> {
         self.package.traits.associated_bound(owner, name)
+    }
+
+    fn declaring_trait(&self, method: BodyKey) -> Option<Arc<TraitType>> {
+        self.package.traits.declaring_trait(method)
     }
 
     fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance> {
@@ -2332,6 +2337,10 @@ impl PackageScope {
 
     pub(crate) fn opaque_bounds(&self, key: ItemKey) -> Option<&traits::Bounds> {
         self.opaque_bounds.get(&key)
+    }
+
+    pub(crate) fn declaring_trait(&self, method: BodyKey) -> Option<Arc<TraitType>> {
+        self.traits.declaring_trait(method)
     }
 
     pub(crate) fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape> {

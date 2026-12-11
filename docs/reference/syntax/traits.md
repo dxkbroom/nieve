@@ -10,6 +10,18 @@ provides the method bodies and chooses the associated items. [Operations](operat
 same `impl ... for` form; the checker decides from what the path names, so a trait implementation
 is any block whose subject resolves to a trait.
 
+A trait method may end with `;` (required on every impl) or with a default body in braces. An
+impl that omits a method with a default uses that body. An impl may still override it.
+
+```nieve
+trait Counted {
+    function size(self) -> Int;
+    function is_empty(self) -> Bool {
+        nv::op::equals(self.size(), 0)
+    }
+}
+```
+
 ```nieve
 trait Source<T> {
     effect Read;
