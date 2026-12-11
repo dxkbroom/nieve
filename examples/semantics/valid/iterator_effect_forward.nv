@@ -1,0 +1,19 @@
+struct Wrap<T, I> {
+    var inner: I,
+}
+
+impl<T, I> Iterator<T> for Wrap<T, I> when I: Iterator<T> {
+    effect Next = I::Next;
+    function next(var self) -> Option<T> {
+        self.inner.next()
+    }
+}
+
+function drain_any<T, I>(_ it: I) -> Int effects I::Next when I: Iterator<T> {
+    var n = 0;
+    var cursor = it;
+    for x in cursor {
+        n = add(n, 1);
+    }
+    n
+}

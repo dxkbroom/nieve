@@ -384,7 +384,7 @@
         "required": false,
         "types": [
           {
-            "type": "effect_set",
+            "type": "effect_specification",
             "named": true
           }
         ]

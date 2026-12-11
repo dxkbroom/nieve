@@ -118,7 +118,7 @@ module.exports = grammar({
     ),
     associated_effect_declaration: $ => seq('effect', field('name', $._identifier), ';'),
     associated_effect: $ => seq(
-      'effect', field('name', $._identifier), '=', optional(field('value', $.effect_set)), ';',
+      'effect', field('name', $._identifier), '=', optional(field('value', $.effect_specification)), ';',
     ),
 
     // The subject names a trait or an operation; name resolution decides which.
