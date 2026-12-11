@@ -9,6 +9,7 @@ pub operation divide;
 
 #[meta::doc(#:md("Returns true when the first value is smaller than the second."))]
 #[compiler::lang("less_than")]
+#[op::provided_by(Ordered)]
 pub operation less_than;
 
 #[meta::doc(#:md("Multiplies two values."))]

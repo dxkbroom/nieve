@@ -143,7 +143,7 @@ impl Bounds {
         })
     }
 
-    fn operation(&self, slot: usize, operation: Name) -> bool {
+    pub(super) fn operation(&self, slot: usize, operation: Name) -> bool {
         self.operations.contains(&(slot, operation))
     }
 }

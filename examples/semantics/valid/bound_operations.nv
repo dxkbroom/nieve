@@ -1,0 +1,24 @@
+function max_of<T>(_ a: T, _ b: T) -> T when T: nv::op::Ordered {
+    if less_than(a, b) { b } else { a }
+}
+
+function sum_of<T>(_ a: T, _ b: T) -> T when T: add {
+    add(a, b)
+}
+
+function sum_method<T>(_ a: T, _ b: T) -> T when T: add {
+    a.add(b)
+}
+
+function contains_in<T>(_ items: Vec<T>, _ needle: T) -> Bool when T: nv::op::Equatable {
+    for item in items {
+        if nv::op::equals(item, needle) {
+            return true
+        }
+    }
+    false
+}
+
+function uses_int() -> Int {
+    sum_of(max_of(1, 2), 3)
+}
