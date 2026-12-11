@@ -109,7 +109,8 @@ module.exports = grammar({
       repeat($.annotation), 'function', field('name', $._identifier),
       optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list), '->', field('return_type', $.type_name),
-      optional($._effect_clause), optional(field('constraints', $.constraints)), ';',
+      optional($._effect_clause), optional(field('constraints', $.constraints)),
+      choice(field('body', $.block), ';'),
     ),
 
     associated_type_declaration: $ => seq(

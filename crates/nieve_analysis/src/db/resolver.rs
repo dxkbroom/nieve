@@ -314,6 +314,12 @@ impl Resolver for BodyResolver<'_> {
         associated_bound(self.db, self.package, self.file, owner, name).clone()
     }
 
+    fn declaring_trait(&self, method: BodyKey) -> Option<Arc<crate::semantic::TraitType>> {
+        package_scope(self.db, self.package)
+            .scope
+            .declaring_trait(method)
+    }
+
     fn opaque_bounds(&self, key: ItemKey) -> Option<&crate::semantic::Bounds> {
         opaque_bounds(self.db, self.package, key).as_ref()
     }

@@ -156,6 +156,7 @@ pub(crate) struct Conformance {
 
 pub(super) struct PendingTrait {
     key: ItemKey,
+    trait_type: Arc<TraitType>,
     methods: Vec<usize>,
     associated_bounds: Vec<(Name, Type)>,
     parents: Vec<Type>,
@@ -172,6 +173,7 @@ pub(super) struct PendingImpl<'a> {
 #[derive(Default)]
 pub(super) struct Traits {
     methods: Vec<(ItemKey, Name, BodyKey)>,
+    shapes: Vec<(ItemKey, Arc<TraitType>)>,
     associated_bounds: Vec<(ItemKey, Name, Type)>,
     parents: Vec<(ItemKey, Vec<Type>)>,
     implementations: Vec<Implementation>,
@@ -188,6 +190,19 @@ struct Implementation {
 impl Traits {
     pub(super) fn is_method_signature(&self, method: BodyKey) -> bool {
         self.methods.iter().any(|(_, _, body)| *body == method)
+    }
+
+    /// The trait that declares `method`, used so `Self` in a default body can dispatch.
+    pub(super) fn declaring_trait(&self, method: BodyKey) -> Option<Arc<TraitType>> {
+        let key = self
+            .methods
+            .iter()
+            .find(|(_, _, body)| *body == method)
+            .map(|(key, _, _)| *key)?;
+        self.shapes
+            .iter()
+            .find(|(owner, _)| *owner == key)
+            .map(|(_, trait_type)| trait_type.clone())
     }
 
     pub(super) fn method_names(&self, owner: ItemKey) -> Vec<Name> {
@@ -250,6 +265,17 @@ impl Traits {
             })
             .collect()
     }
+}
+
+fn is_trait_receiver(receiver: &Type) -> bool {
+    matches!(receiver, Type::Trait(_) | Type::Parameter { .. })
+        || matches!(
+            receiver,
+            Type::Associated {
+                subject: None,
+                name
+            } if name.as_str() == "Self"
+        )
 }
 
 fn match_receiver(pattern: &Type, receiver: &Type, arguments: &mut [Option<Type>]) -> bool {
@@ -404,6 +430,7 @@ pub(super) fn collect<'a>(
                 .collect();
             definitions.push(PendingTrait {
                 key: ty.key,
+                trait_type: ty.clone(),
                 methods,
                 associated_bounds,
                 parents,
@@ -562,6 +589,9 @@ pub(super) fn finish(
         traits
             .parents
             .push((definition.key, definition.parents.clone()));
+        traits
+            .shapes
+            .push((definition.key, definition.trait_type.clone()));
         traits.associated_bounds.extend(
             definition
                 .associated_bounds
@@ -606,6 +636,10 @@ pub(super) fn finish(
                     && compatible_signature(&expected, &functions[index])
             });
             let Some(index) = index else {
+                if declarations[declared].1.body.is_some() {
+                    methods.push((name.text, functions[declared].body));
+                    continue;
+                }
                 model.report(
                     Code::TraitImpl,
                     format!(
@@ -881,6 +915,14 @@ impl Scope<'_> {
     ) -> std::vec::IntoIter<Arc<TraitType>> {
         let instances = match receiver {
             Type::Trait(trait_type) => vec![trait_type.clone()],
+            Type::Associated {
+                subject: None,
+                name,
+            } if name.as_str() == "Self" => self
+                .resolver
+                .declaring_trait(caller.body)
+                .into_iter()
+                .collect(),
             Type::Parameter { index, .. } => caller
                 .bounds
                 .for_parameter(*index)
@@ -909,7 +951,7 @@ impl Scope<'_> {
                 .map(|implementation| implementation.trait_type)
                 .collect(),
         };
-        if !matches!(receiver, Type::Trait(_) | Type::Parameter { .. }) {
+        if !is_trait_receiver(receiver) {
             return instances.into_iter();
         }
         let mut expanded = instances;
@@ -942,7 +984,7 @@ impl Scope<'_> {
             let signature = super::callable_signature(name.as_str(), function, None).label;
             symbols.push(super::FieldSymbol { name, signature });
         };
-        if matches!(receiver, Type::Trait(_) | Type::Parameter { .. }) {
+        if is_trait_receiver(receiver) {
             for instance in self.instances(receiver, caller) {
                 let mut names = self.resolver.trait_method_names(instance.key);
                 names.sort_unstable();
@@ -985,18 +1027,31 @@ impl Scope<'_> {
         caller: &FunctionInfo,
         provider: Option<ItemKey>,
     ) -> (Vec<BodyKey>, Vec<FunctionInfo>) {
-        if !matches!(receiver, Type::Trait(_) | Type::Parameter { .. }) {
-            let methods = self
-                .resolver
-                .trait_implementations(receiver)
-                .into_iter()
-                .filter(|implementation| {
-                    provider.is_none_or(|key| implementation.trait_type.key == key)
-                })
-                .flat_map(|implementation| implementation.methods)
-                .filter_map(|(method, key)| (name == method).then_some(key))
-                .collect();
-            return (methods, Vec::new());
+        if !is_trait_receiver(receiver) {
+            let mut methods = Vec::new();
+            let mut specialized = Vec::new();
+            for implementation in self.resolver.trait_implementations(receiver) {
+                if provider.is_some_and(|key| implementation.trait_type.key != key) {
+                    continue;
+                }
+                for (method, key) in implementation.methods {
+                    if name != method {
+                        continue;
+                    }
+                    methods.push(key);
+                    // Default bodies keep `Self` as an associated type; specialize only those.
+                    // Impl-provided methods already use the concrete receiver.
+                    if self.resolver.declaring_trait(key).is_some() {
+                        specialized.push(specialize_method(
+                            self.resolver.function(key),
+                            receiver,
+                            &implementation.trait_type,
+                            |effect| implementation.trait_type.associated_effect(effect),
+                        ));
+                    }
+                }
+            }
+            return (methods, specialized);
         }
         let mut methods = Vec::new();
         let mut specialized = Vec::new();
