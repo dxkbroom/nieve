@@ -34,6 +34,12 @@ fn body_source<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<BodySo
     Some(BodySource { file, item, path })
 }
 
+/// Absolute file offset of the item that owns `function`'s body, for mapping item-relative spans.
+pub(crate) fn body_item_start(db: &dyn Db, function: FunctionId<'_>) -> Option<usize> {
+    let source = body_source(db, function)?;
+    item_start(db, source.file, source.item)
+}
+
 #[salsa::tracked(returns(copy))]
 fn template_file<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<usize> {
     match body_source(db, function)?.path {

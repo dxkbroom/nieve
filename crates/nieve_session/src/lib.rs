@@ -310,7 +310,8 @@ impl Session {
 }
 
 /// A read-only database handle. Queries return [`Cancelled`] once the session has changed an
-/// input after this snapshot was taken.
+/// input after this snapshot was taken. Clone it to hand the same inputs to another thread.
+#[derive(Clone)]
 pub struct Snapshot {
     db: Database,
     config: SessionConfig,

@@ -157,6 +157,14 @@ pub enum RunError {
     Limit(&'static str),
     /// Arithmetic failed: overflow or division by zero.
     Arithmetic(&'static str),
+    /// An assertion failed (`assert`, `fail`, `expect_throws`, or soft `check`s at the end).
+    Assertion {
+        message: Option<String>,
+        /// Source text of the failed condition, when available.
+        condition: Option<String>,
+        /// Byte span of the assertion call in the entry file.
+        span: std::ops::Range<usize>,
+    },
     /// Any other evaluation failure, in debug form.
     Failed(String),
 }
@@ -182,6 +190,18 @@ impl fmt::Display for RunError {
             Self::Host(message) => write!(formatter, "host call failed: {message}"),
             Self::Limit(what) => write!(formatter, "the run exceeded its {what} limit"),
             Self::Arithmetic(what) => formatter.write_str(what),
+            Self::Assertion {
+                message, condition, ..
+            } => {
+                formatter.write_str("assertion failed")?;
+                if let Some(condition) = condition {
+                    write!(formatter, ": {condition}")?;
+                }
+                if let Some(message) = message {
+                    write!(formatter, " ({message})")?;
+                }
+                Ok(())
+            }
             Self::Failed(message) => write!(formatter, "evaluation failed: {message}"),
         }
     }
@@ -330,19 +350,44 @@ pub fn run_entry(
         },
         &call_host,
     );
+    let source = file.text(db);
+    // Runtime bodies keep item-relative spans; map them into file coordinates for reporters.
+    let base = super::bodies::body_item_start(db, function).unwrap_or(0);
+    let to_file = |span: std::ops::Range<usize>| (base + span.start)..(base + span.end);
+    let condition_text = |span: &std::ops::Range<usize>| -> Option<String> {
+        source
+            .get(to_file(span.clone()))
+            .map(|text| text.trim().to_owned())
+    };
     match result {
-        Ok(value) => Ok(to_run_value(&value)),
-        Err(Error { kind, .. }) => Err(match kind {
+        Ok((value, soft)) if soft.is_empty() => Ok(to_run_value(&value)),
+        Ok((_, soft)) => {
+            let failure = soft
+                .into_iter()
+                .next()
+                .expect("soft failure list is non-empty");
+            Err(RunError::Assertion {
+                message: failure.message,
+                condition: failure.condition.as_ref().and_then(condition_text),
+                span: to_file(failure.span),
+            })
+        }
+        Err(Error { kind, span }) => Err(match kind {
             ErrorKind::Unsupported | ErrorKind::InvalidCallable => RunError::Unsupported {
                 function: unsupported.into_inner(),
             },
-            ErrorKind::Thrown(message) => RunError::Thrown(message),
+            ErrorKind::Thrown { message, .. } => RunError::Thrown(message),
             ErrorKind::Host(message) => RunError::Host(message),
             ErrorKind::FuelLimit => RunError::Limit("fuel"),
             ErrorKind::DepthLimit => RunError::Limit("depth"),
             ErrorKind::ValueLimit => RunError::Limit("value size"),
             ErrorKind::Overflow => RunError::Arithmetic("integer overflow"),
             ErrorKind::DivideByZero => RunError::Arithmetic("division by zero"),
+            ErrorKind::Assertion { message, condition } => RunError::Assertion {
+                message,
+                condition: condition.as_ref().and_then(condition_text),
+                span: to_file(span),
+            },
             other => RunError::Failed(format!("{other:?}")),
         }),
     }

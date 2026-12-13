@@ -33,7 +33,7 @@ pub(super) fn constant_expression(
 
 fn lowering<'a>(model: &'a SemanticModel, resolver: &'a dyn Resolver) -> Lowering<'a> {
     let mut calls = HashMap::new();
-    for call in &model.effects {
+    for call in model.effects.iter().chain(&model.in_place_effects) {
         calls.entry(call.span.clone()).or_insert(call);
     }
     let mut enumerations = HashMap::new();
@@ -803,7 +803,7 @@ impl LiteralCall {
         }
         if let Some((target, span)) = &self.numeric {
             let message = match error.kind {
-                ErrorKind::Thrown(_) | ErrorKind::ThrownRange(..) | ErrorKind::Overflow => {
+                ErrorKind::Thrown { .. } | ErrorKind::ThrownRange(..) | ErrorKind::Overflow => {
                     Some(format!("numeric literal is out of range for `{target}`"))
                 }
                 ErrorKind::NonDecimal => Some(format!("`{target}` requires decimal input")),
@@ -815,7 +815,7 @@ impl LiteralCall {
         }
         let thrown = matches!(
             error.kind,
-            ErrorKind::Thrown(_) | ErrorKind::ThrownRange(..)
+            ErrorKind::Thrown { .. } | ErrorKind::ThrownRange(..)
         );
         let mut diagnostic = diagnostic(error);
         if thrown {
@@ -888,11 +888,18 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             Code::EvalThrown,
             format!("compile-time expression threw: {message}"),
         ),
-        ErrorKind::Thrown(message) => (
+        ErrorKind::Thrown { message, .. } => (
             Code::EvalThrown,
             message.map_or_else(
                 || "compile-time expression threw".into(),
                 |message| format!("compile-time expression threw: {message}"),
+            ),
+        ),
+        ErrorKind::Assertion { message, .. } => (
+            Code::EvalThrown,
+            message.map_or_else(
+                || "assertion failed".into(),
+                |message| format!("assertion failed: {message}"),
             ),
         ),
     };
@@ -1067,9 +1074,13 @@ impl Lowering<'_> {
                     }
                 } else {
                     let intrinsic = function.const_intrinsic.ok_or_else(unsupported)?;
-                    if function.effect_clause.as_ref().is_some_and(|effects| {
-                        effects.may_suspend() || !effects.projections.is_empty()
-                    }) {
+                    // Test assertion intrinsics keep their bodies as expressions (and may take
+                    // effect parameters); other effectful intrinsics stay unsupported.
+                    if !intrinsic.needs_expression_args()
+                        && function.effect_clause.as_ref().is_some_and(|effects| {
+                            effects.may_suspend() || !effects.projections.is_empty()
+                        })
+                    {
                         return Err(unsupported());
                     }
                     if let Some(request) = intrinsic.reflection() {
@@ -1110,7 +1121,20 @@ impl Lowering<'_> {
                         .into_iter()
                         .map(lower)
                         .chain(arguments.iter().map(|argument| {
-                            lower(argument.value.as_ref().ok_or_else(unsupported)?)
+                            let source = argument.value.as_ref().ok_or_else(unsupported)?;
+                            // `expect_throws { … }` and similar: run the trailing lambda body.
+                            if intrinsic.needs_expression_args() {
+                                match source {
+                                    Expr::Lambda {
+                                        parameters, body, ..
+                                    } if parameters.is_empty() => {
+                                        return self.block(body, next);
+                                    }
+                                    Expr::Block(block) => return self.block(block, next),
+                                    _ => {}
+                                }
+                            }
+                            lower(source)
                         }))
                         .collect::<Result<_, _>>()?;
                     // A mutating intrinsic returns its new receiver, which is stored back.

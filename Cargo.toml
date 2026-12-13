@@ -13,6 +13,7 @@ members = ["crates/fusevm", "crates/nieve_analysis", "crates/nieve_base", "crate
 [dependencies]
 miette = { version = "7.6", default-features = false, features = ["fancy-no-backtrace"] }
 nieve_analysis = { path = "crates/nieve_analysis" }
+nieve_base = { path = "crates/nieve_base" }
 nieve_config = { path = "crates/nieve_config" }
 nieve_lint = { path = "crates/nieve_lint" }
 nieve_lsp = { path = "crates/nieve_lsp" }

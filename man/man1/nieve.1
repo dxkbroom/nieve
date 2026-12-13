@@ -356,10 +356,16 @@ nieve run \-e 'println(1)'
 .SH "NIEVE TEST"
 List or run tests
 .PP
-\fBUsage:\fR nieve test [OPTIONS] [<PATH>]
+\fBUsage:\fR nieve test [OPTIONS] [<PATH>] [<FILTER>] ...
 .PP
 \fBOptions:\fR
 .PP
+.TP
+\fB\-t, \-\-test\-name\-pattern\fR \fI<SUBSTRING>\fR
+Only tests whose id contains this substring (or equals it with `\-\-exact`)
+.TP
+\fB\-\-exact\fR
+Match `\-\-test\-name\-pattern` against whole ids
 .TP
 \fB\-\-list\fR
 Print discovered test ids and exit without running
@@ -373,6 +379,9 @@ Output format for `\-\-list`
 \fB\-\-pass\-with\-no\-tests\fR
 Exit 0 when no tests are found
 .TP
+\fB\-\-only\fR
+Run only tests marked `only: true`
+.TP
 \fB\-h, \-\-help\fR
 Print help
 \fBArguments:\fR
@@ -383,26 +392,38 @@ Package directory, source directory, or file to search. Defaults to the current 
 .RS
 \fIDefault: \fR.
 .RE
+.TP
+\fB<FILTER>\fR
+File path substrings or `file:line` selections
 \fBOutput:\fR
 .PP
 .TP
 \fBtext (default)\fR
-text output; selected with \-\-format text. One test id per line
+text output; selected with \-\-format text. One test id per line for \-\-list, or the default reporter
 .TP
 \fBjson\fR
-json output with media type application/json; selected with \-\-format json. One JSON array of discovered tests
+json output with media type application/json; selected with \-\-format json. One JSON array of discovered tests (with \-\-list)
 \fBExit status:\fR
 .PP
 .TP
 \fB0\fR
-Listed tests, or no tests found with \-\-pass\-with\-no\-tests
+All selected tests passed, or listed with \-\-list
 .TP
 \fB1\fR
-No tests found
+One or more tests failed, or no tests found
 .TP
 \fB2\fR
-Invalid invocation, analysis failed, or running is not implemented
+Invalid invocation or analysis failed
+.TP
+\fB70\fR
+The test runner itself failed
 \fBExamples:\fR
+.PP
+Run every `#[test]` in the current package
+.PP
+.RS 4
+nieve test
+.RE
 .PP
 List every `#[test]` in the current package
 .PP
@@ -414,6 +435,18 @@ List tests as JSON for editors and tools
 .PP
 .RS 4
 nieve test examples/test \-\-list \-\-format json
+.RE
+.PP
+Run tests whose id contains a substring
+.PP
+.RS 4
+nieve test \-t parses_a_port
+.RE
+.PP
+Run the test that contains a file:line
+.PP
+.RS 4
+nieve test examples/test/parser_test.nv:17
 .RE
 .SH "NIEVE SPEC"
 Print the usage\-spec KDL projected from an entry signature
