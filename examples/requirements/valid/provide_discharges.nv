@@ -1,0 +1,11 @@
+requirement logger: Int;
+
+function needs_logger() -> Int {
+    logger()
+}
+
+function run() -> Int {
+    provide(logger, 1) {
+        needs_logger()
+    }
+}

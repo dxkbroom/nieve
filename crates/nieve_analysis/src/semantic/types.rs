@@ -423,7 +423,6 @@ impl EffectSet {
     }
 
     /// Drop one requirement identity; pending payloads land in later PRs.
-    #[allow(dead_code)] // Wired for `provide` / `satisfy` in req/04.
     pub(crate) fn satisfy(&self, requirement: super::def_key::ItemKey) -> Self {
         let mut result = self.clone();
         result.requirements.retain(|entry| *entry != requirement);

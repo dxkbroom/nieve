@@ -1,0 +1,11 @@
+requirement logger: Int;
+
+function call_it<T, effect E>(_ action: function() -> T effects E) -> T effects E {
+    action()
+}
+
+function run() -> Int {
+    call_it {
+        logger()
+    }
+}

@@ -26,6 +26,7 @@ module.exports = grammar({
     [$.effect_application, $._primary_expression],
     [$.effect_application, $.type_name],
     [$.effect_application, $.effect_specification],
+    [$.requires_clause],
   ],
 
   rules: {
@@ -95,7 +96,15 @@ module.exports = grammar({
 
     effect_application: $ => seq(
       field('operator', choice($._identifier, $.qualified_name)),
-      '(', field('operand', choice($._identifier, $.qualified_name)), ')',
+      '(',
+      field('operand', choice($._identifier, $.qualified_name)),
+      optional(seq(',', field('requirement', choice(
+        $._identifier,
+        $.qualified_name,
+        // `requirement` is a declaration keyword, but satisfy's second operand names a binding.
+        alias('requirement', $.identifier),
+      )))),
+      ')',
     ),
 
     incomplete_effect_projection: $ => seq($._identifier, '::'),
@@ -246,6 +255,7 @@ module.exports = grammar({
         '->',
         field('return_type', $.type_name),
         optional($._effect_clause),
+        optional(field('requires', $.requires_clause)),
       )),
       seq(
         field('name', choice($._identifier, $.qualified_name)),

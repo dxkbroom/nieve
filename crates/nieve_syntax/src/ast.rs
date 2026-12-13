@@ -49,6 +49,7 @@ pub enum TypeKind {
         return_type: Option<Box<TypeName>>,
         error_type: Option<Box<TypeName>>,
         effects: Option<Box<EffectSpec>>,
+        requires: Vec<Required>,
     },
     Union {
         members: Vec<TypeName>,
@@ -87,6 +88,8 @@ pub struct EffectSpec {
 pub struct EffectApplication {
     pub operator: Text,
     pub operand: Text,
+    /// Second operand of `satisfy(E, requirement)`.
+    pub requirement: Option<Text>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -299,6 +299,7 @@ fn effect_application(node: Node<'_>, source: &str) -> Option<super::EffectAppli
     Some(super::EffectApplication {
         operator: field(node, "operator", source)?,
         operand: field(node, "operand", source)?,
+        requirement: field(node, "requirement", source),
     })
 }
 
@@ -1310,6 +1311,7 @@ fn type_name(node: Node<'_>, source: &str) -> Option<TypeName> {
                 effects: node
                     .child_by_field_name("effects")
                     .map(|spec| Box::new(effect_spec(spec, source))),
+                requires: requires_clause(node, source),
             },
         });
     }

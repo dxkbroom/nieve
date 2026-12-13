@@ -9,3 +9,7 @@ pub type errors_of<E>;
 #[meta::doc(#:md("The effects of an effect parameter after its errors are handled."))]
 #[compiler::lang("without_errors")]
 pub type without_errors<E>;
+
+#[meta::doc(#:md("An effect set after one requirement identity is discharged."))]
+#[compiler::lang("satisfy")]
+pub type satisfy<E, R>;

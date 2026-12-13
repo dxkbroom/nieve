@@ -1,0 +1,11 @@
+requirement logger: Int;
+
+function take(_ action: function() -> Int requires logger) -> Int requires logger {
+    action()
+}
+
+function run() -> Int requires logger {
+    take {
+        logger()
+    }
+}

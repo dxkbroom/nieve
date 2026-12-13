@@ -1,0 +1,7 @@
+requirement logger: Int;
+
+function run() -> Int {
+    provide(logger, 1) {
+        0
+    }
+}

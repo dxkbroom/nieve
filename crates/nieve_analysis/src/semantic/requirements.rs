@@ -345,4 +345,78 @@ mod tests {
             "{codes:?}"
         );
     }
+
+    #[test]
+    fn provide_discharges_a_requirement_from_the_caller() {
+        let source = indoc! {r#"
+            requirement logger: Int;
+
+            function needs() -> Int {
+                logger()
+            }
+
+            function run() -> Int {
+                provide(logger, 1) {
+                    needs()
+                }
+            }
+        "#};
+        let analyzed = Analyzed::source(source);
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let hints = analyzed.analysis().inferred_throws(crate::FileId::new(0));
+        let run = source.find("function run").unwrap();
+        let labels: Vec<_> = hints
+            .iter()
+            .filter(|hint| hint.offset > run)
+            .map(|hint| hint.label.as_str())
+            .collect();
+        assert!(
+            labels.iter().all(|label| !label.contains("requires logger")),
+            "{labels:?}"
+        );
+    }
+
+    #[test]
+    fn provide_rejects_the_wrong_value_type() {
+        let codes: Vec<_> = crate::test_support::diagnostics(indoc! {r#"
+            requirement logger: Int;
+
+            function run() -> Int {
+                provide(logger, true) {
+                    logger()
+                }
+            }
+        "#})
+        .into_iter()
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
+        .collect();
+        assert!(
+            codes.contains(&Code::RequirementProviderType),
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn provide_warns_when_the_body_never_looks_up() {
+        let codes: Vec<_> = crate::test_support::diagnostics(indoc! {r#"
+            requirement logger: Int;
+
+            function run() -> Int {
+                provide(logger, 1) {
+                    0
+                }
+            }
+        "#})
+        .into_iter()
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
+        .collect();
+        assert!(
+            codes.contains(&Code::RequirementUnusedProvide),
+            "{codes:?}"
+        );
+    }
 }

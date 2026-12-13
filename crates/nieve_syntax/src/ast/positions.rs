@@ -101,7 +101,7 @@ fields! {
         error_type, effects, requires, constraints, body
     }
     EffectSpec { span, errors, projection, application }
-    EffectApplication { operator, operand }
+    EffectApplication { operator, operand, requirement }
     Constraint { subject, bound }
     Trait { span, name, type_parameters, parents, associated_types, associated_effects, methods, annotations }
     ImplDeclaration {
@@ -198,12 +198,14 @@ impl MapPositions for TypeKind {
                 return_type,
                 error_type,
                 effects,
+                requires,
             } => {
                 annotations.map_positions(map);
                 parameters.map_positions(map);
                 return_type.map_positions(map);
                 error_type.map_positions(map);
                 effects.map_positions(map);
+                requires.map_positions(map);
             }
             Self::Union { members } => members.map_positions(map),
         }

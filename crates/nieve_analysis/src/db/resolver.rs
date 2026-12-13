@@ -83,6 +83,13 @@ impl TypeLookup for BodyResolver<'_> {
         )
         .as_ref()
     }
+
+    fn requirement_key(&self, name: Name) -> Option<ItemKey> {
+        match self.requirement_reference(name)? {
+            DefKey::Item(key) => Some(key),
+            _ => None,
+        }
+    }
 }
 
 impl Resolver for BodyResolver<'_> {
