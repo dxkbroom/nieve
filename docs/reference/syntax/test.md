@@ -1,6 +1,6 @@
 ---
 id: nv::syntax::test
-aliases: [test, fixture, each, nv::test, nieve test, assert, check, fail, expect_throws]
+aliases: [test, fixture, each, nv::test, nieve test, assert, assert_eq, assert_ne, check, check_eq, check_ne, fail, expect_throws]
 title: Tests
 description: Declare tests with attributes, assert with nv::test, and run them with nieve test.
 ---
@@ -10,7 +10,7 @@ assertions, then attach `#[test]` to functions. Discovery finds every `#[test]` 
 files; file names such as `*_test.nv` only matter because those files hold tests.
 
 ```nieve
-#![scope::import(nv::test, members: [test, assert, expect_throws])]
+#![scope::import(nv::test, members: [test, assert_eq, expect_throws])]
 #![scope::import(nv::test, types: [Duration])]
 #![scope::import(nv::op, members: [equals])]
 
@@ -28,13 +28,13 @@ function parse_port(text: String) -> Int throws ParseError {
 
 #[test]
 function parses_a_port() -> Unit {
-    assert(equals(parse_port("8080"), 8080))
+    assert_eq(parse_port("8080"), 8080)
 }
 
 #[test(name: "rejects garbage", timeout: Duration(millis: 500))]
 function rejects_garbage() -> Unit {
     let err = expect_throws { parse_port("x") };
-    assert(equals(err.offset, 0))
+    assert_eq(err.offset, 0)
 }
 
 #[test(skip: "needs a tty")]
@@ -60,16 +60,22 @@ to run only those tests.
 
 ## Assertions
 
-These need no `Eq` or `Debug`:
+Boolean forms need no trait bounds:
 
 - `assert(condition)` / `assert(condition, message)` — hard failure; the reporter prints the
-  condition's source, file and line
+  condition's source, file and line, and for a call each operand's `Debug` form
 - `check(condition)` / `check(condition, message)` — soft failure; the test continues and fails at
   the end
 - `fail(message)` — hard failure with a message
 - `expect_throws { body }` — runs `body`, returns the typed error, and fails when nothing is thrown
 
-`assert_eq`, `assert_ne` and operand rendering are not in this release.
+Equality forms need `Equatable` and `Debug` on the shared operand type:
+
+- `assert_eq(actual, expected)` / `assert_ne(actual, expected)` — hard failure
+- `check_eq(actual, expected)` / `check_ne(actual, expected)` — soft failure
+
+On failure the reporter prints both operands' source text and `Debug` values, then a Vitest-style
+`- Expected` / `+ Received` line diff for long strings, lists, maps and records.
 
 ## Cases and fixtures
 

@@ -895,9 +895,9 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
                 |message| format!("compile-time expression threw: {message}"),
             ),
         ),
-        ErrorKind::Assertion { message, .. } => (
+        ErrorKind::Assertion(failure) => (
             Code::EvalThrown,
-            message.map_or_else(
+            failure.message.or(failure.detail).map_or_else(
                 || "assertion failed".into(),
                 |message| format!("assertion failed: {message}"),
             ),

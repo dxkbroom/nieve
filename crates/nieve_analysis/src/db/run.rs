@@ -158,15 +158,26 @@ pub enum RunError {
     /// Arithmetic failed: overflow or division by zero.
     Arithmetic(&'static str),
     /// An assertion failed (`assert`, `fail`, `expect_throws`, or soft `check`s at the end).
-    Assertion {
-        message: Option<String>,
-        /// Source text of the failed condition, when available.
-        condition: Option<String>,
-        /// Byte span of the assertion call in the entry file.
-        span: std::ops::Range<usize>,
-    },
+    Assertion(Box<AssertionReport>),
     /// Any other evaluation failure, in debug form.
     Failed(String),
+}
+
+/// Reporter-facing details of an assertion failure. Boxed inside [`RunError`] to keep that enum
+/// small for clippy's `result_large_err`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssertionReport {
+    pub message: Option<String>,
+    /// Source text of the failed condition, when available.
+    pub condition: Option<String>,
+    /// `actual` operand: source text and `Debug` form.
+    pub left: Option<(String, String)>,
+    /// `expected` operand: source text and `Debug` form.
+    pub right: Option<(String, String)>,
+    /// Equality diff or call-operand `Debug` lines.
+    pub detail: Option<String>,
+    /// Byte span of the assertion call in the entry file.
+    pub span: std::ops::Range<usize>,
 }
 
 impl fmt::Display for RunError {
@@ -190,15 +201,12 @@ impl fmt::Display for RunError {
             Self::Host(message) => write!(formatter, "host call failed: {message}"),
             Self::Limit(what) => write!(formatter, "the run exceeded its {what} limit"),
             Self::Arithmetic(what) => formatter.write_str(what),
-            Self::Assertion {
-                message, condition, ..
-            } => {
+            Self::Assertion(report) => {
                 formatter.write_str("assertion failed")?;
-                if let Some(condition) = condition {
+                if let Some(message) = &report.message {
+                    write!(formatter, ": {message}")?;
+                } else if let Some(condition) = &report.condition {
                     write!(formatter, ": {condition}")?;
-                }
-                if let Some(message) = message {
-                    write!(formatter, " ({message})")?;
                 }
                 Ok(())
             }
@@ -359,6 +367,24 @@ pub fn run_entry(
             .get(to_file(span.clone()))
             .map(|text| text.trim().to_owned())
     };
+    let operand = |span: std::ops::Range<usize>, debug: String| -> Option<(String, String)> {
+        Some((condition_text(&span)?, debug))
+    };
+    let to_assertion = |message: Option<String>,
+                        condition: Option<std::ops::Range<usize>>,
+                        left: Option<(std::ops::Range<usize>, String)>,
+                        right: Option<(std::ops::Range<usize>, String)>,
+                        detail: Option<String>,
+                        span: std::ops::Range<usize>| {
+        RunError::Assertion(Box::new(AssertionReport {
+            message,
+            condition: condition.as_ref().and_then(condition_text),
+            left: left.and_then(|(span, debug)| operand(span, debug)),
+            right: right.and_then(|(span, debug)| operand(span, debug)),
+            detail,
+            span: to_file(span),
+        }))
+    };
     match result {
         Ok((value, soft)) if soft.is_empty() => Ok(to_run_value(&value)),
         Ok((_, soft)) => {
@@ -366,11 +392,14 @@ pub fn run_entry(
                 .into_iter()
                 .next()
                 .expect("soft failure list is non-empty");
-            Err(RunError::Assertion {
-                message: failure.message,
-                condition: failure.condition.as_ref().and_then(condition_text),
-                span: to_file(failure.span),
-            })
+            Err(to_assertion(
+                failure.failure.message,
+                failure.failure.condition,
+                failure.failure.left,
+                failure.failure.right,
+                failure.failure.detail,
+                failure.span,
+            ))
         }
         Err(Error { kind, span }) => Err(match kind {
             ErrorKind::Unsupported | ErrorKind::InvalidCallable => RunError::Unsupported {
@@ -383,11 +412,14 @@ pub fn run_entry(
             ErrorKind::ValueLimit => RunError::Limit("value size"),
             ErrorKind::Overflow => RunError::Arithmetic("integer overflow"),
             ErrorKind::DivideByZero => RunError::Arithmetic("division by zero"),
-            ErrorKind::Assertion { message, condition } => RunError::Assertion {
-                message,
-                condition: condition.as_ref().and_then(condition_text),
-                span: to_file(span),
-            },
+            ErrorKind::Assertion(failure) => to_assertion(
+                failure.message,
+                failure.condition,
+                failure.left,
+                failure.right,
+                failure.detail,
+                span,
+            ),
             other => RunError::Failed(format!("{other:?}")),
         }),
     }

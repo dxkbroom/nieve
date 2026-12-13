@@ -1,0 +1,71 @@
+#![scope::import(nv::test, members: [test, assert_eq, assert_ne, check_eq, check_ne])]
+#![scope::import(nv::op, types: [Equatable])]
+#![scope::import(nv::op, members: [add])]
+
+pub struct Point {
+    x: Int,
+    y: Int,
+}
+
+impl Equatable for Point {}
+impl Debug for Point {}
+
+#[test]
+function integers_match() -> Unit {
+    assert_eq(add(1, 1), 2);
+    assert_ne(1, 2)
+}
+
+#[test]
+function strings_match() -> Unit {
+    assert_eq("ok", "ok")
+}
+
+#[test(fails: true)]
+function strings_differ_with_a_line_diff() -> Unit {
+    assert_eq(
+        """
+        one
+        two
+        three
+        """,
+        """
+        one
+        too
+        three
+        """
+    )
+}
+
+#[test]
+function collections_match() -> Unit {
+    let left: Vec<Int> = [1, 2, 3];
+    let right: Vec<Int> = [1, 2, 3];
+    assert_eq(left, right);
+    let a: Vec<Int> = [1];
+    let b: Vec<Int> = [2];
+    assert_ne(a, b)
+}
+
+#[test(fails: true)]
+function collections_differ_by_element() -> Unit {
+    let left: Vec<Int> = [1, 2, 3];
+    let right: Vec<Int> = [1, 9, 3];
+    assert_eq(left, right)
+}
+
+#[test]
+function records_match() -> Unit {
+    assert_eq(Point(x: 1, y: 2), Point(x: 1, y: 2))
+}
+
+#[test(fails: true)]
+function records_differ() -> Unit {
+    assert_eq(Point(x: 1, y: 2), Point(x: 1, y: 9))
+}
+
+#[test(fails: true)]
+function soft_equality_keeps_going() -> Unit {
+    check_eq(1, 2);
+    check_ne(3, 3)
+}
