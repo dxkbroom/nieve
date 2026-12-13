@@ -1,0 +1,19 @@
+#![scope::import(nv::op, members: [multiply])]
+
+function transformed(_ values: Vec<Int>) -> Vec<Int> {
+    values
+        .filter({ n -> less_than(0, n) })
+        .map({ n -> multiply(n, 2) })
+}
+
+function total(_ values: Vec<Int>) -> Int {
+    values.fold(initial: 0, { acc, n -> add(acc, n) })
+}
+
+function ends(_ values: Vec<Int>) -> Option<Int> {
+    values.last()
+}
+
+function head(_ values: Deque<Int>) -> Option<Int> {
+    values.first()
+}

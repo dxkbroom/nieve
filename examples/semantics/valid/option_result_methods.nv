@@ -1,0 +1,25 @@
+#![scope::import(nv::op, members: [multiply])]
+
+function scaled(_ value: Option<Int>) -> Option<Int> {
+    value.and_then({ n -> .Some(multiply(n, 2)) })
+}
+
+function labeled(_ value: Option<Int>) -> Result<Int, String> {
+    value.ok_or("missing")
+}
+
+function nested_option(_ value: Option<Option<Int>>) -> Option<Int> {
+    value.flatten()
+}
+
+function ok_path(_ value: Result<Int, String>) -> Option<Int> {
+    value.ok()
+}
+
+function recover(_ value: Result<Int, String>) -> Int {
+    value.unwrap_or_else({ _message -> 0 })
+}
+
+function same_option(_ left: Option<Int>, _ right: Option<Int>) -> Bool {
+    nv::op::equals(left, right)
+}

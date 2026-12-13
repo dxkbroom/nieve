@@ -1,0 +1,18 @@
+function banner(_ title: String) -> String {
+    title.repeated(times: 2).pad_end(to: 16, with: '-')
+}
+
+function csv(_ parts: Vec<String>) -> String {
+    parts.joined(with: ",")
+}
+
+function host(_ address: String) -> Option<String> {
+    match address.split_once(by: ":") {
+        .Some(pair) -> .Some(pair.first),
+        .None -> .None,
+    }
+}
+
+function without_scheme(_ url: String) -> Option<String> {
+    url.strip_prefix("https://")
+}
