@@ -1,4 +1,4 @@
-//! Expression and statement formatting. Refined further on `fmt/03-expressions`.
+//! Expression and statement formatting: calls, pipelines, match, collections, holes.
 
 use tree_sitter::Node;
 
@@ -22,11 +22,14 @@ pub(super) fn format<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'
         "match_arm" => format_match_arm(ctx, node),
         "for_statement" | "while_statement" | "defer_statement" => format_loopish(ctx, node),
         "let_statement" | "assignment" | "expression_statement" => format_statement(ctx, node),
+        "variant_shorthand" | "constructor_pattern" => format_constructor_like(ctx, node),
+        "type_arguments" => format_type_arguments(ctx, node),
+        "pattern" | "pattern_argument" => format_pattern(ctx, node),
+        "pattern_arguments" => format_pattern_arguments(ctx, node),
         "field_construction"
         | "typed_collection"
         | "typed_text"
         | "typed_literal"
-        | "variant_shorthand"
         | "binary_expression"
         | "unary_expression"
         | "parenthesized_expression"
@@ -39,9 +42,74 @@ pub(super) fn format<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'
     }
 }
 
+fn format_constructor_like<'a, 'tree>(
+    ctx: &mut FormatContext<'a, 'tree>,
+    node: Node<'tree>,
+) -> Doc {
+    let mut parts = Vec::new();
+    for child in substantive_children(node) {
+        if child.is_named() {
+            parts.push(ctx.format_node(child));
+        } else {
+            parts.push(ctx.format_token(child));
+        }
+    }
+    Doc::concat(parts)
+}
+
+fn format_type_arguments<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>) -> Doc {
+    let args: Vec<_> = named_non_comment_children(node)
+        .filter(|child| child.kind() == "type_name")
+        .collect();
+    ctx.format_comma_list("<", ">", &args, node, false)
+}
+
+fn format_pattern_arguments<'a, 'tree>(
+    ctx: &mut FormatContext<'a, 'tree>,
+    node: Node<'tree>,
+) -> Doc {
+    let args: Vec<_> = named_non_comment_children(node)
+        .filter(|child| child.kind() == "pattern_argument")
+        .collect();
+    ctx.format_comma_list("(", ")", &args, node, false)
+}
+
+fn format_pattern<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>) -> Doc {
+    let mut parts = Vec::new();
+    for (index, child) in substantive_children(node).enumerate() {
+        if index > 0 {
+            let text = ctx.text(child);
+            if matches!(text, "(" | ")" | "{" | "}" | "," | "." | "::")
+                || matches!(
+                    child.kind(),
+                    "argument_list"
+                        | "type_arguments"
+                        | "pattern_arguments"
+                        | "constructor_pattern"
+                        | "variant_shorthand"
+                )
+            {
+                // glued
+            } else {
+                parts.push(Doc::space());
+            }
+        }
+        if child.is_named() {
+            parts.push(ctx.format_node(child));
+        } else {
+            parts.push(ctx.format_token(child));
+        }
+    }
+    Doc::concat(parts)
+}
+
 fn format_call<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>) -> Doc {
     let mut parts = Vec::new();
     let children: Vec<_> = substantive_children(node).collect();
+    let chain_dots = children
+        .iter()
+        .filter(|child| ctx.text(**child) == ".")
+        .count();
     for (index, child) in children.iter().copied().enumerate() {
         if child.kind() == "argument_list" {
             parts.push(ctx.format_node(child));
@@ -55,13 +123,18 @@ fn format_call<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>)
         }
         if index > 0 {
             let text = ctx.text(child);
-            if matches!(text, "." | "::") {
-                // keep tight; break before `.` for long chains is a later refinement
+            if text == "." {
+                // Break before `.` when the chain is long enough that the design prefers it.
+                if chain_dots >= 3 {
+                    parts.push(Doc::SoftLine);
+                }
+            } else if text == "::" {
+                // keep tight
             } else if text == "(" {
                 // start of inline args without argument_list node
             } else if !child.is_named() && matches!(text, ")" | "," | "<" | ">") {
                 // punctuation
-            } else if child.is_named() && children[index - 1].kind() == "." {
+            } else if child.is_named() && ctx.text(children[index - 1]) == "." {
                 // method name after `.`
             } else if child.kind() == "type_arguments" {
                 // glued
@@ -353,15 +426,15 @@ fn format_match<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>
 fn format_match_arm<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>) -> Doc {
     let mut parts = Vec::new();
     for child in substantive_children(node) {
-        if !child.is_named() && ctx.text(child) == "=>" {
+        if !child.is_named() && matches!(ctx.text(child), "->" | "if") {
             parts.push(Doc::space());
-            parts.push(Doc::text("=>"));
+            parts.push(ctx.format_token(child));
             parts.push(Doc::space());
             continue;
         }
         if !parts.is_empty() {
             let needs_space = match parts.last() {
-                Some(Doc::Text(text)) => !(text == "=>" || text.ends_with(' ')),
+                Some(Doc::Text(text)) => !(text == "->" || text == "if" || text.ends_with(' ')),
                 _ => true,
             };
             if needs_space {
