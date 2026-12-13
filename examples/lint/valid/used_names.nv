@@ -1,0 +1,6 @@
+#![scope::import(nv::op, members: [hash_of])]
+
+function sample(value: Int) -> UInt {
+    let label = value;
+    hash_of(label)
+}

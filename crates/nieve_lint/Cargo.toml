@@ -1,0 +1,21 @@
+[package]
+name = "nieve_lint"
+version = "0.0.0"
+edition = "2024"
+description = "Bundled lint rules and the nieve lint runner"
+license = "MIT"
+publish = false
+
+[dependencies]
+nieve_analysis = { path = "../nieve_analysis" }
+nieve_base = { path = "../nieve_base" }
+nieve_config = { path = "../nieve_config" }
+nieve_session = { path = "../nieve_session" }
+nieve_syntax = { path = "../nieve_syntax" }
+serde_json = "1"
+
+[dev-dependencies]
+indoc = "2"
+
+[lints.rust]
+unsafe_code = "forbid"

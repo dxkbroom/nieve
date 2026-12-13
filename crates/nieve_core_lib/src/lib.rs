@@ -74,6 +74,10 @@ pub const SOURCES: &[(&str, &str)] = &[
         "lang::diagnostics::test",
         include_str!("../nv/src/lang/diagnostics/test.nv"),
     ),
+    (
+        "lang::diagnostics::lint",
+        include_str!("../nv/src/lang/diagnostics/lint.nv"),
+    ),
 ];
 
 /// The `package.nv` manifest of the bundled package.
@@ -141,6 +145,10 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
         env!("CARGO_MANIFEST_DIR"),
         "/nv/src/lang/diagnostics/test.nv"
     ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nv/src/lang/diagnostics/lint.nv"
+    ),
 ];
 
 /// Paths of the bundled sources relative to the package root, in the order of [`SOURCES`].
@@ -181,4 +189,5 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/lang/diagnostics/eval.nv",
     "src/lang/diagnostics/project.nv",
     "src/lang/diagnostics/test.nv",
+    "src/lang/diagnostics/lint.nv",
 ];

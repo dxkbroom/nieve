@@ -111,6 +111,7 @@ mod tests {
             "annotation" => "examples/semantics/annotations/invalid",
             "contract" => "examples/semantics/contracts/invalid",
             "eval" => "examples/semantics/eval/invalid",
+            "lint" => "examples/lint/invalid",
             _ => "examples/packages",
         }
     }

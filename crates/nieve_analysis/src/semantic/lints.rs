@@ -58,7 +58,11 @@ pub(super) fn declaration(module: nieve_base::FileId, code: Code) -> DefKey {
 }
 
 /// A lint attribute and the source it covers.
-struct Directive {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LintDirective {
+    /// The annotation's own span (for reporting).
+    attribute: Range<usize>,
+    /// The source the attribute applies to.
     covers: Range<usize>,
     code: Code,
     level: Level,
@@ -68,7 +72,7 @@ struct Directive {
 /// or at its declared level, and drop lints that end up allowed. Errors are never changed.
 ///
 /// `role` maps an attribute name as written to its `compiler::lang` role.
-pub(crate) fn apply_levels(
+pub fn apply_levels(
     diagnostics: Vec<Diagnostic>,
     root: tree_sitter::Node<'_>,
     text: &str,
@@ -104,11 +108,33 @@ pub(crate) fn apply_levels(
         .collect()
 }
 
+/// `#[lint::allow]` attributes that do not cover any lint diagnostic in `diagnostics`.
+pub fn allows_without_effect(
+    diagnostics: &[Diagnostic],
+    root: tree_sitter::Node<'_>,
+    text: &str,
+    role: &dyn Fn(&str) -> Option<super::lang::Role>,
+) -> Vec<Range<usize>> {
+    let directives = directives(root, text, role);
+    directives
+        .into_iter()
+        .filter(|directive| directive.level == Level::Allow)
+        .filter(|directive| {
+            !diagnostics.iter().any(|diagnostic| {
+                Code::of(diagnostic) == Some(directive.code)
+                    && directive.covers.start <= diagnostic.span.start
+                    && diagnostic.span.end <= directive.covers.end
+            })
+        })
+        .map(|directive| directive.attribute)
+        .collect()
+}
+
 fn directives(
     root: tree_sitter::Node<'_>,
     text: &str,
     role: &dyn Fn(&str) -> Option<super::lang::Role>,
-) -> Vec<Directive> {
+) -> Vec<LintDirective> {
     let mut found = Vec::new();
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
@@ -128,7 +154,7 @@ fn directive(
     annotation: tree_sitter::Node<'_>,
     text: &str,
     role: &dyn Fn(&str) -> Option<super::lang::Role>,
-) -> Option<Directive> {
+) -> Option<LintDirective> {
     let name = annotation.child_by_field_name("name")?;
     let level = match role(&normalize(text.get(name.byte_range())?))? {
         super::lang::Role::LintAllow => Level::Allow,
@@ -147,7 +173,8 @@ fn directive(
     let lint = first.child_by_field_name("value")?;
     let code = Code::parse(&normalize(text.get(lint.byte_range())?))
         .filter(|code| code.level().is_lint())?;
-    Some(Directive {
+    Some(LintDirective {
+        attribute: annotation.byte_range(),
         covers: covered(annotation, text.len())?,
         code,
         level,

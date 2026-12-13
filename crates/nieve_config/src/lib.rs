@@ -14,7 +14,7 @@ pub use discover::{LoadedConfig, load_from};
 pub use error::ConfigError;
 pub use merge::{deep_merge_value, merge_configurations};
 pub use model::*;
-pub use parse::{parse_file, parse_str};
+pub use parse::{SpanIndex, parse_file, parse_str, parse_value_with_spans};
 pub use schema::config_schema;
 
 /// Deep-merge `overlay` onto `base` (alias of [`merge_configurations`]).

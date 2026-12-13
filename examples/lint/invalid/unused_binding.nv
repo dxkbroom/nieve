@@ -1,0 +1,4 @@
+function sample() -> Int {
+    let unused = 1;
+    2
+}

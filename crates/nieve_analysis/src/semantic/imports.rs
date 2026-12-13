@@ -132,11 +132,13 @@ pub(super) fn resolve_imports(
                         continue;
                     }
                     if let [index] = indices.as_slice() {
+                        let target = functions[*index].definition;
                         model.references.push(Reference {
                             span: member.span.clone(),
-                            target: functions[*index].definition,
+                            target,
                             kind: SymbolKind::Function,
                         });
+                        model.import_members.push((member.span.clone(), target));
                     }
                     keys.extend(indices.iter().map(|&index| functions[index].definition));
                     families[file].insert(member.text, indices.clone());
@@ -149,6 +151,7 @@ pub(super) fn resolve_imports(
                             target: *key,
                             kind: SymbolKind::Attribute,
                         });
+                        model.import_members.push((member.span.clone(), *key));
                     }
                 }
                 Err(error) => {

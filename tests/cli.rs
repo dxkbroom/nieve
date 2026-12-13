@@ -1874,3 +1874,78 @@ fn test_lists_discovered_tests_in_text_and_json() {
         "{run:?}"
     );
 }
+
+#[test]
+fn lint_reports_bundled_rules_and_json() {
+    let clean = nieve(&[
+        "lint",
+        "examples/lint/valid/used_names.nv",
+        "--format",
+        "json",
+    ]);
+    assert!(clean.status.success(), "{clean:?}");
+    assert_eq!(clean.stdout, b"[]\n", "{clean:?}");
+
+    let unused = nieve(&[
+        "lint",
+        "examples/lint/invalid/unused_import.nv",
+        "--format",
+        "json",
+        "--only",
+        "unused_import",
+    ]);
+    assert!(unused.status.success(), "{unused:?}");
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&unused.stdout).unwrap();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic["code"] == "nv::lint::unused_import"),
+        "{diagnostics:?}"
+    );
+
+    let long = nieve(&[
+        "lint",
+        "examples/lint/invalid/long_function.nv",
+        "--format",
+        "json",
+        "--only",
+        "long_function",
+    ]);
+    assert!(long.status.success(), "{long:?}");
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&long.stdout).unwrap();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic["code"] == "nv::lint::long_function"),
+        "{diagnostics:?}"
+    );
+
+    for (file, code) in [
+        (
+            "examples/lint/invalid/unused_binding.nv",
+            "nv::lint::unused_binding",
+        ),
+        (
+            "examples/lint/invalid/unused_parameter.nv",
+            "nv::lint::unused_parameter",
+        ),
+        (
+            "examples/lint/invalid/allow_without_effect.nv",
+            "nv::lint::allow_without_effect",
+        ),
+    ] {
+        let output = nieve(&["lint", file, "--format", "json"]);
+        assert!(
+            output.status.success() || output.status.code() == Some(1),
+            "{file}: {output:?}"
+        );
+        let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{file}: {}", String::from_utf8_lossy(&output.stdout)));
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic["code"] == code),
+            "{file}: expected {code} in {diagnostics:?}"
+        );
+    }
+}
