@@ -47,6 +47,7 @@ fn hello_ir() {
         expect![[r#"
             fn main () function() -> Int
             bb0:
+              fuel_check
               %lit0 = Int("42")
               return %lit0
         "#]],
@@ -60,11 +61,13 @@ fn double_ir() {
         expect![[r#"
             fn double (n) function(_ n: Int) -> Int
             bb0:
-              %call0 = call pub function add(_ self: Int, _ rhs: Int) -> Int(n, n)
-              return %call0
+              fuel_check
+              %bin0 = Add(Int: n, n)
+              return %bin0
             ---
             fn main () function() -> Int
             bb0:
+              fuel_check
               %lit0 = Int("21")
               %call1 = call fn double(%lit0)
               return %call1
@@ -79,15 +82,17 @@ fn branch_ir() {
         expect![[r#"
             fn main () function() -> Int
             bb0:
+              fuel_check
               %lit0 = Bool(true)
               %call1 = call fn pick(%lit0)
               %lit2 = Bool(false)
               %call3 = call fn pick(%lit2)
-              %call4 = call pub function add(_ self: Int, _ rhs: Int) -> Int(%call1, %call3)
-              return %call4
+              %bin4 = Add(Int: %call1, %call3)
+              return %bin4
             ---
             fn pick (flag) function(_ flag: Bool) -> Int
             bb0:
+              fuel_check
               branch flag -> bb1, bb2
             bb1:
               %lit0 = Int("1")

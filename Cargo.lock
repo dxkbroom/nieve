@@ -1376,6 +1376,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nieve_vm"
+version = "0.0.0"
+dependencies = [
+ "expect-test",
+ "fusevm",
+ "nieve_base",
+ "nieve_ir",
+ "nieve_session",
+ "smol_str",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

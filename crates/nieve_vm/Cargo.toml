@@ -1,0 +1,21 @@
+[package]
+name = "nieve_vm"
+version = "0.0.0"
+edition = "2024"
+description = "Lower Nieve IR to FuseVM chunks and run them"
+license = "MIT"
+publish = false
+
+[dependencies]
+fusevm = { path = "../fusevm" }
+nieve_base = { path = "../nieve_base" }
+nieve_ir = { path = "../nieve_ir" }
+smol_str = "0.3"
+
+[dev-dependencies]
+expect-test = "1"
+nieve_session = { path = "../nieve_session" }
+smol_str = "0.3"
+
+[lints.rust]
+unsafe_code = "forbid"
