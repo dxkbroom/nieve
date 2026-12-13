@@ -30,7 +30,8 @@ implemented list. Any missing name fails the start with exit status **69**
 
 ## `nieve run` sys packages
 
-The CLI host implements call-kind operations in `sys::io`, `sys::env`, `sys::process`,
-`sys::time` and `sys::random`. Environment mutations stay in an execution overlay.
-`process.run` reports child exit codes in `RunResult.status` rather than throwing.
-Filesystem, terminal, permissions and signals arrive in later slices.
+The CLI host implements call-kind operations in `sys::io`, `sys::env`, `sys::fs`,
+`sys::process`, `sys::time` and `sys::random`. Environment mutations stay in an execution
+overlay. `process.run` reports child exit codes in `RunResult.status` rather than throwing.
+`sys::fs` answers whole-value path ops; resource/stream forms (`open`, `reader`, `writer`)
+and grants wait for later slices. Terminal, permissions and signals follow in host/04.

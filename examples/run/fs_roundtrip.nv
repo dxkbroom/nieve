@@ -1,0 +1,26 @@
+// Filesystem host ops: write, read, list, stat, copy, rename, remove.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(sys::fs, members: [write, read_text, stat, copy, rename, remove, mkdir, temp_dir])]
+#![scope::import(sys::env, members: [cwd])]
+#![scope::import(nv::op, members: [concat])]
+
+function main() -> Unit {
+    let root = temp_dir();
+    let dir = concat(root, "/nieve-fs-demo");
+    mkdir(dir);
+    let path = concat(dir, "/note.txt");
+    write(path, "hello");
+    println(read_text(path));
+    let info = stat(path);
+    println(info.kind);
+    println(info.size);
+    let copy_path = concat(dir, "/note-copy.txt");
+    copy(path, copy_path);
+    let renamed = concat(dir, "/note-renamed.txt");
+    rename(copy_path, renamed);
+    println(read_text(renamed));
+    remove(renamed);
+    remove(path);
+    remove(dir);
+    println(cwd());
+}

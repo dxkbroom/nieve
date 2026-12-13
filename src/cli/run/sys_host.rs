@@ -2,8 +2,9 @@
 
 use std::{
     collections::HashMap,
-    fs::File,
+    fs::{self, File, OpenOptions},
     io::{self, Write},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -95,6 +96,19 @@ impl Host for Process {
             "random.int",
             "random.float",
             "random.bytes",
+            "fs.read",
+            "fs.read_text",
+            "fs.write",
+            "fs.append",
+            "fs.list",
+            "fs.stat",
+            "fs.mkdir",
+            "fs.remove",
+            "fs.rename",
+            "fs.copy",
+            "fs.temp_dir",
+            "fs.walk",
+            "fs.glob",
         ]
     }
 
@@ -207,6 +221,61 @@ impl Host for Process {
                     out.push(char::from(self.rng.next_u64() as u8));
                 }
                 return Ok(RunValue::String(out));
+            }
+            ("sys::fs", "read", [RunValue::String(path)]) => {
+                return Ok(RunValue::String(read_latin1(resolve_path(self, path)?)?));
+            }
+            ("sys::fs", "read_text", [RunValue::String(path)]) => {
+                return Ok(RunValue::String(
+                    fs::read_to_string(resolve_path(self, path)?)
+                        .map_err(|error| format!("{path}: {error}"))?,
+                ));
+            }
+            ("sys::fs", "write", [RunValue::String(path), RunValue::String(contents)]) => {
+                write_latin1(resolve_path(self, path)?, contents)?;
+            }
+            ("sys::fs", "append", [RunValue::String(path), RunValue::String(contents)]) => {
+                append_latin1(resolve_path(self, path)?, contents)?;
+            }
+            ("sys::fs", "list", [RunValue::String(path)]) => {
+                return Ok(RunValue::List(list_dir(resolve_path(self, path)?)?));
+            }
+            ("sys::fs", "stat", [RunValue::String(path)]) => {
+                return stat_path(resolve_path(self, path)?);
+            }
+            ("sys::fs", "mkdir", [RunValue::String(path)]) => {
+                fs::create_dir_all(resolve_path(self, path)?)
+                    .map_err(|error| format!("{path}: {error}"))?;
+            }
+            ("sys::fs", "remove", [RunValue::String(path)]) => {
+                remove_path(resolve_path(self, path)?)?;
+            }
+            ("sys::fs", "rename", [RunValue::String(from), RunValue::String(to)]) => {
+                fs::rename(resolve_path(self, from)?, resolve_path(self, to)?)
+                    .map_err(|error| error.to_string())?;
+            }
+            ("sys::fs", "copy", [RunValue::String(from), RunValue::String(to)]) => {
+                fs::copy(resolve_path(self, from)?, resolve_path(self, to)?)
+                    .map_err(|error| error.to_string())?;
+            }
+            ("sys::fs", "temp_dir", []) => {
+                return Ok(RunValue::String(
+                    std::env::temp_dir().to_string_lossy().into_owned(),
+                ));
+            }
+            ("sys::fs", "walk", [RunValue::String(root), RunValue::Bool(hidden)]) => {
+                return Ok(RunValue::List(walk_dir(
+                    resolve_path(self, root)?,
+                    *hidden,
+                )?));
+            }
+            ("sys::fs", "glob", [RunValue::String(pattern)]) => {
+                return Ok(RunValue::List(
+                    glob_paths(self, pattern)?
+                        .into_iter()
+                        .map(RunValue::String)
+                        .collect(),
+                ));
             }
             (module, name, _) => {
                 return Err(format!(
@@ -383,4 +452,228 @@ impl XorShift64 {
         self.state = x;
         x
     }
+}
+
+fn resolve_path(host: &Process, path: &str) -> Result<PathBuf, String> {
+    let candidate = PathBuf::from(path);
+    if candidate.is_absolute() {
+        return Ok(candidate);
+    }
+    Ok(host.cwd_path()?.join(candidate))
+}
+
+fn read_latin1(path: PathBuf) -> Result<String, String> {
+    let bytes = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(bytes.into_iter().map(char::from).collect())
+}
+
+fn write_latin1(path: PathBuf, contents: &str) -> Result<(), String> {
+    let bytes: Vec<u8> = contents.chars().map(|ch| ch as u8).collect();
+    fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn append_latin1(path: PathBuf, contents: &str) -> Result<(), String> {
+    let bytes: Vec<u8> = contents.chars().map(|ch| ch as u8).collect();
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    file.write_all(&bytes)
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn file_kind(meta: &fs::Metadata) -> RunValue {
+    let name = if meta.file_type().is_symlink() {
+        "Symlink"
+    } else if meta.is_dir() {
+        "Directory"
+    } else if meta.is_file() {
+        "File"
+    } else {
+        "Other"
+    };
+    RunValue::Variant {
+        name: name.into(),
+        arguments: Vec::new(),
+    }
+}
+
+fn modified_ms(meta: &fs::Metadata) -> Option<i64> {
+    meta.modified().ok().and_then(|time| {
+        time.duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
+    })
+}
+
+fn stat_path(path: PathBuf) -> Result<RunValue, String> {
+    let meta =
+        fs::symlink_metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(RunValue::Record {
+        name: "Stat".into(),
+        fields: vec![
+            ("kind".into(), file_kind(&meta)),
+            (
+                "size".into(),
+                RunValue::Int(i64::try_from(meta.len()).unwrap_or(i64::MAX)),
+            ),
+            (
+                "modified_ms".into(),
+                match modified_ms(&meta) {
+                    Some(ms) => RunValue::Variant {
+                        name: "Some".into(),
+                        arguments: vec![(None, RunValue::Int(ms))],
+                    },
+                    None => none(),
+                },
+            ),
+        ],
+    })
+}
+
+fn dir_entry(path: PathBuf) -> Result<RunValue, String> {
+    let meta =
+        fs::symlink_metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(RunValue::Record {
+        name: "DirEntry".into(),
+        fields: vec![
+            (
+                "path".into(),
+                RunValue::String(path.to_string_lossy().into_owned()),
+            ),
+            ("name".into(), RunValue::String(name)),
+            ("kind".into(), file_kind(&meta)),
+        ],
+    })
+}
+
+fn list_dir(path: PathBuf) -> Result<Vec<RunValue>, String> {
+    let mut entries = Vec::new();
+    let read = fs::read_dir(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    for entry in read {
+        let entry = entry.map_err(|error| error.to_string())?;
+        entries.push(dir_entry(entry.path())?);
+    }
+    entries.sort_by_key(entry_name);
+    Ok(entries)
+}
+
+fn entry_name(value: &RunValue) -> String {
+    let RunValue::Record { fields, .. } = value else {
+        return String::new();
+    };
+    fields
+        .iter()
+        .find(|(name, _)| name == "name")
+        .and_then(|(_, value)| match value {
+            RunValue::String(text) => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn remove_path(path: PathBuf) -> Result<(), String> {
+    let meta =
+        fs::symlink_metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if meta.is_dir() {
+        fs::remove_dir(&path).map_err(|error| format!("{}: {error}", path.display()))
+    } else {
+        fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))
+    }
+}
+
+fn walk_dir(root: PathBuf, hidden: bool) -> Result<Vec<RunValue>, String> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(dir) = stack.pop() {
+        let read = fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        for entry in read {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !hidden && name.starts_with('.') {
+                continue;
+            }
+            let meta = entry
+                .metadata()
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            out.push(dir_entry(path.clone())?);
+            if meta.is_dir() {
+                stack.push(path);
+            }
+        }
+    }
+    out.sort_by_key(entry_path);
+    Ok(out)
+}
+
+fn entry_path(value: &RunValue) -> String {
+    let RunValue::Record { fields, .. } = value else {
+        return String::new();
+    };
+    fields
+        .iter()
+        .find(|(name, _)| name == "path")
+        .and_then(|(_, value)| match value {
+            RunValue::String(text) => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn glob_paths(host: &Process, pattern: &str) -> Result<Vec<String>, String> {
+    let cwd = host.cwd_path()?;
+    let mut matches = Vec::new();
+    collect_glob(&cwd, &cwd, pattern, &mut matches)?;
+    matches.sort();
+    Ok(matches)
+}
+
+fn collect_glob(
+    cwd: &Path,
+    dir: &Path,
+    pattern: &str,
+    out: &mut Vec<String>,
+) -> Result<(), String> {
+    let read = fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    for entry in read {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        let relative = path
+            .strip_prefix(cwd)
+            .unwrap_or(path.as_path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        if glob_match(pattern, &relative) {
+            out.push(relative.clone());
+        }
+        if entry
+            .file_type()
+            .map_err(|error| error.to_string())?
+            .is_dir()
+        {
+            collect_glob(cwd, &path, pattern, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn glob_match(pattern: &str, path: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let path: Vec<char> = path.chars().collect();
+    fn go(pattern: &[char], path: &[char]) -> bool {
+        match (pattern.first(), path.first()) {
+            (None, None) => true,
+            (Some('*'), _) => (0..=path.len()).any(|split| go(&pattern[1..], &path[split..])),
+            (Some('?'), Some(_)) => go(&pattern[1..], &path[1..]),
+            (Some(expected), Some(actual)) if expected == actual => go(&pattern[1..], &path[1..]),
+            _ => false,
+        }
+    }
+    go(&pattern, &path)
 }
