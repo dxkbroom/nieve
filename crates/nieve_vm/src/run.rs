@@ -17,10 +17,10 @@ use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
 use crate::chunk::{
-    CallDescriptor, CompiledChunk, MAP_TAG, NV_BEGIN_CATCH, NV_END_CATCH, NV_FIELD, NV_HOST_CALL,
-    NV_IS_OMITTED, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_FAILURE, NV_MATCH_TAG, NV_NUMERIC,
-    NV_PATTERN_EQUALS, NV_RECORD, NV_SCALAR_OBJECT, NV_STORE_FIELD, NV_THROW, NV_VARIANT,
-    NumericExtension, OMITTED_TAG, ScalarObject, lower_module,
+    CallDescriptor, CompiledChunk, MAP_TAG, NV_BEGIN_CATCH, NV_DEPTH_CHECK, NV_END_CATCH, NV_FIELD,
+    NV_HOST_CALL, NV_IS_OMITTED, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_FAILURE, NV_MATCH_TAG,
+    NV_NUMERIC, NV_PATTERN_EQUALS, NV_RECORD, NV_SCALAR_OBJECT, NV_STORE_FIELD, NV_THROW,
+    NV_VARIANT, NumericExtension, OMITTED_TAG, ScalarObject, lower_module,
 };
 
 #[derive(Default)]
@@ -96,6 +96,12 @@ pub fn run_compiled(
     let pending_for_handler = Arc::clone(&pending_h);
     let fail_for_handler = Arc::clone(&fail_h);
     vm.set_extension_wide_handler(Box::new(move |vm, id, payload| match id {
+        NV_DEPTH_CHECK => {
+            if vm.frames.len() > usize::from(limits.depth) {
+                *fail_for_handler.lock().unwrap() = Some(RunError::Limit("depth"));
+                vm.request_halt();
+            }
+        }
         NV_NUMERIC | NV_SCALAR_OBJECT => {
             let result = match (id, descriptors.get(payload)) {
                 (NV_NUMERIC, Some(CallDescriptor::Numeric(extension))) => {
@@ -280,7 +286,7 @@ pub fn run_compiled(
 
     let mut soft_failure = None;
     loop {
-        if vm.frames.len() as u16 > limits.depth {
+        if vm.frames.len() > usize::from(limits.depth) {
             return Err(RunError::Limit("depth"));
         }
         match vm.run() {

@@ -131,6 +131,7 @@ fn pattern_chunk() {
         .filter_map(|line| line.split_once("ExtendedWide(").map(|(_, op)| op))
         .collect();
     expect![[r#"
+        19984, 0)
         19973, 1)
         19972, 0)
         19972, 0)

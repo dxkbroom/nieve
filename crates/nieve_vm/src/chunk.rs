@@ -38,6 +38,7 @@ pub const NV_STORE_FIELD: u16 = NV_EXT_BASE + 12;
 pub const NV_IS_OMITTED: u16 = NV_EXT_BASE + 13;
 pub const NV_PATTERN_EQUALS: u16 = NV_EXT_BASE + 14;
 pub const NV_MATCH_FAILURE: u16 = NV_EXT_BASE + 15;
+pub const NV_DEPTH_CHECK: u16 = NV_EXT_BASE + 16;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,6 +217,8 @@ fn lower_function(
         let slot = slots[param.as_str()];
         builder.emit(Op::SetSlot(slot), 1);
     }
+
+    builder.emit(Op::ExtendedWide(NV_DEPTH_CHECK, 0), 1);
 
     // Record slot names for debugging / disassembly consumers.
     let slot_names: Vec<String> = {

@@ -798,3 +798,72 @@ fn vm_passes_map_values_to_and_from_hosts() {
     assert_eq!(tree, Ok(map));
     assert_eq!(vm, tree);
 }
+
+#[test]
+fn vm_limits_match_tree_failures() {
+    use crate::{RunError, RunLimits};
+
+    for (source, limits, reason) in [
+        (
+            "function main() -> Unit { while true {} }",
+            RunLimits {
+                fuel: 100,
+                ..RunLimits::default()
+            },
+            "fuel",
+        ),
+        (
+            indoc! {"
+                function recurse(_ n: Int) -> Int { add(1, recurse(add(n, 1))) }
+                function main() -> Int { recurse(0) }
+            "},
+            RunLimits {
+                depth: 100,
+                ..RunLimits::default()
+            },
+            "depth",
+        ),
+        (
+            indoc! {r#"
+                #![scope::import(nv::op, members: [concat])]
+
+                function main() -> String {
+                    grow("x", 21)
+                }
+
+                function grow(_ text: String, _ count: Int) -> String {
+                    if less_than(0, count) {
+                        grow(concat(text, text), subtract(count, 1))
+                    } else {
+                        text
+                    }
+                }
+            "#},
+            RunLimits::default(),
+            "value size",
+        ),
+    ] {
+        let mut session = Session::new();
+        let package = script(&mut session, source);
+        assert_eq!(codes(&session, package), Vec::<&str>::new());
+        let snapshot = session.snapshot();
+        let file = snapshot.package_files(package)[0];
+        let mut host = Recorder {
+            calls: Vec::new(),
+            ops: &[],
+        };
+        let tree = snapshot
+            .run(package, file, "main", Vec::new(), &mut host, limits)
+            .unwrap();
+        let vm = snapshot
+            .run_vm(package, file, "main", Vec::new(), &mut host, limits)
+            .unwrap();
+        assert_eq!(vm, Err(RunError::Limit(reason)));
+        if reason == "fuel" {
+            // The tree evaluator does not lower while loops.
+            assert!(matches!(tree, Err(RunError::Unsupported { .. })));
+        } else {
+            assert_eq!(tree, vm);
+        }
+    }
+}
