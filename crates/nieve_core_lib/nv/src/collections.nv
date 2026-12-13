@@ -19,11 +19,19 @@ pub impl<T> nv::op::get for List<T> {
 }
 
 #[collection::default_storage(nv::collections::IndexSet)]
-pub trait Set<T>: Collection<T> {}
+pub trait Set<T>: Collection<T> {
+    function insert(var self, _ item: T) -> Bool;
+    function remove(var self, _ item: T) -> Bool;
+    function clear(var self) -> Unit;
+}
 
 #[collection::default_storage(nv::collections::IndexMap)]
 pub trait Map<K, V>: Collection<Entry<K, V>> {
     function get(self, _ key: K) -> Option<V>;
+    function insert(var self, _ key: K, _ value: V) -> Option<V>;
+    function remove(var self, _ key: K) -> Option<V>;
+    function clear(var self) -> Unit;
+    function get_or_insert(var self, _ key: K, _ value: V) -> V;
 }
 
 pub impl<K, V> nv::op::get for Map<K, V> {
@@ -203,7 +211,16 @@ pub impl<T> Collection<T> for HashSet<T> when T: nv::op::Hashable {
     function contains(self, _ value: T) -> Bool when T: equals;
 }
 
-pub impl<T> Set<T> for HashSet<T> when T: nv::op::Hashable {}
+pub impl<T> Set<T> for HashSet<T> when T: nv::op::Hashable {
+    #[compiler::intrinsic("collection.set_insert")]
+    function insert(var self, _ item: T) -> Bool;
+
+    #[compiler::intrinsic("collection.set_remove")]
+    function remove(var self, _ item: T) -> Bool;
+
+    #[compiler::intrinsic("collection.clear")]
+    function clear(var self) -> Unit;
+}
 
 pub impl<T> FromElements for HashSet<T> when T: nv::op::Hashable {
     type Element = T;
@@ -230,7 +247,16 @@ pub impl<T> Collection<T> for IndexSet<T> when T: nv::op::Hashable {
     function contains(self, _ value: T) -> Bool when T: equals;
 }
 
-pub impl<T> Set<T> for IndexSet<T> when T: nv::op::Hashable {}
+pub impl<T> Set<T> for IndexSet<T> when T: nv::op::Hashable {
+    #[compiler::intrinsic("collection.set_insert")]
+    function insert(var self, _ item: T) -> Bool;
+
+    #[compiler::intrinsic("collection.set_remove")]
+    function remove(var self, _ item: T) -> Bool;
+
+    #[compiler::intrinsic("collection.clear")]
+    function clear(var self) -> Unit;
+}
 
 pub impl<T> FromElements for IndexSet<T> when T: nv::op::Hashable {
     type Element = T;
@@ -257,7 +283,16 @@ pub impl<T> Collection<T> for TreeSet<T> when T: nv::op::Ordered {
     function contains(self, _ value: T) -> Bool when T: equals;
 }
 
-pub impl<T> Set<T> for TreeSet<T> when T: nv::op::Ordered {}
+pub impl<T> Set<T> for TreeSet<T> when T: nv::op::Ordered {
+    #[compiler::intrinsic("collection.set_insert")]
+    function insert(var self, _ item: T) -> Bool;
+
+    #[compiler::intrinsic("collection.set_remove")]
+    function remove(var self, _ item: T) -> Bool;
+
+    #[compiler::intrinsic("collection.clear")]
+    function clear(var self) -> Unit;
+}
 
 pub impl<T> FromElements for TreeSet<T> when T: nv::op::Ordered {
     type Element = T;
@@ -287,6 +322,18 @@ pub impl<K, V> Collection<Entry<K, V>> for HashMap<K, V> when K: nv::op::Hashabl
 pub impl<K, V> Map<K, V> for HashMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
+
+    #[compiler::intrinsic("collection.map_insert")]
+    function insert(var self, _ key: K, _ value: V) -> Option<V>;
+
+    #[compiler::intrinsic("collection.map_remove")]
+    function remove(var self, _ key: K) -> Option<V>;
+
+    #[compiler::intrinsic("collection.clear")]
+    function clear(var self) -> Unit;
+
+    #[compiler::intrinsic("collection.get_or_insert")]
+    function get_or_insert(var self, _ key: K, _ value: V) -> V;
 }
 
 pub impl<K, V> nv::op::get for HashMap<K, V> when K: nv::op::Hashable {
@@ -324,6 +371,18 @@ pub impl<K, V> Collection<Entry<K, V>> for IndexMap<K, V> when K: nv::op::Hashab
 pub impl<K, V> Map<K, V> for IndexMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
+
+    #[compiler::intrinsic("collection.map_insert")]
+    function insert(var self, _ key: K, _ value: V) -> Option<V>;
+
+    #[compiler::intrinsic("collection.map_remove")]
+    function remove(var self, _ key: K) -> Option<V>;
+
+    #[compiler::intrinsic("collection.clear")]
+    function clear(var self) -> Unit;
+
+    #[compiler::intrinsic("collection.get_or_insert")]
+    function get_or_insert(var self, _ key: K, _ value: V) -> V;
 }
 
 pub impl<K, V> nv::op::get for IndexMap<K, V> when K: nv::op::Hashable {
@@ -360,6 +419,18 @@ pub impl<K, V> Collection<Entry<K, V>> for TreeMap<K, V> when K: nv::op::Ordered
 pub impl<K, V> Map<K, V> for TreeMap<K, V> when K: nv::op::Ordered {
     #[compiler::intrinsic("collection.get")]
     function get(self, _ key: K) -> Option<V>;
+
+    #[compiler::intrinsic("collection.map_insert")]
+    function insert(var self, _ key: K, _ value: V) -> Option<V>;
+
+    #[compiler::intrinsic("collection.map_remove")]
+    function remove(var self, _ key: K) -> Option<V>;
+
+    #[compiler::intrinsic("collection.clear")]
+    function clear(var self) -> Unit;
+
+    #[compiler::intrinsic("collection.get_or_insert")]
+    function get_or_insert(var self, _ key: K, _ value: V) -> V;
 }
 
 pub impl<K, V> nv::op::get for TreeMap<K, V> when K: nv::op::Ordered {
@@ -934,6 +1005,296 @@ pub impl<T> nv::op::Hashable for LinkedList<T> when T: nv::op::Hashable {
     function hash(self, into var hasher: nv::op::Hasher) -> Unit {
         for item in self {
             item.hash(into: &hasher);
+        }
+    }
+}
+
+
+
+
+pub trait SetView<T>: Set<T> {
+    function is_empty(self) -> Bool;
+}
+
+pub impl<T> SetView<T> for HashSet<T> when T: nv::op::Hashable {
+    function is_empty(self) -> Bool {
+        not(less_than(0, self.size()))
+    }
+}
+
+pub impl<T> SetView<T> for IndexSet<T> when T: nv::op::Hashable {
+    function is_empty(self) -> Bool {
+        not(less_than(0, self.size()))
+    }
+}
+
+pub impl<T> SetView<T> for TreeSet<T> when T: nv::op::Ordered {
+    function is_empty(self) -> Bool {
+        not(less_than(0, self.size()))
+    }
+}
+
+
+pub trait MapView<K, V>: Map<K, V> {
+    function is_empty(self) -> Bool;
+    function contains_key(self, _ key: K) -> Bool;
+    function keys(self) -> Vec<K>;
+    function values(self) -> Vec<V>;
+    function extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit;
+}
+
+pub impl<K, V> MapView<K, V> for HashMap<K, V> when K: nv::op::Hashable {
+    function is_empty(self) -> Bool {
+        not(less_than(0, self.size()))
+    }
+
+    function contains_key(self, _ key: K) -> Bool {
+        match self.get(key) {
+            .Some(_) -> true,
+            .None -> false,
+        }
+    }
+
+    function keys(self) -> Vec<K> {
+        var out: Vec<K> = [];
+        for entry in self {
+            out.push(entry.key);
+        }
+        out
+    }
+
+    function values(self) -> Vec<V> {
+        var out: Vec<V> = [];
+        for entry in self {
+            out.push(entry.value);
+        }
+        out
+    }
+
+    function extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
+        for entry in entries {
+            self.insert(entry.key, entry.value);
+        }
+    }
+}
+
+pub impl<K, V> MapView<K, V> for IndexMap<K, V> when K: nv::op::Hashable {
+    function is_empty(self) -> Bool {
+        not(less_than(0, self.size()))
+    }
+
+    function contains_key(self, _ key: K) -> Bool {
+        match self.get(key) {
+            .Some(_) -> true,
+            .None -> false,
+        }
+    }
+
+    function keys(self) -> Vec<K> {
+        var out: Vec<K> = [];
+        for entry in self {
+            out.push(entry.key);
+        }
+        out
+    }
+
+    function values(self) -> Vec<V> {
+        var out: Vec<V> = [];
+        for entry in self {
+            out.push(entry.value);
+        }
+        out
+    }
+
+    function extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
+        for entry in entries {
+            self.insert(entry.key, entry.value);
+        }
+    }
+}
+
+pub impl<K, V> MapView<K, V> for TreeMap<K, V> when K: nv::op::Ordered {
+    function is_empty(self) -> Bool {
+        not(less_than(0, self.size()))
+    }
+
+    function contains_key(self, _ key: K) -> Bool {
+        match self.get(key) {
+            .Some(_) -> true,
+            .None -> false,
+        }
+    }
+
+    function keys(self) -> Vec<K> {
+        var out: Vec<K> = [];
+        for entry in self {
+            out.push(entry.key);
+        }
+        out
+    }
+
+    function values(self) -> Vec<V> {
+        var out: Vec<V> = [];
+        for entry in self {
+            out.push(entry.value);
+        }
+        out
+    }
+
+    function extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
+        for entry in entries {
+            self.insert(entry.key, entry.value);
+        }
+    }
+}
+
+
+pub impl<K, V> nv::op::Equatable for Entry<K, V>
+when K: nv::op::Equatable, V: nv::op::Equatable {
+    function equals(self, _ rhs: Entry<K, V>) -> Bool {
+        if not(nv::op::equals(self.key, rhs.key)) {
+            return false
+        };
+        nv::op::equals(self.value, rhs.value)
+    }
+}
+
+pub impl<K, V> nv::op::Hashable for Entry<K, V>
+when K: nv::op::Hashable, V: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        self.key.hash(into: &hasher);
+        self.value.hash(into: &hasher);
+    }
+}
+
+pub impl<T> nv::op::Equatable for HashSet<T> when T: nv::op::Hashable {
+    function equals(self, _ rhs: HashSet<T>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        for item in self {
+            if not(rhs.contains(item)) {
+                return false
+            };
+        }
+        true
+    }
+}
+
+pub impl<T> nv::op::Equatable for IndexSet<T> when T: nv::op::Hashable {
+    function equals(self, _ rhs: IndexSet<T>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        for item in self {
+            if not(rhs.contains(item)) {
+                return false
+            };
+        }
+        true
+    }
+}
+
+pub impl<T> nv::op::Hashable for IndexSet<T> when T: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        for item in self {
+            item.hash(into: &hasher);
+        }
+    }
+}
+
+pub impl<T> nv::op::Equatable for TreeSet<T> when T: nv::op::Ordered {
+    function equals(self, _ rhs: TreeSet<T>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        for item in self {
+            if not(rhs.contains(item)) {
+                return false
+            };
+        }
+        true
+    }
+}
+
+pub impl<T> nv::op::Hashable for TreeSet<T> when T: nv::op::Ordered, T: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        for item in self {
+            item.hash(into: &hasher);
+        }
+    }
+}
+
+pub impl<K, V> nv::op::Equatable for HashMap<K, V>
+when K: nv::op::Hashable, V: nv::op::Equatable {
+    function equals(self, _ rhs: HashMap<K, V>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        for entry in self {
+            match rhs.get(entry.key) {
+                .Some(value) -> if not(nv::op::equals(entry.value, value)) {
+                    return false
+                },
+                .None -> return false,
+            };
+        }
+        true
+    }
+}
+
+pub impl<K, V> nv::op::Equatable for IndexMap<K, V>
+when K: nv::op::Hashable, V: nv::op::Equatable {
+    function equals(self, _ rhs: IndexMap<K, V>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        for entry in self {
+            match rhs.get(entry.key) {
+                .Some(value) -> if not(nv::op::equals(entry.value, value)) {
+                    return false
+                },
+                .None -> return false,
+            };
+        }
+        true
+    }
+}
+
+pub impl<K, V> nv::op::Hashable for IndexMap<K, V>
+when K: nv::op::Hashable, V: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        for entry in self {
+            entry.key.hash(into: &hasher);
+            entry.value.hash(into: &hasher);
+        }
+    }
+}
+
+pub impl<K, V> nv::op::Equatable for TreeMap<K, V>
+when K: nv::op::Ordered, V: nv::op::Equatable {
+    function equals(self, _ rhs: TreeMap<K, V>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        for entry in self {
+            match rhs.get(entry.key) {
+                .Some(value) -> if not(nv::op::equals(entry.value, value)) {
+                    return false
+                },
+                .None -> return false,
+            };
+        }
+        true
+    }
+}
+
+pub impl<K, V> nv::op::Hashable for TreeMap<K, V>
+when K: nv::op::Ordered, K: nv::op::Hashable, V: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        for entry in self {
+            entry.key.hash(into: &hasher);
+            entry.value.hash(into: &hasher);
         }
     }
 }

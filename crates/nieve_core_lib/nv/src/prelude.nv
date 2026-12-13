@@ -4,7 +4,7 @@
 #![scope::export(nv::core, types: [Bool, Unit, Never, Any, NonSuspending, Infallible])]
 #![scope::export(nv::text, types: [String, Char, Grapheme, Bytes, Markdown, Display, Debug, InterpolationBuilder, FromInterpolation, InterpolationSegments, SegmentPosition, SegmentError])]
 #![scope::export(nv::text, members: [debug])]
-#![scope::export(nv::collections, types: [Collection, List, Set, Map, FromElements, FromEntries, Vec, Deque, LinkedList, HashMap, IndexMap, TreeMap, HashSet, IndexSet, TreeSet, Entry])]
+#![scope::export(nv::collections, types: [Collection, List, Set, SetView, Map, MapView, FromElements, FromEntries, Vec, Deque, LinkedList, HashMap, IndexMap, TreeMap, HashSet, IndexSet, TreeSet, Entry])]
 #![scope::export(nv::iter, types: [Iterator, Iterable])]
 #![scope::export(nv::outcome, types: [Option, Result, Report, Exit, Cause])]
 #![scope::export(nv::op, members: [add, subtract, divide, less_than])]
