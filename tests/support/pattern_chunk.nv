@@ -1,0 +1,17 @@
+enum Number {
+    Present(Int),
+    Empty,
+}
+
+function main() -> Int {
+    let value: Number = .Present(42);
+    if let .Present(number) as present = value {
+        match present {
+            .Present(42) -> number,
+            .Present(_) -> 0,
+            .Empty -> 1,
+        }
+    } else {
+        2
+    }
+}

@@ -127,17 +127,7 @@ impl Snapshot {
         limits: RunLimits,
     ) -> Result<Result<RunValue, RunError>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
-            let arguments = match entry_parameter_count(&self.db, package, file, entry)? {
-                0 => Vec::new(),
-                1 => vec![RunValue::List(
-                    argv.into_iter().map(RunValue::String).collect(),
-                )],
-                count => {
-                    return Err(RunError::InvalidEntry(format!(
-                        "`{entry}` takes {count} parameters; use typed run arguments"
-                    )));
-                }
-            };
+            let arguments = bind_argv(&self.db, package, file, entry, argv)?;
             let required = db::required_ops(&self.db, package, file, entry)?;
             let missing = db::missing_ops(&required, host.implemented_ops());
             if !missing.is_empty() {
@@ -147,6 +137,43 @@ impl Snapshot {
             }
             db::run_entry(&self.db, package, file, entry, arguments, host, limits)
         }))
+    }
+    /// Run the embedding argv convention on FuseVM for differential tests.
+    #[doc(hidden)]
+    pub fn run_argv_vm(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+        entry: &str,
+        argv: Vec<String>,
+        host: &mut dyn Host,
+        limits: RunLimits,
+    ) -> Result<Result<RunValue, RunError>, Cancelled> {
+        let arguments = Cancelled::catch(AssertUnwindSafe(|| {
+            bind_argv(&self.db, package, file, entry, argv)
+        }))?;
+        match arguments {
+            Ok(arguments) => self.run_vm(package, file, entry, arguments, host, limits),
+            Err(error) => Ok(Err(error)),
+        }
+    }
+}
+
+fn bind_argv(
+    db: &dyn db::Db,
+    package: PackageData,
+    file: SourceFile,
+    entry: &str,
+    argv: Vec<String>,
+) -> Result<Vec<RunValue>, RunError> {
+    match entry_parameter_count(db, package, file, entry)? {
+        0 => Ok(Vec::new()),
+        1 => Ok(vec![RunValue::List(
+            argv.into_iter().map(RunValue::String).collect(),
+        )]),
+        count => Err(RunError::InvalidEntry(format!(
+            "`{entry}` takes {count} parameters; use typed run arguments"
+        ))),
     }
 }
 

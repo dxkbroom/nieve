@@ -488,3 +488,53 @@ fn the_syntax_tree_of_a_loaded_script_is_printable() {
     let tree = engine.syntax_tree("joined.nv").unwrap();
     assert!(tree.contains("function_declaration"), "{tree}");
 }
+
+#[test]
+fn compiled_scripts_match_embedding_and_argv_behavior() {
+    use nieve_embed::{RunLimits, RunValue};
+
+    let mut engine = engine();
+    engine.load("joined.nv", JOINED);
+    engine.load(
+        "argument_count.nv",
+        indoc! {r#"
+            function main(args: List<String>) -> Int {
+                var count = 0;
+                for _ in args { count = add(count, 1); }
+                count
+            }
+        "#},
+    );
+    let mut tree_host = Recorder::default();
+    let mut vm_host = Recorder::default();
+    for _ in 0..2 {
+        assert_eq!(
+            engine.call(
+                "joined.nv",
+                "joined",
+                Vec::new(),
+                &mut tree_host,
+                RunLimits::default()
+            ),
+            engine.call_vm(
+                "joined.nv",
+                "joined",
+                Vec::new(),
+                &mut vm_host,
+                RunLimits::default()
+            )
+        );
+    }
+    assert_eq!(tree_host.calls, vm_host.calls);
+    let arguments = vec!["a".into(), "b".into()];
+    assert_eq!(
+        engine.call_vm(
+            "argument_count.nv",
+            "main",
+            arguments,
+            &mut vm_host,
+            RunLimits::default()
+        ),
+        Ok(RunValue::Int(2))
+    );
+}

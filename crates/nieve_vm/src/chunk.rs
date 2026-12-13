@@ -36,6 +36,8 @@ pub const NV_END_CATCH: u16 = NV_EXT_BASE + 10;
 pub const NV_THROW: u16 = NV_EXT_BASE + 11;
 pub const NV_STORE_FIELD: u16 = NV_EXT_BASE + 12;
 pub const NV_IS_OMITTED: u16 = NV_EXT_BASE + 13;
+pub const NV_PATTERN_EQUALS: u16 = NV_EXT_BASE + 14;
+pub const NV_MATCH_FAILURE: u16 = NV_EXT_BASE + 15;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -355,6 +357,9 @@ fn emit_op(
             }
         },
         IrOp::BeginCatch { .. } => unreachable!("catch starts are recorded during block emission"),
+        IrOp::MatchFailure => {
+            builder.emit(Op::ExtendedWide(NV_MATCH_FAILURE, 0), 1);
+        }
         IrOp::EndCatch => {
             builder.emit(Op::ExtendedWide(NV_END_CATCH, 0), 1);
         }
@@ -402,6 +407,7 @@ fn emit_op(
                         "list_len" => NV_LIST_LEN,
                         "list_get" => NV_LIST_GET,
                         "is_omitted" => NV_IS_OMITTED,
+                        "pattern.equals" => NV_PATTERN_EQUALS,
                         "control.throw" | "control.throw_report" => NV_THROW,
                         name if is_text_intrinsic(name) => NV_HOST_CALL,
                         _ => {
@@ -459,10 +465,19 @@ fn emit_op(
             builder.emit(Op::ExtendedWide(NV_RECORD, fields.len() << 16 | id), 1);
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
-        IrOp::Variant { dest, name, fields } => {
+        IrOp::Variant {
+            dest,
+            name,
+            owner,
+            fields,
+        } => {
             let tag =
                 builder.add_constant(Value::Str(std::sync::Arc::new(name.as_str().to_owned())));
             builder.emit(Op::LoadConst(tag), 1);
+            let owner = builder.add_constant(
+                owner.map_or(Value::Undef, |owner| Value::str(owner.as_str().to_owned())),
+            );
+            builder.emit(Op::LoadConst(owner), 1);
             for (label, value) in fields {
                 let label = label.map(|n| n.as_str().to_owned()).unwrap_or_default();
                 let label_idx = builder.add_constant(Value::Str(std::sync::Arc::new(label)));
@@ -517,6 +532,7 @@ fn emit_op(
         IrOp::MatchTag {
             scrutinee,
             tag,
+            owner,
             then_block,
             else_block,
         } => {
@@ -524,6 +540,10 @@ fn emit_op(
             let tag_idx =
                 builder.add_constant(Value::Str(std::sync::Arc::new(tag.as_str().to_owned())));
             builder.emit(Op::LoadConst(tag_idx), 1);
+            let owner = builder.add_constant(
+                owner.map_or(Value::Undef, |owner| Value::str(owner.as_str().to_owned())),
+            );
+            builder.emit(Op::LoadConst(owner), 1);
             builder.emit(Op::ExtendedWide(NV_MATCH_TAG, 0), 1);
             let jump_else = builder.emit(Op::JumpIfFalse(0), 1);
             pending_jumps.push((jump_else, *else_block));
@@ -699,9 +719,11 @@ fn op_names(op: &IrOp) -> Vec<Name> {
         IrOp::Jump { args, .. } => args.clone(),
         IrOp::Return { value } => value.iter().copied().collect(),
         IrOp::MatchTag { scrutinee, .. } => vec![*scrutinee],
-        IrOp::FuelCheck | IrOp::Unsupported(_) | IrOp::BeginCatch { .. } | IrOp::EndCatch => {
-            Vec::new()
-        }
+        IrOp::FuelCheck
+        | IrOp::MatchFailure
+        | IrOp::Unsupported(_)
+        | IrOp::BeginCatch { .. }
+        | IrOp::EndCatch => Vec::new(),
     }
 }
 

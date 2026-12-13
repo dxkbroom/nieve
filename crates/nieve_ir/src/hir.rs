@@ -95,6 +95,7 @@ pub enum HirExprKind {
     /// Enum variant construction: tag plus ordered fields (labels optional).
     Variant {
         name: Name,
+        owner: Option<Name>,
         fields: Vec<(Option<Name>, HirExpr)>,
     },
     /// `Vec` / list literal (homogeneous; type is checked earlier).
@@ -133,12 +134,14 @@ pub struct HirMatchArm {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HirPattern {
+    Alias(Name, Box<HirPattern>),
     Wildcard,
     Bind(Name),
     Literal(HirLiteral),
     /// Variant / path pattern. `rest` means `..` ignored remaining fields.
     Variant {
         name: Name,
+        owner: Option<Name>,
         fields: Vec<HirPatternField>,
         rest: bool,
     },
@@ -193,7 +196,7 @@ pub enum HirStmt {
         body: HirExpr,
     },
     For {
-        name: Name,
+        pattern: HirPattern,
         iterable: HirExpr,
         iterator: Option<HirIterator>,
         body: HirExpr,
@@ -295,7 +298,7 @@ fn dump_expr(out: &mut String, expr: &HirExpr, indent: usize) {
                 dump_expr(out, value, indent + 2);
             }
         }
-        HirExprKind::Variant { name, fields } => {
+        HirExprKind::Variant { name, fields, .. } => {
             let _ = writeln!(out, "{pad}variant {}", name.as_str());
             for (label, value) in fields {
                 let label = label.as_ref().map(|n| n.as_str()).unwrap_or("_");
@@ -377,12 +380,12 @@ fn dump_stmt(out: &mut String, stmt: &HirStmt, indent: usize) {
             dump_expr(out, body, indent + 2);
         }
         HirStmt::For {
-            name,
+            pattern,
             iterable,
             iterator,
             body,
         } => {
-            let _ = writeln!(out, "{pad}for {}", name.as_str());
+            let _ = writeln!(out, "{pad}for {}", format_pattern(pattern));
             if let Some(iterator) = iterator {
                 let _ = writeln!(out, "{pad}  next {}", iterator.next);
             }
@@ -413,10 +416,14 @@ fn format_literal(lit: &HirLiteral) -> String {
 
 fn format_pattern(pattern: &HirPattern) -> String {
     match pattern {
+        HirPattern::Alias(name, pattern) => format!("{name} @ {}", format_pattern(pattern)),
+
         HirPattern::Wildcard => "_".into(),
         HirPattern::Bind(name) => name.as_str().to_owned(),
         HirPattern::Literal(lit) => format_literal(lit),
-        HirPattern::Variant { name, fields, rest } => {
+        HirPattern::Variant {
+            name, fields, rest, ..
+        } => {
             let fields: Vec<_> = fields
                 .iter()
                 .map(|field| {

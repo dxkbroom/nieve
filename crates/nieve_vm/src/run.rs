@@ -18,9 +18,9 @@ use nieve_ir::lower_function;
 
 use crate::chunk::{
     CallDescriptor, CompiledChunk, MAP_TAG, NV_BEGIN_CATCH, NV_END_CATCH, NV_FIELD, NV_HOST_CALL,
-    NV_IS_OMITTED, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_TAG, NV_NUMERIC, NV_RECORD, NV_SCALAR_OBJECT,
-    NV_STORE_FIELD, NV_THROW, NV_VARIANT, NumericExtension, OMITTED_TAG, ScalarObject,
-    lower_module,
+    NV_IS_OMITTED, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_FAILURE, NV_MATCH_TAG, NV_NUMERIC,
+    NV_PATTERN_EQUALS, NV_RECORD, NV_SCALAR_OBJECT, NV_STORE_FIELD, NV_THROW, NV_VARIANT,
+    NumericExtension, OMITTED_TAG, ScalarObject, lower_module,
 };
 
 #[derive(Default)]
@@ -150,6 +150,16 @@ pub fn run_compiled(
             *pending_for_handler.lock().unwrap() = Some(PendingHost { descriptor, args });
             vm.request_halt();
         }
+        NV_PATTERN_EQUALS => {
+            let right = vm.pop();
+            let left = vm.pop();
+            vm.push(Value::Bool(left == right));
+        }
+        NV_MATCH_FAILURE => {
+            *fail_for_handler.lock().unwrap() =
+                Some(RunError::Failed("no match arm matched".into()));
+            vm.request_halt();
+        }
         NV_IS_OMITTED => {
             let value = vm.pop();
             vm.push(Value::Bool(matches!(value, Value::Status(OMITTED_TAG))));
@@ -193,12 +203,18 @@ pub fn run_compiled(
             }
         }
         NV_MATCH_TAG => {
-            let tag = match vm.pop() {
-                Value::Str(s) => (*s).clone(),
-                other => other.as_str_cow().into_owned(),
+            let owner = vm.pop();
+            let tag = vm.pop();
+            let scrutinee = vm.pop();
+            let name = tag.as_str_cow();
+            let expected = if let Value::Str(owner) = &owner {
+                Some(owner.as_str())
+            } else {
+                None
             };
-            let scrut = vm.pop();
-            let matched = variant_tag(&scrut) == Some(tag.as_str());
+            let matched = variant_tag(&scrutinee).is_some_and(|(tag, actual)| {
+                tag == name && (expected.is_none() || actual.is_none() || expected == actual)
+            });
             vm.push(Value::Bool(matched));
         }
         NV_VARIANT => {
@@ -213,11 +229,15 @@ pub fn run_compiled(
                 fields.push((label, value));
             }
             fields.reverse();
+            let owner = match vm.pop() {
+                Value::Str(owner) => Some(owner),
+                _ => None,
+            };
             let tag = match vm.pop() {
                 Value::Str(s) => (*s).clone(),
                 other => other.as_str_cow().into_owned(),
             };
-            vm.push(make_variant(tag, fields));
+            vm.push(make_typed_variant(tag, owner, fields));
         }
         NV_RECORD => {
             let field_count = payload >> 16;
@@ -608,7 +628,7 @@ fn to_text_arg(value: Value, objects: &[ScalarObject]) -> Result<TextIntrinsicVa
             ScalarObject::Bytes(value) => Text::Bytes(value.clone()),
         },
         value @ Value::Array(_) => {
-            Text::Variant(variant_tag(&value).ok_or_else(invalid)?.to_owned())
+            Text::Variant(variant_tag(&value).ok_or_else(invalid)?.0.to_owned())
         }
         _ => return Err(invalid()),
     })
@@ -655,7 +675,24 @@ const VARIANT_TAG: i32 = 0;
 const RECORD_TAG: i32 = 1;
 
 fn make_variant(tag: String, fields: Vec<(String, Value)>) -> Value {
-    make_aggregate(VARIANT_TAG, tag, fields)
+    make_typed_variant(tag, None, fields)
+}
+
+fn make_typed_variant(
+    tag: String,
+    owner: Option<Arc<String>>,
+    fields: Vec<(String, Value)>,
+) -> Value {
+    let mut items = vec![
+        Value::Status(VARIANT_TAG),
+        Value::str(tag),
+        owner.map_or(Value::Undef, Value::Str),
+    ];
+    for (label, value) in fields {
+        items.push(Value::str(label));
+        items.push(value);
+    }
+    Value::array(items)
 }
 
 fn make_record(type_name: String, fields: Vec<(String, Value)>) -> Value {
@@ -671,10 +708,16 @@ fn make_aggregate(kind: i32, name: String, fields: Vec<(String, Value)>) -> Valu
     Value::array(items)
 }
 
-fn variant_tag(value: &Value) -> Option<&str> {
+fn variant_tag(value: &Value) -> Option<(&str, Option<&str>)> {
     match value {
         Value::Array(items) => match items.as_slice() {
-            [Value::Status(VARIANT_TAG), Value::Str(tag), ..] => Some(tag),
+            [Value::Status(VARIANT_TAG), Value::Str(tag), owner, ..] => {
+                let owner = match owner {
+                    Value::Str(owner) => Some(owner.as_str()),
+                    _ => None,
+                };
+                Some((tag.as_str(), owner))
+            }
             _ => None,
         },
         _ => None,
@@ -684,13 +727,10 @@ fn variant_tag(value: &Value) -> Option<&str> {
 fn field_get(base: &Value, name: &str) -> Value {
     match base {
         Value::Array(items) => {
-            let [
-                Value::Status(RECORD_TAG | VARIANT_TAG),
-                Value::Str(_),
-                fields @ ..,
-            ] = items.as_slice()
-            else {
-                return Value::Undef;
+            let fields = match items.as_slice() {
+                [Value::Status(RECORD_TAG), Value::Str(_), fields @ ..]
+                | [Value::Status(VARIANT_TAG), Value::Str(_), _, fields @ ..] => fields,
+                _ => return Value::Undef,
             };
             let position = name
                 .strip_prefix('_')
@@ -717,13 +757,10 @@ fn field_store(mut base: Value, name: &str, value: Value) -> Result<Value, RunEr
     let Value::Array(items) = &mut base else {
         return Err(invalid());
     };
-    let [
-        Value::Status(RECORD_TAG | VARIANT_TAG),
-        Value::Str(_),
-        fields @ ..,
-    ] = Arc::make_mut(items).as_mut_slice()
-    else {
-        return Err(invalid());
+    let fields = match Arc::make_mut(items).as_mut_slice() {
+        [Value::Status(RECORD_TAG), Value::Str(_), fields @ ..]
+        | [Value::Status(VARIANT_TAG), Value::Str(_), _, fields @ ..] => fields,
+        _ => return Err(invalid()),
     };
     let (fields, _) = fields.as_chunks_mut::<2>();
     let field = fields
@@ -827,7 +864,7 @@ fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, 
                     })
                     .collect::<Result<_, RunError>>()?,
             },
-            [Value::Status(VARIANT_TAG), Value::Str(name), fields @ ..] => RunValue::Variant {
+            [Value::Status(VARIANT_TAG), Value::Str(name), _, fields @ ..] => RunValue::Variant {
                 name: name.as_ref().clone(),
                 arguments: fields
                     .as_chunks::<2>()

@@ -355,3 +355,46 @@ fn interpolation_uses_defaults_and_builder_writebacks() {
         }
     );
 }
+
+#[test]
+fn nested_match_patterns_and_guards_match_both_engines() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/match_patterns.nv"
+    ));
+    let tree = run_engine(path, &[], false);
+    assert_eq!(tree.status, Some(0), "{tree:?}");
+    assert_eq!(tree, run_engine(path, &[], true));
+}
+
+#[test]
+fn vm_runs_if_let_with_typed_variants() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/if_let_patterns.nv"
+    ));
+    assert_eq!(
+        run_engine(path, &[], true),
+        Capture {
+            status: Some(0),
+            stdout: "4\n0\n1\n20\n30\n9\nmatch\n".into(),
+            stderr: String::new(),
+        }
+    );
+}
+
+#[test]
+fn vm_runs_option_and_result_methods() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/outcome_methods.nv"
+    ));
+    assert_eq!(
+        run_engine(path, &[], true),
+        Capture {
+            status: Some(0),
+            stdout: "true\ntrue\n2\n9\ntrue\ntrue\n4\nbad\n".into(),
+            stderr: String::new(),
+        }
+    );
+}

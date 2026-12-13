@@ -9,7 +9,7 @@ use nieve_ir::hir::{
 };
 use smol_str::SmolStr;
 
-use super::model::{BodyKey, DefKey, FunctionInfo, ItemKind, SemanticModel};
+use super::model::{BodyKey, DefKey, FunctionInfo, ItemKey, ItemKind, SemanticModel};
 use super::{FunctionSignature, expression_span};
 use crate::ast::{self, BindingKind, Expr, JumpKind, Statement};
 use crate::eval::{self, Value};
@@ -31,6 +31,7 @@ pub(crate) fn lower_function(
 ) -> HirFunction {
     let mut context = Lowering {
         model,
+        record_owner: info.owner.map(|owner| owner.name),
         evaluate,
         resolve_target,
     };
@@ -48,6 +49,7 @@ pub(crate) fn lower_function(
                     expression,
                     &mut Lowering {
                         model,
+                        record_owner: context.record_owner,
                         evaluate: context.evaluate,
                         resolve_target: context.resolve_target,
                     },
@@ -67,6 +69,7 @@ pub(crate) fn lower_function(
 
 struct Lowering<'a> {
     model: &'a SemanticModel,
+    record_owner: Option<Name>,
     evaluate: &'a eval::Evaluate<'a>,
     resolve_target: &'a mut dyn FnMut(BodyKey) -> Option<HirCallTarget>,
 }
@@ -123,14 +126,7 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
             }
         }
         Statement::For(loop_) if loop_.label.is_none() => match (&loop_.pattern, &loop_.iterable) {
-            (
-                Some(ast::Pattern {
-                    kind: ast::PatternKind::Bind(name),
-                    alias: None,
-                    ..
-                }),
-                Some(iterable),
-            ) => {
+            (Some(pattern), Some(iterable)) => {
                 let span = expression_span(iterable);
                 let mut methods = context
                     .model
@@ -149,7 +145,7 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
                     None => None,
                 };
                 HirStmt::For {
-                    name: name.text,
+                    pattern: lower_pattern(pattern, context.model),
                     iterable: lower_expr(iterable, context),
                     iterator,
                     body: lower_block(&loop_.body, context),
@@ -177,21 +173,30 @@ fn lower_place(expression: &Expr) -> Option<HirPlace> {
     }
 }
 
-fn resolved_variant(model: &SemanticModel, name: &ast::Text) -> Option<Name> {
+fn resolved_variant(model: &SemanticModel, name: &ast::Text) -> Option<(Name, Name)> {
     model.references.iter().find_map(|reference| {
-        if reference.span != name.span {
+        if reference.span.end != name.span.end || reference.span.start < name.span.start {
             return None;
         }
         match reference.target {
-            DefKey::Variant { name, .. } => Some(name),
+            DefKey::Variant { name, owner } => Some((name, enum_owner(owner))),
             DefKey::Item(owner) if owner.kind == ItemKind::Enum => name
                 .text
                 .as_str()
                 .rsplit_once("::")
-                .map(|(_, name)| Name::new(name)),
+                .map(|(_, name)| (Name::new(name), enum_owner(owner))),
             _ => None,
         }
     })
+}
+
+fn enum_owner(owner: ItemKey) -> Name {
+    Name::new(&format!(
+        "{}::{}#{}",
+        owner.file.index(),
+        owner.name,
+        owner.ordinal
+    ))
 }
 
 fn evaluated_literal(value: Value) -> Option<HirLiteral> {
@@ -256,8 +261,9 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             None => HirExprKind::Unsupported(SmolStr::new_static("interpolated string")),
         },
         Expr::Name(name) => match resolved_variant(context.model, name) {
-            Some(name) => HirExprKind::Variant {
+            Some((name, owner)) => HirExprKind::Variant {
                 name,
+                owner: Some(owner),
                 fields: Vec::new(),
             },
             None => HirExprKind::Local(name.text),
@@ -281,6 +287,33 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
         Expr::Block(block) => return lower_block(block, context),
         Expr::If {
             condition,
+            pattern: Some(pattern),
+            then_branch,
+            else_branch,
+            ..
+        } => HirExprKind::Match {
+            scrutinee: Box::new(lower_expr(condition, context)),
+            arms: vec![
+                HirMatchArm {
+                    pattern: lower_pattern(pattern, context.model),
+                    guard: None,
+                    body: lower_block(then_branch, context),
+                },
+                HirMatchArm {
+                    pattern: HirPattern::Wildcard,
+                    guard: None,
+                    body: else_branch
+                        .as_deref()
+                        .map(|block| lower_block(block, context))
+                        .unwrap_or_else(|| HirExpr {
+                            span: span.clone(),
+                            kind: HirExprKind::Literal(HirLiteral::Unit),
+                        }),
+                },
+            ],
+        },
+        Expr::If {
+            condition,
             pattern: None,
             then_branch,
             else_branch,
@@ -302,7 +335,7 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                     pattern: arm
                         .pattern
                         .as_ref()
-                        .map(lower_pattern)
+                        .map(|pattern| lower_pattern(pattern, context.model))
                         .unwrap_or(HirPattern::Wildcard),
                     guard: arm.guard.as_ref().map(|guard| lower_expr(guard, context)),
                     body: arm
@@ -341,13 +374,14 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             }
         }
         Expr::Construct { arguments, .. } => HirExprKind::Record {
-            type_name: None,
+            type_name: context.record_owner.map(|name| name.as_str().into()),
             fields: lower_labeled_fields(arguments, context),
         },
         Expr::VariantShorthand {
             name, arguments, ..
         } => HirExprKind::Variant {
             name: name.text,
+            owner: resolved_variant(context.model, name).map(|(_, owner)| owner),
             fields: arguments
                 .as_ref()
                 .map(|arguments| lower_optional_labeled_fields(arguments, context))
@@ -389,12 +423,13 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             ..
         } => {
             if let Expr::Name(callee) = callee.as_ref()
-                && let Some(name) = resolved_variant(context.model, callee)
+                && let Some((name, owner)) = resolved_variant(context.model, callee)
             {
                 return HirExpr {
                     span,
                     kind: HirExprKind::Variant {
                         name,
+                        owner: Some(owner),
                         fields: lower_optional_labeled_fields(arguments, context),
                     },
                 };
@@ -585,8 +620,8 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
     HirExpr { span, kind }
 }
 
-fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
-    match &pattern.kind {
+fn lower_pattern(pattern: &ast::Pattern, model: &SemanticModel) -> HirPattern {
+    let matched = match &pattern.kind {
         ast::PatternKind::Wildcard => HirPattern::Wildcard,
         ast::PatternKind::Bind(name) => HirPattern::Bind(name.text),
         ast::PatternKind::Unit => HirPattern::Literal(HirLiteral::Unit),
@@ -604,7 +639,14 @@ fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
             rest,
             ..
         } => HirPattern::Variant {
-            name: name.text,
+            owner: resolved_variant(model, name).map(|(_, owner)| owner),
+            name: Name::new(
+                name.text
+                    .as_str()
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or(name.text.as_str()),
+            ),
             fields: arguments
                 .as_ref()
                 .map(|arguments| {
@@ -615,7 +657,7 @@ fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
                             pattern: argument
                                 .pattern
                                 .as_ref()
-                                .map(lower_pattern)
+                                .map(|pattern| lower_pattern(pattern, model))
                                 .unwrap_or(HirPattern::Wildcard),
                         })
                         .collect()
@@ -624,10 +666,21 @@ fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
             rest: *rest,
         },
         ast::PatternKind::Path(name) => HirPattern::Variant {
-            name: name.text,
+            owner: resolved_variant(model, name).map(|(_, owner)| owner),
+            name: Name::new(
+                name.text
+                    .as_str()
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or(name.text.as_str()),
+            ),
             fields: Vec::new(),
             rest: false,
         },
+    };
+    match &pattern.alias {
+        Some(alias) => HirPattern::Alias(alias.text, Box::new(matched)),
+        None => matched,
     }
 }
 

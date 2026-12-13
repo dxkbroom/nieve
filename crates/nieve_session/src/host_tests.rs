@@ -745,3 +745,56 @@ fn vm_runs_the_host_iterator_protocol() {
     assert_eq!(value, Ok(RunValue::Int(2)));
     assert_eq!(host.calls, ["open_lines", "next", "next", "next"]);
 }
+
+#[test]
+fn vm_passes_map_values_to_and_from_hosts() {
+    use crate::{CallableKey, Host, RunLimits, RunValue};
+
+    struct Echo;
+    impl Host for Echo {
+        fn implemented_ops(&self) -> &[&str] {
+            &["world.echo"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            assert_eq!(function.name, "echo");
+            let [argument]: [RunValue; 1] =
+                arguments.try_into().map_err(|_| "expected one argument")?;
+            assert!(matches!(argument, RunValue::Map(_)));
+            Ok(argument)
+        }
+    }
+
+    let mut session = Session::new();
+    session
+        .set_host_api(engine(
+            "pub function echo(_ value: HashMap<String, Int>) -> HashMap<String, Int>;",
+        ))
+        .unwrap();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+        #![scope::import(engine::world, members: [echo])]
+
+        function main(_ value: HashMap<String, Int>) -> HashMap<String, Int> {
+            echo(value)
+        }
+    "#},
+    );
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    let map = RunValue::Map(vec![(RunValue::String("key".into()), RunValue::Int(42))]);
+    let limits = RunLimits::default();
+    let tree = snapshot
+        .run(package, file, "main", vec![map.clone()], &mut Echo, limits)
+        .unwrap();
+    let vm = snapshot
+        .run_vm(package, file, "main", vec![map.clone()], &mut Echo, limits)
+        .unwrap();
+    assert_eq!(tree, Ok(map));
+    assert_eq!(vm, tree);
+}

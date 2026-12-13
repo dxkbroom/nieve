@@ -1,0 +1,20 @@
+#![scope::import(sys::io, members: [println])]
+
+function main() -> Unit {
+    let present: Option<Int> = .Some(2);
+    let absent: Option<Int> = .None;
+    println(present.is_some());
+    println(absent.is_none());
+    println(present.unwrap_or(9));
+    println(absent.unwrap_or(9));
+    let ok: Result<Int, String> = .Ok(3);
+    let broken: Result<Int, String> = .Err("bad");
+    println(ok.is_ok());
+    println(broken.is_err());
+    println(broken.unwrap_or(4));
+    let recovered = try { broken.or_throw() };
+    match recovered {
+        .Ok(value) -> println(value),
+        .Err(message) -> println(message),
+    };
+}

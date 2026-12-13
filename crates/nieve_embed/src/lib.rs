@@ -264,6 +264,31 @@ impl Engine {
         host: &mut dyn Host,
         limits: RunLimits,
     ) -> Result<RunValue, Error> {
+        self.call_impl(name, entry, arguments, host, limits, false)
+    }
+
+    /// Run a script on FuseVM during differential validation.
+    #[doc(hidden)]
+    pub fn call_vm(
+        &self,
+        name: &str,
+        entry: &str,
+        arguments: Vec<String>,
+        host: &mut dyn Host,
+        limits: RunLimits,
+    ) -> Result<RunValue, Error> {
+        self.call_impl(name, entry, arguments, host, limits, true)
+    }
+
+    fn call_impl(
+        &self,
+        name: &str,
+        entry: &str,
+        arguments: Vec<String>,
+        host: &mut dyn Host,
+        limits: RunLimits,
+        vm: bool,
+    ) -> Result<RunValue, Error> {
         let script = self.script(name)?;
         let errors = self.check(name)?.iter().filter(|d| d.is_error()).count();
         if errors > 0 {
@@ -272,9 +297,13 @@ impl Engine {
                 errors,
             });
         }
-        self.session
-            .snapshot()
-            .run_argv(script.unit, script.file, entry, arguments, host, limits)
+        let snapshot = self.session.snapshot();
+        let outcome = if vm {
+            snapshot.run_argv_vm(script.unit, script.file, entry, arguments, host, limits)
+        } else {
+            snapshot.run_argv(script.unit, script.file, entry, arguments, host, limits)
+        };
+        outcome
             .unwrap_or_else(|_| unreachable!("the engine is the only writer"))
             .map_err(Error::Run)
     }
