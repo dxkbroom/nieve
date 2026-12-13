@@ -1,14 +1,14 @@
 const MAX_UPLOAD_BYTES = 1073741824;
 
 pub struct InvalidRange {
-    offset: Int,
-    length: Int,
+    pub offset: Int,
+    pub length: Int,
 }
 
 pub struct UploadChunk {
-    let offset: Int,
-    let length: Int,
-    var attempts_made: Int = 0,
+    pub let offset: Int,
+    pub let length: Int,
+    pub var attempts_made: Int = 0,
 
     pub init(offset: Int, length: Int) throws InvalidRange {
         validate_chunk(offset: offset, length: length);

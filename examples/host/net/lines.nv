@@ -1,10 +1,10 @@
 pub struct IoError {
-    message: String,
+    pub message: String,
 }
 
 pub struct ParseError {
-    line: Int,
-    message: String,
+    pub line: Int,
+    pub message: String,
 }
 
 pub struct Blank {}
