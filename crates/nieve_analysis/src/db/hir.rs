@@ -46,15 +46,14 @@ pub fn linked_function_hir<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> L
         let info = body_callable(db, function).as_ref()?;
         let model = infer_body(db, function).0.as_ref()?;
         let signature = function_signature(db, function).as_ref()?;
-        let name = Name::new(signature.name.as_deref().unwrap_or("_"));
         let package = function.package(db);
         let hir = crate::semantic::lower_hir_function(
-            name,
             function_chunk_symbol(db, function),
-            signature.declared_type.clone(),
+            signature,
             info,
             block,
             model,
+            &|expression| super::evaluation::evaluate_in_package(db, package, expression),
             &mut |body| {
                 let callee = super::effects::function_for_body(db, package, body)?;
                 let symbol = function_chunk_symbol(db, callee);

@@ -147,6 +147,7 @@ pub enum HirLiteral {
     Unit,
     Bool(bool),
     Int(SmolStr),
+    WideUInt(u64),
     Float(SmolStr),
     String(SmolStr),
 }
@@ -361,6 +362,7 @@ fn format_literal(lit: &HirLiteral) -> String {
         HirLiteral::Unit => "literal unit".into(),
         HirLiteral::Bool(v) => format!("literal bool {v}"),
         HirLiteral::Int(v) => format!("literal int {v}"),
+        HirLiteral::WideUInt(v) => format!("literal uint64 {v}"),
         HirLiteral::Float(v) => format!("literal float {v}"),
         HirLiteral::String(v) => format!("literal string {v:?}"),
     }

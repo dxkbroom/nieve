@@ -179,6 +179,72 @@ fn fizzbuzz_fuel_and_speed() {
     );
 }
 
+#[test]
+fn numeric_intrinsics_match_tree_and_vm() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/numeric_intrinsics.nv"
+    ));
+    let tree = run_engine(path, &[], false);
+    assert_eq!(tree.status, Some(0), "{tree:?}");
+    assert_eq!(tree, run_engine(path, &[], true));
+}
+
+#[test]
+fn numeric_traps_match_tree_and_vm() {
+    use indoc::formatdoc;
+
+    let directory = std::env::temp_dir().join(format!("nieve-numeric-{}", std::process::id()));
+    std::fs::create_dir(&directory).expect("create numeric fixture directory");
+    struct Fixture(std::path::PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let fixture = Fixture(directory);
+    let path = fixture.0.join("numeric_trap.nv");
+
+    for (ty, max) in [
+        ("Int", "9223372036854775807"),
+        ("UInt8", "255"),
+        ("UInt64", "18446744073709551615"),
+    ] {
+        for (operator, left, right, message) in [
+            ("add", max, "1", "integer overflow"),
+            (
+                "subtract",
+                if ty == "Int" {
+                    "-9223372036854775808"
+                } else {
+                    "0"
+                },
+                "1",
+                "integer overflow",
+            ),
+            ("multiply", max, "2", "integer overflow"),
+            ("divide", max, "0", "division by zero"),
+        ] {
+            std::fs::write(
+                &path,
+                formatdoc! {r#"
+                    #![scope::import(sys::io, members: [println])]
+                    #![scope::import(nv::op, members: [multiply])]
+
+                    function main() -> Unit {{
+                        println({operator}(#:{ty}({left}), #:{ty}({right})));
+                    }}
+                "#},
+            )
+            .expect("write numeric trap");
+            let tree = run_engine(&path, &[], false);
+            assert_eq!(tree.status, Some(1), "{ty} {operator}: {tree:?}");
+            assert!(tree.stderr.contains(message), "{ty} {operator}: {tree:?}");
+            assert_eq!(tree, run_engine(&path, &[], true), "{ty} {operator}");
+        }
+    }
+}
+
 /// i64::MIN divided by -1 overflows. Both engines must report it as an arithmetic failure instead
 /// of the VM panicking in Rust integer division.
 #[test]

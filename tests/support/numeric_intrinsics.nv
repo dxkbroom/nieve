@@ -1,0 +1,60 @@
+#![scope::import(sys::io, members: [println])]
+#![scope::import(nv::control, members: [widen])]
+#![scope::import(nv::op, members: [multiply, equals, wrapping_add,
+    wrapping_subtract, wrapping_multiply, checked_add, checked_subtract, checked_multiply])]
+
+function byte_ops(_ left: UInt8, _ right: UInt8) -> Unit {
+    println(add(left, right));
+    println(subtract(left, right));
+    println(multiply(left, right));
+    println(divide(left, right));
+    println(equals(left, right));
+    println(less_than(right, left));
+}
+
+function uint_ops(_ max_int: UInt64, _ one: UInt64) -> Unit {
+    let high = add(max_int, one);
+    println(high);
+    println(subtract(high, one));
+    println(multiply(high, one));
+    println(divide(high, one));
+    println(equals(high, max_int));
+    println(less_than(max_int, high));
+}
+
+function main() -> Unit {
+    let byte_six = #:UInt8(6);
+    let byte_two = #:UInt8(2);
+    byte_ops(byte_six, byte_two);
+    let max_int = #:UInt64(9223372036854775807);
+    let one = #:UInt64(1);
+    uint_ops(max_int, one);
+    let max = #:UInt64(18446744073709551615);
+    println(max);
+    println(subtract(max, one));
+    println(wrapping_add(9223372036854775807, 1));
+    println(wrapping_subtract(subtract(0, 9223372036854775807), 2));
+    println(wrapping_multiply(9223372036854775807, 2));
+    match checked_add(3, 4) {
+        .Some(value) -> println(value),
+        .None -> println("none"),
+    };
+    match checked_subtract(3, 4) {
+        .Some(value) -> println(value),
+        .None -> println("none"),
+    };
+    match checked_multiply(9223372036854775807, 2) {
+        .Some(value) -> println(value),
+        .None -> println("none"),
+    };
+    println(add(1.25, 2.5));
+    println(subtract(1.25, 2.5));
+    println(multiply(1.25, 2.5));
+    println(divide(1.25, 2.5));
+    println(equals(1.25, 2.5));
+    println(less_than(1.25, 2.5));
+    println(divide(1.0, 0.0));
+    println(divide(0.0, 0.0));
+    println(widen<Any>(42));
+    println(#:Float32(0.1));
+}

@@ -781,7 +781,7 @@ impl LiteralCall {
         }
     }
 
-    fn expression(&self, span: Range<usize>) -> Expression {
+    pub(in crate::semantic) fn expression(&self, span: Range<usize>) -> Expression {
         Expression {
             span,
             kind: Kind::Literal(self.key, self.input.clone()),

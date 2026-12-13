@@ -9,22 +9,24 @@ use nieve_ir::hir::{
 };
 use smol_str::SmolStr;
 
-use super::expression_span;
 use super::model::{BodyKey, FunctionInfo, SemanticModel};
+use super::{FunctionSignature, expression_span};
 use crate::ast::{self, BindingKind, Expr, JumpKind, Statement};
+use crate::eval::{self, Value};
 
 /// Build HIR from a resolved body and its declaration metadata.
 pub(crate) fn lower_function(
-    name: Name,
     symbol: Name,
-    signature: String,
+    signature: &FunctionSignature,
     info: &FunctionInfo,
     block: &ast::Block,
     model: &SemanticModel,
+    evaluate: &eval::Evaluate<'_>,
     resolve_target: &mut dyn FnMut(BodyKey) -> Option<HirCallTarget>,
 ) -> HirFunction {
     let mut context = Lowering {
         model,
+        evaluate,
         resolve_target,
     };
     let parameters = info
@@ -38,9 +40,9 @@ pub(crate) fn lower_function(
         .collect();
     let body = lower_block(block, &mut context);
     HirFunction {
-        name,
+        name: Name::new(signature.name.as_deref().unwrap_or("_")),
         symbol,
-        signature,
+        signature: signature.declared_type.clone(),
         parameters,
         body,
     }
@@ -48,6 +50,7 @@ pub(crate) fn lower_function(
 
 struct Lowering<'a> {
     model: &'a SemanticModel,
+    evaluate: &'a eval::Evaluate<'a>,
     resolve_target: &'a mut dyn FnMut(BodyKey) -> Option<HirCallTarget>,
 }
 
@@ -118,6 +121,28 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
     }
 }
 
+fn numeric_literal(value: Value) -> Option<HirLiteral> {
+    match value {
+        Value::Integer {
+            negative,
+            magnitude,
+        } => {
+            let signed = i128::try_from(magnitude).ok().and_then(|magnitude| {
+                i64::try_from(if negative { -magnitude } else { magnitude }).ok()
+            });
+            if let Some(signed) = signed {
+                Some(HirLiteral::Int(signed.to_string().into()))
+            } else if !negative {
+                u64::try_from(magnitude).ok().map(HirLiteral::WideUInt)
+            } else {
+                None
+            }
+        }
+        Value::Float(bits) => Some(HirLiteral::Float(f64::from_bits(bits).to_string().into())),
+        _ => None,
+    }
+}
+
 fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
     let span = expression_span(expression);
     let kind = match expression {
@@ -127,6 +152,16 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
         }
         Expr::Integer(literal) => HirExprKind::Literal(HirLiteral::Int(literal.text.clone())),
         Expr::Float(literal) => HirExprKind::Literal(HirLiteral::Float(literal.text.clone())),
+        Expr::TypedLiteral { .. } => context
+            .model
+            .literal_calls
+            .get(&span)
+            .and_then(|call| (context.evaluate)(call.expression(span.clone())).ok())
+            .and_then(numeric_literal)
+            .map_or_else(
+                || HirExprKind::Unsupported(SmolStr::new_static("typed literal")),
+                HirExprKind::Literal,
+            ),
         // Decode escapes, raw and multiline forms the same way the evaluator does; an interpolated
         // string has no single value and stays unsupported rather than printing its source.
         Expr::String(literal) => match super::literals::string_value(&literal.text) {

@@ -10,23 +10,18 @@ use std::sync::{Arc, Mutex};
 use fusevm::{Frame, NumOp, VM, VMResult, Value};
 use nieve_analysis::db::{CallableKey, Host, RunError, RunLimits, RunValue};
 use nieve_ir::HirFunction;
-use nieve_ir::ir::IrModule;
+use nieve_ir::ir::{IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
 use crate::chunk::{
-    CallDescriptor, CompiledChunk, NV_CHECKED_ADD, NV_FIELD, NV_HOST_CALL, NV_INT_DIV, NV_INT_REM,
-    NV_LIST_GET, NV_LIST_LEN, NV_MATCH_TAG, NV_RECORD, NV_VARIANT, NV_WRAPPING_ADD, lower_module,
+    CallDescriptor, CompiledChunk, NV_FIELD, NV_HOST_CALL, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_TAG,
+    NV_NUMERIC, NV_RECORD, NV_VARIANT, NV_WIDE_UINT, NumericExtension, lower_module,
 };
 
 #[derive(Default)]
 struct PendingHost {
     descriptor: usize,
     args: Vec<Value>,
-}
-
-#[derive(Clone)]
-enum PendingFail {
-    Arithmetic(&'static str),
 }
 
 /// Compile HIR functions into a chunk.
@@ -64,10 +59,12 @@ pub fn run_compiled(
         .ok_or_else(|| RunError::MissingEntry(entry.to_owned()))?;
 
     let pending: Arc<Mutex<Option<PendingHost>>> = Arc::new(Mutex::new(None));
-    let fail: Arc<Mutex<Option<PendingFail>>> = Arc::new(Mutex::new(None));
+    let fail: Arc<Mutex<Option<RunError>>> = Arc::new(Mutex::new(None));
     let pending_h = Arc::clone(&pending);
     let fail_h = Arc::clone(&fail);
     let descriptors = compiled.descriptors.clone();
+    let wide = Arc::new(Mutex::new(Vec::new()));
+    let wide_for_handler = Arc::clone(&wide);
 
     let mut vm = VM::new(compiled.chunk.clone());
     vm.set_fuel(Some(u64::from(limits.fuel)));
@@ -83,36 +80,24 @@ pub fn run_compiled(
     let pending_for_handler = Arc::clone(&pending_h);
     let fail_for_handler = Arc::clone(&fail_h);
     vm.set_extension_wide_handler(Box::new(move |vm, id, payload| match id {
-        NV_INT_DIV => {
-            let b = vm.pop().to_int();
-            let a = vm.pop().to_int();
-            match a.checked_div(b) {
-                Some(value) => vm.push(Value::Int(value)),
-                None => {
-                    // b == 0, or i64::MIN by -1, which overflows (a Rust panic with plain /).
-                    let what = if b == 0 {
-                        "division by zero"
-                    } else {
-                        "integer overflow"
-                    };
-                    *fail_for_handler.lock().unwrap() = Some(PendingFail::Arithmetic(what));
-                    vm.request_halt();
+        NV_NUMERIC | NV_WIDE_UINT => {
+            let result = match (id, descriptors.get(payload)) {
+                (NV_NUMERIC, Some(CallDescriptor::Numeric(extension))) => {
+                    let right = vm.pop();
+                    let left = vm.pop();
+                    numeric_extension(*extension, left, right, &wide_for_handler)
                 }
-            }
-        }
-        NV_INT_REM => {
-            let b = vm.pop().to_int();
-            let a = vm.pop().to_int();
-            match a.checked_rem(b) {
-                Some(value) => vm.push(Value::Int(value)),
-                None => {
-                    // b == 0, or i64::MIN by -1, which overflows (a Rust panic with plain %).
-                    let what = if b == 0 {
-                        "division by zero"
-                    } else {
-                        "integer overflow"
-                    };
-                    *fail_for_handler.lock().unwrap() = Some(PendingFail::Arithmetic(what));
+                (NV_WIDE_UINT, Some(CallDescriptor::WideUInt(value))) => {
+                    wide_unsigned(*value, &mut wide_for_handler.lock().unwrap())
+                }
+                _ => Err(RunError::Failed(format!(
+                    "bad numeric descriptor {payload}"
+                ))),
+            };
+            match result {
+                Ok(value) => vm.push(value),
+                Err(error) => {
+                    *fail_for_handler.lock().unwrap() = Some(error);
                     vm.request_halt();
                 }
             }
@@ -199,23 +184,10 @@ pub fn run_compiled(
             };
             vm.push(make_record(type_name, fields));
         }
-        NV_WRAPPING_ADD => {
-            let b = vm.pop().to_int();
-            let a = vm.pop().to_int();
-            vm.push(Value::Int(a.wrapping_add(b)));
-        }
-        NV_CHECKED_ADD => {
-            let b = vm.pop().to_int();
-            let a = vm.pop().to_int();
-            let value = match a.checked_add(b) {
-                Some(sum) => make_variant("Some".into(), vec![("value".into(), Value::Int(sum))]),
-                None => make_variant("None".into(), Vec::new()),
-            };
-            vm.push(value);
-        }
         _ => {
-            let _ = descriptors;
-            vm.push(Value::Undef);
+            *fail_for_handler.lock().unwrap() =
+                Some(RunError::Failed(format!("unknown VM extension {id}")));
+            vm.request_halt();
         }
     }));
 
@@ -238,13 +210,13 @@ pub fn run_compiled(
             return Err(RunError::Limit("depth"));
         }
         match vm.run() {
-            VMResult::Ok(value) => return from_fuse_value(&value),
+            VMResult::Ok(value) => return from_fuse_value(&value, &wide.lock().unwrap()),
             VMResult::Halted => {
                 if vm.take_budget() {
                     return Err(RunError::Limit("fuel"));
                 }
-                if let Some(PendingFail::Arithmetic(message)) = fail.lock().unwrap().take() {
-                    return Err(RunError::Arithmetic(message));
+                if let Some(error) = fail.lock().unwrap().take() {
+                    return Err(error);
                 }
                 let request = pending.lock().unwrap().take();
                 if let Some(PendingHost { descriptor, args }) = request {
@@ -256,15 +228,22 @@ pub fn run_compiled(
                             let key = host_keys.get(target).ok_or_else(|| {
                                 RunError::Host(format!("no host binding for `{target}`"))
                             })?;
-                            let run_args = args
-                                .iter()
-                                .map(from_fuse_value)
-                                .collect::<Result<Vec<_>, _>>()?;
+                            let run_args = {
+                                let wide = wide.lock().unwrap();
+                                args.iter()
+                                    .map(|value| from_fuse_value(value, &wide))
+                                    .collect::<Result<Vec<_>, _>>()?
+                            };
                             let value = host.call(key, run_args).map_err(RunError::Host)?;
                             to_fuse_value(&value)?
                         }
                         CallDescriptor::Intrinsic { name } => {
                             run_intrinsic(name, &args).map_err(RunError::Failed)?
+                        }
+                        CallDescriptor::Numeric(_) | CallDescriptor::WideUInt(_) => {
+                            return Err(RunError::Failed(
+                                "numeric extension parked as a host call".into(),
+                            ));
                         }
                         CallDescriptor::Function { name } => {
                             return Err(RunError::Failed(format!(
@@ -291,6 +270,98 @@ pub fn run_compiled(
     }
 }
 
+fn invalid_numeric_value() -> RunError {
+    RunError::Failed("invalid numeric operand".into())
+}
+
+fn numeric_extension(
+    extension: NumericExtension,
+    left: Value,
+    right: Value,
+    wide: &Mutex<Vec<u64>>,
+) -> Result<Value, RunError> {
+    use IrBinaryOp::*;
+    match extension {
+        NumericExtension::Signed(op) => {
+            let (Value::Int(left), Value::Int(right)) = (left, right) else {
+                return Err(invalid_numeric_value());
+            };
+            match op {
+                Div | Rem if right == 0 => Err(RunError::Arithmetic("division by zero")),
+                Div => left
+                    .checked_div(right)
+                    .map(Value::Int)
+                    .ok_or(RunError::Arithmetic("integer overflow")),
+                Rem => left
+                    .checked_rem(right)
+                    .map(Value::Int)
+                    .ok_or(RunError::Arithmetic("integer overflow")),
+                WrappingAdd => Ok(Value::Int(left.wrapping_add(right))),
+                WrappingSub => Ok(Value::Int(left.wrapping_sub(right))),
+                WrappingMul => Ok(Value::Int(left.wrapping_mul(right))),
+                CheckedAdd => Ok(checked_int(left.checked_add(right))),
+                CheckedSub => Ok(checked_int(left.checked_sub(right))),
+                CheckedMul => Ok(checked_int(left.checked_mul(right))),
+                _ => Err(invalid_numeric_value()),
+            }
+        }
+        NumericExtension::Unsigned(op, max) => {
+            let mut wide = wide.lock().unwrap();
+            let left = unsigned_operand(left, &wide)?;
+            let right = unsigned_operand(right, &wide)?;
+            let result = match op {
+                Add => left.checked_add(right),
+                Sub => left.checked_sub(right),
+                Mul => left.checked_mul(right),
+                Div if right == 0 => return Err(RunError::Arithmetic("division by zero")),
+                Div => left.checked_div(right),
+                Eq => return Ok(Value::Bool(left == right)),
+                Lt => return Ok(Value::Bool(left < right)),
+                _ => return Err(invalid_numeric_value()),
+            };
+            let result = result
+                .filter(|value| *value <= max)
+                .ok_or(RunError::Arithmetic("integer overflow"))?;
+            wide_unsigned(result, &mut wide)
+        }
+        NumericExtension::FloatDivide => {
+            let (Value::Float(left), Value::Float(right)) = (left, right) else {
+                return Err(invalid_numeric_value());
+            };
+            Ok(Value::Float(left / right))
+        }
+    }
+}
+
+// Ordinary unsigned integers fit in the VM's Int value. Values above i64::MAX keep
+// their bits behind an object handle so an erased host parameter can distinguish them.
+fn wide_unsigned(value: u64, wide: &mut Vec<u64>) -> Result<Value, RunError> {
+    if let Ok(signed) = i64::try_from(value) {
+        return Ok(Value::Int(signed));
+    }
+    let id = u32::try_from(wide.len()).map_err(|_| RunError::Limit("value size"))?;
+    wide.push(value);
+    Ok(Value::Obj(id))
+}
+
+fn unsigned_operand(value: Value, wide: &[u64]) -> Result<u64, RunError> {
+    match value {
+        Value::Int(value) => u64::try_from(value).map_err(|_| invalid_numeric_value()),
+        Value::Obj(id) => wide
+            .get(id as usize)
+            .copied()
+            .ok_or_else(invalid_numeric_value),
+        _ => Err(invalid_numeric_value()),
+    }
+}
+
+fn checked_int(value: Option<i64>) -> Value {
+    match value {
+        Some(value) => make_variant("Some".into(), vec![(String::new(), Value::Int(value))]),
+        None => make_variant("None".into(), Vec::new()),
+    }
+}
+
 fn run_intrinsic(name: &str, args: &[Value]) -> Result<Value, String> {
     match (name, args) {
         ("string.concat", [Value::Str(a), Value::Str(b)]) => {
@@ -301,9 +372,6 @@ fn run_intrinsic(name: &str, args: &[Value]) -> Result<Value, String> {
             a.as_str_cow(),
             b.as_str_cow()
         )))),
-        ("wrapping_add", [Value::Int(a), Value::Int(b)]) => Ok(Value::Int(a.wrapping_add(*b))),
-        ("wrapping_sub", [Value::Int(a), Value::Int(b)]) => Ok(Value::Int(a.wrapping_sub(*b))),
-        ("wrapping_mul", [Value::Int(a), Value::Int(b)]) => Ok(Value::Int(a.wrapping_mul(*b))),
         ("list_len", _) | ("list_get", _) => Err(format!("intrinsic `{name}` should be sync")),
         _ => Err(format!("unknown intrinsic `{name}`")),
     }
@@ -339,9 +407,13 @@ fn variant_tag(value: &Value) -> Option<String> {
 fn field_get(base: &Value, name: &str) -> Value {
     match base {
         Value::Array(items) => {
+            let position = name
+                .strip_prefix('_')
+                .and_then(|index| index.parse::<usize>().ok());
             let mut index = 1;
             while index + 1 < items.len() {
-                if items[index].as_str_cow() == name {
+                let label = items[index].as_str_cow();
+                if label == name || (label.is_empty() && position == Some((index - 1) / 2)) {
                     return items[index + 1].clone();
                 }
                 index += 2;
@@ -390,11 +462,17 @@ fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
     })
 }
 
-fn from_fuse_value(value: &Value) -> Result<RunValue, RunError> {
+fn from_fuse_value(value: &Value, wide: &[u64]) -> Result<RunValue, RunError> {
     Ok(match value {
         Value::Undef => RunValue::Unit,
         Value::Bool(v) => RunValue::Bool(*v),
         Value::Int(v) => RunValue::Int(*v),
+        Value::Obj(id) => {
+            let magnitude = wide.get(*id as usize).ok_or_else(invalid_numeric_value)?;
+            RunValue::Other(format!(
+                "Integer {{ negative: false, magnitude: {magnitude} }}"
+            ))
+        }
         Value::Float(v) => RunValue::Float(*v),
         Value::Str(v) => RunValue::String((**v).clone()),
         Value::Array(items) => {
@@ -405,7 +483,7 @@ fn from_fuse_value(value: &Value) -> Result<RunValue, RunError> {
                     let mut index = 1;
                     while index + 1 < items.len() {
                         let field = items[index].as_str_cow().into_owned();
-                        fields.push((field, from_fuse_value(&items[index + 1])?));
+                        fields.push((field, from_fuse_value(&items[index + 1], wide)?));
                         index += 2;
                     }
                     return Ok(RunValue::Record {
@@ -421,10 +499,10 @@ fn from_fuse_value(value: &Value) -> Result<RunValue, RunError> {
                         if index + 1 < items.len() && matches!(&items[index], Value::Str(_)) {
                             let label = items[index].as_str_cow().into_owned();
                             let label = if label.is_empty() { None } else { Some(label) };
-                            arguments.push((label, from_fuse_value(&items[index + 1])?));
+                            arguments.push((label, from_fuse_value(&items[index + 1], wide)?));
                             index += 2;
                         } else {
-                            arguments.push((None, from_fuse_value(&items[index])?));
+                            arguments.push((None, from_fuse_value(&items[index], wide)?));
                             index += 1;
                         }
                     }
@@ -437,7 +515,7 @@ fn from_fuse_value(value: &Value) -> Result<RunValue, RunError> {
             RunValue::List(
                 items
                     .iter()
-                    .map(from_fuse_value)
+                    .map(|value| from_fuse_value(value, wide))
                     .collect::<Result<Vec<_>, _>>()?,
             )
         }

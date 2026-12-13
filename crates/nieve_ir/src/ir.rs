@@ -334,6 +334,12 @@ impl Builder {
                 effects,
             } => {
                 if let HirCallTarget::Intrinsic(hook) = target
+                    && hook == "type.widen"
+                    && let [argument] = arguments.as_slice()
+                {
+                    return self.expr(argument);
+                }
+                if let HirCallTarget::Intrinsic(hook) = target
                     && let Some((op, ty)) = classify_binary(hook)
                     && arguments.len() == 2
                 {
@@ -685,6 +691,8 @@ fn classify_binary(hook: &str) -> Option<(IrBinaryOp, SmolStr)> {
     let (width, operation) = hook.split_once('.')?;
     let ty = match width {
         "int64" => SmolStr::new_static("Int"),
+        "uint64" => SmolStr::new_static("UInt64"),
+        "uint8" => SmolStr::new_static("UInt8"),
         "float64" => SmolStr::new_static("Float"),
         _ => return None,
     };

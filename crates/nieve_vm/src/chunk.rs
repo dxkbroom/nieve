@@ -24,10 +24,8 @@ pub const NV_FIELD: u16 = NV_EXT_BASE + 3;
 pub const NV_MATCH_TAG: u16 = NV_EXT_BASE + 4;
 pub const NV_VARIANT: u16 = NV_EXT_BASE + 5;
 pub const NV_RECORD: u16 = NV_EXT_BASE + 6;
-pub const NV_CHECKED_ADD: u16 = NV_EXT_BASE + 7;
-pub const NV_WRAPPING_ADD: u16 = NV_EXT_BASE + 8;
-pub const NV_INT_DIV: u16 = NV_EXT_BASE + 9;
-pub const NV_INT_REM: u16 = NV_EXT_BASE + 10;
+pub const NV_NUMERIC: u16 = NV_EXT_BASE + 7;
+pub const NV_WIDE_UINT: u16 = NV_EXT_BASE + 8;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,11 +64,27 @@ pub struct CompiledChunk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallDescriptor {
     /// Bodyless host-package function identified by its linked symbol.
-    Host { target: String },
+    Host {
+        target: String,
+    },
     /// Same-module or known user function by name (also has a `sub_entry`).
-    Function { name: String },
+    Function {
+        name: String,
+    },
     /// Intrinsic / extended helper.
-    Intrinsic { name: String },
+    Intrinsic {
+        name: String,
+    },
+    Numeric(NumericExtension),
+    WideUInt(u64),
+}
+
+/// Arithmetic whose semantics require a Nieve extension instead of a FuseVM opcode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumericExtension {
+    Signed(IrBinaryOp),
+    Unsigned(IrBinaryOp, u64),
+    FloatDivide,
 }
 
 /// Lower every function in `module` into one FuseVM chunk.
@@ -247,7 +261,7 @@ fn emit_op(
             builder.emit(Op::FuelCheck, 1);
         }
         IrOp::Literal { dest, value } => {
-            push_literal(builder, value)?;
+            push_literal(builder, value, descriptors, descriptor_index)?;
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
         IrOp::Move { dest, src } => {
@@ -454,90 +468,50 @@ fn emit_binary(
     descriptors: &mut Vec<CallDescriptor>,
     descriptor_index: &mut HashMap<String, usize>,
 ) -> Result<(), ChunkLowerError> {
-    let float = ty.as_str() == "Float";
-    match op {
-        IrBinaryOp::Div if !float => {
-            builder.emit(Op::ExtendedWide(NV_INT_DIV, 0), 1);
-        }
-        IrBinaryOp::Rem if !float => {
-            builder.emit(Op::ExtendedWide(NV_INT_REM, 0), 1);
-        }
-        IrBinaryOp::Add
-        | IrBinaryOp::Sub
-        | IrBinaryOp::Mul
-        | IrBinaryOp::Div
-        | IrBinaryOp::Rem
-        | IrBinaryOp::Eq
-        | IrBinaryOp::Ne
-        | IrBinaryOp::Lt
-        | IrBinaryOp::Le
-        | IrBinaryOp::Gt
-        | IrBinaryOp::Ge => {
-            let fuse = match op {
-                IrBinaryOp::Add => Op::Add,
-                IrBinaryOp::Sub => Op::Sub,
-                IrBinaryOp::Mul => Op::Mul,
-                IrBinaryOp::Div => Op::Div,
-                IrBinaryOp::Rem => Op::Mod,
-                IrBinaryOp::Eq => Op::NumEq,
-                IrBinaryOp::Ne => Op::NumNe,
-                IrBinaryOp::Lt => Op::NumLt,
-                IrBinaryOp::Le => Op::NumLe,
-                IrBinaryOp::Gt => Op::NumGt,
-                IrBinaryOp::Ge => Op::NumGe,
-                _ => unreachable!(),
-            };
-            builder.emit(fuse, 1);
-        }
-        IrBinaryOp::WrappingAdd => {
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic {
-                    name: "wrapping_add".into(),
-                },
-            );
-            builder.emit(Op::ExtendedWide(NV_WRAPPING_ADD, id), 1);
-        }
-        IrBinaryOp::CheckedAdd => {
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic {
-                    name: "checked_add".into(),
-                },
-            );
-            builder.emit(Op::ExtendedWide(NV_CHECKED_ADD, id), 1);
-        }
-        IrBinaryOp::WrappingSub | IrBinaryOp::WrappingMul => {
-            let name = match op {
-                IrBinaryOp::WrappingSub => "wrapping_sub",
-                _ => "wrapping_mul",
-            };
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic { name: name.into() },
-            );
-            builder.emit(Op::ExtendedWide(NV_HOST_CALL, id), 1);
-        }
-        IrBinaryOp::CheckedSub | IrBinaryOp::CheckedMul => {
-            let name = match op {
-                IrBinaryOp::CheckedSub => "checked_sub",
-                _ => "checked_mul",
-            };
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic { name: name.into() },
-            );
-            builder.emit(Op::ExtendedWide(NV_HOST_CALL, id), 1);
-        }
+    use IrBinaryOp::*;
+    let extension = match (ty.as_str(), op) {
+        ("UInt64", _) => Some(NumericExtension::Unsigned(op, u64::MAX)),
+        ("UInt8", _) => Some(NumericExtension::Unsigned(op, u64::from(u8::MAX))),
+        ("Float", Div) => Some(NumericExtension::FloatDivide),
+        (
+            _,
+            Div | Rem | WrappingAdd | WrappingSub | WrappingMul | CheckedAdd | CheckedSub
+            | CheckedMul,
+        ) => Some(NumericExtension::Signed(op)),
+        _ => None,
+    };
+    if let Some(extension) = extension {
+        let id = intern_descriptor(
+            descriptors,
+            descriptor_index,
+            CallDescriptor::Numeric(extension),
+        );
+        builder.emit(Op::ExtendedWide(NV_NUMERIC, id), 1);
+        return Ok(());
     }
+
+    let native = match op {
+        Add => Op::Add,
+        Sub => Op::Sub,
+        Mul => Op::Mul,
+        Eq => Op::NumEq,
+        Ne => Op::NumNe,
+        Lt => Op::NumLt,
+        Le => Op::NumLe,
+        Gt => Op::NumGt,
+        Ge => Op::NumGe,
+        _ => unreachable!("arithmetic extension was selected above"),
+    };
+    builder.emit(native, 1);
     Ok(())
 }
 
-fn push_literal(builder: &mut ChunkBuilder, value: &HirLiteral) -> Result<(), ChunkLowerError> {
+fn push_literal(
+    builder: &mut ChunkBuilder,
+    value: &HirLiteral,
+    descriptors: &mut Vec<CallDescriptor>,
+    descriptor_index: &mut HashMap<String, usize>,
+) -> Result<(), ChunkLowerError> {
     match value {
         HirLiteral::Unit => {
             let idx = builder.add_constant(Value::Undef);
@@ -553,8 +527,16 @@ fn push_literal(builder: &mut ChunkBuilder, value: &HirLiteral) -> Result<(), Ch
             })?;
             builder.emit(Op::LoadInt(n), 1);
         }
+        HirLiteral::WideUInt(value) => {
+            let id = intern_descriptor(
+                descriptors,
+                descriptor_index,
+                CallDescriptor::WideUInt(*value),
+            );
+            builder.emit(Op::ExtendedWide(NV_WIDE_UINT, id), 1);
+        }
         HirLiteral::Float(text) => {
-            let n: f64 = text.parse().map_err(|_| ChunkLowerError {
+            let n: f64 = text.replace('_', "").parse().map_err(|_| ChunkLowerError {
                 function: None,
                 message: format!("invalid float literal {text}"),
             })?;
@@ -584,6 +566,8 @@ fn intern_descriptor(
         CallDescriptor::Host { target } => format!("host:{target}"),
         CallDescriptor::Function { name } => format!("fn:{name}"),
         CallDescriptor::Intrinsic { name } => format!("intr:{name}"),
+        CallDescriptor::Numeric(extension) => format!("numeric:{extension:?}"),
+        CallDescriptor::WideUInt(value) => format!("uint:{value}"),
     };
     if let Some(&id) = index.get(&key) {
         return id;
