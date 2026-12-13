@@ -1,0 +1,26 @@
+status 0
+✓ assert_passes
+✓ soft_checks_pass
+✓ soft_checks_fail_the_test
+✓ assert_fails
+✓ expect_throws_returns_the_error
+✓ expect_throws_without_a_throw
+✓ fail_stops_the_test
+✓ integers_match
+✓ strings_match
+✓ strings_differ_with_a_line_diff
+✓ collections_match
+✓ collections_differ_by_element
+✓ records_match
+✓ records_differ
+✓ soft_equality_keeps_going
+✓ reads_config
+✓ parses_a_port
+✓ rejects garbage
+↓ interactive (skipped: needs a tty)
+✓ known_bug
+✓ escapes_decode
+↓ parses_ports (skipped: case expansion is not implemented yet)
+
+Tests  20 passed | 2 skipped (22)
+stderr

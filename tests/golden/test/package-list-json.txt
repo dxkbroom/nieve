@@ -1,0 +1,12 @@
+status 0
+[
+  {
+    "fails": false,
+    "file": "src/parser_test.nv",
+    "function": "parses_default_port",
+    "id": "src/parser_test.nv::parses_default_port",
+    "only": false,
+    "todo": false
+  }
+]
+stderr

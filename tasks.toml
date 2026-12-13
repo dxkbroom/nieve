@@ -123,3 +123,10 @@ run = [
   "mkdir -p man/man1",
   "usage generate manpage --file nieve.usage.kdl > man/man1/nieve.1",
 ]
+
+["bench:run"]
+description = "Compare cold runtime workloads on the tree oracle and FuseVM"
+run = [
+  "cargo build --locked --release -p nieve",
+  "python3 tests/support/bench_run.py",
+]

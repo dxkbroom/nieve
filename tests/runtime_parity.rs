@@ -2,23 +2,9 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Instant;
 
 fn examples_run() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/run"))
-}
-
-fn arguments(name: &str) -> &[&str] {
-    match name {
-        "deploy.nv" => &["api", "-e", "prod", "--tag", "stable", "--include", "src"],
-        "echo.nv" => &["hello", "--loud", "--times", "3"],
-        "greet.nv" => &["ada", "grace"],
-        "nested.nv" => &["-q", "config", "-f", "a.toml", "--long"],
-        "shebang_echo.nv" => &["hello"],
-        "tasks_cmds.nv" => &["db", "migrate", "2"],
-        "tool.nv" => &["sw", "main", "--create"],
-        _ => &[],
-    }
 }
 
 const CLOCK_EXAMPLE: &str = "time_random.nv";
@@ -53,44 +39,6 @@ fn run_engine(file: &Path, args: &[&str], vm: bool) -> Capture {
 }
 
 #[test]
-fn examples_run_match_tree_and_vm() {
-    let dir = examples_run();
-    assert!(dir.is_dir(), "missing {}", dir.display());
-    let mut ran = 0;
-    let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .expect("read run examples")
-        .map(|entry| entry.expect("read run example").path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "nv"))
-        .collect();
-    entries.sort();
-
-    for path in entries {
-        let name = path.file_name().unwrap().to_str().unwrap();
-        if name == CLOCK_EXAMPLE {
-            continue; // Covered by the separate clock smoke test.
-        }
-        let args = arguments(name);
-        let tree = run_engine(&path, args, false);
-        let expected = match name {
-            "divide_by_zero.nv" | "integer_overflow.nv" => 1,
-            "unsupported_lambda.nv" => 70,
-            "exit_status.nv" => 3,
-            "missing_host_op.nv" | "missing_signal.nv" => 69,
-            _ => 0,
-        };
-        assert_eq!(tree.status, Some(expected), "{name}: {tree:?}");
-        if name == "random_seeded.nv" {
-            assert!(tree.stdout.starts_with("true\ntrue\n"), "{tree:?}");
-        }
-        let vm = run_engine(&path, args, true);
-        assert_eq!(tree, vm, "{name}: stdout, stderr or status differs");
-        ran += 1;
-    }
-    assert!(ran > 0, "expected at least one differential program");
-    eprintln!("differential: {ran} exact matches");
-}
-
-#[test]
 fn clock_and_random_output_has_expected_shape() {
     for vm in [false, true] {
         let output = run_engine(&examples_run().join(CLOCK_EXAMPLE), &[], vm);
@@ -104,23 +52,6 @@ fn clock_and_random_output_has_expected_shape() {
         );
         assert!(lines[4].parse::<f64>().is_ok(), "{output:?}");
     }
-}
-
-#[test]
-fn fizzbuzz_fuel_and_speed() {
-    let path = examples_run().join("fizzbuzz.nv");
-    let start = Instant::now();
-    let tree = run_engine(&path, &[], false);
-    let tree_ms = start.elapsed().as_secs_f64() * 1000.0;
-    let start = Instant::now();
-    let vm = run_engine(&path, &[], true);
-    let vm_ms = start.elapsed().as_secs_f64() * 1000.0;
-    assert_eq!(tree.stdout, vm.stdout);
-    assert_eq!(tree.status, vm.status);
-    eprintln!(
-        "fizzbuzz: tree={tree_ms:.3}ms vm={vm_ms:.3}ms status={:?}",
-        tree.status
-    );
 }
 
 #[test]
@@ -257,61 +188,6 @@ fn vm_unwinds_to_the_nearest_handler() {
             stderr: String::new(),
         }
     );
-}
-
-#[test]
-fn test_runner_reports_match_tree_and_vm() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for (target, status) in [
-        ("examples/test", 0),
-        ("examples/test/package", 0),
-        ("tests/support/reporting_tests.nv", 1),
-    ] {
-        let tree = run_test_engine(root, target, false, false);
-        assert_eq!(tree.status, Some(status), "{target}: {tree:?}");
-        assert_eq!(tree, run_test_engine(root, target, true, false), "{target}");
-        let tree_list = run_test_engine(root, target, false, true);
-        assert_eq!(tree_list.status, Some(0), "{target}: {tree_list:?}");
-        assert_eq!(
-            tree_list,
-            run_test_engine(root, target, true, true),
-            "{target}: JSON listing"
-        );
-    }
-}
-
-fn run_test_engine(root: &Path, target: &str, vm: bool, list: bool) -> Capture {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_nieve"));
-    command.current_dir(root).args(["test", target]);
-    command.env("NIEVE_TEST_TREE", if vm { "0" } else { "1" });
-    if list {
-        command.args(["--list", "--format", "json"]);
-    }
-    let output = command.output().expect("spawn nieve test");
-    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
-    let mut normalized = String::new();
-    for line in stdout.lines() {
-        if line.starts_with("Duration  ") {
-            continue;
-        }
-        let line = if line.starts_with("✓ ") || line.starts_with("× ") {
-            line.rsplit_once(" (")
-                .filter(|(_, time)| {
-                    time.strip_suffix("ms)")
-                        .is_some_and(|millis| millis.parse::<f64>().is_ok())
-                })
-                .map_or(line, |(name, _)| name)
-        } else {
-            line
-        };
-        normalized.push_str(line);
-        normalized.push('\n');
-    }
-    Capture {
-        stdout: normalized,
-        stderr: String::from_utf8(output.stderr).expect("UTF-8 stderr"),
-        status: output.status.code(),
-    }
 }
 
 #[test]

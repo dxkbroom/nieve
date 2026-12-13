@@ -1,0 +1,30 @@
+8
+4
+12
+3
+false
+true
+<Integer { negative: false, magnitude: 9223372036854775808 }>
+9223372036854775807
+<Integer { negative: false, magnitude: 9223372036854775808 }>
+<Integer { negative: false, magnitude: 9223372036854775808 }>
+false
+true
+<Integer { negative: false, magnitude: 18446744073709551615 }>
+<Integer { negative: false, magnitude: 18446744073709551614 }>
+-9223372036854775808
+9223372036854775807
+-2
+7
+-1
+none
+3.75
+-1.25
+3.125
+0.5
+false
+true
+inf
+NaN
+42
+0.10000000149011612

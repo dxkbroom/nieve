@@ -1,0 +1,184 @@
+status 0
+[
+  {
+    "fails": false,
+    "file": "assertions.nv",
+    "function": "assert_passes",
+    "id": "assertions.nv::assert_passes",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "assertions.nv",
+    "function": "soft_checks_pass",
+    "id": "assertions.nv::soft_checks_pass",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "assertions.nv",
+    "function": "soft_checks_fail_the_test",
+    "id": "assertions.nv::soft_checks_fail_the_test",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "assertions.nv",
+    "function": "assert_fails",
+    "id": "assertions.nv::assert_fails",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "assertions.nv",
+    "function": "expect_throws_returns_the_error",
+    "id": "assertions.nv::expect_throws_returns_the_error",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "assertions.nv",
+    "function": "expect_throws_without_a_throw",
+    "id": "assertions.nv::expect_throws_without_a_throw",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "assertions.nv",
+    "function": "fail_stops_the_test",
+    "id": "assertions.nv::fail_stops_the_test",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "equality.nv",
+    "function": "integers_match",
+    "id": "equality.nv::integers_match",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "equality.nv",
+    "function": "strings_match",
+    "id": "equality.nv::strings_match",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "equality.nv",
+    "function": "strings_differ_with_a_line_diff",
+    "id": "equality.nv::strings_differ_with_a_line_diff",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "equality.nv",
+    "function": "collections_match",
+    "id": "equality.nv::collections_match",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "equality.nv",
+    "function": "collections_differ_by_element",
+    "id": "equality.nv::collections_differ_by_element",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "equality.nv",
+    "function": "records_match",
+    "id": "equality.nv::records_match",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "equality.nv",
+    "function": "records_differ",
+    "id": "equality.nv::records_differ",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "equality.nv",
+    "function": "soft_equality_keeps_going",
+    "id": "equality.nv::soft_equality_keeps_going",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "inline.nv",
+    "function": "reads_config",
+    "id": "inline.nv::reads_config",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "parser_test.nv",
+    "function": "parses_a_port",
+    "id": "parser_test.nv::parses_a_port",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "parser_test.nv",
+    "function": "rejects_garbage",
+    "id": "parser_test.nv::rejects_garbage",
+    "name": "rejects garbage",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "parser_test.nv",
+    "function": "interactive",
+    "id": "parser_test.nv::interactive",
+    "only": false,
+    "skip": "needs a tty",
+    "todo": false
+  },
+  {
+    "fails": true,
+    "file": "parser_test.nv",
+    "function": "known_bug",
+    "id": "parser_test.nv::known_bug",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "parser_test.nv",
+    "function": "escapes_decode",
+    "group": "strings > escapes",
+    "id": "parser_test.nv::strings::escapes::escapes_decode",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "parser_test.nv",
+    "function": "parses_ports",
+    "id": "parser_test.nv::parses_ports",
+    "only": false,
+    "skip": "case expansion is not implemented yet",
+    "todo": false
+  }
+]
+stderr
