@@ -1845,6 +1845,20 @@
             "named": true
           }
         ]
+      },
+      "requirement": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_name",
+            "named": true
+          }
+        ]
       }
     }
   },
@@ -2851,6 +2865,16 @@
           }
         ]
       },
+      "requires": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "requires_clause",
+            "named": true
+          }
+        ]
+      },
       "return_type": {
         "multiple": false,
         "required": true,
@@ -3261,6 +3285,16 @@
         "types": [
           {
             "type": "parameter_list",
+            "named": true
+          }
+        ]
+      },
+      "requires": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "requires_clause",
             "named": true
           }
         ]
@@ -5226,6 +5260,97 @@
     }
   },
   {
+    "type": "required",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_name",
+            "named": true
+          }
+        ]
+      },
+      "pending": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "effect_specification",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "requirement_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_name",
+            "named": true
+          }
+        ]
+      },
+      "visibility": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "pub",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "annotation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "requires_clause",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "required",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "source_file",
     "named": true,
     "root": true,
@@ -5268,6 +5393,10 @@
         },
         {
           "type": "operation_declaration",
+          "named": true
+        },
+        {
+          "type": "requirement_declaration",
           "named": true
         },
         {
@@ -5739,6 +5868,16 @@
           }
         ]
       },
+      "requires": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "requires_clause",
+            "named": true
+          }
+        ]
+      },
       "return_type": {
         "multiple": false,
         "required": true,
@@ -5945,6 +6084,16 @@
         "types": [
           {
             "type": "parameter_list",
+            "named": true
+          }
+        ]
+      },
+      "requires": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "requires_clause",
             "named": true
           }
         ]
@@ -6529,6 +6678,14 @@
   {
     "type": "raw_string",
     "named": true
+  },
+  {
+    "type": "requirement",
+    "named": false
+  },
+  {
+    "type": "requires",
+    "named": false
   },
   {
     "type": "return",

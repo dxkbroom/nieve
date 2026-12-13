@@ -46,3 +46,12 @@ pub function narrow<T>(_ value: Any) -> Option<T>;
 #[compiler::intrinsic("context.provide")]
 #[contract::calls_in_place(action, count: .ExactlyOnce)]
 pub function provide<C, T, effect E>(_ context: C, _ action: function() -> T effects E) -> T effects E;
+
+#[compiler::lang("provide_one")]
+#[compiler::intrinsic("context.provide_one")]
+#[contract::calls_in_place(action, count: .ExactlyOnce)]
+pub function provide<V, T, effect E>(
+    _ requirement: RequirementRef,
+    _ value: V,
+    _ action: function() -> T effects E
+) -> T effects satisfy(E, requirement);

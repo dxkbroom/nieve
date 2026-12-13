@@ -110,10 +110,12 @@ roles! {
     ProjectName => "project_name",
     ProjectPackage => "project_package",
     Provide => "provide",
+    ProvideOne => "provide_one",
     ProvidedBy => "provided_by",
     ReflectedField => "reflected_field",
     ReflectedVariant => "reflected_variant",
     Report => "report",
+    RequirementRef => "requirement_ref",
     Resource => "resource",
     Result => "result",
     ScopeEffect => "scope_effect",
@@ -124,6 +126,7 @@ roles! {
     TypeRef => "type_ref",
     Widen => "widen",
     Within => "within",
+    Satisfy => "satisfy",
     WithoutErrors => "without_errors",
 }
 
@@ -145,6 +148,7 @@ pub(crate) enum ReferenceKind {
     Callable,
     Parameter,
     Lint,
+    Requirement,
 }
 
 impl ReferenceKind {
@@ -155,6 +159,7 @@ impl ReferenceKind {
             Self::Callable => "callable_ref",
             Self::Parameter => "param_ref",
             Self::Lint => "lint_ref",
+            Self::Requirement => "requirement_ref",
         }
     }
 
@@ -165,6 +170,7 @@ impl ReferenceKind {
             Role::CallableRef => Self::Callable,
             Role::ParamRef => Self::Parameter,
             Role::LintRef => Self::Lint,
+            Role::RequirementRef => Self::Requirement,
             _ => return None,
         })
     }
@@ -208,6 +214,7 @@ pub(crate) enum LangItem {
     FieldRef,
     ErrorsOf,
     WithoutErrors,
+    Satisfy,
     Reference(ReferenceKind),
 }
 
@@ -258,6 +265,7 @@ impl LangItem {
             Self::FieldRef => "field_ref",
             Self::ErrorsOf => "errors_of",
             Self::WithoutErrors => "without_errors",
+            Self::Satisfy => "satisfy",
             Self::Reference(kind) => kind.role(),
         }
     }
@@ -278,6 +286,7 @@ impl LangItem {
                     | Self::FieldRef
                     | Self::ErrorsOf
                     | Self::WithoutErrors
+                    | Self::Satisfy
             )
         )
     }
@@ -320,6 +329,7 @@ impl LangItem {
             Role::FieldRef => Self::FieldRef,
             Role::ErrorsOf => Self::ErrorsOf,
             Role::WithoutErrors => Self::WithoutErrors,
+            Role::Satisfy => Self::Satisfy,
             role => Self::Reference(ReferenceKind::from_role(role)?),
         })
     }
@@ -368,14 +378,15 @@ impl LangItem {
                 | Self::CodeObject
                 | Self::FieldRef
                 | Self::ErrorsOf
-                | Self::WithoutErrors,
+                | Self::WithoutErrors
+                | Self::Satisfy,
                 Type::Opaque(shape),
             ) => (shape.key, shape.arity),
             (Self::Reference(kind), Type::EntityRef(actual, key)) if kind == *actual => (*key, 0),
             _ => return false,
         };
         let expected_arity = match self {
-            Self::Result | Self::Entry | Self::Exit => 2,
+            Self::Result | Self::Entry | Self::Exit | Self::Satisfy => 2,
             Self::FromElements
             | Self::FromEntries
             | Self::Equatable
@@ -437,6 +448,7 @@ pub(super) enum CallableRole {
     Convert,
     Narrow,
     Provide,
+    ProvideOne,
     MemberwiseInitializer,
 }
 
@@ -449,6 +461,7 @@ impl CallableRole {
             Some(Role::Convert) => Self::Convert,
             Some(Role::Narrow) => Self::Narrow,
             Some(Role::Provide) => Self::Provide,
+            Some(Role::ProvideOne) => Self::ProvideOne,
             Some(Role::MemberwiseInitializer) => Self::MemberwiseInitializer,
             Some(Role::NumericLiteral) => Self::NumericLiteral,
             Some(Role::DefaultTextLiteral) => Self::DefaultTextLiteral,

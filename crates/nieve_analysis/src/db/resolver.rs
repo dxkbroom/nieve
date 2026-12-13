@@ -83,6 +83,13 @@ impl TypeLookup for BodyResolver<'_> {
         )
         .as_ref()
     }
+
+    fn requirement_key(&self, name: Name) -> Option<ItemKey> {
+        match self.requirement_reference(name)? {
+            DefKey::Item(key) => Some(key),
+            _ => None,
+        }
+    }
 }
 
 impl Resolver for BodyResolver<'_> {
@@ -192,6 +199,14 @@ impl Resolver for BodyResolver<'_> {
         body_callable(self.db, self.function)
             .as_ref()?
             .parameter_reference(name)
+    }
+
+    fn requirement_reference(&self, name: Name) -> Option<DefKey> {
+        *requirement_reference(self.db, self.package, self.file, name)
+    }
+
+    fn requirement_type(&self, key: ItemKey) -> Option<&Type> {
+        requirement_type(self.db, self.package, key).as_ref()
     }
 
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
@@ -586,6 +601,27 @@ fn public_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<(usi
 #[salsa::tracked(returns(ref))]
 fn lang_type(db: &dyn Db, package: PackageData, role: LangItem) -> Option<Type> {
     package_scope(db, package).scope.lang_type(role).cloned()
+}
+
+#[salsa::tracked(returns(ref))]
+fn requirement_reference(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    name: Name,
+) -> Option<DefKey> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .requirement_reference(name)
+}
+
+#[salsa::tracked(returns(ref))]
+fn requirement_type(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Type> {
+    package_scope(db, package)
+        .scope
+        .requirement_type(key)
+        .cloned()
 }
 
 #[salsa::tracked(returns(ref))]

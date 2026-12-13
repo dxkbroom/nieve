@@ -27,6 +27,7 @@ pub(crate) enum AttributeTarget {
     MatchArm,
     Lambda,
     Diagnostic,
+    Requirement,
 }
 
 impl AttributeTarget {
@@ -43,6 +44,7 @@ impl AttributeTarget {
             "type_declaration" => Self::TypeAlias,
             "attribute_declaration" => Self::Attribute,
             "diagnostic_declaration" => Self::Diagnostic,
+            "requirement_declaration" => Self::Requirement,
             "const_declaration" if node.parent()?.kind() == "source_file" => Self::Constant,
             "struct_field" | "enum_field" => Self::Field,
             "enum_variant" => Self::Variant,
@@ -76,6 +78,7 @@ impl AttributeTarget {
             Self::MatchArm => "MatchArm",
             Self::Lambda => "Lambda",
             Self::Diagnostic => "Diagnostic",
+            Self::Requirement => "Requirement",
         }
     }
 }
@@ -305,6 +308,13 @@ pub(super) fn index_attachments(
         check(
             &item.annotations,
             AttributeTarget::Diagnostic,
+            owner_at(&item.annotations, Some(&item.name)),
+        );
+    }
+    for item in &ast.requirements {
+        check(
+            &item.annotations,
+            AttributeTarget::Requirement,
             owner_at(&item.annotations, Some(&item.name)),
         );
     }
@@ -567,6 +577,7 @@ fn declare(
         return_type: item.return_type.clone(),
         error_type: None,
         effects: None,
+        requires: Vec::new(),
         constraints: Vec::new(),
         body: None,
     };
@@ -588,6 +599,7 @@ fn declare(
         &package.types[key.file.index()],
         None,
         &package.lang_items,
+        |_| None,
     );
     let declaration = &mut model.declarations[index];
     declaration.signature = signature.clone().into();

@@ -54,6 +54,7 @@ impl Effect {
 enum Selector {
     Types,
     Members,
+    Requirements,
     Alias,
 }
 
@@ -116,6 +117,7 @@ pub(super) struct ModuleSelection {
     pub(super) members: Vec<Text>,
     pub(super) alias: Option<Text>,
     pub(super) types: bool,
+    pub(super) requirements: bool,
 }
 
 impl ModuleSelection {
@@ -341,7 +343,7 @@ fn rule(
     short_name: String,
     types: &dyn TypeKinds,
 ) -> Result<Rule, &'static str> {
-    const SHAPE: &str = "a scope effect takes a `ModuleRef` and a `Vec<TypeRef>`, `Vec<CallableRef>` or `String` selector";
+    const SHAPE: &str = "a scope effect takes a `ModuleRef` and a `Vec<TypeRef>`, `Vec<CallableRef>`, `Vec<RequirementRef>` or `String` selector";
     let [module_parameter, selector] = declaration.parameters.as_slice() else {
         return Err(SHAPE);
     };
@@ -357,6 +359,7 @@ fn rule(
         (Some(Kind::List), Some((_, [element]))) => match types.kind(element) {
             Some(Kind::Reference(ReferenceKind::Type)) => Selector::Types,
             Some(Kind::Reference(ReferenceKind::Callable)) => Selector::Members,
+            Some(Kind::Reference(ReferenceKind::Requirement)) => Selector::Requirements,
             _ => return Err(SHAPE),
         },
         (Some(Kind::String), _) if effect == Effect::Import => Selector::Alias,
@@ -691,7 +694,7 @@ impl Rule {
                 )
             }
             (
-                Selector::Types | Selector::Members,
+                Selector::Types | Selector::Members | Selector::Requirements,
                 Expr::Collection {
                     items,
                     target: None,
@@ -723,6 +726,7 @@ impl Rule {
             members,
             alias,
             types: self.selector == Selector::Types,
+            requirements: self.selector == Selector::Requirements,
         })
     }
 }

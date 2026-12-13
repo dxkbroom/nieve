@@ -10,8 +10,9 @@ use super::{
     Annotation, AnnotationContent, Argument, AttributeDeclaration, Binding, BindingKind, Block,
     CallablePhase, CollectionItem, DiagnosticDeclaration, DollarKind, Enum, EnumField, EnumPayload,
     EnumVariant, Expr, Field, Function, InherentImpl, Item, Literal, MatchArm, Name, Operation,
-    Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, SourceFile, Statement,
-    Struct, Text, TypeDeclaration, TypeKind, TypeName,
+    Parameter, ParameterLabel, Pattern, PatternArgument, PatternKind, Required,
+    RequirementDeclaration, SourceFile, Statement, Struct, Text, TypeDeclaration, TypeKind,
+    TypeName,
 };
 
 pub(crate) fn lower(root: Node<'_>, source: &str) -> SourceFile {
@@ -35,6 +36,13 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             span: node.byte_range(),
             name: field(node, "name", source)?,
             public: node.child_by_field_name("visibility").is_some(),
+            annotations: annotations(node, source),
+        }),
+        "requirement_declaration" => Item::Requirement(RequirementDeclaration {
+            span: node.byte_range(),
+            name: field(node, "name", source)?,
+            public: node.child_by_field_name("visibility").is_some(),
+            ty: type_field(node, "type", source)?,
             annotations: annotations(node, source),
         }),
         "trait_declaration" => Item::Trait(trait_declaration(node, source)?),
@@ -291,6 +299,7 @@ fn effect_application(node: Node<'_>, source: &str) -> Option<super::EffectAppli
     Some(super::EffectApplication {
         operator: field(node, "operator", source)?,
         operand: field(node, "operand", source)?,
+        requirement: field(node, "requirement", source),
     })
 }
 
@@ -406,11 +415,30 @@ fn function(node: Node<'_>, source: &str) -> Function {
         effects: node
             .child_by_field_name("effects")
             .map(|spec| effect_spec(spec, source)),
+        requires: requires_clause(node, source),
         constraints: constraints(node, source),
         body: node
             .child_by_field_name("body")
             .map(|body| block(body, source)),
     }
+}
+
+fn requires_clause(node: Node<'_>, source: &str) -> Vec<Required> {
+    node.child_by_field_name("requires")
+        .map(|clause| {
+            children(clause, "required", |item| {
+                Some(Required {
+                    name: field(item, "name", source)?,
+                    pending: item
+                        .child_by_field_name("pending")
+                        .map(|spec| effect_spec(spec, source)),
+                })
+            })
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn parameter(node: Node<'_>, source: &str) -> Parameter {
@@ -1283,6 +1311,7 @@ fn type_name(node: Node<'_>, source: &str) -> Option<TypeName> {
                 effects: node
                     .child_by_field_name("effects")
                     .map(|spec| Box::new(effect_spec(spec, source))),
+                requires: requires_clause(node, source),
             },
         });
     }
@@ -1372,6 +1401,46 @@ mod tests {
         let parsed = parse(source).unwrap();
         assert!(!parsed.root().has_error(), "{}", parsed.pretty_tree(source));
         parsed.ast(source)
+    }
+
+    #[test]
+    fn lowers_requirement_declarations_and_requires_clauses() {
+        let source = indoc! {r#"
+            pub requirement logger: Int;
+            requirement replica: Bool;
+
+            function load() -> Int requires logger, task_scope(suspend throws Failed) {
+                1
+            }
+        "#};
+        let file = ast(source);
+        assert_eq!(file.requirements.len(), 2);
+        assert!(file.requirements[0].public);
+        assert_eq!(file.requirements[0].name.text.as_str(), "logger");
+        assert_eq!(
+            file.requirements[0].ty.named().unwrap().0.text.as_str(),
+            "Int"
+        );
+        assert_eq!(file.requirements[1].name.text.as_str(), "replica");
+        let requires = &file.functions[0].requires;
+        assert_eq!(requires.len(), 2);
+        assert_eq!(requires[0].name.text.as_str(), "logger");
+        assert!(requires[0].pending.is_none());
+        assert_eq!(requires[1].name.text.as_str(), "task_scope");
+        let pending = requires[1].pending.as_ref().unwrap();
+        assert!(pending.suspends);
+        assert_eq!(
+            pending
+                .errors
+                .as_ref()
+                .unwrap()
+                .named()
+                .unwrap()
+                .0
+                .text
+                .as_str(),
+            "Failed"
+        );
     }
 
     #[test]

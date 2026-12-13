@@ -389,7 +389,7 @@ impl Type {
     }
 }
 
-/// The suspension, errors, and associated effects a computation may have.
+/// The suspension, errors, requirements, and associated effects a computation may have.
 ///
 /// The order is canonical (by rendered name, then insertion), so two sets with the same members
 /// compare equal however they were built.
@@ -400,6 +400,8 @@ pub(crate) struct EffectSet {
     non_suspending: Vec<Name>,
     infallible: Vec<Name>,
     errors: Vec<Type>,
+    /// Required contextual identities, ordered by `(file, name, ordinal)`.
+    pub(crate) requirements: Vec<super::def_key::ItemKey>,
 }
 
 impl EffectSet {
@@ -409,6 +411,22 @@ impl EffectSet {
             self.copy_projection(other, projection);
         }
         self.extend(other.iter().cloned());
+        for &requirement in &other.requirements {
+            self.insert_requirement(requirement);
+        }
+    }
+
+    pub(crate) fn insert_requirement(&mut self, requirement: super::def_key::ItemKey) {
+        if let Err(index) = self.requirements.binary_search(&requirement) {
+            self.requirements.insert(index, requirement);
+        }
+    }
+
+    /// Drop one requirement identity; pending payloads land in later PRs.
+    pub(crate) fn satisfy(&self, requirement: super::def_key::ItemKey) -> Self {
+        let mut result = self.clone();
+        result.requirements.retain(|entry| *entry != requirement);
+        result
     }
 
     pub(super) fn insert_projection(&mut self, projection: Name) {
@@ -488,6 +506,10 @@ impl EffectSet {
                 .errors
                 .iter()
                 .all(|error| allowed.errors.contains(error))
+            && self
+                .requirements
+                .iter()
+                .all(|requirement| allowed.requirements.contains(requirement))
     }
 
     pub(crate) fn without_errors(&self) -> Self {
@@ -564,7 +586,10 @@ impl EffectSet {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.errors.is_empty() && !self.suspends && self.projections.is_empty()
+        self.errors.is_empty()
+            && !self.suspends
+            && self.projections.is_empty()
+            && self.requirements.is_empty()
     }
 
     /// Replace type parameters in every member; a member that cannot be substituted is dropped.
@@ -583,19 +608,41 @@ impl EffectSet {
         if !names.is_empty() {
             parts.push(format!("throws {}", names.join(" | ")));
         }
+        if !self.requirements.is_empty() {
+            let names: Vec<_> = self
+                .requirements
+                .iter()
+                .map(|requirement| requirement.name.to_string())
+                .collect();
+            parts.push(format!("requires {}", names.join(", ")));
+        }
         parts
     }
 
     pub(crate) fn label(&self) -> Option<String> {
+        let requires = if self.requirements.is_empty() {
+            None
+        } else {
+            let names: Vec<_> = self
+                .requirements
+                .iter()
+                .map(|requirement| requirement.name.to_string())
+                .collect();
+            Some(format!("requires {}", names.join(", ")))
+        };
         if !self.projections.is_empty() {
-            return Some(format!(
+            let effects = format!(
                 "effects {}",
                 self.projections
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ")
-            ));
+            );
+            return Some(match requires {
+                Some(requires) => format!("{effects} {requires}"),
+                None => effects,
+            });
         }
         let parts = self.label_parts();
         (!parts.is_empty()).then(|| {

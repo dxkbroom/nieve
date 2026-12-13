@@ -140,6 +140,7 @@ impl ParsedSource {
             "throws" => "nv::syntax::errors",
             "type" => "nv::syntax::generics",
             "diagnostic" => "nv::syntax::lint",
+            "requirement" | "requires" => "nv::syntax::requirements",
             _ => return None,
         };
         if token.is_missing() {

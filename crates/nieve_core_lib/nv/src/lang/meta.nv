@@ -22,6 +22,7 @@ pub enum AttributeTarget {
     MatchArm,
     Lambda,
     Diagnostic,
+    Requirement,
 }
 
 #[compiler::lang("attribute_targets")]
@@ -30,7 +31,7 @@ pub attribute targets(_ targets: Vec<AttributeTarget>);
 
 #[compiler::lang("documentation")]
 #[meta::targets([.Function, .Method, .Parameter, .Struct, .Field, .Enum, .Variant, .Trait,
-    .Operation, .TypeAlias, .Constant, .Attribute, .Module, .Diagnostic])]
+    .Operation, .TypeAlias, .Constant, .Attribute, .Module, .Diagnostic, .Requirement])]
 #[meta::doc(#:md("Attaches Markdown documentation to a declaration."))]
 pub attribute doc(_ text: Markdown);
 

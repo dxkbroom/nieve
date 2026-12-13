@@ -111,6 +111,8 @@ pub(crate) struct FunctionInfo {
     pub(super) body: BodyKey,
     pub(super) error_type: Option<Type>,
     pub(super) effect_clause: Option<super::types::EffectSet>,
+    /// Explicit `requires` clause identities; `None` means the clause was omitted (infer).
+    pub(super) requires_clause: Option<Vec<super::def_key::ItemKey>>,
     pub(super) bounds: super::resolve::traits::Bounds,
     pub(super) trait_effect_bound: Option<super::types::EffectSet>,
     pub(super) role: Option<CallableRole>,
@@ -352,6 +354,8 @@ pub struct SemanticModel {
     /// such as constants). Unlike `effects`, this includes unreachable code: host capability
     /// checks read it, and naming a function is enough to call it later.
     pub(super) function_uses: Vec<(BodyKey, BodyKey)>,
+    /// Requirement lookups (`name()`) recorded for the body that performed them.
+    pub(crate) requirement_uses: Vec<(BodyKey, super::def_key::ItemKey)>,
     pub(super) inferred_throws: Vec<InferredThrows>,
     pub(super) call_fixes: Vec<CallFix>,
     /// Bundled type declarations and literal defaults for this analysis.
@@ -620,6 +624,8 @@ impl SemanticModel {
             .extend(body.in_place_effects.iter().cloned());
         self.function_uses
             .extend(body.function_uses.iter().copied());
+        self.requirement_uses
+            .extend(body.requirement_uses.iter().copied());
         self.effect_completions
             .extend(body.effect_completions.iter().cloned());
         self.member_methods

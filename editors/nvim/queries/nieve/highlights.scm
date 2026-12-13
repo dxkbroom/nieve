@@ -42,6 +42,8 @@
 (parameter binding: (identifier) @variable.parameter)
 "operation" @keyword
 "diagnostic" @keyword
+"requirement" @keyword
+"requires" @keyword
 ["|>" ">>" "|" "->" "&"] @operator
 (implicit_parameter) @variable.parameter
 (partial_hole) @operator
@@ -57,6 +59,8 @@
 ((argument label: (identifier) value: (identifier) @keyword)
   (#eq? @keyword "default"))
 (operation_declaration name: (identifier) @function)
+(requirement_declaration name: (identifier) @function)
+(required name: [(identifier) (qualified_name)] @function)
 (type_declaration name: (identifier) @type)
 [(annotation name: (module_path) @attribute) (inner_annotation name: (module_path) @attribute)]
 (call_expression callee: (qualified_name) @function.call)

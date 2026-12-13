@@ -140,6 +140,8 @@ pub(crate) trait Resolver: TypeLookup {
     fn module_reference(&self, path: Name) -> Option<FileId>;
     fn reference_module_name(&self, module: FileId) -> Option<Name>;
     fn parameter_reference(&self, name: Name) -> Option<DefKey>;
+    fn requirement_reference(&self, name: Name) -> Option<DefKey>;
+    fn requirement_type(&self, key: ItemKey) -> Option<&Type>;
     fn lang_type(&self, role: LangItem) -> Option<&Type>;
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn contracts(&self, key: BodyKey) -> Contracts;
@@ -208,6 +210,13 @@ impl TypeLookup for PackageResolver<'_> {
 
     fn builtin_alias(&self, name: &str) -> Option<&super::BuiltinTypeInfo> {
         self.types().builtin_alias(name)
+    }
+
+    fn requirement_key(&self, name: Name) -> Option<ItemKey> {
+        match self.requirement_reference(name)? {
+            DefKey::Item(key) => Some(key),
+            _ => None,
+        }
     }
 }
 
@@ -307,6 +316,28 @@ impl Resolver for PackageResolver<'_> {
         self.attribute_owner
             .or_else(|| self.callable.map(|index| &self.package.functions[index]))?
             .parameter_reference(name)
+    }
+
+    fn requirement_reference(&self, name: Name) -> Option<DefKey> {
+        let path = normalize(name.as_str());
+        let (owner, member) = match path.rsplit_once("::") {
+            Some((module, member)) => (self.package.modules.resolve(self.file, module)?, member),
+            None => (self.file, path.as_str()),
+        };
+        let info = if owner == self.file {
+            self.package.requirements.lookup(owner, Name::new(member))?
+        } else {
+            let info = self
+                .package
+                .requirements
+                .in_module(owner, Name::new(member))?;
+            info.public.then_some(info)?
+        };
+        Some(DefKey::Item(info.key))
+    }
+
+    fn requirement_type(&self, key: ItemKey) -> Option<&Type> {
+        self.package.requirements.get(key).map(|info| &info.ty)
     }
 
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
@@ -690,6 +721,7 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         effects: Vec::new(),
         in_place_effects: Vec::new(),
         function_uses: Vec::new(),
+        requirement_uses: Vec::new(),
         inferred_throws: Vec::new(),
         call_fixes: Vec::new(),
         core: Arc::clone(core),
@@ -793,6 +825,7 @@ fn empty_function(file: usize) -> FunctionInfo {
         body: BodyKey::File(file),
         error_type: None,
         effect_clause: None,
+        requires_clause: None,
         trait_effect_bound: None,
         bounds: traits::Bounds::default(),
         role: None,
@@ -988,6 +1021,9 @@ pub(crate) fn analyze_scope(
     }
     let mut operations = Operations::collect(files, &modules, &types, &mut models);
     super::lints::declare(files, &mut models);
+    let mut requirements =
+        super::requirements::Requirements::declare(files, &modules, &types, &mut models);
+    requirements.resolve_imports(&modules, &mut models);
     let mut records = collected.records;
     let mut enumerations = collected.enumerations;
     let record_positions = collected.positions;
@@ -1291,6 +1327,7 @@ pub(crate) fn analyze_scope(
                 implementation_scopes.get(&index).unwrap_or(&types[file]),
                 owner,
                 &lang_items,
+                |name| requirements.lookup(file, name).map(|info| info.key),
             );
             if let Some((_, implementation)) = operation_functions.get(&index) {
                 info.public |= implementation.public;
@@ -1800,6 +1837,7 @@ pub(crate) fn analyze_scope(
         methods.sort_unstable();
     }
     let mut scope = PackageScope {
+        requirements,
         callable_positions,
         derives_by_subject_file,
         declarations: declarations
@@ -2011,6 +2049,7 @@ pub(crate) struct PackageScope {
     pub(crate) paths: Vec<NodePath>,
     pub(super) functions: Vec<FunctionInfo>,
     operations: Operations,
+    requirements: super::requirements::Requirements,
     modules: Modules,
     pub(super) families: Vec<Families>,
     names: Vec<Families>,
@@ -2637,6 +2676,56 @@ impl PackageScope {
         Some(super::effects::declared(function))
     }
 
+    /// The explicit `requires` clause identities, when written.
+    pub(crate) fn requires_ceiling(&self, index: usize) -> Option<&[super::def_key::ItemKey]> {
+        self.functions.get(index)?.requires_clause.as_deref()
+    }
+
+    /// The declared value type of requirement `key`, when this package owns it.
+    pub(crate) fn requirement_type(&self, key: super::def_key::ItemKey) -> Option<&Type> {
+        self.requirements.get(key).map(|info| &info.ty)
+    }
+
+    /// Compare a callable's written `requires` clause with what its body and callees need.
+    pub(crate) fn requirement_contract_diagnostics(
+        &self,
+        index: usize,
+        inferred: &[super::def_key::ItemKey],
+    ) -> Vec<crate::Diagnostic> {
+        let Some(ceiling) = self.requires_ceiling(index) else {
+            return Vec::new();
+        };
+        let Some((_, declaration, _)) = self.declarations.get(index) else {
+            return Vec::new();
+        };
+        let span = declaration
+            .name
+            .as_ref()
+            .map(|name| name.span.clone())
+            .or_else(|| declaration.body.as_ref().map(|body| body.span.clone()))
+            .unwrap_or(0..0);
+        let mut diagnostics = Vec::new();
+        for requirement in inferred.iter().filter(|key| !ceiling.contains(key)) {
+            diagnostics.push(Code::RequirementNotInContract.diagnostic(
+                format!(
+                    "this function requires `{}`, which the written `requires` clause does not cover",
+                    requirement.name
+                ),
+                span.clone(),
+            ));
+        }
+        for requirement in ceiling.iter().filter(|key| !inferred.contains(key)) {
+            diagnostics.push(Code::RequirementUnusedInContract.diagnostic(
+                format!(
+                    "`requires` names `{}`, but the body never needs it",
+                    requirement.name
+                ),
+                span.clone(),
+            ));
+        }
+        diagnostics
+    }
+
     /// Whether callable `index` is implemented by the host: declared without a body in a module
     /// of a host package.
     pub(crate) fn is_host_callable(&self, index: usize) -> bool {
@@ -2785,6 +2874,7 @@ struct FunctionSource<'a> {
     intrinsics: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_function(
     key: FunctionKey,
     function: &Function,
@@ -2793,6 +2883,7 @@ fn build_function(
     types: &TypeScope,
     owner: Option<&records::Record>,
     lang_items: &HashMap<LangItem, Type>,
+    requirement_named: impl Fn(Name) -> Option<super::def_key::ItemKey>,
 ) -> FunctionInfo {
     let FunctionSource {
         text: source,
@@ -3115,6 +3206,15 @@ fn build_function(
             record.ty.with_nominal_arguments(arguments)
         })
         .or(return_type);
+    let requires_clause = if function.requires.is_empty() {
+        None
+    } else {
+        Some(resolve_requires_clause(
+            &function.requires,
+            model,
+            requirement_named,
+        ))
+    };
     FunctionInfo {
         phase: function.phase,
         comptime: false,
@@ -3130,6 +3230,7 @@ fn build_function(
         body: BodyKey::Function(key),
         error_type,
         effect_clause,
+        requires_clause,
         trait_effect_bound: None,
         bounds,
         role,
@@ -3141,6 +3242,120 @@ fn build_function(
         },
         contracts,
     }
+}
+
+impl SemanticModel {
+    /// Discharge the provided requirement from the action's effect binder and check the value.
+    fn check_provide_one(
+        &mut self,
+        arguments: &[Argument],
+        slots: &[usize],
+        observed_arguments: &[Option<Type>],
+        effect_arguments: &mut [(Name, EffectSet)],
+        call_span: Range<usize>,
+        scope: Scope<'_>,
+    ) {
+        let requirement_arg = slots
+            .iter()
+            .position(|&slot| slot == 0)
+            .and_then(|index| arguments.get(index));
+        let value_arg = slots
+            .iter()
+            .position(|&slot| slot == 1)
+            .and_then(|index| arguments.get(index));
+        let action_index = slots.iter().position(|&slot| slot == 2);
+        let Some(Expr::Name(name)) = requirement_arg.and_then(|argument| argument.value.as_ref())
+        else {
+            return;
+        };
+        let Some(DefKey::Item(key)) = scope.resolver.requirement_reference(name.text) else {
+            return;
+        };
+        if let Some(expected) = scope.resolver.requirement_type(key) {
+            let actual = slots
+                .iter()
+                .position(|&slot| slot == 1)
+                .and_then(|index| observed_arguments.get(index).cloned().flatten());
+            if let Some(actual) = actual.as_ref()
+                && !actual.inhabits(expected)
+                && actual != expected
+            {
+                self.report(
+                    Code::RequirementProviderType,
+                    format!(
+                        "provider has type `{actual}`, but requirement `{}` expects `{expected}`",
+                        key.name
+                    ),
+                    value_arg
+                        .map(|argument| argument.span.clone())
+                        .unwrap_or_else(|| call_span.clone()),
+                );
+            }
+        }
+        let action_effects = action_index
+            .and_then(|index| observed_arguments.get(index).and_then(Option::as_ref))
+            .and_then(|ty| match ty {
+                Type::Function(action) => Some(action.effects.clone()),
+                _ => None,
+            });
+        let used = action_effects
+            .as_ref()
+            .is_some_and(|effects| effects.requirements.contains(&key))
+            || effect_arguments
+                .iter()
+                .any(|(_, effects)| effects.requirements.contains(&key));
+        for (_, effects) in effect_arguments.iter_mut() {
+            *effects = effects.satisfy(key);
+        }
+        if let Some(action_effects) = action_effects {
+            for (_, effects) in effect_arguments.iter_mut() {
+                effects.merge(&action_effects.satisfy(key));
+            }
+        }
+        if !used {
+            self.report(
+                Code::RequirementUnusedProvide,
+                format!("this `provide` never looks up requirement `{}`", key.name),
+                call_span,
+            );
+        }
+    }
+}
+
+fn resolve_requires_clause(
+    requires: &[ast::Required],
+    model: &mut SemanticModel,
+    lookup: impl Fn(Name) -> Option<super::def_key::ItemKey>,
+) -> Vec<super::def_key::ItemKey> {
+    let mut resolved = Vec::with_capacity(requires.len());
+    for required in requires {
+        match lookup(required.name.text) {
+            Some(key) => {
+                if resolved.contains(&key) {
+                    model.report(
+                        Code::DuplicateDeclaration,
+                        format!("requirement `{}` is already listed", required.name.text),
+                        required.name.span.clone(),
+                    );
+                    continue;
+                }
+                model.references.push(Reference {
+                    span: required.name.span.clone(),
+                    target: DefKey::Item(key),
+                    kind: SymbolKind::Requirement,
+                });
+                resolved.push(key);
+            }
+            None => {
+                model.report(
+                    Code::UnknownMember,
+                    format!("unknown requirement `{}`", required.name.text),
+                    required.name.span.clone(),
+                );
+            }
+        }
+    }
+    resolved
 }
 
 impl SemanticModel {
@@ -3509,13 +3724,48 @@ impl SemanticModel {
         types: &dyn TypeLookup,
     ) -> EffectSet {
         if let Some(application) = &spec.application {
-            return self
-                .apply_effect_operator(
-                    application,
-                    super::builtins::EffectOperator::WithoutErrors,
-                    types,
-                )
-                .map_or_else(EffectSet::default, |effect| effect.without_errors());
+            let Some(operator) = self.core.effect_operator(application.operator.text) else {
+                self.report(
+                    Code::UnknownEffect,
+                    format!("unknown effect operator `{}`", application.operator.text),
+                    application.operator.span.clone(),
+                );
+                return EffectSet::default();
+            };
+            let Some(effect) = self.apply_effect_operator(application, operator, types) else {
+                return EffectSet::default();
+            };
+            return match operator {
+                super::builtins::EffectOperator::WithoutErrors => effect.without_errors(),
+                super::builtins::EffectOperator::ErrorsOf => {
+                    self.report(
+                        Code::UnknownEffect,
+                        "errors_of is a type operator, not an effect clause".into(),
+                        application.operator.span.clone(),
+                    );
+                    EffectSet::default()
+                }
+                super::builtins::EffectOperator::Satisfy => {
+                    let Some(requirement) = &application.requirement else {
+                        self.report(
+                            Code::UnknownEffect,
+                            "satisfy needs a requirement identity".into(),
+                            application.operator.span.clone(),
+                        );
+                        return EffectSet::default();
+                    };
+                    if let Some(key) = types.requirement_key(requirement.text) {
+                        self.references.push(Reference {
+                            span: requirement.span.clone(),
+                            target: DefKey::Item(key),
+                            kind: SymbolKind::Requirement,
+                        });
+                        return effect.satisfy(key);
+                    }
+                    // A RequirementRef parameter (as on `provide`) is discharged at the call.
+                    effect
+                }
+            };
         }
         if let Some(projection) = &spec.projection {
             if let Some(effect) = types.effect_named(projection.text) {
@@ -3572,6 +3822,7 @@ impl SemanticModel {
                 return_type,
                 error_type,
                 effects: effect_clause,
+                requires,
             } => {
                 let parameter_types: Vec<_> = slots
                     .iter()
@@ -3608,6 +3859,25 @@ impl SemanticModel {
                     for member in ty.members() {
                         if *member != Type::Builtin(Primitive::Never) {
                             effects.insert(member.clone());
+                        }
+                    }
+                }
+                for required in requires {
+                    match types.requirement_key(required.name.text) {
+                        Some(key) => {
+                            self.references.push(Reference {
+                                span: required.name.span.clone(),
+                                target: DefKey::Item(key),
+                                kind: SymbolKind::Requirement,
+                            });
+                            effects.insert_requirement(key);
+                        }
+                        None => {
+                            self.report(
+                                Code::UnknownMember,
+                                format!("unknown requirement `{}`", required.name.text),
+                                required.name.span.clone(),
+                            );
                         }
                     }
                 }
@@ -5365,6 +5635,16 @@ impl SemanticModel {
             Expr::Dollar { span, kind } => self.resolve_dollar(*kind, span.clone(), body, scope),
             Expr::Name(name) => {
                 self.check_var_capture(name, body);
+                if let Some(Type::EntityRef(super::ReferenceKind::Requirement, _)) = expected
+                    && let Some(key) = scope.resolver.requirement_reference(name.text)
+                {
+                    self.references.push(Reference {
+                        span: name.span.clone(),
+                        target: key,
+                        kind: SymbolKind::Requirement,
+                    });
+                    return expected.cloned();
+                }
                 if let Some(ty) = self.resolve_local(name) {
                     return self.refined_type(expression, body, scope).or(ty);
                 }
@@ -6369,6 +6649,37 @@ impl SemanticModel {
         if let Some(ty) = self.resolve_local(callee) {
             return self.call_function_value(call, body, scope, ty.as_ref(), "local binding");
         }
+        if call.arguments.is_empty()
+            && call.explicit_types.is_none_or(|types| types.is_empty())
+            && let Some(key) = scope.resolver.requirement_reference(callee.text)
+            && let DefKey::Item(item) = key
+        {
+            let has_function = scope
+                .resolver
+                .family(callee.text)
+                .is_some_and(|family| !family.is_empty());
+            if has_function {
+                self.report(
+                    Code::AmbiguousCall,
+                    format!("`{}` names both a function and a requirement", callee.text),
+                    callee.span.clone(),
+                );
+                return None;
+            }
+            self.references.push(Reference {
+                span: callee.span.clone(),
+                target: key,
+                kind: SymbolKind::Requirement,
+            });
+            self.requirement_uses.push((body.function.body, item));
+            return Some(
+                scope
+                    .resolver
+                    .requirement_type(item)
+                    .cloned()
+                    .unwrap_or(Type::Hole),
+            );
+        }
         if let Some(parameter) = function.bindings.get(&callee.text) {
             let Some(parameter) = parameter else {
                 return None;
@@ -7064,6 +7375,16 @@ impl SemanticModel {
             observed_arguments,
             slots,
         ));
+        if target.role == Some(super::lang::CallableRole::ProvideOne) {
+            self.check_provide_one(
+                arguments,
+                slots,
+                observed_arguments,
+                &mut effect_arguments,
+                call_span.clone(),
+                scope,
+            );
+        }
         let call_target = super::effects::CallTarget {
             id: target.body,
             substitutions,
@@ -7396,6 +7717,15 @@ fn effect_signature(
         let displayed = substitutions.and_then(|substitutions| error.substitute(substitutions));
         let name = displayed.as_ref().unwrap_or(error);
         label.push_str(&format!(" throws {name}"));
+    }
+    if let Some(requires) = &target.requires_clause
+        && !requires.is_empty()
+    {
+        let names: Vec<_> = requires
+            .iter()
+            .map(|requirement| requirement.name.to_string())
+            .collect();
+        label.push_str(&format!(" requires {}", names.join(", ")));
     }
     CallableSignature {
         label,

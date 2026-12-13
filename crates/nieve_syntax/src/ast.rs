@@ -49,6 +49,7 @@ pub enum TypeKind {
         return_type: Option<Box<TypeName>>,
         error_type: Option<Box<TypeName>>,
         effects: Option<Box<EffectSpec>>,
+        requires: Vec<Required>,
     },
     Union {
         members: Vec<TypeName>,
@@ -87,6 +88,8 @@ pub struct EffectSpec {
 pub struct EffectApplication {
     pub operator: Text,
     pub operand: Text,
+    /// Second operand of `satisfy(E, requirement)`.
+    pub requirement: Option<Text>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +140,7 @@ pub struct SourceFile {
     pub types: Vec<TypeDeclaration>,
     pub attributes: Vec<AttributeDeclaration>,
     pub diagnostics: Vec<DiagnosticDeclaration>,
+    pub requirements: Vec<RequirementDeclaration>,
     pub inner_annotations: Vec<InnerAnnotation>,
 }
 
@@ -154,6 +158,7 @@ pub enum Item {
     Type(TypeDeclaration),
     Attribute(AttributeDeclaration),
     Diagnostic(DiagnosticDeclaration),
+    Requirement(RequirementDeclaration),
     InnerAnnotation(InnerAnnotation),
 }
 
@@ -181,6 +186,7 @@ impl SourceFile {
             Item::Type(item) => self.types.push(item),
             Item::Attribute(item) => self.attributes.push(item),
             Item::Diagnostic(item) => self.diagnostics.push(item),
+            Item::Requirement(item) => self.requirements.push(item),
             Item::InnerAnnotation(item) => self.inner_annotations.push(item),
         }
     }
@@ -231,6 +237,23 @@ pub struct DiagnosticDeclaration {
     pub name: Text,
     pub public: bool,
     pub annotations: Vec<Annotation>,
+}
+
+/// `requirement name: Type;`: a named contextual dependency.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequirementDeclaration {
+    pub span: Range<usize>,
+    pub name: Text,
+    pub public: bool,
+    pub ty: TypeName,
+    pub annotations: Vec<Annotation>,
+}
+
+/// One entry in a `requires` clause, optionally carrying pending effects.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Required {
+    pub name: Text,
+    pub pending: Option<EffectSpec>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -330,6 +353,7 @@ pub struct Function {
     pub return_type: Option<TypeName>,
     pub error_type: Option<TypeName>,
     pub effects: Option<EffectSpec>,
+    pub requires: Vec<Required>,
     pub constraints: Vec<Constraint>,
     pub body: Option<Block>,
 }

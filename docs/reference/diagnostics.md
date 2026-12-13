@@ -299,3 +299,21 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 - `nv::lint::long_function` (warn): A function body has more statements than the configured maximum.
 - `nv::lint::public_requires_explicit` (allow): A public function should declare its requirements
   explicitly. Off by default until requirements land.
+
+## `nv::requirement`
+
+- `nv::requirement::unsatisfied` (error): An entry point, an explicit contract, or a host start
+  needs a requirement nobody provides.
+- `nv::requirement::not_in_contract` (error): The body needs a requirement that the written
+  `requires` clause does not cover.
+- `nv::requirement::provider_type` (error): `provide` receives a value whose type is not the
+  requirement's declared type.
+- `nv::requirement::host_only` (error): Guest code tries to `provide` a `#[requirement::host]`
+  requirement.
+- `nv::requirement::runtime_in_comptime` (error): A runtime requirement is used where only
+  compile-time evaluation is allowed.
+- `nv::requirement::unused_in_contract` (warn): A written `requires` clause names a requirement the
+  body never needs.
+- `nv::requirement::unused_provide` (warn): A `provide` whose body never looks the requirement up.
+- `nv::requirement::undeclared_grant` (warn): A script reaches a host requirement its `run::grants`
+  does not declare.

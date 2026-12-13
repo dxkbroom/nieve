@@ -9,7 +9,7 @@ use nieve_base::Diagnostic;
 use super::{
     CallableKind, Db, FunctionId, PackageData, SourceFile,
     bodies::{self, BodyInference, infer_body},
-    effects::{self, function_effects},
+    effects::{self, function_effects, inferred_requirements},
     items::item_span_map,
     package_functions, package_inputs, package_scope,
 };
@@ -68,6 +68,14 @@ pub fn file_diagnostics_before_lints(
         initializer_delegations(db, package),
         &escaping,
     );
+    for &function in file_functions(db, package, file) {
+        if let Some(index) = function.position(db)
+            && scope.requires_ceiling(index).is_some()
+        {
+            let inferred = inferred_requirements(db, function);
+            diagnostics.extend(scope.requirement_contract_diagnostics(index, inferred));
+        }
+    }
     let evaluate = |expression| super::evaluation::evaluate_in_package(db, package, expression);
     diagnostics.extend(scoped.models[index].scoped_literal_diagnostics(&evaluate));
     diagnostics.extend(

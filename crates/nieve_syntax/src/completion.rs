@@ -21,6 +21,7 @@ pub enum SymbolKind {
     Field,
     Constant,
     Diagnostic,
+    Requirement,
 }
 
 pub struct Completion<'a> {

@@ -37,6 +37,9 @@ pub(crate) trait TypeLookup {
     fn effect_named(&self, _name: nieve_base::Name) -> Option<&super::types::EffectSet> {
         None
     }
+    fn requirement_key(&self, _name: nieve_base::Name) -> Option<ItemKey> {
+        None
+    }
 }
 
 impl TypeLookup for TypeScope {

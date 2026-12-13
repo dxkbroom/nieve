@@ -171,6 +171,7 @@ mod tests {
             trait Shape { function area(self) -> Int; }
             attribute marker();
             diagnostic unused_value;
+            requirement logger: Int;
         "#};
         let parsed = parse(source).unwrap();
         let root = parsed.root();

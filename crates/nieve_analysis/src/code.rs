@@ -112,6 +112,7 @@ mod tests {
             "contract" => "examples/semantics/contracts/invalid",
             "eval" => "examples/semantics/eval/invalid",
             "lint" => "examples/lint/invalid",
+            "requirement" => "examples/requirements/invalid",
             _ => "examples/packages",
         }
     }

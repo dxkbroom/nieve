@@ -26,6 +26,7 @@ module.exports = grammar({
     [$.effect_application, $._primary_expression],
     [$.effect_application, $.type_name],
     [$.effect_application, $.effect_specification],
+    [$.requires_clause],
   ],
 
   rules: {
@@ -34,12 +35,18 @@ module.exports = grammar({
       alias($.module_constant, $.const_declaration),
       $.operation_declaration, $.impl_declaration, $.inherent_impl,
       $.type_declaration, $.trait_declaration, $.attribute_declaration,
-      $.diagnostic_declaration,
+      $.diagnostic_declaration, $.requirement_declaration,
     ))),
 
-    // `diagnostic` also starts a declaration, which an empty `#[` may precede.
-    module_path: $ => seq(choice($.identifier, alias('diagnostic', $.identifier)),
-      repeat(seq('::', $.identifier))),
+    // `diagnostic` and `requirement` also start declarations, which an empty `#[` may precede.
+    module_path: $ => seq(
+      choice(
+        $.identifier,
+        alias('diagnostic', $.identifier),
+        alias('requirement', $.identifier),
+      ),
+      repeat(seq('::', $.identifier)),
+    ),
 
     // Keep incomplete attributes attached to the next declaration for recovery and completion.
     annotation: $ => prec.right(seq('#[', optional($._annotation_contents), optional(field('close', ']')))),
@@ -63,6 +70,8 @@ module.exports = grammar({
       'operation', field('name', $._identifier), ';'),
     diagnostic_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
       'diagnostic', field('name', $._identifier), ';'),
+    requirement_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
+      'requirement', field('name', $._identifier), ':', field('type', $.type_name), ';'),
     type_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
       'type', field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       optional(field('constraints', $.constraints)),
@@ -71,6 +80,12 @@ module.exports = grammar({
       seq('throws', field('error_type', $.type_name)),
       seq(field('effects_keyword', 'effects'), optional(field('effects', $.effect_specification))),
     ),
+    requires_clause: $ => seq('requires', nonemptyCommaList($.required)),
+    // Prefer `name(pending)` over ending the requirement before a following `(`.
+    required: $ => prec.right(seq(
+      field('name', choice($._identifier, $.qualified_name)),
+      optional(seq('(', field('pending', $.effect_specification), ')')),
+    )),
 
     effect_specification: $ => choice(
       $.effect_set,
@@ -81,7 +96,15 @@ module.exports = grammar({
 
     effect_application: $ => seq(
       field('operator', choice($._identifier, $.qualified_name)),
-      '(', field('operand', choice($._identifier, $.qualified_name)), ')',
+      '(',
+      field('operand', choice($._identifier, $.qualified_name)),
+      optional(seq(',', field('requirement', choice(
+        $._identifier,
+        $.qualified_name,
+        // `requirement` is a declaration keyword, but satisfy's second operand names a binding.
+        alias('requirement', $.identifier),
+      )))),
+      ')',
     ),
 
     incomplete_effect_projection: $ => seq($._identifier, '::'),
@@ -109,7 +132,8 @@ module.exports = grammar({
       repeat($.annotation), 'function', field('name', $._identifier),
       optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list), '->', field('return_type', $.type_name),
-      optional($._effect_clause), optional(field('constraints', $.constraints)),
+      optional($._effect_clause), optional(field('requires', $.requires_clause)),
+      optional(field('constraints', $.constraints)),
       choice(field('body', $.block), ';'),
     ),
 
@@ -139,7 +163,8 @@ module.exports = grammar({
       field('name', $._identifier), optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
-      optional($._effect_clause), optional(field('constraints', $.constraints)),
+      optional($._effect_clause), optional(field('requires', $.requires_clause)),
+      optional(field('constraints', $.constraints)),
       choice(field('body', $.block), ';'),
     ),
 
@@ -191,7 +216,7 @@ module.exports = grammar({
       repeat($.annotation),
       optional(field('visibility', 'pub')), field('name', 'init'),
       field('parameters', $.parameter_list),
-      optional($._effect_clause),
+      optional($._effect_clause), optional(field('requires', $.requires_clause)),
       field('body', $.block),
     ),
 
@@ -230,6 +255,7 @@ module.exports = grammar({
         '->',
         field('return_type', $.type_name),
         optional($._effect_clause),
+        optional(field('requires', $.requires_clause)),
       )),
       seq(
         field('name', choice($._identifier, $.qualified_name)),

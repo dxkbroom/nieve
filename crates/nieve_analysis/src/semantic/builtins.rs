@@ -56,6 +56,7 @@ impl LiteralDefault {
 pub(super) enum EffectOperator {
     ErrorsOf,
     WithoutErrors,
+    Satisfy,
 }
 
 /// Bundled type declarations and literal defaults, derived from one analysis's core library.
@@ -180,6 +181,7 @@ impl CoreTypes {
                 let operator = match super::lang::role_of(&declaration.annotations) {
                     Some(super::lang::Role::ErrorsOf) => EffectOperator::ErrorsOf,
                     Some(super::lang::Role::WithoutErrors) => EffectOperator::WithoutErrors,
+                    Some(super::lang::Role::Satisfy) => EffectOperator::Satisfy,
                     _ => continue,
                 };
                 effect_operators.insert(declaration.name.text, operator);
