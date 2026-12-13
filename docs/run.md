@@ -85,12 +85,37 @@ project as the root tree and `nieve run` dispatches to the selected function.
 | Argument error | 2 |
 | Unsupported construct / defect | 70 |
 | SIGINT (reserved) | 130 |
-| Missing host op / denial (host/07) | 69 / 77 |
+| Missing host operation at preflight | 69 |
+| Denial (reserved, host/07) | 77 |
 
 `--json-errors` prints `{ "error": … }` on stderr for run failures. The `cli::api` host package
 declares `ExitStatus` for `Int` and `Bool`; `nieve run` maps those return shapes today.
 
 ## Host package
 
-Scripts may import `sys::io`, `sys::env` and `sys::process`. `nieve run` implements their bodyless
-functions for the current process. Scripts that use `cli::*` attributes also import `cli::api`.
+Scripts may import `sys::io`, `sys::env`, `sys::fs`, `sys::process`, `sys::time`, `sys::random`,
+`sys::term`, `sys::permissions` and `sys::signal`. Bodyless functions there are host operations.
+Each carries a stable identity with `#[host::op(name:, since:)]` (from `nv::lang::host`). Before
+the entry runs, `nieve run` collects the operations the entry reaches (`required_ops`) and refuses
+to start with exit 69 if any are missing from the host's implementation list. Scripts that use
+`cli::*` attributes also import `cli::api`.
+
+`sys::env` keeps an overlay: `set` / `unset` change this execution's view and what children
+inherit, never the host process environment. `sys::process.run` takes argv as data and IO modes
+(`.Pipe`, `.Inherit`, `.Null`, `.File`, `.Bytes`); a nonzero child exit is a `status`, not an
+error. `sys::fs` covers read/write/list/stat/mkdir/remove/rename/copy/temp_dir/walk/glob (paths as
+strings; open/stream forms wait for host/05). `sys::term` exposes `is_tty`, `size`, and
+whole-value stdin/stdout/stderr reads and writes. `sys::permissions.query` always returns
+`.Granted` until host/07. `sys::signal` is declared and unimplemented (exit 69 when reached).
+`sys::time` and `sys::random` cover clocks, sleep, and a seedable PRNG.
+
+```text
+nieve run examples/run/missing_host_op.nv   # exits 69: process.missing
+nieve run examples/run/missing_signal.nv    # exits 69: signal.signals
+nieve run examples/host/ops/declared.nv     # runs implemented ops
+nieve run examples/run/env_overlay.nv
+nieve run examples/run/process_run.nv
+nieve run examples/run/time_random.nv
+nieve run examples/run/fs_roundtrip.nv
+nieve run examples/run/term_permissions.nv
+```

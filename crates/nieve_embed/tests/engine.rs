@@ -365,13 +365,27 @@ fn checks_the_complete_route_script_and_reports_the_host_iterator_method() {
 }
 
 /// Answers `spawn` with the next id and records every host call.
-#[derive(Default)]
 struct Recorder {
     calls: Vec<String>,
     next: i64,
+    ops: &'static [&'static str],
+}
+
+impl Default for Recorder {
+    fn default() -> Self {
+        Self {
+            calls: Vec::new(),
+            next: 0,
+            ops: &["world.spawn"],
+        }
+    }
 }
 
 impl nieve_embed::Host for Recorder {
+    fn implemented_ops(&self) -> &[&str] {
+        self.ops
+    }
+
     fn call(
         &mut self,
         function: &nieve_embed::CallableKey,
@@ -445,7 +459,9 @@ fn a_loaded_script_is_called_repeatedly_and_its_host_calls_reach_the_host() {
             &mut host,
             RunLimits::default()
         ),
-        Err(Error::Run(RunError::Host("despawn is not granted".into())))
+        Err(Error::Run(RunError::MissingOps(vec![
+            "world.despawn".into()
+        ])))
     );
 
     // A script with errors does not run.

@@ -3,7 +3,7 @@
 use std::panic::AssertUnwindSafe;
 
 use nieve_analysis::db::{
-    self, FunctionId, FunctionSignature, Host, RunError, RunLimits, RunValue,
+    self, FunctionId, FunctionSignature, Host, HostOp, RunError, RunLimits, RunValue,
 };
 use salsa::Cancelled;
 
@@ -13,6 +13,9 @@ impl Snapshot {
     /// Run the function named `entry` declared in `file` when `file` is analyzed within
     /// `package`. Host functions go to `host`. Check the file first: the runner does not run bodies
     /// with error diagnostics. `arguments` are the entry parameters in declaration order.
+    ///
+    /// Before the entry runs, operations the entry reaches are compared to
+    /// [`Host::implemented_ops`]; missing ones become [`RunError::MissingOps`].
     pub fn run(
         &self,
         package: PackageData,
@@ -23,7 +26,33 @@ impl Snapshot {
         limits: RunLimits,
     ) -> Result<Result<RunValue, RunError>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
+            let required = db::required_ops(&self.db, package, file, entry)?;
+            let missing = db::missing_ops(&required, host.implemented_ops());
+            if !missing.is_empty() {
+                return Err(RunError::MissingOps(
+                    missing.into_iter().map(|op| op.name).collect(),
+                ));
+            }
             db::run_entry(&self.db, package, file, entry, arguments, host, limits)
+        }))
+    }
+
+    /// Host operations declared in packages this analysis can see (bodyless host callables).
+    pub fn declared_ops(&self, package: PackageData) -> Result<Vec<HostOp>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::declared_ops(&self.db, package).clone()
+        }))
+    }
+
+    /// Host operations the entry named `entry` in `file` can reach.
+    pub fn required_ops(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+        entry: &str,
+    ) -> Result<Result<Vec<HostOp>, RunError>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::required_ops(&self.db, package, file, entry)
         }))
     }
 
@@ -85,6 +114,13 @@ impl Snapshot {
                     )));
                 }
             };
+            let required = db::required_ops(&self.db, package, file, entry)?;
+            let missing = db::missing_ops(&required, host.implemented_ops());
+            if !missing.is_empty() {
+                return Err(RunError::MissingOps(
+                    missing.into_iter().map(|op| op.name).collect(),
+                ));
+            }
             db::run_entry(&self.db, package, file, entry, arguments, host, limits)
         }))
     }

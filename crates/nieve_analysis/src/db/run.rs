@@ -120,6 +120,12 @@ pub trait Host {
         function: &CallableKey,
         arguments: Vec<RunValue>,
     ) -> Result<RunValue, String>;
+
+    /// Stable `#[host::op]` names this host answers. Preflight compares
+    /// [`super::required_ops`] against this list and fails missing ones before the entry runs.
+    fn implemented_ops(&self) -> &[&str] {
+        &[]
+    }
 }
 
 /// The execution budget of a run.
@@ -153,6 +159,8 @@ pub enum RunError {
     Thrown(Option<String>),
     /// The host refused or failed a call.
     Host(String),
+    /// The entry reaches host operations this host does not implement (exit 69).
+    MissingOps(Vec<String>),
     /// The fuel or depth budget ran out.
     Limit(&'static str),
     /// Arithmetic failed: overflow or division by zero.
@@ -199,6 +207,14 @@ impl fmt::Display for RunError {
             Self::Thrown(Some(message)) => write!(formatter, "uncaught error: {message}"),
             Self::Thrown(None) => formatter.write_str("uncaught error"),
             Self::Host(message) => write!(formatter, "host call failed: {message}"),
+            Self::MissingOps(names) => {
+                write!(formatter, "missing host operation")?;
+                if names.len() == 1 {
+                    write!(formatter, " `{}`", names[0])
+                } else {
+                    write!(formatter, "s: {}", names.join(", "))
+                }
+            }
             Self::Limit(what) => write!(formatter, "the run exceeded its {what} limit"),
             Self::Arithmetic(what) => formatter.write_str(what),
             Self::Assertion(report) => {

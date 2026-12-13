@@ -31,9 +31,11 @@ function, with a provisional `sys` host package. Entry signatures project to a u
   under the parent command's directory. Shared source loading and output formatting live in
   `src/source.rs` and `src/report.rs`.
 - `src/cli/run.rs` owns `nieve run` and implements the `sys` host package declared in
-  `src/cli/run/sys/`. `nieve_analysis::db::run_entry` (behind `Snapshot::run`) lowers runtime
-  bodies on demand into the compile-time evaluator's instructions and forwards bodyless host
-  functions to a `Host`. `examples/run/` holds runnable scripts.
+  `src/cli/run/sys/`. Bodyless host functions carry `#[host::op(name:, since:)]`
+  (`nv::lang::host`); `Snapshot::required_ops` / `Host::implemented_ops` refuse a missing
+  implementation with exit 69 before the entry runs. `nieve_analysis::db::run_entry` (behind
+  `Snapshot::run`) lowers runtime bodies on demand into the compile-time evaluator's instructions
+  and forwards bodyless host functions to a `Host`. `examples/run/` holds runnable scripts.
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
 - `examples/syntax/` and `examples/semantics/` are the single-file language corpus. Valid files are
   one bit of functionality each (from the grammar, AST, and checker — not one file per reference

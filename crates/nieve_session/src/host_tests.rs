@@ -470,9 +470,16 @@ fn replacing_the_host_api_reruns_only_the_queries_that_read_it() {
 }
 
 /// Records host calls and answers `spawn` with an id.
-struct Recorder(Vec<String>);
+struct Recorder {
+    calls: Vec<String>,
+    ops: &'static [&'static str],
+}
 
 impl crate::Host for Recorder {
+    fn implemented_ops(&self) -> &[&str] {
+        self.ops
+    }
+
     fn call(
         &mut self,
         function: &crate::CallableKey,
@@ -481,7 +488,7 @@ impl crate::Host for Recorder {
         let [argument] = arguments.as_slice() else {
             return Err("expected one argument".into());
         };
-        self.0.push(format!(
+        self.calls.push(format!(
             "{}::{}({argument})",
             function.module, function.name
         ));
@@ -500,7 +507,10 @@ fn a_run_sends_bodyless_host_functions_to_the_host() {
     assert_eq!(codes(&session, package), Vec::<&str>::new());
     let snapshot = session.snapshot();
     let file = snapshot.package_files(package)[0];
-    let mut host = Recorder(Vec::new());
+    let mut host = Recorder {
+        calls: Vec::new(),
+        ops: &["world.spawn"],
+    };
     let result = snapshot
         .run(
             package,
@@ -512,7 +522,12 @@ fn a_run_sends_bodyless_host_functions_to_the_host() {
         )
         .unwrap();
     assert_eq!(result, Ok(crate::RunValue::Int(7)));
-    assert_eq!(host.0, ["engine::world::spawn(Player(name: \"ada\"))"]);
+    assert_eq!(host.calls, ["engine::world::spawn(Player(name: \"ada\"))"]);
+    let declared = snapshot.declared_ops(package).unwrap();
+    assert!(
+        declared.iter().any(|op| op.name == "world.spawn"),
+        "{declared:?}"
+    );
     drop(snapshot);
 
     let refused = script(
@@ -531,12 +546,15 @@ fn a_run_sends_bodyless_host_functions_to_the_host() {
             file,
             "main",
             Vec::new(),
-            &mut Recorder(Vec::new()),
+            &mut Recorder {
+                calls: Vec::new(),
+                ops: &["world.spawn"],
+            },
             crate::RunLimits::default(),
         )
         .unwrap();
     assert_eq!(
         result,
-        Err(crate::RunError::Host("despawn is not granted".into()))
+        Err(crate::RunError::MissingOps(vec!["world.despawn".into()]))
     );
 }

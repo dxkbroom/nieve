@@ -1,0 +1,13 @@
+// Permission queries. Until host/07, every descriptor reports `.Granted`.
+
+pub enum PermissionStatus {
+    Granted,
+    Denied,
+    Ask,
+}
+
+#[host::op(name: "permissions.query", since: 1)]
+#[meta::doc(#:md(
+    "Ask whether a descriptor is allowed. Always `.Granted` until grants land in host/07."
+))]
+pub function query(_ descriptor: String) -> PermissionStatus;

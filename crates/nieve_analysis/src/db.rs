@@ -29,7 +29,9 @@ pub use graph::{
     package_inputs, package_manifest, workspace_packages,
 };
 pub use hir::function_hir;
-pub use host::{function_host_calls, module_host_calls};
+pub use host::{
+    HostOp, declared_ops, function_host_calls, missing_ops, module_host_calls, required_ops,
+};
 pub(crate) use ide::builtin_type_documentation_at;
 pub use ide::{
     builtin_type_documentation, call_signature, completions, manifest_completions, references_at,

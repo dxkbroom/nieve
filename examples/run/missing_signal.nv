@@ -1,0 +1,6 @@
+// Reaching the unimplemented signal.signals op fails preflight with exit 69.
+#![scope::import(sys::signal, members: [signals])]
+
+function main() -> Unit {
+    let _ignored = signals();
+}

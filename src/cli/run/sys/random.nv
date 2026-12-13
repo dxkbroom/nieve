@@ -1,0 +1,17 @@
+// Seedable pseudorandom numbers for `nieve run`.
+
+#[host::op(name: "random.seed", since: 1)]
+#[meta::doc(#:md("Reseed the execution's PRNG."))]
+pub function seed(_ value: Int) -> Unit;
+
+#[host::op(name: "random.int", since: 1)]
+#[meta::doc(#:md("A uniform integer in `0..bound` (exclusive). `bound` must be positive."))]
+pub function int(_ bound: Int) -> Int;
+
+#[host::op(name: "random.float", since: 1)]
+#[meta::doc(#:md("A uniform float in `[0, 1)`."))]
+pub function float() -> Float;
+
+#[host::op(name: "random.bytes", since: 1)]
+#[meta::doc(#:md("`count` random bytes as a string of Latin-1 code units."))]
+pub function bytes(_ count: Int) -> String;

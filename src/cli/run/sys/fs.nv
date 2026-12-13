@@ -1,0 +1,88 @@
+// Filesystem operations for `nieve run`. Paths are strings; failures end the run
+// with a host error (typed `FsError` throws land when the host can return Throw).
+
+/// Kind of a path from `stat` / directory listing.
+pub enum FileKind {
+    File,
+    Directory,
+    Symlink,
+    Other,
+}
+
+/// Metadata for a path.
+pub struct Stat {
+    pub kind: FileKind,
+    pub size: Int,
+    pub modified_ms: Option<Int>,
+}
+
+/// One entry from `list` / `walk`.
+pub struct DirEntry {
+    pub path: String,
+    pub name: String,
+    pub kind: FileKind,
+}
+
+#[host::op(name: "fs.read", since: 1)]
+#[meta::doc(#:md("Read a file as a Latin-1 string of bytes."))]
+pub function read(_ path: String) -> String;
+
+#[host::op(name: "fs.read_text", since: 1)]
+#[meta::doc(#:md("Read a UTF-8 text file."))]
+pub function read_text(_ path: String) -> String;
+
+#[host::op(name: "fs.write", since: 1)]
+#[meta::doc(#:md("Write bytes (a Latin-1 string, one character per byte) to a file, creating or replacing it. Characters above U+00FF are refused; use `write_text` for UTF-8."))]
+pub function write(_ path: String, _ contents: String) -> Unit;
+
+#[host::op(name: "fs.append", since: 1)]
+#[meta::doc(#:md("Append bytes (a Latin-1 string) to a file, creating it when missing. Characters above U+00FF are refused; use `append_text` for UTF-8."))]
+pub function append(_ path: String, _ contents: String) -> Unit;
+
+#[host::op(name: "fs.write_text", since: 1)]
+#[meta::doc(#:md("Write a string to a file as UTF-8, creating or replacing it."))]
+pub function write_text(_ path: String, _ contents: String) -> Unit;
+
+#[host::op(name: "fs.append_text", since: 1)]
+#[meta::doc(#:md("Append a string to a file as UTF-8, creating it when missing."))]
+pub function append_text(_ path: String, _ contents: String) -> Unit;
+
+#[host::op(name: "fs.list", since: 1)]
+#[meta::doc(#:md("List the immediate children of a directory."))]
+pub function list(_ path: String) -> List<DirEntry>;
+
+#[host::op(name: "fs.stat", since: 1)]
+#[meta::doc(#:md("Metadata for a path."))]
+pub function stat(_ path: String) -> Stat;
+
+#[host::op(name: "fs.mkdir", since: 1)]
+#[meta::doc(#:md("Create a directory and any missing parents."))]
+pub function mkdir(_ path: String) -> Unit;
+
+#[host::op(name: "fs.remove", since: 1)]
+#[meta::doc(#:md("Remove a file or an empty directory."))]
+pub function remove(_ path: String) -> Unit;
+
+#[host::op(name: "fs.rename", since: 1)]
+#[meta::doc(#:md("Rename or move a path."))]
+pub function rename(_ from: String, _ to: String) -> Unit;
+
+#[host::op(name: "fs.copy", since: 1)]
+#[meta::doc(#:md("Copy a file to a new path."))]
+pub function copy(_ from: String, _ to: String) -> Unit;
+
+#[host::op(name: "fs.temp_dir", since: 1)]
+#[meta::doc(#:md("The process temporary directory."))]
+pub function temp_dir() -> String;
+
+#[host::op(name: "fs.walk", since: 1)]
+#[meta::doc(#:md(
+    "Recursively list files under `root`. Hidden names (dot-prefixed) are skipped unless `hidden` is true."
+))]
+pub function walk(_ root: String, _ hidden: Bool) -> List<DirEntry>;
+
+#[host::op(name: "fs.glob", since: 1)]
+#[meta::doc(#:md(
+    "Paths under the current working directory matching a `*` / `?` pattern (no `**` yet)."
+))]
+pub function glob(_ pattern: String) -> List<String>;

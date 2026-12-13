@@ -2744,6 +2744,17 @@ impl PackageScope {
             })
     }
 
+    /// The function syntax of declared callable `index`, when it is a host-package operation.
+    pub(crate) fn host_callable_function(&self, index: usize) -> Option<&Function> {
+        self.is_host_callable(index)
+            .then(|| {
+                self.declarations
+                    .get(index)
+                    .map(|(_, function, _)| function.as_ref())
+            })
+            .flatten()
+    }
+
     /// The callables that code owned by `owner` names, called or used as values, as recorded
     /// in `models`. The owner identifies a body and its parameter defaults.
     pub(crate) fn uses(&self, owner: BodyKey, models: &[&SemanticModel]) -> Vec<BodyKey> {
