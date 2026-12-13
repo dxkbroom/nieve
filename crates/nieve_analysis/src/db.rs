@@ -12,6 +12,7 @@ mod evaluation;
 mod graph;
 mod hir;
 mod host;
+mod host_api;
 mod ide;
 mod items;
 mod lookup;
@@ -35,6 +36,7 @@ pub use hir::{function_chunk_symbol, function_hir, linked_function_hir};
 pub use host::{
     HostOp, declared_ops, function_host_calls, missing_ops, module_host_calls, required_ops,
 };
+pub use host_api::{AssertionReport, Host, RunError, RunLimits, RunValue};
 pub(crate) use ide::builtin_type_documentation_at;
 pub use ide::{
     builtin_type_documentation, call_signature, completions, manifest_completions, references_at,
@@ -43,10 +45,7 @@ pub use ide::{
 pub use items::{ItemId, ItemTree, item_ast, item_tree};
 pub use lookup::{items_named, methods_named, operation_overloads};
 pub use nieve_syntax::ProjectPermission;
-pub use run::{
-    AssertionReport, Host, RunError, RunLimits, RunValue, run_entry, runtime_debug,
-    runtime_equality_failure,
-};
+pub use run::{run_entry, runtime_debug, runtime_equality_failure};
 pub use signatures::{
     CallableKey, CallableKind, EnumData, EnumId, EnumKey, FieldData, FunctionId, FunctionSignature,
     ModuleId, ModuleScope, ParameterSignature, StructData, StructId, StructKey, VariantData,

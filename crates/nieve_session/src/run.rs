@@ -12,13 +12,9 @@ use salsa::Cancelled;
 use crate::{PackageData, Snapshot, SourceFile};
 
 impl Snapshot {
-    /// Run the function named `entry` declared in `file` when `file` is analyzed within
-    /// `package`. Host functions go to `host`. Check the file first: the runner does not run bodies
-    /// with error diagnostics. `arguments` are the entry parameters in declaration order.
-    ///
-    /// Before the entry runs, operations the entry reaches are compared to
-    /// [`Host::implemented_ops`]; missing ones become [`RunError::MissingOps`].
-    pub fn run(
+    /// Run the temporary differential oracle.
+    #[doc(hidden)]
+    pub fn run_tree(
         &self,
         package: PackageData,
         file: SourceFile,
@@ -58,8 +54,13 @@ impl Snapshot {
         }))
     }
 
-    /// Like [`Self::run`], but lowers HIR → IR → FuseVM chunks and executes on the VM.
-    pub fn run_vm(
+    /// Run the function named `entry` declared in `file` when `file` is analyzed within
+    /// `package`. Host functions go to `host`. Check the file first: the runner does not run bodies
+    /// with error diagnostics. `arguments` are the entry parameters in declaration order.
+    ///
+    /// Before the entry runs, operations the entry reaches are compared to
+    /// [`Host::implemented_ops`]; missing ones become [`RunError::MissingOps`].
+    pub fn run(
         &self,
         package: PackageData,
         file: SourceFile,
@@ -126,34 +127,11 @@ impl Snapshot {
         host: &mut dyn Host,
         limits: RunLimits,
     ) -> Result<Result<RunValue, RunError>, Cancelled> {
-        Cancelled::catch(AssertUnwindSafe(|| {
-            let arguments = bind_argv(&self.db, package, file, entry, argv)?;
-            let required = db::required_ops(&self.db, package, file, entry)?;
-            let missing = db::missing_ops(&required, host.implemented_ops());
-            if !missing.is_empty() {
-                return Err(RunError::MissingOps(
-                    missing.into_iter().map(|op| op.name).collect(),
-                ));
-            }
-            db::run_entry(&self.db, package, file, entry, arguments, host, limits)
-        }))
-    }
-    /// Run the embedding argv convention on FuseVM for differential tests.
-    #[doc(hidden)]
-    pub fn run_argv_vm(
-        &self,
-        package: PackageData,
-        file: SourceFile,
-        entry: &str,
-        argv: Vec<String>,
-        host: &mut dyn Host,
-        limits: RunLimits,
-    ) -> Result<Result<RunValue, RunError>, Cancelled> {
         let arguments = Cancelled::catch(AssertUnwindSafe(|| {
             bind_argv(&self.db, package, file, entry, argv)
         }))?;
         match arguments {
-            Ok(arguments) => self.run_vm(package, file, entry, arguments, host, limits),
+            Ok(arguments) => self.run(package, file, entry, arguments, host, limits),
             Err(error) => Ok(Err(error)),
         }
     }

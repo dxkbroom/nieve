@@ -609,10 +609,10 @@ fn vm_calls_resolved_overloads_across_modules() {
     };
     let limits = crate::RunLimits::default();
     let tree = snapshot
-        .run(package, main, "main", Vec::new(), &mut host, limits)
+        .run_tree(package, main, "main", Vec::new(), &mut host, limits)
         .unwrap();
     let vm = snapshot
-        .run_vm(package, main, "main", Vec::new(), &mut host, limits)
+        .run(package, main, "main", Vec::new(), &mut host, limits)
         .unwrap();
     assert_eq!(tree, Ok(crate::RunValue::Int(62)));
     assert_eq!(vm, tree);
@@ -649,7 +649,7 @@ fn vm_dispatches_same_named_host_functions_by_module() {
         ops: &["left.spawn", "right.spawn"],
     };
     let result = snapshot
-        .run_vm(
+        .run(
             package,
             snapshot.package_files(package)[0],
             "main",
@@ -733,7 +733,7 @@ fn vm_runs_the_host_iterator_protocol() {
         calls: Vec::new(),
     };
     let value = snapshot
-        .run_vm(
+        .run(
             package,
             file,
             "count_lines",
@@ -790,10 +790,10 @@ fn vm_passes_map_values_to_and_from_hosts() {
     let map = RunValue::Map(vec![(RunValue::String("key".into()), RunValue::Int(42))]);
     let limits = RunLimits::default();
     let tree = snapshot
-        .run(package, file, "main", vec![map.clone()], &mut Echo, limits)
+        .run_tree(package, file, "main", vec![map.clone()], &mut Echo, limits)
         .unwrap();
     let vm = snapshot
-        .run_vm(package, file, "main", vec![map.clone()], &mut Echo, limits)
+        .run(package, file, "main", vec![map.clone()], &mut Echo, limits)
         .unwrap();
     assert_eq!(tree, Ok(map));
     assert_eq!(vm, tree);
@@ -853,10 +853,10 @@ fn vm_limits_match_tree_failures() {
             ops: &[],
         };
         let tree = snapshot
-            .run(package, file, "main", Vec::new(), &mut host, limits)
+            .run_tree(package, file, "main", Vec::new(), &mut host, limits)
             .unwrap();
         let vm = snapshot
-            .run_vm(package, file, "main", Vec::new(), &mut host, limits)
+            .run(package, file, "main", Vec::new(), &mut host, limits)
             .unwrap();
         assert_eq!(vm, Err(RunError::Limit(reason)));
         if reason == "fuel" {

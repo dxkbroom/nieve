@@ -33,8 +33,8 @@ struct Capture {
 fn run_engine(file: &Path, args: &[&str], vm: bool) -> Capture {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_nieve"));
     cmd.arg("run");
-    if vm {
-        cmd.arg("--vm");
+    if !vm {
+        cmd.arg("--tree");
     }
     cmd.arg(file).env_remove("NIEVE_GREETING");
     if !args.is_empty() {
@@ -283,7 +283,7 @@ fn test_runner_reports_match_tree_and_vm() {
 fn run_test_engine(root: &Path, target: &str, vm: bool, list: bool) -> Capture {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nieve"));
     command.current_dir(root).args(["test", target]);
-    command.env("NIEVE_TEST_VM", if vm { "1" } else { "0" });
+    command.env("NIEVE_TEST_TREE", if vm { "0" } else { "1" });
     if list {
         command.args(["--list", "--format", "json"]);
     }

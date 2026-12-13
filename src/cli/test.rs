@@ -192,8 +192,8 @@ fn run_selected(
     let mut todo = 0usize;
     let started = Instant::now();
     // Differential coverage uses both engines until the tree oracle is frozen.
-    let run = if std::env::var_os("NIEVE_TEST_VM").is_some_and(|value| value == "1") {
-        Snapshot::run_vm
+    let run = if std::env::var_os("NIEVE_TEST_TREE").is_some_and(|value| value == "1") {
+        Snapshot::run_tree
     } else {
         Snapshot::run
     };

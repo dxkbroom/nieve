@@ -505,30 +505,10 @@ fn compiled_scripts_match_embedding_and_argv_behavior() {
             }
         "#},
     );
-    let mut tree_host = Recorder::default();
     let mut vm_host = Recorder::default();
-    for _ in 0..2 {
-        assert_eq!(
-            engine.call(
-                "joined.nv",
-                "joined",
-                Vec::new(),
-                &mut tree_host,
-                RunLimits::default()
-            ),
-            engine.call_vm(
-                "joined.nv",
-                "joined",
-                Vec::new(),
-                &mut vm_host,
-                RunLimits::default()
-            )
-        );
-    }
-    assert_eq!(tree_host.calls, vm_host.calls);
     let arguments = vec!["a".into(), "b".into()];
     assert_eq!(
-        engine.call_vm(
+        engine.call(
             "argument_count.nv",
             "main",
             arguments,

@@ -254,8 +254,7 @@ impl Engine {
     ///
     /// The engine stays loaded between calls: an embedder calls into the same scripts as often as
     /// it likes, and lowered bodies are recomputed only after a script or host package changes.
-    /// The tree interpreter nests calls as Rust recursion, so deep recursion in a script needs a
-    /// thread with a large stack.
+    /// Calls execute on FuseVM and use its frame stack.
     pub fn call(
         &self,
         name: &str,
@@ -263,31 +262,6 @@ impl Engine {
         arguments: Vec<String>,
         host: &mut dyn Host,
         limits: RunLimits,
-    ) -> Result<RunValue, Error> {
-        self.call_impl(name, entry, arguments, host, limits, false)
-    }
-
-    /// Run a script on FuseVM during differential validation.
-    #[doc(hidden)]
-    pub fn call_vm(
-        &self,
-        name: &str,
-        entry: &str,
-        arguments: Vec<String>,
-        host: &mut dyn Host,
-        limits: RunLimits,
-    ) -> Result<RunValue, Error> {
-        self.call_impl(name, entry, arguments, host, limits, true)
-    }
-
-    fn call_impl(
-        &self,
-        name: &str,
-        entry: &str,
-        arguments: Vec<String>,
-        host: &mut dyn Host,
-        limits: RunLimits,
-        vm: bool,
     ) -> Result<RunValue, Error> {
         let script = self.script(name)?;
         let errors = self.check(name)?.iter().filter(|d| d.is_error()).count();
@@ -298,11 +272,7 @@ impl Engine {
             });
         }
         let snapshot = self.session.snapshot();
-        let outcome = if vm {
-            snapshot.run_argv_vm(script.unit, script.file, entry, arguments, host, limits)
-        } else {
-            snapshot.run_argv(script.unit, script.file, entry, arguments, host, limits)
-        };
+        let outcome = snapshot.run_argv(script.unit, script.file, entry, arguments, host, limits);
         outcome
             .unwrap_or_else(|_| unreachable!("the engine is the only writer"))
             .map_err(Error::Run)
