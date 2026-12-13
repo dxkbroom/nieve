@@ -17,9 +17,10 @@ use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
 use crate::chunk::{
-    CallDescriptor, CompiledChunk, NV_BEGIN_CATCH, NV_END_CATCH, NV_FIELD, NV_HOST_CALL,
-    NV_LIST_GET, NV_LIST_LEN, NV_MATCH_TAG, NV_NUMERIC, NV_RECORD, NV_SCALAR_OBJECT, NV_THROW,
-    NV_VARIANT, NumericExtension, ScalarObject, lower_module,
+    CallDescriptor, CompiledChunk, MAP_TAG, NV_BEGIN_CATCH, NV_END_CATCH, NV_FIELD, NV_HOST_CALL,
+    NV_IS_OMITTED, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_TAG, NV_NUMERIC, NV_RECORD, NV_SCALAR_OBJECT,
+    NV_STORE_FIELD, NV_THROW, NV_VARIANT, NumericExtension, OMITTED_TAG, ScalarObject,
+    lower_module,
 };
 
 #[derive(Default)]
@@ -149,6 +150,10 @@ pub fn run_compiled(
             *pending_for_handler.lock().unwrap() = Some(PendingHost { descriptor, args });
             vm.request_halt();
         }
+        NV_IS_OMITTED => {
+            let value = vm.pop();
+            vm.push(Value::Bool(matches!(value, Value::Status(OMITTED_TAG))));
+        }
         NV_LIST_LEN => {
             let list = vm.pop();
             let len = match list {
@@ -174,6 +179,18 @@ pub fn run_compiled(
             let base = vm.pop();
             let value = field_get(&base, &name);
             vm.push(value);
+        }
+        NV_STORE_FIELD => {
+            let value = vm.pop();
+            let name = vm.pop();
+            let base = vm.pop();
+            match field_store(base, &name.as_str_cow(), value) {
+                Ok(updated) => vm.push(updated),
+                Err(error) => {
+                    *fail_for_handler.lock().unwrap() = Some(error);
+                    vm.request_halt();
+                }
+            }
         }
         NV_MATCH_TAG => {
             let tag = match vm.pop() {
@@ -250,7 +267,23 @@ pub fn run_compiled(
             VMResult::Ok(value) => {
                 return match soft_failure {
                     Some(report) => Err(RunError::Assertion(Box::new(report))),
-                    None => from_fuse_value(&value, &objects.lock().unwrap()),
+                    None => {
+                        let value = if compiled.writeback_entries.contains(entry) {
+                            match &value {
+                                Value::Array(values) => values.first().ok_or_else(|| {
+                                    RunError::Failed("missing entry return value".into())
+                                })?,
+                                _ => {
+                                    return Err(RunError::Failed(
+                                        "invalid writeback return".into(),
+                                    ));
+                                }
+                            }
+                        } else {
+                            &value
+                        };
+                        from_fuse_value(value, &objects.lock().unwrap())
+                    }
                 };
             }
             VMResult::Halted => {
@@ -679,6 +712,28 @@ fn field_get(base: &Value, name: &str) -> Value {
     }
 }
 
+fn field_store(mut base: Value, name: &str, value: Value) -> Result<Value, RunError> {
+    let invalid = || RunError::Failed(format!("invalid assignment to field `{name}`"));
+    let Value::Array(items) = &mut base else {
+        return Err(invalid());
+    };
+    let [
+        Value::Status(RECORD_TAG | VARIANT_TAG),
+        Value::Str(_),
+        fields @ ..,
+    ] = Arc::make_mut(items).as_mut_slice()
+    else {
+        return Err(invalid());
+    };
+    let (fields, _) = fields.as_chunks_mut::<2>();
+    let field = fields
+        .iter_mut()
+        .find(|field| field[0].as_str_cow() == name)
+        .ok_or_else(invalid)?;
+    field[1] = value;
+    Ok(base)
+}
+
 fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
     Ok(match value {
         RunValue::Unit => Value::Undef,
@@ -708,7 +763,16 @@ fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
                 })
                 .collect::<Result<Vec<_>, RunError>>()?,
         ),
-        RunValue::Map(_) | RunValue::Other(_) => {
+        RunValue::Map(entries) => {
+            let mut values = Vec::with_capacity(1 + 2 * entries.len());
+            values.push(Value::Status(MAP_TAG));
+            for (key, value) in entries {
+                values.push(to_fuse_value(key)?);
+                values.push(to_fuse_value(value)?);
+            }
+            Value::array(values)
+        }
+        RunValue::Other(_) => {
             return Err(RunError::InvalidEntry(
                 "argument cannot be passed to the VM runner".into(),
             ));
@@ -736,6 +800,19 @@ fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, 
         Value::Float(v) => RunValue::Float(*v),
         Value::Str(v) => RunValue::String((**v).clone()),
         Value::Array(items) => match items.as_slice() {
+            [Value::Status(MAP_TAG), entries @ ..] => RunValue::Map(
+                entries
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|[key, value]| {
+                        Ok((
+                            from_fuse_value(key, objects)?,
+                            from_fuse_value(value, objects)?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, RunError>>()?,
+            ),
             [Value::Status(RECORD_TAG), Value::Str(name), fields @ ..] => RunValue::Record {
                 name: name.as_ref().clone(),
                 fields: fields

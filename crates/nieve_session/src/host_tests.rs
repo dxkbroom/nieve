@@ -664,3 +664,84 @@ fn vm_dispatches_same_named_host_functions_by_module() {
         ["engine::left::spawn(1)", "engine::right::spawn(2)"]
     );
 }
+
+#[test]
+fn vm_runs_the_host_iterator_protocol() {
+    use crate::{CallableKey, Host, RunLimits, RunValue};
+
+    struct LineHost {
+        remaining: usize,
+        calls: Vec<String>,
+    }
+
+    impl Host for LineHost {
+        fn implemented_ops(&self) -> &[&str] {
+            &["lines.open_lines", "lines.next"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            self.calls.push(function.name.clone());
+            match (function.name.as_str(), arguments.as_slice()) {
+                ("open_lines", [RunValue::String(address)]) if address == "test" => {
+                    Ok(RunValue::Record {
+                        name: "LineReader".into(),
+                        fields: Vec::new(),
+                    })
+                }
+                ("next", [RunValue::Record { name, .. }]) if name == "LineReader" => {
+                    if self.remaining == 0 {
+                        Ok(RunValue::Variant {
+                            name: "None".into(),
+                            arguments: Vec::new(),
+                        })
+                    } else {
+                        self.remaining -= 1;
+                        Ok(RunValue::Variant {
+                            name: "Some".into(),
+                            arguments: vec![(None, RunValue::String("line".into()))],
+                        })
+                    }
+                }
+                _ => Err(format!("unexpected host call: {function:?} {arguments:?}")),
+            }
+        }
+    }
+
+    let mut session = Session::new();
+    session
+        .set_host_api(vec![HostPackageSource {
+            name: "net".into(),
+            modules: vec![HostModuleSource {
+                path: "lines".into(),
+                text: include_str!("../../../examples/host/net/lines.nv").into(),
+            }],
+        }])
+        .unwrap();
+    let package = script(
+        &mut session,
+        include_str!("../../../examples/host/scripts/count_lines.nv"),
+    );
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    let mut host = LineHost {
+        remaining: 2,
+        calls: Vec::new(),
+    };
+    let value = snapshot
+        .run_vm(
+            package,
+            file,
+            "count_lines",
+            vec![RunValue::String("test".into())],
+            &mut host,
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(value, Ok(RunValue::Int(2)));
+    assert_eq!(host.calls, ["open_lines", "next", "next", "next"]);
+}

@@ -47,12 +47,28 @@ pub fn linked_function_hir<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> L
         let model = infer_body(db, function).0.as_ref()?;
         let signature = function_signature(db, function).as_ref()?;
         let package = function.package(db);
+        let defaults = if signature
+            .parameters
+            .iter()
+            .any(|parameter| parameter.has_default)
+        {
+            let scoped = super::package_scope(db, package);
+            let index = function.position(db)?;
+            scoped.scope.callable_parameters(index).map(|parameters| {
+                (
+                    parameters,
+                    &scoped.models[scoped.scope.declaration_file(index)],
+                )
+            })
+        } else {
+            None
+        };
         let hir = crate::semantic::lower_hir_function(
             function_chunk_symbol(db, function),
             signature,
             info,
             block,
-            model,
+            (model, defaults),
             &|expression| super::evaluation::evaluate_in_package(db, package, expression),
             &mut |body| {
                 let callee = super::effects::function_for_body(db, package, body)?;
@@ -70,7 +86,18 @@ pub fn linked_function_hir<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> L
                     return None;
                 }
                 functions.push(callee.key(db).clone());
-                Some(HirCallTarget::Function(symbol))
+                let signature = function_signature(db, callee).as_ref()?;
+                let mutable = signature
+                    .parameters
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, parameter)| parameter.mutable.then_some(index))
+                    .collect();
+                Some(HirCallTarget::Function {
+                    symbol,
+                    mutable,
+                    parameter_count: signature.parameters.len(),
+                })
             },
         );
         Some(Arc::new(hir))

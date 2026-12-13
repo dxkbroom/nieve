@@ -1,0 +1,21 @@
+#![scope::import(sys::io, members: [println])]
+
+struct Inner { var value: Int }
+struct Outer { var inner: Inner }
+
+function bump(_ var value: Int, _ step: Int) -> Int {
+    value = add(value, step);
+    value
+}
+
+function main() -> Unit {
+    var outer = Outer(inner: Inner(value: 1));
+    let previous = outer;
+    outer.inner.value = 3;
+    let result = bump(&outer.inner.value, 4);
+    println(result);
+    println(outer.inner.value);
+    println(previous.inner.value);
+    let entry_map: HashMap<String, Int> = ["one": 1, "two": 2];
+    println(entry_map);
+}

@@ -2726,6 +2726,12 @@ impl PackageScope {
         diagnostics
     }
 
+    pub(crate) fn callable_parameters(&self, index: usize) -> Option<&[ast::Parameter]> {
+        self.declarations
+            .get(index)
+            .map(|(_, function, _)| function.parameters.as_slice())
+    }
+
     /// The compiler hook of a bodyless intrinsic declaration.
     pub(crate) fn intrinsic_hook(&self, index: usize) -> Option<&str> {
         let (file, function, _) = self.declarations.get(index)?;

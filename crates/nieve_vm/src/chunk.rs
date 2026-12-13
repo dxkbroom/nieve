@@ -6,7 +6,7 @@
 //! `ExtendedWide` descriptors that the runner resolves; constructs that still
 //! cannot lower return [`ChunkLowerError`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use fusevm::{Chunk, ChunkBuilder, Op, Value};
@@ -15,6 +15,10 @@ use nieve_base::Name;
 use nieve_ir::hir::{HirCallTarget, HirLiteral};
 use nieve_ir::ir::{AssertionSite, IrBinaryOp, IrFunction, IrModule, IrOp};
 use smol_str::SmolStr;
+
+/// Distinguishes map literals from lists, records and variants in the VM.
+pub(crate) const MAP_TAG: i32 = 2;
+pub(crate) const OMITTED_TAG: i32 = 3;
 
 /// Nieve's extension-op ID block (must stay disjoint from other frontends).
 pub const NV_EXT_BASE: u16 = 0x4E00; // 'N' << 8
@@ -30,6 +34,8 @@ pub const NV_SCALAR_OBJECT: u16 = NV_EXT_BASE + 8;
 pub const NV_BEGIN_CATCH: u16 = NV_EXT_BASE + 9;
 pub const NV_END_CATCH: u16 = NV_EXT_BASE + 10;
 pub const NV_THROW: u16 = NV_EXT_BASE + 11;
+pub const NV_STORE_FIELD: u16 = NV_EXT_BASE + 12;
+pub const NV_IS_OMITTED: u16 = NV_EXT_BASE + 13;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +66,7 @@ pub struct CompiledChunk {
     pub chunk: Chunk,
     /// Name-pool index of each function, keyed by the IR function name.
     pub entries: HashMap<String, u16>,
+    pub writeback_entries: HashSet<String>,
     /// Extension descriptors referenced by `ExtendedWide` ops, in order of
     /// first emission. The runner maps these back to host/`nv::op` calls.
     pub descriptors: Vec<CallDescriptor>,
@@ -157,6 +164,12 @@ pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLo
     Ok(CompiledChunk {
         chunk: builder.build(),
         entries,
+        writeback_entries: module
+            .functions
+            .iter()
+            .filter(|function| function.returns_writebacks)
+            .map(|function| function.name.to_string())
+            .collect(),
         descriptors,
     })
 }
@@ -365,7 +378,7 @@ fn emit_op(
                 builder.emit(Op::GetSlot(slot(*arg)?), 1);
             }
             match target {
-                HirCallTarget::Function(symbol) => {
+                HirCallTarget::Function { symbol, .. } => {
                     let name_idx = entries
                         .get(symbol.as_str())
                         .ok_or_else(|| ChunkLowerError {
@@ -388,6 +401,7 @@ fn emit_op(
                     let extension = match hook.as_str() {
                         "list_len" => NV_LIST_LEN,
                         "list_get" => NV_LIST_GET,
+                        "is_omitted" => NV_IS_OMITTED,
                         "control.throw" | "control.throw_report" => NV_THROW,
                         name if is_text_intrinsic(name) => NV_HOST_CALL,
                         _ => {
@@ -458,11 +472,38 @@ fn emit_op(
             builder.emit(Op::ExtendedWide(NV_VARIANT, fields.len()), 1);
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
+        IrOp::Map { dest, entries } => {
+            let marker = builder.add_constant(Value::Status(MAP_TAG));
+            builder.emit(Op::LoadConst(marker), 1);
+            for (key, value) in entries {
+                builder.emit(Op::GetSlot(slot(*key)?), 1);
+                builder.emit(Op::GetSlot(slot(*value)?), 1);
+            }
+            let count = u16::try_from(1 + entries.len() * 2).map_err(|_| ChunkLowerError {
+                function: Some(function.to_owned()),
+                message: "map literal exceeds the chunk operand limit".into(),
+            })?;
+            builder.emit(Op::MakeArray(count), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
         IrOp::List { dest, items } => {
             for item in items {
                 builder.emit(Op::GetSlot(slot(*item)?), 1);
             }
             builder.emit(Op::MakeArray(items.len() as u16), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::StoreField {
+            dest,
+            base,
+            name,
+            value,
+        } => {
+            let name = builder.add_constant(Value::str(name.as_str().to_owned()));
+            builder.emit(Op::GetSlot(slot(*base)?), 1);
+            builder.emit(Op::LoadConst(name), 1);
+            builder.emit(Op::GetSlot(slot(*value)?), 1);
+            builder.emit(Op::ExtendedWide(NV_STORE_FIELD, 0), 1);
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
         IrOp::Field { dest, base, name } => {
@@ -551,6 +592,10 @@ fn push_literal(
     descriptor_index: &mut HashMap<String, usize>,
 ) -> Result<(), ChunkLowerError> {
     match value {
+        HirLiteral::Omitted => {
+            let marker = builder.add_constant(Value::Status(OMITTED_TAG));
+            builder.emit(Op::LoadConst(marker), 1);
+        }
         HirLiteral::Unit => {
             let idx = builder.add_constant(Value::Undef);
             builder.emit(Op::LoadConst(idx), 1);
@@ -627,6 +672,14 @@ fn intern_descriptor(
 
 fn op_names(op: &IrOp) -> Vec<Name> {
     match op {
+        IrOp::Map { dest, entries } => std::iter::once(*dest)
+            .chain(entries.iter().flat_map(|&(key, value)| [key, value]))
+            .collect(),
+
+        IrOp::StoreField {
+            dest, base, value, ..
+        } => vec![*dest, *base, *value],
+
         IrOp::Literal { dest, .. }
         | IrOp::Binary { dest, .. }
         | IrOp::Record { dest, .. }

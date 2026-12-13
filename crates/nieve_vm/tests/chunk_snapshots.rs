@@ -92,6 +92,7 @@ fn unsupported_surfaces_error() {
             name: Name::new("bad"),
             signature: "function() -> Unit".into(),
             parameters: Vec::new(),
+            returns_writebacks: false,
             blocks: vec![IrBlock {
                 id: 0,
                 params: Vec::new(),

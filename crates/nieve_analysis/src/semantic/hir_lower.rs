@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use nieve_base::Name;
 use nieve_ir::hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirParam,
-    HirPattern, HirPatternField, HirStmt,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirIterator, HirLiteral, HirMatchArm,
+    HirParam, HirPattern, HirPatternField, HirPlace, HirStmt,
 };
 use smol_str::SmolStr;
 
@@ -14,13 +14,18 @@ use super::{FunctionSignature, expression_span};
 use crate::ast::{self, BindingKind, Expr, JumpKind, Statement};
 use crate::eval::{self, Value};
 
+type LoweringModels<'a> = (
+    &'a SemanticModel,
+    Option<(&'a [ast::Parameter], &'a SemanticModel)>,
+);
+
 /// Build HIR from a resolved body and its declaration metadata.
 pub(crate) fn lower_function(
     symbol: Name,
     signature: &FunctionSignature,
     info: &FunctionInfo,
     block: &ast::Block,
-    model: &SemanticModel,
+    (model, defaults): LoweringModels<'_>,
     evaluate: &eval::Evaluate<'_>,
     resolve_target: &mut dyn FnMut(BodyKey) -> Option<HirCallTarget>,
 ) -> HirFunction {
@@ -32,10 +37,22 @@ pub(crate) fn lower_function(
     let parameters = info
         .parameters
         .iter()
-        .map(|parameter| HirParam {
+        .enumerate()
+        .map(|(index, parameter)| HirParam {
             name: parameter.binding.as_ref().map(|binding| binding.text),
             label: parameter.label,
             mutable: parameter.mutable,
+            default: defaults.and_then(|(parameters, model)| {
+                let expression = parameters.get(index)?.default.as_ref()?;
+                Some(Box::new(lower_expr(
+                    expression,
+                    &mut Lowering {
+                        model,
+                        evaluate: context.evaluate,
+                        resolve_target: context.resolve_target,
+                    },
+                )))
+            }),
         })
         .collect();
     let body = lower_block(block, &mut context);
@@ -83,12 +100,15 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
             }
         }
         Statement::Assignment {
-            target: Some(Expr::Name(name)),
+            target: Some(target),
             value: Some(value),
             ..
-        } => HirStmt::Assign {
-            name: name.text,
-            value: lower_expr(value, context),
+        } => match lower_place(target) {
+            Some(place) => HirStmt::Assign {
+                place,
+                value: lower_expr(value, context),
+            },
+            None => HirStmt::Unsupported("assignment target".into()),
         },
         Statement::Expression {
             value: Some(value), ..
@@ -110,15 +130,68 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
                     ..
                 }),
                 Some(iterable),
-            ) => HirStmt::For {
-                name: name.text,
-                iterable: lower_expr(iterable, context),
-                body: lower_block(&loop_.body, context),
-            },
+            ) => {
+                let span = expression_span(iterable);
+                let mut methods = context
+                    .model
+                    .effects
+                    .iter()
+                    .filter(|call| call.span == span && call.target.value_errors.is_some())
+                    .map(|call| call.target.id)
+                    .filter_map(|key| (context.resolve_target)(key))
+                    .collect::<Vec<_>>();
+                let iterator = match methods.pop() {
+                    Some(HirCallTarget::Intrinsic(hook)) if hook == "collection.next" => None,
+                    Some(next) => Some(HirIterator {
+                        open: methods.pop(),
+                        next,
+                    }),
+                    None => None,
+                };
+                HirStmt::For {
+                    name: name.text,
+                    iterable: lower_expr(iterable, context),
+                    iterator,
+                    body: lower_block(&loop_.body, context),
+                }
+            }
             _ => HirStmt::Unsupported(SmolStr::new_static("for pattern")),
         },
         _ => HirStmt::Unsupported(SmolStr::new_static("statement")),
     }
+}
+
+fn lower_place(expression: &Expr) -> Option<HirPlace> {
+    match expression {
+        Expr::Name(name) => Some(HirPlace {
+            local: name.text,
+            fields: Vec::new(),
+        }),
+        Expr::Field { base, name, .. } => {
+            let mut place = lower_place(base)?;
+            place.fields.push(name.text);
+            Some(place)
+        }
+        Expr::Borrow { target, .. } => lower_place(target),
+        _ => None,
+    }
+}
+
+fn resolved_variant(model: &SemanticModel, name: &ast::Text) -> Option<Name> {
+    model.references.iter().find_map(|reference| {
+        if reference.span != name.span {
+            return None;
+        }
+        match reference.target {
+            DefKey::Variant { name, .. } => Some(name),
+            DefKey::Item(owner) if owner.kind == ItemKind::Enum => name
+                .text
+                .as_str()
+                .rsplit_once("::")
+                .map(|(_, name)| Name::new(name)),
+            _ => None,
+        }
+    })
 }
 
 fn evaluated_literal(value: Value) -> Option<HirLiteral> {
@@ -182,7 +255,29 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             Some(text) => HirExprKind::Literal(HirLiteral::String(text.into())),
             None => HirExprKind::Unsupported(SmolStr::new_static("interpolated string")),
         },
-        Expr::Name(name) => HirExprKind::Local(name.text),
+        Expr::Name(name) => match resolved_variant(context.model, name) {
+            Some(name) => HirExprKind::Variant {
+                name,
+                fields: Vec::new(),
+            },
+            None => HirExprKind::Local(name.text),
+        },
+        Expr::Borrow { target, .. } => return lower_expr(target, context),
+        Expr::InterpolationText {
+            literal,
+            holes,
+            index,
+            ..
+        } => {
+            match super::literals::interpolation_parts(&literal.text, holes)
+                .ok()
+                .and_then(|parts| parts.get(*index).cloned())
+            {
+                Some(part) => HirExprKind::Literal(HirLiteral::String(part.into())),
+                None => HirExprKind::Unsupported("interpolation segment".into()),
+            }
+        }
+
         Expr::Block(block) => return lower_block(block, context),
         Expr::If {
             condition,
@@ -259,6 +354,25 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 .unwrap_or_default(),
         },
         Expr::Collection {
+            entries: true,
+            items,
+            ..
+        } => {
+            let entries = items
+                .iter()
+                .map(|item| {
+                    Some((
+                        lower_expr(item.key.as_ref()?, context),
+                        lower_expr(&item.value, context),
+                    ))
+                })
+                .collect::<Option<_>>();
+            entries.map_or_else(
+                || HirExprKind::Unsupported("map entry without a key".into()),
+                |entries| HirExprKind::Map { entries },
+            )
+        }
+        Expr::Collection {
             entries: false,
             items,
             ..
@@ -274,29 +388,30 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             arguments,
             ..
         } => {
-            let mut args = Vec::new();
-            let (callee_span, callee_name) = match callee.as_ref() {
-                Expr::Name(name) => (name.span.clone(), Some(name.text)),
+            if let Expr::Name(callee) = callee.as_ref()
+                && let Some(name) = resolved_variant(context.model, callee)
+            {
+                return HirExpr {
+                    span,
+                    kind: HirExprKind::Variant {
+                        name,
+                        fields: lower_optional_labeled_fields(arguments, context),
+                    },
+                };
+            }
+            let (callee_span, callee_name, receiver) = match callee.as_ref() {
+                Expr::Name(name) => (name.span.clone(), Some(name.text), None),
                 Expr::Field { name, base, .. } => {
-                    if context
+                    let receiver = context
                         .model
                         .calls
                         .iter()
                         .any(|call| call.span == name.span && call.implicit_receiver)
-                    {
-                        args.push(lower_expr(base, context));
-                    }
-                    (name.span.clone(), Some(name.text))
+                        .then_some(base.as_ref());
+                    (name.span.clone(), Some(name.text), receiver)
                 }
-                other => (expression_span(other), None),
+                other => (expression_span(other), None, None),
             };
-            for argument in arguments {
-                if let Some(value) = &argument.value
-                    && !matches!(value, Expr::DefaultArgument(_))
-                {
-                    args.push(lower_expr(value, context));
-                }
-            }
             if let Some(DefKey::Item(owner)) = context
                 .model
                 .references
@@ -385,6 +500,51 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                     },
                 };
             }
+            let source_args: Vec<_> = receiver
+                .into_iter()
+                .map(Some)
+                .chain(arguments.iter().map(|argument| argument.value.as_ref()))
+                .collect();
+            let args = if let HirCallTarget::Function {
+                parameter_count, ..
+            } = &target
+            {
+                let slots = context
+                    .model
+                    .calls
+                    .iter()
+                    .find(|call| call.span == callee_span && call.slots.len() == source_args.len())
+                    .map(|call| call.slots.clone())
+                    .unwrap_or_else(|| (0..source_args.len()).collect());
+                let mut args = vec![
+                    HirExpr {
+                        span: span.clone(),
+                        kind: HirExprKind::Literal(HirLiteral::Omitted),
+                    };
+                    *parameter_count
+                ];
+                for (slot, source) in slots.into_iter().zip(source_args) {
+                    let Some(destination) = args.get_mut(slot) else {
+                        return HirExpr {
+                            span,
+                            kind: HirExprKind::Unsupported("invalid argument slot".into()),
+                        };
+                    };
+                    if let Some(source) = source
+                        && !matches!(source, Expr::DefaultArgument(_))
+                    {
+                        *destination = lower_expr(source, context);
+                    }
+                }
+                args
+            } else {
+                source_args
+                    .into_iter()
+                    .flatten()
+                    .filter(|source| !matches!(source, Expr::DefaultArgument(_)))
+                    .map(|source| lower_expr(source, context))
+                    .collect()
+            };
             HirExprKind::Call {
                 target,
                 arguments: args,

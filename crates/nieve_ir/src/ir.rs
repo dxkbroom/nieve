@@ -10,8 +10,8 @@ use nieve_base::Name;
 use smol_str::SmolStr;
 
 use crate::hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirPattern,
-    HirPatternField, HirStmt,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirIterator, HirLiteral, HirMatchArm,
+    HirPattern, HirPatternField, HirPlace, HirStmt,
 };
 
 /// One callable as Nieve IR.
@@ -20,6 +20,7 @@ pub struct IrFunction {
     pub name: Name,
     pub signature: String,
     pub parameters: Vec<Name>,
+    pub returns_writebacks: bool,
     pub blocks: Vec<IrBlock>,
 }
 
@@ -118,11 +119,21 @@ pub enum IrOp {
         dest: Name,
         items: Vec<Name>,
     },
+    Map {
+        dest: Name,
+        entries: Vec<(Name, Name)>,
+    },
     /// Field load from a record or variant payload.
     Field {
         dest: Name,
         base: Name,
         name: Name,
+    },
+    StoreField {
+        dest: Name,
+        base: Name,
+        name: Name,
+        value: Name,
     },
     /// Compare a variant's tag; then-block runs when it matches.
     MatchTag {
@@ -157,37 +168,59 @@ pub enum IrBinaryOp {
     CheckedMul,
 }
 
-/// Lower one HIR function to a small CFG. Control forms become blocks; calls
-/// get an ok edge (and an err edge placeholder when effects mention `throws`).
+/// Lower one HIR function to a control-flow graph with explicit exception handlers.
 pub fn lower_function(hir: &HirFunction) -> IrFunction {
-    let mut builder = Builder::new();
+    let writebacks: Vec<_> = hir
+        .parameters
+        .iter()
+        .filter(|parameter| parameter.mutable)
+        .filter_map(|parameter| parameter.name)
+        .collect();
+    let mut builder = Builder::new(&writebacks);
     let entry = builder.new_block(Vec::new());
     builder.current = entry;
     builder.push(IrOp::FuelCheck);
+    for parameter in &hir.parameters {
+        if let (Some(name), Some(default)) = (parameter.name, &parameter.default) {
+            builder.lower_default(name, default);
+        }
+    }
     let value = builder.expr(&hir.body);
-    builder.push(IrOp::Return { value });
+    builder.emit_return(value);
     IrFunction {
         name: hir.symbol,
         signature: hir.signature.clone(),
-        parameters: hir.parameters.iter().filter_map(|p| p.name).collect(),
+        parameters: hir
+            .parameters
+            .iter()
+            .enumerate()
+            .map(|(index, parameter)| {
+                parameter
+                    .name
+                    .unwrap_or_else(|| Name::new(&format!("%unused{index}")))
+            })
+            .collect(),
+        returns_writebacks: !writebacks.is_empty(),
         blocks: builder.blocks,
     }
 }
 
-struct Builder {
+struct Builder<'a> {
     blocks: Vec<IrBlock>,
     current: u32,
     next_temp: u32,
     catch_depth: usize,
+    writebacks: &'a [Name],
 }
 
-impl Builder {
-    fn new() -> Self {
+impl<'a> Builder<'a> {
+    fn new(writebacks: &'a [Name]) -> Self {
         Self {
             blocks: Vec::new(),
             current: 0,
             next_temp: 0,
             catch_depth: 0,
+            writebacks,
         }
     }
 
@@ -210,6 +243,48 @@ impl Builder {
         self.next_temp += 1;
         let label = format!("%{hint}{index}");
         Name::new(&label)
+    }
+
+    fn lower_default(&mut self, parameter: Name, default: &HirExpr) {
+        let omitted = self.temp("omitted");
+        self.push(IrOp::Call {
+            dest: Some(omitted),
+            target: HirCallTarget::Intrinsic("is_omitted".into()),
+            args: vec![parameter],
+        });
+        let assign = self.new_block(Vec::new());
+        let body = self.new_block(Vec::new());
+        self.push(IrOp::Branch {
+            cond: omitted,
+            then_block: assign,
+            else_block: body,
+        });
+        self.current = assign;
+        if let Some(value) = self.expr(default) {
+            self.push(IrOp::Move {
+                dest: parameter,
+                src: value,
+            });
+        }
+        self.push(IrOp::Jump {
+            block: body,
+            args: Vec::new(),
+        });
+        self.current = body;
+    }
+
+    fn emit_return(&mut self, value: Option<Name>) {
+        if self.writebacks.is_empty() {
+            self.push(IrOp::Return { value });
+        } else {
+            let value = value.unwrap_or_else(|| self.unit_value());
+            let dest = self.temp("writeback");
+            let items = std::iter::once(value)
+                .chain(self.writebacks.iter().copied())
+                .collect();
+            self.push(IrOp::List { dest, items });
+            self.push(IrOp::Return { value: Some(dest) });
+        }
     }
 
     fn expr(&mut self, expr: &HirExpr) -> Option<Name> {
@@ -288,7 +363,7 @@ impl Builder {
                 for _ in 0..self.catch_depth {
                     self.push(IrOp::EndCatch);
                 }
-                self.push(IrOp::Return { value });
+                self.emit_return(value);
                 // Unreachable continuation temp so expression position stays typed.
                 Some(self.temp("ret"))
             }
@@ -331,6 +406,18 @@ impl Builder {
                     .map(|item| self.expr(item).unwrap_or_else(|| self.temp("item")))
                     .collect();
                 self.push(IrOp::List { dest, items });
+                Some(dest)
+            }
+            HirExprKind::Map { entries } => {
+                let mut lowered = Vec::with_capacity(entries.len());
+                for (key, value) in entries {
+                    lowered.push((self.expr(key)?, self.expr(value)?));
+                }
+                let dest = self.temp("map");
+                self.push(IrOp::Map {
+                    dest,
+                    entries: lowered,
+                });
                 Some(dest)
             }
             HirExprKind::Try { body, expect_throw } => {
@@ -432,17 +519,49 @@ impl Builder {
     }
 
     fn lower_call(&mut self, target: &HirCallTarget, arguments: &[HirExpr]) -> Option<Name> {
-        let args: Vec<_> = arguments
-            .iter()
-            .filter_map(|argument| self.expr(argument))
-            .collect();
+        let mut args = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            args.push(self.expr(argument)?);
+        }
         let dest = self.temp("call");
         self.push(IrOp::Call {
             dest: Some(dest),
             target: target.clone(),
             args,
         });
-        Some(dest)
+        if let HirCallTarget::Function { mutable, .. } = target
+            && !mutable.is_empty()
+        {
+            let result = self.list_element(dest, 0);
+            for (index, slot) in mutable.iter().enumerate() {
+                let Some(place) = arguments.get(*slot).and_then(hir_place) else {
+                    self.push(IrOp::Unsupported(
+                        "var argument is not a writable place".into(),
+                    ));
+                    return None;
+                };
+                let updated = self.list_element(dest, index + 1);
+                self.store_place(&place, updated);
+            }
+            Some(result)
+        } else {
+            Some(dest)
+        }
+    }
+
+    fn list_element(&mut self, list: Name, position: usize) -> Name {
+        let index = self.temp("index");
+        self.push(IrOp::Literal {
+            dest: index,
+            value: HirLiteral::Int(position.to_string().into()),
+        });
+        let dest = self.temp("element");
+        self.push(IrOp::Call {
+            dest: Some(dest),
+            target: HirCallTarget::Intrinsic("list_get".into()),
+            args: vec![list, index],
+        });
+        dest
     }
 
     fn lower_assertion(
@@ -722,6 +841,97 @@ impl Builder {
         }
     }
 
+    fn store_place(&mut self, place: &HirPlace, value: Name) {
+        let mut bases = Vec::new();
+        let mut base = place.local;
+        if let Some((last, parents)) = place.fields.split_last() {
+            for field in parents {
+                bases.push((base, *field));
+                let child = self.temp("field");
+                self.push(IrOp::Field {
+                    dest: child,
+                    base,
+                    name: *field,
+                });
+                base = child;
+            }
+            bases.push((base, *last));
+        }
+        let mut value = value;
+        for (base, field) in bases.into_iter().rev() {
+            let updated = self.temp("store");
+            self.push(IrOp::StoreField {
+                dest: updated,
+                base,
+                name: field,
+                value,
+            });
+            value = updated;
+        }
+        self.push(IrOp::Move {
+            dest: place.local,
+            src: value,
+        });
+    }
+
+    fn lower_iterator_for(
+        &mut self,
+        name: Name,
+        iterable: &HirExpr,
+        protocol: &HirIterator,
+        body: &HirExpr,
+    ) -> Option<()> {
+        let iterable_value = self.expr(iterable)?;
+        let iterable_local = HirExpr {
+            span: iterable.span.clone(),
+            kind: HirExprKind::Local(iterable_value),
+        };
+        let initial = match &protocol.open {
+            Some(open) => self.lower_call(open, &[iterable_local])?,
+            None => iterable_value,
+        };
+        let state = self.temp("iterator");
+        self.push(IrOp::Move {
+            dest: state,
+            src: initial,
+        });
+        let header = self.new_block(Vec::new());
+        let body_block = self.new_block(Vec::new());
+        let exit = self.new_block(Vec::new());
+        self.push(IrOp::Jump {
+            block: header,
+            args: Vec::new(),
+        });
+        self.current = header;
+        self.push(IrOp::FuelCheck);
+        let next = self.lower_call(
+            &protocol.next,
+            &[HirExpr {
+                span: iterable.span.clone(),
+                kind: HirExprKind::Local(state),
+            }],
+        )?;
+        self.push(IrOp::MatchTag {
+            scrutinee: next,
+            tag: Name::new("Some"),
+            then_block: body_block,
+            else_block: exit,
+        });
+        self.current = body_block;
+        self.push(IrOp::Field {
+            dest: name,
+            base: next,
+            name: Name::new("_0"),
+        });
+        let _ = self.expr(body);
+        self.push(IrOp::Jump {
+            block: header,
+            args: Vec::new(),
+        });
+        self.current = exit;
+        Some(())
+    }
+
     fn stmt(&mut self, stmt: &HirStmt) {
         match stmt {
             HirStmt::Bind { name, value, .. } => {
@@ -731,9 +941,9 @@ impl Builder {
                     self.push(IrOp::Move { dest: *name, src });
                 }
             }
-            HirStmt::Assign { name, value } => {
-                if let Some(src) = self.expr(value) {
-                    self.push(IrOp::Move { dest: *name, src });
+            HirStmt::Assign { place, value } => {
+                if let Some(value) = self.expr(value) {
+                    self.store_place(place, value);
                 }
             }
             HirStmt::Evaluate(value) => {
@@ -766,8 +976,13 @@ impl Builder {
             HirStmt::For {
                 name,
                 iterable,
+                iterator,
                 body,
             } => {
+                if let Some(iterator) = iterator {
+                    let _ = self.lower_iterator_for(*name, iterable, iterator, body);
+                    return;
+                }
                 // Desugar to a while over a synthetic index when the iterable is
                 // a list; otherwise leave an unsupported marker.
                 let iter = self.expr(iterable).unwrap_or_else(|| self.temp("iter"));
@@ -843,6 +1058,21 @@ impl Builder {
                 self.push(IrOp::Unsupported(reason.clone()));
             }
         }
+    }
+}
+
+fn hir_place(expression: &HirExpr) -> Option<HirPlace> {
+    match &expression.kind {
+        HirExprKind::Local(local) => Some(HirPlace {
+            local: *local,
+            fields: Vec::new(),
+        }),
+        HirExprKind::Field { base, name } => {
+            let mut place = hir_place(base)?;
+            place.fields.push(*name);
+            Some(place)
+        }
+        _ => None,
     }
 }
 
@@ -1006,9 +1236,20 @@ fn dump_op(out: &mut String, op: &IrOp) {
                 fields.join(", ")
             );
         }
+        IrOp::Map { dest, entries } => {
+            let _ = writeln!(out, "  {dest} = map {entries:?}");
+        }
         IrOp::List { dest, items } => {
             let items: Vec<_> = items.iter().map(|n| n.as_str().to_owned()).collect();
             let _ = writeln!(out, "  {} = list [{}]", dest.as_str(), items.join(", "));
+        }
+        IrOp::StoreField {
+            dest,
+            base,
+            name,
+            value,
+        } => {
+            let _ = writeln!(out, "  {dest} = store_field {base}.{name}, {value}");
         }
         IrOp::Field { dest, base, name } => {
             let _ = writeln!(

@@ -24,18 +24,11 @@ fn arguments(name: &str) -> &[&str] {
 
 // Gap numbers refer to handoff task 018.
 /// Programs the VM does not run yet (and why). Keep this list in the task report.
-const SKIP: &[(&str, &[u8], &str)] = &[
-    (
-        "time_random.nv",
-        &[21],
-        "prints the wall clock, so stdout differs between any two runs on either engine",
-    ),
-    (
-        "shapes.nv",
-        &[10, 11],
-        "match and for still need pattern and value parity",
-    ),
-];
+const SKIP: &[(&str, &[u8], &str)] = &[(
+    "time_random.nv",
+    &[21],
+    "prints the wall clock, so stdout differs between any two runs on either engine",
+)];
 
 #[derive(Debug, PartialEq, Eq)]
 struct Capture {
@@ -333,4 +326,32 @@ fn run_test_engine(root: &Path, target: &str, vm: bool, list: bool) -> Capture {
         stderr: String::from_utf8(output.stderr).expect("UTF-8 stderr"),
         status: output.status.code(),
     }
+}
+
+#[test]
+fn mutations_and_map_values_match_tree_and_vm() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/mutable_places.nv"
+    ));
+    let tree = run_engine(path, &[], false);
+    assert_eq!(tree.status, Some(0), "{tree:?}");
+    assert_eq!(tree, run_engine(path, &[], true));
+}
+
+#[test]
+fn interpolation_uses_defaults_and_builder_writebacks() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/interpolation_defaults.nv"
+    ));
+    let vm = run_engine(path, &[], true);
+    assert_eq!(
+        vm,
+        Capture {
+            status: Some(0),
+            stdout: "a hello 14 10 z\n".into(),
+            stderr: String::new(),
+        }
+    );
 }

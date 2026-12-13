@@ -26,6 +26,7 @@ pub struct HirParam {
     pub name: Option<Name>,
     pub label: Option<Name>,
     pub mutable: bool,
+    pub default: Option<Box<HirExpr>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,7 +38,11 @@ pub struct HirExpr {
 /// A resolved call or the signature of a call the backend cannot lower yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HirCallTarget {
-    Function(Name),
+    Function {
+        symbol: Name,
+        mutable: Vec<usize>,
+        parameter_count: usize,
+    },
     Host(Name),
     Intrinsic(SmolStr),
     Unsupported(String),
@@ -46,7 +51,7 @@ pub enum HirCallTarget {
 impl fmt::Display for HirCallTarget {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Function(symbol) => write!(formatter, "fn {symbol}"),
+            Self::Function { symbol, .. } => write!(formatter, "fn {symbol}"),
             Self::Host(symbol) => write!(formatter, "host {symbol}"),
             Self::Intrinsic(hook) => write!(formatter, "intrinsic {hook}"),
             Self::Unsupported(signature) => formatter.write_str(signature),
@@ -95,6 +100,9 @@ pub enum HirExprKind {
     /// `Vec` / list literal (homogeneous; type is checked earlier).
     List {
         items: Vec<HirExpr>,
+    },
+    Map {
+        entries: Vec<(HirExpr, HirExpr)>,
     },
     /// `try` wrapping a throwing expression: normal value or typed error edge.
     Try {
@@ -146,6 +154,7 @@ pub struct HirPatternField {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HirLiteral {
     Unit,
+    Omitted,
     Bool(bool),
     Int(SmolStr),
     WideUInt(u64),
@@ -156,6 +165,18 @@ pub enum HirLiteral {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HirPlace {
+    pub local: Name,
+    pub fields: Vec<Name>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HirIterator {
+    pub open: Option<HirCallTarget>,
+    pub next: HirCallTarget,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HirStmt {
     Bind {
         name: Name,
@@ -163,7 +184,7 @@ pub enum HirStmt {
         value: HirExpr,
     },
     Assign {
-        name: Name,
+        place: HirPlace,
         value: HirExpr,
     },
     Evaluate(HirExpr),
@@ -174,6 +195,7 @@ pub enum HirStmt {
     For {
         name: Name,
         iterable: HirExpr,
+        iterator: Option<HirIterator>,
         body: HirExpr,
     },
     Unsupported(SmolStr),
@@ -287,6 +309,13 @@ fn dump_expr(out: &mut String, expr: &HirExpr, indent: usize) {
                 dump_expr(out, item, indent + 1);
             }
         }
+        HirExprKind::Map { entries } => {
+            let _ = writeln!(out, "{pad}map");
+            for (key, value) in entries {
+                dump_expr(out, key, indent + 1);
+                dump_expr(out, value, indent + 1);
+            }
+        }
         HirExprKind::Try { body, .. } => {
             let _ = writeln!(out, "{pad}try");
             dump_expr(out, body, indent + 1);
@@ -328,8 +357,12 @@ fn dump_stmt(out: &mut String, stmt: &HirStmt, indent: usize) {
             let _ = writeln!(out, "{pad}{kind} {}", name.as_str());
             dump_expr(out, value, indent + 1);
         }
-        HirStmt::Assign { name, value } => {
-            let _ = writeln!(out, "{pad}assign {}", name.as_str());
+        HirStmt::Assign { place, value } => {
+            let _ = write!(out, "{pad}assign {}", place.local);
+            for field in &place.fields {
+                let _ = write!(out, ".{field}");
+            }
+            let _ = writeln!(out);
             dump_expr(out, value, indent + 1);
         }
         HirStmt::Evaluate(value) => {
@@ -346,9 +379,13 @@ fn dump_stmt(out: &mut String, stmt: &HirStmt, indent: usize) {
         HirStmt::For {
             name,
             iterable,
+            iterator,
             body,
         } => {
             let _ = writeln!(out, "{pad}for {}", name.as_str());
+            if let Some(iterator) = iterator {
+                let _ = writeln!(out, "{pad}  next {}", iterator.next);
+            }
             let _ = writeln!(out, "{pad}  in");
             dump_expr(out, iterable, indent + 2);
             let _ = writeln!(out, "{pad}  body");
@@ -362,6 +399,7 @@ fn dump_stmt(out: &mut String, stmt: &HirStmt, indent: usize) {
 
 fn format_literal(lit: &HirLiteral) -> String {
     match lit {
+        HirLiteral::Omitted => "omitted argument".into(),
         HirLiteral::Unit => "literal unit".into(),
         HirLiteral::Bool(v) => format!("literal bool {v}"),
         HirLiteral::Int(v) => format!("literal int {v}"),
