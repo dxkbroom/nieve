@@ -275,13 +275,19 @@ pub fn ast_file(db: &dyn Db, file: SourceFile) -> ast::SourceFile {
     ast
 }
 
-/// The index of the bundled types, built once from the compiled-in `nv` sources. It reads no
-/// input, so it is computed on first use and never again, instead of re-parsing the bundled
-/// package whenever a package scope is recomputed.
+/// The index of the bundled types, built from the session's high-durability compiled-in `nv`
+/// files. Those files are already parsed in [`load_core`], so this reuses their trees instead of
+/// parsing the bundled sources a second time. The core package text is durable and unchanged by
+/// ordinary edits, so the index still runs once per database rather than on every package scope.
 #[salsa::tracked(returns(ref), no_eq)]
-pub(crate) fn core_types(_db: &dyn Db) -> Arc<crate::semantic::CoreTypes> {
-    let core = crate::semantic::CoreLibrary::parse();
-    Arc::new(crate::semantic::CoreTypes::new(&core.asts()))
+pub(crate) fn core_types(db: &dyn Db) -> Arc<crate::semantic::CoreTypes> {
+    let core = SessionConfig::get(db).core(db);
+    let asts: Vec<_> = core
+        .files(db)
+        .iter()
+        .map(|&file| file.parse(db).source().ast(file.text(db)))
+        .collect();
+    Arc::new(crate::semantic::CoreTypes::new(&asts))
 }
 
 /// The package-level part of analysis: modules, declarations, signatures, imports, operations,

@@ -36,7 +36,6 @@ pub(crate) mod constant;
 pub use binding_fix::BindingFix;
 pub(crate) use builtins::{BuiltinTypeInfo, CoreTypes};
 pub use constant_name::ConstantNameFix;
-pub(crate) use core::CoreLibrary;
 pub use core::{BundledPackage, BundledSource, bundled_package};
 pub(crate) use def_key::{BodyKey, DefKey, ItemKey, ItemKind};
 pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
