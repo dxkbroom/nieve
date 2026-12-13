@@ -3,6 +3,7 @@ mod check;
 mod complete_script;
 mod completion;
 mod docs;
+mod fmt;
 mod lint;
 mod lsp;
 mod run;
@@ -19,6 +20,7 @@ use check::Check;
 use complete_script::CompleteScript;
 use completion::Completion;
 use docs::Docs;
+use fmt::Fmt;
 use lint::Lint;
 use lsp::Lsp;
 use run::Run;
@@ -48,6 +50,8 @@ enum Commands {
     Check(Check),
     /// Check sources and run bundled lint rules
     Lint(Lint),
+    /// Format Nieve source files
+    Fmt(Fmt),
     /// Run a script's entry function
     Run(Run),
     /// List or run tests
@@ -85,6 +89,7 @@ impl Cli {
             Commands::Ast(command) => command.run()?,
             Commands::Check(command) => return command.run(),
             Commands::Lint(command) => return command.run(),
+            Commands::Fmt(command) => return command.run(),
             Commands::Run(command) => return command.run(),
             Commands::Test(command) => return command.run(),
             Commands::Spec(command) => return command.run(),

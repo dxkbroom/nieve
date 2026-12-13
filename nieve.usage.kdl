@@ -81,6 +81,16 @@ cmd lint help="Check sources and run bundled lint rules" {
     exit_code 1 "At least one error diagnostic"
     exit_code 2 "Invalid invocation, config error, or analysis could not be completed"
 }
+cmd fmt help="Format Nieve source files" {
+    flag --check help="Exit 1 if any file is not already formatted"
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg "[PATHS]..." help="Nieve source files, directories, or package roots. Defaults to the current directory" default=.
+    example "nieve fmt src/main.nv" help="Format one file"
+    example "nieve fmt --check" help="Exit 1 if any file would change"
+    exit_code 0 "All files formatted, or already formatted with --check"
+    exit_code 1 "At least one file would change with --check"
+    exit_code 2 "Invalid invocation, I/O error, or a file has syntax errors"
+}
 cmd run help="Run a script's entry function" {
     flag --entry help="Name of the entry function" default=main {
         arg <NAME>
