@@ -3288,6 +3288,10 @@
                 "name": "_identifier"
               },
               {
+                "type": "STRING",
+                "value": "self"
+              },
+              {
                 "type": "SYMBOL",
                 "name": "implicit_parameter"
               },

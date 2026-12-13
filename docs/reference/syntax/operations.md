@@ -164,6 +164,8 @@ of a non-generic parameter of the overload. A package that declares `Money` can 
 - Integer overflow traps by default. Import `wrapping_add` / `wrapping_subtract` /
   `wrapping_multiply` for wraparound, or `checked_add` / `checked_subtract` /
   `checked_multiply` for `Option` results. See [numeric literals](numeric.md#arithmetic-overflow).
+- Compound updates are inherent methods (`add_assign`, `Bool.toggle`), not symbolic `+=`.
+  See [mutation](mutation.md#compound-updates).
 - `concat` joins two strings or two lists of the same element type. Three or more `concat`
   calls on strings report `nv::semantic::concat_chain`; write one interpolated literal instead.
 - `interpolate` is the operation behind `\(value)` in a string. Its receiver is the literal's

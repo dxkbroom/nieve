@@ -234,6 +234,10 @@
           {
             "type": "implicit_parameter",
             "named": true
+          },
+          {
+            "type": "self",
+            "named": false
           }
         ]
       },

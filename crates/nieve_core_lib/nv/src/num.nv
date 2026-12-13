@@ -435,3 +435,71 @@ pub impl nv::op::Ordered for Int64 {
         nv::op::less_than(self, rhs)
     }
 }
+
+impl Int64 {
+    #[meta::doc(#:md("Adds `amount` into this integer in place. Overflow is a defect."))]
+    pub function add_assign(var self, _ amount: Int64) -> Unit {
+        self = add(self, amount);
+    }
+
+    #[meta::doc(#:md("Subtracts `amount` from this integer in place. Overflow is a defect."))]
+    pub function subtract_assign(var self, _ amount: Int64) -> Unit {
+        self = subtract(self, amount);
+    }
+
+    #[meta::doc(#:md("Multiplies this integer by `amount` in place. Overflow is a defect."))]
+    pub function multiply_assign(var self, _ amount: Int64) -> Unit {
+        self = multiply(self, amount);
+    }
+}
+
+impl Float64 {
+    #[meta::doc(#:md("Adds `amount` into this floating-point value in place."))]
+    pub function add_assign(var self, _ amount: Float64) -> Unit {
+        self = add(self, amount);
+    }
+
+    #[meta::doc(#:md("Subtracts `amount` from this floating-point value in place."))]
+    pub function subtract_assign(var self, _ amount: Float64) -> Unit {
+        self = subtract(self, amount);
+    }
+
+    #[meta::doc(#:md("Multiplies this floating-point value by `amount` in place."))]
+    pub function multiply_assign(var self, _ amount: Float64) -> Unit {
+        self = multiply(self, amount);
+    }
+}
+
+impl UInt64 {
+    #[meta::doc(#:md("Adds `amount` into this unsigned integer in place. Overflow is a defect."))]
+    pub function add_assign(var self, _ amount: UInt64) -> Unit {
+        self = add(self, amount);
+    }
+
+    #[meta::doc(#:md("Subtracts `amount` from this unsigned integer in place. Overflow is a defect."))]
+    pub function subtract_assign(var self, _ amount: UInt64) -> Unit {
+        self = subtract(self, amount);
+    }
+
+    #[meta::doc(#:md("Multiplies this unsigned integer by `amount` in place. Overflow is a defect."))]
+    pub function multiply_assign(var self, _ amount: UInt64) -> Unit {
+        self = multiply(self, amount);
+    }
+}
+
+impl UInt8 {
+    #[meta::doc(#:md("Adds `amount` into this byte in place. Overflow is a defect."))]
+    pub function add_assign(var self, _ amount: UInt8) -> Unit {
+        self = add(self, amount);
+    }
+
+    #[meta::doc(#:md("Subtracts `amount` from this byte in place. Overflow is a defect."))]
+    pub function subtract_assign(var self, _ amount: UInt8) -> Unit {
+        self = subtract(self, amount);
+    }
+
+    #[meta::doc(#:md("Multiplies this byte by `amount` in place. Overflow is a defect."))]
+    pub function multiply_assign(var self, _ amount: UInt8) -> Unit {
+        self = multiply(self, amount);
+    }
+}

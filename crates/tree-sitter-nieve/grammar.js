@@ -305,7 +305,12 @@ module.exports = grammar({
       '=', field('value', $._expression), ';',
     ),
 
-    assignment: $ => seq(field('target', choice($._identifier, $.implicit_parameter, $.field_expression)), '=', field('value', $._expression), ';'),
+    assignment: $ => seq(
+      field('target', choice($._identifier, 'self', $.implicit_parameter, $.field_expression)),
+      '=',
+      field('value', $._expression),
+      ';',
+    ),
 
     expression_statement: $ => seq(field('value', $._expression), ';'),
 

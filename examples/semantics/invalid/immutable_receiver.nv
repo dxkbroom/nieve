@@ -8,7 +8,12 @@ impl Counter {
     }
 }
 
-function frozen() -> Unit {
+function frozen_counter() -> Unit {
     let counter = Counter();
     counter.increment();
+}
+
+function frozen_int(_ start: Int) -> Unit {
+    let total = start;
+    total.add_assign(1);
 }

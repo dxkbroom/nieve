@@ -1,0 +1,20 @@
+function tally(_ start: Int, _ step: Int) -> Int {
+    var total = start;
+    total.add_assign(step);
+    total.subtract_assign(1);
+    total.multiply_assign(2);
+    total
+}
+
+function flip(_ start: Bool) -> Bool {
+    var flag = start;
+    flag.toggle();
+    flag
+}
+
+function grow(_ prefix: String, _ more: String) -> String {
+    var builder = nv::text::StringBuilder::new();
+    builder.concat_assign(prefix);
+    builder.concat_assign(more);
+    builder.build()
+}
