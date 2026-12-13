@@ -32,12 +32,20 @@ pub function read(_ path: String) -> String;
 pub function read_text(_ path: String) -> String;
 
 #[host::op(name: "fs.write", since: 1)]
-#[meta::doc(#:md("Write bytes (Latin-1 string) to a file, creating or replacing it."))]
+#[meta::doc(#:md("Write bytes (a Latin-1 string, one character per byte) to a file, creating or replacing it. Characters above U+00FF are refused; use `write_text` for UTF-8."))]
 pub function write(_ path: String, _ contents: String) -> Unit;
 
 #[host::op(name: "fs.append", since: 1)]
-#[meta::doc(#:md("Append bytes (Latin-1 string) to a file, creating it when missing."))]
+#[meta::doc(#:md("Append bytes (a Latin-1 string) to a file, creating it when missing. Characters above U+00FF are refused; use `append_text` for UTF-8."))]
 pub function append(_ path: String, _ contents: String) -> Unit;
+
+#[host::op(name: "fs.write_text", since: 1)]
+#[meta::doc(#:md("Write a string to a file as UTF-8, creating or replacing it."))]
+pub function write_text(_ path: String, _ contents: String) -> Unit;
+
+#[host::op(name: "fs.append_text", since: 1)]
+#[meta::doc(#:md("Append a string to a file as UTF-8, creating it when missing."))]
+pub function append_text(_ path: String, _ contents: String) -> Unit;
 
 #[host::op(name: "fs.list", since: 1)]
 #[meta::doc(#:md("List the immediate children of a directory."))]

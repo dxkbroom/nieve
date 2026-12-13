@@ -100,6 +100,8 @@ impl Host for Process {
             "fs.read_text",
             "fs.write",
             "fs.append",
+            "fs.write_text",
+            "fs.append_text",
             "fs.list",
             "fs.stat",
             "fs.mkdir",
@@ -242,6 +244,14 @@ impl Host for Process {
             }
             ("sys::fs", "append", [RunValue::String(path), RunValue::String(contents)]) => {
                 append_latin1(resolve_path(self, path)?, contents)?;
+            }
+            ("sys::fs", "write_text", [RunValue::String(path), RunValue::String(contents)]) => {
+                let path = resolve_path(self, path)?;
+                fs::write(&path, contents.as_bytes())
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+            }
+            ("sys::fs", "append_text", [RunValue::String(path), RunValue::String(contents)]) => {
+                append_bytes(resolve_path(self, path)?, contents.as_bytes())?;
             }
             ("sys::fs", "list", [RunValue::String(path)]) => {
                 return Ok(RunValue::List(list_dir(resolve_path(self, path)?)?));
@@ -517,18 +527,40 @@ fn read_latin1(path: PathBuf) -> Result<String, String> {
 }
 
 fn write_latin1(path: PathBuf, contents: &str) -> Result<(), String> {
-    let bytes: Vec<u8> = contents.chars().map(|ch| ch as u8).collect();
+    let bytes = latin1_bytes(&path, contents)?;
     fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn append_latin1(path: PathBuf, contents: &str) -> Result<(), String> {
-    let bytes: Vec<u8> = contents.chars().map(|ch| ch as u8).collect();
+    let bytes = latin1_bytes(&path, contents)?;
+    append_bytes(path, &bytes)
+}
+
+/// Encodes a byte string (one character per byte, U+0000 to U+00FF). Anything wider is refused
+/// instead of being truncated; UTF-8 text goes through write_text and append_text.
+fn latin1_bytes(path: &Path, contents: &str) -> Result<Vec<u8>, String> {
+    contents
+        .chars()
+        .map(|ch| {
+            u8::try_from(u32::from(ch)).map_err(|_| {
+                format!(
+                    "{}: U+{:04X} is not a byte; fs.write and fs.append take a byte string \
+                     (use write_text or append_text for UTF-8 text)",
+                    path.display(),
+                    u32::from(ch)
+                )
+            })
+        })
+        .collect()
+}
+
+fn append_bytes(path: PathBuf, bytes: &[u8]) -> Result<(), String> {
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(&path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    file.write_all(&bytes)
+    file.write_all(bytes)
         .map_err(|error| format!("{}: {error}", path.display()))
 }
 
@@ -725,4 +757,21 @@ fn glob_match(pattern: &str, path: &str) -> bool {
         }
     }
     go(&pattern, &path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::latin1_bytes;
+    use std::path::Path;
+
+    #[test]
+    fn byte_strings_refuse_characters_wider_than_a_byte() {
+        let path = Path::new("out.bin");
+        assert_eq!(
+            latin1_bytes(path, "a\u{e9}\u{ff}"),
+            Ok(vec![b'a', 0xe9, 0xff])
+        );
+        let error = latin1_bytes(path, "h\u{e9}llo \u{20ac}").unwrap_err();
+        assert!(error.contains("U+20AC is not a byte"), "{error}");
+    }
 }

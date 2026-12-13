@@ -1,6 +1,6 @@
 // Filesystem host ops: write, read, list, stat, copy, rename, remove.
 #![scope::import(sys::io, members: [println])]
-#![scope::import(sys::fs, members: [write, read_text, stat, copy, rename, remove, mkdir, temp_dir])]
+#![scope::import(sys::fs, members: [write, write_text, append_text, read_text, stat, copy, rename, remove, mkdir, temp_dir])]
 #![scope::import(sys::env, members: [cwd])]
 #![scope::import(nv::op, members: [concat])]
 
@@ -18,6 +18,9 @@ function main() -> Unit {
     copy(path, copy_path);
     let renamed = concat(dir, "/note-renamed.txt");
     rename(copy_path, renamed);
+    println(read_text(renamed));
+    write_text(renamed, "caf\u{e9} ");
+    append_text(renamed, "\u{2603}");
     println(read_text(renamed));
     remove(renamed);
     remove(path);
