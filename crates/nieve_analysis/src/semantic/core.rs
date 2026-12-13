@@ -234,6 +234,7 @@ const INTRINSIC_NAMES: &[&str] = &[
     "collection.push",
     "collection.size",
     "context.provide",
+    "context.provide_one",
     "contract.is",
     "contract.negated",
     "control.is",
