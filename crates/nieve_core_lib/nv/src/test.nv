@@ -1,6 +1,6 @@
-// Attributes and types for `nieve test`. A test is an ordinary function with `#[test]`; fixtures
-// and case expansion use `#[fixture]` and `#[each]`. Discovery reads these attributes; running
-// tests is later.
+// Attributes, assertions and types for `nieve test`. A test is an ordinary function with `#[test]`;
+// fixtures and case expansion use `#[fixture]` and `#[each]`. Discovery reads the attributes;
+// `nieve test` runs the functions and implements the assertion intrinsics.
 
 #![scope::import(nv::lang::refs, types: [ModuleRef, CallableRef])]
 
@@ -46,3 +46,28 @@ pub attribute fixture(
 #[meta::doc(#:md("Marks a `*_test.nv` companion file as sharing private items with another module. Design spelling is `#![test::for(module)]`; `for` is reserved today, so this ships as `companion` until attribute names can use that word."))]
 #[meta::targets([.Module])]
 pub attribute companion(_ module: ModuleRef);
+
+#[meta::doc(#:md("Fails the test when `condition` is false. On failure the runner prints the condition's source."))]
+#[compiler::intrinsic("test.assert")]
+pub function assert(_ condition: Bool) -> Unit;
+
+#[meta::doc(#:md("Fails the test when `condition` is false, with a message."))]
+#[compiler::intrinsic("test.assert")]
+pub function assert(_ condition: Bool, _ message: String) -> Unit;
+
+#[meta::doc(#:md("Records a soft failure when `condition` is false and continues. Soft failures fail the test at the end."))]
+#[compiler::intrinsic("test.check")]
+pub function check(_ condition: Bool) -> Unit;
+
+#[meta::doc(#:md("Records a soft failure when `condition` is false, with a message, and continues."))]
+#[compiler::intrinsic("test.check")]
+pub function check(_ condition: Bool, _ message: String) -> Unit;
+
+#[meta::doc(#:md("Fails the test immediately with `message`."))]
+#[compiler::intrinsic("test.fail")]
+pub function fail(_ message: String) -> Never;
+
+#[meta::doc(#:md("Runs `body` and returns the typed error it throws. Fails the test when `body` returns normally."))]
+#[compiler::intrinsic("test.expect_throws")]
+#[contract::calls_in_place(body, count: .ExactlyOnce)]
+pub function expect_throws<T, effect E>(_ body: function() -> T effects E) -> errors_of(E);

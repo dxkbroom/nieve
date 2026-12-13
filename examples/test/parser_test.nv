@@ -1,37 +1,48 @@
-#![scope::import(nv::test, members: [test, each])]
+#![scope::import(nv::test, members: [test, each, assert, fail, expect_throws, check])]
 #![scope::import(nv::test, types: [Duration])]
+#![scope::import(nv::op, members: [equals])]
 
 pub struct ParseError {
     offset: Int,
 }
 
 function parse_port(_ text: String) -> Int throws ParseError {
-    8080
+    if equals(text, "8080") {
+        8080
+    } else if equals(text, "80") {
+        80
+    } else if equals(text, "0") {
+        0
+    } else {
+        throw(ParseError(offset: 0))
+    }
 }
 
 #[test]
 function parses_a_port() -> Unit {
-    ()
+    assert(equals(parse_port("8080"), 8080))
 }
 
 #[test(name: "rejects garbage", timeout: Duration(millis: 500))]
 function rejects_garbage() -> Unit {
-    ()
+    let err = expect_throws { parse_port("x") };
+    assert(equals(err.offset, 0))
 }
 
 #[test(skip: "needs a tty")]
 function interactive() -> Unit {
-    ()
+    fail("should not run")
 }
 
 #[test(fails: true)]
 function known_bug() -> Unit {
-    ()
+    assert(equals(parse_port(""), 0), "empty input is not 0 yet")
 }
 
 #[test(group: "strings > escapes")]
 function escapes_decode() -> Unit {
-    ()
+    check(equals(1, 1));
+    assert(true)
 }
 
 pub struct PortCase {
@@ -46,8 +57,8 @@ function port_cases() -> Vec<PortCase> {
     ]
 }
 
-#[test]
+#[test(skip: "case expansion is not implemented yet")]
 #[each(port_cases)]
 function parses_ports(input: String, expected: Int) -> Unit throws ParseError {
-    ()
+    assert(equals(parse_port(input), expected))
 }

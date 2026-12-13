@@ -80,6 +80,10 @@ pub(crate) enum Intrinsic {
     Throw,
     TypeTest,
     Widen,
+    Assert,
+    Check,
+    Fail,
+    ExpectThrows,
 }
 
 impl Intrinsic {
@@ -160,8 +164,21 @@ impl Intrinsic {
             "control.throw" | "control.throw_report" => Self::Throw,
             "control.is" => Self::TypeTest,
             "type.widen" => Self::Widen,
+            "test.assert" => Self::Assert,
+            "test.check" => Self::Check,
+            "test.fail" => Self::Fail,
+            "test.expect_throws" => Self::ExpectThrows,
             _ => return None,
         })
+    }
+
+    /// Intrinsics whose execution needs the argument expressions (spans or deferred bodies),
+    /// not only evaluated values.
+    pub(crate) fn needs_expression_args(self) -> bool {
+        matches!(
+            self,
+            Self::Assert | Self::Check | Self::Fail | Self::ExpectThrows
+        )
     }
 
     pub(crate) fn reflection(self) -> Option<Reflection> {
@@ -233,7 +250,13 @@ impl Intrinsic {
                     Value::Record { owner, .. } => Some(owner.name.to_string()),
                     _ => None,
                 };
-                Err(ErrorKind::Thrown(message))
+                Err(ErrorKind::Thrown {
+                    message,
+                    value: Box::new(value.clone()),
+                })
+            }
+            (Self::Assert | Self::Check | Self::Fail | Self::ExpectThrows, _) => {
+                Err(ErrorKind::Unsupported)
             }
             (Self::Not, [Value::Boolean(value)]) => Ok(Value::Boolean(!value)),
             (Self::DecodeText, [Value::TextLiteral(source)]) => {

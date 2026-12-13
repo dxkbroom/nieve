@@ -147,12 +147,30 @@ pub(crate) enum ErrorKind {
     MissingResource(String),
     InvalidReflection,
     ReflectionCycle,
-    Thrown(Option<String>),
+    Thrown {
+        message: Option<String>,
+        value: Box<Value>,
+    },
     /// The host refused or failed a call.
     Host(String),
     /// A thrown record with `message`, `start` and `length` fields, such as `SegmentError`:
     /// the message and a range of decoded characters.
     ThrownRange(String, usize, usize),
+    /// A hard assertion failure (`assert`, `fail`, or `expect_throws` without a throw). Soft
+    /// `check` failures are collected on the evaluator instead.
+    Assertion {
+        message: Option<String>,
+        /// Span of the condition expression, when the failure came from `assert`/`check`.
+        condition: Option<Range<usize>>,
+    },
+}
+
+/// A soft `check` failure recorded while a body kept running.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SoftFailure {
+    pub(crate) message: Option<String>,
+    pub(crate) condition: Option<Range<usize>>,
+    pub(crate) span: Range<usize>,
 }
 
 pub(crate) type Evaluate<'a> = dyn Fn(Expression) -> Result<Value, Error> + 'a;
@@ -230,10 +248,15 @@ pub(crate) fn evaluate_with_programs(
         inspect_type,
         &|_, _| Err(ErrorKind::Unsupported),
     )
+    .map(|(value, soft)| {
+        debug_assert!(soft.is_empty());
+        value
+    })
 }
 
 /// Evaluate with a host that implements bodyless host functions. The runtime interpreter
-/// behind `nieve run` uses this with larger limits.
+/// behind `nieve run` uses this with larger limits. Soft `check` failures are returned alongside
+/// a successful value; callers that ignore them should treat a non-empty list as a failure.
 pub(crate) fn evaluate_with_host(
     expression: &Expression,
     limits: Limits,
@@ -241,23 +264,26 @@ pub(crate) fn evaluate_with_host(
     resource: &ReadResource<'_>,
     inspect_type: &InspectType<'_>,
     host: &HostCall<'_>,
-) -> Result<Value, Error> {
-    Evaluator {
+) -> Result<(Value, Vec<SoftFailure>), Error> {
+    let mut evaluator = Evaluator {
         fuel: limits.fuel,
         depth_limit: limits.depth,
         locals: Vec::new(),
+        soft_failures: Vec::new(),
         program,
         resource,
         inspect_type,
         host,
-    }
-    .expression(expression, 0)
+    };
+    let value = evaluator.expression(expression, 0)?;
+    Ok((value, evaluator.soft_failures))
 }
 
 struct Evaluator<'a> {
     fuel: u32,
     depth_limit: u16,
     locals: Vec<(Name, Value)>,
+    soft_failures: Vec<SoftFailure>,
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     resource: &'a ReadResource<'a>,
     inspect_type: &'a InspectType<'a>,
@@ -349,6 +375,9 @@ impl Evaluator<'_> {
                 }
                 Err(error(ErrorKind::Unsupported))
             }
+            Kind::Invoke(intrinsic, arguments) if intrinsic.needs_expression_args() => {
+                self.test_intrinsic(*intrinsic, arguments, &term.span, next)
+            }
             Kind::Invoke(intrinsic, arguments) => {
                 let arguments = arguments
                     .iter()
@@ -420,6 +449,88 @@ impl Evaluator<'_> {
                     .map(|(_, value)| value)
                     .ok_or_else(|| error(ErrorKind::Unsupported))
             }
+        }
+    }
+
+    fn test_intrinsic(
+        &mut self,
+        intrinsic: Intrinsic,
+        arguments: &[Expression],
+        span: &Range<usize>,
+        depth: u16,
+    ) -> Result<Value, Error> {
+        let error = |kind| Error {
+            kind,
+            span: span.clone(),
+        };
+        match intrinsic {
+            Intrinsic::ExpectThrows => {
+                let [body] = arguments else {
+                    return Err(error(ErrorKind::Unsupported));
+                };
+                match self.expression(body, depth) {
+                    Ok(_) => Err(error(ErrorKind::Assertion {
+                        message: Some("expected a throw".into()),
+                        condition: None,
+                    })),
+                    Err(Error {
+                        kind: ErrorKind::Thrown { value, .. },
+                        ..
+                    }) => Ok(*value),
+                    Err(other) => Err(other),
+                }
+            }
+            Intrinsic::Fail => {
+                let message = match arguments {
+                    [message] => match self.expression(message, depth)? {
+                        Value::String(text) => Some(text),
+                        _ => return Err(error(ErrorKind::Unsupported)),
+                    },
+                    _ => return Err(error(ErrorKind::Unsupported)),
+                };
+                Err(error(ErrorKind::Assertion {
+                    message,
+                    condition: None,
+                }))
+            }
+            Intrinsic::Assert | Intrinsic::Check => {
+                let (condition_expr, message) = match arguments {
+                    [condition] => (condition, None),
+                    [condition, message] => {
+                        let message = match self.expression(message, depth)? {
+                            Value::String(text) if text.is_empty() => None,
+                            Value::String(text) => Some(text),
+                            _ => return Err(error(ErrorKind::Unsupported)),
+                        };
+                        (condition, message)
+                    }
+                    _ => return Err(error(ErrorKind::Unsupported)),
+                };
+                match self.expression(condition_expr, depth)? {
+                    Value::Boolean(true) => Ok(Value::Unit),
+                    Value::Boolean(false) => {
+                        let failure = SoftFailure {
+                            message,
+                            condition: Some(condition_expr.span.clone()),
+                            span: span.clone(),
+                        };
+                        if intrinsic == Intrinsic::Check {
+                            self.soft_failures.push(failure);
+                            Ok(Value::Unit)
+                        } else {
+                            Err(Error {
+                                kind: ErrorKind::Assertion {
+                                    message: failure.message,
+                                    condition: failure.condition,
+                                },
+                                span: failure.span,
+                            })
+                        }
+                    }
+                    _ => Err(error(ErrorKind::Unsupported)),
+                }
+            }
+            _ => Err(error(ErrorKind::Unsupported)),
         }
     }
 
@@ -869,7 +980,10 @@ mod tests {
             evaluate(&expression),
             Err(Error {
                 span: 4..7,
-                kind: ErrorKind::Thrown(Some("bad input".into()))
+                kind: ErrorKind::Thrown {
+                    message: Some("bad input".into()),
+                    value: Box::new(Value::String("bad input".into())),
+                }
             }),
         );
     }

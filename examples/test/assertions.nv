@@ -1,0 +1,49 @@
+#![scope::import(nv::test, members: [test, assert, check, fail, expect_throws])]
+#![scope::import(nv::op, members: [equals])]
+
+pub struct Boom {
+    code: Int,
+}
+
+function boom() -> Int throws Boom {
+    throw(Boom(code: 7))
+}
+
+#[test]
+function assert_passes() -> Unit {
+    assert(true);
+    assert(true, "still true")
+}
+
+#[test]
+function soft_checks_pass() -> Unit {
+    check(true);
+    check(true, "ok")
+}
+
+#[test(fails: true)]
+function soft_checks_fail_the_test() -> Unit {
+    check(false, "first");
+    check(false, "second")
+}
+
+#[test(fails: true)]
+function assert_fails() -> Unit {
+    assert(false, "nope")
+}
+
+#[test]
+function expect_throws_returns_the_error() -> Unit {
+    let err = expect_throws { boom() };
+    assert(equals(err.code, 7))
+}
+
+#[test(fails: true)]
+function expect_throws_without_a_throw() -> Unit {
+    expect_throws { 1 }
+}
+
+#[test(fails: true)]
+function fail_stops_the_test() -> Unit {
+    fail("stopped")
+}

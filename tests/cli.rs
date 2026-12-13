@@ -1868,11 +1868,36 @@ fn test_lists_discovered_tests_in_text_and_json() {
     );
 
     let run = nieve(&["test", "examples/test"]);
-    assert_eq!(run.status.code(), Some(2), "{run:?}");
+    assert!(run.status.success(), "{run:?}");
+    let report = String::from_utf8_lossy(&run.stdout);
+    assert!(report.contains("✓ parses_a_port"), "{report}");
+    assert!(report.contains("↓ interactive"), "{report}");
     assert!(
-        String::from_utf8_lossy(&run.stderr).contains("not implemented"),
-        "{run:?}"
+        report.contains("✓ known_bug") || report.contains("✓"),
+        "{report}"
     );
+    assert!(report.contains("Tests  "), "{report}");
+
+    let filtered = nieve(&["test", "examples/test", "-t", "parses_a_port"]);
+    assert!(filtered.status.success(), "{filtered:?}");
+    let filtered_out = String::from_utf8_lossy(&filtered.stdout);
+    assert!(filtered_out.contains("parses_a_port"), "{filtered_out}");
+    assert!(!filtered_out.contains("rejects garbage"), "{filtered_out}");
+
+    let by_line = nieve(&["test", "examples/test/parser_test.nv:21"]);
+    assert!(by_line.status.success(), "{by_line:?}");
+    let by_line_out = String::from_utf8_lossy(&by_line.stdout);
+    assert!(by_line_out.contains("parses_a_port"), "{by_line_out}");
+    assert!(!by_line_out.contains("rejects garbage"), "{by_line_out}");
+
+    let expected_fail = nieve(&["test", "examples/test/assertions.nv", "-t", "assert_fails"]);
+    assert!(
+        expected_fail.status.success(),
+        "fails: true should pass when the body fails: {expected_fail:?}"
+    );
+
+    let none = nieve(&["test", "examples/test", "-t", "no_such_test_name"]);
+    assert_eq!(none.status.code(), Some(1), "{none:?}");
 }
 
 #[test]

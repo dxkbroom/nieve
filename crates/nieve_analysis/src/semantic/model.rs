@@ -344,6 +344,9 @@ pub struct SemanticModel {
     /// help in a hole read these.
     pub(crate) hole_signatures: Vec<(Range<usize>, Vec<CallableSignature>)>,
     pub(super) effects: Vec<super::effects::Effect>,
+    /// Call sites inside `calls_in_place` callbacks. They are removed from [`Self::effects`] so
+    /// they do not escape to the outer function, but runtime lowering still needs them.
+    pub(super) in_place_effects: Vec<super::effects::Effect>,
     /// Every callable that code names, whether it calls it or uses it as a value, with the
     /// declared callable whose body or parameter default names it (`None` for file-level code
     /// such as constants). Unlike `effects`, this includes unreachable code: host capability
@@ -468,6 +471,9 @@ impl SemanticModel {
         for effect in &mut self.effects {
             effect.span = anchor.clone();
         }
+        for effect in &mut self.in_place_effects {
+            effect.span = anchor.clone();
+        }
     }
 
     pub(crate) fn derived_field_failures(&self) -> &[(DefKey, Diagnostic)] {
@@ -531,6 +537,9 @@ impl SemanticModel {
             range(span);
         }
         self.effects
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        self.in_place_effects
             .iter_mut()
             .for_each(|item| range(&mut item.span));
         for (span, _) in &mut self.effect_completions {
@@ -607,6 +616,8 @@ impl SemanticModel {
         self.hole_signatures
             .extend(body.hole_signatures.iter().cloned());
         self.effects.extend(body.effects.iter().cloned());
+        self.in_place_effects
+            .extend(body.in_place_effects.iter().cloned());
         self.function_uses
             .extend(body.function_uses.iter().copied());
         self.effect_completions

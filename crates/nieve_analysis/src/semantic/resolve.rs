@@ -598,6 +598,7 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         callable_signatures: HashMap::new(),
         hole_signatures: Vec::new(),
         effects: Vec::new(),
+        in_place_effects: Vec::new(),
         function_uses: Vec::new(),
         inferred_throws: Vec::new(),
         call_fixes: Vec::new(),
@@ -3889,7 +3890,8 @@ impl SemanticModel {
                 });
             effects.merge(&effect.target.apply_effects(&declared));
         }
-        self.effects.truncate(start);
+        // Keep the call sites for runtime lowering of in-place bodies such as `expect_throws`.
+        self.in_place_effects.extend(self.effects.drain(start..));
         effects
     }
 
