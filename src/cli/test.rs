@@ -321,21 +321,32 @@ fn run_selected(
 
 fn format_failure(snapshot: &Snapshot, file: SourceFile, path: &str, error: &RunError) -> String {
     match error {
-        RunError::Assertion {
-            message,
-            condition,
-            span,
-        } => {
+        RunError::Assertion(report) => {
             let text = snapshot.source_text(file);
-            let location = line_column(text, span.start);
+            let location = line_column(text, report.span.start);
             let mut lines = Vec::new();
-            if let Some(condition) = condition {
-                lines.push(format!("Assertion failed: {condition}"));
-            } else {
-                lines.push("Assertion failed".into());
+            match (&report.message, &report.condition) {
+                (Some(message), Some(condition)) => {
+                    lines.push(format!("Assertion failed: {message}"));
+                    lines.push(format!("  {condition}"));
+                }
+                (Some(message), None) => lines.push(format!("Assertion failed: {message}")),
+                (None, Some(condition)) => {
+                    lines.push(format!("Assertion failed: {condition}"));
+                }
+                (None, None) => lines.push("Assertion failed".into()),
             }
-            if let Some(message) = message {
-                lines.push(message.clone());
+            if let (Some((left_source, left_debug)), Some((right_source, right_debug))) =
+                (&report.left, &report.right)
+            {
+                lines.push(format!("  actual    `{left_source}` = {left_debug}"));
+                lines.push(format!("  expected  `{right_source}` = {right_debug}"));
+            }
+            if let Some(detail) = &report.detail
+                && !detail.is_empty()
+            {
+                lines.push(String::new());
+                lines.extend(detail.lines().map(str::to_owned));
             }
             lines.push(format!(
                 "❯ {path}:{}:{}",

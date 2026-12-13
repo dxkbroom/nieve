@@ -106,7 +106,11 @@ pub(crate) enum Intrinsic {
     TypeTest,
     Widen,
     Assert,
+    AssertEq,
+    AssertNe,
     Check,
+    CheckEq,
+    CheckNe,
     Fail,
     ExpectThrows,
 }
@@ -214,7 +218,11 @@ impl Intrinsic {
             "control.is" => Self::TypeTest,
             "type.widen" => Self::Widen,
             "test.assert" => Self::Assert,
+            "test.assert_eq" => Self::AssertEq,
+            "test.assert_ne" => Self::AssertNe,
             "test.check" => Self::Check,
+            "test.check_eq" => Self::CheckEq,
+            "test.check_ne" => Self::CheckNe,
             "test.fail" => Self::Fail,
             "test.expect_throws" => Self::ExpectThrows,
             _ => return None,
@@ -226,7 +234,14 @@ impl Intrinsic {
     pub(crate) fn needs_expression_args(self) -> bool {
         matches!(
             self,
-            Self::Assert | Self::Check | Self::Fail | Self::ExpectThrows
+            Self::Assert
+                | Self::AssertEq
+                | Self::AssertNe
+                | Self::Check
+                | Self::CheckEq
+                | Self::CheckNe
+                | Self::Fail
+                | Self::ExpectThrows
         )
     }
 
@@ -304,9 +319,17 @@ impl Intrinsic {
                     value: Box::new(value.clone()),
                 })
             }
-            (Self::Assert | Self::Check | Self::Fail | Self::ExpectThrows, _) => {
-                Err(ErrorKind::Unsupported)
-            }
+            (
+                Self::Assert
+                | Self::AssertEq
+                | Self::AssertNe
+                | Self::Check
+                | Self::CheckEq
+                | Self::CheckNe
+                | Self::Fail
+                | Self::ExpectThrows,
+                _,
+            ) => Err(ErrorKind::Unsupported),
             (Self::Not, [Value::Boolean(value)]) => Ok(Value::Boolean(!value)),
             (Self::DecodeText, [Value::TextLiteral(source)]) => {
                 crate::semantic::literals::string_value(source)

@@ -1904,6 +1904,15 @@ fn test_lists_discovered_tests_in_text_and_json() {
         "fails: true should pass when the body fails: {expected_fail:?}"
     );
 
+    let equality = nieve(&["test", "examples/test/equality.nv"]);
+    assert!(equality.status.success(), "{equality:?}");
+    let equality_out = String::from_utf8_lossy(&equality.stdout);
+    assert!(equality_out.contains("✓ integers_match"), "{equality_out}");
+    assert!(
+        equality_out.contains("✓ strings_differ_with_a_line_diff"),
+        "{equality_out}"
+    );
+
     let none = nieve(&["test", "examples/test", "-t", "no_such_test_name"]);
     assert_eq!(none.status.code(), Some(1), "{none:?}");
 }

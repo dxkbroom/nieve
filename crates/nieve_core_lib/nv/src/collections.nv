@@ -105,6 +105,28 @@ pub impl<T> nv::op::concat for Vec<T> {
     function concat(self, _ rhs: Vec<T>) -> Vec<T>;
 }
 
+pub impl<T> nv::op::Equatable for Vec<T> when T: nv::op::Equatable {
+    function equals(self, _ rhs: Vec<T>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        var i = 0;
+        while less_than(i, self.size()) {
+            match self.get(at: i) {
+                .Some(a) -> match rhs.get(at: i) {
+                    .Some(b) -> if not(nv::op::equals(a, b)) {
+                        return false
+                    },
+                    .None -> return false,
+                },
+                .None -> return false,
+            };
+            i = add(i, 1);
+        }
+        true
+    }
+}
+
 #[meta::doc(#:md("An ordered list with efficient updates at both ends."))]
 pub type Deque<T>;
 

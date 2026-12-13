@@ -4,6 +4,8 @@
 
 use std::fmt::{Display, LowerExp, Write};
 
+use super::Value;
+
 /// Decimal text of an integer, with `-` for negatives.
 pub(crate) fn integer(negative: bool, magnitude: u128) -> String {
     if negative && magnitude != 0 {
@@ -208,6 +210,234 @@ pub(super) fn radix(
     format!("{sign}{}{digits}", if prefix { marker } else { "" })
 }
 
+/// Approximate `Debug` text for a runtime value, matching the bundled `nv::text` forms for the
+/// shapes the tree evaluator holds. `pretty` writes one field or element per line.
+pub(crate) fn debug_value(value: &Value, pretty: bool) -> String {
+    debug_value_inner(value, pretty, 0)
+}
+
+fn debug_value_inner(value: &Value, pretty: bool, depth: usize) -> String {
+    match value {
+        Value::Integer {
+            negative,
+            magnitude,
+        } => integer(*negative, *magnitude),
+        Value::Float(bits) => float64(f64::from_bits(*bits), true),
+        Value::Boolean(value) => {
+            if *value {
+                "true".into()
+            } else {
+                "false".into()
+            }
+        }
+        Value::Unit => "()".into(),
+        Value::String(text) | Value::TextLiteral(text) => quote_string(text),
+        Value::Char(value) => quote_char(*value),
+        Value::Bytes(bytes) => quote_bytes(bytes),
+        Value::List(items) => format_sequence("", '[', ']', items.iter(), pretty, depth, |item| {
+            debug_value_inner(item, pretty, depth + 1)
+        }),
+        Value::Map(entries) => {
+            if entries.is_empty() {
+                return "[:]".into();
+            }
+            format_sequence(
+                "",
+                '[',
+                ']',
+                entries.iter(),
+                pretty,
+                depth,
+                |(key, value)| {
+                    format!(
+                        "{}: {}",
+                        debug_value_inner(key, pretty, depth + 1),
+                        debug_value_inner(value, pretty, depth + 1)
+                    )
+                },
+            )
+        }
+        Value::Variant { name, arguments }
+        | Value::TypedVariant {
+            name, arguments, ..
+        } => format_call(name.as_str(), arguments.as_slice(), pretty, depth),
+        Value::Record { owner, fields } => {
+            let arguments: Vec<_> = fields
+                .iter()
+                .map(|(name, value)| (Some(*name), value.clone()))
+                .collect();
+            format_call(owner.name.as_str(), &arguments, pretty, depth)
+        }
+        other => format!("{other:?}"),
+    }
+}
+
+fn format_call(
+    name: &str,
+    arguments: &[(Option<nieve_base::Name>, Value)],
+    pretty: bool,
+    depth: usize,
+) -> String {
+    if arguments.is_empty() {
+        return name.to_owned();
+    }
+    format_sequence(
+        name,
+        '(',
+        ')',
+        arguments.iter(),
+        pretty,
+        depth,
+        |(label, value)| match label {
+            Some(label) if !label.as_str().bytes().all(|byte| byte.is_ascii_digit()) => {
+                format!(
+                    "{}: {}",
+                    label.as_str(),
+                    debug_value_inner(value, pretty, depth + 1)
+                )
+            }
+            _ => debug_value_inner(value, pretty, depth + 1),
+        },
+    )
+}
+
+fn format_sequence<'a, T: 'a>(
+    prefix: &str,
+    open: char,
+    close: char,
+    items: impl ExactSizeIterator<Item = T>,
+    pretty: bool,
+    depth: usize,
+    mut render: impl FnMut(T) -> String,
+) -> String {
+    let count = items.len();
+    let mut out = String::new();
+    out.push_str(prefix);
+    out.push(open);
+    if count == 0 {
+        out.push(close);
+        return out;
+    }
+    if pretty {
+        for item in items {
+            out.push('\n');
+            indent(&mut out, depth + 1);
+            out.push_str(&render(item));
+            out.push(',');
+        }
+        out.push('\n');
+        indent(&mut out, depth);
+        out.push(close);
+    } else {
+        let mut first = true;
+        for item in items {
+            if !first {
+                out.push_str(", ");
+            }
+            first = false;
+            out.push_str(&render(item));
+        }
+        out.push(close);
+    }
+    out
+}
+
+fn indent(out: &mut String, depth: usize) {
+    for _ in 0..depth {
+        out.push_str("    ");
+    }
+}
+
+/// Whether equality failure output should use a multi-line diff.
+pub(crate) fn wants_line_diff(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::String(left), Value::String(right))
+        | (Value::TextLiteral(left), Value::TextLiteral(right))
+        | (Value::String(left), Value::TextLiteral(right))
+        | (Value::TextLiteral(left), Value::String(right)) => {
+            left.contains('\n') || right.contains('\n') || left.len() > 40 || right.len() > 40
+        }
+        (Value::List(_), Value::List(_)) | (Value::Map(_), Value::Map(_)) => true,
+        (
+            Value::Record { .. } | Value::Variant { .. } | Value::TypedVariant { .. },
+            Value::Record { .. } | Value::Variant { .. } | Value::TypedVariant { .. },
+        ) => true,
+        _ => false,
+    }
+}
+
+/// Vitest-style `- Expected` / `+ Received` line diff of two Debug forms.
+pub(crate) fn equality_diff(actual: &Value, expected: &Value) -> String {
+    let pretty = wants_line_diff(actual, expected);
+    let received = match (actual, pretty) {
+        (Value::String(text) | Value::TextLiteral(text), true)
+            if text.contains('\n') || text.len() > 40 =>
+        {
+            text.clone()
+        }
+        _ => debug_value(actual, pretty),
+    };
+    let expected_text = match (expected, pretty) {
+        (Value::String(text) | Value::TextLiteral(text), true)
+            if text.contains('\n') || text.len() > 40 =>
+        {
+            text.clone()
+        }
+        _ => debug_value(expected, pretty),
+    };
+    let mut lines = vec!["- Expected".into(), "+ Received".into(), String::new()];
+    lines.extend(line_diff(&expected_text, &received));
+    lines.join("\n")
+}
+
+/// Line-oriented diff: shared lines are indented, removals prefixed with `- `, additions with `+ `.
+pub(crate) fn line_diff(expected: &str, received: &str) -> Vec<String> {
+    let left: Vec<&str> = expected.lines().collect();
+    let right: Vec<&str> = received.lines().collect();
+    if left.is_empty() && right.is_empty() {
+        return Vec::new();
+    }
+    let (table, _) = lcs_table(&left, &right);
+    let mut out = Vec::new();
+    walk_lcs(&table, &left, &right, left.len(), right.len(), &mut out);
+    out
+}
+
+fn lcs_table(left: &[&str], right: &[&str]) -> (Vec<Vec<usize>>, usize) {
+    let mut table = vec![vec![0; right.len() + 1]; left.len() + 1];
+    for i in 1..=left.len() {
+        for j in 1..=right.len() {
+            table[i][j] = if left[i - 1] == right[j - 1] {
+                table[i - 1][j - 1] + 1
+            } else {
+                table[i - 1][j].max(table[i][j - 1])
+            };
+        }
+    }
+    let length = table[left.len()][right.len()];
+    (table, length)
+}
+
+fn walk_lcs(
+    table: &[Vec<usize>],
+    left: &[&str],
+    right: &[&str],
+    i: usize,
+    j: usize,
+    out: &mut Vec<String>,
+) {
+    if i > 0 && j > 0 && left[i - 1] == right[j - 1] {
+        walk_lcs(table, left, right, i - 1, j - 1, out);
+        out.push(format!("  {}", left[i - 1]));
+    } else if j > 0 && (i == 0 || table[i][j - 1] >= table[i - 1][j]) {
+        walk_lcs(table, left, right, i, j - 1, out);
+        out.push(format!("+ {}", right[j - 1]));
+    } else if i > 0 {
+        walk_lcs(table, left, right, i - 1, j, out);
+        out.push(format!("- {}", left[i - 1]));
+    }
+}
+
 /// Escape `text` for Markdown: a backslash before `\`, a backtick, `*`, `_`, `[`, `]`, `<`, `>`,
 /// `&`, `~` and `|` anywhere, and before a leading `#`, `-`, `+` or the dot of `digits.` at the
 /// start of a line. `line_start` says whether `text` begins a line.
@@ -318,5 +548,45 @@ mod tests {
         assert_eq!(radix(false, 255, "Hex", true, false), "0xff");
         assert_eq!(radix(true, 5, "Binary", false, false), "-101");
         assert_eq!(radix(false, 7, "Decimal", false, true), "+7");
+    }
+
+    #[test]
+    fn equality_line_diff_marks_changed_lines() {
+        let diff = line_diff("one\ntwo\nthree", "one\ntoo\nthree");
+        assert_eq!(
+            diff,
+            vec![
+                "  one".to_owned(),
+                "- two".to_owned(),
+                "+ too".to_owned(),
+                "  three".to_owned(),
+            ]
+        );
+        let list_diff = equality_diff(
+            &Value::List(vec![
+                Value::Integer {
+                    negative: false,
+                    magnitude: 1,
+                },
+                Value::Integer {
+                    negative: false,
+                    magnitude: 2,
+                },
+            ]),
+            &Value::List(vec![
+                Value::Integer {
+                    negative: false,
+                    magnitude: 1,
+                },
+                Value::Integer {
+                    negative: false,
+                    magnitude: 9,
+                },
+            ]),
+        );
+        assert!(list_diff.contains("- Expected"), "{list_diff}");
+        assert!(list_diff.contains("+ Received"), "{list_diff}");
+        assert!(list_diff.contains("-     9,"), "{list_diff}");
+        assert!(list_diff.contains("+     2,"), "{list_diff}");
     }
 }

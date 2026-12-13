@@ -157,19 +157,28 @@ pub(crate) enum ErrorKind {
     /// the message and a range of decoded characters.
     ThrownRange(String, usize, usize),
     /// A hard assertion failure (`assert`, `fail`, or `expect_throws` without a throw). Soft
-    /// `check` failures are collected on the evaluator instead.
-    Assertion {
-        message: Option<String>,
-        /// Span of the condition expression, when the failure came from `assert`/`check`.
-        condition: Option<Range<usize>>,
-    },
+    /// `check` failures are collected on the evaluator instead. Boxed so `Error` stays small.
+    Assertion(Box<AssertionFailure>),
+}
+
+/// Details of an assertion failure shared by hard `ErrorKind::Assertion` and soft `SoftFailure`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AssertionFailure {
+    pub(crate) message: Option<String>,
+    /// Span of the condition expression, when the failure came from `assert`/`check`.
+    pub(crate) condition: Option<Range<usize>>,
+    /// `actual` operand for equality assertions: item-relative span and `Debug` text.
+    pub(crate) left: Option<(Range<usize>, String)>,
+    /// `expected` operand for equality assertions: item-relative span and `Debug` text.
+    pub(crate) right: Option<(Range<usize>, String)>,
+    /// Equality diff or call-operand `Debug` lines for reporters.
+    pub(crate) detail: Option<String>,
 }
 
 /// A soft `check` failure recorded while a body kept running.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SoftFailure {
-    pub(crate) message: Option<String>,
-    pub(crate) condition: Option<Range<usize>>,
+    pub(crate) failure: AssertionFailure,
     pub(crate) span: Range<usize>,
 }
 
@@ -469,10 +478,13 @@ impl Evaluator<'_> {
                     return Err(error(ErrorKind::Unsupported));
                 };
                 match self.expression(body, depth) {
-                    Ok(_) => Err(error(ErrorKind::Assertion {
+                    Ok(_) => Err(error(ErrorKind::Assertion(Box::new(AssertionFailure {
                         message: Some("expected a throw".into()),
                         condition: None,
-                    })),
+                        left: None,
+                        right: None,
+                        detail: None,
+                    })))),
                     Err(Error {
                         kind: ErrorKind::Thrown { value, .. },
                         ..
@@ -488,10 +500,13 @@ impl Evaluator<'_> {
                     },
                     _ => return Err(error(ErrorKind::Unsupported)),
                 };
-                Err(error(ErrorKind::Assertion {
+                Err(error(ErrorKind::Assertion(Box::new(AssertionFailure {
                     message,
                     condition: None,
-                }))
+                    left: None,
+                    right: None,
+                    detail: None,
+                }))))
             }
             Intrinsic::Assert | Intrinsic::Check => {
                 let (condition_expr, message) = match arguments {
@@ -509,29 +524,97 @@ impl Evaluator<'_> {
                 match self.expression(condition_expr, depth)? {
                     Value::Boolean(true) => Ok(Value::Unit),
                     Value::Boolean(false) => {
+                        let detail = self.condition_operands(condition_expr, depth)?;
                         let failure = SoftFailure {
-                            message,
-                            condition: Some(condition_expr.span.clone()),
+                            failure: AssertionFailure {
+                                message,
+                                condition: Some(condition_expr.span.clone()),
+                                left: None,
+                                right: None,
+                                detail: if detail.is_empty() {
+                                    None
+                                } else {
+                                    Some(detail)
+                                },
+                            },
                             span: span.clone(),
                         };
-                        if intrinsic == Intrinsic::Check {
-                            self.soft_failures.push(failure);
-                            Ok(Value::Unit)
-                        } else {
-                            Err(Error {
-                                kind: ErrorKind::Assertion {
-                                    message: failure.message,
-                                    condition: failure.condition,
-                                },
-                                span: failure.span,
-                            })
-                        }
+                        self.finish_assertion(intrinsic == Intrinsic::Check, failure)
                     }
                     _ => Err(error(ErrorKind::Unsupported)),
                 }
             }
+            Intrinsic::AssertEq | Intrinsic::AssertNe | Intrinsic::CheckEq | Intrinsic::CheckNe => {
+                let [actual_expr, expected_expr] = arguments else {
+                    return Err(error(ErrorKind::Unsupported));
+                };
+                let actual = self.expression(actual_expr, depth)?;
+                let expected = self.expression(expected_expr, depth)?;
+                let equal = actual == expected;
+                let want_equal = matches!(intrinsic, Intrinsic::AssertEq | Intrinsic::CheckEq);
+                if equal == want_equal {
+                    return Ok(Value::Unit);
+                }
+                let soft = matches!(intrinsic, Intrinsic::CheckEq | Intrinsic::CheckNe);
+                let headline = if want_equal {
+                    "values are not equal"
+                } else {
+                    "values are equal"
+                };
+                let pretty = format::wants_line_diff(&actual, &expected);
+                let left_debug = format::debug_value(&actual, pretty);
+                let right_debug = format::debug_value(&expected, pretty);
+                let detail = if want_equal {
+                    Some(format::equality_diff(&actual, &expected))
+                } else {
+                    Some(format!("both sides:\n  {left_debug}"))
+                };
+                let failure = SoftFailure {
+                    failure: AssertionFailure {
+                        message: Some(headline.into()),
+                        condition: None,
+                        left: Some((actual_expr.span.clone(), left_debug)),
+                        right: Some((expected_expr.span.clone(), right_debug)),
+                        detail,
+                    },
+                    span: span.clone(),
+                };
+                self.finish_assertion(soft, failure)
+            }
             _ => Err(error(ErrorKind::Unsupported)),
         }
+    }
+
+    fn finish_assertion(&mut self, soft: bool, failure: SoftFailure) -> Result<Value, Error> {
+        if soft {
+            self.soft_failures.push(failure);
+            Ok(Value::Unit)
+        } else {
+            Err(Error {
+                kind: ErrorKind::Assertion(Box::new(failure.failure)),
+                span: failure.span,
+            })
+        }
+    }
+
+    /// Debug forms of call operands when `assert`/`check` fails on a call expression.
+    fn condition_operands(&mut self, condition: &Expression, depth: u16) -> Result<String, Error> {
+        let arguments: Vec<&Expression> = match &condition.kind {
+            Kind::Invoke(_, arguments) => arguments.iter().collect(),
+            Kind::Call { arguments, .. } => {
+                arguments.iter().map(|(_, argument)| argument).collect()
+            }
+            _ => return Ok(String::new()),
+        };
+        if arguments.is_empty() {
+            return Ok(String::new());
+        }
+        let mut lines = Vec::new();
+        for argument in arguments {
+            let value = self.expression(argument, depth)?;
+            lines.push(format!("  {}", format::debug_value(&value, false)));
+        }
+        Ok(lines.join("\n"))
     }
 
     /// A call whose writable arguments are stored back into their places.

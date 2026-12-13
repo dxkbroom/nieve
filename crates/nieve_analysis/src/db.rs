@@ -38,7 +38,7 @@ pub use ide::{
 pub use items::{ItemId, ItemTree, item_ast, item_tree};
 pub use lookup::{items_named, methods_named, operation_overloads};
 pub use nieve_syntax::ProjectPermission;
-pub use run::{Host, RunError, RunLimits, RunValue, run_entry};
+pub use run::{AssertionReport, Host, RunError, RunLimits, RunValue, run_entry};
 pub use signatures::{
     CallableKey, CallableKind, EnumData, EnumId, EnumKey, FieldData, FunctionId, FunctionSignature,
     ModuleId, ModuleScope, ParameterSignature, StructData, StructId, StructKey, VariantData,
