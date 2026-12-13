@@ -1,0 +1,7 @@
+#!/usr/bin/env -S nieve run
+// A leading shebang is accepted; `nieve run` rewrites `#!` to `//` before analysis.
+#![scope::import(sys::io, members: [println])]
+
+function main(_ message: String) -> Unit {
+    println(message);
+}

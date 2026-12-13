@@ -6,8 +6,8 @@ packages) and prints syntax trees and ASTs. The language server works across pac
 incremental sync: diagnostics, hover, definition, references, rename, completion, signature help,
 inlay hints and code actions. `nieve_embed` checks scripts for embedding hosts. `nieve run` is a
 minimal interpreter: it reuses the compile-time tree evaluator to run a detached script's entry
-function, with a provisional `sys` host package. There is no Nieve IR, FuseVM backend or
-suspension yet.
+function, with a provisional `sys` host package. Entry signatures project to a usage-spec CLI
+(`nieve spec` prints the KDL). There is no Nieve IR, FuseVM backend or suspension yet.
 
 ## Commands
 
