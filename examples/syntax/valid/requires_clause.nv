@@ -1,11 +1,17 @@
+requirement logger: Int;
+requirement task_scope: Int;
+requirement filesystem: Int;
+
 function load(_ id: Int) -> Int
 effects suspend
 requires logger {
-    // Parse-only: lookups and inference land in later PRs.
+    logger();
     id
 }
 
 function start(_ dir: Int) -> Int
 requires task_scope(suspend), filesystem {
+    task_scope();
+    filesystem();
     dir
 }

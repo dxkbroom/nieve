@@ -324,10 +324,7 @@ mod tests {
         .into_iter()
         .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
         .collect();
-        assert!(
-            codes.contains(&Code::RequirementNotInContract),
-            "{codes:?}"
-        );
+        assert!(codes.contains(&Code::RequirementNotInContract), "{codes:?}");
     }
 
     #[test]

@@ -2670,10 +2670,7 @@ impl PackageScope {
     }
 
     /// The explicit `requires` clause identities, when written.
-    pub(crate) fn requires_ceiling(
-        &self,
-        index: usize,
-    ) -> Option<&[super::def_key::ItemKey]> {
+    pub(crate) fn requires_ceiling(&self, index: usize) -> Option<&[super::def_key::ItemKey]> {
         self.functions.get(index)?.requires_clause.as_deref()
     }
 
@@ -2870,6 +2867,7 @@ struct FunctionSource<'a> {
     intrinsics: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_function(
     key: FunctionKey,
     function: &Function,
