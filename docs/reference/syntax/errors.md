@@ -35,7 +35,10 @@ The prelude defines [enums](enum.md) for optional values and fallible results:
 - `Report<E>` wraps a typed error occurrence.
 
 Methods live in inherent [impl](methods.md) blocks. `or_throw` turns `None` or `Err` into a thrown
-error. `unwrap_or` supplies a default. `map` and `Result.map_err` transform the payload.
+error; there is no trapping `unwrap` / `expect`. `unwrap_or` and `unwrap_or_else` supply defaults.
+`map`, `and_then`, `filter`, `or_else`, `ok_or`, and `flatten` cover common combinators. `Result`
+also has `is_ok` / `is_err`, `ok` / `err`, `map_err`, and `or_else`. Payload types that are
+`Equatable` / `Hashable` make `Option` and `Result` conform too.
 
 ```nieve
 function require_name(_ nickname: Option<String>) -> String throws MissingName {
@@ -44,6 +47,10 @@ function require_name(_ nickname: Option<String>) -> String throws MissingName {
 
 function port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort {
     outcome.or_throw()
+}
+
+function doubled(_ value: Option<Int>) -> Option<Int> {
+    value.and_then({ n -> .Some(add(n, n)) })
 }
 ```
 

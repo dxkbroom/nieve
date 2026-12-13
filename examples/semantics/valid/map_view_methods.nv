@@ -1,0 +1,11 @@
+function zone_names(_ counts: IndexMap<String, Int>) -> Vec<String> {
+    counts.keys()
+}
+
+function known(_ counts: HashMap<String, Int>, _ name: String) -> Bool {
+    counts.contains_key(name)
+}
+
+function empty_set(_ values: HashSet<Int>) -> Bool {
+    values.is_empty()
+}

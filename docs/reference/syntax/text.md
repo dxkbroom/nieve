@@ -37,11 +37,16 @@ function extension(_ name: String) -> Option<String> {
 
 | Method | Result |
 | :--- | :--- |
-| `byte_count`, `char_count`, `grapheme_count`, `is_empty` | sizes |
-| `contains`, `starts_with`, `ends_with`, `find` | searches; `find` returns `Option<StringIndex>` |
+| `byte_count`, `char_count`, `grapheme_count`, `is_empty`, `is_blank` | sizes |
+| `contains`, `starts_with`, `ends_with`, `find`, `find_last` | searches; find returns `Option<StringIndex>` |
 | `start_index`, `end_index`, `slice(from:to:)` | positions; `slice` returns `Option<String>` |
-| `split(by:)`, `lines`, `trim`, `upper`, `lower` | new strings |
+| `split(by:)`, `split_once(by:)`, `lines` | parts; `split_once` returns `Option<StringPair>` |
+| `trim`, `trim_start`, `trim_end`, `upper`, `lower` | new strings |
+| `replace`, `repeated(times:)`, `pad_start` / `pad_end` | rewrite / pad |
+| `strip_prefix` / `strip_suffix` | `Option<String>` when the affix matches |
 | `normalize(_:)` | the text in a `NormalForm` (`.Nfc`, `.Nfd`, `.Nfkc`, `.Nfkd`) |
+
+Join parts with `parts.joined(with: sep)` on `Vec<String>` — there is no `sep.join(parts)`.
 
 `Char` has `scalar`, `from_scalar`, `utf8_length`, `is_ascii`, `is_alphabetic`, `is_numeric`,
 `is_whitespace`, `digit_value(radix:)`, `upper` and `lower`. `Grapheme "e\u{301}"` is checked

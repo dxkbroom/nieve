@@ -52,6 +52,13 @@ as the type of the binding and selects the trait's default storage for a literal
 `List<Int>` selects `Vec<Int>`, and `Map<String, Int>` selects `IndexMap<String, Int>`. Choose
 `Vec<T>` where you need storage-specific methods such as `push`.
 
+Lists (`Vec`, `Deque`, `LinkedList`) offer eager `map` / `filter` / `fold` (returning `Vec`),
+`first` / `last`, `take` / `drop`, and mutators such as `pop` and `clear`. Sets expose
+`insert` / `remove` / `clear` and `SetView.is_empty`. Maps expose those mutators plus
+`MapView` helpers `keys`, `values`, and `contains_key`. All nine storages are `Equatable` when
+elements are; `Hashable` is only for the ordered storages until a commutative mix exists for
+`HashSet` / `HashMap`.
+
 ```nieve
 function first(_ readings: List<Int>) -> Option<Int> {
     readings.get(at: 0)
@@ -61,6 +68,10 @@ function store() -> Option<Int> {
     var readings: Vec<Int> = [10];
     readings.push(20);
     first(readings)
+}
+
+function positives(_ values: Vec<Int>) -> Int {
+    values.filter({ n -> less_than(0, n) }).size()
 }
 ```
 

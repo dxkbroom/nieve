@@ -134,6 +134,106 @@ impl String {
 
     #[compiler::intrinsic("string.normalize")]
     pub function normalize(self, _ form: NormalForm) -> String;
+
+    #[meta::doc(#:md("The index of the last occurrence of `needle`."))]
+    #[compiler::intrinsic("string.find_last")]
+    pub function find_last(self, _ needle: String) -> Option<StringIndex>;
+
+    #[meta::doc(#:md("Removes Unicode `White_Space` at the start."))]
+    #[compiler::intrinsic("string.trim_start")]
+    pub function trim_start(self) -> String;
+
+    #[meta::doc(#:md("Removes Unicode `White_Space` at the end."))]
+    #[compiler::intrinsic("string.trim_end")]
+    pub function trim_end(self) -> String;
+
+    #[meta::doc(#:md("Replaces every occurrence of `from` with `to`."))]
+    #[compiler::intrinsic("string.replace")]
+    pub function replace(self, _ from: String, with to: String) -> String;
+
+    #[meta::doc(#:md("Repeats this string `n` times."))]
+    pub function repeated(self, times n: Int) -> String {
+        var out = "";
+        var i = 0;
+        while less_than(i, n) {
+            out = nv::op::concat(out, self);
+            i = add(i, 1);
+        }
+        out
+    }
+
+    #[meta::doc(#:md("True when every scalar is whitespace, or the string is empty."))]
+    pub function is_blank(self) -> Bool {
+        self.trim().is_empty()
+    }
+
+    #[meta::doc(#:md("Drops `prefix` when present."))]
+    pub function strip_prefix(self, _ prefix: String) -> Option<String> {
+        if not(self.starts_with(prefix)) {
+            return .None
+        };
+        let parts = self.split(by: prefix);
+        match parts.drop(1).joined(with: prefix) {
+            text -> .Some(text),
+        }
+    }
+
+    #[meta::doc(#:md("Drops `suffix` when present."))]
+    pub function strip_suffix(self, _ suffix: String) -> Option<String> {
+        if not(self.ends_with(suffix)) {
+            return .None
+        };
+        match self.find_last(suffix) {
+            .Some(at) -> self.slice(from: self.start_index(), to: at),
+            .None -> .None,
+        }
+    }
+
+    #[meta::doc(#:md("Pads on the left to at least `width` graphemes."))]
+    pub function pad_start(self, to width: Int, with fill: Char = ' ') -> String {
+        pad(self, width, fill, .Right)
+    }
+
+    #[meta::doc(#:md("Pads on the right to at least `width` graphemes."))]
+    pub function pad_end(self, to width: Int, with fill: Char = ' ') -> String {
+        pad(self, width, fill, .Left)
+    }
+
+    #[meta::doc(#:md("Splits at the first `separator`, or `.None` when it is absent."))]
+    pub function split_once(self, by separator: String) -> Option<StringPair> {
+        match self.find(separator) {
+            .None -> .None,
+            .Some(at) -> {
+                let before = self.slice(from: self.start_index(), to: at).unwrap_or("");
+                let parts = self.split(by: separator);
+                let after = parts.drop(1).joined(with: separator);
+                .Some(StringPair(first: before, second: after))
+            },
+        }
+    }
+}
+
+#[meta::doc(#:md("Two strings from `split_once`."))]
+pub struct StringPair {
+    pub first: String,
+    pub second: String,
+}
+
+impl Vec<String> {
+    #[meta::doc(#:md("Joins the parts with `separator` between them."))]
+    pub function joined(self, with separator: String) -> String {
+        var out = "";
+        var first = true;
+        for part in self {
+            if first {
+                first = false;
+            } else {
+                out = nv::op::concat(out, separator);
+            };
+            out = nv::op::concat(out, part);
+        }
+        out
+    }
 }
 
 #[meta::doc(#:md("One Unicode scalar value, written `'a'`. Never a surrogate."))]
