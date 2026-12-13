@@ -123,6 +123,17 @@ fn run_goldens() {
     );
 }
 
+#[test]
+#[ignore = "exhausts the CLI's default 100 million fuel budget"]
+fn fuel_limit_golden() {
+    run_case(
+        "fuel_limit",
+        Path::new("tests/support/fuel_limit.nv"),
+        &[],
+        false,
+    );
+}
+
 fn stable_test_output(output: Output, json: bool) -> String {
     let text = canonical_text(&output.stdout);
     let text = if json {
