@@ -5814,16 +5814,16 @@ impl SemanticModel {
             Some(Type::Enum(enumeration)) => enumeration.clone(),
             Some(Type::Function(wanted)) => match &wanted.return_type {
                 Type::Enum(enumeration) => enumeration.clone(),
-                Type::Hole => match self.lang_enum_for_variant(name.text.as_str(), span, scope) {
-                    Some(shape) => Arc::new(NominalType {
+                Type::Hole => {
+                    let shape = self.lang_enum_for_variant(name.text.as_str(), span, scope)?;
+                    Arc::new(NominalType {
                         key: shape.key,
                         arity: shape.arity,
                         arguments: Arc::from(
                             std::iter::repeat_n(Type::Hole, shape.arity).collect::<Vec<_>>(),
                         ),
-                    }),
-                    None => return None,
-                },
+                    })
+                }
                 _ => {
                     self.report(
                         Code::CannotInferVariant,
@@ -5836,16 +5836,16 @@ impl SemanticModel {
                     return None;
                 }
             },
-            Some(Type::Hole) => match self.lang_enum_for_variant(name.text.as_str(), span, scope) {
-                Some(shape) => Arc::new(NominalType {
+            Some(Type::Hole) => {
+                let shape = self.lang_enum_for_variant(name.text.as_str(), span, scope)?;
+                Arc::new(NominalType {
                     key: shape.key,
                     arity: shape.arity,
                     arguments: Arc::from(
                         std::iter::repeat_n(Type::Hole, shape.arity).collect::<Vec<_>>(),
                     ),
-                }),
-                None => return None,
-            },
+                })
+            }
             _ => {
                 self.report(
                     Code::CannotInferVariant,
