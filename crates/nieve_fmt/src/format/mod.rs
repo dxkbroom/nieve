@@ -402,17 +402,27 @@ fn sort_imports<'tree>(mut imports: Vec<Node<'tree>>, source: &str) -> Vec<Node<
 
 fn import_sort_key(node: Node<'_>, source: &str) -> (u8, String) {
     let text = &source[node.byte_range()];
-    let path = text
-        .trim_start_matches("#![")
-        .trim_end_matches(']')
-        .trim()
-        .to_owned();
-    let rank = if path.starts_with("scope::import") && path.contains("nv::") {
+    let path = import_module_path(text).unwrap_or_else(|| {
+        text.trim_start_matches("#![")
+            .trim_end_matches(']')
+            .trim()
+            .to_owned()
+    });
+    // `nv::` first, then the rest of `scope::import`, then other inner attributes.
+    let rank = if text.contains("scope::import") && path.starts_with("nv::") {
         0
-    } else if path.starts_with("scope::import") {
+    } else if text.contains("scope::import") {
         1
     } else {
         2
     };
     (rank, path)
+}
+
+/// Best-effort module path inside `#![scope::import(path, ...)]`.
+fn import_module_path(text: &str) -> Option<String> {
+    let start = text.find("scope::import(")? + "scope::import(".len();
+    let rest = &text[start..];
+    let end = rest.find([',', ')'])?;
+    Some(rest[..end].trim().to_owned())
 }

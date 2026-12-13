@@ -147,4 +147,53 @@ mod tests {
             "not idempotent:\n{formatted}\n---\n{again}"
         );
     }
+
+    #[test]
+    fn sorts_scope_imports_with_nv_first() {
+        let source = indoc! {r#"
+            #![scope::import(sys::io, members: [println])]
+            #![scope::import(nv::test, members: [test])]
+            function main() -> Int {
+                1
+            }
+        "#};
+        let formatted = format_source(source, &FormatOptions::default()).unwrap();
+        let nv = formatted.find("nv::test").unwrap();
+        let sys = formatted.find("sys::io").unwrap();
+        assert!(nv < sys, "{formatted}");
+        assert_eq!(
+            format_source(&formatted, &FormatOptions::default()).unwrap(),
+            formatted
+        );
+    }
+
+    #[test]
+    fn formats_struct_and_enum_members_one_per_line() {
+        let source = indoc! {r#"
+            struct Point { x: Int, y: Int }
+            enum Color { Red, Green, Blue }
+        "#};
+        let formatted = format_source(source, &FormatOptions::default()).unwrap();
+        assert!(formatted.contains("struct Point {\n"), "{formatted}");
+        assert!(formatted.contains("x: Int,\n"), "{formatted}");
+        assert!(formatted.contains("enum Color {\n"), "{formatted}");
+        assert_eq!(
+            format_source(&formatted, &FormatOptions::default()).unwrap(),
+            formatted
+        );
+    }
+
+    #[test]
+    fn keeps_arrow_on_the_signature_when_it_fits() {
+        let source = indoc! {r#"
+            function identity(_ value: Int) -> Int {
+                value
+            }
+        "#};
+        let formatted = format_source(source, &FormatOptions::default()).unwrap();
+        assert!(
+            formatted.contains(") -> Int {"),
+            "expected `) -> Int {{` on one line, got:\n{formatted}"
+        );
+    }
 }
