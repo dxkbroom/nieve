@@ -315,9 +315,9 @@ impl Resolver for BodyResolver<'_> {
     }
 
     fn declaring_trait(&self, method: BodyKey) -> Option<Arc<crate::semantic::TraitType>> {
-        package_scope(self.db, self.package)
-            .scope
-            .declaring_trait(method)
+        // Keyed so inserting an unrelated item does not re-run bodies that only
+        // observed "this method is not a trait default" (or the same trait).
+        declaring_trait(self.db, self.package, method).clone()
     }
 
     fn opaque_bounds(&self, key: ItemKey) -> Option<&crate::semantic::Bounds> {
@@ -530,6 +530,15 @@ fn trait_implementations(
         .scope
         .scope(file, None)
         .trait_implementations(&receiver)
+}
+
+#[salsa::tracked(returns(ref))]
+fn declaring_trait(
+    db: &dyn Db,
+    package: PackageData,
+    method: BodyKey,
+) -> Option<Arc<crate::semantic::TraitType>> {
+    package_scope(db, package).scope.declaring_trait(method)
 }
 
 #[salsa::tracked(returns(ref))]
