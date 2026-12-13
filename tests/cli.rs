@@ -690,8 +690,8 @@ fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
         probe("hover", "-> RetryPolicy", 3)["contents"]["value"],
         indoc! {r#"
             pub struct RetryPolicy {
-                let max_attempts: Int = 3,
-                var delay_ms: Int = STANDARD_RETRY_DELAY_MS,
+                pub let max_attempts: Int = 3,
+                pub var delay_ms: Int = STANDARD_RETRY_DELAY_MS,
             }"#}
     );
     let hover = probe("hover", "add(policy.delay_ms", 0);
