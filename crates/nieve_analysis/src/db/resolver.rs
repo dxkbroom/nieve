@@ -195,10 +195,7 @@ impl Resolver for BodyResolver<'_> {
     }
 
     fn requirement_reference(&self, name: Name) -> Option<DefKey> {
-        package_scope(self.db, self.package)
-            .scope
-            .scope(self.file, None)
-            .requirement_reference(name)
+        *requirement_reference(self.db, self.package, self.file, name)
     }
 
     fn requirement_type(&self, key: ItemKey) -> Option<&Type> {
@@ -597,6 +594,19 @@ fn public_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<(usi
 #[salsa::tracked(returns(ref))]
 fn lang_type(db: &dyn Db, package: PackageData, role: LangItem) -> Option<Type> {
     package_scope(db, package).scope.lang_type(role).cloned()
+}
+
+#[salsa::tracked(returns(ref))]
+fn requirement_reference(
+    db: &dyn Db,
+    package: PackageData,
+    file: usize,
+    name: Name,
+) -> Option<DefKey> {
+    package_scope(db, package)
+        .scope
+        .scope(file, None)
+        .requirement_reference(name)
 }
 
 #[salsa::tracked(returns(ref))]

@@ -69,7 +69,9 @@ pub fn file_diagnostics_before_lints(
         &escaping,
     );
     for &function in file_functions(db, package, file) {
-        if let Some(index) = function.position(db) {
+        if let Some(index) = function.position(db)
+            && scope.requires_ceiling(index).is_some()
+        {
             let inferred = inferred_requirements(db, function);
             diagnostics.extend(scope.requirement_contract_diagnostics(index, inferred));
         }
