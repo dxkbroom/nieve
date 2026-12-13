@@ -52,18 +52,60 @@ cmd check help="Report syntax diagnostics" {
     exit_code 1 "At least one error diagnostic"
     exit_code 2 "Invalid invocation or analysis could not be completed"
 }
+cmd lint help="Check sources and run bundled lint rules" {
+    flag --format help="Diagnostic output format" default=text {
+        arg <FORMAT> {
+            choices text json
+        }
+    }
+    flag --only help="Only run these rule codes (`unused_import` or `nv::unused_import`)" var=#true {
+        arg <CODE>
+    }
+    flag --skip help="Skip these rule codes" var=#true {
+        arg <CODE>
+    }
+    flag --tier help="Restrict rules to one tier (`syntax`, `file`, or `project`)" {
+        arg <TIER>
+    }
+    flag --host help="Directory of a host package" var=#true {
+        arg <DIR>
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg "[PATHS]..." help="Nieve source files, directories, or package roots. Defaults to the current directory" default=.
+    example "nieve lint main.nv --format json" help="Run the checker and bundled lint rules"
+    example "nieve lint --only unused_import --tier file" help="Run one file-tier rule on the current package"
+    output text help="Human-readable diagnostics" default=#true
+    output json media_type="application/json" framing=json help="One JSON array of diagnostics"
+    select "--format"
+    exit_code 0 "No error diagnostics"
+    exit_code 1 "At least one error diagnostic"
+    exit_code 2 "Invalid invocation, config error, or analysis could not be completed"
+}
 cmd run help="Run a script's entry function" {
     flag --entry help="Name of the entry function" default=main {
         arg <NAME>
     }
+    flag "-e --expr" help="Evaluate an expression as a synthetic `main` body" {
+        arg <EXPR>
+    }
+    flag --bin help="Package binary name from `#![project::bin(..)]` in `package.nv`" {
+        arg <NAME>
+    }
+    flag --json-errors help="Render run failures as JSON on stderr"
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg <FILE> help="Nieve source file to run. It can import the `sys::io`, `sys::env` and `sys::process` host modules"
+    arg "[FILE]" help="Nieve source file to run. Defaults to `src/main.nv` in the nearest package"
     arg "[ARGUMENTS]..." help="Arguments for the entry function, after `--`"
     example "nieve run hello.nv" help="Run the `main` function of a script"
     example "nieve run greet.nv -- ada grace" help="Pass arguments to a `main(args: List<String>)` entry"
-    exit_code 0 "The entry returned `Unit`, a non-integer value, or 0"
-    exit_code 1 "The file has error diagnostics, the run failed, or the entry returned 1"
-    exit_code 2 "Invalid invocation or analysis could not be completed"
+    example "nieve run echo.nv -- hi --loud" help="Pass typed flags and positionals from `main`'s signature"
+    example "nieve run -e 'println(1)'" help="Evaluate a one-liner as a synthetic main"
+    exit_code 0 "The entry returned Unit, true, or 0"
+    exit_code 1 "The file has error diagnostics, a typed error escaped, or the entry returned 1"
+    exit_code 2 "Invalid invocation, argument error, or analysis could not be completed"
+    exit_code 70 "A defect or unsupported construct stopped the run (EX_SOFTWARE)"
+    exit_code 130 "Reserved for SIGINT cancellation"
+    exit_code 69 "Reserved for a missing host operation (host/07)"
+    exit_code 77 "Reserved for Cause::Denied (host/07)"
 }
 cmd test help="List or run tests" {
     flag "-t --test-name-pattern" help="Only tests whose id contains this substring (or equals it with `--exact`)" {
@@ -94,6 +136,45 @@ cmd test help="List or run tests" {
     exit_code 2 "Invalid invocation or analysis failed"
     exit_code 70 "The test runner itself failed"
 }
+cmd spec help="Print the usage-spec KDL projected from an entry signature" {
+    flag --entry help="Name of the entry function" default=main {
+        arg <NAME>
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file whose entry signature is projected"
+    example "nieve spec echo.nv" help="Print the usage KDL projected from `main`"
+    exit_code 0 "The projected spec was printed"
+    exit_code 1 "The file has error diagnostics"
+    exit_code 2 "Invalid invocation or the entry has no projected spec"
+}
+cmd complete help="Complete a script's projected CLI" {
+    flag --entry help="Name of the entry function" default=main {
+        arg <NAME>
+    }
+    flag --cword help="Index of the word being completed; defaults to the last word" {
+        arg <CWORD>
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <FILE> help="Nieve source file whose entry signature is completed"
+    arg "[WORDS]..." help="Words typed so far, starting with the program name"
+    example "nieve complete echo.nv -- echo --l" help="List candidates for a partial script command line"
+    exit_code 0 "Candidates were printed"
+    exit_code 1 "The file has error diagnostics"
+    exit_code 2 "Invalid invocation or analysis could not be completed"
+}
+cmd task help="Run a `#[cli::command]` task from tasks.nv" {
+    flag --dir help="Directory containing `tasks.nv` (defaults to the current directory)" {
+        arg <DIR>
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg <NAME> help="Task command name (use nested paths as `db.migrate` or repeated `--path` later)"
+    arg "[ARGUMENTS]..." help="Arguments for the task after `--`"
+    example "nieve task build" help="Run the `build` command from tasks.nv"
+    example "nieve task migrate -- 2" help="Pass task arguments after `--`"
+    exit_code 0 "The task returned Unit or 0"
+    exit_code 1 "The task failed or returned a non-zero status"
+    exit_code 2 "Invalid invocation or argument error"
+}
 cmd docs help="Read the embedded Nieve language reference" {
     flag --format help="Output format" global=#true default=terminal {
         arg <FORMAT> {
@@ -106,7 +187,7 @@ cmd docs help="Read the embedded Nieve language reference" {
     }
     flag "-h --help" help="Print help" action=help builtin=#true
     arg "[TOPIC]" help="Topic ID or short alias. Omit it to list topics." {
-        choices nv::diagnostics diagnostics "diagnostic codes" nv::lsp::code_action "code action" "code actions" quickfix refactor nv::lsp::hover hover nv::syntax::attribute attribute attributes meta::targets nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::composition composition partial hole holes nv::syntax::defer defer cleanup nv::syntax::dependency project::dependency nv::syntax::documentation documentation doc meta::doc nv::syntax::enum enum nv::syntax::errors errors throw throws never option result try report nv::syntax::function function nv::syntax::generics generics type_arguments nv::syntax::lambda lambda lambdas trailing-lambda nv::syntax::lang_item lang_items compiler::lang nv::syntax::let let nv::syntax::lint lint lints lint::allow lint::warn lint::deny LintRef diagnostic diagnostic::level nv::syntax::loops loop loops while for nv::syntax::match match nv::syntax::methods methods impl inherent nv::syntax::mutation mutation writable-place var-self nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::package project::package nv::syntax::parameter parameter nv::syntax::patterns pattern patterns nv::syntax::pipeline pipeline pipelines pipe nv::syntax::string string strings interpolation raw multiline char bytes nv::syntax::struct struct nv::syntax::test test fixture each nv::test "nieve test" assert check fail expect_throws nv::syntax::text text grapheme display debug string-builder formatting nv::syntax::traits trait traits effects suspend when
+        choices nv::diagnostics diagnostics "diagnostic codes" nv::lsp::code_action "code action" "code actions" quickfix refactor nv::lsp::hover hover nv::syntax::attribute attribute attributes meta::targets nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::composition composition partial hole holes nv::syntax::defer defer cleanup nv::syntax::dependency project::dependency nv::syntax::documentation documentation doc meta::doc nv::syntax::enum enum nv::syntax::errors errors throw throws never option result try report nv::syntax::function function nv::syntax::generics generics type_arguments nv::syntax::lambda lambda lambdas trailing-lambda nv::syntax::lang_item lang_items compiler::lang nv::syntax::let let nv::syntax::lint lint lints lint::allow lint::warn lint::deny LintRef diagnostic diagnostic::level "nieve lint" nv::syntax::loops loop loops while for nv::syntax::match match nv::syntax::methods methods impl inherent nv::syntax::mutation mutation writable-place var-self nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::package project::package nv::syntax::parameter parameter nv::syntax::patterns pattern patterns nv::syntax::pipeline pipeline pipelines pipe nv::syntax::string string strings interpolation raw multiline char bytes nv::syntax::struct struct nv::syntax::test test fixture each nv::test "nieve test" assert check fail expect_throws nv::syntax::text text grapheme display debug string-builder formatting nv::syntax::traits trait traits effects suspend when
     }
     cmd list help="List reference topics" {
         flag "-h --help" help="Print help" action=help builtin=#true
