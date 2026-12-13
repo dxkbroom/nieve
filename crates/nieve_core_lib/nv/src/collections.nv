@@ -105,28 +105,6 @@ pub impl<T> nv::op::concat for Vec<T> {
     function concat(self, _ rhs: Vec<T>) -> Vec<T>;
 }
 
-pub impl<T> nv::op::Equatable for Vec<T> when T: nv::op::Equatable {
-    function equals(self, _ rhs: Vec<T>) -> Bool {
-        if not(nv::op::equals(self.size(), rhs.size())) {
-            return false
-        };
-        var i = 0;
-        while less_than(i, self.size()) {
-            match self.get(at: i) {
-                .Some(a) -> match rhs.get(at: i) {
-                    .Some(b) -> if not(nv::op::equals(a, b)) {
-                        return false
-                    },
-                    .None -> return false,
-                },
-                .None -> return false,
-            };
-            i = add(i, 1);
-        }
-        true
-    }
-}
-
 #[meta::doc(#:md("An ordered list with efficient updates at both ends."))]
 pub type Deque<T>;
 
@@ -400,4 +378,562 @@ pub impl<K, V> FromEntries for TreeMap<K, V> when K: nv::op::Ordered {
 impl<T> Vec<T> {
     #[compiler::intrinsic("collection.push")]
     pub function push(var self, _ item: T) -> Unit;
+
+    #[compiler::intrinsic("collection.pop")]
+    pub function pop(var self) -> Option<T>;
+
+    #[compiler::intrinsic("collection.clear")]
+    pub function clear(var self) -> Unit;
+
+    #[compiler::intrinsic("collection.insert")]
+    pub function insert(var self, at index: Int, _ item: T) -> Unit;
+
+    #[compiler::intrinsic("collection.remove_at")]
+    pub function remove_at(var self, at index: Int) -> Option<T>;
+
+    pub function is_empty(self) -> Bool {
+        nv::op::equals(self.size(), 0)
+    }
+
+    pub function first(self) -> Option<T> {
+        self.get(at: 0)
+    }
+
+    pub function last(self) -> Option<T> {
+        self.get(at: subtract(self.size(), 1))
+    }
+
+    #[contract::calls_in_place(transform, count: .Unknown)]
+    pub function map<U, effect E>(
+        self,
+        _ transform: function(_ value: T) -> U effects E
+    ) -> Vec<U> effects E {
+        var out: Vec<U> = [];
+        for item in self {
+            out.push(transform(item));
+        }
+        out
+    }
+
+    #[contract::calls_in_place(keep, count: .Unknown)]
+    pub function filter<effect E>(
+        self,
+        _ keep: function(_ value: T) -> Bool effects E
+    ) -> Vec<T> effects E {
+        var out: Vec<T> = [];
+        for item in self {
+            if keep(item) {
+                out.push(item);
+            };
+        }
+        out
+    }
+
+    #[contract::calls_in_place(step, count: .Unknown)]
+    pub function fold<A, effect E>(
+        self,
+        initial: A,
+        _ step: function(_ acc: A, _ value: T) -> A effects E
+    ) -> A effects E {
+        var acc = initial;
+        for item in self {
+            acc = step(acc, item);
+        }
+        acc
+    }
+
+    #[contract::calls_in_place(test, count: .Unknown)]
+    pub function any<effect E>(
+        self,
+        _ test: function(_ value: T) -> Bool effects E
+    ) -> Bool effects E {
+        for item in self {
+            if test(item) {
+                return true
+            };
+        }
+        false
+    }
+
+    #[contract::calls_in_place(test, count: .Unknown)]
+    pub function all<effect E>(
+        self,
+        _ test: function(_ value: T) -> Bool effects E
+    ) -> Bool effects E {
+        for item in self {
+            if not(test(item)) {
+                return false
+            };
+        }
+        true
+    }
+
+    #[contract::calls_in_place(test, count: .Unknown)]
+    pub function none<effect E>(
+        self,
+        _ test: function(_ value: T) -> Bool effects E
+    ) -> Bool effects E {
+        for item in self {
+            if test(item) {
+                return false
+            };
+        }
+        true
+    }
+
+    pub function reversed(self) -> Vec<T> {
+        var out: Vec<T> = [];
+        var i = subtract(self.size(), 1);
+        while not(less_than(i, 0)) {
+            match self.get(at: i) {
+                .Some(value) -> out.push(value),
+                .None -> {},
+            };
+            i = subtract(i, 1);
+        }
+        out
+    }
+
+    pub function take(self, _ count: Int) -> Vec<T> {
+        var out: Vec<T> = [];
+        var i = 0;
+        while less_than(i, count) {
+            match self.get(at: i) {
+                .Some(value) -> out.push(value),
+                .None -> break,
+            };
+            i = add(i, 1);
+        }
+        out
+    }
+
+    pub function drop(self, _ count: Int) -> Vec<T> {
+        var out: Vec<T> = [];
+        var i = count;
+        while less_than(i, self.size()) {
+            match self.get(at: i) {
+                .Some(value) -> out.push(value),
+                .None -> break,
+            };
+            i = add(i, 1);
+        }
+        out
+    }
+
+    pub function extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
+        for item in items {
+            self.push(item);
+        }
+    }
+
+    pub function append(var self, _ other: Vec<T>) -> Unit {
+        self.extend(other);
+    }
+
+    #[contract::calls_in_place(keep, count: .Unknown)]
+    pub function retain<effect E>(
+        var self,
+        _ keep: function(_ value: T) -> Bool effects E
+    ) -> Unit effects E {
+        var kept: Vec<T> = [];
+        for item in self {
+            if keep(item) {
+                kept.push(item);
+            };
+        }
+        self = kept;
+    }
+
+    pub function sorted(self) -> Vec<T> when T: nv::op::Ordered {
+        var out: Vec<T> = [];
+        for item in self {
+            var placed = false;
+            var i = 0;
+            while less_than(i, out.size()) {
+                match out.get(at: i) {
+                    .Some(existing) -> {
+                        if item.less_than(existing) {
+                            out.insert(at: i, item);
+                            placed = true;
+                            break;
+                        };
+                    },
+                    .None -> break,
+                };
+                i = add(i, 1);
+            }
+            if not(placed) {
+                out.push(item);
+            };
+        }
+        out
+    }
+
+    pub function sort(var self) -> Unit when T: nv::op::Ordered {
+        self = self.sorted();
+    }
+}
+
+impl<T> Deque<T> {
+    #[compiler::intrinsic("collection.push_back")]
+    pub function push(var self, _ item: T) -> Unit;
+
+    #[compiler::intrinsic("collection.push_back")]
+    pub function push_back(var self, _ item: T) -> Unit;
+
+    #[compiler::intrinsic("collection.push_front")]
+    pub function push_front(var self, _ item: T) -> Unit;
+
+    #[compiler::intrinsic("collection.pop_back")]
+    pub function pop(var self) -> Option<T>;
+
+    #[compiler::intrinsic("collection.pop_back")]
+    pub function pop_back(var self) -> Option<T>;
+
+    #[compiler::intrinsic("collection.pop_front")]
+    pub function pop_front(var self) -> Option<T>;
+
+    #[compiler::intrinsic("collection.clear")]
+    pub function clear(var self) -> Unit;
+
+    #[compiler::intrinsic("collection.insert")]
+    pub function insert(var self, at index: Int, _ item: T) -> Unit;
+
+    #[compiler::intrinsic("collection.remove_at")]
+    pub function remove_at(var self, at index: Int) -> Option<T>;
+
+    pub function is_empty(self) -> Bool {
+        nv::op::equals(self.size(), 0)
+    }
+
+    pub function first(self) -> Option<T> {
+        self.get(at: 0)
+    }
+
+    pub function last(self) -> Option<T> {
+        self.get(at: subtract(self.size(), 1))
+    }
+
+    #[contract::calls_in_place(transform, count: .Unknown)]
+    pub function map<U, effect E>(
+        self,
+        _ transform: function(_ value: T) -> U effects E
+    ) -> Vec<U> effects E {
+        var out: Vec<U> = [];
+        for item in self {
+            out.push(transform(item));
+        }
+        out
+    }
+
+    #[contract::calls_in_place(keep, count: .Unknown)]
+    pub function filter<effect E>(
+        self,
+        _ keep: function(_ value: T) -> Bool effects E
+    ) -> Vec<T> effects E {
+        var out: Vec<T> = [];
+        for item in self {
+            if keep(item) {
+                out.push(item);
+            };
+        }
+        out
+    }
+
+    #[contract::calls_in_place(step, count: .Unknown)]
+    pub function fold<A, effect E>(
+        self,
+        initial: A,
+        _ step: function(_ acc: A, _ value: T) -> A effects E
+    ) -> A effects E {
+        var acc = initial;
+        for item in self {
+            acc = step(acc, item);
+        }
+        acc
+    }
+
+    pub function reversed(self) -> Deque<T> {
+        var out: Deque<T> = Deque [];
+        var i = subtract(self.size(), 1);
+        while not(less_than(i, 0)) {
+            match self.get(at: i) {
+                .Some(value) -> out.push_back(value),
+                .None -> {},
+            };
+            i = subtract(i, 1);
+        }
+        out
+    }
+
+    pub function take(self, _ count: Int) -> Deque<T> {
+        var out: Deque<T> = Deque [];
+        var i = 0;
+        while less_than(i, count) {
+            match self.get(at: i) {
+                .Some(value) -> out.push_back(value),
+                .None -> break,
+            };
+            i = add(i, 1);
+        }
+        out
+    }
+
+    pub function drop(self, _ count: Int) -> Deque<T> {
+        var out: Deque<T> = Deque [];
+        var i = count;
+        while less_than(i, self.size()) {
+            match self.get(at: i) {
+                .Some(value) -> out.push_back(value),
+                .None -> break,
+            };
+            i = add(i, 1);
+        }
+        out
+    }
+
+    pub function extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
+        for item in items {
+            self.push_back(item);
+        }
+    }
+
+    pub function append(var self, _ other: Deque<T>) -> Unit {
+        self.extend(other);
+    }
+
+    #[contract::calls_in_place(keep, count: .Unknown)]
+    pub function retain<effect E>(
+        var self,
+        _ keep: function(_ value: T) -> Bool effects E
+    ) -> Unit effects E {
+        var kept: Deque<T> = Deque [];
+        for item in self {
+            if keep(item) {
+                kept.push_back(item);
+            };
+        }
+        self = kept;
+    }
+}
+
+impl<T> LinkedList<T> {
+    #[compiler::intrinsic("collection.push")]
+    pub function push(var self, _ item: T) -> Unit;
+
+    #[compiler::intrinsic("collection.pop")]
+    pub function pop(var self) -> Option<T>;
+
+    #[compiler::intrinsic("collection.clear")]
+    pub function clear(var self) -> Unit;
+
+    #[compiler::intrinsic("collection.insert")]
+    pub function insert(var self, at index: Int, _ item: T) -> Unit;
+
+    #[compiler::intrinsic("collection.remove_at")]
+    pub function remove_at(var self, at index: Int) -> Option<T>;
+
+    pub function is_empty(self) -> Bool {
+        nv::op::equals(self.size(), 0)
+    }
+
+    pub function first(self) -> Option<T> {
+        self.get(at: 0)
+    }
+
+    pub function last(self) -> Option<T> {
+        self.get(at: subtract(self.size(), 1))
+    }
+
+    #[contract::calls_in_place(transform, count: .Unknown)]
+    pub function map<U, effect E>(
+        self,
+        _ transform: function(_ value: T) -> U effects E
+    ) -> Vec<U> effects E {
+        var out: Vec<U> = [];
+        for item in self {
+            out.push(transform(item));
+        }
+        out
+    }
+
+    #[contract::calls_in_place(keep, count: .Unknown)]
+    pub function filter<effect E>(
+        self,
+        _ keep: function(_ value: T) -> Bool effects E
+    ) -> Vec<T> effects E {
+        var out: Vec<T> = [];
+        for item in self {
+            if keep(item) {
+                out.push(item);
+            };
+        }
+        out
+    }
+
+    #[contract::calls_in_place(step, count: .Unknown)]
+    pub function fold<A, effect E>(
+        self,
+        initial: A,
+        _ step: function(_ acc: A, _ value: T) -> A effects E
+    ) -> A effects E {
+        var acc = initial;
+        for item in self {
+            acc = step(acc, item);
+        }
+        acc
+    }
+
+    pub function reversed(self) -> LinkedList<T> {
+        var out: LinkedList<T> = LinkedList [];
+        var i = subtract(self.size(), 1);
+        while not(less_than(i, 0)) {
+            match self.get(at: i) {
+                .Some(value) -> out.push(value),
+                .None -> {},
+            };
+            i = subtract(i, 1);
+        }
+        out
+    }
+
+    pub function take(self, _ count: Int) -> LinkedList<T> {
+        var out: LinkedList<T> = LinkedList [];
+        var i = 0;
+        while less_than(i, count) {
+            match self.get(at: i) {
+                .Some(value) -> out.push(value),
+                .None -> break,
+            };
+            i = add(i, 1);
+        }
+        out
+    }
+
+    pub function drop(self, _ count: Int) -> LinkedList<T> {
+        var out: LinkedList<T> = LinkedList [];
+        var i = count;
+        while less_than(i, self.size()) {
+            match self.get(at: i) {
+                .Some(value) -> out.push(value),
+                .None -> break,
+            };
+            i = add(i, 1);
+        }
+        out
+    }
+
+    pub function extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
+        for item in items {
+            self.push(item);
+        }
+    }
+
+    pub function append(var self, _ other: LinkedList<T>) -> Unit {
+        self.extend(other);
+    }
+
+    #[contract::calls_in_place(keep, count: .Unknown)]
+    pub function retain<effect E>(
+        var self,
+        _ keep: function(_ value: T) -> Bool effects E
+    ) -> Unit effects E {
+        var kept: LinkedList<T> = LinkedList [];
+        for item in self {
+            if keep(item) {
+                kept.push(item);
+            };
+        }
+        self = kept;
+    }
+}
+
+pub impl<T> nv::op::Equatable for Vec<T> when T: nv::op::Equatable {
+    function equals(self, _ rhs: Vec<T>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        var i = 0;
+        while less_than(i, self.size()) {
+            match self.get(at: i) {
+                .Some(a) -> match rhs.get(at: i) {
+                    .Some(b) -> if not(nv::op::equals(a, b)) {
+                        return false
+                    },
+                    .None -> return false,
+                },
+                .None -> return false,
+            };
+            i = add(i, 1);
+        }
+        true
+    }
+}
+
+pub impl<T> nv::op::Hashable for Vec<T> when T: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        for item in self {
+            item.hash(into: &hasher);
+        }
+    }
+}
+
+pub impl<T> nv::op::Equatable for Deque<T> when T: nv::op::Equatable {
+    function equals(self, _ rhs: Deque<T>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        var i = 0;
+        while less_than(i, self.size()) {
+            match self.get(at: i) {
+                .Some(a) -> match rhs.get(at: i) {
+                    .Some(b) -> if not(nv::op::equals(a, b)) {
+                        return false
+                    },
+                    .None -> return false,
+                },
+                .None -> return false,
+            };
+            i = add(i, 1);
+        }
+        true
+    }
+}
+
+pub impl<T> nv::op::Hashable for Deque<T> when T: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        for item in self {
+            item.hash(into: &hasher);
+        }
+    }
+}
+
+pub impl<T> nv::op::Equatable for LinkedList<T> when T: nv::op::Equatable {
+    function equals(self, _ rhs: LinkedList<T>) -> Bool {
+        if not(nv::op::equals(self.size(), rhs.size())) {
+            return false
+        };
+        var i = 0;
+        while less_than(i, self.size()) {
+            match self.get(at: i) {
+                .Some(a) -> match rhs.get(at: i) {
+                    .Some(b) -> if not(nv::op::equals(a, b)) {
+                        return false
+                    },
+                    .None -> return false,
+                },
+                .None -> return false,
+            };
+            i = add(i, 1);
+        }
+        true
+    }
+}
+
+pub impl<T> nv::op::Hashable for LinkedList<T> when T: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        for item in self {
+            item.hash(into: &hasher);
+        }
+    }
 }
