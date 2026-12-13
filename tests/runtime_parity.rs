@@ -47,18 +47,13 @@ const SKIP: &[(&str, &[u8], &str)] = &[
     ),
     (
         "shapes.nv",
-        &[2, 10, 11],
-        "match + for + inherent methods need more chunk coverage before differential lock-in",
+        &[10, 11],
+        "match and for still need pattern and value parity",
     ),
     (
         "greet.nv",
-        &[11],
-        "for-over-List plus env host; deferred until list iteration is solid",
-    ),
-    (
-        "integer_overflow.nv",
-        &[3, 16],
-        "match on Option from checked_add still needs end-to-end variant tags",
+        &[9],
+        "host output converts the list of two strings into a variant",
     ),
     (
         "tool.nv",
@@ -74,21 +69,6 @@ const SKIP: &[(&str, &[u8], &str)] = &[
         "nested.nv",
         &[15],
         "CLI nesting / subcommands; no runnable main body for the VM",
-    ),
-    (
-        "tasks_cmds.nv",
-        &[15],
-        "cli::command sugar; empty main only — covered indirectly",
-    ),
-    (
-        "echo.nv",
-        &[13],
-        "default arguments at the call site are not filled by HIR yet",
-    ),
-    (
-        "shebang_echo.nv",
-        &[13],
-        "same default/positional binding path as echo; shebang rewrite is tree-side",
     ),
 ];
 

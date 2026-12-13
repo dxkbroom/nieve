@@ -9,8 +9,8 @@ use nieve_base::Name;
 use smol_str::SmolStr;
 
 use crate::hir::{
-    HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirPattern, HirPatternField,
-    HirStmt,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirPattern,
+    HirPatternField, HirStmt,
 };
 
 /// One callable as Nieve IR.
@@ -53,7 +53,7 @@ pub enum IrOp {
     },
     Call {
         dest: Option<Name>,
-        target: String,
+        target: HirCallTarget,
         args: Vec<Name>,
         /// Normal successor; `None` means the result stays in `dest`.
         ok: Option<u32>,
@@ -146,7 +146,7 @@ pub fn lower_function(hir: &HirFunction) -> IrFunction {
     let value = builder.expr(&hir.body);
     builder.push(IrOp::Return { value });
     IrFunction {
-        name: hir.name,
+        name: hir.symbol,
         signature: hir.signature.clone(),
         parameters: hir.parameters.iter().filter_map(|p| p.name).collect(),
         blocks: builder.blocks,
@@ -266,28 +266,9 @@ impl Builder {
                 // Unreachable continuation temp so expression position stays typed.
                 Some(self.temp("ret"))
             }
-            HirExprKind::Lambda {
-                parameters,
-                body,
-                captures,
-            } => {
-                let dest = self.temp("lambda");
-                let mut fields = Vec::new();
-                for (index, capture) in captures.iter().enumerate() {
-                    fields.push((Name::new(&format!("cap{index}")), *capture));
-                }
-                for (index, parameter) in parameters.iter().enumerate() {
-                    fields.push((Name::new(&format!("param{index}")), *parameter));
-                }
-                // Body is not inlined into the CFG here; chunk lowering emits a
-                // sub_entry for the lambda. Record a placeholder so dumps show it.
-                let _ = body;
-                self.push(IrOp::Record {
-                    dest,
-                    type_name: Some(SmolStr::new_static("fn")),
-                    fields,
-                });
-                Some(dest)
+            HirExprKind::Lambda { .. } => {
+                self.push(IrOp::Unsupported(SmolStr::new_static("lambda")));
+                None
             }
             HirExprKind::Record { type_name, fields } => {
                 let dest = self.temp("record");
@@ -352,7 +333,8 @@ impl Builder {
                 arguments,
                 effects,
             } => {
-                if let Some((op, ty)) = classify_binary(target)
+                if let HirCallTarget::Intrinsic(hook) = target
+                    && let Some((op, ty)) = classify_binary(hook)
                     && arguments.len() == 2
                 {
                     let lhs = self.expr(&arguments[0]).unwrap_or_else(|| self.temp("lhs"));
@@ -388,7 +370,7 @@ impl Builder {
 
     fn lower_call(
         &mut self,
-        target: &str,
+        target: &HirCallTarget,
         arguments: &[HirExpr],
         effects: &[String],
     ) -> Option<Name> {
@@ -633,7 +615,7 @@ impl Builder {
                 let len = self.temp("len");
                 self.push(IrOp::Call {
                     dest: Some(len),
-                    target: "intrinsic list_len".into(),
+                    target: HirCallTarget::Intrinsic("list_len".into()),
                     args: vec![iter],
                     ok: None,
                     err: None,
@@ -663,7 +645,7 @@ impl Builder {
                 self.current = body_b;
                 self.push(IrOp::Call {
                     dest: Some(*name),
-                    target: "intrinsic list_get".into(),
+                    target: HirCallTarget::Intrinsic("list_get".into()),
                     args: vec![iter, index],
                     ok: None,
                     err: None,
@@ -699,50 +681,29 @@ impl Builder {
     }
 }
 
-fn classify_binary(target: &str) -> Option<(IrBinaryOp, SmolStr)> {
-    // Match checker signatures and short `fn name` forms.
-    let name = binary_name(target)?;
-    let op = match name {
-        "add" => IrBinaryOp::Add,
-        "subtract" | "sub" => IrBinaryOp::Sub,
-        "multiply" | "mul" => IrBinaryOp::Mul,
-        "divide" | "div" => IrBinaryOp::Div,
-        "remainder" | "rem" | "modulo" => IrBinaryOp::Rem,
-        "equals" | "eq" => IrBinaryOp::Eq,
-        "not_equals" | "ne" => IrBinaryOp::Ne,
-        "less_than" | "lt" => IrBinaryOp::Lt,
-        "less_than_or_equal" | "le" => IrBinaryOp::Le,
-        "greater_than" | "gt" => IrBinaryOp::Gt,
-        "greater_than_or_equal" | "ge" => IrBinaryOp::Ge,
-        "wrapping_add" => IrBinaryOp::WrappingAdd,
-        "wrapping_subtract" | "wrapping_sub" => IrBinaryOp::WrappingSub,
-        "wrapping_multiply" | "wrapping_mul" => IrBinaryOp::WrappingMul,
-        "checked_add" => IrBinaryOp::CheckedAdd,
-        "checked_subtract" | "checked_sub" => IrBinaryOp::CheckedSub,
-        "checked_multiply" | "checked_mul" => IrBinaryOp::CheckedMul,
+fn classify_binary(hook: &str) -> Option<(IrBinaryOp, SmolStr)> {
+    let (width, operation) = hook.split_once('.')?;
+    let ty = match width {
+        "int64" => SmolStr::new_static("Int"),
+        "float64" => SmolStr::new_static("Float"),
         _ => return None,
     };
-    let ty = if target.contains("Float") {
-        SmolStr::new_static("Float")
-    } else {
-        SmolStr::new_static("Int")
+    let op = match operation {
+        "add" => IrBinaryOp::Add,
+        "subtract" => IrBinaryOp::Sub,
+        "multiply" => IrBinaryOp::Mul,
+        "divide" => IrBinaryOp::Div,
+        "equals" => IrBinaryOp::Eq,
+        "less_than" => IrBinaryOp::Lt,
+        "wrapping_add" => IrBinaryOp::WrappingAdd,
+        "wrapping_subtract" => IrBinaryOp::WrappingSub,
+        "wrapping_multiply" => IrBinaryOp::WrappingMul,
+        "checked_add" => IrBinaryOp::CheckedAdd,
+        "checked_subtract" => IrBinaryOp::CheckedSub,
+        "checked_multiply" => IrBinaryOp::CheckedMul,
+        _ => return None,
     };
     Some((op, ty))
-}
-
-fn binary_name(target: &str) -> Option<&str> {
-    if let Some(rest) = target.strip_prefix("fn ") {
-        return Some(rest.split_whitespace().next().unwrap_or(rest));
-    }
-    // `pub function add(_ self: Int, _ rhs: Int) -> Int`
-    for token in ["function ", "operation "] {
-        if let Some(index) = target.find(token) {
-            let rest = &target[index + token.len()..];
-            let name = rest.split(|c: char| c == '(' || c.is_whitespace()).next()?;
-            return Some(name);
-        }
-    }
-    None
 }
 
 /// Textual dump for snapshot tests.

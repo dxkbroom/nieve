@@ -28,7 +28,7 @@ pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, package_graph,
     package_inputs, package_manifest, workspace_packages,
 };
-pub use hir::function_hir;
+pub use hir::{function_chunk_symbol, function_hir, linked_function_hir};
 pub use host::{
     HostOp, declared_ops, function_host_calls, missing_ops, module_host_calls, required_ops,
 };

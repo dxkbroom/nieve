@@ -1,6 +1,6 @@
 //! Run a checked file's entry function with the minimal interpreter or the FuseVM backend.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 
 use nieve_analysis::db::{
@@ -170,36 +170,45 @@ fn run_entry_vm(
         )));
     }
 
-    let inputs = &db::package_inputs(db, package).files;
-    let module_id = *inputs
-        .iter()
-        .position(|&input| input == file)
-        .and_then(|index| db::package_modules(db, package).get(index))
-        .ok_or_else(|| RunError::MissingEntry(entry.to_owned()))?;
-    let module_path = module_id.path(db);
-
     let mut functions: Vec<HirFunction> = Vec::new();
-    let mut host_by_name: HashMap<String, CallableKey> = HashMap::new();
-    for key in db::module_host_calls(db, module_id) {
-        host_by_name.insert(key.name.clone(), key.clone());
-    }
-    for &candidate in db::package_functions(db, package) {
-        let key = candidate.key(db);
-        if key.module != *module_path {
+    let mut host_keys: HashMap<String, CallableKey> = HashMap::new();
+    let mut pending = vec![function];
+    let mut seen = HashSet::new();
+    while let Some(candidate) = pending.pop() {
+        if !seen.insert(candidate) {
             continue;
         }
-        let Some(hir) = db::function_hir(db, candidate).clone() else {
-            // Bodyless (host or intrinsic) — skip; calls go through descriptors.
-            continue;
+        let linked = db::linked_function_hir(db, candidate);
+        let Some(hir) = &linked.body else {
+            return Err(RunError::Unsupported {
+                function: Some(candidate.key(db).name.clone()),
+            });
         };
-        functions.push((*hir).clone());
-    }
-    if functions.is_empty() {
-        return Err(RunError::MissingEntry(entry.to_owned()));
+        host_keys.extend(
+            linked
+                .host_functions
+                .iter()
+                .map(|(name, key)| (name.to_string(), key.clone())),
+        );
+        functions.push((**hir).clone());
+        pending.extend(
+            linked
+                .functions
+                .iter()
+                .cloned()
+                .map(|key| FunctionId::new(db, package, key)),
+        );
     }
 
-    let compiled = nieve_vm::compile_functions(&functions, &host_by_name)?;
-    nieve_vm::run_compiled(&compiled, entry, arguments, host, &host_by_name, limits)
+    let compiled = nieve_vm::compile_functions(&functions)?;
+    nieve_vm::run_compiled(
+        &compiled,
+        db::function_chunk_symbol(db, function).as_str(),
+        arguments,
+        host,
+        &host_keys,
+        limits,
+    )
 }
 
 fn entry_parameter_count(

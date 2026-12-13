@@ -2726,6 +2726,22 @@ impl PackageScope {
         diagnostics
     }
 
+    /// The compiler hook of a bodyless intrinsic declaration.
+    pub(crate) fn intrinsic_hook(&self, index: usize) -> Option<&str> {
+        let (file, function, _) = self.declarations.get(index)?;
+        let permitted = self
+            .modules
+            .has_permission(*file, ProjectPermission::Intrinsics);
+        if function.body.is_none()
+            && core::bodyless_kind(function, permitted, self.modules.host_module(*file))
+                == Some(core::BodylessKind::Intrinsic)
+        {
+            core::annotation(&function.annotations, "compiler::intrinsic")
+        } else {
+            None
+        }
+    }
+
     /// Whether callable `index` is implemented by the host: declared without a body in a module
     /// of a host package.
     pub(crate) fn is_host_callable(&self, index: usize) -> bool {

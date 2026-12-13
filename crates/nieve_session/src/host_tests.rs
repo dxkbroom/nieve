@@ -558,3 +558,109 @@ fn a_run_sends_bodyless_host_functions_to_the_host() {
         Err(crate::RunError::MissingOps(vec!["world.despawn".into()]))
     );
 }
+
+#[test]
+fn vm_calls_resolved_overloads_across_modules() {
+    let mut session = Session::new();
+    let root = VfsPath::in_memory("/demo");
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/demo/package.nv"),
+        "#![project::package(demo)]\n".into(),
+    );
+    let main = session.set_file_text(
+        VfsPath::in_memory("/demo/src/main.nv"),
+        indoc! {r#"
+            #![scope::import(demo::left, as: left)]
+            #![scope::import(demo::right, as: right)]
+
+            function main() -> Int {
+                add(add(left::pick(1), left::pick("x")), right::pick(1))
+            }
+        "#}
+        .into(),
+    );
+    let left = session.set_file_text(
+        VfsPath::in_memory("/demo/src/left.nv"),
+        indoc! {r#"
+            pub function pick(_ value: Int) -> Int { add(value, 10) }
+            pub function pick(_ value: String) -> Int { 20 }
+        "#}
+        .into(),
+    );
+    let right = session.set_file_text(
+        VfsPath::in_memory("/demo/src/right.nv"),
+        indoc! {r#"
+            pub function pick(_ value: Int) -> Int { add(value, 30) }
+        "#}
+        .into(),
+    );
+    let package = session.set_package(
+        root,
+        PackageKind::User,
+        Some(manifest),
+        vec![left, main, right],
+    );
+    let snapshot = session.snapshot();
+    let diagnostics = snapshot.diagnostics(package, main).unwrap().unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let mut host = Recorder {
+        calls: Vec::new(),
+        ops: &[],
+    };
+    let limits = crate::RunLimits::default();
+    let tree = snapshot
+        .run(package, main, "main", Vec::new(), &mut host, limits)
+        .unwrap();
+    let vm = snapshot
+        .run_vm(package, main, "main", Vec::new(), &mut host, limits)
+        .unwrap();
+    assert_eq!(tree, Ok(crate::RunValue::Int(62)));
+    assert_eq!(vm, tree);
+}
+
+#[test]
+fn vm_dispatches_same_named_host_functions_by_module() {
+    let mut session = Session::new();
+    session
+        .set_host_api(vec![HostPackageSource {
+            name: "engine".into(),
+            modules: ["left", "right"]
+                .into_iter()
+                .map(|path| HostModuleSource {
+                    path: path.into(),
+                    text: "pub function spawn(_ id: Int) -> Int;\n".into(),
+                })
+                .collect(),
+        }])
+        .unwrap();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+            #![scope::import(engine::left, as: left)]
+            #![scope::import(engine::right, as: right)]
+
+            function main() -> Int { add(left::spawn(1), right::spawn(2)) }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+    let snapshot = session.snapshot();
+    let mut host = Recorder {
+        calls: Vec::new(),
+        ops: &["left.spawn", "right.spawn"],
+    };
+    let result = snapshot
+        .run_vm(
+            package,
+            snapshot.package_files(package)[0],
+            "main",
+            Vec::new(),
+            &mut host,
+            crate::RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(result, Ok(crate::RunValue::Int(14)));
+    assert_eq!(
+        host.calls,
+        ["engine::left::spawn(1)", "engine::right::spawn(2)"]
+    );
+}

@@ -29,58 +29,20 @@ enum PendingFail {
     Arithmetic(&'static str),
 }
 
-/// Compile HIR functions into a chunk. `host_by_name` maps short callee names
-/// (e.g. `println`) to the [`CallableKey`] the Host trait expects.
-pub fn compile_functions(
-    functions: &[HirFunction],
-    host_by_name: &HashMap<String, CallableKey>,
-) -> Result<CompiledChunk, RunError> {
-    let mut module = IrModule {
+/// Compile HIR functions into a chunk.
+pub fn compile_functions(functions: &[HirFunction]) -> Result<CompiledChunk, RunError> {
+    let module = IrModule {
         functions: functions.iter().map(lower_function).collect(),
     };
-    module
-        .functions
-        .sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
-    let mut compiled = lower_module(&module).map_err(|error| RunError::Unsupported {
-        function: error.function,
+    let compiled = lower_module(&module).map_err(|error| RunError::Unsupported {
+        function: error.function.map(|symbol| {
+            functions
+                .iter()
+                .find(|function| function.symbol.as_str() == symbol)
+                .map_or(symbol, |function| function.name.to_string())
+        }),
     })?;
-    // Rewrite host descriptors that were stored as signature strings into keys,
-    // or into intrinsics for known `nv::op` helpers the chunk handler implements.
-    for descriptor in &mut compiled.descriptors {
-        if let CallDescriptor::Host { target } = descriptor
-            && let Some(name) = short_name(target)
-        {
-            *descriptor = if let Some(key) = host_by_name.get(name) {
-                CallDescriptor::Host {
-                    target: format!("{}::{}", key.module, key.name),
-                }
-            } else if is_known_intrinsic(name) {
-                CallDescriptor::Intrinsic {
-                    name: name.to_owned(),
-                }
-            } else {
-                CallDescriptor::Host {
-                    target: name.to_owned(),
-                }
-            };
-        }
-    }
     Ok(compiled)
-}
-
-fn is_known_intrinsic(name: &str) -> bool {
-    matches!(
-        name,
-        "concat"
-            | "wrapping_add"
-            | "wrapping_sub"
-            | "wrapping_mul"
-            | "checked_add"
-            | "checked_sub"
-            | "checked_mul"
-            | "list_len"
-            | "list_get"
-    )
 }
 
 /// Run `entry` on `compiled` with `arguments` already converted to FuseVM values.
@@ -291,12 +253,14 @@ pub fn run_compiled(
                     })?;
                     let result = match descriptor {
                         CallDescriptor::Host { target } => {
-                            let key = resolve_host_key(target, host_keys)?;
+                            let key = host_keys.get(target).ok_or_else(|| {
+                                RunError::Host(format!("no host binding for `{target}`"))
+                            })?;
                             let run_args = args
                                 .iter()
                                 .map(from_fuse_value)
                                 .collect::<Result<Vec<_>, _>>()?;
-                            let value = host.call(&key, run_args).map_err(RunError::Host)?;
+                            let value = host.call(key, run_args).map_err(RunError::Host)?;
                             to_fuse_value(&value)?
                         }
                         CallDescriptor::Intrinsic { name } => {
@@ -327,33 +291,12 @@ pub fn run_compiled(
     }
 }
 
-fn resolve_host_key(
-    target: &str,
-    host_keys: &HashMap<String, CallableKey>,
-) -> Result<CallableKey, RunError> {
-    if let Some((module, name)) = target.rsplit_once("::")
-        && let Some(key) = host_keys.get(name)
-        && key.module == module
-    {
-        return Ok(key.clone());
-    }
-    if let Some(key) = host_keys.get(target) {
-        return Ok(key.clone());
-    }
-    if let Some(name) = target.rsplit("::").next()
-        && let Some(key) = host_keys.get(name)
-    {
-        return Ok(key.clone());
-    }
-    Err(RunError::Host(format!("no host binding for `{target}`")))
-}
-
 fn run_intrinsic(name: &str, args: &[Value]) -> Result<Value, String> {
     match (name, args) {
-        ("concat", [Value::Str(a), Value::Str(b)]) => {
+        ("string.concat", [Value::Str(a), Value::Str(b)]) => {
             Ok(Value::Str(std::sync::Arc::new(format!("{a}{b}"))))
         }
-        ("concat", [a, b]) => Ok(Value::Str(std::sync::Arc::new(format!(
+        ("string.concat", [a, b]) => Ok(Value::Str(std::sync::Arc::new(format!(
             "{}{}",
             a.as_str_cow(),
             b.as_str_cow()
@@ -364,21 +307,6 @@ fn run_intrinsic(name: &str, args: &[Value]) -> Result<Value, String> {
         ("list_len", _) | ("list_get", _) => Err(format!("intrinsic `{name}` should be sync")),
         _ => Err(format!("unknown intrinsic `{name}`")),
     }
-}
-
-fn short_name(target: &str) -> Option<&str> {
-    if let Some(rest) = target.strip_prefix("fn ") {
-        return Some(rest.split_whitespace().next().unwrap_or(rest));
-    }
-    for token in ["function ", "operation "] {
-        if let Some(index) = target.find(token) {
-            let rest = &target[index + token.len()..];
-            return rest
-                .split(|c: char| c == '(' || c == '<' || c.is_whitespace())
-                .next();
-        }
-    }
-    None
 }
 
 fn make_variant(tag: String, fields: Vec<(String, Value)>) -> Value {

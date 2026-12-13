@@ -2,7 +2,7 @@
 //!
 //! Locals become frame slots. User functions become `sub_entries`. Numeric ops
 //! are chosen from static types (D5). `FuelCheck` is emitted at function entry
-//! and at loop back-edges (already present in IR). Host and unknown calls become
+//! and at loop back-edges (already present in IR). Host calls become
 //! `ExtendedWide` descriptors that the runner resolves; constructs that still
 //! cannot lower return [`ChunkLowerError`].
 
@@ -11,7 +11,7 @@ use std::fmt;
 
 use fusevm::{Chunk, ChunkBuilder, Op, Value};
 use nieve_base::Name;
-use nieve_ir::hir::HirLiteral;
+use nieve_ir::hir::{HirCallTarget, HirLiteral};
 use nieve_ir::ir::{IrBinaryOp, IrFunction, IrModule, IrOp};
 use smol_str::SmolStr;
 
@@ -65,7 +65,7 @@ pub struct CompiledChunk {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallDescriptor {
-    /// Bodyless host-package function (signature string from HIR/IR).
+    /// Bodyless host-package function identified by its linked symbol.
     Host { target: String },
     /// Same-module or known user function by name (also has a `sub_entry`).
     Function { name: String },
@@ -308,36 +308,53 @@ fn emit_op(
             for arg in args {
                 builder.emit(Op::GetSlot(slot(*arg)?), 1);
             }
-            if let Some(name) = user_function_name(target)
-                && let Some(&name_idx) = entries.get(name)
-            {
-                builder.emit(Op::Call(name_idx, args.len() as u8), 1);
-            } else if target.starts_with("intrinsic ") {
-                let intrinsic = target.trim_start_matches("intrinsic ");
-                let id = intern_descriptor(
-                    descriptors,
-                    descriptor_index,
-                    CallDescriptor::Intrinsic {
-                        name: intrinsic.to_owned(),
-                    },
-                );
-                let ext = match intrinsic {
-                    "list_len" => NV_LIST_LEN,
-                    "list_get" => NV_LIST_GET,
-                    _ => NV_HOST_CALL,
-                };
-                let payload = (args.len() << 24) | id;
-                builder.emit(Op::ExtendedWide(ext, payload), 1);
-            } else {
-                let id = intern_descriptor(
-                    descriptors,
-                    descriptor_index,
-                    CallDescriptor::Host {
-                        target: target.clone(),
-                    },
-                );
-                let payload = (args.len() << 24) | id;
-                builder.emit(Op::ExtendedWide(NV_HOST_CALL, payload), 1);
+            match target {
+                HirCallTarget::Function(symbol) => {
+                    let name_idx = entries
+                        .get(symbol.as_str())
+                        .ok_or_else(|| ChunkLowerError {
+                            function: Some(function.to_owned()),
+                            message: format!("missing linked function `{symbol}`"),
+                        })?;
+                    builder.emit(Op::Call(*name_idx, args.len() as u8), 1);
+                }
+                HirCallTarget::Host(symbol) => {
+                    let id = intern_descriptor(
+                        descriptors,
+                        descriptor_index,
+                        CallDescriptor::Host {
+                            target: symbol.to_string(),
+                        },
+                    );
+                    builder.emit(Op::ExtendedWide(NV_HOST_CALL, (args.len() << 24) | id), 1);
+                }
+                HirCallTarget::Intrinsic(hook) => {
+                    let extension = match hook.as_str() {
+                        "list_len" => NV_LIST_LEN,
+                        "list_get" => NV_LIST_GET,
+                        "string.concat" => NV_HOST_CALL,
+                        _ => {
+                            return Err(ChunkLowerError {
+                                function: Some(function.to_owned()),
+                                message: format!("unsupported intrinsic `{hook}`"),
+                            });
+                        }
+                    };
+                    let id = intern_descriptor(
+                        descriptors,
+                        descriptor_index,
+                        CallDescriptor::Intrinsic {
+                            name: hook.to_string(),
+                        },
+                    );
+                    builder.emit(Op::ExtendedWide(extension, (args.len() << 24) | id), 1);
+                }
+                HirCallTarget::Unsupported(signature) => {
+                    return Err(ChunkLowerError {
+                        function: Some(function.to_owned()),
+                        message: format!("unsupported call `{signature}`"),
+                    });
+                }
             }
             if let Some(dest) = dest {
                 builder.emit(Op::SetSlot(slot(*dest)?), 1);
@@ -556,10 +573,6 @@ fn push_literal(builder: &mut ChunkBuilder, value: &HirLiteral) -> Result<(), Ch
 fn parse_int(text: &str) -> Option<i64> {
     let cleaned: String = text.chars().filter(|c| *c != '_').collect();
     cleaned.parse().ok()
-}
-
-fn user_function_name(target: &str) -> Option<&str> {
-    target.strip_prefix("fn ")
 }
 
 fn intern_descriptor(

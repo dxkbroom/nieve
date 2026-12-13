@@ -1,6 +1,6 @@
 //! Stage 1: checked bodies as an owned HIR tree.
 //!
-//! Calls name a resolved declaration (by signature string for now), labels are
+//! Calls carry their resolved targets, labels are
 //! gone, and pipelines / trailing sugar are expected to be desugared by the
 //! lowerer in `nieve_analysis`. This is not yet a package-wide index: each
 //! function is lowered on its own through a per-item query.
@@ -15,6 +15,7 @@ use smol_str::SmolStr;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HirFunction {
     pub name: Name,
+    pub symbol: Name,
     pub signature: String,
     pub parameters: Vec<HirParam>,
     pub body: HirExpr,
@@ -31,6 +32,26 @@ pub struct HirParam {
 pub struct HirExpr {
     pub span: Range<usize>,
     pub kind: HirExprKind,
+}
+
+/// A resolved call or the signature of a call the backend cannot lower yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HirCallTarget {
+    Function(Name),
+    Host(Name),
+    Intrinsic(SmolStr),
+    Unsupported(String),
+}
+
+impl fmt::Display for HirCallTarget {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Function(symbol) => write!(formatter, "fn {symbol}"),
+            Self::Host(symbol) => write!(formatter, "host {symbol}"),
+            Self::Intrinsic(hook) => write!(formatter, "intrinsic {hook}"),
+            Self::Unsupported(signature) => formatter.write_str(signature),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,9 +100,9 @@ pub enum HirExprKind {
     Try {
         body: Box<HirExpr>,
     },
-    /// Resolved call: `target` is the checker signature of the callee.
+    /// Call with a target supplied by the checker.
     Call {
-        target: String,
+        target: HirCallTarget,
         arguments: Vec<HirExpr>,
         /// Effect labels carried at the call site (`suspend`, `throws …`, …).
         effects: Vec<String>,
