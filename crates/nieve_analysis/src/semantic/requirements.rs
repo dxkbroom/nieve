@@ -20,8 +20,6 @@ use crate::Code;
 pub(crate) struct RequirementInfo {
     pub(crate) key: ItemKey,
     pub(crate) public: bool,
-    /// Declared value type; lookups and `provide` typing use this in later PRs.
-    #[allow(dead_code)]
     pub(crate) ty: Type,
 }
 
@@ -113,6 +111,13 @@ impl Requirements {
 
     pub(crate) fn in_module(&self, file: usize, name: Name) -> Option<&RequirementInfo> {
         self.by_module.get(file)?.get(&name)
+    }
+
+    pub(crate) fn get(&self, key: ItemKey) -> Option<&RequirementInfo> {
+        self.by_module
+            .get(key.file.index())?
+            .values()
+            .find(|info| info.key == key)
     }
 
     pub(crate) fn names_in(&self, file: usize) -> impl Iterator<Item = (Name, &RequirementInfo)> {
@@ -214,7 +219,7 @@ mod tests {
             #![scope::import(log, requirements: [logger])]
 
             function load() -> Int requires logger {
-                1
+                logger()
             }
         "#};
         let analyzed = Analyzed::package(
@@ -245,5 +250,102 @@ mod tests {
         assert_eq!(symbol.kind, SymbolKind::Requirement);
         assert_eq!(symbol.signature, "pub requirement logger: Int;");
         assert_eq!(symbol.documentation.as_deref(), Some("Where log lines go."));
+    }
+
+    #[test]
+    fn a_lookup_infers_requires_on_the_enclosing_function() {
+        let source = indoc! {r#"
+            requirement logger: Int;
+
+            function load() -> Int {
+                logger()
+            }
+        "#};
+        let analyzed = Analyzed::source(source);
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let symbol = analyzed
+            .symbol_at(source.find("logger()").unwrap())
+            .expect("lookup refers to the requirement");
+        assert_eq!(symbol.kind, SymbolKind::Requirement);
+        let hints = analyzed.analysis().inferred_throws(crate::FileId::new(0));
+        let labels: Vec<_> = hints.iter().map(|hint| hint.label.as_str()).collect();
+        assert!(
+            labels.iter().any(|label| label.contains("requires logger")),
+            "{labels:?}"
+        );
+    }
+
+    #[test]
+    fn a_callee_propagates_requires_through_the_call_graph() {
+        let source = indoc! {r#"
+            requirement logger: Int;
+
+            function inner() -> Int {
+                logger()
+            }
+
+            function outer() -> Int {
+                inner()
+            }
+        "#};
+        let analyzed = Analyzed::source(source);
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let hints = analyzed.analysis().inferred_throws(crate::FileId::new(0));
+        let outer = source.find("function outer").unwrap();
+        let labels: Vec<_> = hints
+            .iter()
+            .filter(|hint| hint.offset > outer)
+            .map(|hint| hint.label.as_str())
+            .collect();
+        assert!(
+            labels.iter().any(|label| label.contains("requires logger")),
+            "{labels:?}"
+        );
+    }
+
+    #[test]
+    fn an_incomplete_requires_clause_is_not_in_contract() {
+        let codes: Vec<_> = crate::test_support::diagnostics(indoc! {r#"
+            requirement logger: Int;
+            requirement replica: Bool;
+
+            function load() -> Int requires replica {
+                logger()
+            }
+        "#})
+        .into_iter()
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
+        .collect();
+        assert!(
+            codes.contains(&Code::RequirementNotInContract),
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn an_unused_requires_name_is_unused_in_contract() {
+        let codes: Vec<_> = crate::test_support::diagnostics(indoc! {r#"
+            requirement logger: Int;
+            requirement replica: Bool;
+
+            function load() -> Int requires logger, replica {
+                logger()
+            }
+        "#})
+        .into_iter()
+        .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
+        .collect();
+        assert!(
+            codes.contains(&Code::RequirementUnusedInContract),
+            "{codes:?}"
+        );
     }
 }

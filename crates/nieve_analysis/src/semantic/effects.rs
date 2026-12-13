@@ -87,18 +87,26 @@ pub(crate) struct Effect {
     pub delegation: bool,
 }
 
-/// The errors each callable declares with `throws`, ignoring `Never`.
+/// The errors each callable declares with `throws`, ignoring `Never`, plus any written
+/// `requires` identities.
 pub(super) fn declared(function: &FunctionInfo) -> EffectSet {
-    if let Some(effects) = &function.effect_clause {
-        return effects.clone();
+    let mut effects = if let Some(effects) = &function.effect_clause {
+        effects.clone()
+    } else {
+        function
+            .error_type
+            .iter()
+            .flat_map(Type::members)
+            .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
+            .cloned()
+            .collect()
+    };
+    if let Some(requires) = &function.requires_clause {
+        for &requirement in requires {
+            effects.insert_requirement(requirement);
+        }
     }
-    function
-        .error_type
-        .iter()
-        .flat_map(Type::members)
-        .filter(|&ty| *ty != Type::Builtin(Primitive::Never))
-        .cloned()
-        .collect()
+    effects
 }
 
 /// Label one file's signatures and calls with what callables throw, and add the inferred
@@ -111,15 +119,21 @@ pub(super) fn label(
     model: &mut SemanticModel,
     escaping: &dyn Fn(BodyKey) -> EffectSet,
 ) {
-    // The label of declared callable `index`, unless it declares its own `throws` type.
+    // The label of declared callable `key`, omitting parts the declaration already writes.
     let label = |key: BodyKey| {
-        let (_, declaration, _) = declarations.get(*positions.get(&key)?)?;
-        if declaration.effects.is_some() {
-            return None;
-        }
+        let index = *positions.get(&key)?;
+        let (_, declaration, _) = declarations.get(index)?;
+        let function = functions.get(index)?;
         let mut effects = escaping(key);
-        if declaration.error_type.is_some() {
+        if declaration.effects.is_some() {
+            effects.suspends = false;
+            effects.clear_projections();
+            effects = effects.with_errors([]);
+        } else if declaration.error_type.is_some() {
             effects = effects.without_errors();
+        }
+        if function.requires_clause.is_some() {
+            effects.requirements.clear();
         }
         effects.label()
     };

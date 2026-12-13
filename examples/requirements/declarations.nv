@@ -1,9 +1,10 @@
-/// Requirement items land in scope; lookups and provide come in later PRs.
+/// Requirement items land in scope; lookups use `name()` and infer `requires`.
 #[meta::doc(#:md("Where log lines go."))]
 pub requirement logger: Int;
 
 requirement replica: Bool;
 
 function load() -> Int requires logger, replica {
-    1
+    logger();
+    replica()
 }

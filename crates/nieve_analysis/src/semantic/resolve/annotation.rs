@@ -599,6 +599,7 @@ fn declare(
         &package.types[key.file.index()],
         None,
         &package.lang_items,
+        |_| None,
     );
     let declaration = &mut model.declarations[index];
     declaration.signature = signature.clone().into();

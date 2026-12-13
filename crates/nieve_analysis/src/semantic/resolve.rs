@@ -141,6 +141,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn reference_module_name(&self, module: FileId) -> Option<Name>;
     fn parameter_reference(&self, name: Name) -> Option<DefKey>;
     fn requirement_reference(&self, name: Name) -> Option<DefKey>;
+    fn requirement_type(&self, key: ItemKey) -> Option<&Type>;
     fn lang_type(&self, role: LangItem) -> Option<&Type>;
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn contracts(&self, key: BodyKey) -> Contracts;
@@ -326,6 +327,10 @@ impl Resolver for PackageResolver<'_> {
             info.public.then_some(info)?
         };
         Some(DefKey::Item(info.key))
+    }
+
+    fn requirement_type(&self, key: ItemKey) -> Option<&Type> {
+        self.package.requirements.get(key).map(|info| &info.ty)
     }
 
     fn lang_type(&self, role: LangItem) -> Option<&Type> {
@@ -709,6 +714,7 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         effects: Vec::new(),
         in_place_effects: Vec::new(),
         function_uses: Vec::new(),
+        requirement_uses: Vec::new(),
         inferred_throws: Vec::new(),
         call_fixes: Vec::new(),
         core: Arc::clone(core),
@@ -812,6 +818,7 @@ fn empty_function(file: usize) -> FunctionInfo {
         body: BodyKey::File(file),
         error_type: None,
         effect_clause: None,
+        requires_clause: None,
         trait_effect_bound: None,
         bounds: traits::Bounds::default(),
         role: None,
@@ -1313,6 +1320,7 @@ pub(crate) fn analyze_scope(
                 implementation_scopes.get(&index).unwrap_or(&types[file]),
                 owner,
                 &lang_items,
+                |name| requirements.lookup(file, name).map(|info| info.key),
             );
             if let Some((_, implementation)) = operation_functions.get(&index) {
                 info.public |= implementation.public;
@@ -2661,6 +2669,59 @@ impl PackageScope {
         Some(super::effects::declared(function))
     }
 
+    /// The explicit `requires` clause identities, when written.
+    pub(crate) fn requires_ceiling(
+        &self,
+        index: usize,
+    ) -> Option<&[super::def_key::ItemKey]> {
+        self.functions.get(index)?.requires_clause.as_deref()
+    }
+
+    /// The declared value type of requirement `key`, when this package owns it.
+    pub(crate) fn requirement_type(&self, key: super::def_key::ItemKey) -> Option<&Type> {
+        self.requirements.get(key).map(|info| &info.ty)
+    }
+
+    /// Compare a callable's written `requires` clause with what its body and callees need.
+    pub(crate) fn requirement_contract_diagnostics(
+        &self,
+        index: usize,
+        inferred: &[super::def_key::ItemKey],
+    ) -> Vec<crate::Diagnostic> {
+        let Some(ceiling) = self.requires_ceiling(index) else {
+            return Vec::new();
+        };
+        let Some((_, declaration, _)) = self.declarations.get(index) else {
+            return Vec::new();
+        };
+        let span = declaration
+            .name
+            .as_ref()
+            .map(|name| name.span.clone())
+            .or_else(|| declaration.body.as_ref().map(|body| body.span.clone()))
+            .unwrap_or(0..0);
+        let mut diagnostics = Vec::new();
+        for requirement in inferred.iter().filter(|key| !ceiling.contains(key)) {
+            diagnostics.push(Code::RequirementNotInContract.diagnostic(
+                format!(
+                    "this function requires `{}`, which the written `requires` clause does not cover",
+                    requirement.name
+                ),
+                span.clone(),
+            ));
+        }
+        for requirement in ceiling.iter().filter(|key| !inferred.contains(key)) {
+            diagnostics.push(Code::RequirementUnusedInContract.diagnostic(
+                format!(
+                    "`requires` names `{}`, but the body never needs it",
+                    requirement.name
+                ),
+                span.clone(),
+            ));
+        }
+        diagnostics
+    }
+
     /// Whether callable `index` is implemented by the host: declared without a body in a module
     /// of a host package.
     pub(crate) fn is_host_callable(&self, index: usize) -> bool {
@@ -2817,6 +2878,7 @@ fn build_function(
     types: &TypeScope,
     owner: Option<&records::Record>,
     lang_items: &HashMap<LangItem, Type>,
+    requirement_named: impl Fn(Name) -> Option<super::def_key::ItemKey>,
 ) -> FunctionInfo {
     let FunctionSource {
         text: source,
@@ -3139,6 +3201,15 @@ fn build_function(
             record.ty.with_nominal_arguments(arguments)
         })
         .or(return_type);
+    let requires_clause = if function.requires.is_empty() {
+        None
+    } else {
+        Some(resolve_requires_clause(
+            &function.requires,
+            model,
+            requirement_named,
+        ))
+    };
     FunctionInfo {
         phase: function.phase,
         comptime: false,
@@ -3154,6 +3225,7 @@ fn build_function(
         body: BodyKey::Function(key),
         error_type,
         effect_clause,
+        requires_clause,
         trait_effect_bound: None,
         bounds,
         role,
@@ -3165,6 +3237,42 @@ fn build_function(
         },
         contracts,
     }
+}
+
+fn resolve_requires_clause(
+    requires: &[ast::Required],
+    model: &mut SemanticModel,
+    lookup: impl Fn(Name) -> Option<super::def_key::ItemKey>,
+) -> Vec<super::def_key::ItemKey> {
+    let mut resolved = Vec::with_capacity(requires.len());
+    for required in requires {
+        match lookup(required.name.text) {
+            Some(key) => {
+                if resolved.contains(&key) {
+                    model.report(
+                        Code::DuplicateDeclaration,
+                        format!("requirement `{}` is already listed", required.name.text),
+                        required.name.span.clone(),
+                    );
+                    continue;
+                }
+                model.references.push(Reference {
+                    span: required.name.span.clone(),
+                    target: DefKey::Item(key),
+                    kind: SymbolKind::Requirement,
+                });
+                resolved.push(key);
+            }
+            None => {
+                model.report(
+                    Code::UnknownMember,
+                    format!("unknown requirement `{}`", required.name.text),
+                    required.name.span.clone(),
+                );
+            }
+        }
+    }
+    resolved
 }
 
 impl SemanticModel {
@@ -6393,6 +6501,37 @@ impl SemanticModel {
         if let Some(ty) = self.resolve_local(callee) {
             return self.call_function_value(call, body, scope, ty.as_ref(), "local binding");
         }
+        if call.arguments.is_empty()
+            && call.explicit_types.is_none_or(|types| types.is_empty())
+            && let Some(key) = scope.resolver.requirement_reference(callee.text)
+            && let DefKey::Item(item) = key
+        {
+            let has_function = scope
+                .resolver
+                .family(callee.text)
+                .is_some_and(|family| !family.is_empty());
+            if has_function {
+                self.report(
+                    Code::AmbiguousCall,
+                    format!("`{}` names both a function and a requirement", callee.text),
+                    callee.span.clone(),
+                );
+                return None;
+            }
+            self.references.push(Reference {
+                span: callee.span.clone(),
+                target: key,
+                kind: SymbolKind::Requirement,
+            });
+            self.requirement_uses.push((body.function.body, item));
+            return Some(
+                scope
+                    .resolver
+                    .requirement_type(item)
+                    .cloned()
+                    .unwrap_or(Type::Hole),
+            );
+        }
         if let Some(parameter) = function.bindings.get(&callee.text) {
             let Some(parameter) = parameter else {
                 return None;
@@ -7420,6 +7559,15 @@ fn effect_signature(
         let displayed = substitutions.and_then(|substitutions| error.substitute(substitutions));
         let name = displayed.as_ref().unwrap_or(error);
         label.push_str(&format!(" throws {name}"));
+    }
+    if let Some(requires) = &target.requires_clause
+        && !requires.is_empty()
+    {
+        let names: Vec<_> = requires
+            .iter()
+            .map(|requirement| requirement.name.to_string())
+            .collect();
+        label.push_str(&format!(" requires {}", names.join(", ")));
     }
     CallableSignature {
         label,

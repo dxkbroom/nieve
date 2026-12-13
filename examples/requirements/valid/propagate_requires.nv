@@ -1,0 +1,9 @@
+requirement logger: Int;
+
+function inner() -> Int {
+    logger()
+}
+
+function outer() -> Int {
+    inner()
+}

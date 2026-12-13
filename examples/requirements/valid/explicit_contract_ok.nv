@@ -1,0 +1,5 @@
+requirement logger: Int;
+
+function load() -> Int requires logger {
+    logger()
+}

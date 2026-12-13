@@ -1,0 +1,10 @@
+requirement logger: Int;
+
+function f() -> Int {
+    g()
+}
+
+function g() -> Int {
+    logger();
+    f()
+}

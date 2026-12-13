@@ -565,6 +565,7 @@ pub(super) fn memberwise(
         body: BodyKey::Item(record.key),
         error_type: None,
         effect_clause: None,
+        requires_clause: None,
         trait_effect_bound: None,
         bounds: Default::default(),
         role: None,
