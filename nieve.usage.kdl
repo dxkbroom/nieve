@@ -92,6 +92,7 @@ cmd run help="Run a script's entry function" {
         arg <NAME>
     }
     flag --json-errors help="Render run failures as JSON on stderr"
+    flag --vm help="Run on the FuseVM backend instead of the tree interpreter"
     flag "-h --help" help="Print help" action=help builtin=#true
     arg "[FILE]" help="Nieve source file to run. Defaults to `src/main.nv` in the nearest package"
     arg "[ARGUMENTS]..." help="Arguments for the entry function, after `--`"

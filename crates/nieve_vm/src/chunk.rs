@@ -1,0 +1,618 @@
+//! Lower Nieve IR to a FuseVM [`Chunk`].
+//!
+//! Locals become frame slots. User functions become `sub_entries`. Numeric ops
+//! are chosen from static types (D5). `FuelCheck` is emitted at function entry
+//! and at loop back-edges (already present in IR). Host and unknown calls become
+//! `ExtendedWide` descriptors that the runner resolves; constructs that still
+//! cannot lower return [`ChunkLowerError`].
+
+use std::collections::HashMap;
+use std::fmt;
+
+use fusevm::{Chunk, ChunkBuilder, Op, Value};
+use nieve_base::Name;
+use nieve_ir::hir::HirLiteral;
+use nieve_ir::ir::{IrBinaryOp, IrFunction, IrModule, IrOp};
+use smol_str::SmolStr;
+
+/// Nieve's extension-op ID block (must stay disjoint from other frontends).
+pub const NV_EXT_BASE: u16 = 0x4E00; // 'N' << 8
+pub const NV_HOST_CALL: u16 = NV_EXT_BASE;
+pub const NV_LIST_LEN: u16 = NV_EXT_BASE + 1;
+pub const NV_LIST_GET: u16 = NV_EXT_BASE + 2;
+pub const NV_FIELD: u16 = NV_EXT_BASE + 3;
+pub const NV_MATCH_TAG: u16 = NV_EXT_BASE + 4;
+pub const NV_VARIANT: u16 = NV_EXT_BASE + 5;
+pub const NV_RECORD: u16 = NV_EXT_BASE + 6;
+pub const NV_CHECKED_ADD: u16 = NV_EXT_BASE + 7;
+pub const NV_WRAPPING_ADD: u16 = NV_EXT_BASE + 8;
+pub const NV_INT_DIV: u16 = NV_EXT_BASE + 9;
+pub const NV_INT_REM: u16 = NV_EXT_BASE + 10;
+
+/// Why chunk lowering refused a construct.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChunkLowerError {
+    pub function: Option<String>,
+    pub message: String,
+}
+
+impl fmt::Display for ChunkLowerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.function {
+            Some(name) => write!(
+                f,
+                "cannot lower `{name}` to a FuseVM chunk: {}",
+                self.message
+            ),
+            None => write!(f, "cannot lower to a FuseVM chunk: {}", self.message),
+        }
+    }
+}
+
+impl std::error::Error for ChunkLowerError {}
+
+/// A chunk plus the metadata the runner needs to start an entry and resolve
+/// host / intrinsic extension ops.
+#[derive(Clone, Debug)]
+pub struct CompiledChunk {
+    pub chunk: Chunk,
+    /// Name-pool index of each function, keyed by the IR function name.
+    pub entries: HashMap<String, u16>,
+    /// Extension descriptors referenced by `ExtendedWide` ops, in order of
+    /// first emission. The runner maps these back to host/`nv::op` calls.
+    pub descriptors: Vec<CallDescriptor>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallDescriptor {
+    /// Bodyless host-package function (signature string from HIR/IR).
+    Host { target: String },
+    /// Same-module or known user function by name (also has a `sub_entry`).
+    Function { name: String },
+    /// Intrinsic / extended helper.
+    Intrinsic { name: String },
+}
+
+/// Lower every function in `module` into one FuseVM chunk.
+pub fn lower_module(module: &IrModule) -> Result<CompiledChunk, ChunkLowerError> {
+    lower_module_to_chunk(module)
+}
+
+/// Same as [`lower_module`]; kept as an explicit name for call sites.
+pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLowerError> {
+    let mut builder = ChunkBuilder::new();
+    builder.set_int_overflow_deopt(true);
+    let mut entries = HashMap::new();
+    let mut descriptors = Vec::new();
+    let mut descriptor_index: HashMap<String, usize> = HashMap::new();
+
+    // First pass: intern function names so calls can resolve.
+    for function in &module.functions {
+        let name = function.name.as_str().to_owned();
+        let idx = builder.try_add_name(&name).ok_or_else(|| ChunkLowerError {
+            function: Some(name.clone()),
+            message: "name pool exhausted".into(),
+        })?;
+        entries.insert(name, idx);
+    }
+
+    // Emit a tiny trampoline that jumps to the first function; patched later if
+    // the runner starts at a sub_entry directly.
+    let start_jump = builder.emit(Op::Jump(0), 1);
+
+    for function in &module.functions {
+        let name = function.name.as_str().to_owned();
+        let name_idx = entries[&name];
+        let entry_ip = builder.current_pos();
+        builder.add_sub_entry(name_idx, entry_ip);
+        lower_function(
+            &mut builder,
+            function,
+            &entries,
+            &mut descriptors,
+            &mut descriptor_index,
+        )?;
+    }
+
+    let end = builder.current_pos();
+    builder.patch_jump(start_jump, end);
+    // Falling off the trampoline without a call yields unit.
+    let unit = builder.add_constant(Value::Undef);
+    builder.emit(Op::LoadConst(unit), 1);
+    builder.emit(Op::ReturnValue, 1);
+
+    Ok(CompiledChunk {
+        chunk: builder.build(),
+        entries,
+        descriptors,
+    })
+}
+
+fn lower_function(
+    builder: &mut ChunkBuilder,
+    function: &IrFunction,
+    entries: &HashMap<String, u16>,
+    descriptors: &mut Vec<CallDescriptor>,
+    descriptor_index: &mut HashMap<String, usize>,
+) -> Result<(), ChunkLowerError> {
+    let mut slots: HashMap<String, u16> = HashMap::new();
+    let mut next_slot: u16 = 0;
+    let alloc = |name: &str, slots: &mut HashMap<String, u16>, next: &mut u16| -> u16 {
+        if let Some(&slot) = slots.get(name) {
+            return slot;
+        }
+        let slot = *next;
+        *next = next.saturating_add(1);
+        slots.insert(name.to_owned(), slot);
+        slot
+    };
+
+    for param in &function.parameters {
+        alloc(param.as_str(), &mut slots, &mut next_slot);
+    }
+    // Pre-allocate every local mentioned in the body so phi params and temps
+    // share one slot map.
+    for block in &function.blocks {
+        for local in &block.params {
+            alloc(local.name.as_str(), &mut slots, &mut next_slot);
+        }
+        for op in &block.ops {
+            for name in op_names(op) {
+                alloc(name.as_str(), &mut slots, &mut next_slot);
+            }
+        }
+    }
+
+    // Move Call arguments (left on the operand stack) into parameter slots.
+    for param in function.parameters.iter().rev() {
+        let slot = slots[param.as_str()];
+        builder.emit(Op::SetSlot(slot), 1);
+    }
+
+    // Record slot names for debugging / disassembly consumers.
+    let slot_names: Vec<String> = {
+        let mut names = vec![String::new(); next_slot as usize];
+        for (name, slot) in &slots {
+            if let Some(slot_name) = names.get_mut(*slot as usize) {
+                *slot_name = name.clone();
+            }
+        }
+        names
+    };
+    let entry_ip = builder
+        .current_pos()
+        .saturating_sub(function.parameters.len());
+    // `add_sub_entry` already recorded the true entry (before SetSlots). Re-read
+    // from the last sub_entry for this function.
+    let _ = (entry_ip, &slot_names);
+
+    let mut block_starts: HashMap<u32, usize> = HashMap::new();
+    let mut pending_jumps: Vec<(usize, u32)> = Vec::new();
+
+    for block in &function.blocks {
+        let start = builder.current_pos();
+        block_starts.insert(block.id, start);
+        // Bind jump args into block params (passed on the operand stack).
+        for param in block.params.iter().rev() {
+            let slot = slots[param.name.as_str()];
+            builder.emit(Op::SetSlot(slot), 1);
+        }
+        for op in &block.ops {
+            emit_op(
+                builder,
+                op,
+                &slots,
+                entries,
+                descriptors,
+                descriptor_index,
+                &mut pending_jumps,
+                function.name.as_str(),
+            )?;
+        }
+    }
+
+    for (op_idx, block_id) in pending_jumps {
+        let target = *block_starts.get(&block_id).ok_or_else(|| ChunkLowerError {
+            function: Some(function.name.as_str().to_owned()),
+            message: format!("jump to unknown block bb{block_id}"),
+        })?;
+        builder.patch_jump(op_idx, target);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_op(
+    builder: &mut ChunkBuilder,
+    op: &IrOp,
+    slots: &HashMap<String, u16>,
+    entries: &HashMap<String, u16>,
+    descriptors: &mut Vec<CallDescriptor>,
+    descriptor_index: &mut HashMap<String, usize>,
+    pending_jumps: &mut Vec<(usize, u32)>,
+    function: &str,
+) -> Result<(), ChunkLowerError> {
+    let slot = |name: Name| -> Result<u16, ChunkLowerError> {
+        slots
+            .get(name.as_str())
+            .copied()
+            .ok_or_else(|| ChunkLowerError {
+                function: Some(function.to_owned()),
+                message: format!("no slot for local {}", name.as_str()),
+            })
+    };
+
+    match op {
+        IrOp::FuelCheck => {
+            builder.emit(Op::FuelCheck, 1);
+        }
+        IrOp::Literal { dest, value } => {
+            push_literal(builder, value)?;
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::Move { dest, src } => {
+            builder.emit(Op::GetSlot(slot(*src)?), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::Binary {
+            dest,
+            op,
+            lhs,
+            rhs,
+            ty,
+        } => {
+            builder.emit(Op::GetSlot(slot(*lhs)?), 1);
+            builder.emit(Op::GetSlot(slot(*rhs)?), 1);
+            emit_binary(builder, *op, ty, descriptors, descriptor_index)?;
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::Branch {
+            cond,
+            then_block,
+            else_block,
+        } => {
+            builder.emit(Op::GetSlot(slot(*cond)?), 1);
+            let jump_else = builder.emit(Op::JumpIfFalse(0), 1);
+            pending_jumps.push((jump_else, *else_block));
+            let jump_then = builder.emit(Op::Jump(0), 1);
+            pending_jumps.push((jump_then, *then_block));
+        }
+        IrOp::Jump { block, args } => {
+            for arg in args {
+                builder.emit(Op::GetSlot(slot(*arg)?), 1);
+            }
+            let jump = builder.emit(Op::Jump(0), 1);
+            pending_jumps.push((jump, *block));
+        }
+        IrOp::Return { value } => match value {
+            Some(name) => {
+                builder.emit(Op::GetSlot(slot(*name)?), 1);
+                builder.emit(Op::ReturnValue, 1);
+            }
+            None => {
+                builder.emit(Op::Return, 1);
+            }
+        },
+        IrOp::Call {
+            dest,
+            target,
+            args,
+            ok,
+            err,
+        } => {
+            if err.is_some() || ok.is_some() {
+                // Typed error edges: emit the call as a host/intrinsic that pushes
+                // a tagged result; branching on the tag is deferred to the runner
+                // for throwing host ops. For now lower as a plain call and jump.
+            }
+            for arg in args {
+                builder.emit(Op::GetSlot(slot(*arg)?), 1);
+            }
+            if let Some(name) = user_function_name(target)
+                && let Some(&name_idx) = entries.get(name)
+            {
+                builder.emit(Op::Call(name_idx, args.len() as u8), 1);
+            } else if target.starts_with("intrinsic ") {
+                let intrinsic = target.trim_start_matches("intrinsic ");
+                let id = intern_descriptor(
+                    descriptors,
+                    descriptor_index,
+                    CallDescriptor::Intrinsic {
+                        name: intrinsic.to_owned(),
+                    },
+                );
+                let ext = match intrinsic {
+                    "list_len" => NV_LIST_LEN,
+                    "list_get" => NV_LIST_GET,
+                    _ => NV_HOST_CALL,
+                };
+                let payload = (args.len() << 24) | id;
+                builder.emit(Op::ExtendedWide(ext, payload), 1);
+            } else {
+                let id = intern_descriptor(
+                    descriptors,
+                    descriptor_index,
+                    CallDescriptor::Host {
+                        target: target.clone(),
+                    },
+                );
+                let payload = (args.len() << 24) | id;
+                builder.emit(Op::ExtendedWide(NV_HOST_CALL, payload), 1);
+            }
+            if let Some(dest) = dest {
+                builder.emit(Op::SetSlot(slot(*dest)?), 1);
+            } else {
+                builder.emit(Op::Pop, 1);
+            }
+            if let Some(ok) = ok {
+                let jump = builder.emit(Op::Jump(0), 1);
+                pending_jumps.push((jump, *ok));
+            }
+            let _ = err;
+        }
+        IrOp::Record {
+            dest,
+            type_name,
+            fields,
+        } => {
+            let type_name = type_name.clone().unwrap_or_else(|| SmolStr::new_static(""));
+            let type_idx = builder.add_constant(Value::Str(std::sync::Arc::new(
+                type_name.as_str().to_owned(),
+            )));
+            builder.emit(Op::LoadConst(type_idx), 1);
+            for (name, value) in fields {
+                let name_idx =
+                    builder.add_constant(Value::Str(std::sync::Arc::new(name.as_str().to_owned())));
+                builder.emit(Op::LoadConst(name_idx), 1);
+                builder.emit(Op::GetSlot(slot(*value)?), 1);
+            }
+            let id = intern_descriptor(
+                descriptors,
+                descriptor_index,
+                CallDescriptor::Intrinsic {
+                    name: format!("record:{}", fields.len()),
+                },
+            );
+            builder.emit(Op::ExtendedWide(NV_RECORD, fields.len() << 16 | id), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::Variant { dest, name, fields } => {
+            let tag =
+                builder.add_constant(Value::Str(std::sync::Arc::new(name.as_str().to_owned())));
+            builder.emit(Op::LoadConst(tag), 1);
+            for (label, value) in fields {
+                let label = label.map(|n| n.as_str().to_owned()).unwrap_or_default();
+                let label_idx = builder.add_constant(Value::Str(std::sync::Arc::new(label)));
+                builder.emit(Op::LoadConst(label_idx), 1);
+                builder.emit(Op::GetSlot(slot(*value)?), 1);
+            }
+            builder.emit(Op::ExtendedWide(NV_VARIANT, fields.len()), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::List { dest, items } => {
+            for item in items {
+                builder.emit(Op::GetSlot(slot(*item)?), 1);
+            }
+            builder.emit(Op::MakeArray(items.len() as u16), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::Field { dest, base, name } => {
+            builder.emit(Op::GetSlot(slot(*base)?), 1);
+            let name_idx =
+                builder.add_constant(Value::Str(std::sync::Arc::new(name.as_str().to_owned())));
+            builder.emit(Op::LoadConst(name_idx), 1);
+            builder.emit(Op::ExtendedWide(NV_FIELD, 0), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::MatchTag {
+            scrutinee,
+            tag,
+            then_block,
+            else_block,
+        } => {
+            builder.emit(Op::GetSlot(slot(*scrutinee)?), 1);
+            let tag_idx =
+                builder.add_constant(Value::Str(std::sync::Arc::new(tag.as_str().to_owned())));
+            builder.emit(Op::LoadConst(tag_idx), 1);
+            builder.emit(Op::ExtendedWide(NV_MATCH_TAG, 0), 1);
+            let jump_else = builder.emit(Op::JumpIfFalse(0), 1);
+            pending_jumps.push((jump_else, *else_block));
+            let jump_then = builder.emit(Op::Jump(0), 1);
+            pending_jumps.push((jump_then, *then_block));
+        }
+        IrOp::Unsupported(reason) => {
+            return Err(ChunkLowerError {
+                function: Some(function.to_owned()),
+                message: reason.to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn emit_binary(
+    builder: &mut ChunkBuilder,
+    op: IrBinaryOp,
+    ty: &SmolStr,
+    descriptors: &mut Vec<CallDescriptor>,
+    descriptor_index: &mut HashMap<String, usize>,
+) -> Result<(), ChunkLowerError> {
+    let float = ty.as_str() == "Float";
+    match op {
+        IrBinaryOp::Div if !float => {
+            builder.emit(Op::ExtendedWide(NV_INT_DIV, 0), 1);
+        }
+        IrBinaryOp::Rem if !float => {
+            builder.emit(Op::ExtendedWide(NV_INT_REM, 0), 1);
+        }
+        IrBinaryOp::Add
+        | IrBinaryOp::Sub
+        | IrBinaryOp::Mul
+        | IrBinaryOp::Div
+        | IrBinaryOp::Rem
+        | IrBinaryOp::Eq
+        | IrBinaryOp::Ne
+        | IrBinaryOp::Lt
+        | IrBinaryOp::Le
+        | IrBinaryOp::Gt
+        | IrBinaryOp::Ge => {
+            let fuse = match op {
+                IrBinaryOp::Add => Op::Add,
+                IrBinaryOp::Sub => Op::Sub,
+                IrBinaryOp::Mul => Op::Mul,
+                IrBinaryOp::Div => Op::Div,
+                IrBinaryOp::Rem => Op::Mod,
+                IrBinaryOp::Eq => Op::NumEq,
+                IrBinaryOp::Ne => Op::NumNe,
+                IrBinaryOp::Lt => Op::NumLt,
+                IrBinaryOp::Le => Op::NumLe,
+                IrBinaryOp::Gt => Op::NumGt,
+                IrBinaryOp::Ge => Op::NumGe,
+                _ => unreachable!(),
+            };
+            builder.emit(fuse, 1);
+        }
+        IrBinaryOp::WrappingAdd => {
+            let id = intern_descriptor(
+                descriptors,
+                descriptor_index,
+                CallDescriptor::Intrinsic {
+                    name: "wrapping_add".into(),
+                },
+            );
+            builder.emit(Op::ExtendedWide(NV_WRAPPING_ADD, id), 1);
+        }
+        IrBinaryOp::CheckedAdd => {
+            let id = intern_descriptor(
+                descriptors,
+                descriptor_index,
+                CallDescriptor::Intrinsic {
+                    name: "checked_add".into(),
+                },
+            );
+            builder.emit(Op::ExtendedWide(NV_CHECKED_ADD, id), 1);
+        }
+        IrBinaryOp::WrappingSub | IrBinaryOp::WrappingMul => {
+            let name = match op {
+                IrBinaryOp::WrappingSub => "wrapping_sub",
+                _ => "wrapping_mul",
+            };
+            let id = intern_descriptor(
+                descriptors,
+                descriptor_index,
+                CallDescriptor::Intrinsic { name: name.into() },
+            );
+            builder.emit(Op::ExtendedWide(NV_HOST_CALL, id), 1);
+        }
+        IrBinaryOp::CheckedSub | IrBinaryOp::CheckedMul => {
+            let name = match op {
+                IrBinaryOp::CheckedSub => "checked_sub",
+                _ => "checked_mul",
+            };
+            let id = intern_descriptor(
+                descriptors,
+                descriptor_index,
+                CallDescriptor::Intrinsic { name: name.into() },
+            );
+            builder.emit(Op::ExtendedWide(NV_HOST_CALL, id), 1);
+        }
+    }
+    Ok(())
+}
+
+fn push_literal(builder: &mut ChunkBuilder, value: &HirLiteral) -> Result<(), ChunkLowerError> {
+    match value {
+        HirLiteral::Unit => {
+            let idx = builder.add_constant(Value::Undef);
+            builder.emit(Op::LoadConst(idx), 1);
+        }
+        HirLiteral::Bool(v) => {
+            builder.emit(if *v { Op::LoadTrue } else { Op::LoadFalse }, 1);
+        }
+        HirLiteral::Int(text) => {
+            let n = parse_int(text).ok_or_else(|| ChunkLowerError {
+                function: None,
+                message: format!("invalid integer literal {text}"),
+            })?;
+            builder.emit(Op::LoadInt(n), 1);
+        }
+        HirLiteral::Float(text) => {
+            let n: f64 = text.parse().map_err(|_| ChunkLowerError {
+                function: None,
+                message: format!("invalid float literal {text}"),
+            })?;
+            let idx = builder.add_constant(Value::Float(n));
+            builder.emit(Op::LoadConst(idx), 1);
+        }
+        HirLiteral::String(text) => {
+            // HIR already holds the decoded value.
+            let idx = builder.add_constant(Value::Str(std::sync::Arc::new(text.to_string())));
+            builder.emit(Op::LoadConst(idx), 1);
+        }
+    }
+    Ok(())
+}
+
+fn parse_int(text: &str) -> Option<i64> {
+    let cleaned: String = text.chars().filter(|c| *c != '_').collect();
+    cleaned.parse().ok()
+}
+
+fn user_function_name(target: &str) -> Option<&str> {
+    target.strip_prefix("fn ")
+}
+
+fn intern_descriptor(
+    descriptors: &mut Vec<CallDescriptor>,
+    index: &mut HashMap<String, usize>,
+    descriptor: CallDescriptor,
+) -> usize {
+    let key = match &descriptor {
+        CallDescriptor::Host { target } => format!("host:{target}"),
+        CallDescriptor::Function { name } => format!("fn:{name}"),
+        CallDescriptor::Intrinsic { name } => format!("intr:{name}"),
+    };
+    if let Some(&id) = index.get(&key) {
+        return id;
+    }
+    let id = descriptors.len();
+    descriptors.push(descriptor);
+    index.insert(key, id);
+    id
+}
+
+fn op_names(op: &IrOp) -> Vec<Name> {
+    match op {
+        IrOp::Literal { dest, .. }
+        | IrOp::Binary { dest, .. }
+        | IrOp::Record { dest, .. }
+        | IrOp::Variant { dest, .. }
+        | IrOp::List { dest, .. }
+        | IrOp::Field { dest, .. } => vec![*dest],
+        IrOp::Move { dest, src } => vec![*dest, *src],
+        IrOp::Call { dest, args, .. } => {
+            let mut names = args.clone();
+            if let Some(dest) = dest {
+                names.push(*dest);
+            }
+            names
+        }
+        IrOp::Branch { cond, .. } => vec![*cond],
+        IrOp::Jump { args, .. } => args.clone(),
+        IrOp::Return { value } => value.iter().copied().collect(),
+        IrOp::MatchTag { scrutinee, .. } => vec![*scrutinee],
+        IrOp::FuelCheck | IrOp::Unsupported(_) => Vec::new(),
+    }
+}
+
+/// Textual dump used by chunk snapshot tests (FuseVM's own disassembler).
+pub fn dump_chunk(compiled: &CompiledChunk) -> String {
+    let mut out = compiled.chunk.disassemble();
+    if !compiled.descriptors.is_empty() {
+        out.push_str("; descriptors:\n");
+        for (index, descriptor) in compiled.descriptors.iter().enumerate() {
+            out.push_str(&format!(";   [{index}] {descriptor:?}\n"));
+        }
+    }
+    out
+}

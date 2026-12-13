@@ -1358,6 +1358,7 @@ dependencies = [
  "nieve_analysis",
  "nieve_base",
  "nieve_ir",
+ "nieve_vm",
  "salsa",
 ]
 
@@ -1373,6 +1374,19 @@ dependencies = [
  "smol_str",
  "tree-sitter",
  "tree-sitter-nieve",
+]
+
+[[package]]
+name = "nieve_vm"
+version = "0.0.0"
+dependencies = [
+ "expect-test",
+ "fusevm",
+ "nieve_analysis",
+ "nieve_base",
+ "nieve_ir",
+ "nieve_session",
+ "smol_str",
 ]
 
 [[package]]

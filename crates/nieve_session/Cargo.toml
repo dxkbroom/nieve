@@ -10,6 +10,7 @@ publish = false
 nieve_analysis = { path = "../nieve_analysis" }
 nieve_base = { path = "../nieve_base" }
 nieve_ir = { path = "../nieve_ir" }
+nieve_vm = { path = "../nieve_vm" }
 salsa = "=0.28.7"
 
 [dev-dependencies]

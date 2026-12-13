@@ -82,12 +82,15 @@ pub(super) struct Run {
     /// Render run failures as JSON on stderr
     #[usage(long)]
     json_errors: bool,
+    /// Run on the FuseVM backend instead of the tree interpreter
+    #[usage(long = "vm")]
+    vm: bool,
 }
 
 impl Run {
     pub(super) fn run(self) -> Result<ExitCode, String> {
         if let Some(expr) = &self.expr {
-            return run_expr(expr, self.json_errors);
+            return run_expr(expr, self.json_errors, self.vm);
         }
         let file = resolve_run_file(self.file.as_deref(), self.bin.as_deref())?;
         let entry = if let Some(bin) = &self.bin {
@@ -96,7 +99,7 @@ impl Run {
         } else {
             self.entry
         };
-        run_script(&file, &entry, &self.arguments, self.json_errors)
+        run_script(&file, &entry, &self.arguments, self.json_errors, self.vm)
     }
 }
 
@@ -106,6 +109,7 @@ pub(crate) fn run_script(
     entry: &str,
     arguments: &[String],
     json_errors: bool,
+    vm: bool,
 ) -> Result<ExitCode, String> {
     let prepared = match prepare_script(file) {
         Ok(prepared) => prepared,
@@ -143,10 +147,17 @@ pub(crate) fn run_script(
             return Ok(ExitCode::from(2));
         }
     };
-    execute(&prepared, &entry, values, arguments.to_vec(), json_errors)
+    execute(
+        &prepared,
+        &entry,
+        values,
+        arguments.to_vec(),
+        json_errors,
+        vm,
+    )
 }
 
-fn run_expr(expr: &str, json_errors: bool) -> Result<ExitCode, String> {
+fn run_expr(expr: &str, json_errors: bool, vm: bool) -> Result<ExitCode, String> {
     let dir = std::env::temp_dir().join(format!("nieve-expr-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let file = dir.join("expr.nv");
@@ -155,7 +166,7 @@ fn run_expr(expr: &str, json_errors: bool) -> Result<ExitCode, String> {
          function main() -> Unit {{\n    {expr};\n}}\n"
     );
     std::fs::write(&file, source).map_err(|error| error.to_string())?;
-    let status = run_script(&file, "main", &[], json_errors);
+    let status = run_script(&file, "main", &[], json_errors, vm);
     let _ = std::fs::remove_dir_all(&dir);
     status
 }
@@ -373,6 +384,7 @@ fn execute(
     values: Vec<RunValue>,
     argv: Vec<String>,
     json_errors: bool,
+    vm: bool,
 ) -> Result<ExitCode, String> {
     let snapshot = prepared.session.snapshot();
     let package = prepared.package;
@@ -383,14 +395,25 @@ fn execute(
         .stack_size(512 * 1024 * 1024)
         .spawn(move || {
             let mut host = Process::new(argv.clone());
-            let outcome = snapshot.run(
-                package,
-                file,
-                &entry,
-                values,
-                &mut host,
-                RunLimits::default(),
-            );
+            let outcome = if vm {
+                snapshot.run_vm(
+                    package,
+                    file,
+                    &entry,
+                    values,
+                    &mut host,
+                    RunLimits::default(),
+                )
+            } else {
+                snapshot.run(
+                    package,
+                    file,
+                    &entry,
+                    values,
+                    &mut host,
+                    RunLimits::default(),
+                )
+            };
             let _ = host.stdout.flush();
             outcome
         })
