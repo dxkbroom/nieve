@@ -57,7 +57,7 @@ use super::{
 pub(super) type Families = HashMap<Name, Vec<usize>>;
 use super::records::{self, Record, TypeLookup, TypeScope};
 use super::source_text::{Input, SourceText};
-use super::types::{EffectSet, FunctionParam, NominalType, Primitive, Type};
+use super::types::{EffectSet, FunctionParam, NominalType, Primitive, TraitType, Type};
 
 use patterns::{PatternRequirement, PatternScope};
 
@@ -144,6 +144,8 @@ pub(crate) trait Resolver: TypeLookup {
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn contracts(&self, key: BodyKey) -> Contracts;
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]>;
+    /// Whether field `index` of `key` is visible in the current file (`pub` or same file).
+    fn field_visible(&self, key: ItemKey, index: usize) -> bool;
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)>;
     fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)>;
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
@@ -157,6 +159,7 @@ pub(crate) trait Resolver: TypeLookup {
     fn trait_methods(&self, owner: ItemKey, name: Name) -> Vec<BodyKey>;
     fn trait_parents(&self, owner: ItemKey) -> Vec<Type>;
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type>;
+    fn declaring_trait(&self, method: BodyKey) -> Option<Arc<TraitType>>;
     fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance>;
     fn opaque_bounds(&self, key: ItemKey) -> Option<&traits::Bounds>;
 }
@@ -324,6 +327,10 @@ impl Resolver for PackageResolver<'_> {
             .map(|record| record.mutable_fields.as_slice())
     }
 
+    fn field_visible(&self, key: ItemKey, index: usize) -> bool {
+        self.package.field_visible(key, index, self.file)
+    }
+
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
         self.package.constants[self.file]
             .get(&name)
@@ -432,6 +439,10 @@ impl Resolver for PackageResolver<'_> {
         self.package.traits.associated_bound(owner, name)
     }
 
+    fn declaring_trait(&self, method: BodyKey) -> Option<Arc<TraitType>> {
+        self.package.traits.declaring_trait(method)
+    }
+
     fn trait_implementations(&self, receiver: &Type) -> Vec<traits::Conformance> {
         self.package
             .traits
@@ -459,15 +470,94 @@ impl Scope<'_> {
     ) -> Option<Candidates> {
         let mut candidates = self.resolver.operation(name)?;
         candidates.filter_receiver(receiver, self.resolver);
-        if let (Some(receiver), Some(provider), DefKey::Item(operation)) =
-            (receiver, candidates.provided_by, candidates.operation)
+        // Prefer concrete operation overloads when they match. Use a `provided_by` trait
+        // only when no overload accepts the receiver (e.g. a type parameter bound).
+        if candidates.functions.is_empty()
+            && let (Some(receiver), Some(provider), DefKey::Item(operation)) =
+                (receiver, candidates.provided_by, candidates.operation)
         {
             let (methods, specialized) =
                 self.dispatch_trait(receiver, operation.name, caller, Some(provider));
             candidates.functions.extend(methods);
             candidates.specialized = specialized;
         }
+        if candidates.functions.is_empty()
+            && let Some(receiver) = receiver
+            && let (methods, specialized) = self.operation_bound_dispatch(receiver, name, caller)
+            && !methods.is_empty()
+        {
+            candidates.functions = methods;
+            candidates.specialized = specialized;
+        }
         Some(candidates)
+    }
+
+    /// A `when T: add` (or other operation-name) bound supplies that operation for `T`.
+    fn operation_bound_dispatch(
+        self,
+        receiver: &Type,
+        name: &str,
+        caller: &FunctionInfo,
+    ) -> (Vec<BodyKey>, Vec<FunctionInfo>) {
+        let Type::Parameter { index, .. } = receiver else {
+            return (Vec::new(), Vec::new());
+        };
+        let operation = Name::new(name);
+        if !caller.bounds.operation(*index, operation) {
+            return (Vec::new(), Vec::new());
+        }
+        let Some(candidates) = self.resolver.operation(name) else {
+            return (Vec::new(), Vec::new());
+        };
+        let Some(&key) = candidates.functions.first() else {
+            return (Vec::new(), Vec::new());
+        };
+        let template = self.resolver.function(key);
+        let Some(pattern) = template
+            .parameters
+            .first()
+            .and_then(|parameter| parameter.ty.clone())
+        else {
+            return (Vec::new(), Vec::new());
+        };
+        let mut specialized = template.clone();
+        let rewrite = |ty: &Type| rewrite_bound_receiver(ty, &pattern, receiver);
+        for parameter in &mut specialized.parameters {
+            parameter.ty = parameter.ty.as_ref().and_then(rewrite);
+        }
+        specialized.return_type = specialized.return_type.as_ref().and_then(rewrite);
+        specialized.error_type = specialized.error_type.as_ref().and_then(rewrite);
+        (vec![key], vec![specialized])
+    }
+}
+
+fn rewrite_bound_receiver(ty: &Type, pattern: &Type, receiver: &Type) -> Option<Type> {
+    if ty == pattern {
+        return Some(receiver.clone());
+    }
+    match ty {
+        Type::Applied(name, args) => Some(Type::Applied(
+            *name,
+            args.iter()
+                .map(|arg| rewrite_bound_receiver(arg, pattern, receiver))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Struct(shape) | Type::Enum(shape) | Type::Opaque(shape) => Some(
+            ty.with_nominal_arguments(
+                shape
+                    .arguments
+                    .iter()
+                    .map(|arg| rewrite_bound_receiver(arg, pattern, receiver))
+                    .collect::<Option<_>>()?,
+            ),
+        ),
+        Type::Union(members) => Some(Type::union(
+            members
+                .iter()
+                .map(|member| rewrite_bound_receiver(member, pattern, receiver))
+                .collect::<Option<Vec<_>>>()?,
+        )),
+        _ => Some(ty.clone()),
     }
 }
 
@@ -657,17 +747,18 @@ fn infer_declared_body(
         refinements: &[],
     };
     let actual = model.resolve_block(block, body, scope, function.return_type.as_ref());
-    if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual)
-        && !scope.accepts(&actual, expected, function)
-    {
-        model.report(
-            Code::ReturnType,
-            format!("expected `{expected}`, found `{actual}`"),
-            block
-                .tail
-                .as_ref()
-                .map_or_else(|| block.span.clone(), expression_span),
-        );
+    if let (Some(expected), Some(actual)) = (function.return_type.as_ref(), actual) {
+        let actual = actual.fill_holes_from(expected);
+        if !scope.accepts(&actual, expected, function) {
+            model.report(
+                Code::ReturnType,
+                format!("expected `{expected}`, found `{actual}`"),
+                block
+                    .tail
+                    .as_ref()
+                    .map_or_else(|| block.span.clone(), expression_span),
+            );
+        }
     }
     for (ty, span, _) in std::mem::take(&mut model.opaque_type_uses) {
         model.check_opaque_bounds(&ty, span, scope, function);
@@ -2315,8 +2406,14 @@ impl PackageScope {
         self.functions[index].body
     }
 
-    fn record_by_key(&self, key: ItemKey) -> Option<&Record> {
+    pub(crate) fn record_by_key(&self, key: ItemKey) -> Option<&Record> {
         self.records.get(*self.record_positions.get(&key)?)
+    }
+
+    pub(crate) fn field_visible(&self, key: ItemKey, index: usize, file: usize) -> bool {
+        self.record_by_key(key).is_some_and(|record| {
+            record.file == file || record.public_fields.get(index).copied().unwrap_or(false)
+        })
     }
 
     pub(crate) fn declared_fields(&self, key: ItemKey) -> Option<Vec<(Name, Type)>> {
@@ -2334,6 +2431,10 @@ impl PackageScope {
 
     pub(crate) fn opaque_bounds(&self, key: ItemKey) -> Option<&traits::Bounds> {
         self.opaque_bounds.get(&key)
+    }
+
+    pub(crate) fn declaring_trait(&self, method: BodyKey) -> Option<Arc<TraitType>> {
+        self.traits.declaring_trait(method)
     }
 
     pub(crate) fn enum_shape(&self, key: ItemKey) -> Option<records::EnumShape> {
@@ -3092,11 +3193,18 @@ impl SemanticModel {
         scope: Scope<'_>,
         contextual: bool,
     ) -> (bool, Vec<Option<Type>>) {
+        let needs_context = |value: &Expr| {
+            needs_collection_context(value)
+                || matches!(
+                    value,
+                    Expr::Name(name) if payload_variant_name(name.text.as_str(), scope)
+                )
+        };
         if !contextual
             && !arguments
                 .iter()
                 .filter_map(|arg| arg.value.as_ref())
-                .any(needs_collection_context)
+                .any(needs_context)
         {
             return (false, self.argument_types(arguments, body, scope));
         }
@@ -3111,7 +3219,7 @@ impl SemanticModel {
                 let value = argument
                     .value
                     .as_ref()
-                    .filter(|value| !needs_collection_context(value))?;
+                    .filter(|value| !needs_context(value))?;
                 probe.resolve_expression(value, body, scope)
             })
             .collect();
@@ -4611,6 +4719,14 @@ impl SemanticModel {
             .enumerate()
             .find(|(_, field)| field.label == Some(name.text))
         {
+            if !scope.resolver.field_visible(key, field) {
+                self.report(
+                    Code::PrivateMember,
+                    format!("field `{}` is private", name.text),
+                    name.span.clone(),
+                );
+                return (None, false);
+            }
             self.references.push(Reference {
                 span: name.span.clone(),
                 target: DefKey::Field {
@@ -4749,7 +4865,14 @@ impl SemanticModel {
         let (methods, specialized) = if methods.is_empty() {
             receiver.as_ref().map_or_else(
                 || (methods, specialized),
-                |receiver| scope.trait_dispatch(receiver, name.text, body.function),
+                |receiver| {
+                    let via_trait = scope.trait_dispatch(receiver, name.text, body.function);
+                    if !via_trait.0.is_empty() {
+                        via_trait
+                    } else {
+                        scope.operation_bound_dispatch(receiver, name.text.as_str(), body.function)
+                    }
+                },
             )
         } else {
             (methods, specialized)
@@ -5698,28 +5821,75 @@ impl SemanticModel {
         else {
             return None;
         };
-        let Some(Type::Enum(enumeration)) = expected else {
-            self.report(
-                Code::CannotInferVariant,
-                format!(
-                    "cannot infer the variant `.{}` without an expected type",
-                    name.text
-                ),
-                span.clone(),
-            );
+        // Bare `.` while typing — keep any known enum for completion and stop.
+        if name.text.as_str().is_empty() {
+            if let Some(Type::Enum(enumeration)) = expected
+                && let Some(shape) = scope.resolver.enum_shape(enumeration.key)
+            {
+                self.record_enum_completion(span.start, &shape);
+            }
             return None;
+        }
+        let enumeration = match expected {
+            Some(Type::Enum(enumeration)) => enumeration.clone(),
+            Some(Type::Function(wanted)) => match &wanted.return_type {
+                Type::Enum(enumeration) => enumeration.clone(),
+                Type::Hole => {
+                    let shape = self.lang_enum_for_variant(name.text.as_str(), span, scope)?;
+                    Arc::new(NominalType {
+                        key: shape.key,
+                        arity: shape.arity,
+                        arguments: Arc::from(
+                            std::iter::repeat_n(Type::Hole, shape.arity).collect::<Vec<_>>(),
+                        ),
+                    })
+                }
+                _ => {
+                    self.report(
+                        Code::CannotInferVariant,
+                        format!(
+                            "cannot infer the variant `.{}` without an expected enum type",
+                            name.text
+                        ),
+                        span.clone(),
+                    );
+                    return None;
+                }
+            },
+            Some(Type::Hole) => {
+                let shape = self.lang_enum_for_variant(name.text.as_str(), span, scope)?;
+                Arc::new(NominalType {
+                    key: shape.key,
+                    arity: shape.arity,
+                    arguments: Arc::from(
+                        std::iter::repeat_n(Type::Hole, shape.arity).collect::<Vec<_>>(),
+                    ),
+                })
+            }
+            _ => {
+                self.report(
+                    Code::CannotInferVariant,
+                    format!(
+                        "cannot infer the variant `.{}` without an expected type",
+                        name.text
+                    ),
+                    span.clone(),
+                );
+                return None;
+            }
         };
         if let Some(shape) = scope.resolver.enum_shape(enumeration.key) {
             self.record_enum_completion(span.start, &shape);
-        }
-        // Bare `.` while typing — keep the expected enum for completion and stop.
-        if name.text.as_str().is_empty() {
-            return None;
         }
         let qualified = format!("{}::{}", enumeration.key.name, name.text);
         let callee = Text {
             text: Name::new(&qualified),
             span: name.span.clone(),
+        };
+        let enum_expected = Type::Enum(enumeration);
+        let value_expected = match expected {
+            Some(Type::Function(_)) => expected,
+            _ => Some(&enum_expected),
         };
         let explicit = if let Some(types) = type_arguments {
             let resolved: Vec<_> = types
@@ -5739,7 +5909,7 @@ impl SemanticModel {
         };
         match arguments {
             None => self
-                .resolve_variant_name(&callee, expected, scope)
+                .resolve_variant_name(&callee, value_expected, scope)
                 .flatten(),
             Some(arguments) => {
                 let (contextual, argument_types) =
@@ -5753,12 +5923,43 @@ impl SemanticModel {
                         contextual,
                         explicit_types: explicit.as_deref(),
                     },
-                    expected,
+                    Some(&enum_expected),
                     scope,
                 )
                 .flatten()
             }
         }
+    }
+
+    /// When a leading-dot variant has no enum expected type (a hole, such as an unbound
+    /// callback return), try the bundled `Option` and `Result` enums by variant name.
+    fn lang_enum_for_variant(
+        &mut self,
+        variant: &str,
+        span: &Range<usize>,
+        scope: Scope<'_>,
+    ) -> Option<records::EnumShape> {
+        for role in [LangItem::Option, LangItem::Result] {
+            let Some(Type::Enum(shape)) = scope.resolver.lang_type(role) else {
+                continue;
+            };
+            let Some(enum_shape) = scope.resolver.enum_shape(shape.key) else {
+                continue;
+            };
+            if enum_shape
+                .variants
+                .iter()
+                .any(|candidate| candidate.name.is_some_and(|name| name.as_str() == variant))
+            {
+                return Some(enum_shape);
+            }
+        }
+        self.report(
+            Code::CannotInferVariant,
+            format!("cannot infer the variant `.{variant}` without an expected type"),
+            span.clone(),
+        );
+        None
     }
 
     fn resolve_variant_name(
@@ -5771,7 +5972,17 @@ impl SemanticModel {
         let Some((shape, variant)) = found else {
             return Some(None);
         };
+        if let Some(Type::Function(wanted)) = expected
+            && !matches!(variant.payload, records::VariantShapePayload::Unit)
+        {
+            return Some(self.variant_as_function(name, shape, &variant, wanted));
+        }
         if !matches!(variant.payload, records::VariantShapePayload::Unit) {
+            // Without an expected function type, leave the argument unresolved so a
+            // later contextual pass (as for overloaded names) can supply one.
+            if expected.is_none() {
+                return Some(None);
+            }
             self.report(
                 Code::NoMatch,
                 format!(
@@ -5792,6 +6003,143 @@ impl SemanticModel {
             }
         };
         Some(self.finish_variant(name.span.clone(), shape, substitutions))
+    }
+
+    /// A payload variant used where a matching function type is expected becomes a
+    /// constructor function, such as `Option::Some` as `function(_ value: T) -> Option<T>`.
+    fn variant_as_function(
+        &mut self,
+        name: &Text,
+        shape: records::EnumShape,
+        variant: &records::VariantShape,
+        wanted: &super::types::FunctionType,
+    ) -> Option<Type> {
+        let variant_name = variant
+            .name
+            .map_or_else(|| "?".to_owned(), |name| name.to_string());
+        let mut substitutions = match variant_substitutions(
+            &shape,
+            (!matches!(wanted.return_type, Type::Hole)).then_some(&wanted.return_type),
+            None,
+        ) {
+            Ok(substitutions) => substitutions,
+            Err(actual) => {
+                self.report_type_argument_count(shape.arity, actual, name.span.clone());
+                return None;
+            }
+        };
+        let parameters = match &variant.payload {
+            records::VariantShapePayload::Unit => unreachable!("checked by caller"),
+            records::VariantShapePayload::Positional(payload) => {
+                if wanted.parameters.len() != 1 {
+                    self.report(
+                        Code::NoMatch,
+                        format!(
+                            "variant `{variant_name}` takes one positional payload, found {} parameters",
+                            wanted.parameters.len()
+                        ),
+                        name.span.clone(),
+                    );
+                    return None;
+                }
+                if wanted.parameters[0].label.is_some() {
+                    self.report(
+                        Code::UnlabeledField,
+                        format!("variant `{variant_name}` takes a positional payload"),
+                        name.span.clone(),
+                    );
+                    return None;
+                }
+                if let Some(payload) = payload.as_ref()
+                    && !matches!(wanted.parameters[0].ty, Type::Hole)
+                    && let Err((expected_ty, actual)) =
+                        bind_type(payload, &wanted.parameters[0].ty, &mut substitutions)
+                {
+                    self.report(
+                        Code::ArgumentType,
+                        format!("expected `{expected_ty}`, found `{actual}`"),
+                        name.span.clone(),
+                    );
+                    return None;
+                }
+                let ty = payload
+                    .as_ref()
+                    .and_then(|ty| ty.substitute(&substitutions))
+                    .unwrap_or_else(|| wanted.parameters[0].ty.clone());
+                vec![FunctionParam {
+                    mutable: false,
+                    label: None,
+                    binding: wanted.parameters[0].binding,
+                    ty,
+                    has_default: false,
+                }]
+            }
+            records::VariantShapePayload::Named(fields) => {
+                if wanted.parameters.len() != fields.len() {
+                    self.report(
+                        Code::NoMatch,
+                        argument_count_message(fields.len(), wanted.parameters.len()),
+                        name.span.clone(),
+                    );
+                    return None;
+                }
+                let mut parameters = Vec::with_capacity(fields.len());
+                for (parameter, (field_name, field_ty)) in wanted.parameters.iter().zip(fields) {
+                    if parameter.label != *field_name {
+                        let expected =
+                            field_name.map_or_else(|| "_".into(), |name| name.to_string());
+                        let found = parameter
+                            .label
+                            .map_or_else(|| "_".into(), |name| name.to_string());
+                        self.report(
+                            Code::ArgumentLabel,
+                            format!(
+                                "variant `{variant_name}` expects label `{expected}`, found `{found}`"
+                            ),
+                            name.span.clone(),
+                        );
+                        return None;
+                    }
+                    if let Some(field_ty) = field_ty.as_ref()
+                        && !matches!(parameter.ty, Type::Hole)
+                        && let Err((expected_ty, actual)) =
+                            bind_type(field_ty, &parameter.ty, &mut substitutions)
+                    {
+                        self.report(
+                            Code::ArgumentType,
+                            format!("expected `{expected_ty}`, found `{actual}`"),
+                            name.span.clone(),
+                        );
+                        return None;
+                    }
+                    let ty = field_ty
+                        .as_ref()
+                        .and_then(|ty| ty.substitute(&substitutions))
+                        .unwrap_or_else(|| parameter.ty.clone());
+                    parameters.push(FunctionParam {
+                        mutable: false,
+                        label: parameter.label,
+                        binding: parameter.binding,
+                        ty,
+                        has_default: false,
+                    });
+                }
+                parameters
+            }
+        };
+        // Unbound enum type parameters become holes in the constructor's return type
+        // (`Result::Ok` as `function(_ value: T) -> Result<T, ?>`) so a surrounding
+        // expected function type can still fill them.
+        let substitutions: Vec<_> = substitutions
+            .into_iter()
+            .map(|ty| Some(ty.unwrap_or(Type::Hole)))
+            .collect();
+        let return_type = self.finish_variant(name.span.clone(), shape, substitutions)?;
+        Some(Type::function(
+            parameters,
+            return_type,
+            EffectSet::default(),
+        ))
     }
 
     fn resolve_variant_call(
@@ -5815,6 +6163,24 @@ impl SemanticModel {
                 self.report_type_argument_count(shape.arity, actual, call.span.clone());
                 return Some(None);
             }
+        };
+        // Expected enum types that still contain holes (unbound callback returns) may leave
+        // other parameters open; keep those as holes instead of failing inference.
+        let allow_holes = matches!(
+            expected,
+            Some(Type::Enum(enumeration))
+                if enumeration.arguments.iter().any(|ty| matches!(ty, Type::Hole))
+        );
+        let finish = |this: &mut Self, substitutions: Vec<Option<Type>>| {
+            let substitutions = if allow_holes {
+                substitutions
+                    .into_iter()
+                    .map(|ty| Some(ty.unwrap_or(Type::Hole)))
+                    .collect()
+            } else {
+                substitutions
+            };
+            this.finish_variant(call.callee.span.clone(), shape, substitutions)
         };
         match &variant.payload {
             records::VariantShapePayload::Unit => {
@@ -5862,7 +6228,7 @@ impl SemanticModel {
                     );
                     return Some(None);
                 }
-                Some(self.finish_variant(call.callee.span.clone(), shape, substitutions))
+                Some(finish(self, substitutions))
             }
             records::VariantShapePayload::Named(fields) => {
                 match named_variant_slots(call.arguments, fields) {
@@ -5895,7 +6261,7 @@ impl SemanticModel {
                                 return Some(None);
                             }
                         }
-                        Some(self.finish_variant(call.callee.span.clone(), shape, substitutions))
+                        Some(finish(self, substitutions))
                     }
                 }
             }
@@ -6621,14 +6987,14 @@ impl SemanticModel {
             return None;
         }
         let needs_function_expected = arguments.iter().any(|argument| {
-            matches!(
-                &argument.value,
-                Some(Expr::Name(name))
-                    if scope
-                        .resolver
-                        .name(name.text)
-                        .is_some_and(|indices| indices.len() > 1)
-            )
+            let Some(Expr::Name(name)) = &argument.value else {
+                return false;
+            };
+            scope
+                .resolver
+                .name(name.text)
+                .is_some_and(|indices| indices.len() > 1)
+                || payload_variant_name(name.text.as_str(), scope)
         });
         let contextual_types;
         let observed_arguments = if contextual || needs_function_expected {
@@ -7595,7 +7961,10 @@ fn variant_substitutions(
         && expected.arguments.len() == shape.arity
     {
         for (slot, ty) in substitutions.iter_mut().zip(expected.arguments.iter()) {
-            *slot = Some(ty.clone());
+            // A hole means "still unbound", not a concrete argument to keep.
+            if !matches!(ty, Type::Hole) {
+                *slot = Some(ty.clone());
+            }
         }
     }
     Ok(substitutions)
@@ -7895,6 +8264,26 @@ fn needs_collection_context(expression: &Expr) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a bare name is a payload enum variant that may become a function value once the
+/// expected `function(...)` type is known.
+fn payload_variant_name(name: &str, scope: Scope<'_>) -> bool {
+    let Some((owner_name, variant_name)) = name.rsplit_once("::") else {
+        return false;
+    };
+    let Some(Type::Enum(enumeration)) = scope.resolver.type_named(owner_name) else {
+        return false;
+    };
+    let Some(shape) = scope.resolver.enum_shape(enumeration.key) else {
+        return false;
+    };
+    shape.variants.iter().any(|variant| {
+        variant
+            .name
+            .is_some_and(|name| name.as_str() == variant_name)
+            && !matches!(variant.payload, records::VariantShapePayload::Unit)
+    })
 }
 
 pub(crate) fn expression_span(expression: &Expr) -> Range<usize> {

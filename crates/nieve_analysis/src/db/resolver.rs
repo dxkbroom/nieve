@@ -228,6 +228,16 @@ impl Resolver for BodyResolver<'_> {
         mutable_fields(self.db, self.package, key).as_deref()
     }
 
+    fn field_visible(&self, key: ItemKey, index: usize) -> bool {
+        // Keyed like `mutable_fields` so inserting an unrelated record does not re-run bodies
+        // that only checked visibility of an unchanged type.
+        public_fields(self.db, self.package, key)
+            .as_ref()
+            .is_some_and(|(file, fields)| {
+                *file == self.lexical_file() || fields.get(index).copied().unwrap_or(false)
+            })
+    }
+
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
         constant(self.db, self.package, self.lexical_file(), name).as_ref()
     }
@@ -312,6 +322,12 @@ impl Resolver for BodyResolver<'_> {
 
     fn associated_bound(&self, owner: ItemKey, name: Name) -> Option<Type> {
         associated_bound(self.db, self.package, self.file, owner, name).clone()
+    }
+
+    fn declaring_trait(&self, method: BodyKey) -> Option<Arc<crate::semantic::TraitType>> {
+        // Keyed so inserting an unrelated item does not re-run bodies that only
+        // observed "this method is not a trait default" (or the same trait).
+        declaring_trait(self.db, self.package, method).clone()
     }
 
     fn opaque_bounds(&self, key: ItemKey) -> Option<&crate::semantic::Bounds> {
@@ -527,6 +543,15 @@ fn trait_implementations(
 }
 
 #[salsa::tracked(returns(ref))]
+fn declaring_trait(
+    db: &dyn Db,
+    package: PackageData,
+    method: BodyKey,
+) -> Option<Arc<crate::semantic::TraitType>> {
+    package_scope(db, package).scope.declaring_trait(method)
+}
+
+#[salsa::tracked(returns(ref))]
 fn verified_contracts<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Contracts {
     super::bodies::contract_proof(db, function).verified.clone()
 }
@@ -547,6 +572,15 @@ fn mutable_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Vec
         .scope(key.file.index(), None)
         .mutable_fields(key)
         .map(<[_]>::to_vec)
+}
+
+/// Declaring file index and per-field `pub` flags for one record.
+#[salsa::tracked(returns(ref))]
+fn public_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<(usize, Vec<bool>)> {
+    package_scope(db, package)
+        .scope
+        .record_by_key(key)
+        .map(|record| (record.file, record.public_fields.clone()))
 }
 
 #[salsa::tracked(returns(ref))]

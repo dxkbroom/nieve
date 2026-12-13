@@ -1,8 +1,8 @@
 const STANDARD_RETRY_DELAY_MS = 250;
 
 pub struct RetryPolicy {
-    let max_attempts: Int = 3,
-    var delay_ms: Int = STANDARD_RETRY_DELAY_MS,
+    pub let max_attempts: Int = 3,
+    pub var delay_ms: Int = STANDARD_RETRY_DELAY_MS,
 }
 
 // Use a tenth of the request deadline as the initial retry delay.

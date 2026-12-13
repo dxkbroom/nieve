@@ -484,10 +484,10 @@ end
 assert_hover(upload_position("UploadChunk(start:"), "UploadChunk(start: Int, end_exclusive: Int) throws InvalidRange",
     " Initializer ", "@variable.parameter.nieve", true)
 assert_hover(upload_position("-> RetryPolicy", 3),
-    "pub struct RetryPolicy {\n    let max_attempts: Int = 3,\n    var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}",
+    "pub struct RetryPolicy {\n    pub let max_attempts: Int = 3,\n    pub var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}",
     " Struct ", "@property.nieve", true)
 assert_hover(upload_position("add(policy.delay_ms"),
-    "Adds two signed 64-bit integers.\n\nnv::op::add from nv::num\n\n```nieve\npub function add(_ self: Int, _ rhs: Int) -> Int",
+    "Adds two signed 64-bit integers. Overflow is a defect.\n\nnv::op::add from nv::num\n\n```nieve\npub function add(_ self: Int, _ rhs: Int) -> Int",
     " Operation ", "@function.nieve", true, true)
 
 -- The checkout copy of a bundled source is analyzed as the bundled package, so opening it reports

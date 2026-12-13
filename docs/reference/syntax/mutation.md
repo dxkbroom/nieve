@@ -34,6 +34,26 @@ function twice() -> Int {
 Calling a writable method on a read-only receiver raises `nv::semantic::immutable_receiver`.
 The editor can offer to change a local receiver declaration from `let` to `var`.
 
+## Compound updates
+
+There is no `+=` syntax. Use named methods on a writable place instead: `add_assign`,
+`subtract_assign`, and `multiply_assign` on numeric types, `toggle` on `Bool`, and
+`concat_assign` on `StringBuilder` (same as `append`).
+
+```nieve
+function bump(_ start: Int) -> Int {
+    var total = start;
+    total.add_assign(1);
+    total
+}
+
+function flip(_ start: Bool) -> Bool {
+    var flag = start;
+    flag.toggle();
+    flag
+}
+```
+
 ## Writable parameters
 
 Write `var` before the binding in a [parameter](parameter.md) declaration, and pass the place

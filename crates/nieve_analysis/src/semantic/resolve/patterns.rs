@@ -858,6 +858,19 @@ impl SemanticModel {
                     );
                     return None;
                 }
+                if let Some(DefKey::Field {
+                    owner,
+                    index: field,
+                }) = fields[index].definition
+                    && !context.scope.resolver.field_visible(owner, field)
+                {
+                    self.report(
+                        Code::PrivateMember,
+                        format!("field `{}` is private", label.text),
+                        label.span.clone(),
+                    );
+                    return None;
+                }
                 seen[index] = true;
                 next = index + 1;
                 if let Some(target) = fields[index].definition {

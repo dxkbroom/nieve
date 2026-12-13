@@ -37,6 +37,18 @@ The integer types are `Int8`, `Int16`, `Int32`, `Int64`, `Int128` and their unsi
 counterparts. `UInt` aliases `UInt64` and `Byte` aliases `UInt8`. The floating-point types are
 `Float32` and `Float64`.
 
+## Arithmetic overflow
+
+Default `add`, `subtract`, and `multiply` on `Int` (and on `UInt` / `Byte`) trap on overflow: a
+defect at compile time and a run failure in the interpreter. Division by zero is the same kind of
+defect. Import `wrapping_add`, `wrapping_subtract`, and `wrapping_multiply` from `nv::op` when
+two's-complement wrap is intended, or `checked_add` / `checked_subtract` / `checked_multiply` when
+the result should be `Option` (`.None` on overflow). `Float` arithmetic follows IEEE rules and does
+not trap on overflow.
+
+FuseVM chunk lowering must emit the same trap, wrap, and checked checks; that work lands with
+`vm/04-chunks` (see the ship plan's D5 range checks).
+
 A custom literal can accept an `IntegerLiteral` for integer tokens or a `NumberLiteral` for
 integer and fractional tokens. The source token is passed to that callable with its original
 spelling, including radix prefixes and digit separators. For example, `integer_fits` checks a

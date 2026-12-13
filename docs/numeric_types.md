@@ -151,8 +151,9 @@ result types must state the contract rather than rely on a promotion lattice.
 
 - Decide the boundary between primitive and core-library numeric types.
 - Decide how to expose exceptional floating-point values and whether to diagnose underflow.
-- Design arithmetic result types, division, remainder, overflow, checked/wrapping/saturating
-  behavior and effects.
+- Remainder and saturating arithmetic remain open. Default integer overflow traps; `wrapping_*`
+  and `checked_*` (returning `Option`) are the explicit alternatives. FuseVM mirrors those
+  checks in `vm/04-chunks`.
 - Specify explicit conversion, comparison, equality, numeric contracts and generic literal
   construction.
 - Defer memory representation, performance, ABI, serialization encoding and VM implementation until

@@ -48,8 +48,8 @@ pub trait FromEntries {
 // Maps iterate over key-value entries.
 #[compiler::lang("entry")]
 pub struct Entry<K, V> {
-    key: K,
-    value: V,
+    pub key: K,
+    pub value: V,
 }
 
 enum CollectionIterator<T> {

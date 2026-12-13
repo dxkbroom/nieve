@@ -10,6 +10,18 @@ provides the method bodies and chooses the associated items. [Operations](operat
 same `impl ... for` form; the checker decides from what the path names, so a trait implementation
 is any block whose subject resolves to a trait.
 
+A trait method may end with `;` (required on every impl) or with a default body in braces. An
+impl that omits a method with a default uses that body. An impl may still override it.
+
+```nieve
+trait Counted {
+    function size(self) -> Int;
+    function is_empty(self) -> Bool {
+        nv::op::equals(self.size(), 0)
+    }
+}
+```
+
 ```nieve
 trait Source<T> {
     effect Read;
@@ -72,6 +84,21 @@ Trusted library templates use `#[derive::template]` on a generic implementation.
 evaluates reflected field and variant lists during specialization and type-checks each loop
 iteration with a compile-time member binding. The derive design uses typed reflection and
 excludes token macros.
+
+## Forwarding associated effects
+
+An `impl` may set an associated effect to another type's projection, such as `I::Next`. Callers
+of the impl then see those effects; an empty `effect Next = ;` still rejects bodies that exceed
+it.
+
+```nieve
+impl<T, I> Iterator<T> for Wrap<T, I> when I: Iterator<T> {
+    effect Next = I::Next;
+    function next(var self) -> Option<T> {
+        self.inner.next()
+    }
+}
+```
 
 ## Generic bounds
 

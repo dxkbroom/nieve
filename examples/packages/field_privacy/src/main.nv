@@ -1,0 +1,7 @@
+#![scope::import(cell, types: [Cell])]
+#![scope::import(cell, members: [make, sealed_of])]
+
+function run() -> Int {
+    let cell = make(3);
+    add(cell.value, sealed_of(cell))
+}

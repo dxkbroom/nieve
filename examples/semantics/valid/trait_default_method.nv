@@ -1,0 +1,16 @@
+trait Counted {
+    function size(self) -> Int;
+    function is_empty(self) -> Bool {
+        nv::op::equals(self.size(), 0)
+    }
+}
+
+struct Empty {}
+
+impl Counted for Empty {
+    function size(self) -> Int { 0 }
+}
+
+function check(_ value: Empty) -> Bool {
+    value.is_empty()
+}

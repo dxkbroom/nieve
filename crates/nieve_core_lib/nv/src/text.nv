@@ -292,7 +292,7 @@ pub type Bytes;
 
 #[meta::doc(#:md("Bytes that are not valid UTF-8. `valid_up_to` is the length of the valid prefix."))]
 pub struct Utf8Error {
-    valid_up_to: Int,
+    pub valid_up_to: Int,
 }
 
 pub impl Iterable<Byte> for Bytes {
@@ -444,6 +444,11 @@ impl StringBuilder {
 
     #[compiler::intrinsic("string_builder.append")]
     pub function append(var self, _ text: String) -> Unit;
+
+    #[meta::doc(#:md("Appends `text` in place. The same as `append`; named for compound-update style."))]
+    pub function concat_assign(var self, _ text: String) -> Unit {
+        self.append(text);
+    }
 
     #[compiler::intrinsic("string_builder.append_char")]
     pub function append_char(var self, _ char: Char) -> Unit;
@@ -1372,7 +1377,7 @@ pub enum SegmentPosition {
 
 #[meta::doc(#:md("A malformed text part: `start` and `length` count decoded characters within it."))]
 pub struct SegmentError {
-    message: String,
-    start: Int,
-    length: Int,
+    pub message: String,
+    pub start: Int,
+    pub length: Int,
 }

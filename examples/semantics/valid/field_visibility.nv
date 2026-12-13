@@ -1,0 +1,12 @@
+struct Counter {
+    pub var count: Int = 0,
+    let secret: Int = 7,
+}
+
+function bump(_ counter: Counter) -> Int {
+    add(counter.count, counter.secret)
+}
+
+function build() -> Counter {
+    Counter(count: 1)
+}

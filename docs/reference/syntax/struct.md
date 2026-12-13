@@ -77,4 +77,22 @@ struct UploadChunk {
 Within a package, declare `pub struct` and import it with `types:` to use it from another module.
 Custom initializers intended for callers in other modules also use `pub`.
 
+## Field visibility
+
+A field is private to its declaring file unless it is marked `pub`. Same-file code can read and
+write private fields and mention them in memberwise construction and patterns. Another file that
+names a private field gets `nv::semantic::private_member`. There is no package-only tier: choose
+`pub` or keep the field file-private.
+
+```nieve
+pub struct Cell {
+    pub value: Int,
+    sealed: Int = 0,
+}
+```
+
+`Cell(value: 3)` from another file is fine when `sealed` has a default. Reading `cell.sealed` from
+another file is not. Derive templates and memberwise construction only see fields the call site is
+allowed to name.
+
 Methods do not go in the struct body. Declare them in an inherent [impl](methods.md) block.

@@ -77,6 +77,7 @@ pub(crate) fn lower_item(node: Node<'_>, source: &str) -> Option<Item> {
             fields: children(node, "struct_field", |field_node| Field {
                 annotations: annotations(field_node, source),
                 span: field_node.byte_range(),
+                public: field_node.child_by_field_name("visibility").is_some(),
                 name: field(field_node, "name", source),
                 ty: type_field(field_node, "type", source),
                 mutable: mutable(field_node),

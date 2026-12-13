@@ -2,6 +2,7 @@
 
 use super::{ErrorKind, ReadResource, Reflection, Value};
 use crate::semantic::literals;
+use nieve_base::Name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Intrinsic {
@@ -11,6 +12,30 @@ pub(crate) enum Intrinsic {
     DivideInt64,
     EqualInt64,
     LessInt64,
+    WrappingAddInt64,
+    WrappingSubtractInt64,
+    WrappingMultiplyInt64,
+    CheckedAddInt64,
+    CheckedSubtractInt64,
+    CheckedMultiplyInt64,
+    AddUInt64,
+    SubtractUInt64,
+    MultiplyUInt64,
+    DivideUInt64,
+    EqualUInt64,
+    LessUInt64,
+    AddUInt8,
+    SubtractUInt8,
+    MultiplyUInt8,
+    DivideUInt8,
+    EqualUInt8,
+    LessUInt8,
+    AddFloat64,
+    SubtractFloat64,
+    MultiplyFloat64,
+    DivideFloat64,
+    EqualFloat64,
+    LessFloat64,
     EqualBool,
     Not,
     Concatenate,
@@ -95,6 +120,30 @@ impl Intrinsic {
             "int64.divide" => Self::DivideInt64,
             "int64.equals" => Self::EqualInt64,
             "int64.less_than" => Self::LessInt64,
+            "int64.wrapping_add" => Self::WrappingAddInt64,
+            "int64.wrapping_subtract" => Self::WrappingSubtractInt64,
+            "int64.wrapping_multiply" => Self::WrappingMultiplyInt64,
+            "int64.checked_add" => Self::CheckedAddInt64,
+            "int64.checked_subtract" => Self::CheckedSubtractInt64,
+            "int64.checked_multiply" => Self::CheckedMultiplyInt64,
+            "uint64.add" => Self::AddUInt64,
+            "uint64.subtract" => Self::SubtractUInt64,
+            "uint64.multiply" => Self::MultiplyUInt64,
+            "uint64.divide" => Self::DivideUInt64,
+            "uint64.equals" => Self::EqualUInt64,
+            "uint64.less_than" => Self::LessUInt64,
+            "uint8.add" => Self::AddUInt8,
+            "uint8.subtract" => Self::SubtractUInt8,
+            "uint8.multiply" => Self::MultiplyUInt8,
+            "uint8.divide" => Self::DivideUInt8,
+            "uint8.equals" => Self::EqualUInt8,
+            "uint8.less_than" => Self::LessUInt8,
+            "float64.add" => Self::AddFloat64,
+            "float64.subtract" => Self::SubtractFloat64,
+            "float64.multiply" => Self::MultiplyFloat64,
+            "float64.divide" => Self::DivideFloat64,
+            "float64.equals" => Self::EqualFloat64,
+            "float64.less_than" => Self::LessFloat64,
             "bool.equals" => Self::EqualBool,
             "control.not" => Self::Not,
             "string.concat" => Self::Concatenate,
@@ -516,11 +565,82 @@ impl Intrinsic {
                 value.push_str(right);
                 Ok(Value::String(value))
             }
-            (operation, [left @ Value::Integer { .. }, right @ Value::Integer { .. }]) => {
+            (operation, [left @ Value::Integer { .. }, right @ Value::Integer { .. }])
+                if operation.is_int64_binary() =>
+            {
                 operation.integer_binary(int64(left)?, int64(right)?)
+            }
+            (operation, [left @ Value::Integer { .. }, right @ Value::Integer { .. }])
+                if operation.is_uint64_binary() =>
+            {
+                operation.uint64_binary(uint64(left)?, uint64(right)?)
+            }
+            (operation, [left @ Value::Integer { .. }, right @ Value::Integer { .. }])
+                if operation.is_uint8_binary() =>
+            {
+                operation.uint8_binary(uint8(left)?, uint8(right)?)
+            }
+            (operation, [Value::Float(left), Value::Float(right)])
+                if operation.is_float64_binary() =>
+            {
+                operation.float64_binary(f64::from_bits(*left), f64::from_bits(*right))
             }
             _ => Err(ErrorKind::Unsupported),
         }
+    }
+
+    fn is_int64_binary(self) -> bool {
+        matches!(
+            self,
+            Self::AddInt64
+                | Self::SubtractInt64
+                | Self::MultiplyInt64
+                | Self::DivideInt64
+                | Self::EqualInt64
+                | Self::LessInt64
+                | Self::WrappingAddInt64
+                | Self::WrappingSubtractInt64
+                | Self::WrappingMultiplyInt64
+                | Self::CheckedAddInt64
+                | Self::CheckedSubtractInt64
+                | Self::CheckedMultiplyInt64
+        )
+    }
+
+    fn is_uint64_binary(self) -> bool {
+        matches!(
+            self,
+            Self::AddUInt64
+                | Self::SubtractUInt64
+                | Self::MultiplyUInt64
+                | Self::DivideUInt64
+                | Self::EqualUInt64
+                | Self::LessUInt64
+        )
+    }
+
+    fn is_uint8_binary(self) -> bool {
+        matches!(
+            self,
+            Self::AddUInt8
+                | Self::SubtractUInt8
+                | Self::MultiplyUInt8
+                | Self::DivideUInt8
+                | Self::EqualUInt8
+                | Self::LessUInt8
+        )
+    }
+
+    fn is_float64_binary(self) -> bool {
+        matches!(
+            self,
+            Self::AddFloat64
+                | Self::SubtractFloat64
+                | Self::MultiplyFloat64
+                | Self::DivideFloat64
+                | Self::EqualFloat64
+                | Self::LessFloat64
+        )
     }
 
     fn integer_binary(self, left: i64, right: i64) -> Result<Value, ErrorKind> {
@@ -532,13 +652,64 @@ impl Intrinsic {
             Self::DivideInt64 => left.checked_div(right),
             Self::EqualInt64 => return Ok(Value::Boolean(left == right)),
             Self::LessInt64 => return Ok(Value::Boolean(left < right)),
+            Self::WrappingAddInt64 => Some(left.wrapping_add(right)),
+            Self::WrappingSubtractInt64 => Some(left.wrapping_sub(right)),
+            Self::WrappingMultiplyInt64 => Some(left.wrapping_mul(right)),
+            Self::CheckedAddInt64 => {
+                return Ok(checked_int64(left.checked_add(right)));
+            }
+            Self::CheckedSubtractInt64 => {
+                return Ok(checked_int64(left.checked_sub(right)));
+            }
+            Self::CheckedMultiplyInt64 => {
+                return Ok(checked_int64(left.checked_mul(right)));
+            }
             _ => return Err(ErrorKind::Unsupported),
         }
         .ok_or(ErrorKind::Overflow)?;
-        Ok(Value::Integer {
-            negative: value < 0,
-            magnitude: value.unsigned_abs().into(),
-        })
+        Ok(from_i64(value))
+    }
+
+    fn uint64_binary(self, left: u64, right: u64) -> Result<Value, ErrorKind> {
+        let value = match self {
+            Self::AddUInt64 => left.checked_add(right),
+            Self::SubtractUInt64 => left.checked_sub(right),
+            Self::MultiplyUInt64 => left.checked_mul(right),
+            Self::DivideUInt64 if right == 0 => return Err(ErrorKind::DivideByZero),
+            Self::DivideUInt64 => left.checked_div(right),
+            Self::EqualUInt64 => return Ok(Value::Boolean(left == right)),
+            Self::LessUInt64 => return Ok(Value::Boolean(left < right)),
+            _ => return Err(ErrorKind::Unsupported),
+        }
+        .ok_or(ErrorKind::Overflow)?;
+        Ok(from_u128(u128::from(value)))
+    }
+
+    fn uint8_binary(self, left: u8, right: u8) -> Result<Value, ErrorKind> {
+        let value = match self {
+            Self::AddUInt8 => left.checked_add(right),
+            Self::SubtractUInt8 => left.checked_sub(right),
+            Self::MultiplyUInt8 => left.checked_mul(right),
+            Self::DivideUInt8 if right == 0 => return Err(ErrorKind::DivideByZero),
+            Self::DivideUInt8 => left.checked_div(right),
+            Self::EqualUInt8 => return Ok(Value::Boolean(left == right)),
+            Self::LessUInt8 => return Ok(Value::Boolean(left < right)),
+            _ => return Err(ErrorKind::Unsupported),
+        }
+        .ok_or(ErrorKind::Overflow)?;
+        Ok(from_u128(u128::from(value)))
+    }
+
+    fn float64_binary(self, left: f64, right: f64) -> Result<Value, ErrorKind> {
+        match self {
+            Self::AddFloat64 => Ok(Value::Float((left + right).to_bits())),
+            Self::SubtractFloat64 => Ok(Value::Float((left - right).to_bits())),
+            Self::MultiplyFloat64 => Ok(Value::Float((left * right).to_bits())),
+            Self::DivideFloat64 => Ok(Value::Float((left / right).to_bits())),
+            Self::EqualFloat64 => Ok(Value::Boolean(left == right)),
+            Self::LessFloat64 => Ok(Value::Boolean(left < right)),
+            _ => Err(ErrorKind::Unsupported),
+        }
     }
 }
 
@@ -551,6 +722,61 @@ fn int64(value: &Value) -> Result<i64, ErrorKind> {
         return Err(ErrorKind::Unsupported);
     };
     signed_int64(negative, magnitude).ok_or(ErrorKind::Overflow)
+}
+
+fn uint64(value: &Value) -> Result<u64, ErrorKind> {
+    let Value::Integer {
+        negative,
+        magnitude,
+    } = *value
+    else {
+        return Err(ErrorKind::Unsupported);
+    };
+    if negative && magnitude != 0 {
+        return Err(ErrorKind::Overflow);
+    }
+    u64::try_from(magnitude).ok().ok_or(ErrorKind::Overflow)
+}
+
+fn uint8(value: &Value) -> Result<u8, ErrorKind> {
+    let Value::Integer {
+        negative,
+        magnitude,
+    } = *value
+    else {
+        return Err(ErrorKind::Unsupported);
+    };
+    if negative && magnitude != 0 {
+        return Err(ErrorKind::Overflow);
+    }
+    u8::try_from(magnitude).ok().ok_or(ErrorKind::Overflow)
+}
+
+fn from_i64(value: i64) -> Value {
+    Value::Integer {
+        negative: value < 0,
+        magnitude: value.unsigned_abs().into(),
+    }
+}
+
+fn from_u128(magnitude: u128) -> Value {
+    Value::Integer {
+        negative: false,
+        magnitude,
+    }
+}
+
+fn checked_int64(value: Option<i64>) -> Value {
+    match value {
+        Some(value) => Value::Variant {
+            name: Name::new("Some"),
+            arguments: vec![(None, from_i64(value))],
+        },
+        None => Value::Variant {
+            name: Name::new("None"),
+            arguments: Vec::new(),
+        },
+    }
 }
 
 pub(super) fn signed_int64(negative: bool, magnitude: u128) -> Option<i64> {

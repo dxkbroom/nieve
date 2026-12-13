@@ -20,7 +20,7 @@ const WEB: &str = indoc! {r#"
 
 const HANDLERS: &str = indoc! {r#"
     pub struct Json {
-        body: String,
+        pub body: String,
     }
 
     pub function not_found() -> Int { 404 }
@@ -89,6 +89,36 @@ fn a_package_import_checks_member_visibility() {
 
         function run() -> Int { 1 }
     "#});
+    assert_eq!(codes(&analyzed), vec![Code::PrivateMember]);
+}
+
+#[test]
+fn struct_fields_are_private_outside_their_file() {
+    let analyzed = Analyzed::package(
+        &[
+            ("/app/package.nv", ""),
+            (
+                "/app/src/cell.nv",
+                indoc! {r#"
+                    pub struct Cell {
+                        pub value: Int,
+                        sealed: Int = 0,
+                    }
+                "#},
+            ),
+            (
+                "/app/src/main.nv",
+                indoc! {r#"
+                    #![scope::import(cell, types: [Cell])]
+
+                    function leak(_ cell: Cell) -> Int {
+                        cell.sealed
+                    }
+                "#},
+            ),
+        ],
+        "/app",
+    );
     assert_eq!(codes(&analyzed), vec![Code::PrivateMember]);
 }
 

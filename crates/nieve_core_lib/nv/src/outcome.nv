@@ -102,9 +102,9 @@ pub enum Cause<E> {
 }
 
 pub struct DefectInfo {
-    message: String,
+    pub message: String,
 }
 
 pub struct Cancellation {
-    reason: String,
+    pub reason: String,
 }

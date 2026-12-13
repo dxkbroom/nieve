@@ -109,7 +109,8 @@ module.exports = grammar({
       repeat($.annotation), 'function', field('name', $._identifier),
       optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list), '->', field('return_type', $.type_name),
-      optional($._effect_clause), optional(field('constraints', $.constraints)), ';',
+      optional($._effect_clause), optional(field('constraints', $.constraints)),
+      choice(field('body', $.block), ';'),
     ),
 
     associated_type_declaration: $ => seq(
@@ -117,7 +118,7 @@ module.exports = grammar({
     ),
     associated_effect_declaration: $ => seq('effect', field('name', $._identifier), ';'),
     associated_effect: $ => seq(
-      'effect', field('name', $._identifier), '=', optional(field('value', $.effect_set)), ';',
+      'effect', field('name', $._identifier), '=', optional(field('value', $.effect_specification)), ';',
     ),
 
     // The subject names a trait or an operation; name resolution decides which.
@@ -180,6 +181,7 @@ module.exports = grammar({
 
     struct_field: $ => seq(
       repeat($.annotation),
+      optional(field('visibility', 'pub')),
       optional(field('mutability', choice('let', 'var'))),
       field('name', $._identifier), ':', field('type', $.type_name),
       optional(seq('=', field('default', $._expression))),
@@ -303,7 +305,12 @@ module.exports = grammar({
       '=', field('value', $._expression), ';',
     ),
 
-    assignment: $ => seq(field('target', choice($._identifier, $.implicit_parameter, $.field_expression)), '=', field('value', $._expression), ';'),
+    assignment: $ => seq(
+      field('target', choice($._identifier, 'self', $.implicit_parameter, $.field_expression)),
+      '=',
+      field('value', $._expression),
+      ';',
+    ),
 
     expression_statement: $ => seq(field('value', $._expression), ';'),
 

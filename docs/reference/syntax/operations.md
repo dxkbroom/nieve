@@ -157,10 +157,15 @@ of a non-generic parameter of the overload. A package that declares `Money` can 
 ## Bundled operations
 
 - The prelude includes `add`, `subtract`, `divide`, and `less_than` for `Int64`, also known as
-  `Int`.
-- Import `multiply` for `Int64` and `equals` for `Int64`, `Bool`, and `String` from `nv::op`. The
-  `Int64` providers live in `nv::num`, the `Bool` provider in `nv::core`, and the `String` providers
-  in `nv::text`.
+  `Int`. The same verbs also cover `Float` (`Float64`), `UInt` (`UInt64`), and `Byte` (`UInt8`).
+- Import `multiply` and `equals` for those widths, plus `Bool` and `String`, from `nv::op`. The
+  numeric providers live in `nv::num`, the `Bool` provider in `nv::core`, and the `String`
+  providers in `nv::text`.
+- Integer overflow traps by default. Import `wrapping_add` / `wrapping_subtract` /
+  `wrapping_multiply` for wraparound, or `checked_add` / `checked_subtract` /
+  `checked_multiply` for `Option` results. See [numeric literals](numeric.md#arithmetic-overflow).
+- Compound updates are inherent methods (`add_assign`, `Bool.toggle`), not symbolic `+=`.
+  See [mutation](mutation.md#compound-updates).
 - `concat` joins two strings or two lists of the same element type. Three or more `concat`
   calls on strings report `nv::semantic::concat_chain`; write one interpolated literal instead.
 - `interpolate` is the operation behind `\(value)` in a string. Its receiver is the literal's
@@ -173,7 +178,28 @@ The frontend checks these signatures. See [numeric literals](numeric.md) for the
 types and aliases.
 
 The bundled `equals(left, right)` operation uses the receiver’s `nv::op::Equatable`
-conformance via `#[op::provided_by(Equatable)]`. A `Hashable` value writes the parts its
-equality compares into a hasher with `value.hash(into: &hasher)`, and `nv::op::hash_of(value)`
-returns a hash that agrees with its equality. Hash-based [collections](collection.md)
-declare a `Hashable` bound on keys or elements.
+conformance via `#[op::provided_by(Equatable)]`. `less_than` links to `Ordered` the same way.
+A `Hashable` value writes the parts its equality compares into a hasher with
+`value.hash(into: &hasher)`, and `nv::op::hash_of(value)` returns a hash that agrees with its
+equality. Hash-based [collections](collection.md) declare a `Hashable` bound on keys or
+elements.
+
+## Bounds
+
+A type-parameter constraint can name either a trait or an operation:
+
+- `when T: nv::op::Ordered` (or `Equatable`) makes that trait’s methods available on `T`, and
+  operations linked with `#[op::provided_by(...)]` resolve for `T` as well (`less_than`,
+  `equals`).
+- `when T: add` names the operation itself. Free `add(a, b)` and the method spelling `a.add(b)`
+  both type-check for `T`; a concrete call such as `add(1, 2)` still uses the `Int` overload.
+
+```nieve
+function max_of<T>(_ a: T, _ b: T) -> T when T: nv::op::Ordered {
+    if less_than(a, b) { b } else { a }
+}
+
+function sum_of<T>(_ a: T, _ b: T) -> T when T: add {
+    a.add(b)
+}
+```

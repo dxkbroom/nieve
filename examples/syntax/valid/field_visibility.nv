@@ -1,0 +1,4 @@
+struct Counter {
+    pub var count: Int = 0,
+    let secret: Int = 7,
+}

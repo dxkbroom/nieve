@@ -1,0 +1,15 @@
+function nest(_ value: Option<Int>) -> Option<Option<Int>> {
+    value.map(Option::Some)
+}
+
+function nest_shorthand(_ value: Option<Int>) -> Option<Option<Int>> {
+    value.map({ x -> .Some(x) })
+}
+
+function nest_result(_ value: Result<Int, String>) -> Result<Result<Int, String>, String> {
+    value.map(Result::Ok)
+}
+
+function nest_result_lambda(_ value: Result<Int, String>) -> Result<Result<Int, String>, String> {
+    value.map({ x -> .Ok(x) })
+}

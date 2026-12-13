@@ -234,6 +234,10 @@
           {
             "type": "implicit_parameter",
             "named": true
+          },
+          {
+            "type": "self",
+            "named": false
           }
         ]
       },
@@ -384,7 +388,7 @@
         "required": false,
         "types": [
           {
-            "type": "effect_set",
+            "type": "effect_specification",
             "named": true
           }
         ]
@@ -5521,6 +5525,16 @@
             "named": true
           }
         ]
+      },
+      "visibility": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "pub",
+            "named": false
+          }
+        ]
       }
     },
     "children": {
@@ -5655,6 +5669,16 @@
     "type": "trait_method",
     "named": true,
     "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
       "constraints": {
         "multiple": false,
         "required": false,

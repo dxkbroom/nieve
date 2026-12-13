@@ -690,8 +690,8 @@ fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
         probe("hover", "-> RetryPolicy", 3)["contents"]["value"],
         indoc! {r#"
             pub struct RetryPolicy {
-                let max_attempts: Int = 3,
-                var delay_ms: Int = STANDARD_RETRY_DELAY_MS,
+                pub let max_attempts: Int = 3,
+                pub var delay_ms: Int = STANDARD_RETRY_DELAY_MS,
             }"#}
     );
     let hover = probe("hover", "add(policy.delay_ms", 0);
@@ -1802,6 +1802,14 @@ fn run_reports_exit_status_and_failures() {
     assert_eq!(
         run_example("examples/run/divide_by_zero.nv", &[]),
         ("5\n".into(), "error: division by zero\n".into(), Some(1))
+    );
+    assert_eq!(
+        run_example("examples/run/integer_overflow.nv", &[]),
+        (
+            "-9223372036854775808\nnone\n".into(),
+            "error: integer overflow\n".into(),
+            Some(1)
+        )
     );
     assert_eq!(
         run_example("examples/run/unsupported_lambda.nv", &[]),

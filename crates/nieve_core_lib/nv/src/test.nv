@@ -6,7 +6,7 @@
 
 #[meta::doc(#:md("A span of time. Attribute durations such as `timeout:` take this type."))]
 pub struct Duration {
-    millis: Int,
+    pub millis: Int,
 }
 
 #[meta::doc(#:md("How long a fixture value lives."))]

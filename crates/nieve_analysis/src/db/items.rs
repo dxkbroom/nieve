@@ -244,6 +244,7 @@ fn item_body_ranges(db: &dyn Db, file: SourceFile) -> Vec<Range<usize>> {
             ast::Item::Struct(item) => item.initializers.iter().for_each(add),
             ast::Item::InherentImpl(item) => item.functions.iter().for_each(add),
             ast::Item::Impl(item) => item.functions.iter().for_each(add),
+            ast::Item::Trait(item) => item.methods.iter().for_each(add),
             _ => {}
         }
     }
@@ -369,6 +370,7 @@ fn strip_bodies(item: &mut ast::Item) {
         ast::Item::Struct(item) => item.initializers.iter_mut().for_each(strip_body),
         ast::Item::InherentImpl(item) => item.functions.iter_mut().for_each(strip_body),
         ast::Item::Impl(item) => item.functions.iter_mut().for_each(strip_body),
+        ast::Item::Trait(item) => item.methods.iter_mut().for_each(strip_body),
         _ => {}
     }
 }
@@ -419,6 +421,11 @@ fn for_each_body(ast: &mut ast::SourceFile, visit: &mut dyn FnMut(&mut ast::Bloc
             ast.impls
                 .iter_mut()
                 .flat_map(|item| item.functions.iter_mut()),
+        )
+        .chain(
+            ast.traits
+                .iter_mut()
+                .flat_map(|item| item.methods.iter_mut()),
         );
     for function in functions {
         if let Some(body) = &mut function.body {

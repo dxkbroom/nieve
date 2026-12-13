@@ -15,6 +15,13 @@ pub impl nv::op::Equatable for Bool {
     function equals(self, _ rhs: Bool) -> Bool;
 }
 
+impl Bool {
+    #[meta::doc(#:md("Flips this boolean in place."))]
+    pub function toggle(var self) -> Unit {
+        self = not(self);
+    }
+}
+
 #[meta::doc(#:md("The result type of a block with no final expression."))]
 #[compiler::primitive("unit")]
 pub type Unit;

@@ -1,0 +1,13 @@
+// Overflowing `add` is a defect; wrapping and checked forms stay defined.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(nv::op, members: [wrapping_add, checked_add])]
+
+function main() -> Unit {
+    let max = 9_223_372_036_854_775_807;
+    println(wrapping_add(max, 1));
+    match checked_add(max, 1) {
+        .Some(value) -> println(value),
+        .None -> println("none"),
+    };
+    println(add(max, 1));
+}
