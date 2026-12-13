@@ -1,4 +1,4 @@
-//! Declaration formatting. Refined further on `fmt/02-declarations`.
+//! Declaration formatting: callables, types, attributes, and imports.
 
 use tree_sitter::Node;
 
@@ -16,7 +16,7 @@ pub(super) fn format<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'
         | "inherent_impl" => format_type_body(ctx, node),
         "enum_variant" => format_enum_variant(ctx, node),
         "struct_field" | "enum_field" => format_parameter(ctx, node),
-        "annotation" | "inner_annotation" => ctx.format_children_default(node),
+        "annotation" | "inner_annotation" => format_annotation(ctx, node),
         "type_declaration"
         | "const_declaration"
         | "operation_declaration"
@@ -33,36 +33,78 @@ pub(super) fn format<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'
 
 fn format_callable<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>) -> Doc {
     let children: Vec<_> = substantive_children(node).collect();
-    let mut parts = Vec::new();
+    let mut header = Vec::new();
+    let mut clauses = Vec::new();
+    let mut body = Doc::Nil;
+    let mut seen_params = false;
+
     for (index, child) in children.iter().copied().enumerate() {
+        let text = ctx.text(child);
+        if child.kind() == "block" {
+            body = Doc::concat([Doc::space(), ctx.format_node(child)]);
+            continue;
+        }
+        if matches!(text, "throws" | "effects" | "requires" | "when")
+            || matches!(
+                child.kind(),
+                "requires_clause" | "constraints" | "effect_specification"
+            )
+            || (seen_params
+                && matches!(child.kind(), "type_name")
+                && children
+                    .get(index.wrapping_sub(1))
+                    .is_some_and(|previous| matches!(ctx.text(*previous), "throws")))
+        {
+            if !clauses.is_empty() || matches!(text, "throws" | "effects" | "requires" | "when") {
+                // clause keywords start a new soft-break unit
+            }
+            if matches!(text, "throws" | "effects" | "requires" | "when") {
+                if !clauses.is_empty() || !header.is_empty() {
+                    clauses.push(Doc::Line);
+                }
+                clauses.push(ctx.format_token(child));
+                continue;
+            }
+            if !clauses.is_empty() {
+                clauses.push(Doc::space());
+            }
+            if child.is_named() {
+                clauses.push(ctx.format_node(child));
+            } else {
+                clauses.push(ctx.format_token(child));
+            }
+            continue;
+        }
+
         if index > 0 {
             let previous = children[index - 1];
             if child.kind() == "annotation" || previous.kind() == "annotation" {
-                parts.push(Doc::HardLine);
-            } else if child.kind() == "block" {
-                parts.push(Doc::space());
-            } else if matches!(
-                ctx.text(child),
-                "->" | "throws" | "effects" | "requires" | "when"
-            ) {
-                parts.push(Doc::Line);
+                header.push(Doc::HardLine);
             } else if matches!(
                 child.kind(),
                 "parameter_list" | "type_parameters" | "callable_parameters"
-            ) || matches!(ctx.text(child), "(" | ")" | "<" | ">" | ";" | ",")
+            ) || matches!(text, "(" | ")" | "<" | ">" | ";" | ",")
             {
                 // glued
             } else {
-                parts.push(Doc::space());
+                header.push(Doc::space());
             }
         }
+        if child.kind() == "parameter_list" {
+            seen_params = true;
+        }
         if child.is_named() {
-            parts.push(ctx.format_node(child));
+            header.push(ctx.format_node(child));
         } else {
-            parts.push(ctx.format_token(child));
+            header.push(ctx.format_token(child));
         }
     }
-    Doc::group(Doc::concat(parts))
+
+    Doc::group(Doc::concat([
+        Doc::concat(header),
+        Doc::concat(clauses),
+        body,
+    ]))
 }
 
 fn format_parameter_list<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>) -> Doc {
@@ -89,6 +131,13 @@ fn format_parameter<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'t
                     parts.push(Doc::text(other));
                 }
             }
+            continue;
+        }
+        if child.kind() == "annotation" {
+            if !parts.is_empty() {
+                parts.push(Doc::space());
+            }
+            parts.push(ctx.format_node(child));
             continue;
         }
         if pending_colon {
@@ -135,9 +184,6 @@ fn format_type_body<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'t
                         inner.push(Doc::HardLine);
                     }
                     inner.push(ctx.format_node(body));
-                    // Struct/enum field lists already carry commas in source; the broken body
-                    // prints one member per line and restores a trailing comma where the grammar
-                    // allows it (`repeat(seq(field, ','))` plus an optional final field).
                     if needs_field_comma(node, body) {
                         inner.push(Doc::text(","));
                     }
@@ -209,6 +255,19 @@ fn format_enum_variant<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node
         if child.is_named() {
             parts.push(ctx.format_node(child));
         } else if child.kind() != "," {
+            parts.push(ctx.format_token(child));
+        }
+    }
+    Doc::concat(parts)
+}
+
+fn format_annotation<'a, 'tree>(ctx: &mut FormatContext<'a, 'tree>, node: Node<'tree>) -> Doc {
+    // Keep `#[path(...)]` compact; argument lists still break through their own formatter.
+    let mut parts = Vec::new();
+    for child in substantive_children(node) {
+        if child.is_named() {
+            parts.push(ctx.format_node(child));
+        } else {
             parts.push(ctx.format_token(child));
         }
     }
