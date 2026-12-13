@@ -23,7 +23,7 @@ mod signatures;
 pub use crate::eval::text_intrinsics::{
     TextIntrinsicError, TextIntrinsicValue, apply_text_intrinsic, is_text_intrinsic,
 };
-pub use bodies::function_body;
+pub use bodies::{function_body, function_run_source};
 pub use diagnostics::{
     FileDiagnostics, file_diagnostics, file_diagnostics_before_lints, package_diagnostics,
 };
@@ -43,7 +43,10 @@ pub use ide::{
 pub use items::{ItemId, ItemTree, item_ast, item_tree};
 pub use lookup::{items_named, methods_named, operation_overloads};
 pub use nieve_syntax::ProjectPermission;
-pub use run::{AssertionReport, Host, RunError, RunLimits, RunValue, run_entry};
+pub use run::{
+    AssertionReport, Host, RunError, RunLimits, RunValue, run_entry, runtime_debug,
+    runtime_equality_failure,
+};
 pub use signatures::{
     CallableKey, CallableKind, EnumData, EnumId, EnumKey, FieldData, FunctionId, FunctionSignature,
     ModuleId, ModuleScope, ParameterSignature, StructData, StructId, StructKey, VariantData,

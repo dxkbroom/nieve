@@ -1,0 +1,14 @@
+#![scope::import(sys::io, members: [println])]
+
+pub struct Broken {
+    code: Int,
+}
+
+function fail_inside() -> Int throws Broken {
+    throw(Broken(code: 42))
+}
+
+function main() -> Unit throws Broken {
+    println("before");
+    println(fail_inside());
+}

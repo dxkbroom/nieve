@@ -1,0 +1,23 @@
+#![scope::import(nv::test, members: [test, assert, assert_eq, check, check_eq, fail])]
+#![scope::import(nv::op, members: [equals])]
+
+#[test]
+function condition_details() -> Unit {
+    assert(equals(5, 7), "numbers should match")
+}
+
+#[test]
+function equality_details() -> Unit {
+    assert_eq("first\nsecond", "first\nthird")
+}
+
+#[test]
+function soft_details() -> Unit {
+    check_eq([1, 2, 3], [1, 4, 3]);
+    check(false, "second soft failure")
+}
+
+#[test]
+function explicit_failure() -> Unit {
+    fail("stopped")
+}

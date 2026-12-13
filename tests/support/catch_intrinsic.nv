@@ -1,0 +1,24 @@
+#![scope::import(sys::io, members: [println])]
+
+function fail_inside() -> Int throws String {
+    throw("bad")
+}
+
+function recover() -> Int {
+    let result = try { fail_inside() };
+    match result {
+        .Ok(value) -> value,
+        .Err(message) -> {
+            println(message);
+            7
+        },
+    }
+}
+
+function main() -> Unit {
+    let result = try { recover() };
+    match result {
+        .Ok(value) -> println(value),
+        .Err(_) -> println("outer handler ran"),
+    };
+}

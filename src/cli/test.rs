@@ -191,6 +191,12 @@ fn run_selected(
     let mut skipped = 0usize;
     let mut todo = 0usize;
     let started = Instant::now();
+    // Differential coverage uses both engines until the tree oracle is frozen.
+    let run = if std::env::var_os("NIEVE_TEST_VM").is_some_and(|value| value == "1") {
+        Snapshot::run_vm
+    } else {
+        Snapshot::run
+    };
     let mut host = TestHost;
     let mut checked_files = std::collections::HashMap::<usize, Option<String>>::new();
 
@@ -243,7 +249,8 @@ fn run_selected(
         }
 
         let timer = Instant::now();
-        let outcome = snapshot.run(
+        let outcome = run(
+            snapshot,
             package,
             file,
             &test.function,

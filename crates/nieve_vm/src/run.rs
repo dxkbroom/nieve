@@ -9,23 +9,29 @@ use std::sync::{Arc, Mutex};
 
 use fusevm::{Frame, NumOp, VM, VMResult, Value};
 use nieve_analysis::db::{
-    CallableKey, Host, RunError, RunLimits, RunValue, TextIntrinsicError, TextIntrinsicValue,
-    apply_text_intrinsic,
+    AssertionReport, CallableKey, Host, RunError, RunLimits, RunValue, TextIntrinsicError,
+    TextIntrinsicValue, apply_text_intrinsic, runtime_debug, runtime_equality_failure,
 };
 use nieve_ir::HirFunction;
-use nieve_ir::ir::{IrBinaryOp, IrModule};
+use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
 use crate::chunk::{
-    CallDescriptor, CompiledChunk, NV_FIELD, NV_HOST_CALL, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_TAG,
-    NV_NUMERIC, NV_RECORD, NV_SCALAR_OBJECT, NV_VARIANT, NumericExtension, ScalarObject,
-    lower_module,
+    CallDescriptor, CompiledChunk, NV_BEGIN_CATCH, NV_END_CATCH, NV_FIELD, NV_HOST_CALL,
+    NV_LIST_GET, NV_LIST_LEN, NV_MATCH_TAG, NV_NUMERIC, NV_RECORD, NV_SCALAR_OBJECT, NV_THROW,
+    NV_VARIANT, NumericExtension, ScalarObject, lower_module,
 };
 
 #[derive(Default)]
 struct PendingHost {
     descriptor: usize,
     args: Vec<Value>,
+}
+
+struct ActiveCatch {
+    ip: usize,
+    frame_depth: usize,
+    stack_height: usize,
 }
 
 /// Compile HIR functions into a chunk.
@@ -51,6 +57,7 @@ pub fn run_compiled(
     arguments: Vec<RunValue>,
     host: &mut dyn Host,
     host_keys: &HashMap<String, CallableKey>,
+    sources: &HashMap<String, (usize, &str)>,
     limits: RunLimits,
 ) -> Result<RunValue, RunError> {
     let name_idx = *compiled
@@ -66,6 +73,10 @@ pub fn run_compiled(
     let fail: Arc<Mutex<Option<RunError>>> = Arc::new(Mutex::new(None));
     let pending_h = Arc::clone(&pending);
     let fail_h = Arc::clone(&fail);
+    let handlers = Arc::new(Mutex::new(Vec::<ActiveCatch>::new()));
+    let handlers_for_extension = Arc::clone(&handlers);
+    let thrown = Arc::new(Mutex::new(None));
+    let thrown_for_extension = Arc::clone(&thrown);
     let descriptors = compiled.descriptors.clone();
     let objects = Arc::new(Mutex::new(Vec::new()));
     let objects_for_handler = Arc::clone(&objects);
@@ -105,6 +116,27 @@ pub fn run_compiled(
                     vm.request_halt();
                 }
             }
+        }
+        NV_BEGIN_CATCH => match descriptors.get(payload) {
+            Some(CallDescriptor::Catch { ip }) => {
+                handlers_for_extension.lock().unwrap().push(ActiveCatch {
+                    ip: *ip,
+                    frame_depth: vm.frames.len(),
+                    stack_height: vm.stack.len(),
+                });
+            }
+            _ => {
+                *fail_for_handler.lock().unwrap() =
+                    Some(RunError::Failed(format!("bad catch descriptor {payload}")));
+                vm.request_halt();
+            }
+        },
+        NV_END_CATCH => {
+            handlers_for_extension.lock().unwrap().pop();
+        }
+        NV_THROW => {
+            *thrown_for_extension.lock().unwrap() = Some(vm.pop());
+            vm.request_halt();
         }
         NV_HOST_CALL => {
             let argc = payload >> 24;
@@ -149,7 +181,7 @@ pub fn run_compiled(
                 other => other.as_str_cow().into_owned(),
             };
             let scrut = vm.pop();
-            let matched = variant_tag(&scrut).as_deref() == Some(tag.as_str());
+            let matched = variant_tag(&scrut) == Some(tag.as_str());
             vm.push(Value::Bool(matched));
         }
         NV_VARIANT => {
@@ -209,18 +241,36 @@ pub fn run_compiled(
     });
     vm.ip = entry_ip;
 
+    let mut soft_failure = None;
     loop {
         if vm.frames.len() as u16 > limits.depth {
             return Err(RunError::Limit("depth"));
         }
         match vm.run() {
-            VMResult::Ok(value) => return from_fuse_value(&value, &objects.lock().unwrap()),
+            VMResult::Ok(value) => {
+                return match soft_failure {
+                    Some(report) => Err(RunError::Assertion(Box::new(report))),
+                    None => from_fuse_value(&value, &objects.lock().unwrap()),
+                };
+            }
             VMResult::Halted => {
                 if vm.take_budget() {
                     return Err(RunError::Limit("fuel"));
                 }
                 if let Some(error) = fail.lock().unwrap().take() {
                     return Err(error);
+                }
+                if let Some(value) = thrown.lock().unwrap().take() {
+                    let handler = handlers.lock().unwrap().pop();
+                    if let Some(handler) = handler {
+                        vm.frames.truncate(handler.frame_depth);
+                        vm.stack.truncate(handler.stack_height);
+                        vm.push(value);
+                        vm.ip = handler.ip;
+                        vm.clear_halt();
+                        continue;
+                    }
+                    return Err(throw_error(&value));
                 }
                 let request = pending.lock().unwrap().take();
                 if let Some(PendingHost { descriptor, args }) = request {
@@ -244,7 +294,26 @@ pub fn run_compiled(
                         CallDescriptor::Intrinsic { name } => {
                             run_text_intrinsic(name, args, &mut objects.lock().unwrap())?
                         }
-                        CallDescriptor::Numeric(_) | CallDescriptor::ScalarObject(_) => {
+                        CallDescriptor::Assertion { function, site } => {
+                            let values = {
+                                let objects = objects.lock().unwrap();
+                                args.iter()
+                                    .map(|value| from_fuse_value(value, &objects))
+                                    .collect::<Result<Vec<_>, _>>()?
+                            };
+                            if let Some(report) =
+                                assertion_report(site, sources.get(function).copied(), &values)?
+                            {
+                                if !site.soft {
+                                    return Err(RunError::Assertion(Box::new(report)));
+                                }
+                                soft_failure.get_or_insert(report);
+                            }
+                            Value::Undef
+                        }
+                        CallDescriptor::Numeric(_)
+                        | CallDescriptor::ScalarObject(_)
+                        | CallDescriptor::Catch { .. } => {
                             return Err(RunError::Failed(
                                 "numeric extension parked as a host call".into(),
                             ));
@@ -272,6 +341,103 @@ pub fn run_compiled(
             }
         }
     }
+}
+
+fn assertion_report(
+    site: &AssertionSite,
+    source: Option<(usize, &str)>,
+    values: &[RunValue],
+) -> Result<Option<AssertionReport>, RunError> {
+    let (offset, text) = source.unwrap_or((0, ""));
+    let operand = |index: usize| {
+        let span = site.argument_spans.get(index)?;
+        text.get((offset + span.start)..(offset + span.end))
+            .map(|value| value.trim().to_owned())
+    };
+    let message = |value: Option<&RunValue>| match value {
+        Some(RunValue::String(value)) if !value.is_empty() => Some(value.clone()),
+        _ => None,
+    };
+    let mut report = AssertionReport {
+        message: None,
+        condition: None,
+        left: None,
+        right: None,
+        detail: None,
+        span: (offset + site.span.start)..(offset + site.span.end),
+    };
+    match site.kind {
+        AssertionKind::Condition => {
+            report.message = message(values.first());
+            report.condition = operand(0);
+            let operands = values
+                .iter()
+                .skip(1)
+                .map(|value| format!("  {}", runtime_debug(value)))
+                .collect::<Vec<_>>();
+            if !operands.is_empty() {
+                report.detail = Some(operands.join("\n"));
+            }
+        }
+        AssertionKind::Equality { want_equal } => {
+            let [left, right] = values else {
+                return Err(RunError::Failed(
+                    "invalid equality assertion operands".into(),
+                ));
+            };
+            let Some((left, right, detail)) = runtime_equality_failure(left, right, want_equal)
+            else {
+                return Ok(None);
+            };
+            report.message = Some(
+                if want_equal {
+                    "values are not equal"
+                } else {
+                    "values are equal"
+                }
+                .into(),
+            );
+            report.left = operand(0).map(|source| (source, left));
+            report.right = operand(1).map(|source| (source, right));
+            report.detail = Some(detail);
+        }
+        AssertionKind::Fail => {
+            if let Some(RunValue::String(message)) = values.first() {
+                report.message = Some(message.clone());
+            }
+        }
+        AssertionKind::MissingThrow => report.message = Some("expected a throw".into()),
+    }
+    Ok(Some(report))
+}
+
+fn throw_error(value: &Value) -> RunError {
+    if let (Value::Str(message), Value::Int(start), Value::Int(length)) = (
+        field_get(value, "message"),
+        field_get(value, "start"),
+        field_get(value, "length"),
+    ) && start >= 0
+        && length >= 0
+    {
+        return RunError::Failed(format!("ThrownRange({message:?}, {start}, {length})"));
+    }
+    let message = match value {
+        Value::Str(message) => Some(message.as_ref().clone()),
+        Value::Array(items) => match items.as_slice() {
+            [
+                Value::Status(VARIANT_TAG),
+                Value::Str(tag),
+                _,
+                Value::Str(detail),
+            ] => Some(format!("{tag}: {detail}")),
+            [Value::Status(RECORD_TAG | VARIANT_TAG), Value::Str(tag), ..] => {
+                Some(tag.as_ref().clone())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    RunError::Thrown(message)
 }
 
 fn invalid_numeric_value() -> RunError {
@@ -408,7 +574,9 @@ fn to_text_arg(value: Value, objects: &[ScalarObject]) -> Result<TextIntrinsicVa
             ScalarObject::Char(value) => Text::Char(*value),
             ScalarObject::Bytes(value) => Text::Bytes(value.clone()),
         },
-        value @ Value::Array(_) => Text::Variant(variant_tag(&value).ok_or_else(invalid)?),
+        value @ Value::Array(_) => {
+            Text::Variant(variant_tag(&value).ok_or_else(invalid)?.to_owned())
+        }
         _ => return Err(invalid()),
     })
 }
@@ -448,29 +616,34 @@ fn from_text_result(
     })
 }
 
+// Status values cannot be produced by guest code. They distinguish aggregate layouts
+// from ordinary lists, including lists whose first element happens to be a string.
+const VARIANT_TAG: i32 = 0;
+const RECORD_TAG: i32 = 1;
+
 fn make_variant(tag: String, fields: Vec<(String, Value)>) -> Value {
-    let mut items = vec![Value::Str(std::sync::Arc::new(tag))];
-    for (label, value) in fields {
-        items.push(Value::Str(std::sync::Arc::new(label)));
-        items.push(value);
-    }
-    Value::Array(std::sync::Arc::new(items))
+    make_aggregate(VARIANT_TAG, tag, fields)
 }
 
 fn make_record(type_name: String, fields: Vec<(String, Value)>) -> Value {
-    let mut items = vec![Value::Str(std::sync::Arc::new(format!(
-        "record:{type_name}"
-    )))];
-    for (name, value) in fields {
-        items.push(Value::Str(std::sync::Arc::new(name)));
-        items.push(value);
-    }
-    Value::Array(std::sync::Arc::new(items))
+    make_aggregate(RECORD_TAG, type_name, fields)
 }
 
-fn variant_tag(value: &Value) -> Option<String> {
+fn make_aggregate(kind: i32, name: String, fields: Vec<(String, Value)>) -> Value {
+    let mut items = vec![Value::Status(kind), Value::Str(Arc::new(name))];
+    for (label, value) in fields {
+        items.push(Value::Str(Arc::new(label)));
+        items.push(value);
+    }
+    Value::array(items)
+}
+
+fn variant_tag(value: &Value) -> Option<&str> {
     match value {
-        Value::Array(items) => items.first().map(|v| v.as_str_cow().into_owned()),
+        Value::Array(items) => match items.as_slice() {
+            [Value::Status(VARIANT_TAG), Value::Str(tag), ..] => Some(tag),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -478,18 +651,28 @@ fn variant_tag(value: &Value) -> Option<String> {
 fn field_get(base: &Value, name: &str) -> Value {
     match base {
         Value::Array(items) => {
+            let [
+                Value::Status(RECORD_TAG | VARIANT_TAG),
+                Value::Str(_),
+                fields @ ..,
+            ] = items.as_slice()
+            else {
+                return Value::Undef;
+            };
             let position = name
                 .strip_prefix('_')
                 .and_then(|index| index.parse::<usize>().ok());
-            let mut index = 1;
-            while index + 1 < items.len() {
-                let label = items[index].as_str_cow();
-                if label == name || (label.is_empty() && position == Some((index - 1) / 2)) {
-                    return items[index + 1].clone();
-                }
-                index += 2;
-            }
-            Value::Undef
+            fields
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .enumerate()
+                .find_map(|(index, field)| {
+                    let label = field[0].as_str_cow();
+                    (label == name || (label.is_empty() && position == Some(index)))
+                        .then(|| field[1].clone())
+                })
+                .unwrap_or(Value::Undef)
         }
         Value::Hash(map) => map.get(name).cloned().unwrap_or(Value::Undef),
         _ => Value::Undef,
@@ -552,51 +735,41 @@ fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, 
         }
         Value::Float(v) => RunValue::Float(*v),
         Value::Str(v) => RunValue::String((**v).clone()),
-        Value::Array(items) => {
-            if let Some(Value::Str(tag)) = items.first() {
-                let tag = tag.as_str();
-                if let Some(name) = tag.strip_prefix("record:") {
-                    let mut fields = Vec::new();
-                    let mut index = 1;
-                    while index + 1 < items.len() {
-                        let field = items[index].as_str_cow().into_owned();
-                        fields.push((field, from_fuse_value(&items[index + 1], objects)?));
-                        index += 2;
-                    }
-                    return Ok(RunValue::Record {
-                        name: name.to_owned(),
-                        fields,
-                    });
-                }
-                // Variant encoding: [tag, label, value, ...]
-                if items.len() != 1 || items.iter().skip(1).any(|v| matches!(v, Value::Str(_))) {
-                    let mut arguments = Vec::new();
-                    let mut index = 1;
-                    while index < items.len() {
-                        if index + 1 < items.len() && matches!(&items[index], Value::Str(_)) {
-                            let label = items[index].as_str_cow().into_owned();
-                            let label = if label.is_empty() { None } else { Some(label) };
-                            arguments.push((label, from_fuse_value(&items[index + 1], objects)?));
-                            index += 2;
-                        } else {
-                            arguments.push((None, from_fuse_value(&items[index], objects)?));
-                            index += 1;
-                        }
-                    }
-                    return Ok(RunValue::Variant {
-                        name: tag.to_owned(),
-                        arguments,
-                    });
-                }
-            }
-            RunValue::List(
+        Value::Array(items) => match items.as_slice() {
+            [Value::Status(RECORD_TAG), Value::Str(name), fields @ ..] => RunValue::Record {
+                name: name.as_ref().clone(),
+                fields: fields
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|field| {
+                        Ok((
+                            field[0].as_str_cow().into_owned(),
+                            from_fuse_value(&field[1], objects)?,
+                        ))
+                    })
+                    .collect::<Result<_, RunError>>()?,
+            },
+            [Value::Status(VARIANT_TAG), Value::Str(name), fields @ ..] => RunValue::Variant {
+                name: name.as_ref().clone(),
+                arguments: fields
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|field| {
+                        let label = field[0].as_str_cow();
+                        let label = (!label.is_empty()).then(|| label.into_owned());
+                        Ok((label, from_fuse_value(&field[1], objects)?))
+                    })
+                    .collect::<Result<_, RunError>>()?,
+            },
+            _ => RunValue::List(
                 items
                     .iter()
                     .map(|value| from_fuse_value(value, objects))
                     .collect::<Result<Vec<_>, _>>()?,
-            )
-        }
-        Value::Status(code) => RunValue::Int(i64::from(*code)),
+            ),
+        },
         other => RunValue::Other(format!("{other:?}")),
     })
 }

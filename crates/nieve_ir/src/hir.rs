@@ -99,6 +99,7 @@ pub enum HirExprKind {
     /// `try` wrapping a throwing expression: normal value or typed error edge.
     Try {
         body: Box<HirExpr>,
+        expect_throw: bool,
     },
     /// Call with a target supplied by the checker.
     Call {
@@ -286,7 +287,7 @@ fn dump_expr(out: &mut String, expr: &HirExpr, indent: usize) {
                 dump_expr(out, item, indent + 1);
             }
         }
-        HirExprKind::Try { body } => {
+        HirExprKind::Try { body, .. } => {
             let _ = writeln!(out, "{pad}try");
             dump_expr(out, body, indent + 1);
         }

@@ -172,6 +172,7 @@ fn run_entry_vm(
 
     let mut functions: Vec<HirFunction> = Vec::new();
     let mut host_keys: HashMap<String, CallableKey> = HashMap::new();
+    let mut sources = HashMap::new();
     let mut pending = vec![function];
     let mut seen = HashSet::new();
     while let Some(candidate) = pending.pop() {
@@ -190,6 +191,9 @@ fn run_entry_vm(
                 .iter()
                 .map(|(name, key)| (name.to_string(), key.clone())),
         );
+        if let Some(source) = db::function_run_source(db, candidate) {
+            sources.insert(hir.symbol.to_string(), source);
+        }
         functions.push((**hir).clone());
         pending.extend(
             linked
@@ -207,6 +211,7 @@ fn run_entry_vm(
         arguments,
         host,
         &host_keys,
+        &sources,
         limits,
     )
 }

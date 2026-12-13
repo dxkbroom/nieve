@@ -9,7 +9,7 @@ use nieve_ir::hir::{
 };
 use smol_str::SmolStr;
 
-use super::model::{BodyKey, FunctionInfo, SemanticModel};
+use super::model::{BodyKey, DefKey, FunctionInfo, ItemKind, SemanticModel};
 use super::{FunctionSignature, expression_span};
 use crate::ast::{self, BindingKind, Expr, JumpKind, Statement};
 use crate::eval::{self, Value};
@@ -274,22 +274,6 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             arguments,
             ..
         } => {
-            // `try(expr)` is a compiler-recognized call; keep it first-class so
-            // IR can attach a typed error edge instead of a plain call.
-            if let Expr::Name(name) = callee.as_ref()
-                && name.text.as_str() == "try"
-                && arguments.len() == 1
-                && let Some(ast::Argument {
-                    value: Some(body), ..
-                }) = arguments.first()
-            {
-                return HirExpr {
-                    span,
-                    kind: HirExprKind::Try {
-                        body: Box::new(lower_expr(body, context)),
-                    },
-                };
-            }
             let mut args = Vec::new();
             let (callee_span, callee_name) = match callee.as_ref() {
                 Expr::Name(name) => (name.span.clone(), Some(name.text)),
@@ -313,18 +297,94 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                     args.push(lower_expr(value, context));
                 }
             }
-            // Enum / struct construction through a path call stays a Call when
-            // the checker filled a constructor signature; VariantShorthand covers
-            // `.Name(...)` form. Path-style `Shape::Square(...)` is still Call.
-            let (signature, effects) = call_info(context.model, &callee_span, callee_name);
-            let target = context
+            if let Some(DefKey::Item(owner)) = context
                 .model
-                .effects
+                .references
                 .iter()
-                .chain(&context.model.in_place_effects)
-                .find(|call| call.span == span && call.target.value_errors.is_none())
-                .and_then(|call| (context.resolve_target)(call.target.id))
+                .find(|reference| reference.span == callee_span)
+                .map(|reference| reference.target)
+                && owner.kind == ItemKind::Struct
+                && arguments
+                    .iter()
+                    .all(|argument| argument.label.is_some() && argument.value.is_some())
+            {
+                return HirExpr {
+                    span,
+                    kind: HirExprKind::Record {
+                        type_name: Some(owner.name.as_str().into()),
+                        fields: lower_labeled_fields(arguments, context),
+                    },
+                };
+            }
+            let (signature, effects) = call_info(context.model, &callee_span, callee_name);
+            let resolved = context
+                .model
+                .calls
+                .iter()
+                .find(|call| call.span == callee_span && call.target.value_errors.is_none())
+                .map(|call| call.target.id)
+                .or_else(|| {
+                    context
+                        .model
+                        .effects
+                        .iter()
+                        .chain(&context.model.in_place_effects)
+                        .find(|call| call.span == span && call.target.value_errors.is_none())
+                        .map(|call| call.target.id)
+                })
+                .or_else(|| {
+                    context.model.references.iter().find_map(|reference| {
+                        if reference.span == callee_span
+                            && let DefKey::Function(key) = reference.target
+                        {
+                            Some(BodyKey::Function(key))
+                        } else {
+                            None
+                        }
+                    })
+                });
+            let target = resolved
+                .and_then(|target| (context.resolve_target)(target))
                 .unwrap_or(HirCallTarget::Unsupported(signature));
+            if let HirCallTarget::Intrinsic(hook) = &target
+                && matches!(hook.as_str(), "control.try" | "test.expect_throws")
+                && let [argument] = arguments.as_slice()
+                && let Some(action) = &argument.value
+            {
+                let body = match action {
+                    Expr::Lambda {
+                        parameters, body, ..
+                    } if parameters.is_empty() => lower_block(body, context),
+                    Expr::Name(name) => match context
+                        .model
+                        .references
+                        .iter()
+                        .find(|reference| reference.span == name.span)
+                        .map(|reference| reference.target)
+                    {
+                        Some(DefKey::Function(key)) => HirExpr {
+                            span: name.span.clone(),
+                            kind: HirExprKind::Call {
+                                target: (context.resolve_target)(BodyKey::Function(key))
+                                    .unwrap_or_else(|| {
+                                        HirCallTarget::Unsupported(name.text.to_string())
+                                    }),
+                                arguments: Vec::new(),
+                                effects: Vec::new(),
+                            },
+                        },
+                        _ => lower_expr(action, context),
+                    },
+                    _ => lower_expr(action, context),
+                };
+                return HirExpr {
+                    span,
+                    kind: HirExprKind::Try {
+                        body: Box::new(body),
+                        expect_throw: hook == "test.expect_throws",
+                    },
+                };
+            }
             HirExprKind::Call {
                 target,
                 arguments: args,

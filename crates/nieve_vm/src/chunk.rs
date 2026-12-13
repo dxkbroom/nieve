@@ -13,7 +13,7 @@ use fusevm::{Chunk, ChunkBuilder, Op, Value};
 use nieve_analysis::db::is_text_intrinsic;
 use nieve_base::Name;
 use nieve_ir::hir::{HirCallTarget, HirLiteral};
-use nieve_ir::ir::{IrBinaryOp, IrFunction, IrModule, IrOp};
+use nieve_ir::ir::{AssertionSite, IrBinaryOp, IrFunction, IrModule, IrOp};
 use smol_str::SmolStr;
 
 /// Nieve's extension-op ID block (must stay disjoint from other frontends).
@@ -27,6 +27,9 @@ pub const NV_VARIANT: u16 = NV_EXT_BASE + 5;
 pub const NV_RECORD: u16 = NV_EXT_BASE + 6;
 pub const NV_NUMERIC: u16 = NV_EXT_BASE + 7;
 pub const NV_SCALAR_OBJECT: u16 = NV_EXT_BASE + 8;
+pub const NV_BEGIN_CATCH: u16 = NV_EXT_BASE + 9;
+pub const NV_END_CATCH: u16 = NV_EXT_BASE + 10;
+pub const NV_THROW: u16 = NV_EXT_BASE + 11;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,6 +81,13 @@ pub enum CallDescriptor {
     },
     Numeric(NumericExtension),
     ScalarObject(ScalarObject),
+    Catch {
+        ip: usize,
+    },
+    Assertion {
+        function: String,
+        site: AssertionSite,
+    },
 }
 
 /// Values that need to preserve their type across erased calls and container storage.
@@ -211,6 +221,7 @@ fn lower_function(
 
     let mut block_starts: HashMap<u32, usize> = HashMap::new();
     let mut pending_jumps: Vec<(usize, u32)> = Vec::new();
+    let mut pending_handlers = Vec::new();
 
     for block in &function.blocks {
         let start = builder.current_pos();
@@ -221,6 +232,13 @@ fn lower_function(
             builder.emit(Op::SetSlot(slot), 1);
         }
         for op in &block.ops {
+            if let IrOp::BeginCatch { handler } = op {
+                let id = descriptors.len();
+                descriptors.push(CallDescriptor::Catch { ip: 0 });
+                pending_handlers.push((id, *handler));
+                builder.emit(Op::ExtendedWide(NV_BEGIN_CATCH, id), 1);
+                continue;
+            }
             emit_op(
                 builder,
                 op,
@@ -240,6 +258,13 @@ fn lower_function(
             message: format!("jump to unknown block bb{block_id}"),
         })?;
         builder.patch_jump(op_idx, target);
+    }
+    for (id, handler) in pending_handlers {
+        let ip = *block_starts.get(&handler).ok_or_else(|| ChunkLowerError {
+            function: Some(function.name.to_string()),
+            message: format!("catch handler references unknown block bb{handler}"),
+        })?;
+        descriptors[id] = CallDescriptor::Catch { ip };
     }
     Ok(())
 }
@@ -316,18 +341,26 @@ fn emit_op(
                 builder.emit(Op::Return, 1);
             }
         },
-        IrOp::Call {
-            dest,
-            target,
-            args,
-            ok,
-            err,
-        } => {
-            if err.is_some() || ok.is_some() {
-                // Typed error edges: emit the call as a host/intrinsic that pushes
-                // a tagged result; branching on the tag is deferred to the runner
-                // for throwing host ops. For now lower as a plain call and jump.
+        IrOp::BeginCatch { .. } => unreachable!("catch starts are recorded during block emission"),
+        IrOp::EndCatch => {
+            builder.emit(Op::ExtendedWide(NV_END_CATCH, 0), 1);
+        }
+        IrOp::Assertion { site, arguments } => {
+            for argument in arguments {
+                builder.emit(Op::GetSlot(slot(*argument)?), 1);
             }
+            let descriptor = descriptors.len();
+            descriptors.push(CallDescriptor::Assertion {
+                function: function.to_owned(),
+                site: site.clone(),
+            });
+            builder.emit(
+                Op::ExtendedWide(NV_HOST_CALL, (arguments.len() << 24) | descriptor),
+                1,
+            );
+            builder.emit(Op::Pop, 1);
+        }
+        IrOp::Call { dest, target, args } => {
             for arg in args {
                 builder.emit(Op::GetSlot(slot(*arg)?), 1);
             }
@@ -355,6 +388,7 @@ fn emit_op(
                     let extension = match hook.as_str() {
                         "list_len" => NV_LIST_LEN,
                         "list_get" => NV_LIST_GET,
+                        "control.throw" | "control.throw_report" => NV_THROW,
                         name if is_text_intrinsic(name) => NV_HOST_CALL,
                         _ => {
                             return Err(ChunkLowerError {
@@ -384,11 +418,6 @@ fn emit_op(
             } else {
                 builder.emit(Op::Pop, 1);
             }
-            if let Some(ok) = ok {
-                let jump = builder.emit(Op::Jump(0), 1);
-                pending_jumps.push((jump, *ok));
-            }
-            let _ = err;
         }
         IrOp::Record {
             dest,
@@ -583,6 +612,9 @@ fn intern_descriptor(
         CallDescriptor::Intrinsic { name } => format!("intr:{name}"),
         CallDescriptor::Numeric(extension) => format!("numeric:{extension:?}"),
         CallDescriptor::ScalarObject(value) => format!("scalar:{value:?}"),
+        CallDescriptor::Catch { .. } | CallDescriptor::Assertion { .. } => {
+            unreachable!("source-specific descriptors are not interned")
+        }
     };
     if let Some(&id) = index.get(&key) {
         return id;
@@ -602,6 +634,7 @@ fn op_names(op: &IrOp) -> Vec<Name> {
         | IrOp::List { dest, .. }
         | IrOp::Field { dest, .. } => vec![*dest],
         IrOp::Move { dest, src } => vec![*dest, *src],
+        IrOp::Assertion { arguments, .. } => arguments.clone(),
         IrOp::Call { dest, args, .. } => {
             let mut names = args.clone();
             if let Some(dest) = dest {
@@ -613,7 +646,9 @@ fn op_names(op: &IrOp) -> Vec<Name> {
         IrOp::Jump { args, .. } => args.clone(),
         IrOp::Return { value } => value.iter().copied().collect(),
         IrOp::MatchTag { scrutinee, .. } => vec![*scrutinee],
-        IrOp::FuelCheck | IrOp::Unsupported(_) => Vec::new(),
+        IrOp::FuelCheck | IrOp::Unsupported(_) | IrOp::BeginCatch { .. } | IrOp::EndCatch => {
+            Vec::new()
+        }
     }
 }
 

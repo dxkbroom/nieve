@@ -4,6 +4,7 @@
 //! This stage does not emit FuseVM ops.
 
 use std::fmt::{self, Write};
+use std::ops::Range;
 
 use nieve_base::Name;
 use smol_str::SmolStr;
@@ -42,6 +43,22 @@ pub struct IrLocal {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssertionSite {
+    pub kind: AssertionKind,
+    pub span: Range<usize>,
+    pub argument_spans: Vec<Range<usize>>,
+    pub soft: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssertionKind {
+    Condition,
+    Equality { want_equal: bool },
+    Fail,
+    MissingThrow,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IrOp {
     Literal {
         dest: Name,
@@ -55,10 +72,14 @@ pub enum IrOp {
         dest: Option<Name>,
         target: HirCallTarget,
         args: Vec<Name>,
-        /// Normal successor; `None` means the result stays in `dest`.
-        ok: Option<u32>,
-        /// Error edge; `None` means the call cannot throw in this slice.
-        err: Option<u32>,
+    },
+    BeginCatch {
+        handler: u32,
+    },
+    EndCatch,
+    Assertion {
+        site: AssertionSite,
+        arguments: Vec<Name>,
     },
     /// Integer / float op chosen from static types (D5). `ty` selects the width.
     Binary {
@@ -157,6 +178,7 @@ struct Builder {
     blocks: Vec<IrBlock>,
     current: u32,
     next_temp: u32,
+    catch_depth: usize,
 }
 
 impl Builder {
@@ -165,6 +187,7 @@ impl Builder {
             blocks: Vec::new(),
             current: 0,
             next_temp: 0,
+            catch_depth: 0,
         }
     }
 
@@ -262,6 +285,9 @@ impl Builder {
             HirExprKind::Match { scrutinee, arms } => self.lower_match(scrutinee, arms),
             HirExprKind::Return { value } => {
                 let value = value.as_ref().and_then(|value| self.expr(value));
+                for _ in 0..self.catch_depth {
+                    self.push(IrOp::EndCatch);
+                }
                 self.push(IrOp::Return { value });
                 // Unreachable continuation temp so expression position stays typed.
                 Some(self.temp("ret"))
@@ -307,32 +333,35 @@ impl Builder {
                 self.push(IrOp::List { dest, items });
                 Some(dest)
             }
-            HirExprKind::Try { body } => {
-                // Force an error edge around the body expression when it is a call;
-                // otherwise wrap as a call to the `try` intrinsic.
-                match &body.kind {
-                    HirExprKind::Call {
-                        target,
-                        arguments,
-                        effects,
-                    } => {
-                        let mut effects = effects.clone();
-                        if !effects.iter().any(|effect| effect.starts_with("throws")) {
-                            effects.push("throws _".into());
-                        }
-                        self.lower_call(target, arguments, &effects)
-                    }
-                    _ => {
-                        let value = self.expr(body)?;
-                        Some(value)
-                    }
-                }
+            HirExprKind::Try { body, expect_throw } => {
+                self.lower_try(body, *expect_throw, &expr.span)
             }
             HirExprKind::Call {
-                target,
-                arguments,
-                effects,
+                target, arguments, ..
             } => {
+                if let HirCallTarget::Intrinsic(hook) = target {
+                    let (kind, soft) = match hook.as_str() {
+                        "test.assert" => (Some(AssertionKind::Condition), false),
+                        "test.check" => (Some(AssertionKind::Condition), true),
+                        "test.assert_eq" => {
+                            (Some(AssertionKind::Equality { want_equal: true }), false)
+                        }
+                        "test.check_eq" => {
+                            (Some(AssertionKind::Equality { want_equal: true }), true)
+                        }
+                        "test.assert_ne" => {
+                            (Some(AssertionKind::Equality { want_equal: false }), false)
+                        }
+                        "test.check_ne" => {
+                            (Some(AssertionKind::Equality { want_equal: false }), true)
+                        }
+                        "test.fail" => (Some(AssertionKind::Fail), false),
+                        _ => (None, false),
+                    };
+                    if let Some(kind) = kind {
+                        return self.lower_assertion(kind, soft, arguments, &expr.span);
+                    }
+                }
                 if let HirCallTarget::Intrinsic(hook) = target
                     && hook == "type.widen"
                     && let [argument] = arguments.as_slice()
@@ -355,7 +384,7 @@ impl Builder {
                         self.push(IrOp::Unsupported("builder receiver is not a local".into()));
                         return None;
                     };
-                    let updated = self.lower_call(target, arguments, effects)?;
+                    let updated = self.lower_call(target, arguments)?;
                     self.push(IrOp::Move {
                         dest: *receiver,
                         src: updated,
@@ -383,7 +412,7 @@ impl Builder {
                     });
                     return Some(dest);
                 }
-                self.lower_call(target, arguments, effects)
+                self.lower_call(target, arguments)
             }
             HirExprKind::Field { base, name } => {
                 let base = self.expr(base).unwrap_or_else(|| self.temp("base"));
@@ -402,52 +431,158 @@ impl Builder {
         }
     }
 
-    fn lower_call(
-        &mut self,
-        target: &HirCallTarget,
-        arguments: &[HirExpr],
-        effects: &[String],
-    ) -> Option<Name> {
+    fn lower_call(&mut self, target: &HirCallTarget, arguments: &[HirExpr]) -> Option<Name> {
         let args: Vec<_> = arguments
             .iter()
             .filter_map(|argument| self.expr(argument))
             .collect();
         let dest = self.temp("call");
-        let throws = effects.iter().any(|effect| effect.starts_with("throws"));
-        let (ok, err) = if throws {
-            let ok_name = Name::new("%ok");
-            let err_name = Name::new("%err");
-            let ok = self.new_block(vec![IrLocal {
-                name: ok_name,
-                ty: SmolStr::new_static("any"),
-            }]);
-            let err = self.new_block(vec![IrLocal {
-                name: err_name,
-                ty: SmolStr::new_static("any"),
-            }]);
-            let resume = self.current;
-            self.current = err;
-            self.push(IrOp::Return {
-                value: Some(err_name),
-            });
-            self.current = resume;
-            (Some(ok), Some(err))
-        } else {
-            (None, None)
-        };
         self.push(IrOp::Call {
             dest: Some(dest),
-            target: target.to_owned(),
+            target: target.clone(),
             args,
-            ok,
-            err,
         });
-        if let Some(ok) = ok {
-            self.current = ok;
-            Some(Name::new("%ok"))
+        Some(dest)
+    }
+
+    fn lower_assertion(
+        &mut self,
+        kind: AssertionKind,
+        soft: bool,
+        arguments: &[HirExpr],
+        span: &Range<usize>,
+    ) -> Option<Name> {
+        let site = AssertionSite {
+            kind,
+            span: span.clone(),
+            argument_spans: arguments
+                .iter()
+                .map(|argument| argument.span.clone())
+                .collect(),
+            soft,
+        };
+        if kind == AssertionKind::Condition {
+            let (condition, message) = arguments.split_first()?;
+            let mut operands = Vec::new();
+            let message = match message {
+                [message] => self.expr(message)?,
+                _ => self.unit_value(),
+            };
+            operands.push(message);
+            let condition_value = self.expr(condition)?;
+            let failed = self.new_block(Vec::new());
+            let done = self.new_block(Vec::new());
+            self.push(IrOp::Branch {
+                cond: condition_value,
+                then_block: done,
+                else_block: failed,
+            });
+            self.current = failed;
+            if let HirExprKind::Call { arguments, .. } = &condition.kind {
+                for argument in arguments {
+                    operands.push(self.expr(argument)?);
+                }
+            }
+            self.push(IrOp::Assertion {
+                site,
+                arguments: operands,
+            });
+            self.push(IrOp::Jump {
+                block: done,
+                args: Vec::new(),
+            });
+            self.current = done;
         } else {
-            Some(dest)
+            let operands = arguments
+                .iter()
+                .map(|argument| self.expr(argument))
+                .collect::<Option<_>>()?;
+            self.push(IrOp::Assertion {
+                site,
+                arguments: operands,
+            });
         }
+        Some(self.unit_value())
+    }
+
+    fn unit_value(&mut self) -> Name {
+        let dest = self.temp("unit");
+        self.push(IrOp::Literal {
+            dest,
+            value: HirLiteral::Unit,
+        });
+        dest
+    }
+
+    fn lower_try(
+        &mut self,
+        body: &HirExpr,
+        expect_throw: bool,
+        span: &Range<usize>,
+    ) -> Option<Name> {
+        let error = self.temp("thrown");
+        let handler = self.new_block(vec![IrLocal {
+            name: error,
+            ty: SmolStr::new_static("any"),
+        }]);
+        let result = self.temp("result");
+        let join = self.new_block(vec![IrLocal {
+            name: result,
+            ty: SmolStr::new_static("any"),
+        }]);
+        self.push(IrOp::BeginCatch { handler });
+        self.catch_depth += 1;
+        let value = self.expr(body);
+        self.catch_depth -= 1;
+        self.push(IrOp::EndCatch);
+        if expect_throw {
+            self.push(IrOp::Assertion {
+                site: AssertionSite {
+                    kind: AssertionKind::MissingThrow,
+                    span: span.clone(),
+                    argument_spans: Vec::new(),
+                    soft: false,
+                },
+                arguments: Vec::new(),
+            });
+            let unit = self.unit_value();
+            self.push(IrOp::Jump {
+                block: join,
+                args: vec![unit],
+            });
+            self.current = handler;
+            self.push(IrOp::Jump {
+                block: join,
+                args: vec![error],
+            });
+            self.current = join;
+            return Some(result);
+        }
+        if let Some(value) = value {
+            let success = self.temp("ok");
+            self.push(IrOp::Variant {
+                dest: success,
+                name: Name::new("Ok"),
+                fields: vec![(None, value)],
+            });
+            self.push(IrOp::Jump {
+                block: join,
+                args: vec![success],
+            });
+        }
+        self.current = handler;
+        let failure = self.temp("err");
+        self.push(IrOp::Variant {
+            dest: failure,
+            name: Name::new("Err"),
+            fields: vec![(None, error)],
+        });
+        self.push(IrOp::Jump {
+            block: join,
+            args: vec![failure],
+        });
+        self.current = join;
+        Some(result)
     }
 
     fn lower_match(&mut self, scrutinee: &HirExpr, arms: &[HirMatchArm]) -> Option<Name> {
@@ -651,8 +786,6 @@ impl Builder {
                     dest: Some(len),
                     target: HirCallTarget::Intrinsic("list_len".into()),
                     args: vec![iter],
-                    ok: None,
-                    err: None,
                 });
                 let header = self.new_block(Vec::new());
                 let body_b = self.new_block(Vec::new());
@@ -681,8 +814,6 @@ impl Builder {
                     dest: Some(*name),
                     target: HirCallTarget::Intrinsic("list_get".into()),
                     args: vec![iter, index],
-                    ok: None,
-                    err: None,
                 });
                 let _ = self.expr(body);
                 let one = self.temp("one");
@@ -783,25 +914,19 @@ fn dump_op(out: &mut String, op: &IrOp) {
         IrOp::Move { dest, src } => {
             let _ = writeln!(out, "  {} = {}", dest.as_str(), src.as_str());
         }
-        IrOp::Call {
-            dest,
-            target,
-            args,
-            ok,
-            err,
-        } => {
-            let dest = dest
-                .map(|name| format!("{} = ", name.as_str()))
-                .unwrap_or_default();
-            let args: Vec<_> = args.iter().map(|a| a.as_str().to_owned()).collect();
-            let mut edges = String::new();
-            if let Some(ok) = ok {
-                edges.push_str(&format!(" -> ok bb{ok}"));
-            }
-            if let Some(err) = err {
-                edges.push_str(&format!(", err bb{err}"));
-            }
-            let _ = writeln!(out, "  {dest}call {target}({}){edges}", args.join(", "));
+        IrOp::Call { dest, target, args } => {
+            let dest = dest.map(|name| format!("{name} = ")).unwrap_or_default();
+            let args: Vec<_> = args.iter().map(|name| name.as_str()).collect();
+            let _ = writeln!(out, "  {dest}call {target}({})", args.join(", "));
+        }
+        IrOp::BeginCatch { handler } => {
+            let _ = writeln!(out, "  begin_catch bb{handler}");
+        }
+        IrOp::EndCatch => {
+            let _ = writeln!(out, "  end_catch");
+        }
+        IrOp::Assertion { site, arguments } => {
+            let _ = writeln!(out, "  assert {:?} {arguments:?}", site.kind);
         }
         IrOp::Binary {
             dest,

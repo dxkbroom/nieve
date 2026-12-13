@@ -48,6 +48,16 @@ fn template_file<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<usiz
     }
 }
 
+/// The source text and item offset used to report VM diagnostics.
+pub fn function_run_source<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<(usize, &'db str)> {
+    let source = body_source(db, function)?;
+    let offset = item_start(db, source.file, source.item)?;
+    Some((offset, source.file.text(db)))
+}
+
 /// The body syntax of a callable, in coordinates relative to its owning item. Missing when the
 /// declaration has no body.
 #[salsa::tracked(returns(ref))]

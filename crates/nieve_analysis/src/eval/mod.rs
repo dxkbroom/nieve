@@ -1,6 +1,6 @@
 //! Evaluate checked compile-time expressions without a session, host, or runtime environment.
 
-mod format;
+pub(crate) mod format;
 mod intrinsic;
 pub(crate) mod text_intrinsics;
 

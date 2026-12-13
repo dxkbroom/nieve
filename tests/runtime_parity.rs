@@ -31,44 +31,9 @@ const SKIP: &[(&str, &[u8], &str)] = &[
         "prints the wall clock, so stdout differs between any two runs on either engine",
     ),
     (
-        "term_permissions.nv",
-        &[9],
-        "host calls that pass or return enum values (RunValue variants) are not converted on the VM yet",
-    ),
-    (
-        "process_run.nv",
-        &[9],
-        "host calls that pass or return enum values (RunValue variants) are not converted on the VM yet",
-    ),
-    (
-        "fs_roundtrip.nv",
-        &[9],
-        "enum values returned by host calls (Stat.kind) print as a tag list on the VM; RunValue variants are not converted back yet",
-    ),
-    (
         "shapes.nv",
         &[10, 11],
         "match and for still need pattern and value parity",
-    ),
-    (
-        "greet.nv",
-        &[9],
-        "host output converts the list of two strings into a variant",
-    ),
-    (
-        "tool.nv",
-        &[15],
-        "CLI subcommand enum match not yet covered end-to-end on the VM",
-    ),
-    (
-        "deploy.nv",
-        &[15],
-        "CLI enum/Option/Vec binding is tree-side; VM path not exercised",
-    ),
-    (
-        "nested.nv",
-        &[15],
-        "CLI nesting / subcommands; no runnable main body for the VM",
     ),
 ];
 
@@ -283,4 +248,89 @@ fn text_intrinsics_match_tree_and_vm() {
     let tree = run_engine(path, &[], false);
     assert_eq!(tree.status, Some(0), "{tree:?}");
     assert_eq!(tree, run_engine(path, &[], true));
+}
+
+#[test]
+fn uncaught_error_matches_tree_and_vm() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/throw_intrinsic.nv"
+    ));
+    let tree = run_engine(path, &[], false);
+    assert_eq!(tree.status, Some(1), "{tree:?}");
+    assert_eq!(tree.stdout, "before\n");
+    assert!(tree.stderr.contains("uncaught error: Broken"), "{tree:?}");
+    assert_eq!(tree, run_engine(path, &[], true));
+}
+
+#[test]
+fn vm_unwinds_to_the_nearest_handler() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/catch_intrinsic.nv"
+    ));
+    let vm = run_engine(path, &[], true);
+    assert_eq!(
+        vm,
+        Capture {
+            status: Some(0),
+            stdout: "bad\n7\n".into(),
+            stderr: String::new(),
+        }
+    );
+}
+
+#[test]
+fn test_runner_reports_match_tree_and_vm() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (target, status) in [
+        ("examples/test", 0),
+        ("examples/test/package", 0),
+        ("tests/support/reporting_tests.nv", 1),
+    ] {
+        let tree = run_test_engine(root, target, false, false);
+        assert_eq!(tree.status, Some(status), "{target}: {tree:?}");
+        assert_eq!(tree, run_test_engine(root, target, true, false), "{target}");
+        let tree_list = run_test_engine(root, target, false, true);
+        assert_eq!(tree_list.status, Some(0), "{target}: {tree_list:?}");
+        assert_eq!(
+            tree_list,
+            run_test_engine(root, target, true, true),
+            "{target}: JSON listing"
+        );
+    }
+}
+
+fn run_test_engine(root: &Path, target: &str, vm: bool, list: bool) -> Capture {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nieve"));
+    command.current_dir(root).args(["test", target]);
+    command.env("NIEVE_TEST_VM", if vm { "1" } else { "0" });
+    if list {
+        command.args(["--list", "--format", "json"]);
+    }
+    let output = command.output().expect("spawn nieve test");
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+    let mut normalized = String::new();
+    for line in stdout.lines() {
+        if line.starts_with("Duration  ") {
+            continue;
+        }
+        let line = if line.starts_with("✓ ") || line.starts_with("× ") {
+            line.rsplit_once(" (")
+                .filter(|(_, time)| {
+                    time.strip_suffix("ms)")
+                        .is_some_and(|millis| millis.parse::<f64>().is_ok())
+                })
+                .map_or(line, |(name, _)| name)
+        } else {
+            line
+        };
+        normalized.push_str(line);
+        normalized.push('\n');
+    }
+    Capture {
+        stdout: normalized,
+        stderr: String::from_utf8(output.stderr).expect("UTF-8 stderr"),
+        status: output.status.code(),
+    }
 }
