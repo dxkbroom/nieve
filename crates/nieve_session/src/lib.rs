@@ -25,8 +25,8 @@ use nieve_analysis::{
 use salsa::{Durability, Setter};
 
 pub use nieve_analysis::db::{
-    Host, PackageData, PackageKind, ProjectDiagnostic, RunError, RunLimits, RunValue, SourceFile,
-    WorkspaceData,
+    Host, HostOp, PackageData, PackageKind, ProjectDiagnostic, RunError, RunLimits, RunValue,
+    SourceFile, WorkspaceData,
 };
 pub use nieve_base::VfsPath;
 pub use salsa::Cancelled;

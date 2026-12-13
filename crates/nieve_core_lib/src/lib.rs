@@ -45,6 +45,7 @@ pub const SOURCES: &[(&str, &str)] = &[
         "lang::capability",
         include_str!("../nv/src/lang/capability.nv"),
     ),
+    ("lang::host", include_str!("../nv/src/lang/host.nv")),
     ("test", include_str!("../nv/src/test.nv")),
     (
         "lang::diagnostics::syntax",
@@ -120,6 +121,7 @@ pub const DEVELOPMENT_PATHS: &[&str] = &[
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/lint.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/tooling.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/capability.nv"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/lang/host.nv"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/nv/src/test.nv"),
     concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -189,6 +191,7 @@ pub const RELATIVE_PATHS: &[&str] = &[
     "src/lang/lint.nv",
     "src/lang/tooling.nv",
     "src/lang/capability.nv",
+    "src/lang/host.nv",
     "src/test.nv",
     "src/lang/diagnostics/syntax.nv",
     "src/lang/diagnostics/semantic.nv",

@@ -1,0 +1,9 @@
+// Host-package attributes: stable operation identity and opaque resources.
+
+#[meta::doc(#:md("Where an operation's stable wire name comes from."))]
+#[meta::targets([.Function, .Method])]
+pub attribute op(name: String, since: Int = 1);
+
+#[meta::doc(#:md("Marks a host-owned opaque resource type. Guest code cannot construct one."))]
+#[meta::targets([.Struct])]
+pub attribute resource();

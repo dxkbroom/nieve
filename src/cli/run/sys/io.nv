@@ -2,14 +2,18 @@
 //
 // Each function writes any value: strings as their text, other values in a debug form.
 
+#[host::op(name: "io.print", since: 1)]
 #[meta::doc(#:md("Writes a value to standard output."))]
 pub function print<T>(_ value: T) -> Unit;
 
+#[host::op(name: "io.println", since: 1)]
 #[meta::doc(#:md("Writes a value and a newline to standard output."))]
 pub function println<T>(_ value: T) -> Unit;
 
+#[host::op(name: "io.eprint", since: 1)]
 #[meta::doc(#:md("Writes a value to standard error."))]
 pub function eprint<T>(_ value: T) -> Unit;
 
+#[host::op(name: "io.eprintln", since: 1)]
 #[meta::doc(#:md("Writes a value and a newline to standard error."))]
 pub function eprintln<T>(_ value: T) -> Unit;

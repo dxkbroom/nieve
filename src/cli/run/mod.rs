@@ -55,7 +55,7 @@ const CLI_MODULES: [(&str, &str); 1] = [("api", include_str!("cli/api.nv"))];
     ),
     exit_code(70, "A defect or unsupported construct stopped the run (EX_SOFTWARE)"),
     exit_code(130, "Reserved for SIGINT cancellation"),
-    exit_code(69, "Reserved for a missing host operation (host/07)"),
+    exit_code(69, "The entry reaches a host operation this host does not implement"),
     exit_code(77, "Reserved for Cause::Denied (host/07)")
 )]
 pub(super) struct Run {
@@ -410,6 +410,20 @@ fn execute(
             };
             report_failure(&message, json_errors, 70)
         }
+        Err(RunError::MissingOps(names)) => {
+            let message = if names.len() == 1 {
+                format!(
+                    "missing host operation `{}` (this host does not implement it)",
+                    names[0]
+                )
+            } else {
+                format!(
+                    "missing host operations: {} (this host does not implement them)",
+                    names.join(", ")
+                )
+            };
+            report_failure(&message, json_errors, 69)
+        }
         Err(error) => report_failure(&error.to_string(), json_errors, 1),
     }
 }
@@ -442,6 +456,18 @@ struct Process {
 }
 
 impl Host for Process {
+    fn implemented_ops(&self) -> &[&str] {
+        &[
+            "io.print",
+            "io.println",
+            "io.eprint",
+            "io.eprintln",
+            "env.args",
+            "env.var_or",
+            "process.exit",
+        ]
+    }
+
     fn call(
         &mut self,
         function: &CallableKey,

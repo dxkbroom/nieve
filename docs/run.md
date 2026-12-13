@@ -85,12 +85,21 @@ project as the root tree and `nieve run` dispatches to the selected function.
 | Argument error | 2 |
 | Unsupported construct / defect | 70 |
 | SIGINT (reserved) | 130 |
-| Missing host op / denial (host/07) | 69 / 77 |
+| Missing host operation at preflight | 69 |
+| Denial (reserved, host/07) | 77 |
 
 `--json-errors` prints `{ "error": … }` on stderr for run failures. The `cli::api` host package
 declares `ExitStatus` for `Int` and `Bool`; `nieve run` maps those return shapes today.
 
 ## Host package
 
-Scripts may import `sys::io`, `sys::env` and `sys::process`. `nieve run` implements their bodyless
-functions for the current process. Scripts that use `cli::*` attributes also import `cli::api`.
+Scripts may import `sys::io`, `sys::env` and `sys::process`. Bodyless functions there are host
+operations. Each carries a stable identity with `#[host::op(name:, since:)]` (from
+`nv::lang::host`). Before the entry runs, `nieve run` collects the operations the entry reaches
+(`required_ops`) and refuses to start with exit 69 if any are missing from the host's
+implementation list. Scripts that use `cli::*` attributes also import `cli::api`.
+
+```text
+nieve run examples/run/missing_host_op.nv   # exits 69: process.missing
+nieve run examples/host/ops/declared.nv     # runs implemented ops
+```
