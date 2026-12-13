@@ -1,6 +1,5 @@
 //! Runtime parity between the tree evaluator and FuseVM.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -22,13 +21,7 @@ fn arguments(name: &str) -> &[&str] {
     }
 }
 
-// Gap numbers refer to handoff task 018.
-/// Programs the VM does not run yet (and why). Keep this list in the task report.
-const SKIP: &[(&str, &[u8], &str)] = &[(
-    "time_random.nv",
-    &[21],
-    "prints the wall clock, so stdout differs between any two runs on either engine",
-)];
+const CLOCK_EXAMPLE: &str = "time_random.nv";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Capture {
@@ -63,11 +56,6 @@ fn run_engine(file: &Path, args: &[&str], vm: bool) -> Capture {
 fn examples_run_match_tree_and_vm() {
     let dir = examples_run();
     assert!(dir.is_dir(), "missing {}", dir.display());
-    let mut pending: BTreeMap<_, _> = SKIP
-        .iter()
-        .map(|&(name, gaps, reason)| (name, (gaps, reason)))
-        .collect();
-    assert_eq!(pending.len(), SKIP.len(), "duplicate parity ledger entries");
     let mut ran = 0;
     let mut entries: Vec<_> = std::fs::read_dir(dir)
         .expect("read run examples")
@@ -78,6 +66,9 @@ fn examples_run_match_tree_and_vm() {
 
     for path in entries {
         let name = path.file_name().unwrap().to_str().unwrap();
+        if name == CLOCK_EXAMPLE {
+            continue; // Covered by the separate clock smoke test.
+        }
         let args = arguments(name);
         let tree = run_engine(&path, args, false);
         let expected = match name {
@@ -88,26 +79,21 @@ fn examples_run_match_tree_and_vm() {
             _ => 0,
         };
         assert_eq!(tree.status, Some(expected), "{name}: {tree:?}");
-        if let Some((gaps, reason)) = pending.remove(name) {
-            eprintln!("skip {name}, gaps {gaps:?}: {reason}");
-            continue;
+        if name == "random_seeded.nv" {
+            assert!(tree.stdout.starts_with("true\ntrue\n"), "{tree:?}");
         }
         let vm = run_engine(&path, args, true);
         assert_eq!(tree, vm, "{name}: stdout, stderr or status differs");
         ran += 1;
     }
     assert!(ran > 0, "expected at least one differential program");
-    assert!(
-        pending.is_empty(),
-        "orphaned parity ledger entries: {pending:?}"
-    );
-    eprintln!("differential: ran {ran}, skipped {}", SKIP.len());
+    eprintln!("differential: {ran} exact matches");
 }
 
 #[test]
 fn clock_and_random_output_has_expected_shape() {
     for vm in [false, true] {
-        let output = run_engine(&examples_run().join("time_random.nv"), &[], vm);
+        let output = run_engine(&examples_run().join(CLOCK_EXAMPLE), &[], vm);
         assert_eq!(output.status, Some(0), "{output:?}");
         assert!(output.stderr.is_empty(), "{output:?}");
         let lines: Vec<_> = output.stdout.lines().collect();
