@@ -3251,7 +3251,7 @@ impl SemanticModel {
         arguments: &[Argument],
         slots: &[usize],
         observed_arguments: &[Option<Type>],
-        effect_arguments: &mut Vec<(Name, EffectSet)>,
+        effect_arguments: &mut [(Name, EffectSet)],
         call_span: Range<usize>,
         scope: Scope<'_>,
     ) {
@@ -3727,10 +3727,7 @@ impl SemanticModel {
             let Some(operator) = self.core.effect_operator(application.operator.text) else {
                 self.report(
                     Code::UnknownEffect,
-                    format!(
-                        "unknown effect operator `{}`",
-                        application.operator.text
-                    ),
+                    format!("unknown effect operator `{}`", application.operator.text),
                     application.operator.span.clone(),
                 );
                 return EffectSet::default();

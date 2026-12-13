@@ -375,7 +375,9 @@ mod tests {
             .map(|hint| hint.label.as_str())
             .collect();
         assert!(
-            labels.iter().all(|label| !label.contains("requires logger")),
+            labels
+                .iter()
+                .all(|label| !label.contains("requires logger")),
             "{labels:?}"
         );
     }
@@ -394,10 +396,7 @@ mod tests {
         .into_iter()
         .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
         .collect();
-        assert!(
-            codes.contains(&Code::RequirementProviderType),
-            "{codes:?}"
-        );
+        assert!(codes.contains(&Code::RequirementProviderType), "{codes:?}");
     }
 
     #[test]
@@ -414,9 +413,6 @@ mod tests {
         .into_iter()
         .map(|diagnostic| Code::of(&diagnostic).expect("a declared code"))
         .collect();
-        assert!(
-            codes.contains(&Code::RequirementUnusedProvide),
-            "{codes:?}"
-        );
+        assert!(codes.contains(&Code::RequirementUnusedProvide), "{codes:?}");
     }
 }
