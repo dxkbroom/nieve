@@ -1162,13 +1162,15 @@ function sample() -> Point {
             let analyzed = crate::test_support::Analyzed::source(&source);
             let items = analyzed.completions(offset);
             let signatures: Vec<_> = items.iter().map(|item| item.signature.as_ref()).collect();
-            // `Entry` is `Debug`, so its trait method follows the fields.
+            // `Entry` is `Debug`, `Equatable`, and `Hashable`, so those methods follow the fields.
             assert_eq!(
                 signatures,
                 [
                     "let key: String",
                     "let value: Int",
                     "function debug<K, V>(_ self: Entry<K, V>, into var out: DebugWriter) -> Unit",
+                    "function equals<K, V>(_ self: Entry<K, V>, _ rhs: Entry<K, V>) -> Bool",
+                    "function hash<K, V>(_ self: Entry<K, V>, into var hasher: Hasher) -> Unit",
                 ]
             );
             let (_, hover) = analyzed
