@@ -85,6 +85,7 @@ pub(crate) struct Record {
     pub ty: Type,
     pub builder: usize,
     pub mutable_fields: Vec<bool>,
+    pub public_fields: Vec<bool>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -249,6 +250,11 @@ pub(super) fn collect(
                     .fields
                     .iter()
                     .map(|field| field.mutable)
+                    .collect(),
+                public_fields: declaration
+                    .fields
+                    .iter()
+                    .map(|field| field.public)
                     .collect(),
             });
         }

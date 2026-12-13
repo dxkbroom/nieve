@@ -1,0 +1,12 @@
+pub struct Cell {
+    pub value: Int,
+    sealed: Int = 0,
+}
+
+pub function make(_ value: Int) -> Cell {
+    Cell(value: value, sealed: 1)
+}
+
+pub function sealed_of(_ cell: Cell) -> Int {
+    cell.sealed
+}

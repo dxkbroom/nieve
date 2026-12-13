@@ -292,7 +292,7 @@ pub type Bytes;
 
 #[meta::doc(#:md("Bytes that are not valid UTF-8. `valid_up_to` is the length of the valid prefix."))]
 pub struct Utf8Error {
-    valid_up_to: Int,
+    pub valid_up_to: Int,
 }
 
 pub impl Iterable<Byte> for Bytes {
@@ -1372,7 +1372,7 @@ pub enum SegmentPosition {
 
 #[meta::doc(#:md("A malformed text part: `start` and `length` count decoded characters within it."))]
 pub struct SegmentError {
-    message: String,
-    start: Int,
-    length: Int,
+    pub message: String,
+    pub start: Int,
+    pub length: Int,
 }

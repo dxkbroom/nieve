@@ -181,6 +181,7 @@ module.exports = grammar({
 
     struct_field: $ => seq(
       repeat($.annotation),
+      optional(field('visibility', 'pub')),
       optional(field('mutability', choice('let', 'var'))),
       field('name', $._identifier), ':', field('type', $.type_name),
       optional(seq('=', field('default', $._expression))),

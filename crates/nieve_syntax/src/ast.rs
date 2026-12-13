@@ -301,6 +301,7 @@ pub struct EnumField {
 pub struct Field {
     pub annotations: Vec<Annotation>,
     pub span: Range<usize>,
+    pub public: bool,
     pub name: Option<Text>,
     pub ty: Option<TypeName>,
     pub mutable: bool,

@@ -228,6 +228,12 @@ impl Resolver for BodyResolver<'_> {
         mutable_fields(self.db, self.package, key).as_deref()
     }
 
+    fn field_visible(&self, key: ItemKey, index: usize) -> bool {
+        package_scope(self.db, self.package)
+            .scope
+            .field_visible(key, index, self.lexical_file())
+    }
+
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
         constant(self.db, self.package, self.lexical_file(), name).as_ref()
     }

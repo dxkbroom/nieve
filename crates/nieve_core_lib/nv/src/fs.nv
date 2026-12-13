@@ -3,5 +3,5 @@
 
 #[meta::doc(#:md("A path used to identify a file or other resource."))]
 pub struct Path {
-    value: String,
+    pub value: String,
 }

@@ -3,16 +3,16 @@ pub type FieldRef;
 
 #[compiler::lang("reflected_field")]
 pub struct Field {
-    name: String,
-    type_name: String,
-    index: UInt,
-    identity: FieldRef,
+    pub name: String,
+    pub type_name: String,
+    pub index: UInt,
+    pub identity: FieldRef,
 }
 
 #[compiler::lang("reflected_variant")]
 pub struct Variant {
-    name: String,
-    fields: Vec<Field>,
+    pub name: String,
+    pub fields: Vec<Field>,
 }
 
 #[compiler::intrinsic("reflect.fields")]

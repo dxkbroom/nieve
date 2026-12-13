@@ -144,6 +144,8 @@ pub(crate) trait Resolver: TypeLookup {
     fn function(&self, key: BodyKey) -> &FunctionInfo;
     fn contracts(&self, key: BodyKey) -> Contracts;
     fn mutable_fields(&self, key: ItemKey) -> Option<&[bool]>;
+    /// Whether field `index` of `key` is visible in the current file (`pub` or same file).
+    fn field_visible(&self, key: ItemKey, index: usize) -> bool;
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)>;
     fn pattern_constant(&self, path: Name) -> Option<&(DefKey, Option<Type>)>;
     fn family(&self, name: Name) -> Option<Cow<'_, [BodyKey]>>;
@@ -323,6 +325,10 @@ impl Resolver for PackageResolver<'_> {
         self.package
             .record_by_key(key)
             .map(|record| record.mutable_fields.as_slice())
+    }
+
+    fn field_visible(&self, key: ItemKey, index: usize) -> bool {
+        self.package.field_visible(key, index, self.file)
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
@@ -2400,8 +2406,14 @@ impl PackageScope {
         self.functions[index].body
     }
 
-    fn record_by_key(&self, key: ItemKey) -> Option<&Record> {
+    pub(crate) fn record_by_key(&self, key: ItemKey) -> Option<&Record> {
         self.records.get(*self.record_positions.get(&key)?)
+    }
+
+    pub(crate) fn field_visible(&self, key: ItemKey, index: usize, file: usize) -> bool {
+        self.record_by_key(key).is_some_and(|record| {
+            record.file == file || record.public_fields.get(index).copied().unwrap_or(false)
+        })
     }
 
     pub(crate) fn declared_fields(&self, key: ItemKey) -> Option<Vec<(Name, Type)>> {
@@ -4707,6 +4719,14 @@ impl SemanticModel {
             .enumerate()
             .find(|(_, field)| field.label == Some(name.text))
         {
+            if !scope.resolver.field_visible(key, field) {
+                self.report(
+                    Code::PrivateMember,
+                    format!("field `{}` is private", name.text),
+                    name.span.clone(),
+                );
+                return (None, false);
+            }
             self.references.push(Reference {
                 span: name.span.clone(),
                 target: DefKey::Field {

@@ -116,10 +116,11 @@ pub(crate) fn display<'a>(ast: &'a SourceFile) -> impl Display + 'a {
                 span(&record.span)
             )?;
             for field in &record.fields {
+                let visibility = if field.public { "pub " } else { "" };
                 let keyword = if field.mutable { "var" } else { "let" };
                 writeln!(
                     f,
-                    "    Field {keyword} {} type={}",
+                    "    Field {visibility}{keyword} {} type={}",
                     text(field.name.as_ref()),
                     type_name(field.ty.as_ref())
                 )?;
