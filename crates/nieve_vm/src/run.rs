@@ -8,14 +8,18 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use fusevm::{Frame, NumOp, VM, VMResult, Value};
-use nieve_analysis::db::{CallableKey, Host, RunError, RunLimits, RunValue};
+use nieve_analysis::db::{
+    CallableKey, Host, RunError, RunLimits, RunValue, TextIntrinsicError, TextIntrinsicValue,
+    apply_text_intrinsic,
+};
 use nieve_ir::HirFunction;
 use nieve_ir::ir::{IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
 use crate::chunk::{
     CallDescriptor, CompiledChunk, NV_FIELD, NV_HOST_CALL, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_TAG,
-    NV_NUMERIC, NV_RECORD, NV_VARIANT, NV_WIDE_UINT, NumericExtension, lower_module,
+    NV_NUMERIC, NV_RECORD, NV_SCALAR_OBJECT, NV_VARIANT, NumericExtension, ScalarObject,
+    lower_module,
 };
 
 #[derive(Default)]
@@ -63,8 +67,8 @@ pub fn run_compiled(
     let pending_h = Arc::clone(&pending);
     let fail_h = Arc::clone(&fail);
     let descriptors = compiled.descriptors.clone();
-    let wide = Arc::new(Mutex::new(Vec::new()));
-    let wide_for_handler = Arc::clone(&wide);
+    let objects = Arc::new(Mutex::new(Vec::new()));
+    let objects_for_handler = Arc::clone(&objects);
 
     let mut vm = VM::new(compiled.chunk.clone());
     vm.set_fuel(Some(u64::from(limits.fuel)));
@@ -80,15 +84,15 @@ pub fn run_compiled(
     let pending_for_handler = Arc::clone(&pending_h);
     let fail_for_handler = Arc::clone(&fail_h);
     vm.set_extension_wide_handler(Box::new(move |vm, id, payload| match id {
-        NV_NUMERIC | NV_WIDE_UINT => {
+        NV_NUMERIC | NV_SCALAR_OBJECT => {
             let result = match (id, descriptors.get(payload)) {
                 (NV_NUMERIC, Some(CallDescriptor::Numeric(extension))) => {
                     let right = vm.pop();
                     let left = vm.pop();
-                    numeric_extension(*extension, left, right, &wide_for_handler)
+                    numeric_extension(*extension, left, right, &objects_for_handler)
                 }
-                (NV_WIDE_UINT, Some(CallDescriptor::WideUInt(value))) => {
-                    wide_unsigned(*value, &mut wide_for_handler.lock().unwrap())
+                (NV_SCALAR_OBJECT, Some(CallDescriptor::ScalarObject(value))) => {
+                    alloc_scalar(value.clone(), &mut objects_for_handler.lock().unwrap())
                 }
                 _ => Err(RunError::Failed(format!(
                     "bad numeric descriptor {payload}"
@@ -210,7 +214,7 @@ pub fn run_compiled(
             return Err(RunError::Limit("depth"));
         }
         match vm.run() {
-            VMResult::Ok(value) => return from_fuse_value(&value, &wide.lock().unwrap()),
+            VMResult::Ok(value) => return from_fuse_value(&value, &objects.lock().unwrap()),
             VMResult::Halted => {
                 if vm.take_budget() {
                     return Err(RunError::Limit("fuel"));
@@ -229,18 +233,18 @@ pub fn run_compiled(
                                 RunError::Host(format!("no host binding for `{target}`"))
                             })?;
                             let run_args = {
-                                let wide = wide.lock().unwrap();
+                                let objects = objects.lock().unwrap();
                                 args.iter()
-                                    .map(|value| from_fuse_value(value, &wide))
+                                    .map(|value| from_fuse_value(value, &objects))
                                     .collect::<Result<Vec<_>, _>>()?
                             };
                             let value = host.call(key, run_args).map_err(RunError::Host)?;
                             to_fuse_value(&value)?
                         }
                         CallDescriptor::Intrinsic { name } => {
-                            run_intrinsic(name, &args).map_err(RunError::Failed)?
+                            run_text_intrinsic(name, args, &mut objects.lock().unwrap())?
                         }
-                        CallDescriptor::Numeric(_) | CallDescriptor::WideUInt(_) => {
+                        CallDescriptor::Numeric(_) | CallDescriptor::ScalarObject(_) => {
                             return Err(RunError::Failed(
                                 "numeric extension parked as a host call".into(),
                             ));
@@ -278,7 +282,7 @@ fn numeric_extension(
     extension: NumericExtension,
     left: Value,
     right: Value,
-    wide: &Mutex<Vec<u64>>,
+    objects: &Mutex<Vec<ScalarObject>>,
 ) -> Result<Value, RunError> {
     use IrBinaryOp::*;
     match extension {
@@ -306,9 +310,9 @@ fn numeric_extension(
             }
         }
         NumericExtension::Unsigned(op, max) => {
-            let mut wide = wide.lock().unwrap();
-            let left = unsigned_operand(left, &wide)?;
-            let right = unsigned_operand(right, &wide)?;
+            let mut objects = objects.lock().unwrap();
+            let left = unsigned_operand(left, &objects)?;
+            let right = unsigned_operand(right, &objects)?;
             let result = match op {
                 Add => left.checked_add(right),
                 Sub => left.checked_sub(right),
@@ -322,7 +326,7 @@ fn numeric_extension(
             let result = result
                 .filter(|value| *value <= max)
                 .ok_or(RunError::Arithmetic("integer overflow"))?;
-            wide_unsigned(result, &mut wide)
+            wide_unsigned(result, &mut objects)
         }
         NumericExtension::FloatDivide => {
             let (Value::Float(left), Value::Float(right)) = (left, right) else {
@@ -335,22 +339,26 @@ fn numeric_extension(
 
 // Ordinary unsigned integers fit in the VM's Int value. Values above i64::MAX keep
 // their bits behind an object handle so an erased host parameter can distinguish them.
-fn wide_unsigned(value: u64, wide: &mut Vec<u64>) -> Result<Value, RunError> {
+fn wide_unsigned(value: u64, objects: &mut Vec<ScalarObject>) -> Result<Value, RunError> {
     if let Ok(signed) = i64::try_from(value) {
         return Ok(Value::Int(signed));
     }
-    let id = u32::try_from(wide.len()).map_err(|_| RunError::Limit("value size"))?;
-    wide.push(value);
+    alloc_scalar(ScalarObject::WideUInt(value), objects)
+}
+
+fn alloc_scalar(value: ScalarObject, objects: &mut Vec<ScalarObject>) -> Result<Value, RunError> {
+    let id = u32::try_from(objects.len()).map_err(|_| RunError::Limit("value size"))?;
+    objects.push(value);
     Ok(Value::Obj(id))
 }
 
-fn unsigned_operand(value: Value, wide: &[u64]) -> Result<u64, RunError> {
+fn unsigned_operand(value: Value, objects: &[ScalarObject]) -> Result<u64, RunError> {
     match value {
         Value::Int(value) => u64::try_from(value).map_err(|_| invalid_numeric_value()),
-        Value::Obj(id) => wide
-            .get(id as usize)
-            .copied()
-            .ok_or_else(invalid_numeric_value),
+        Value::Obj(id) => match objects.get(id as usize) {
+            Some(ScalarObject::WideUInt(value)) => Ok(*value),
+            _ => Err(invalid_numeric_value()),
+        },
         _ => Err(invalid_numeric_value()),
     }
 }
@@ -362,19 +370,82 @@ fn checked_int(value: Option<i64>) -> Value {
     }
 }
 
-fn run_intrinsic(name: &str, args: &[Value]) -> Result<Value, String> {
-    match (name, args) {
-        ("string.concat", [Value::Str(a), Value::Str(b)]) => {
-            Ok(Value::Str(std::sync::Arc::new(format!("{a}{b}"))))
+fn run_text_intrinsic(
+    name: &str,
+    arguments: Vec<Value>,
+    objects: &mut Vec<ScalarObject>,
+) -> Result<Value, RunError> {
+    let arguments = arguments
+        .into_iter()
+        .map(|value| to_text_arg(value, objects))
+        .collect::<Result<Vec<_>, _>>()?;
+    let result = apply_text_intrinsic(name, arguments).map_err(|error| match error {
+        TextIntrinsicError::Unsupported => {
+            RunError::Failed(format!("invalid arguments to `{name}`"))
         }
-        ("string.concat", [a, b]) => Ok(Value::Str(std::sync::Arc::new(format!(
-            "{}{}",
-            a.as_str_cow(),
-            b.as_str_cow()
-        )))),
-        ("list_len", _) | ("list_get", _) => Err(format!("intrinsic `{name}` should be sync")),
-        _ => Err(format!("unknown intrinsic `{name}`")),
-    }
+        TextIntrinsicError::MalformedText => RunError::Failed("MalformedText".into()),
+        TextIntrinsicError::ValueLimit => RunError::Limit("value size"),
+    })?;
+    from_text_result(result, objects)
+}
+
+fn to_text_arg(value: Value, objects: &[ScalarObject]) -> Result<TextIntrinsicValue, RunError> {
+    use TextIntrinsicValue as Text;
+    let invalid = || RunError::Failed("invalid text intrinsic operand".into());
+    Ok(match value {
+        Value::Bool(value) => Text::Bool(value),
+        Value::Int(value) => Text::Integer {
+            negative: value.is_negative(),
+            magnitude: u128::from(value.unsigned_abs()),
+        },
+        Value::Float(value) => Text::Float(value),
+        Value::Str(value) => Text::String(Arc::unwrap_or_clone(value)),
+        Value::Obj(id) => match objects.get(id as usize).ok_or_else(invalid)? {
+            ScalarObject::WideUInt(value) => Text::Integer {
+                negative: false,
+                magnitude: u128::from(*value),
+            },
+            ScalarObject::Char(value) => Text::Char(*value),
+            ScalarObject::Bytes(value) => Text::Bytes(value.clone()),
+        },
+        value @ Value::Array(_) => Text::Variant(variant_tag(&value).ok_or_else(invalid)?),
+        _ => return Err(invalid()),
+    })
+}
+
+fn from_text_result(
+    result: TextIntrinsicValue,
+    objects: &mut Vec<ScalarObject>,
+) -> Result<Value, RunError> {
+    use TextIntrinsicValue as Text;
+    Ok(match result {
+        Text::Bool(value) => Value::Bool(value),
+        Text::Integer {
+            negative: false,
+            magnitude,
+        } => {
+            let value = u64::try_from(magnitude).map_err(|_| invalid_numeric_value())?;
+            wide_unsigned(value, objects)?
+        }
+        Text::Integer {
+            negative: true,
+            magnitude,
+        } => {
+            let value = i128::try_from(magnitude).map_err(|_| invalid_numeric_value())?;
+            Value::Int(i64::try_from(-value).map_err(|_| invalid_numeric_value())?)
+        }
+        Text::Float(value) => Value::Float(value),
+        Text::String(value) => Value::Str(Arc::new(value)),
+        Text::Char(value) => alloc_scalar(ScalarObject::Char(value), objects)?,
+        Text::Bytes(value) => alloc_scalar(ScalarObject::Bytes(value), objects)?,
+        Text::List(values) => Value::array(
+            values
+                .into_iter()
+                .map(|value| from_text_result(value, objects))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        Text::Variant(_) => return Err(RunError::Failed("invalid text intrinsic result".into())),
+    })
 }
 
 fn make_variant(tag: String, fields: Vec<(String, Value)>) -> Value {
@@ -462,16 +533,22 @@ fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
     })
 }
 
-fn from_fuse_value(value: &Value, wide: &[u64]) -> Result<RunValue, RunError> {
+fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, RunError> {
     Ok(match value {
         Value::Undef => RunValue::Unit,
         Value::Bool(v) => RunValue::Bool(*v),
         Value::Int(v) => RunValue::Int(*v),
         Value::Obj(id) => {
-            let magnitude = wide.get(*id as usize).ok_or_else(invalid_numeric_value)?;
-            RunValue::Other(format!(
-                "Integer {{ negative: false, magnitude: {magnitude} }}"
-            ))
+            let object = objects
+                .get(*id as usize)
+                .ok_or_else(invalid_numeric_value)?;
+            RunValue::Other(match object {
+                ScalarObject::WideUInt(magnitude) => {
+                    format!("Integer {{ negative: false, magnitude: {magnitude} }}")
+                }
+                ScalarObject::Char(value) => format!("Char({value:?})"),
+                ScalarObject::Bytes(value) => format!("Bytes({value:?})"),
+            })
         }
         Value::Float(v) => RunValue::Float(*v),
         Value::Str(v) => RunValue::String((**v).clone()),
@@ -483,7 +560,7 @@ fn from_fuse_value(value: &Value, wide: &[u64]) -> Result<RunValue, RunError> {
                     let mut index = 1;
                     while index + 1 < items.len() {
                         let field = items[index].as_str_cow().into_owned();
-                        fields.push((field, from_fuse_value(&items[index + 1], wide)?));
+                        fields.push((field, from_fuse_value(&items[index + 1], objects)?));
                         index += 2;
                     }
                     return Ok(RunValue::Record {
@@ -499,10 +576,10 @@ fn from_fuse_value(value: &Value, wide: &[u64]) -> Result<RunValue, RunError> {
                         if index + 1 < items.len() && matches!(&items[index], Value::Str(_)) {
                             let label = items[index].as_str_cow().into_owned();
                             let label = if label.is_empty() { None } else { Some(label) };
-                            arguments.push((label, from_fuse_value(&items[index + 1], wide)?));
+                            arguments.push((label, from_fuse_value(&items[index + 1], objects)?));
                             index += 2;
                         } else {
-                            arguments.push((None, from_fuse_value(&items[index], wide)?));
+                            arguments.push((None, from_fuse_value(&items[index], objects)?));
                             index += 1;
                         }
                     }
@@ -515,7 +592,7 @@ fn from_fuse_value(value: &Value, wide: &[u64]) -> Result<RunValue, RunError> {
             RunValue::List(
                 items
                     .iter()
-                    .map(|value| from_fuse_value(value, wide))
+                    .map(|value| from_fuse_value(value, objects))
                     .collect::<Result<Vec<_>, _>>()?,
             )
         }

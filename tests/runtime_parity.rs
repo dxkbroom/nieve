@@ -273,3 +273,14 @@ fn min_int_divided_by_minus_one_fails_on_both_engines() {
         vm.stderr
     );
 }
+
+#[test]
+fn text_intrinsics_match_tree_and_vm() {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/text_intrinsics.nv"
+    ));
+    let tree = run_engine(path, &[], false);
+    assert_eq!(tree.status, Some(0), "{tree:?}");
+    assert_eq!(tree, run_engine(path, &[], true));
+}

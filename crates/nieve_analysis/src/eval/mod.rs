@@ -2,6 +2,7 @@
 
 mod format;
 mod intrinsic;
+pub(crate) mod text_intrinsics;
 
 use std::{ops::Range, sync::Arc};
 

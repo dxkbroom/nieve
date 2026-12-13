@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use fusevm::{Chunk, ChunkBuilder, Op, Value};
+use nieve_analysis::db::is_text_intrinsic;
 use nieve_base::Name;
 use nieve_ir::hir::{HirCallTarget, HirLiteral};
 use nieve_ir::ir::{IrBinaryOp, IrFunction, IrModule, IrOp};
@@ -25,7 +26,7 @@ pub const NV_MATCH_TAG: u16 = NV_EXT_BASE + 4;
 pub const NV_VARIANT: u16 = NV_EXT_BASE + 5;
 pub const NV_RECORD: u16 = NV_EXT_BASE + 6;
 pub const NV_NUMERIC: u16 = NV_EXT_BASE + 7;
-pub const NV_WIDE_UINT: u16 = NV_EXT_BASE + 8;
+pub const NV_SCALAR_OBJECT: u16 = NV_EXT_BASE + 8;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,7 +77,15 @@ pub enum CallDescriptor {
         name: String,
     },
     Numeric(NumericExtension),
+    ScalarObject(ScalarObject),
+}
+
+/// Values that need to preserve their type across erased calls and container storage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScalarObject {
     WideUInt(u64),
+    Char(char),
+    Bytes(Vec<u8>),
 }
 
 /// Arithmetic whose semantics require a Nieve extension instead of a FuseVM opcode.
@@ -346,7 +355,7 @@ fn emit_op(
                     let extension = match hook.as_str() {
                         "list_len" => NV_LIST_LEN,
                         "list_get" => NV_LIST_GET,
-                        "string.concat" => NV_HOST_CALL,
+                        name if is_text_intrinsic(name) => NV_HOST_CALL,
                         _ => {
                             return Err(ChunkLowerError {
                                 function: Some(function.to_owned()),
@@ -527,13 +536,19 @@ fn push_literal(
             })?;
             builder.emit(Op::LoadInt(n), 1);
         }
-        HirLiteral::WideUInt(value) => {
+        HirLiteral::WideUInt(_) | HirLiteral::Char(_) | HirLiteral::Bytes(_) => {
+            let object = match value {
+                HirLiteral::WideUInt(value) => ScalarObject::WideUInt(*value),
+                HirLiteral::Char(value) => ScalarObject::Char(*value),
+                HirLiteral::Bytes(value) => ScalarObject::Bytes(value.clone()),
+                _ => unreachable!(),
+            };
             let id = intern_descriptor(
                 descriptors,
                 descriptor_index,
-                CallDescriptor::WideUInt(*value),
+                CallDescriptor::ScalarObject(object),
             );
-            builder.emit(Op::ExtendedWide(NV_WIDE_UINT, id), 1);
+            builder.emit(Op::ExtendedWide(NV_SCALAR_OBJECT, id), 1);
         }
         HirLiteral::Float(text) => {
             let n: f64 = text.replace('_', "").parse().map_err(|_| ChunkLowerError {
@@ -567,7 +582,7 @@ fn intern_descriptor(
         CallDescriptor::Function { name } => format!("fn:{name}"),
         CallDescriptor::Intrinsic { name } => format!("intr:{name}"),
         CallDescriptor::Numeric(extension) => format!("numeric:{extension:?}"),
-        CallDescriptor::WideUInt(value) => format!("uint:{value}"),
+        CallDescriptor::ScalarObject(value) => format!("scalar:{value:?}"),
     };
     if let Some(&id) = index.get(&key) {
         return id;

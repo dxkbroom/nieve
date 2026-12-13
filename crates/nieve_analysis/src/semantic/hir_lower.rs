@@ -121,7 +121,7 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
     }
 }
 
-fn numeric_literal(value: Value) -> Option<HirLiteral> {
+fn evaluated_literal(value: Value) -> Option<HirLiteral> {
     match value {
         Value::Integer {
             negative,
@@ -139,6 +139,9 @@ fn numeric_literal(value: Value) -> Option<HirLiteral> {
             }
         }
         Value::Float(bits) => Some(HirLiteral::Float(f64::from_bits(bits).to_string().into())),
+        Value::Char(value) => Some(HirLiteral::Char(value)),
+        Value::Bytes(value) => Some(HirLiteral::Bytes(value)),
+        Value::String(value) => Some(HirLiteral::String(value.into())),
         _ => None,
     }
 }
@@ -152,12 +155,23 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
         }
         Expr::Integer(literal) => HirExprKind::Literal(HirLiteral::Int(literal.text.clone())),
         Expr::Float(literal) => HirExprKind::Literal(HirLiteral::Float(literal.text.clone())),
-        Expr::TypedLiteral { .. } => context
+        Expr::Char(literal) | Expr::Byte(literal) | Expr::Bytes(literal) => {
+            use super::literals::Decoded;
+            match super::literals::decode(&literal.text) {
+                Ok(Decoded::Char(value)) => HirExprKind::Literal(HirLiteral::Char(value)),
+                Ok(Decoded::Byte(value)) => {
+                    HirExprKind::Literal(HirLiteral::Int(value.to_string().into()))
+                }
+                Ok(Decoded::Bytes(value)) => HirExprKind::Literal(HirLiteral::Bytes(value)),
+                _ => HirExprKind::Unsupported(SmolStr::new_static("malformed literal")),
+            }
+        }
+        Expr::TypedLiteral { .. } | Expr::TypedText { .. } => context
             .model
             .literal_calls
             .get(&span)
             .and_then(|call| (context.evaluate)(call.expression(span.clone())).ok())
-            .and_then(numeric_literal)
+            .and_then(evaluated_literal)
             .map_or_else(
                 || HirExprKind::Unsupported(SmolStr::new_static("typed literal")),
                 HirExprKind::Literal,

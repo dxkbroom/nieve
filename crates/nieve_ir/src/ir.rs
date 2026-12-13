@@ -340,6 +340,34 @@ impl Builder {
                     return self.expr(argument);
                 }
                 if let HirCallTarget::Intrinsic(hook) = target
+                    && matches!(
+                        hook.as_str(),
+                        "string_builder.append"
+                            | "string_builder.append_char"
+                            | "string_builder.clear"
+                    )
+                {
+                    let Some(HirExpr {
+                        kind: HirExprKind::Local(receiver),
+                        ..
+                    }) = arguments.first()
+                    else {
+                        self.push(IrOp::Unsupported("builder receiver is not a local".into()));
+                        return None;
+                    };
+                    let updated = self.lower_call(target, arguments, effects)?;
+                    self.push(IrOp::Move {
+                        dest: *receiver,
+                        src: updated,
+                    });
+                    let dest = self.temp("unit");
+                    self.push(IrOp::Literal {
+                        dest,
+                        value: HirLiteral::Unit,
+                    });
+                    return Some(dest);
+                }
+                if let HirCallTarget::Intrinsic(hook) = target
                     && let Some((op, ty)) = classify_binary(hook)
                     && arguments.len() == 2
                 {

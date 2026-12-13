@@ -20,6 +20,9 @@ mod resolver;
 mod run;
 mod signatures;
 
+pub use crate::eval::text_intrinsics::{
+    TextIntrinsicError, TextIntrinsicValue, apply_text_intrinsic, is_text_intrinsic,
+};
 pub use bodies::function_body;
 pub use diagnostics::{
     FileDiagnostics, file_diagnostics, file_diagnostics_before_lints, package_diagnostics,
