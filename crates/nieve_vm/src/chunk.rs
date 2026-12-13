@@ -26,6 +26,8 @@ pub const NV_VARIANT: u16 = NV_EXT_BASE + 5;
 pub const NV_RECORD: u16 = NV_EXT_BASE + 6;
 pub const NV_CHECKED_ADD: u16 = NV_EXT_BASE + 7;
 pub const NV_WRAPPING_ADD: u16 = NV_EXT_BASE + 8;
+pub const NV_INT_DIV: u16 = NV_EXT_BASE + 9;
+pub const NV_INT_REM: u16 = NV_EXT_BASE + 10;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -324,7 +326,8 @@ fn emit_op(
                     "list_get" => NV_LIST_GET,
                     _ => NV_HOST_CALL,
                 };
-                builder.emit(Op::ExtendedWide(ext, id), 1);
+                let payload = (args.len() << 24) | id;
+                builder.emit(Op::ExtendedWide(ext, payload), 1);
             } else {
                 let id = intern_descriptor(
                     descriptors,
@@ -333,7 +336,8 @@ fn emit_op(
                         target: target.clone(),
                     },
                 );
-                builder.emit(Op::ExtendedWide(NV_HOST_CALL, id), 1);
+                let payload = (args.len() << 24) | id;
+                builder.emit(Op::ExtendedWide(NV_HOST_CALL, payload), 1);
             }
             if let Some(dest) = dest {
                 builder.emit(Op::SetSlot(slot(*dest)?), 1);
@@ -434,8 +438,13 @@ fn emit_binary(
     descriptor_index: &mut HashMap<String, usize>,
 ) -> Result<(), ChunkLowerError> {
     let float = ty.as_str() == "Float";
-    let _ = float;
     match op {
+        IrBinaryOp::Div if !float => {
+            builder.emit(Op::ExtendedWide(NV_INT_DIV, 0), 1);
+        }
+        IrBinaryOp::Rem if !float => {
+            builder.emit(Op::ExtendedWide(NV_INT_REM, 0), 1);
+        }
         IrBinaryOp::Add
         | IrBinaryOp::Sub
         | IrBinaryOp::Mul

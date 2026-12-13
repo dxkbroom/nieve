@@ -1,10 +1,13 @@
-//! Run a checked file's entry function with the minimal interpreter.
+//! Run a checked file's entry function with the minimal interpreter or the FuseVM backend.
 
+use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 
 use nieve_analysis::db::{
-    self, FunctionId, FunctionSignature, Host, HostOp, RunError, RunLimits, RunValue,
+    self, CallableKey, FunctionId, FunctionSignature, Host, HostOp, RunError, RunLimits,
+    RunValue,
 };
+use nieve_ir::HirFunction;
 use salsa::Cancelled;
 
 use crate::{PackageData, Snapshot, SourceFile};
@@ -53,6 +56,28 @@ impl Snapshot {
     ) -> Result<Result<Vec<HostOp>, RunError>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
             db::required_ops(&self.db, package, file, entry)
+        }))
+    }
+
+    /// Like [`Self::run`], but lowers HIR → IR → FuseVM chunks and executes on the VM.
+    pub fn run_vm(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+        entry: &str,
+        arguments: Vec<RunValue>,
+        host: &mut dyn Host,
+        limits: RunLimits,
+    ) -> Result<Result<RunValue, RunError>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            let required = db::required_ops(&self.db, package, file, entry)?;
+            let missing = db::missing_ops(&required, host.implemented_ops());
+            if !missing.is_empty() {
+                return Err(RunError::MissingOps(
+                    missing.into_iter().map(|op| op.name).collect(),
+                ));
+            }
+            run_entry_vm(&self.db, package, file, entry, arguments, host, limits)
         }))
     }
 
@@ -124,6 +149,58 @@ impl Snapshot {
             db::run_entry(&self.db, package, file, entry, arguments, host, limits)
         }))
     }
+}
+
+fn run_entry_vm(
+    db: &dyn db::Db,
+    package: PackageData,
+    file: SourceFile,
+    entry: &str,
+    arguments: Vec<RunValue>,
+    host: &mut dyn Host,
+    limits: RunLimits,
+) -> Result<RunValue, RunError> {
+    let function = entry_function(db, package, file, entry)?;
+    let parameter_count = db::function_signature(db, function)
+        .as_ref()
+        .map_or(0, |signature| signature.parameters.len());
+    if arguments.len() != parameter_count {
+        return Err(RunError::InvalidEntry(format!(
+            "`{entry}` takes {parameter_count} parameters; got {}",
+            arguments.len()
+        )));
+    }
+
+    let inputs = &db::package_inputs(db, package).files;
+    let module_id = *inputs
+        .iter()
+        .position(|&input| input == file)
+        .and_then(|index| db::package_modules(db, package).get(index))
+        .ok_or_else(|| RunError::MissingEntry(entry.to_owned()))?;
+    let module_path = module_id.path(db);
+
+    let mut functions: Vec<HirFunction> = Vec::new();
+    let mut host_by_name: HashMap<String, CallableKey> = HashMap::new();
+    for key in db::module_host_calls(db, module_id) {
+        host_by_name.insert(key.name.clone(), key.clone());
+    }
+    for &candidate in db::package_functions(db, package) {
+        let key = candidate.key(db);
+        if key.module != *module_path {
+            continue;
+        }
+        let Some(hir) = db::function_hir(db, candidate).clone() else {
+            // Bodyless (host or intrinsic) — skip; calls go through descriptors.
+            continue;
+        };
+        functions.push((*hir).clone());
+    }
+    if functions.is_empty() {
+        return Err(RunError::MissingEntry(entry.to_owned()));
+    }
+
+    let compiled = nieve_vm::compile_functions(&functions, &host_by_name)?;
+    nieve_vm::run_compiled(&compiled, entry, arguments, host, &host_by_name, limits)
 }
 
 fn entry_parameter_count(

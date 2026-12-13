@@ -1358,6 +1358,7 @@ dependencies = [
  "nieve_analysis",
  "nieve_base",
  "nieve_ir",
+ "nieve_vm",
  "salsa",
 ]
 
@@ -1381,6 +1382,7 @@ version = "0.0.0"
 dependencies = [
  "expect-test",
  "fusevm",
+ "nieve_analysis",
  "nieve_base",
  "nieve_ir",
  "nieve_session",
