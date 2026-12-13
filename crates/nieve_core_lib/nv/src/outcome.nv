@@ -26,6 +26,122 @@ impl<T> Option<T> {
         self,
         _ transform: function(_ value: T) -> U effects F
     ) -> Option<U> effects F;
+
+    #[meta::doc(#:md("Applies `transform` when this is `.Some`, otherwise returns `default`."))]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
+    pub function map_or<U, effect F>(
+        self,
+        default: U,
+        _ transform: function(_ value: T) -> U effects F
+    ) -> U effects F {
+        match self {
+            .Some(value) -> transform(value),
+            .None -> default,
+        }
+    }
+
+    #[meta::doc(#:md("Applies `transform` when this is `.Some`, otherwise calls `default`."))]
+    #[contract::calls_in_place(default, count: .AtMostOnce)]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
+    pub function map_or_else<U, effect F>(
+        self,
+        _ default: function() -> U effects F,
+        _ transform: function(_ value: T) -> U effects F
+    ) -> U effects F {
+        match self {
+            .Some(value) -> transform(value),
+            .None -> default(),
+        }
+    }
+
+    #[meta::doc(#:md("Chains another optional computation when this is `.Some`."))]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
+    pub function and_then<U, effect F>(
+        self,
+        _ transform: function(_ value: T) -> Option<U> effects F
+    ) -> Option<U> effects F {
+        match self {
+            .Some(value) -> transform(value),
+            .None -> .None,
+        }
+    }
+
+    #[meta::doc(#:md("Keeps `.Some` only when `keep` returns true."))]
+    #[contract::calls_in_place(keep, count: .AtMostOnce)]
+    pub function filter<effect F>(
+        self,
+        _ keep: function(_ value: T) -> Bool effects F
+    ) -> Option<T> effects F {
+        match self {
+            .Some(value) -> if keep(value) { .Some(value) } else { .None },
+            .None -> .None,
+        }
+    }
+
+    #[meta::doc(#:md("Returns this value when `.Some`, otherwise calls `other`."))]
+    #[contract::calls_in_place(other, count: .AtMostOnce)]
+    pub function or_else<effect F>(
+        self,
+        _ other: function() -> Option<T> effects F
+    ) -> Option<T> effects F {
+        match self {
+            .Some(value) -> .Some(value),
+            .None -> other(),
+        }
+    }
+
+    #[meta::doc(#:md("Returns the wrapped value, or calls `default` when `.None`."))]
+    #[contract::calls_in_place(default, count: .AtMostOnce)]
+    pub function unwrap_or_else<effect F>(
+        self,
+        _ default: function() -> T effects F
+    ) -> T effects F {
+        match self {
+            .Some(value) -> value,
+            .None -> default(),
+        }
+    }
+
+    #[meta::doc(#:md("Turns `.Some` into `.Ok` and `.None` into `.Err(error)`."))]
+    pub function ok_or<E>(self, _ error: E) -> Result<T, E> {
+        match self {
+            .Some(value) -> .Ok(value),
+            .None -> .Err(error),
+        }
+    }
+
+    #[meta::doc(#:md("Turns `.Some` into `.Ok` and `.None` into `.Err` from `error`."))]
+    #[contract::calls_in_place(error, count: .AtMostOnce)]
+    pub function ok_or_else<E, effect F>(
+        self,
+        _ error: function() -> E effects F
+    ) -> Result<T, E> effects F {
+        match self {
+            .Some(value) -> .Ok(value),
+            .None -> .Err(error()),
+        }
+    }
+
+    #[meta::doc(#:md("Exactly one of the two options is `.Some`; otherwise `.None`."))]
+    pub function xor(self, _ other: Option<T>) -> Option<T> {
+        match self {
+            .Some(value) -> match other {
+                .Some(_) -> .None,
+                .None -> .Some(value),
+            },
+            .None -> other,
+        }
+    }
+}
+
+impl<T> Option<Option<T>> {
+    #[meta::doc(#:md("Collapses one layer of nesting."))]
+    pub function flatten(self) -> Option<T> {
+        match self {
+            .Some(inner) -> inner,
+            .None -> .None,
+        }
+    }
 }
 
 // Either a successful value of type `T` or an error of type `E`.
@@ -55,6 +171,111 @@ impl<T, E> Result<T, E> {
         self,
         _ transform: function(_ error: E) -> F effects X
     ) -> Result<T, F> effects X;
+
+    #[meta::doc(#:md("True when this is `.Ok`."))]
+    pub function is_ok(self) -> Bool {
+        match self {
+            .Ok(_) -> true,
+            .Err(_) -> false,
+        }
+    }
+
+    #[meta::doc(#:md("True when this is `.Err`."))]
+    pub function is_err(self) -> Bool {
+        match self {
+            .Ok(_) -> false,
+            .Err(_) -> true,
+        }
+    }
+
+    #[meta::doc(#:md("The success value as an option."))]
+    pub function ok(self) -> Option<T> {
+        match self {
+            .Ok(value) -> .Some(value),
+            .Err(_) -> .None,
+        }
+    }
+
+    #[meta::doc(#:md("The error value as an option."))]
+    pub function err(self) -> Option<E> {
+        match self {
+            .Ok(_) -> .None,
+            .Err(error) -> .Some(error),
+        }
+    }
+
+    #[meta::doc(#:md("Applies `transform` when `.Ok`, otherwise returns `default`."))]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
+    pub function map_or<U, effect F>(
+        self,
+        default: U,
+        _ transform: function(_ value: T) -> U effects F
+    ) -> U effects F {
+        match self {
+            .Ok(value) -> transform(value),
+            .Err(_) -> default,
+        }
+    }
+
+    #[meta::doc(#:md("Applies `transform` when `.Ok`, otherwise calls `default` with the error."))]
+    #[contract::calls_in_place(default, count: .AtMostOnce)]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
+    pub function map_or_else<U, effect F>(
+        self,
+        _ default: function(_ error: E) -> U effects F,
+        _ transform: function(_ value: T) -> U effects F
+    ) -> U effects F {
+        match self {
+            .Ok(value) -> transform(value),
+            .Err(error) -> default(error),
+        }
+    }
+
+    #[meta::doc(#:md("Chains another fallible computation when this is `.Ok`."))]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
+    pub function and_then<U, effect F>(
+        self,
+        _ transform: function(_ value: T) -> Result<U, E> effects F
+    ) -> Result<U, E> effects F {
+        match self {
+            .Ok(value) -> transform(value),
+            .Err(error) -> .Err(error),
+        }
+    }
+
+    #[meta::doc(#:md("Recovers from `.Err` by calling `transform`."))]
+    #[contract::calls_in_place(transform, count: .AtMostOnce)]
+    pub function or_else<F, effect X>(
+        self,
+        _ transform: function(_ error: E) -> Result<T, F> effects X
+    ) -> Result<T, F> effects X {
+        match self {
+            .Ok(value) -> .Ok(value),
+            .Err(error) -> transform(error),
+        }
+    }
+
+    #[meta::doc(#:md("Returns the success value, or calls `default` with the error."))]
+    #[contract::calls_in_place(default, count: .AtMostOnce)]
+    pub function unwrap_or_else<effect F>(
+        self,
+        _ default: function(_ error: E) -> T effects F
+    ) -> T effects F {
+        match self {
+            .Ok(value) -> value,
+            .Err(error) -> default(error),
+        }
+    }
+}
+
+impl<T, E> Result<Result<T, E>, E> {
+    #[meta::doc(#:md("Collapses one layer of nesting with the same error type."))]
+    pub function flatten(self) -> Result<T, E> {
+        match self {
+            .Ok(inner) -> inner,
+            .Err(error) -> .Err(error),
+        }
+    }
 }
 
 impl<T, E> Result<T, Report<E>> {
@@ -107,4 +328,65 @@ pub struct DefectInfo {
 
 pub struct Cancellation {
     pub reason: String,
+}
+
+pub impl<T> nv::op::Equatable for Option<T> when T: nv::op::Equatable {
+    function equals(self, _ rhs: Option<T>) -> Bool {
+        match self {
+            .Some(left) -> match rhs {
+                .Some(right) -> nv::op::equals(left, right),
+                .None -> false,
+            },
+            .None -> match rhs {
+                .Some(_) -> false,
+                .None -> true,
+            },
+        }
+    }
+}
+
+pub impl<T> nv::op::Hashable for Option<T> when T: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        match self {
+            .Some(value) -> {
+                hasher.combine(#:UInt64(1));
+                value.hash(into: &hasher);
+            },
+            .None -> {
+                hasher.combine(#:UInt64(0));
+            },
+        }
+    }
+}
+
+pub impl<T, E> nv::op::Equatable for Result<T, E>
+when T: nv::op::Equatable, E: nv::op::Equatable {
+    function equals(self, _ rhs: Result<T, E>) -> Bool {
+        match self {
+            .Ok(left) -> match rhs {
+                .Ok(right) -> nv::op::equals(left, right),
+                .Err(_) -> false,
+            },
+            .Err(left) -> match rhs {
+                .Ok(_) -> false,
+                .Err(right) -> nv::op::equals(left, right),
+            },
+        }
+    }
+}
+
+pub impl<T, E> nv::op::Hashable for Result<T, E>
+when T: nv::op::Hashable, E: nv::op::Hashable {
+    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+        match self {
+            .Ok(value) -> {
+                hasher.combine(#:UInt64(1));
+                value.hash(into: &hasher);
+            },
+            .Err(error) -> {
+                hasher.combine(#:UInt64(0));
+                error.hash(into: &hasher);
+            },
+        }
+    }
 }
