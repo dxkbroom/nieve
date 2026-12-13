@@ -1,0 +1,20 @@
+[package]
+name = "nieve_ir"
+version = "0.0.0"
+edition = "2024"
+description = "Owned HIR and Nieve IR for the runtime lowering pipeline"
+license = "MIT"
+publish = false
+
+[dependencies]
+nieve_base = { path = "../nieve_base" }
+smol_str = "0.3"
+
+[dev-dependencies]
+expect-test = "1"
+indoc = "2"
+nieve_analysis = { path = "../nieve_analysis" }
+nieve_session = { path = "../nieve_session" }
+
+[lints.rust]
+unsafe_code = "forbid"

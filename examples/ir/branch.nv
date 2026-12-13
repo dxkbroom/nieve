@@ -1,0 +1,12 @@
+// If/else over a prelude comparison.
+function pick(_ flag: Bool) -> Int {
+    if flag {
+        1
+    } else {
+        0
+    }
+}
+
+function main() -> Int {
+    add(pick(true), pick(false))
+}

@@ -1,0 +1,126 @@
+[package]
+name = "fusevm"
+version = "0.26.7"
+edition = "2021"
+description = "Language-agnostic bytecode VM with fused superinstructions and a 3-tier Cranelift JIT (linear/block/tracing)"
+license = "MIT"
+authors = ["MenkeTechnologies <linux.dev25@gmail.com>"]
+repository = "https://github.com/MenkeTechnologies/fusevm"
+homepage = "https://menketechnologies.github.io/fusevm/"
+documentation = "https://docs.rs/fusevm"
+readme = "README.md"
+keywords = ["bytecode", "vm", "jit", "interpreter", "fusevm"]
+categories = ["compilers"]
+publish = false
+
+# Vendored fork: keep upstream style. Nieve-owned changes are covered by tests
+# under `tests/fuel_check.rs` and `FORK.md`. Workspace clippy runs with
+# `-D warnings`; silence rustc/clippy noise that is not part of the fork delta.
+[lints.rust]
+unused = "allow"
+dead_code = "allow"
+[lints.clippy]
+all = { level = "allow", priority = -1 }
+
+[lib]
+# `staticlib` produces libfusevm.a so AOT-compiled objects (fusevm::aot) can be
+# linked against the runtime into a standalone native binary. `lib` keeps the
+# normal rlib for frontends that depend on fusevm as a crate.
+crate-type = ["lib", "staticlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+tracing = "0.1"
+glob = "0.3"
+chrono = "0.4"
+cranelift-jit = { version = "0.130", optional = true }
+cranelift-codegen = { version = "0.130", optional = true }
+cranelift-frontend = { version = "0.130", optional = true }
+cranelift-native = { version = "0.130", optional = true }
+cranelift-module = { version = "0.130", optional = true }
+cranelift-object = { version = "0.130", optional = true }
+bincode = { version = "1", optional = true }
+libc = { version = "0.2", optional = true }
+sha2 = { version = "0.10", optional = true }
+base64 = { version = "0.22", optional = true }
+# Zero-copy archived form of Chunk/Op/Value. Optional so frontends that only
+# ever build Chunks in memory (or cache them with serde) do not inherit rkyv.
+# Feature set MUST match the consumer's: zshrs pins validation/archive_le/size_32.
+rkyv = { version = "0.7", optional = true, features = ["validation", "archive_le", "size_32"] }
+
+[package.metadata.docs.rs]
+# The JIT, AOT, FFI and rkyv surfaces are all feature-gated and `default = []`,
+# so a docs.rs build with default features publishes a JIT VM's API with no
+# JIT in it — and rustdoc then reports the intra-doc links into those items as
+# unresolved. Build the docs with everything on.
+all-features = true
+
+[features]
+default = []
+jit = ["cranelift-jit", "cranelift-codegen", "cranelift-frontend", "cranelift-native", "cranelift-module"]
+# Persistent on-disk cache of native JIT code. Skips Cranelift codegen across
+# process restarts. On by default once enabled — caches to ~/.cache/fusevm-jit
+# (override with FUSEVM_JIT_CACHE_DIR or JitCompiler::set_jit_cache_dir, disable
+# with FUSEVM_JIT_CACHE_DIR=off). Pulls in `libc` for executable memory mapping.
+jit-disk-cache = ["jit", "dep:libc"]
+# Ahead-of-time compilation of a whole program to a native object file via
+# cranelift-object (ObjectModule). The closed-world compiler lowers every op of
+# a frontend's fusevm::Chunk to native code — specialized where possible, a call
+# to the shared per-op runtime (`VM::exec_op`) otherwise — emits a relocatable
+# `.o`, and links it against the frontend runtime to a standalone executable.
+# Shared by all fusevm frontends (stryke/zshrs/awkrs/vimlrs) so AOT lives here
+# once. Pulls in `libc` for the same executable-memory/runtime support.
+aot = ["jit", "dep:cranelift-object", "dep:bincode", "dep:libc"]
+# Inline Rust FFI: `rust { ... }` blocks compiled to a cdylib via `rustc` on
+# first run, cached under ~/.cache/fusevm/ffi, dlopened, and marshalled against
+# `fusevm::Value`. Shared by all frontends so the runtime + source desugarer
+# live here once. Pulls in `libc` (dlopen/dlsym), `sha2` (cache key), `base64`
+# (block-body transport).
+ffi = ["dep:libc", "dep:sha2", "dep:base64"]
+# Derive rkyv::Archive/Serialize/Deserialize on Chunk, Op and Value so a
+# compiled Chunk can be mmap'd from an rkyv archive instead of decoded. See
+# the note on `Chunk::op_hash` — rkyv has no `skip`, so it is archived.
+rkyv-archive = ["dep:rkyv"]
+
+[dev-dependencies]
+serde_json = "1"
+bincode = "1"
+
+# criterion pulls in rayon, which fails to compile for wasm targets. Benches are
+# native-only, so gate it off wasm — this keeps `cargo build/test` for
+# wasm32-unknown-unknown (web-worker target) working with dev-dependencies.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[[bench]]
+name = "vm_bench"
+harness = false
+
+[[bench]]
+name = "jit_vs_interp"
+harness = false
+required-features = ["jit"]
+
+[[bench]]
+name = "classic"
+harness = false
+
+[[bench]]
+name = "jit_crossover"
+harness = false
+required-features = ["jit"]
+
+[[bench]]
+name = "jit_trace"
+harness = false
+required-features = ["jit"]
+
+[[bench]]
+name = "jit_disk_cache"
+harness = false
+required-features = ["jit-disk-cache"]
+
+[[bench]]
+name = "aot_native"
+harness = false
+required-features = ["aot"]

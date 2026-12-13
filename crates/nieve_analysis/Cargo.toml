@@ -10,6 +10,7 @@ publish = false
 nieve_base = { path = "../nieve_base" }
 nieve_core_lib = { path = "../nieve_core_lib" }
 nieve_docs = { path = "../nieve_docs" }
+nieve_ir = { path = "../nieve_ir" }
 nieve_syntax = { path = "../nieve_syntax" }
 salsa = "=0.28.7"
 smol_str = "0.3"

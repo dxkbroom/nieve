@@ -1,0 +1,4 @@
+// Smallest body for HIR snapshots: returns a literal.
+function main() -> Int {
+    42
+}
