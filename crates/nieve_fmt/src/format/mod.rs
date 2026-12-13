@@ -97,7 +97,12 @@ impl<'a, 'tree> FormatContext<'a, 'tree> {
             | "throw_expression"
             | "try_expression"
             | "break_expression"
-            | "continue_expression" => expressions::format(self, node),
+            | "continue_expression"
+            | "type_arguments"
+            | "pattern"
+            | "constructor_pattern"
+            | "pattern_arguments"
+            | "pattern_argument" => expressions::format(self, node),
             _ => self.format_children_default(node),
         };
         Doc::concat([
@@ -170,8 +175,10 @@ impl<'a, 'tree> FormatContext<'a, 'tree> {
                     // `a::b`
                 } else if matches!(text, "|" | ",") || matches!(prev_text, "|" | ",") {
                     parts.push(Doc::space());
-                } else if matches!(text, "<" | ">" | "(" | ")" | "::")
-                    || matches!(prev_text, "<" | "(" | "::")
+                } else if matches!(text, "<" | ">" | "(" | ")" | "::" | ".")
+                    || matches!(prev_text, "<" | "(" | "::" | ".")
+                    || child.kind() == "type_arguments"
+                    || previous.kind() == "type_arguments"
                 {
                     // glued type arguments / punctuation
                 } else if child.is_named() && previous.is_named() {

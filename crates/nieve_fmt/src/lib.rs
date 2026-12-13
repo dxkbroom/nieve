@@ -196,4 +196,53 @@ mod tests {
             "expected `) -> Int {{` on one line, got:\n{formatted}"
         );
     }
+
+    #[test]
+    fn formats_pipelines_and_match_arms() {
+        let source = indoc! {r#"
+            function read(_ input: Option<Int>) -> Int {
+                input|>match $$ {.Some(value)->value,.None->0,}
+            }
+        "#};
+        let formatted = format_source(source, &FormatOptions::default()).unwrap();
+        assert!(formatted.contains("|>"), "{formatted}");
+        assert!(formatted.contains(".Some(value) ->"), "{formatted}");
+        assert!(formatted.contains(".None -> 0"), "{formatted}");
+        assert_eq!(
+            format_source(&formatted, &FormatOptions::default()).unwrap(),
+            formatted
+        );
+    }
+
+    #[test]
+    fn formats_interpolation_argument_lists() {
+        let source = indoc! {r#"
+            function row(_ index: Int, _ price: Int) -> String {
+                "\(index, width: 4) | \(price)"
+            }
+        "#};
+        let formatted = format_source(source, &FormatOptions::default()).unwrap();
+        assert!(formatted.contains("\\(index, width: 4)"), "{formatted}");
+        assert!(formatted.contains("\\(price)"), "{formatted}");
+        assert_eq!(
+            format_source(&formatted, &FormatOptions::default()).unwrap(),
+            formatted
+        );
+    }
+
+    #[test]
+    fn breaks_collections_when_narrow() {
+        let options = FormatOptions {
+            line_width: 20,
+            ..FormatOptions::default()
+        };
+        let source = "function main() -> Vec<Int> {\n    [1, 2, 3, 4, 5, 6]\n}\n";
+        let formatted = format_source(source, &options).unwrap();
+        assert!(formatted.contains("[\n"), "{formatted}");
+        assert!(
+            formatted.contains("6,\n") || formatted.contains("6\n"),
+            "{formatted}"
+        );
+        assert_eq!(format_source(&formatted, &options).unwrap(), formatted);
+    }
 }
