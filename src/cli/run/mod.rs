@@ -20,15 +20,18 @@ use self::shebang::ShebangVfs;
 use self::sys_host::Process;
 
 /// The host package `nieve run` provides. Scripts import its modules as `sys::io`, `sys::env`,
-/// `sys::fs`, `sys::process`, `sys::time` and `sys::random`; this command implements their bodyless
-/// functions.
-const SYS_MODULES: [(&str, &str); 6] = [
+/// `sys::fs`, `sys::process`, `sys::time`, `sys::random`, `sys::term`, `sys::permissions` and
+/// `sys::signal`; this command implements their bodyless functions (except `signal.signals`).
+const SYS_MODULES: [(&str, &str); 9] = [
     ("env", include_str!("sys/env.nv")),
     ("fs", include_str!("sys/fs.nv")),
     ("io", include_str!("sys/io.nv")),
+    ("permissions", include_str!("sys/permissions.nv")),
     ("process", include_str!("sys/process.nv")),
-    ("time", include_str!("sys/time.nv")),
     ("random", include_str!("sys/random.nv")),
+    ("signal", include_str!("sys/signal.nv")),
+    ("term", include_str!("sys/term.nv")),
+    ("time", include_str!("sys/time.nv")),
 ];
 
 const CLI_MODULES: [(&str, &str); 1] = [("api", include_str!("cli/api.nv"))];

@@ -1,0 +1,10 @@
+// Terminal probes and the provisional permissions.query (always Granted).
+#![scope::import(sys::io, members: [println])]
+#![scope::import(sys::term, members: [is_tty, size])]
+#![scope::import(sys::permissions, members: [query])]
+
+function main() -> Unit {
+    println(is_tty());
+    println(size());
+    println(query("filesystem:/tmp"));
+}

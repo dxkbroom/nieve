@@ -31,7 +31,9 @@ implemented list. Any missing name fails the start with exit status **69**
 ## `nieve run` sys packages
 
 The CLI host implements call-kind operations in `sys::io`, `sys::env`, `sys::fs`,
-`sys::process`, `sys::time` and `sys::random`. Environment mutations stay in an execution
-overlay. `process.run` reports child exit codes in `RunResult.status` rather than throwing.
-`sys::fs` answers whole-value path ops; resource/stream forms (`open`, `reader`, `writer`)
-and grants wait for later slices. Terminal, permissions and signals follow in host/04.
+`sys::process`, `sys::time`, `sys::random`, `sys::term` and `sys::permissions`. Environment
+mutations stay in an execution overlay. `process.run` reports child exit codes in
+`RunResult.status` rather than throwing. `sys::fs` answers whole-value path ops;
+resource/stream forms (`open`, `reader`, `writer`) wait for later slices. `sys::term` covers
+TTY probes and whole-value stdin/stdout/stderr. `permissions.query` always returns `.Granted`
+until host/07. `sys::signal` is declared so an unimplemented host fails preflight (exit 69).

@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, IsTerminal, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -109,6 +109,12 @@ impl Host for Process {
             "fs.temp_dir",
             "fs.walk",
             "fs.glob",
+            "term.is_tty",
+            "term.size",
+            "term.read_stdin",
+            "term.write_stdout",
+            "term.write_stderr",
+            "permissions.query",
         ]
     }
 
@@ -276,6 +282,49 @@ impl Host for Process {
                         .map(RunValue::String)
                         .collect(),
                 ));
+            }
+            ("sys::term", "is_tty", []) => {
+                return Ok(RunValue::Bool(io::stdout().is_terminal()));
+            }
+            ("sys::term", "size", []) => {
+                return Ok(match terminal_size::terminal_size() {
+                    Some((terminal_size::Width(columns), terminal_size::Height(rows))) => {
+                        RunValue::Variant {
+                            name: "Some".into(),
+                            arguments: vec![(
+                                None,
+                                RunValue::Record {
+                                    name: "TermSize".into(),
+                                    fields: vec![
+                                        ("columns".into(), RunValue::Int(i64::from(columns))),
+                                        ("rows".into(), RunValue::Int(i64::from(rows))),
+                                    ],
+                                },
+                            )],
+                        }
+                    }
+                    None => none(),
+                });
+            }
+            ("sys::term", "read_stdin", []) => {
+                let mut buf = String::new();
+                io::stdin()
+                    .read_to_string(&mut buf)
+                    .map_err(|error| error.to_string())?;
+                return Ok(RunValue::String(buf));
+            }
+            ("sys::term", "write_stdout", [RunValue::String(text)]) => {
+                write!(self.stdout, "{text}").map_err(io_error)?;
+            }
+            ("sys::term", "write_stderr", [RunValue::String(text)]) => {
+                self.stdout.flush().map_err(io_error)?;
+                eprint!("{text}");
+            }
+            ("sys::permissions", "query", [RunValue::String(_descriptor)]) => {
+                return Ok(RunValue::Variant {
+                    name: "Granted".into(),
+                    arguments: Vec::new(),
+                });
             }
             (module, name, _) => {
                 return Err(format!(
