@@ -229,9 +229,13 @@ impl Resolver for BodyResolver<'_> {
     }
 
     fn field_visible(&self, key: ItemKey, index: usize) -> bool {
-        package_scope(self.db, self.package)
-            .scope
-            .field_visible(key, index, self.lexical_file())
+        // Keyed like `mutable_fields` so inserting an unrelated record does not re-run bodies
+        // that only checked visibility of an unchanged type.
+        public_fields(self.db, self.package, key)
+            .as_ref()
+            .is_some_and(|(file, fields)| {
+                *file == self.lexical_file() || fields.get(index).copied().unwrap_or(false)
+            })
     }
 
     fn constant(&self, name: Name) -> Option<&(DefKey, Option<Type>)> {
@@ -568,6 +572,15 @@ fn mutable_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<Vec
         .scope(key.file.index(), None)
         .mutable_fields(key)
         .map(<[_]>::to_vec)
+}
+
+/// Declaring file index and per-field `pub` flags for one record.
+#[salsa::tracked(returns(ref))]
+fn public_fields(db: &dyn Db, package: PackageData, key: ItemKey) -> Option<(usize, Vec<bool>)> {
+    package_scope(db, package)
+        .scope
+        .record_by_key(key)
+        .map(|record| (record.file, record.public_fields.clone()))
 }
 
 #[salsa::tracked(returns(ref))]
