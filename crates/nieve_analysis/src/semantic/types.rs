@@ -851,6 +851,61 @@ impl Type {
             _ => false,
         }
     }
+
+    /// Replace holes in `self` with the parallel structure from `expected` when shapes agree.
+    pub(super) fn fill_holes_from(&self, expected: &Self) -> Self {
+        match (self, expected) {
+            (Self::Hole, expected) => expected.clone(),
+            (Self::Struct(got), Self::Struct(wanted))
+            | (Self::Enum(got), Self::Enum(wanted))
+            | (Self::Opaque(got), Self::Opaque(wanted))
+                if got.key == wanted.key && got.arguments.len() == wanted.arguments.len() =>
+            {
+                self.with_nominal_arguments(
+                    got.arguments
+                        .iter()
+                        .zip(wanted.arguments.iter())
+                        .map(|(got, wanted)| got.fill_holes_from(wanted))
+                        .collect(),
+                )
+            }
+            (Self::Applied(got, got_args), Self::Applied(wanted, wanted_args))
+                if got == wanted && got_args.len() == wanted_args.len() =>
+            {
+                Self::Applied(
+                    *got,
+                    got_args
+                        .iter()
+                        .zip(wanted_args.iter())
+                        .map(|(got, wanted)| got.fill_holes_from(wanted))
+                        .collect(),
+                )
+            }
+            (Self::Function(got), Self::Function(wanted))
+                if got.parameters.len() == wanted.parameters.len() =>
+            {
+                Self::function(
+                    got.parameters
+                        .iter()
+                        .zip(&wanted.parameters)
+                        .map(|(got, wanted)| FunctionParam {
+                            ty: got.ty.fill_holes_from(&wanted.ty),
+                            ..got.clone()
+                        })
+                        .collect(),
+                    got.return_type.fill_holes_from(&wanted.return_type),
+                    got.effects.clone(),
+                )
+                .with_contracts(got.contracts.clone())
+            }
+            (Self::Union(got), Self::Union(wanted)) if got.len() == wanted.len() => Self::union(
+                got.iter()
+                    .zip(wanted.iter())
+                    .map(|(got, wanted)| got.fill_holes_from(wanted)),
+            ),
+            _ => self.clone(),
+        }
+    }
 }
 
 impl Display for Type {

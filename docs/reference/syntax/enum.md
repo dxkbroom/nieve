@@ -87,4 +87,25 @@ function needs_annotation() -> Slot<Int> {
 `let nickname = .Empty` cannot infer `T`. A payload of the wrong type is an argument-type error. An
 unknown variant is `nv::semantic::unknown_variant`.
 
+## Variants as function values
+
+A payload variant used where a matching `function(...)` type is expected is a constructor
+function. `Option::Some` has type `function(_ value: T) -> Option<T>`, so it can be passed to
+`map` and similar callbacks. Named-field variants need the same labels as a construction call.
+Unit variants stay values; they are not zero-argument functions.
+
+```nieve
+function nest(_ value: Option<Int>) -> Option<Option<Int>> {
+    value.map(Option::Some)
+}
+
+function nest_lambda(_ value: Option<Int>) -> Option<Option<Int>> {
+    value.map({ x -> .Some(x) })
+}
+```
+
+Leading-dot shorthand inside a callback whose return type is still being inferred may resolve
+through the bundled `Option` and `Result` variants (`Some`, `None`, `Ok`, `Err`). Other enums
+still need a known expected enum type or a qualified name.
+
 Methods do not go in the enum body. Declare them in an inherent [impl](methods.md) block.
