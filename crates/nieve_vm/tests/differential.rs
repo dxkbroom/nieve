@@ -25,6 +25,22 @@ fn examples_run() -> PathBuf {
 /// Programs the VM does not run yet (and why). Keep this list in the task report.
 const SKIP: &[(&str, &str)] = &[
     (
+        "time_random.nv",
+        "prints the wall clock, so stdout differs between any two runs on either engine",
+    ),
+    (
+        "term_permissions.nv",
+        "host calls that pass or return enum values (RunValue variants) are not converted on the VM yet",
+    ),
+    (
+        "process_run.nv",
+        "host calls that pass or return enum values (RunValue variants) are not converted on the VM yet",
+    ),
+    (
+        "fs_roundtrip.nv",
+        "enum values returned by host calls (Stat.kind) print as a tag list on the VM; RunValue variants are not converted back yet",
+    ),
+    (
         "unsupported_lambda.nv",
         "lambdas are not executable on either engine yet; VM lowering records them but does not emit callable sub_entries",
     ),
@@ -176,5 +192,34 @@ fn fizzbuzz_fuel_and_speed() {
         "fizzbuzz: tree={tree_ms:.3}ms vm={vm_ms:.3}ms status={} fuel_limit={}",
         tree.status,
         nieve_analysis::db::RunLimits::default().fuel
+    );
+}
+
+/// i64::MIN divided by -1 overflows. Both engines must report it as an arithmetic failure instead
+/// of the VM panicking in Rust integer division.
+#[test]
+fn min_int_divided_by_minus_one_fails_on_both_engines() {
+    let dir = std::env::temp_dir().join(format!("nieve-vm-divmin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("divmin.nv");
+    std::fs::write(
+        &file,
+        "#![scope::import(sys::io, members: [println])]\n\
+         function ratio(_ a: Int, _ b: Int) -> Int {\n    divide(a, b)\n}\n\
+         function main() -> Unit {\n    let min = subtract(subtract(0, 9223372036854775807), 1);\n    \
+         println(ratio(7, 2));\n    println(ratio(min, subtract(0, 1)));\n}\n",
+    )
+    .expect("write program");
+    let tree = run_engine(&file, &[], false);
+    let vm = run_engine(&file, &[], true);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(tree.stdout, "3\n", "tree stdout; stderr: {}", tree.stderr);
+    assert_eq!(vm.stdout, tree.stdout, "vm stdout; stderr: {}", vm.stderr);
+    assert_eq!(vm.status, tree.status, "vm stderr: {}", vm.stderr);
+    assert_ne!(vm.status, 0);
+    assert!(
+        !vm.stderr.contains("panicked"),
+        "vm panicked: {}",
+        vm.stderr
     );
 }

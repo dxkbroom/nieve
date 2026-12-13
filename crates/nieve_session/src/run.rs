@@ -4,8 +4,7 @@ use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 
 use nieve_analysis::db::{
-    self, CallableKey, FunctionId, FunctionSignature, Host, HostOp, RunError, RunLimits,
-    RunValue,
+    self, CallableKey, FunctionId, FunctionSignature, Host, HostOp, RunError, RunLimits, RunValue,
 };
 use nieve_ir::HirFunction;
 use salsa::Cancelled;

@@ -115,7 +115,12 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
         }
         Expr::Integer(literal) => HirExprKind::Literal(HirLiteral::Int(literal.text.clone())),
         Expr::Float(literal) => HirExprKind::Literal(HirLiteral::Float(literal.text.clone())),
-        Expr::String(literal) => HirExprKind::Literal(HirLiteral::String(literal.text.clone())),
+        // Decode escapes, raw and multiline forms the same way the evaluator does; an interpolated
+        // string has no single value and stays unsupported rather than printing its source.
+        Expr::String(literal) => match super::literals::string_value(&literal.text) {
+            Some(text) => HirExprKind::Literal(HirLiteral::String(text.into())),
+            None => HirExprKind::Unsupported(SmolStr::new_static("interpolated string")),
+        },
         Expr::Name(name) => HirExprKind::Local(name.text),
         Expr::Block(block) => return lower_block(block, model),
         Expr::If {
@@ -299,9 +304,10 @@ fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
         ast::PatternKind::Integer(literal) => {
             HirPattern::Literal(HirLiteral::Int(literal.text.clone()))
         }
-        ast::PatternKind::String(literal) => {
-            HirPattern::Literal(HirLiteral::String(literal.text.clone()))
-        }
+        ast::PatternKind::String(literal) => match super::literals::string_value(&literal.text) {
+            Some(text) => HirPattern::Literal(HirLiteral::String(text.into())),
+            None => HirPattern::Unsupported(SmolStr::new_static("interpolated string pattern")),
+        },
         ast::PatternKind::Constructor {
             name,
             arguments,

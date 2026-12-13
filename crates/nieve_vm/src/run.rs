@@ -124,23 +124,35 @@ pub fn run_compiled(
         NV_INT_DIV => {
             let b = vm.pop().to_int();
             let a = vm.pop().to_int();
-            if b == 0 {
-                *fail_for_handler.lock().unwrap() =
-                    Some(PendingFail::Arithmetic("division by zero"));
-                vm.request_halt();
-            } else {
-                vm.push(Value::Int(a / b));
+            match a.checked_div(b) {
+                Some(value) => vm.push(Value::Int(value)),
+                None => {
+                    // b == 0, or i64::MIN by -1, which overflows (a Rust panic with plain /).
+                    let what = if b == 0 {
+                        "division by zero"
+                    } else {
+                        "integer overflow"
+                    };
+                    *fail_for_handler.lock().unwrap() = Some(PendingFail::Arithmetic(what));
+                    vm.request_halt();
+                }
             }
         }
         NV_INT_REM => {
             let b = vm.pop().to_int();
             let a = vm.pop().to_int();
-            if b == 0 {
-                *fail_for_handler.lock().unwrap() =
-                    Some(PendingFail::Arithmetic("division by zero"));
-                vm.request_halt();
-            } else {
-                vm.push(Value::Int(a % b));
+            match a.checked_rem(b) {
+                Some(value) => vm.push(Value::Int(value)),
+                None => {
+                    // b == 0, or i64::MIN by -1, which overflows (a Rust panic with plain %).
+                    let what = if b == 0 {
+                        "division by zero"
+                    } else {
+                        "integer overflow"
+                    };
+                    *fail_for_handler.lock().unwrap() = Some(PendingFail::Arithmetic(what));
+                    vm.request_halt();
+                }
             }
         }
         NV_HOST_CALL => {

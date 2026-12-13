@@ -545,8 +545,8 @@ fn push_literal(builder: &mut ChunkBuilder, value: &HirLiteral) -> Result<(), Ch
             builder.emit(Op::LoadConst(idx), 1);
         }
         HirLiteral::String(text) => {
-            let decoded = decode_string_literal(text);
-            let idx = builder.add_constant(Value::Str(std::sync::Arc::new(decoded)));
+            // HIR already holds the decoded value.
+            let idx = builder.add_constant(Value::Str(std::sync::Arc::new(text.to_string())));
             builder.emit(Op::LoadConst(idx), 1);
         }
     }
@@ -556,15 +556,6 @@ fn push_literal(builder: &mut ChunkBuilder, value: &HirLiteral) -> Result<(), Ch
 fn parse_int(text: &str) -> Option<i64> {
     let cleaned: String = text.chars().filter(|c| *c != '_').collect();
     cleaned.parse().ok()
-}
-
-fn decode_string_literal(text: &str) -> String {
-    // HIR keeps source spelling; strip a simple `"..."` or raw form for the pool.
-    let trimmed = text.trim();
-    if let Some(inner) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        return inner.replace("\\n", "\n").replace("\\\"", "\"");
-    }
-    trimmed.to_owned()
 }
 
 fn user_function_name(target: &str) -> Option<&str> {
