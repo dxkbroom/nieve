@@ -369,10 +369,7 @@ fn emit_op(
                     name: format!("record:{}", fields.len()),
                 },
             );
-            builder.emit(
-                Op::ExtendedWide(NV_RECORD, fields.len() << 16 | id),
-                1,
-            );
+            builder.emit(Op::ExtendedWide(NV_RECORD, fields.len() << 16 | id), 1);
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
         IrOp::Variant { dest, name, fields } => {
