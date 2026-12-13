@@ -4,10 +4,11 @@ pub(crate) use nieve_core_lib::SOURCES;
 use nieve_core_lib::{DEVELOPMENT_PATHS, MANIFEST, RELATIVE_PATHS};
 
 use crate::{
-    Code, ParsedSource,
-    ast::{Annotation, AnnotationContent, SourceFile},
-    parse,
+    Code,
+    ast::{Annotation, AnnotationContent},
 };
+#[cfg(test)]
+use crate::{ParsedSource, ast::SourceFile, parse};
 
 /// One module of the bundled `nv` package.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,11 +48,14 @@ pub fn bundled_package() -> BundledPackage {
     }
 }
 
-/// Parsed bundled modules, owned by one analysis rather than shared process-wide.
+/// Parsed bundled modules for tests. Production analysis reuses the high-durability trees from
+/// [`crate::db::load_core`] via `core_types` instead of parsing again.
+#[cfg(test)]
 pub(crate) struct CoreLibrary {
     parsed: Vec<ParsedSource>,
 }
 
+#[cfg(test)]
 impl CoreLibrary {
     /// Parse the bundled modules.
     ///
@@ -406,7 +410,8 @@ mod tests {
     }
 
     #[test]
-    fn each_analysis_parses_its_own_core_library() {
+    fn the_test_core_library_helper_parses_independently() {
+        // Production `core_types` reuses `load_core` trees; this helper still owns its parses.
         let first = super::CoreLibrary::parse();
         let second = super::CoreLibrary::parse();
         let (first, second) = (&first.parsed[0], &second.parsed[0]);
