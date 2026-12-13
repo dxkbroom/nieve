@@ -1234,6 +1234,7 @@ dependencies = [
  "nieve_analysis",
  "nieve_base",
  "nieve_config",
+ "nieve_fmt",
  "nieve_lint",
  "nieve_lsp",
  "nieve_markdown",
@@ -1297,6 +1298,15 @@ version = "0.0.0"
 dependencies = [
  "indoc",
  "nieve_session",
+]
+
+[[package]]
+name = "nieve_fmt"
+version = "0.0.0"
+dependencies = [
+ "indoc",
+ "nieve_syntax",
+ "tree-sitter",
 ]
 
 [[package]]

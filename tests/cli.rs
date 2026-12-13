@@ -1982,3 +1982,30 @@ fn lint_reports_bundled_rules_and_json() {
         );
     }
 }
+
+#[test]
+fn fmt_check_reports_unformatted_files() {
+    let dir = std::env::temp_dir().join(format!("nieve-fmt-{}-{}", std::process::id(), "check"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("messy.nv");
+    std::fs::write(
+        &path,
+        "function main(  _ x: Int,_ y: Int  ) -> Int {\n    x\n}\n",
+    )
+    .unwrap();
+
+    let check = nieve(&["fmt", "--check", path.to_str().unwrap()]);
+    assert_eq!(check.status.code(), Some(1), "{check:?}");
+    assert!(
+        String::from_utf8_lossy(&check.stdout).contains("messy.nv"),
+        "{check:?}"
+    );
+
+    let write = nieve(&["fmt", path.to_str().unwrap()]);
+    assert!(write.status.success(), "{write:?}");
+
+    let again = nieve(&["fmt", "--check", path.to_str().unwrap()]);
+    assert!(again.status.success(), "{again:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

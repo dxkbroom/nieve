@@ -1,0 +1,17 @@
+[package]
+name = "nieve_fmt"
+version = "0.0.0"
+edition = "2024"
+description = "CST formatter for Nieve source"
+license = "MIT"
+publish = false
+
+[dependencies]
+nieve_syntax = { path = "../nieve_syntax" }
+tree-sitter = "0.26"
+
+[dev-dependencies]
+indoc = "2"
+
+[lints.rust]
+unsafe_code = "forbid"

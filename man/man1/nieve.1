@@ -29,6 +29,9 @@ Report syntax diagnostics
 \fBlint\fR
 Check sources and run bundled lint rules
 .TP
+\fBfmt\fR
+Format Nieve source files
+.TP
 \fBrun\fR
 Run a script's entry function
 .TP
@@ -271,6 +274,51 @@ Run one file\-tier rule on the current package
 .PP
 .RS 4
 nieve lint \-\-only unused_import \-\-tier file
+.RE
+.SH "NIEVE FMT"
+Format Nieve source files
+.PP
+\fBUsage:\fR nieve fmt [OPTIONS] [<PATHS>] ...
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-check\fR
+Exit 1 if any file is not already formatted
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<PATHS>\fR
+Nieve source files, directories, or package roots. Defaults to the current directory
+.RS
+\fIDefault: \fR.
+.RE
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+All files formatted, or already formatted with \-\-check
+.TP
+\fB1\fR
+At least one file would change with \-\-check
+.TP
+\fB2\fR
+Invalid invocation, I/O error, or a file has syntax errors
+\fBExamples:\fR
+.PP
+Format one file
+.PP
+.RS 4
+nieve fmt src/main.nv
+.RE
+.PP
+Exit 1 if any file would change
+.PP
+.RS 4
+nieve fmt \-\-check
 .RE
 .SH "NIEVE RUN"
 Run a script's entry function
