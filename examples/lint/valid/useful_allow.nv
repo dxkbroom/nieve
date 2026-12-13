@@ -1,0 +1,6 @@
+#[lint::allow(nv::semantic::constant_name, reason: #:md("Mirrors the wire format."))]
+const max_retries = 3;
+
+function sample() -> Int {
+    max_retries
+}

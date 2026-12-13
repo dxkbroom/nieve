@@ -288,3 +288,14 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 
 - `nv::test::only` (warn): A test is marked `only: true`. Remove the flag before committing; `nieve
   test --ci` will fail the run while any remain.
+
+## `nv::lint`
+
+- `nv::lint::unused_import` (warn): An imported name is never used in this file.
+- `nv::lint::unused_binding` (warn): A local binding is never read.
+- `nv::lint::unused_parameter` (warn): A parameter is never read.
+- `nv::lint::allow_without_effect` (warn): `#[lint::allow]` does not silence any diagnostic in its
+  scope.
+- `nv::lint::long_function` (warn): A function body has more statements than the configured maximum.
+- `nv::lint::public_requires_explicit` (allow): A public function should declare its requirements
+  explicitly. Off by default until requirements land.

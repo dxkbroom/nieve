@@ -1,0 +1,4 @@
+// Declared and off by default until requirements exist (req/03); the rule reports nothing yet.
+pub function sample() -> Int {
+    1
+}

@@ -28,7 +28,8 @@ pub fn parse_str(path: &Path, text: &str) -> Result<Configuration, Vec<ConfigErr
     deserialize_configuration(path, value, &spans)
 }
 
-pub(crate) struct SpanIndex {
+/// Key and value byte spans for paths in a parsed configuration document.
+pub struct SpanIndex {
     keys: HashMap<String, Range<usize>>,
     values: HashMap<String, Range<usize>>,
 }
@@ -41,11 +42,13 @@ impl SpanIndex {
         }
     }
 
-    fn key(&self, path: &str) -> Option<Range<usize>> {
+    /// Span of the object key at `path` (dot-separated), if present.
+    pub fn key(&self, path: &str) -> Option<Range<usize>> {
         self.keys.get(path).cloned()
     }
 
-    fn value(&self, path: &str) -> Option<Range<usize>> {
+    /// Span of the value at `path` (dot-separated), if present.
+    pub fn value(&self, path: &str) -> Option<Range<usize>> {
         self.values.get(path).cloned()
     }
 
@@ -60,7 +63,8 @@ impl SpanIndex {
     }
 }
 
-pub(crate) fn parse_value_with_spans(
+/// Parse JSONC `text` into a value and a span index for its keys and values.
+pub fn parse_value_with_spans(
     path: &Path,
     text: &str,
 ) -> Result<(serde_json::Value, SpanIndex), Vec<ConfigError>> {

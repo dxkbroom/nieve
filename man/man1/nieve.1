@@ -26,6 +26,9 @@ Print the frontend abstract syntax tree
 \fBcheck\fR
 Report syntax diagnostics
 .TP
+\fBlint\fR
+Check sources and run bundled lint rules
+.TP
 \fBrun\fR
 Run a script's entry function
 .TP
@@ -200,6 +203,74 @@ Check a script against the declarations a host application provides
 .PP
 .RS 4
 nieve check examples/host/scripts/joined.nv \-\-host examples/host/engine
+.RE
+.SH "NIEVE LINT"
+Check sources and run bundled lint rules
+.PP
+\fBUsage:\fR nieve lint [OPTIONS] [<PATHS>] ...
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+Diagnostic output format
+.RS
+\fIDefault: \fRtext
+.RE
+.TP
+\fB\-\-only\fR \fI<CODE>\fR
+Only run these rule codes (`unused_import` or `nv::unused_import`)
+.TP
+\fB\-\-skip\fR \fI<CODE>\fR
+Skip these rule codes
+.TP
+\fB\-\-tier\fR \fI<TIER>\fR
+Restrict rules to one tier (`syntax`, `file`, or `project`)
+.TP
+\fB\-\-host\fR \fI<DIR>\fR
+Directory of a host package
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<PATHS>\fR
+Nieve source files, directories, or package roots. Defaults to the current directory
+.RS
+\fIDefault: \fR.
+.RE
+\fBOutput:\fR
+.PP
+.TP
+\fBtext (default)\fR
+text output; selected with \-\-format text. Human\-readable diagnostics
+.TP
+\fBjson\fR
+json output with media type application/json; selected with \-\-format json. One JSON array of diagnostics
+\fBExit status:\fR
+.PP
+.TP
+\fB0\fR
+No error diagnostics
+.TP
+\fB1\fR
+At least one error diagnostic
+.TP
+\fB2\fR
+Invalid invocation, config error, or analysis could not be completed
+\fBExamples:\fR
+.PP
+Run the checker and bundled lint rules
+.PP
+.RS 4
+nieve lint main.nv \-\-format json
+.RE
+.PP
+Run one file\-tier rule on the current package
+.PP
+.RS 4
+nieve lint \-\-only unused_import \-\-tier file
 .RE
 .SH "NIEVE RUN"
 Run a script's entry function

@@ -1,0 +1,26 @@
+// Diagnostics for bundled `nieve lint` rules.
+// The analyzer and linter report each one as `nv::lint::<name>`.
+
+#[meta::doc(#:md("An imported name is never used in this file."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic unused_import;
+
+#[meta::doc(#:md("A local binding is never read."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic unused_binding;
+
+#[meta::doc(#:md("A parameter is never read."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic unused_parameter;
+
+#[meta::doc(#:md("`#[lint::allow]` does not silence any diagnostic in its scope."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic allow_without_effect;
+
+#[meta::doc(#:md("A function body has more statements than the configured maximum."))]
+#[diagnostic::level(.Warn)]
+pub diagnostic long_function;
+
+#[meta::doc(#:md("A public function should declare its requirements explicitly. Off by default until requirements land."))]
+#[diagnostic::level(.Allow)]
+pub diagnostic public_requires_explicit;

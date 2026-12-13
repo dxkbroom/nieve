@@ -1,0 +1,3 @@
+function sample(unused: Int) -> Int {
+    1
+}

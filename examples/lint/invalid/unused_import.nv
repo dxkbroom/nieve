@@ -1,0 +1,5 @@
+#![scope::import(nv::op, members: [hash_of])]
+
+function sample() -> Int {
+    1
+}

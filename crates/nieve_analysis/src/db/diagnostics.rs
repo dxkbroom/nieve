@@ -39,14 +39,10 @@ pub fn package_diagnostics(db: &dyn Db, package: PackageData) -> Vec<FileDiagnos
         .collect()
 }
 
-/// The diagnostics of `file` as analyzed within `package`, or `None` if that analysis does not
-/// read the file: syntax errors, and the semantic diagnostics that do not overlap one.
-///
-/// Built from the file's part of the package scope, the bodies it declares, what their callees
-/// throw and the package's initializer delegations, so editing a body re-runs that body and
-/// this query for its file, not the merge of every body in the package.
+/// Semantic diagnostics of `file` before `lint::allow` / `warn` / `deny` attributes are applied.
+/// Absolute spans. `None` if the package does not read the file.
 #[salsa::tracked(returns(ref))]
-pub fn file_diagnostics(
+pub fn file_diagnostics_before_lints(
     db: &dyn Db,
     package: PackageData,
     file: SourceFile,
@@ -96,9 +92,26 @@ pub fn file_diagnostics(
         diagnostic.span =
             spans.absolute(diagnostic.span.start)..spans.absolute(diagnostic.span.end);
     }
+    Some(diagnostics)
+}
+
+/// The diagnostics of `file` as analyzed within `package`, or `None` if that analysis does not
+/// read the file: syntax errors, and the semantic diagnostics that do not overlap one.
+///
+/// Built from the file's part of the package scope, the bodies it declares, what their callees
+/// throw and the package's initializer delegations, so editing a body re-runs that body and
+/// this query for its file, not the merge of every body in the package.
+#[salsa::tracked(returns(ref))]
+pub fn file_diagnostics(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+) -> Option<Vec<Diagnostic>> {
+    let diagnostics = file_diagnostics_before_lints(db, package, file).clone()?;
+    let scoped = package_scope(db, package);
     let parsed = file.parse(db).source();
     let diagnostics = apply_lint_levels(diagnostics, parsed.root(), file.text(db), &|name| {
-        scope.attribute_name_role(name)
+        scoped.scope.attribute_name_role(name)
     });
     let mut recovered = parsed.syntax_diagnostics();
     recovered.extend(parsed.project_annotation_diagnostics(file.text(db)));

@@ -52,6 +52,35 @@ cmd check help="Report syntax diagnostics" {
     exit_code 1 "At least one error diagnostic"
     exit_code 2 "Invalid invocation or analysis could not be completed"
 }
+cmd lint help="Check sources and run bundled lint rules" {
+    flag --format help="Diagnostic output format" default=text {
+        arg <FORMAT> {
+            choices text json
+        }
+    }
+    flag --only help="Only run these rule codes (`unused_import` or `nv::unused_import`)" var=#true {
+        arg <CODE>
+    }
+    flag --skip help="Skip these rule codes" var=#true {
+        arg <CODE>
+    }
+    flag --tier help="Restrict rules to one tier (`syntax`, `file`, or `project`)" {
+        arg <TIER>
+    }
+    flag --host help="Directory of a host package" var=#true {
+        arg <DIR>
+    }
+    flag "-h --help" help="Print help" action=help builtin=#true
+    arg "[PATHS]..." help="Nieve source files, directories, or package roots. Defaults to the current directory" default=.
+    example "nieve lint main.nv --format json" help="Run the checker and bundled lint rules"
+    example "nieve lint --only unused_import --tier file" help="Run one file-tier rule on the current package"
+    output text help="Human-readable diagnostics" default=#true
+    output json media_type="application/json" framing=json help="One JSON array of diagnostics"
+    select "--format"
+    exit_code 0 "No error diagnostics"
+    exit_code 1 "At least one error diagnostic"
+    exit_code 2 "Invalid invocation, config error, or analysis could not be completed"
+}
 cmd run help="Run a script's entry function" {
     flag --entry help="Name of the entry function" default=main {
         arg <NAME>
@@ -148,7 +177,7 @@ cmd docs help="Read the embedded Nieve language reference" {
     }
     flag "-h --help" help="Print help" action=help builtin=#true
     arg "[TOPIC]" help="Topic ID or short alias. Omit it to list topics." {
-        choices nv::diagnostics diagnostics "diagnostic codes" nv::lsp::code_action "code action" "code actions" quickfix refactor nv::lsp::hover hover nv::syntax::attribute attribute attributes meta::targets nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::composition composition partial hole holes nv::syntax::defer defer cleanup nv::syntax::dependency project::dependency nv::syntax::documentation documentation doc meta::doc nv::syntax::enum enum nv::syntax::errors errors throw throws never option result try report nv::syntax::function function nv::syntax::generics generics type_arguments nv::syntax::lambda lambda lambdas trailing-lambda nv::syntax::lang_item lang_items compiler::lang nv::syntax::let let nv::syntax::lint lint lints lint::allow lint::warn lint::deny LintRef diagnostic diagnostic::level nv::syntax::loops loop loops while for nv::syntax::match match nv::syntax::methods methods impl inherent nv::syntax::mutation mutation writable-place var-self nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::package project::package nv::syntax::parameter parameter nv::syntax::patterns pattern patterns nv::syntax::pipeline pipeline pipelines pipe nv::syntax::string string strings interpolation raw multiline char bytes nv::syntax::struct struct nv::syntax::test test fixture each nv::test "nieve test" nv::syntax::text text grapheme display debug string-builder formatting nv::syntax::traits trait traits effects suspend when
+        choices nv::diagnostics diagnostics "diagnostic codes" nv::lsp::code_action "code action" "code actions" quickfix refactor nv::lsp::hover hover nv::syntax::attribute attribute attributes meta::targets nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::composition composition partial hole holes nv::syntax::defer defer cleanup nv::syntax::dependency project::dependency nv::syntax::documentation documentation doc meta::doc nv::syntax::enum enum nv::syntax::errors errors throw throws never option result try report nv::syntax::function function nv::syntax::generics generics type_arguments nv::syntax::lambda lambda lambdas trailing-lambda nv::syntax::lang_item lang_items compiler::lang nv::syntax::let let nv::syntax::lint lint lints lint::allow lint::warn lint::deny LintRef diagnostic diagnostic::level "nieve lint" nv::syntax::loops loop loops while for nv::syntax::match match nv::syntax::methods methods impl inherent nv::syntax::mutation mutation writable-place var-self nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::package project::package nv::syntax::parameter parameter nv::syntax::patterns pattern patterns nv::syntax::pipeline pipeline pipelines pipe nv::syntax::string string strings interpolation raw multiline char bytes nv::syntax::struct struct nv::syntax::test test fixture each nv::test "nieve test" nv::syntax::text text grapheme display debug string-builder formatting nv::syntax::traits trait traits effects suspend when
     }
     cmd list help="List reference topics" {
         flag "-h --help" help="Print help" action=help builtin=#true

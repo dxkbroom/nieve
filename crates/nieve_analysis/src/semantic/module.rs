@@ -148,8 +148,38 @@ impl ModuleAnalysis {
     pub(crate) fn model(&self, file: usize) -> &SemanticModel {
         &self.models[file]
     }
+
+    /// The finished semantic model of an analysis input.
+    pub fn file_model(&self, file: FileId) -> Option<&SemanticModel> {
+        self.models.get(file.index()).map(|model| model.as_ref())
+    }
+
     pub fn diagnostics(&self, file: FileId) -> &[Diagnostic] {
         self.models[file.index()].diagnostics()
+    }
+
+    /// Apply in-source `lint::allow` / `warn` / `deny` attributes to `diagnostics`.
+    pub fn apply_lint_levels(
+        &self,
+        diagnostics: Vec<Diagnostic>,
+        parsed: &ParsedSource,
+        text: &str,
+    ) -> Vec<Diagnostic> {
+        super::apply_lint_levels(diagnostics, parsed.root(), text, &|name| {
+            self.scope.attribute_name_role(name)
+        })
+    }
+
+    /// Spans of `#[lint::allow]` attributes that silence no diagnostic in `diagnostics`.
+    pub fn allows_without_effect(
+        &self,
+        diagnostics: &[Diagnostic],
+        parsed: &ParsedSource,
+        text: &str,
+    ) -> Vec<std::ops::Range<usize>> {
+        super::allows_without_effect(diagnostics, parsed.root(), text, &|name| {
+            self.scope.attribute_name_role(name)
+        })
     }
 
     pub fn call_fixes(&self, file: FileId, range: Range<usize>) -> Vec<super::model::CallFix> {

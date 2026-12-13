@@ -572,6 +572,7 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         documentation_sources: Vec::new(),
         provenance: HashMap::new(),
         references: Vec::new(),
+        import_members: Vec::new(),
         diagnostics: Vec::new(),
         locals: Vec::new(),
         calls: Vec::new(),

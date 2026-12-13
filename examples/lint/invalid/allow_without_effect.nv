@@ -1,0 +1,4 @@
+#[lint::allow(nv::semantic::constant_name, reason: #:md("Nothing here uses that lint."))]
+function sample() -> Int {
+    1
+}

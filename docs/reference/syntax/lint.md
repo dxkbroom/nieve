@@ -1,8 +1,8 @@
 ---
 id: nv::syntax::lint
-aliases: [lint, lints, lint::allow, lint::warn, lint::deny, LintRef, diagnostic, diagnostic::level]
+aliases: [lint, lints, lint::allow, lint::warn, lint::deny, LintRef, diagnostic, diagnostic::level, nieve lint]
 title: Lints and diagnostic codes
-description: Change the level of a lint with lint attributes, and declare diagnostic codes.
+description: Change the level of a lint with lint attributes, run bundled rules with nieve lint, and declare diagnostic codes.
 ---
 
 Every problem the checker reports has a code such as `nv::semantic::constant_name`. Each code has
@@ -37,6 +37,39 @@ module annotation covers the file.
 A `LintRef` names a declared code by its full path. Naming an unknown code reports
 `nv::annotation::invalid_reference`. Naming a language error reports `nv::annotation::not_a_lint`,
 because lint attributes cannot silence errors.
+
+## Run bundled rules with `nieve lint`
+
+`nieve lint` runs the checker and then the bundled rules under `nv::lint::*`. Configure them in
+`nieve.jsonc`:
+
+```jsonc
+{
+  "lint": {
+    "rules": {
+      "recommended": true,
+      "nv": {
+        "long_function": { "level": "warn", "options": { "max_statements": 40 } },
+        "public_requires_explicit": "off"
+      }
+    },
+    "categories": {
+      "pedantic": "off"
+    }
+  }
+}
+```
+
+Levels are `off`, `info`, `warn`, and `error`. Precedence, strongest first: an in-source
+`#[lint::…]` attribute, then `overrides`, then `rules`, then `categories`, then `recommended`, then
+the rule's default.
+
+```text
+nieve lint [paths] --only unused_import --skip long_function --tier file --format json
+```
+
+`--only` and `--skip` take a short name (`unused_import`) or `nv::unused_import`. `--tier` limits
+rules to `syntax`, `file`, or `project`. Fixes and `--write` are not implemented yet.
 
 ## Declare a diagnostic
 

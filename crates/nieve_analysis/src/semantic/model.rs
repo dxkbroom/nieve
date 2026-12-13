@@ -312,6 +312,9 @@ pub struct SemanticModel {
     pub(super) documentation_sources: Vec<(DefKey, DefKey)>,
     pub(super) provenance: HashMap<DefKey, String>,
     pub(super) references: Vec<Reference>,
+    /// Import member names recorded at `scope::import` / `members:` sites, with the target they
+    /// bind. Used by unused-import lint; not every reference kind is an import.
+    pub(super) import_members: Vec<(Range<usize>, DefKey)>,
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) locals: Vec<Local>,
     pub(super) calls: Vec<ResolvedCall>,
@@ -505,6 +508,9 @@ impl SemanticModel {
         self.references
             .iter_mut()
             .for_each(|item| range(&mut item.span));
+        for (span, _) in &mut self.import_members {
+            range(span);
+        }
         for (_, attribute) in &mut self.attribute_values {
             range(&mut attribute.span);
         }
@@ -642,6 +648,70 @@ impl SemanticModel {
 
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
+    }
+
+    /// Local bindings (`let` / `var` / pattern) that are never read. Names starting with `_` are
+    /// ignored.
+    pub fn unused_bindings(&self) -> Vec<(Range<usize>, String)> {
+        self.locals
+            .iter()
+            .filter(|local| matches!(local.key, DefKey::Local { .. }))
+            .filter(|local| !local.name.as_str().starts_with('_'))
+            .filter(|local| {
+                !self
+                    .references
+                    .iter()
+                    .any(|reference| reference.target == local.key)
+            })
+            .filter_map(|local| {
+                let span = self.declarations.get(local.declaration)?.span.clone();
+                Some((span, local.name.to_string()))
+            })
+            .collect()
+    }
+
+    /// Parameters that are never read. Names starting with `_` are ignored.
+    pub fn unused_parameters(&self) -> Vec<(Range<usize>, String)> {
+        self.declarations
+            .iter()
+            .filter(|declaration| declaration.kind == SymbolKind::Parameter)
+            .filter(|declaration| {
+                let name = declaration.signature.split(':').next().unwrap_or("").trim();
+                let name = name.strip_prefix("var ").unwrap_or(name).trim();
+                !name.is_empty() && !name.starts_with('_')
+            })
+            .filter(|declaration| {
+                !self
+                    .references
+                    .iter()
+                    .any(|reference| reference.target == declaration.id)
+            })
+            .map(|declaration| {
+                let name = declaration.signature.split(':').next().unwrap_or("").trim();
+                let name = name.strip_prefix("var ").unwrap_or(name).trim().to_owned();
+                (declaration.span.clone(), name)
+            })
+            .collect()
+    }
+
+    /// Spans of imported callables and attributes that are never used after the import site.
+    ///
+    /// Only members recorded in [`Self::import_members`] are considered. A member is unused when
+    /// that target has at most one reference in this file (the import itself). Operation imports
+    /// are omitted for now: call sites resolve to overloads, not the operation identity recorded
+    /// at import.
+    pub fn unused_import_members(&self) -> Vec<Range<usize>> {
+        self.import_members
+            .iter()
+            .filter(|(_, target)| {
+                self.references
+                    .iter()
+                    .filter(|reference| reference.target == *target)
+                    .count()
+                    <= 1
+            })
+            .map(|(span, _)| span.clone())
+            .collect()
     }
 
     pub(crate) fn body_effects(&self) -> &[super::effects::Effect] {

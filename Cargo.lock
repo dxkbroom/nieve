@@ -1233,6 +1233,7 @@ dependencies = [
  "miette",
  "nieve_analysis",
  "nieve_config",
+ "nieve_lint",
  "nieve_lsp",
  "nieve_markdown",
  "nieve_session",
@@ -1307,6 +1308,19 @@ dependencies = [
  "nieve_base",
  "nieve_session",
  "smol_str",
+]
+
+[[package]]
+name = "nieve_lint"
+version = "0.0.0"
+dependencies = [
+ "indoc",
+ "nieve_analysis",
+ "nieve_base",
+ "nieve_config",
+ "nieve_session",
+ "nieve_syntax",
+ "serde_json",
 ]
 
 [[package]]

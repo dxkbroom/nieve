@@ -43,6 +43,7 @@ pub(crate) use effects::{CallTarget, Delegations, ProjectedBodyForDiagnostics};
 pub(crate) use hir_lower::lower_function as lower_hir_function;
 pub use import_fix::ImportFix;
 pub(crate) use lang::{LangItem, OperationRole, ReferenceKind};
+pub(crate) use lints::allows_without_effect;
 pub(crate) use lints::apply_levels as apply_lint_levels;
 pub(crate) use model::{AttributeRetention, AttributeValue};
 pub use model::{CallFix, InferredThrows, SemanticModel, Symbol, SymbolKind};

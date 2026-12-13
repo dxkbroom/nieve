@@ -334,6 +334,17 @@ impl Snapshot {
         }))
     }
 
+    /// Semantic diagnostics for `file` before in-source lint attributes change their levels.
+    pub fn diagnostics_before_lints(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+    ) -> Result<Option<Vec<Diagnostic>>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::file_diagnostics_before_lints(&self.db, package, file).clone()
+        }))
+    }
+
     /// The resolved package graph of everything the session has loaded.
     pub fn graph(&self) -> Result<&PackageGraph, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
