@@ -157,10 +157,13 @@ of a non-generic parameter of the overload. A package that declares `Money` can 
 ## Bundled operations
 
 - The prelude includes `add`, `subtract`, `divide`, and `less_than` for `Int64`, also known as
-  `Int`.
-- Import `multiply` for `Int64` and `equals` for `Int64`, `Bool`, and `String` from `nv::op`. The
-  `Int64` providers live in `nv::num`, the `Bool` provider in `nv::core`, and the `String` providers
-  in `nv::text`.
+  `Int`. The same verbs also cover `Float` (`Float64`), `UInt` (`UInt64`), and `Byte` (`UInt8`).
+- Import `multiply` and `equals` for those widths, plus `Bool` and `String`, from `nv::op`. The
+  numeric providers live in `nv::num`, the `Bool` provider in `nv::core`, and the `String`
+  providers in `nv::text`.
+- Integer overflow traps by default. Import `wrapping_add` / `wrapping_subtract` /
+  `wrapping_multiply` for wraparound, or `checked_add` / `checked_subtract` /
+  `checked_multiply` for `Option` results. See [numeric literals](numeric.md#arithmetic-overflow).
 - `concat` joins two strings or two lists of the same element type. Three or more `concat`
   calls on strings report `nv::semantic::concat_chain`; write one interpolated literal instead.
 - `interpolate` is the operation behind `\(value)` in a string. Its receiver is the literal's

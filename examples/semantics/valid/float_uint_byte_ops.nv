@@ -1,0 +1,21 @@
+#![scope::import(nv::op, members: [equals, multiply])]
+
+function float_sum(_ left: Float, _ right: Float) -> Float {
+    add(left, right)
+}
+
+function float_ordered(_ left: Float, _ right: Float) -> Bool {
+    less_than(left, right)
+}
+
+function uint_product(_ left: UInt, _ right: UInt) -> UInt {
+    multiply(left, right)
+}
+
+function byte_equal(_ left: Byte, _ right: Byte) -> Bool {
+    equals(left, right)
+}
+
+function byte_sum(_ left: Byte, _ right: Byte) -> Byte {
+    add(left, right)
+}

@@ -1,0 +1,25 @@
+#![scope::import(nv::op, members: [wrapping_add, wrapping_subtract, wrapping_multiply, checked_add, checked_subtract, checked_multiply])]
+
+function wraps(_ max: Int) -> Int {
+    wrapping_add(max, 1)
+}
+
+function checked_sum(_ left: Int, _ right: Int) -> Option<Int> {
+    checked_add(left, right)
+}
+
+function checked_diff(_ left: Int, _ right: Int) -> Option<Int> {
+    checked_subtract(left, right)
+}
+
+function checked_product(_ left: Int, _ right: Int) -> Option<Int> {
+    checked_multiply(left, right)
+}
+
+function wraps_subtract(_ min: Int) -> Int {
+    wrapping_subtract(min, 1)
+}
+
+function wraps_multiply(_ left: Int, _ right: Int) -> Int {
+    wrapping_multiply(left, right)
+}

@@ -1804,6 +1804,14 @@ fn run_reports_exit_status_and_failures() {
         ("5\n".into(), "error: division by zero\n".into(), Some(1))
     );
     assert_eq!(
+        run_example("examples/run/integer_overflow.nv", &[]),
+        (
+            "-9223372036854775808\nnone\n".into(),
+            "error: integer overflow\n".into(),
+            Some(1)
+        )
+    );
+    assert_eq!(
         run_example("examples/run/unsupported_lambda.nv", &[]),
         (
             String::new(),

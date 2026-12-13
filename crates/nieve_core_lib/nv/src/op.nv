@@ -15,6 +15,24 @@ pub operation less_than;
 #[meta::doc(#:md("Multiplies two values."))]
 pub operation multiply;
 
+#[meta::doc(#:md("Adds two integers with two's-complement wrap on overflow."))]
+pub operation wrapping_add;
+
+#[meta::doc(#:md("Subtracts with two's-complement wrap on overflow."))]
+pub operation wrapping_subtract;
+
+#[meta::doc(#:md("Multiplies with two's-complement wrap on overflow."))]
+pub operation wrapping_multiply;
+
+#[meta::doc(#:md("Adds two integers, returning `.None` when the sum would overflow."))]
+pub operation checked_add;
+
+#[meta::doc(#:md("Subtracts, returning `.None` when the difference would overflow."))]
+pub operation checked_subtract;
+
+#[meta::doc(#:md("Multiplies, returning `.None` when the product would overflow."))]
+pub operation checked_multiply;
+
 #[meta::doc(#:md("Tests whether two values are equal."))]
 #[compiler::lang("equals")]
 #[op::provided_by(Equatable)]

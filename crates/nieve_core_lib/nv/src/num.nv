@@ -65,19 +65,19 @@ pub type Float = Float64;
 pub type Byte = UInt8;
 
 pub impl nv::op::add for Int64 {
-    #[meta::doc(#:md("Adds two signed 64-bit integers."))]
+    #[meta::doc(#:md("Adds two signed 64-bit integers. Overflow is a defect."))]
     #[compiler::intrinsic("int64.add")]
     function add(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::subtract for Int64 {
-    #[meta::doc(#:md("Subtracts the second signed 64-bit integer from the first."))]
+    #[meta::doc(#:md("Subtracts the second signed 64-bit integer from the first. Overflow is a defect."))]
     #[compiler::intrinsic("int64.subtract")]
     function subtract(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::divide for Int64 {
-    #[meta::doc(#:md("Divides the first signed 64-bit integer by the second."))]
+    #[meta::doc(#:md("Divides the first signed 64-bit integer by the second. Division by zero is a defect."))]
     #[compiler::intrinsic("int64.divide")]
     function divide(self, _ rhs: Int64) -> Int64;
 }
@@ -89,9 +89,45 @@ pub impl nv::op::less_than for Int64 {
 }
 
 pub impl nv::op::multiply for Int64 {
-    #[meta::doc(#:md("Multiplies two signed 64-bit integers."))]
+    #[meta::doc(#:md("Multiplies two signed 64-bit integers. Overflow is a defect."))]
     #[compiler::intrinsic("int64.multiply")]
     function multiply(self, _ rhs: Int64) -> Int64;
+}
+
+pub impl nv::op::wrapping_add for Int64 {
+    #[meta::doc(#:md("Adds two signed 64-bit integers with two's-complement wrap on overflow."))]
+    #[compiler::intrinsic("int64.wrapping_add")]
+    function wrapping_add(self, _ rhs: Int64) -> Int64;
+}
+
+pub impl nv::op::wrapping_subtract for Int64 {
+    #[meta::doc(#:md("Subtracts with two's-complement wrap on overflow."))]
+    #[compiler::intrinsic("int64.wrapping_subtract")]
+    function wrapping_subtract(self, _ rhs: Int64) -> Int64;
+}
+
+pub impl nv::op::wrapping_multiply for Int64 {
+    #[meta::doc(#:md("Multiplies with two's-complement wrap on overflow."))]
+    #[compiler::intrinsic("int64.wrapping_multiply")]
+    function wrapping_multiply(self, _ rhs: Int64) -> Int64;
+}
+
+pub impl nv::op::checked_add for Int64 {
+    #[meta::doc(#:md("Adds two signed 64-bit integers, or `.None` when the sum would overflow."))]
+    #[compiler::intrinsic("int64.checked_add")]
+    function checked_add(self, _ rhs: Int64) -> Option<Int64>;
+}
+
+pub impl nv::op::checked_subtract for Int64 {
+    #[meta::doc(#:md("Subtracts, or `.None` when the difference would overflow."))]
+    #[compiler::intrinsic("int64.checked_subtract")]
+    function checked_subtract(self, _ rhs: Int64) -> Option<Int64>;
+}
+
+pub impl nv::op::checked_multiply for Int64 {
+    #[meta::doc(#:md("Multiplies, or `.None` when the product would overflow."))]
+    #[compiler::intrinsic("int64.checked_multiply")]
+    function checked_multiply(self, _ rhs: Int64) -> Option<Int64>;
 }
 
 pub impl nv::op::Equatable for Int64 {
@@ -108,6 +144,132 @@ pub impl nv::op::Hashable for Int64 {
 
 #[compiler::intrinsic("int64.hash")]
 function hash_word(_ value: Int64) -> UInt;
+
+pub impl nv::op::add for Float64 {
+    #[meta::doc(#:md("Adds two 64-bit floating-point numbers."))]
+    #[compiler::intrinsic("float64.add")]
+    function add(self, _ rhs: Float64) -> Float64;
+}
+
+pub impl nv::op::subtract for Float64 {
+    #[meta::doc(#:md("Subtracts the second 64-bit floating-point number from the first."))]
+    #[compiler::intrinsic("float64.subtract")]
+    function subtract(self, _ rhs: Float64) -> Float64;
+}
+
+pub impl nv::op::multiply for Float64 {
+    #[meta::doc(#:md("Multiplies two 64-bit floating-point numbers."))]
+    #[compiler::intrinsic("float64.multiply")]
+    function multiply(self, _ rhs: Float64) -> Float64;
+}
+
+pub impl nv::op::divide for Float64 {
+    #[meta::doc(#:md("Divides the first 64-bit floating-point number by the second."))]
+    #[compiler::intrinsic("float64.divide")]
+    function divide(self, _ rhs: Float64) -> Float64;
+}
+
+pub impl nv::op::less_than for Float64 {
+    #[meta::doc(#:md("Returns true when the first 64-bit floating-point number is smaller than the second."))]
+    #[compiler::intrinsic("float64.less_than")]
+    function less_than(self, _ rhs: Float64) -> Bool;
+}
+
+pub impl nv::op::Equatable for Float64 {
+    #[meta::doc(#:md("Tests whether two 64-bit floating-point numbers have the same value."))]
+    #[compiler::intrinsic("float64.equals")]
+    function equals(self, _ rhs: Float64) -> Bool;
+}
+
+pub impl nv::op::Ordered for Float64 {
+    function less_than(self, _ rhs: Float64) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+pub impl nv::op::add for UInt64 {
+    #[meta::doc(#:md("Adds two unsigned 64-bit integers. Overflow is a defect."))]
+    #[compiler::intrinsic("uint64.add")]
+    function add(self, _ rhs: UInt64) -> UInt64;
+}
+
+pub impl nv::op::subtract for UInt64 {
+    #[meta::doc(#:md("Subtracts the second unsigned 64-bit integer from the first. Overflow is a defect."))]
+    #[compiler::intrinsic("uint64.subtract")]
+    function subtract(self, _ rhs: UInt64) -> UInt64;
+}
+
+pub impl nv::op::multiply for UInt64 {
+    #[meta::doc(#:md("Multiplies two unsigned 64-bit integers. Overflow is a defect."))]
+    #[compiler::intrinsic("uint64.multiply")]
+    function multiply(self, _ rhs: UInt64) -> UInt64;
+}
+
+pub impl nv::op::divide for UInt64 {
+    #[meta::doc(#:md("Divides the first unsigned 64-bit integer by the second. Division by zero is a defect."))]
+    #[compiler::intrinsic("uint64.divide")]
+    function divide(self, _ rhs: UInt64) -> UInt64;
+}
+
+pub impl nv::op::less_than for UInt64 {
+    #[meta::doc(#:md("Returns true when the first unsigned 64-bit integer is smaller than the second."))]
+    #[compiler::intrinsic("uint64.less_than")]
+    function less_than(self, _ rhs: UInt64) -> Bool;
+}
+
+pub impl nv::op::Equatable for UInt64 {
+    #[meta::doc(#:md("Tests whether two unsigned 64-bit integers have the same value."))]
+    #[compiler::intrinsic("uint64.equals")]
+    function equals(self, _ rhs: UInt64) -> Bool;
+}
+
+pub impl nv::op::Ordered for UInt64 {
+    function less_than(self, _ rhs: UInt64) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
+
+pub impl nv::op::add for UInt8 {
+    #[meta::doc(#:md("Adds two unsigned 8-bit integers. Overflow is a defect."))]
+    #[compiler::intrinsic("uint8.add")]
+    function add(self, _ rhs: UInt8) -> UInt8;
+}
+
+pub impl nv::op::subtract for UInt8 {
+    #[meta::doc(#:md("Subtracts the second unsigned 8-bit integer from the first. Overflow is a defect."))]
+    #[compiler::intrinsic("uint8.subtract")]
+    function subtract(self, _ rhs: UInt8) -> UInt8;
+}
+
+pub impl nv::op::multiply for UInt8 {
+    #[meta::doc(#:md("Multiplies two unsigned 8-bit integers. Overflow is a defect."))]
+    #[compiler::intrinsic("uint8.multiply")]
+    function multiply(self, _ rhs: UInt8) -> UInt8;
+}
+
+pub impl nv::op::divide for UInt8 {
+    #[meta::doc(#:md("Divides the first unsigned 8-bit integer by the second. Division by zero is a defect."))]
+    #[compiler::intrinsic("uint8.divide")]
+    function divide(self, _ rhs: UInt8) -> UInt8;
+}
+
+pub impl nv::op::less_than for UInt8 {
+    #[meta::doc(#:md("Returns true when the first unsigned 8-bit integer is smaller than the second."))]
+    #[compiler::intrinsic("uint8.less_than")]
+    function less_than(self, _ rhs: UInt8) -> Bool;
+}
+
+pub impl nv::op::Equatable for UInt8 {
+    #[meta::doc(#:md("Tests whether two unsigned 8-bit integers have the same value."))]
+    #[compiler::intrinsic("uint8.equals")]
+    function equals(self, _ rhs: UInt8) -> Bool;
+}
+
+pub impl nv::op::Ordered for UInt8 {
+    function less_than(self, _ rhs: UInt8) -> Bool {
+        nv::op::less_than(self, rhs)
+    }
+}
 
 // The literal declarations own integer bounds. The conversion hook materializes a checked
 // source integer in the return type of its declaration.
