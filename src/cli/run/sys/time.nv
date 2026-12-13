@@ -1,0 +1,13 @@
+// Wall clock, monotonic time and sleep for `nieve run`.
+
+#[host::op(name: "time.now", since: 1)]
+#[meta::doc(#:md("Unix time in milliseconds since the epoch."))]
+pub function now() -> Int;
+
+#[host::op(name: "time.monotonic", since: 1)]
+#[meta::doc(#:md("Milliseconds since this execution started (monotonic)."))]
+pub function monotonic() -> Int;
+
+#[host::op(name: "time.sleep", since: 1)]
+#[meta::doc(#:md("Block for `millis` milliseconds."))]
+pub function sleep(_ millis: Int) -> Unit;

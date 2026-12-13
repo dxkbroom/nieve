@@ -1,0 +1,14 @@
+// Process environment overlay: set/unset affect this run and children, not the host process.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(sys::env, members: [set, unset, get, has, var_or, cwd])]
+
+function main() -> Unit {
+    set("NIEVE_DEMO", "overlay");
+    println(has("NIEVE_DEMO"));
+    println(var_or("NIEVE_DEMO", fallback: "(missing)"));
+    unset("NIEVE_DEMO");
+    println(has("NIEVE_DEMO"));
+    println(cwd());
+    let home = get("HOME");
+    println(home);
+}

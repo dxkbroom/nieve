@@ -1,0 +1,15 @@
+// Wall clock, monotonic time, sleep, and a seedable PRNG.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(sys::time, members: [now, monotonic, sleep])]
+#![scope::import(sys::random, members: [seed, int, float])]
+
+function main() -> Unit {
+    println(now());
+    println(monotonic());
+    sleep(1);
+    println(monotonic());
+
+    seed(1);
+    println(int(100));
+    println(float());
+}

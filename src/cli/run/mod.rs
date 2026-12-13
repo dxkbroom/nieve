@@ -2,29 +2,31 @@ mod cli_spec;
 mod complete_word;
 pub(crate) mod shebang;
 mod subcommands;
+mod sys_host;
 
 use std::{
-    io::{self, Write},
+    io::Write,
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
 use nieve_analysis::db::RunError;
-use nieve_session::{
-    CallableKey, Host, HostModuleSource, HostPackageSource, RunLimits, RunValue, Session,
-};
+use nieve_session::{HostModuleSource, HostPackageSource, RunLimits, RunValue, Session};
 
 use crate::report;
 
 use self::cli_spec::{BindOutcome, EntryCli, bin_name, find_entry_function};
 use self::shebang::ShebangVfs;
+use self::sys_host::Process;
 
-/// The host package `nieve run` provides. Scripts import its modules as `sys::io`, `sys::env` and
-/// `sys::process`; this command implements their bodyless functions.
-const SYS_MODULES: [(&str, &str); 3] = [
+/// The host package `nieve run` provides. Scripts import its modules as `sys::io`, `sys::env`,
+/// `sys::process`, `sys::time` and `sys::random`; this command implements their bodyless functions.
+const SYS_MODULES: [(&str, &str); 5] = [
     ("env", include_str!("sys/env.nv")),
     ("io", include_str!("sys/io.nv")),
     ("process", include_str!("sys/process.nv")),
+    ("time", include_str!("sys/time.nv")),
+    ("random", include_str!("sys/random.nv")),
 ];
 
 const CLI_MODULES: [(&str, &str); 1] = [("api", include_str!("cli/api.nv"))];
@@ -375,10 +377,7 @@ fn execute(
         .name("nieve-run".into())
         .stack_size(512 * 1024 * 1024)
         .spawn(move || {
-            let mut host = Process {
-                arguments: argv.clone(),
-                stdout: io::stdout(),
-            };
+            let mut host = Process::new(argv.clone());
             let outcome = snapshot.run(
                 package,
                 file,
@@ -446,75 +445,5 @@ fn host_package(name: &str, modules: &[(&str, &str)]) -> HostPackageSource {
                 text: (*text).into(),
             })
             .collect(),
-    }
-}
-
-/// Implements the `sys` host package for one process.
-struct Process {
-    arguments: Vec<String>,
-    stdout: io::Stdout,
-}
-
-impl Host for Process {
-    fn implemented_ops(&self) -> &[&str] {
-        &[
-            "io.print",
-            "io.println",
-            "io.eprint",
-            "io.eprintln",
-            "env.args",
-            "env.var_or",
-            "process.exit",
-        ]
-    }
-
-    fn call(
-        &mut self,
-        function: &CallableKey,
-        arguments: Vec<RunValue>,
-    ) -> Result<RunValue, String> {
-        let io_error = |error: io::Error| error.to_string();
-        match (
-            function.module.as_str(),
-            function.name.as_str(),
-            arguments.as_slice(),
-        ) {
-            ("sys::io", "print", [value]) => write!(self.stdout, "{value}").map_err(io_error)?,
-            ("sys::io", "println", [value]) => {
-                writeln!(self.stdout, "{value}").map_err(io_error)?
-            }
-            ("sys::io", "eprint", [value]) => {
-                self.stdout.flush().map_err(io_error)?;
-                eprint!("{value}");
-            }
-            ("sys::io", "eprintln", [value]) => {
-                self.stdout.flush().map_err(io_error)?;
-                eprintln!("{value}");
-            }
-            ("sys::env", "args", []) => {
-                return Ok(RunValue::List(
-                    self.arguments
-                        .iter()
-                        .cloned()
-                        .map(RunValue::String)
-                        .collect(),
-                ));
-            }
-            ("sys::env", "var_or", [RunValue::String(name), RunValue::String(fallback)]) => {
-                return Ok(RunValue::String(
-                    std::env::var(name).unwrap_or_else(|_| fallback.clone()),
-                ));
-            }
-            ("sys::process", "exit", [RunValue::Int(code)]) => {
-                self.stdout.flush().map_err(io_error)?;
-                std::process::exit(i32::try_from(*code).unwrap_or(1));
-            }
-            (module, name, _) => {
-                return Err(format!(
-                    "`{module}::{name}` is not implemented by `nieve run`"
-                ));
-            }
-        }
-        Ok(RunValue::Unit)
     }
 }

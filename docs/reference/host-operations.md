@@ -27,3 +27,10 @@ implemented list. Any missing name fails the start with exit status **69**
 "does this host implement the operation at all".
 
 `host::resource` marks an opaque host-owned struct type for later resource handles.
+
+## `nieve run` sys packages
+
+The CLI host implements call-kind operations in `sys::io`, `sys::env`, `sys::process`,
+`sys::time` and `sys::random`. Environment mutations stay in an execution overlay.
+`process.run` reports child exit codes in `RunResult.status` rather than throwing.
+Filesystem, terminal, permissions and signals arrive in later slices.

@@ -93,13 +93,22 @@ declares `ExitStatus` for `Int` and `Bool`; `nieve run` maps those return shapes
 
 ## Host package
 
-Scripts may import `sys::io`, `sys::env` and `sys::process`. Bodyless functions there are host
-operations. Each carries a stable identity with `#[host::op(name:, since:)]` (from
-`nv::lang::host`). Before the entry runs, `nieve run` collects the operations the entry reaches
-(`required_ops`) and refuses to start with exit 69 if any are missing from the host's
-implementation list. Scripts that use `cli::*` attributes also import `cli::api`.
+Scripts may import `sys::io`, `sys::env`, `sys::process`, `sys::time` and `sys::random`. Bodyless
+functions there are host operations. Each carries a stable identity with
+`#[host::op(name:, since:)]` (from `nv::lang::host`). Before the entry runs, `nieve run` collects
+the operations the entry reaches (`required_ops`) and refuses to start with exit 69 if any are
+missing from the host's implementation list. Scripts that use `cli::*` attributes also import
+`cli::api`.
+
+`sys::env` keeps an overlay: `set` / `unset` change this execution's view and what children
+inherit, never the host process environment. `sys::process.run` takes argv as data and IO modes
+(`.Pipe`, `.Inherit`, `.Null`, `.File`, `.Bytes`); a nonzero child exit is a `status`, not an
+error. `sys::time` and `sys::random` cover clocks, sleep, and a seedable PRNG.
 
 ```text
 nieve run examples/run/missing_host_op.nv   # exits 69: process.missing
 nieve run examples/host/ops/declared.nv     # runs implemented ops
+nieve run examples/run/env_overlay.nv
+nieve run examples/run/process_run.nv
+nieve run examples/run/time_random.nv
 ```

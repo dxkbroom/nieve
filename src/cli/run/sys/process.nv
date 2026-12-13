@@ -1,8 +1,41 @@
-// The running process, implemented by `nieve run`.
+// Subprocesses and exiting the current process, implemented by `nieve run`.
+
+/// How a child's standard stream is connected.
+pub enum IoMode {
+    Pipe,
+    Inherit,
+    Null,
+    File { path: String },
+    Bytes { data: String },
+}
+
+/// Exit status of a finished child. A nonzero code is a status, not an error.
+pub struct Status {
+    pub success: Bool,
+    pub code: Option<Int>,
+}
+
+/// Captured result of `run`.
+pub struct RunResult {
+    pub status: Status,
+    pub stdout: String,
+    pub stderr: String,
+}
 
 #[host::op(name: "process.exit", since: 1)]
 #[meta::doc(#:md("Ends the process with an exit status."))]
 pub function exit(_ code: Int) -> Unit;
+
+#[host::op(name: "process.run", since: 1)]
+#[meta::doc(#:md(
+    "Run a program with argv as data. Nonzero exits are reported in `status`, not thrown. Typical IO modes are stdin `.Null` and stdout/stderr `.Pipe`."
+))]
+pub function run(
+    _ argv: List<String>,
+    _ stdin: IoMode,
+    _ stdout: IoMode,
+    _ stderr: IoMode
+) -> RunResult;
 
 /// Declared so hosts can leave it unimplemented: `nieve run` does not answer it and fails
 /// preflight with exit 69 when a script reaches it.

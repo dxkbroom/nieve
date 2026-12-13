@@ -1,0 +1,12 @@
+// Argv-as-data subprocess: a nonzero exit is a status, not a thrown error.
+#![scope::import(sys::io, members: [println])]
+#![scope::import(sys::process, members: [run])]
+
+function main() -> Unit {
+    let ok = run(["printf", "hi"], .Null, .Pipe, .Pipe);
+    println(ok.status.success);
+    println(ok.stdout);
+
+    let failed = run(["false"], .Null, .Pipe, .Pipe);
+    println(failed.status.success);
+}
