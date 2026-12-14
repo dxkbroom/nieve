@@ -3,6 +3,7 @@
 pub(crate) mod format;
 mod intrinsic;
 pub(crate) mod text_intrinsics;
+pub(crate) mod vm;
 
 use std::{ops::Range, sync::Arc};
 
@@ -177,7 +178,7 @@ pub(crate) struct Parameter {
     pub(crate) default: Option<Expression>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ProgramKey {
     Literal(crate::semantic::BodyKey),
     Attribute(crate::semantic::ItemKey),

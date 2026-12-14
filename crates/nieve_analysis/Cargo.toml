@@ -12,6 +12,7 @@ nieve_core_lib = { path = "../nieve_core_lib" }
 nieve_docs = { path = "../nieve_docs" }
 nieve_ir = { path = "../nieve_ir" }
 nieve_syntax = { path = "../nieve_syntax" }
+nieve_vm = { path = "../nieve_vm" }
 salsa = "=0.28.7"
 smol_str = "0.3"
 tree-sitter = "0.26"

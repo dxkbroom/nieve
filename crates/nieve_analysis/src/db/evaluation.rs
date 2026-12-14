@@ -20,30 +20,11 @@ fn eval_const<'db>(
     key: ConstKey<'db>,
     early: bool,
 ) -> Result<Value, Error> {
-    eval::evaluate_with_programs(
-        key.expression(db),
-        &|key| match key {
-            ProgramKey::Literal(key) => {
-                if early {
-                    return callable_program(db, package, key, early)
-                        .clone()
-                        .ok_or(ErrorKind::InvalidLiteral);
-                }
-                let function = super::effects::function_for_body(db, package, key)
-                    .ok_or(ErrorKind::InvalidLiteral)?;
-                literal_body(db, function).clone()
-            }
-            ProgramKey::Attribute(key) if !early => attribute_program(db, package, key)
-                .clone()
-                .ok_or(ErrorKind::InvalidAttribute),
-            ProgramKey::Constant(key) => constant_program(db, package, key, early)
-                .clone()
-                .ok_or(ErrorKind::Unsupported),
-            ProgramKey::Callable(key) => callable_program(db, package, key, early)
-                .clone()
-                .ok_or(ErrorKind::InvalidCallable),
-            ProgramKey::Attribute(_) => Err(ErrorKind::Unsupported),
-        },
+    let program = |key| lookup_program(db, package, key, early);
+    let expression = key.expression(db);
+    let baseline = eval::evaluate_with_programs(
+        expression,
+        &program,
         &|name| {
             resource(
                 db,
@@ -55,7 +36,46 @@ fn eval_const<'db>(
         &|request, ty, item, from| {
             super::reflection::inspect(db, package, request, ty, item, from, early)
         },
-    )
+    );
+    // During migration the reference enforces existing limits and source diagnostics.
+    if matches!(expression.kind, eval::Kind::Attribute(..))
+        && let Ok(expected) = &baseline
+        && let Some(actual) = eval::vm::evaluate(expression, &program)
+        && &actual == expected
+    {
+        return Ok(actual);
+    }
+    baseline
+}
+
+fn lookup_program(
+    db: &dyn Db,
+    package: PackageData,
+    key: ProgramKey,
+    early: bool,
+) -> Result<Arc<Program>, ErrorKind> {
+    match key {
+        ProgramKey::Literal(key) => {
+            if early {
+                return callable_program(db, package, key, early)
+                    .clone()
+                    .ok_or(ErrorKind::InvalidLiteral);
+            }
+            let function = super::effects::function_for_body(db, package, key)
+                .ok_or(ErrorKind::InvalidLiteral)?;
+            literal_body(db, function).clone()
+        }
+        ProgramKey::Attribute(key) if !early => attribute_program(db, package, key)
+            .clone()
+            .ok_or(ErrorKind::InvalidAttribute),
+        ProgramKey::Constant(key) => constant_program(db, package, key, early)
+            .clone()
+            .ok_or(ErrorKind::Unsupported),
+        ProgramKey::Callable(key) => callable_program(db, package, key, early)
+            .clone()
+            .ok_or(ErrorKind::InvalidCallable),
+        ProgramKey::Attribute(_) => Err(ErrorKind::Unsupported),
+    }
 }
 
 fn reflection_cycle<'db>(
@@ -201,4 +221,54 @@ fn constant_program(
     scoped
         .scope
         .compile_constant(key, binding, super::core_types(db))
+}
+
+#[cfg(test)]
+mod vm_tests {
+    use nieve_base::{Name, VfsPath};
+    use salsa::{Durability, Setter};
+
+    use super::*;
+    use crate::db::{Database, PackageKind, SourceFile, load_core, package_inputs};
+
+    #[test]
+    fn vm_projects_the_checked_shared_formatter() {
+        let mut db = Database::default();
+        let config = load_core(&mut db);
+        let source = include_str!("../../../../tests/support/comptime_formatter.nv");
+        let file = SourceFile::parsed(
+            &db,
+            VfsPath::in_memory("/workspace/formatter.nv"),
+            source.into(),
+            Durability::LOW,
+        );
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            PackageKind::Detached,
+            None,
+            vec![file],
+        );
+        config.set_packages(&mut db).to(vec![package]);
+        let evaluate = |db: &Database, expected: &str| {
+            let file_index = package_inputs(db, package)
+                .files
+                .iter()
+                .position(|&input| input == file)
+                .unwrap();
+            let attribute = ItemKey::attribute(file_index, Name::new("verify"), 0);
+            let expression = Expression {
+                span: 0..0,
+                kind: eval::Kind::Attribute(attribute, vec![Some(Value::String(expected.into()))]),
+            };
+            assert_eq!(
+                eval::vm::evaluate(&expression, &|key| lookup_program(db, package, key, false)),
+                Some(Value::String(expected.into()))
+            );
+        };
+        evaluate(&db, "[old][number]");
+        let start = source.find("builder.append(\"[\");").unwrap() + "builder.append(\"".len();
+        assert!(file.edit_text(&mut db, start..start + 1, "{"));
+        evaluate(&db, "{old]{number]");
+    }
 }
