@@ -159,6 +159,10 @@ impl FunctionInfo {
         })
     }
 
+    pub(crate) fn promises_compile_time(&self) -> bool {
+        self.comptime
+    }
+
     pub(super) fn has_compile_time_body(&self) -> bool {
         self.comptime
             || matches!(

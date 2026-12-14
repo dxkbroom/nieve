@@ -58,7 +58,7 @@ fn eval_const<'db>(
     baseline
 }
 
-fn lookup_program(
+pub(super) fn lookup_program(
     db: &dyn Db,
     package: PackageData,
     key: ProgramKey,

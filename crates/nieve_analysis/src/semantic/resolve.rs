@@ -11,7 +11,7 @@ pub(crate) use annotation::{
 };
 pub(super) use evaluation::LiteralCall;
 pub(crate) use evaluation::diagnostic as evaluation_diagnostic;
-pub(crate) use evaluation::{AttributeCompilation, compile_literal_body};
+pub(crate) use evaluation::{AttributeCompilation, check_comptime_body, compile_literal_body};
 mod collections;
 mod control_flow;
 mod defer;

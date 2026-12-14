@@ -46,6 +46,7 @@ pub(crate) enum Intrinsic {
     DecodeBytes,
     GraphemeIsSingle,
     GraphemeOf,
+    GraphemeString,
     BytesIsHex,
     BytesFromHex,
     BytesIsBase64,
@@ -197,6 +198,7 @@ intrinsic_hooks! {
     "literal.decode_bytes" => DecodeBytes,
     "grapheme.is_single" => GraphemeIsSingle,
     "grapheme.of_checked" => GraphemeOf,
+    "grapheme.string" => GraphemeString,
     "bytes.is_hex" => BytesIsHex,
     "bytes.from_hex" => BytesFromHex,
     "bytes.is_base64" => BytesIsBase64,
@@ -323,7 +325,9 @@ impl Intrinsic {
                 Ok(Value::Boolean(text.graphemes(true).count() == 1))
             }
             // A grapheme is held as its text; the type keeps it apart from `String`.
-            (Self::GraphemeOf, [Value::String(text)]) => Ok(Value::String(text.clone())),
+            (Self::GraphemeOf | Self::GraphemeString, [Value::String(text)]) => {
+                Ok(Value::String(text.clone()))
+            }
             (Self::BytesIsHex, [Value::String(text)]) => {
                 Ok(Value::Boolean(hex_bytes(text).is_some()))
             }

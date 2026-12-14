@@ -944,3 +944,53 @@ fn check_caller_phase_default(marked: bool) {
     };
     assert!(error.message.contains("runtime-only default"), "{error:?}");
 }
+
+#[test]
+fn a_comptime_promise_is_checked_without_a_compile_time_caller() {
+    let mut session = Session::new();
+    session
+        .set_host_api(vec![HostPackageSource {
+            name: "engine".into(),
+            modules: vec![HostModuleSource {
+                path: "clock".into(),
+                text: "pub function read() -> Int;".into(),
+            }],
+        }])
+        .unwrap();
+    let source = indoc! {r#"
+        #![scope::import(engine::clock, members: [read])]
+
+        #[meta::comptime]
+        function promised() -> Int { read() }
+    "#};
+    let package = script(&mut session, source);
+    let file = session.snapshot().package_files(package)[0];
+    let check = |session: &Session, source: &str, operation: &str| {
+        let diagnostics = session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap();
+        let [error] = diagnostics.as_slice() else {
+            panic!("expected a host operation diagnostic: {diagnostics:?}");
+        };
+        assert!(error.message.contains("required by `promised`"));
+        assert_eq!(&source[error.span.clone()], operation);
+    };
+    check(&session, source, "read()");
+
+    let edited = source
+        .replace(
+            "#[meta::comptime]",
+            "function indirect() -> Int { read() }\n#[meta::comptime]",
+        )
+        .replace(
+            "promised() -> Int { read() }",
+            "promised() -> Int { indirect() }",
+        );
+    session.set_file_text(
+        VfsPath::in_memory("/scripts/main.nv"),
+        edited.clone().into(),
+    );
+    check(&session, &edited, "indirect()");
+}

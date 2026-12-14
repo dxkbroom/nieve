@@ -17,6 +17,7 @@ fn text_intrinsic(hook: &str) -> Option<Intrinsic> {
             | LessString
             | GraphemeIsSingle
             | GraphemeOf
+            | GraphemeString
             | BytesIsHex
             | BytesFromHex
             | BytesIsBase64

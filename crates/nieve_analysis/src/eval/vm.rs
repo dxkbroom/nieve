@@ -50,16 +50,7 @@ pub(crate) fn evaluate(
         Some((literal, body)) if *literal == key => Ok(Arc::clone(body)),
         _ => program(key),
     };
-    let mut lower = Lowering {
-        program: &program,
-        symbols: HashMap::new(),
-        caller_span: None,
-        functions: Vec::new(),
-        queries: Vec::new(),
-        values: CompilerValues::default(),
-        budget: FUEL_LIMIT,
-        next_local: 0,
-    };
+    let mut lower = Lowering::new(&program);
     let entry = Name::new("comptime");
     let body = lower.expression(expression, &mut HashMap::new(), 0)?;
     lower.functions.insert(0, function(entry, Vec::new(), body));
@@ -76,7 +67,7 @@ pub(crate) fn evaluate(
             .ok_or_else(unavailable)?;
         let site = lower.queries.get(site).ok_or_else(unavailable)?;
         let result = match &site.query {
-            Query::Reject(kind) => Err(kind.clone()),
+            Query::Reject(kind) | Query::UnavailableCall(kind, _) => Err(kind.clone()),
             Query::Intrinsic(intrinsic) => intrinsic.execute(arguments, resource),
             Query::Reflect { request, ty, from } => {
                 let item = match arguments.as_slice() {
@@ -136,6 +127,24 @@ pub(crate) fn evaluate(
         })),
     }
 }
+pub(crate) fn unavailable_dependency(
+    body: &Expression,
+    parameters: impl IntoIterator<Item = Name>,
+    program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
+) -> Option<(Name, Range<usize>)> {
+    let mut lower = Lowering::new(program);
+    lower.verify_dependencies = true;
+    let mut locals = Locals::new();
+    for parameter in parameters {
+        lower.local(parameter, &mut locals);
+    }
+    lower.expression(body, &mut locals, 0);
+    lower.queries.into_iter().find_map(|site| match site.query {
+        Query::UnavailableCall(_, name) => Some((name, site.span)),
+        _ => None,
+    })
+}
+
 struct QuerySite {
     query: Query,
     span: Range<usize>,
@@ -143,6 +152,7 @@ struct QuerySite {
 
 enum Query {
     Reject(ErrorKind),
+    UnavailableCall(ErrorKind, Name),
     Intrinsic(Intrinsic),
     Reflect {
         request: Reflection,
@@ -316,10 +326,12 @@ impl CompilerValues {
 }
 
 type Locals = HashMap<Name, Name>;
+type FunctionInstance = (ProgramKey, Range<usize>, Vec<usize>);
 
 struct Lowering<'a> {
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
-    symbols: HashMap<(ProgramKey, Range<usize>), Name>,
+    symbols: HashMap<FunctionInstance, Name>,
+    verify_dependencies: bool,
     caller_span: Option<Range<usize>>,
     functions: Vec<HirFunction>,
     queries: Vec<QuerySite>,
@@ -328,7 +340,21 @@ struct Lowering<'a> {
     next_local: usize,
 }
 
-impl Lowering<'_> {
+impl<'a> Lowering<'a> {
+    fn new(program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>) -> Self {
+        Self {
+            program,
+            symbols: HashMap::new(),
+            verify_dependencies: false,
+            caller_span: None,
+            functions: Vec::new(),
+            queries: Vec::new(),
+            values: CompilerValues::default(),
+            budget: FUEL_LIMIT,
+            next_local: 0,
+        }
+    }
+
     fn fresh_local(&mut self) -> Name {
         let bound = Name::new(&format!("local{}", self.next_local));
         self.next_local += 1;
@@ -742,13 +768,29 @@ impl Lowering<'_> {
         let program = match failure {
             Ok(program) => program,
             Err(kind) => {
+                let rejection =
+                    if let ProgramKey::Callable(crate::semantic::BodyKey::Function(function)) = key
+                    {
+                        Query::UnavailableCall(kind, function.name)
+                    } else {
+                        Query::Reject(kind)
+                    };
                 let kind = self.query(
-                    Query::Reject(kind),
+                    rejection,
                     arguments.into_iter().flatten().collect(),
                     span.clone(),
                 );
                 return Some(HirExpr { span, kind });
             }
+        };
+        let omitted = if self.verify_dependencies {
+            arguments
+                .iter()
+                .enumerate()
+                .filter_map(|(index, argument)| argument.is_none().then_some(index))
+                .collect()
+        } else {
+            Vec::new()
         };
         let parameter_count = arguments.len();
         let arguments = arguments
@@ -761,7 +803,7 @@ impl Lowering<'_> {
             })
             .collect();
         let use_span = self.caller_span.clone().unwrap_or_else(|| span.clone());
-        let instance = (key, use_span.clone());
+        let instance = (key, use_span.clone(), omitted.clone());
         let symbol = if let Some(&symbol) = self.symbols.get(&instance) {
             symbol
         } else {
@@ -770,8 +812,9 @@ impl Lowering<'_> {
             let prior_span = self.caller_span.replace(use_span);
             let mut locals = HashMap::new();
             let mut parameters = Vec::new();
-            for parameter in &program.parameters {
+            for (index, parameter) in program.parameters.iter().enumerate() {
                 let default = match &parameter.default {
+                    _ if self.verify_dependencies && !omitted.contains(&index) => None,
                     Some(Ok(value)) => {
                         Some(Box::new(self.expression(value, &mut locals, depth)?))
                     }

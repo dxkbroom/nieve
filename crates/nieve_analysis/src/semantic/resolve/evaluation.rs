@@ -60,6 +60,41 @@ fn lowering<'a>(model: &'a SemanticModel, resolver: &'a dyn Resolver) -> Lowerin
     }
 }
 
+pub(crate) fn check_comptime_body(
+    block: &Block,
+    model: &SemanticModel,
+    info: &FunctionInfo,
+    resolver: &dyn Resolver,
+    name: &str,
+    lookup: &dyn Fn(eval::ProgramKey) -> Result<Arc<Program>, ErrorKind>,
+) -> Option<Diagnostic> {
+    if model
+        .diagnostics
+        .iter()
+        .any(|diagnostic| !diagnostic.is_warning())
+    {
+        return None;
+    }
+    match lowering(model, resolver).block(block, 0) {
+        Ok(body) => {
+            let parameters = info
+                .parameters
+                .iter()
+                .filter_map(|parameter| parameter.binding.as_ref().map(|binding| binding.text));
+            let (helper, span) = eval::vm::unavailable_dependency(&body, parameters, lookup)?;
+            Some(Code::CallableBody.diagnostic(
+                format!("`{helper}` cannot run at compile time as required by `{name}`"),
+                span,
+            ))
+        }
+        Err(error) if error.kind == ErrorKind::Unsupported => Some(Code::CallableBody.diagnostic(
+            format!("this operation cannot run at compile time as required by `{name}`"),
+            error.span,
+        )),
+        Err(error) => Some(diagnostic(error)),
+    }
+}
+
 pub(crate) fn compile_literal_body(
     block: &Block,
     model: &SemanticModel,
@@ -979,7 +1014,9 @@ impl Lowering<'_> {
                         .map(|(label, term)| Ok((label.ok_or_else(unsupported)?, term)))
                         .collect::<Result<_, _>>()?;
                     Kind::Record(owner, fields)
-                } else if self.resolver.compile_time_callable(function) {
+                } else if function.const_intrinsic.is_none()
+                    && self.resolver.compile_time_callable(function)
+                {
                     // A method call passes its receiver as the `self` parameter.
                     let receiver = match callee.as_ref() {
                         Expr::Field { base, .. } if has_receiver(function) => Some(base.as_ref()),
