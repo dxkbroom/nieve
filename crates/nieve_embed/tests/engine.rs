@@ -518,3 +518,81 @@ fn compiled_scripts_match_embedding_and_argv_behavior() {
         Ok(RunValue::Int(2))
     );
 }
+
+#[test]
+fn the_count_lines_example_pulls_host_items_until_the_stream_ends() {
+    use nieve_embed::{CallableKey, Host, RunLimits, RunValue};
+
+    #[derive(Default)]
+    struct Lines {
+        yielded: usize,
+        calls: Vec<String>,
+    }
+
+    impl Host for Lines {
+        fn implemented_ops(&self) -> &[&str] {
+            &["lines.open_lines", "lines.next"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            self.calls.push(function.name.clone());
+            match (function.name.as_str(), arguments.as_slice()) {
+                ("open_lines", [RunValue::String(address)]) if address == "test" => {
+                    Ok(RunValue::Record {
+                        name: "LineReader".into(),
+                        fields: Vec::new(),
+                    })
+                }
+                ("next", [RunValue::Record { name, .. }]) if name == "LineReader" => {
+                    let (name, arguments) = if self.yielded < 2 {
+                        self.yielded += 1;
+                        ("Some", vec![(None, RunValue::String("line".into()))])
+                    } else {
+                        ("None", Vec::new())
+                    };
+                    Ok(RunValue::Variant {
+                        name: name.into(),
+                        arguments,
+                    })
+                }
+                _ => Err(format!(
+                    "unexpected host operation: {function:?} {arguments:?}"
+                )),
+            }
+        }
+    }
+
+    let mut engine = Engine::new();
+    engine
+        .register_host(
+            HostPackage::new("net")
+                .module("lines", include_str!("../../../examples/host/net/lines.nv")),
+        )
+        .unwrap();
+    engine.load(
+        "count_lines.nv",
+        concat!(
+            include_str!("../../../examples/host/scripts/count_lines.nv"),
+            "\nfunction main() -> Int throws IoError { count_lines(\"test\") }\n",
+        ),
+    );
+
+    let mut host = Lines::default();
+    assert_eq!(
+        engine
+            .call(
+                "count_lines.nv",
+                "main",
+                Vec::new(),
+                &mut host,
+                RunLimits::default(),
+            )
+            .unwrap(),
+        RunValue::Int(2),
+    );
+    assert_eq!(host.calls, ["open_lines", "next", "next", "next"]);
+}

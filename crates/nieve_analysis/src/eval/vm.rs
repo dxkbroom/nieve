@@ -33,9 +33,27 @@ pub(crate) fn evaluate(
     resource: &ReadResource<'_>,
     inspect_type: &InspectType<'_>,
 ) -> Option<Result<Value, Error>> {
+    // A literal whose decoder did not pass checking has no guest program to run.
+    let literal_program = match &expression.kind {
+        Kind::Literal(key, _) => match program(ProgramKey::Literal(*key)) {
+            Ok(body) => Some((ProgramKey::Literal(*key), body)),
+            Err(kind) => {
+                return Some(Err(Error {
+                    kind,
+                    span: expression.span.clone(),
+                }));
+            }
+        },
+        _ => None,
+    };
+    let program = |key| match &literal_program {
+        Some((literal, body)) if *literal == key => Ok(Arc::clone(body)),
+        _ => program(key),
+    };
     let mut lower = Lowering {
-        program,
+        program: &program,
         symbols: HashMap::new(),
+        caller_span: None,
         functions: Vec::new(),
         queries: Vec::new(),
         values: CompilerValues::default(),
@@ -58,6 +76,7 @@ pub(crate) fn evaluate(
             .ok_or_else(unavailable)?;
         let site = lower.queries.get(site).ok_or_else(unavailable)?;
         let result = match &site.query {
+            Query::Reject(kind) => Err(kind.clone()),
             Query::Intrinsic(intrinsic) => intrinsic.execute(arguments, resource),
             Query::Reflect { request, ty, from } => {
                 let item = match arguments.as_slice() {
@@ -123,6 +142,7 @@ struct QuerySite {
 }
 
 enum Query {
+    Reject(ErrorKind),
     Intrinsic(Intrinsic),
     Reflect {
         request: Reflection,
@@ -299,7 +319,8 @@ type Locals = HashMap<Name, Name>;
 
 struct Lowering<'a> {
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
-    symbols: HashMap<ProgramKey, Name>,
+    symbols: HashMap<(ProgramKey, Range<usize>), Name>,
+    caller_span: Option<Range<usize>>,
     functions: Vec<HirFunction>,
     queries: Vec<QuerySite>,
     values: CompilerValues,
@@ -322,6 +343,7 @@ impl Lowering<'_> {
 
     fn query(&mut self, query: Query, arguments: Vec<HirExpr>, span: Range<usize>) -> HirExprKind {
         let site = self.queries.len();
+        let span = self.caller_span.clone().unwrap_or(span);
         self.queries.push(QuerySite { query, span });
         HirExprKind::Call {
             target: HirCallTarget::CompilerQuery(site),
@@ -710,28 +732,42 @@ impl Lowering<'_> {
         span: Range<usize>,
         depth: u16,
     ) -> Option<HirExpr> {
-        let program = (self.program)(key).ok()?;
-        if program.parameters.len() != arguments.len() {
-            return None;
-        }
+        let failure = (self.program)(key).and_then(|program| {
+            if program.parameters.len() == arguments.len() {
+                Ok(program)
+            } else {
+                Err(ErrorKind::Unsupported)
+            }
+        });
+        let program = match failure {
+            Ok(program) => program,
+            Err(kind) => {
+                let kind = self.query(
+                    Query::Reject(kind),
+                    arguments.into_iter().flatten().collect(),
+                    span.clone(),
+                );
+                return Some(HirExpr { span, kind });
+            }
+        };
         let parameter_count = arguments.len();
         let arguments = arguments
             .into_iter()
-            .enumerate()
-            .map(|(index, value)| match value {
-                Some(value) => Some(value),
-                None if matches!(program.parameters[index].default, Some(Ok(_))) => Some(HirExpr {
+            .map(|value| {
+                value.unwrap_or_else(|| HirExpr {
                     span: span.clone(),
                     kind: HirExprKind::Literal(HirLiteral::Omitted),
-                }),
-                None => None,
+                })
             })
-            .collect::<Option<_>>()?;
-        let symbol = if let Some(&symbol) = self.symbols.get(&key) {
+            .collect();
+        let use_span = self.caller_span.clone().unwrap_or_else(|| span.clone());
+        let instance = (key, use_span.clone());
+        let symbol = if let Some(&symbol) = self.symbols.get(&instance) {
             symbol
         } else {
             let symbol = Name::new(&format!("comptime{}", self.symbols.len()));
-            self.symbols.insert(key, symbol);
+            self.symbols.insert(instance, symbol);
+            let prior_span = self.caller_span.replace(use_span);
             let mut locals = HashMap::new();
             let mut parameters = Vec::new();
             for parameter in &program.parameters {
@@ -739,7 +775,11 @@ impl Lowering<'_> {
                     Some(Ok(value)) => {
                         Some(Box::new(self.expression(value, &mut locals, depth)?))
                     }
-                    _ => None,
+                    Some(Err(error)) => Some(Box::new(HirExpr {
+                        span: span.clone(),
+                        kind: self.query(Query::Reject(error.clone()), Vec::new(), span.clone()),
+                    })),
+                    None => None,
                 };
                 parameters.push(HirParam {
                     name: parameter.name.map(|name| self.local(name, &mut locals)),
@@ -749,6 +789,7 @@ impl Lowering<'_> {
                 });
             }
             let body = self.expression(&program.body, &mut locals, depth)?;
+            self.caller_span = prior_span;
             self.functions.push(function(symbol, parameters, body));
             symbol
         };
@@ -1045,19 +1086,34 @@ mod tests {
                 ),
             })),
         ));
+        let kind = ErrorKind::Thrown {
+            message: Some("Broken: bad input".into()),
+        };
+        let run =
+            |root: &Expression, lookup: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>| {
+                super::evaluate(root, lookup, &|_| None, &|_, _, _, _| {
+                    Err(ErrorKind::InvalidReflection)
+                })
+            };
         assert_eq!(
-            super::evaluate(
-                &root,
-                &|_| Err(ErrorKind::Unsupported),
-                &|_| None,
-                &|_, _, _, _| Err(ErrorKind::InvalidReflection)
-            ),
+            run(&root, &|_| Err(ErrorKind::Unsupported)),
             Some(Err(Error {
-                kind: ErrorKind::Thrown {
-                    message: Some("Broken: bad input".into())
-                },
-                span,
+                kind: kind.clone(),
+                span
             })),
+        );
+
+        let call = Expression {
+            span: 35..43,
+            kind: Kind::Attribute(ItemKey::attribute(0, Name::new("validate"), 0), Vec::new()),
+        };
+        let helper = Arc::new(Program {
+            parameters: Vec::new(),
+            body: root,
+        });
+        assert_eq!(
+            run(&call, &|_| Ok(helper.clone())),
+            Some(Err(Error { kind, span: 35..43 })),
         );
     }
 
