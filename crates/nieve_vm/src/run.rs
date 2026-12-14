@@ -17,10 +17,11 @@ use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
 use crate::chunk::{
-    CallDescriptor, CompiledChunk, MAP_TAG, NV_BEGIN_CATCH, NV_DEPTH_CHECK, NV_END_CATCH, NV_FIELD,
-    NV_HOST_CALL, NV_IS_OMITTED, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_FAILURE, NV_MATCH_TAG,
-    NV_NUMERIC, NV_PATTERN_EQUALS, NV_RECORD, NV_SCALAR_OBJECT, NV_STORE_FIELD, NV_THROW,
-    NV_VARIANT, NumericExtension, OMITTED_TAG, ScalarObject, lower_module,
+    CallDescriptor, CompiledChunk, FUNCTION_TAG, MAP_TAG, NV_BEGIN_CATCH, NV_DEPTH_CHECK,
+    NV_END_CATCH, NV_FIELD, NV_FUNCTION_INDEX, NV_HOST_CALL, NV_IS_OMITTED, NV_LIST_GET,
+    NV_LIST_LEN, NV_MATCH_FAILURE, NV_MATCH_TAG, NV_NUMERIC, NV_PATTERN_EQUALS, NV_RECORD,
+    NV_SCALAR_OBJECT, NV_STORE_FIELD, NV_THROW, NV_VARIANT, NumericExtension, OMITTED_TAG,
+    ScalarObject, lower_module,
 };
 
 #[derive(Default)]
@@ -183,6 +184,18 @@ pub fn run_compiled(
     let pending_for_handler = Arc::clone(&pending_h);
     let fail_for_handler = Arc::clone(&fail_h);
     vm.set_extension_wide_handler(Box::new(move |vm, id, payload| match id {
+        NV_FUNCTION_INDEX => {
+            let function = vm.pop();
+            if let Value::Array(values) = &function
+                && let [Value::Status(FUNCTION_TAG), Value::Int(index)] = values.as_slice()
+            {
+                vm.push(Value::Int(*index));
+                return;
+            }
+            *fail_for_handler.lock().unwrap() =
+                Some(RunError::Failed("invalid function value".into()));
+            vm.request_halt();
+        }
         NV_DEPTH_CHECK => {
             if vm.frames.len() > usize::from(limits.depth) {
                 *fail_for_handler.lock().unwrap() = Some(RunError::Limit("depth"));
@@ -977,6 +990,7 @@ fn from_fuse_value(
         Value::Float(v) => RunValue::Float(*v),
         Value::Str(v) => RunValue::String((**v).clone()),
         Value::Array(items) => match items.as_slice() {
+            [Value::Status(FUNCTION_TAG), Value::Int(_)] => RunValue::Other("function".into()),
             [Value::Status(MAP_TAG), entries @ ..] => RunValue::Map(
                 entries
                     .as_chunks::<2>()

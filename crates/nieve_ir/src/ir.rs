@@ -471,6 +471,11 @@ impl<'a> Builder<'a> {
                     return self.lower_outcome_intrinsic(hook, arguments);
                 }
                 if let HirCallTarget::Intrinsic(hook) = target
+                    && hook == "result.map_err"
+                {
+                    return self.lower_map_error(arguments);
+                }
+                if let HirCallTarget::Intrinsic(hook) = target
                     && hook == "type.widen"
                     && let [argument] = arguments.as_slice()
                 {
@@ -530,6 +535,55 @@ impl<'a> Builder<'a> {
                 None
             }
         }
+    }
+
+    fn lower_map_error(&mut self, arguments: &[HirExpr]) -> Option<Name> {
+        let [receiver, transform] = arguments else {
+            return None;
+        };
+        let receiver = self.expr(receiver)?;
+        let transform = self.expr(transform)?;
+        let failure = self.new_block(Vec::new());
+        let success = self.new_block(Vec::new());
+        let result = self.temp("mapped_result");
+        let join = self.new_block(vec![IrLocal {
+            name: result,
+            ty: "any".into(),
+        }]);
+        let error = Name::new("Err");
+        self.push(IrOp::MatchTag {
+            scrutinee: receiver,
+            tag: error,
+            owner: None,
+            then_block: failure,
+            else_block: success,
+        });
+        self.current = failure;
+        let value = self.variant_payload(receiver);
+        let mapped = self.temp("mapped_error");
+        self.push(IrOp::Call {
+            dest: Some(mapped),
+            target: HirCallTarget::Dynamic(transform),
+            args: vec![value],
+        });
+        let failure = self.temp("err");
+        self.push(IrOp::Variant {
+            dest: failure,
+            name: error,
+            owner: None,
+            fields: vec![(None, mapped)],
+        });
+        self.push(IrOp::Jump {
+            block: join,
+            args: vec![failure],
+        });
+        self.current = success;
+        self.push(IrOp::Jump {
+            block: join,
+            args: vec![receiver],
+        });
+        self.current = join;
+        Some(result)
     }
 
     fn lower_outcome_intrinsic(&mut self, hook: &str, arguments: &[HirExpr]) -> Option<Name> {

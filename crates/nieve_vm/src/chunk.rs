@@ -38,6 +38,8 @@ pub const NV_IS_OMITTED: u16 = NV_EXT_BASE + 13;
 pub const NV_PATTERN_EQUALS: u16 = NV_EXT_BASE + 14;
 pub const NV_MATCH_FAILURE: u16 = NV_EXT_BASE + 15;
 pub const NV_DEPTH_CHECK: u16 = NV_EXT_BASE + 16;
+pub const NV_FUNCTION_INDEX: u16 = NV_EXT_BASE + 17;
+pub const FUNCTION_TAG: i32 = -23128;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -325,7 +327,7 @@ fn emit_op(
             builder.emit(Op::FuelCheck, 1);
         }
         IrOp::Literal { dest, value } => {
-            push_literal(builder, value, descriptors, descriptor_index)?;
+            push_literal(builder, value, entries, descriptors, descriptor_index)?;
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
         IrOp::Move { dest, src } => {
@@ -406,6 +408,11 @@ fn emit_op(
                             message: format!("missing linked function `{symbol}`"),
                         })?;
                     builder.emit(Op::Call(*name_idx, args.len() as u8), 1);
+                }
+                HirCallTarget::Dynamic(local) => {
+                    builder.emit(Op::GetSlot(slot(*local)?), 1);
+                    builder.emit(Op::ExtendedWide(NV_FUNCTION_INDEX, 0), 1);
+                    builder.emit(Op::CallDynamic(args.len() as u8), 1);
                 }
                 HirCallTarget::Host(symbol) => {
                     let id = intern_descriptor(
@@ -631,6 +638,7 @@ fn emit_binary(
 fn push_literal(
     builder: &mut ChunkBuilder,
     value: &HirLiteral,
+    entries: &HashMap<String, u16>,
     descriptors: &mut Vec<CallDescriptor>,
     descriptor_index: &mut HashMap<String, usize>,
 ) -> Result<(), ChunkLowerError> {
@@ -638,6 +646,19 @@ fn push_literal(
         HirLiteral::Omitted => {
             let marker = builder.add_constant(Value::Status(OMITTED_TAG));
             builder.emit(Op::LoadConst(marker), 1);
+        }
+        HirLiteral::Function(symbol) => {
+            let index = entries
+                .get(symbol.as_str())
+                .ok_or_else(|| ChunkLowerError {
+                    function: None,
+                    message: format!("missing linked function value `{symbol}`"),
+                })?;
+            let function = builder.add_constant(Value::array(vec![
+                Value::Status(FUNCTION_TAG),
+                Value::Int(i64::from(*index)),
+            ]));
+            builder.emit(Op::LoadConst(function), 1);
         }
         HirLiteral::Unit => {
             let idx = builder.add_constant(Value::Undef);
@@ -732,8 +753,11 @@ fn op_names(op: &IrOp) -> Vec<Name> {
         | IrOp::Field { dest, .. } => vec![*dest],
         IrOp::Move { dest, src } => vec![*dest, *src],
         IrOp::Assertion { arguments, .. } => arguments.clone(),
-        IrOp::Call { dest, args, .. } => {
+        IrOp::Call { dest, target, args } => {
             let mut names = args.clone();
+            if let HirCallTarget::Dynamic(local) = target {
+                names.push(*local);
+            }
             if let Some(dest) = dest {
                 names.push(*dest);
             }

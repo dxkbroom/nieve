@@ -266,7 +266,25 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 owner: Some(owner),
                 fields: Vec::new(),
             },
-            None => HirExprKind::Local(name.text),
+            None => {
+                let reference = context
+                    .model
+                    .references
+                    .iter()
+                    .find(|reference| reference.span == name.span)
+                    .map(|reference| reference.target);
+                let function = match reference {
+                    Some(DefKey::Function(key)) => Some(BodyKey::Function(key)),
+                    _ => None,
+                };
+                match function.and_then(|key| (context.resolve_target)(key)) {
+                    Some(HirCallTarget::Function {
+                        symbol, mutable, ..
+                    }) if mutable.is_empty() => HirExprKind::Literal(HirLiteral::Function(symbol)),
+                    Some(_) => HirExprKind::Unsupported("function value".into()),
+                    None => HirExprKind::Local(name.text),
+                }
+            }
         },
         Expr::Borrow { target, .. } => return lower_expr(target, context),
         Expr::InterpolationText {
@@ -495,6 +513,18 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 });
             let target = resolved
                 .and_then(|target| (context.resolve_target)(target))
+                .or_else(|| {
+                    let Expr::Name(name) = callee.as_ref() else {
+                        return None;
+                    };
+                    context
+                        .model
+                        .effects
+                        .iter()
+                        .chain(&context.model.in_place_effects)
+                        .any(|call| call.span == span && call.target.value_errors.is_some())
+                        .then_some(HirCallTarget::Dynamic(name.text))
+                })
                 .unwrap_or(HirCallTarget::Unsupported(signature));
             if let HirCallTarget::Intrinsic(hook) = &target
                 && matches!(hook.as_str(), "control.try" | "test.expect_throws")

@@ -596,3 +596,32 @@ fn the_count_lines_example_pulls_host_items_until_the_stream_ends() {
     );
     assert_eq!(host.calls, ["open_lines", "next", "next", "next"]);
 }
+
+#[test]
+fn named_function_values_can_be_called_by_generic_helpers() {
+    use nieve_embed::{RunLimits, RunValue};
+
+    let mut engine = Engine::new();
+    engine.load(
+        "callback.nv",
+        indoc! {r#"
+            function add_one(_ value: Int) -> Int { add(value, 1) }
+
+            function apply<T>(_ action: function(_ value: T) -> T, _ value: T) -> T {
+                action(value)
+            }
+
+            function main() -> Int { apply(add_one, 41) }
+        "#},
+    );
+    let value = engine
+        .call(
+            "callback.nv",
+            "main",
+            Vec::new(),
+            &mut Recorder::default(),
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(value, RunValue::Int(42));
+}

@@ -44,6 +44,7 @@ pub enum HirCallTarget {
         parameter_count: usize,
     },
     Host(Name),
+    Dynamic(Name),
     Intrinsic(SmolStr),
     /// A compiler-owned query identified within this compilation.
     CompilerQuery(usize),
@@ -55,6 +56,7 @@ impl fmt::Display for HirCallTarget {
         match self {
             Self::Function { symbol, .. } => write!(formatter, "fn {symbol}"),
             Self::Host(symbol) => write!(formatter, "host {symbol}"),
+            Self::Dynamic(local) => write!(formatter, "value {local}"),
             Self::Intrinsic(hook) => write!(formatter, "intrinsic {hook}"),
             Self::CompilerQuery(site) => write!(formatter, "compiler query {site}"),
             Self::Unsupported(signature) => formatter.write_str(signature),
@@ -160,6 +162,7 @@ pub struct HirPatternField {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HirLiteral {
     Unit,
+    Function(Name),
     Omitted,
     Bool(bool),
     Int(SmolStr),
@@ -407,6 +410,7 @@ fn format_literal(lit: &HirLiteral) -> String {
     match lit {
         HirLiteral::Omitted => "omitted argument".into(),
         HirLiteral::Unit => "literal unit".into(),
+        HirLiteral::Function(symbol) => format!("function value {symbol}"),
         HirLiteral::Bool(v) => format!("literal bool {v}"),
         HirLiteral::Int(v) => format!("literal int {v}"),
         HirLiteral::Char(v) => format!("literal char {v:?}"),
