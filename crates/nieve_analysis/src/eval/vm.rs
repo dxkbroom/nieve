@@ -10,7 +10,9 @@ use nieve_ir::hir::{
 };
 use nieve_vm::{ExecutionServices, RunEnvironment};
 
-use super::{DEPTH_LIMIT, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind, Program, ProgramKey};
+use super::{
+    DEPTH_LIMIT, Error, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind, Program, ProgramKey,
+};
 use super::{InspectType, Pattern, ReadResource, Reflection, Statement, Value, text_intrinsics};
 use crate::semantic::{DefKey, ItemKey, Type};
 
@@ -30,7 +32,7 @@ pub(crate) fn evaluate(
     program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     resource: &ReadResource<'_>,
     inspect_type: &InspectType<'_>,
-) -> Option<Value> {
+) -> Option<Result<Value, Error>> {
     let mut lower = Lowering {
         program,
         symbols: HashMap::new(),
@@ -46,6 +48,7 @@ pub(crate) fn evaluate(
     let compiled =
         nieve_vm::compile_functions(&lower.functions, text_intrinsics::is_text_intrinsic).ok()?;
     let mut values = lower.values;
+    let mut query_failure = None;
     let mut query = |site: usize, arguments: Vec<RunValue>| {
         let unavailable = || RunError::Failed("compile-time query failed".into());
         let arguments = arguments
@@ -53,7 +56,8 @@ pub(crate) fn evaluate(
             .map(|arg| values.decode(arg))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(unavailable)?;
-        let result = match lower.queries.get(site).ok_or_else(unavailable)? {
+        let site = lower.queries.get(site).ok_or_else(unavailable)?;
+        let result = match &site.query {
             Query::Intrinsic(intrinsic) => intrinsic.execute(arguments, resource),
             Query::Reflect { request, ty, from } => {
                 let item = match arguments.as_slice() {
@@ -64,9 +68,16 @@ pub(crate) fn evaluate(
                 inspect_type(*request, ty, item, *from).map(|value| (*value).clone())
             }
         };
-        values
-            .encode(result.map_err(|_| unavailable())?)
-            .ok_or_else(unavailable)
+        match result {
+            Ok(value) => values.encode(value).ok_or_else(unavailable),
+            Err(kind) => {
+                query_failure = Some(Error {
+                    kind,
+                    span: site.span.clone(),
+                });
+                Err(unavailable())
+            }
+        }
     };
     let result = nieve_vm::run_compiled(
         &compiled,
@@ -87,9 +98,28 @@ pub(crate) fn evaluate(
             fuel: FUEL_LIMIT,
             depth: DEPTH_LIMIT,
         },
-    )
-    .ok()?;
-    values.decode(result)
+    );
+    if let Some(error) = query_failure {
+        return Some(Err(error));
+    }
+    match result {
+        Ok(value) => Some(Ok(values.decode(value)?)),
+        Err(error) => Some(Err(Error {
+            kind: match error {
+                RunError::Limit("fuel") => ErrorKind::FuelLimit,
+                RunError::Limit("depth") => ErrorKind::DepthLimit,
+                RunError::Limit("value size") => ErrorKind::ValueLimit,
+                RunError::Arithmetic("division by zero") => ErrorKind::DivideByZero,
+                RunError::Arithmetic("integer overflow") => ErrorKind::Overflow,
+                _ => return None,
+            },
+            span: expression.span.clone(),
+        })),
+    }
+}
+struct QuerySite {
+    query: Query,
+    span: Range<usize>,
 }
 
 enum Query {
@@ -271,7 +301,7 @@ struct Lowering<'a> {
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     symbols: HashMap<ProgramKey, Name>,
     functions: Vec<HirFunction>,
-    queries: Vec<Query>,
+    queries: Vec<QuerySite>,
     values: CompilerValues,
     budget: u32,
     next_local: usize,
@@ -290,9 +320,9 @@ impl Lowering<'_> {
         bound
     }
 
-    fn query(&mut self, query: Query, arguments: Vec<HirExpr>) -> HirExprKind {
+    fn query(&mut self, query: Query, arguments: Vec<HirExpr>, span: Range<usize>) -> HirExprKind {
         let site = self.queries.len();
-        self.queries.push(query);
+        self.queries.push(QuerySite { query, span });
         HirExprKind::Call {
             target: HirCallTarget::CompilerQuery(site),
             arguments,
@@ -356,6 +386,7 @@ impl Lowering<'_> {
                         from: *from,
                     },
                     arguments,
+                    span.clone(),
                 )
             }
             Kind::Variant(owner, name, fields) => {
@@ -463,7 +494,7 @@ impl Lowering<'_> {
                         effects: Vec::new(),
                     }
                 } else if compiler_intrinsic(*intrinsic) {
-                    self.query(Query::Intrinsic(*intrinsic), args)
+                    self.query(Query::Intrinsic(*intrinsic), args, span.clone())
                 } else {
                     return None;
                 }
@@ -627,6 +658,15 @@ impl Lowering<'_> {
         }
         let next = depth + 1;
         let kind = match value {
+            Value::Constant(DefKey::Item(key)) => {
+                return self.call(
+                    ProgramKey::Constant(*key),
+                    Vec::new(),
+                    Vec::new(),
+                    span,
+                    next,
+                );
+            }
             Value::Record { owner, fields } => HirExprKind::Record {
                 type_name: Some(self.values.record(*owner).into()),
                 fields: fields
@@ -809,6 +849,7 @@ mod tests {
         super::evaluate(expression, program, &|_| None, &|_, _, _, _| {
             Err(ErrorKind::InvalidReflection)
         })
+        .and_then(Result::ok)
     }
 
     fn term(kind: Kind) -> Expression {
@@ -983,6 +1024,69 @@ mod tests {
                 negative: false,
                 magnitude: 10
             }),
+        );
+    }
+
+    #[test]
+    fn vm_reports_a_typed_throw_at_the_guest_source_span() {
+        let owner = ItemKey::new(0, crate::semantic::ItemKind::Enum, Name::new("Failure"), 0);
+        let span = 12..24;
+        let root = term(Kind::Block(
+            vec![],
+            Some(Box::new(Expression {
+                span: span.clone(),
+                kind: Kind::Invoke(
+                    Intrinsic::Throw,
+                    vec![term(Kind::Variant(
+                        owner,
+                        Name::new("Broken"),
+                        vec![(None, string("bad input"))],
+                    ))],
+                ),
+            })),
+        ));
+        assert_eq!(
+            super::evaluate(
+                &root,
+                &|_| Err(ErrorKind::Unsupported),
+                &|_| None,
+                &|_, _, _, _| Err(ErrorKind::InvalidReflection)
+            ),
+            Some(Err(Error {
+                kind: ErrorKind::Thrown {
+                    message: Some("Broken: bad input".into())
+                },
+                span,
+            })),
+        );
+    }
+
+    #[test]
+    fn vm_exhausts_the_compiler_fuel_budget_in_nested_loops() {
+        let sequence = || term(Kind::Value(Value::List(vec![Value::Unit; 105])));
+        let body = term(Kind::Block(
+            vec![Statement::For(
+                Name::new("inner"),
+                sequence(),
+                term(Kind::Value(Value::Unit)),
+            )],
+            None,
+        ));
+        let root = term(Kind::Block(
+            vec![Statement::For(Name::new("outer"), sequence(), body)],
+            None,
+        ));
+        assert_eq!(
+            super::evaluate(
+                &root,
+                &|_| Err(ErrorKind::Unsupported),
+                &|_| None,
+                &|_, _, _, _| Err(ErrorKind::InvalidReflection)
+            ),
+            Some(Err(Error {
+                kind: ErrorKind::FuelLimit,
+                span: 0..0
+            })),
         );
     }
 }

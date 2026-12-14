@@ -50,11 +50,10 @@ fn eval_const<'db>(
             | eval::Kind::Record(..)
             | eval::Kind::Field(..)
             | eval::Kind::Reflect { .. }
-    ) && let Ok(expected) = &baseline
-        && let Some(actual) = eval::vm::evaluate(expression, &program, &read_resource, &inspect)
-        && &actual == expected
+    ) && let Some(actual) = eval::vm::evaluate(expression, &program, &read_resource, &inspect)
+        && actual == baseline
     {
-        return Ok(actual);
+        return actual;
     }
     baseline
 }
@@ -279,7 +278,7 @@ mod vm_tests {
                     &|_| None,
                     &|_, _, _, _| Err(ErrorKind::InvalidReflection),
                 ),
-                Some(Value::String(expected.into()))
+                Some(Ok(Value::String(expected.into())))
             );
         };
         evaluate(&db, "[old][number]");
@@ -328,7 +327,7 @@ mod vm_tests {
                     super::super::reflection::inspect(db, package, request, ty, item, from, false)
                 },
             );
-            let Some(Value::List(items)) = value else {
+            let Some(Ok(Value::List(items))) = value else {
                 panic!("expected reflected fields: {value:?}");
             };
             let [Value::Record { fields, .. }] = items.as_slice() else {
@@ -374,13 +373,19 @@ mod vm_tests {
                 &|_, _, _, _| Err(ErrorKind::InvalidReflection),
             )
         };
-        assert_eq!(run(&db), None);
+        assert_eq!(
+            run(&db),
+            Some(Err(Error {
+                kind: ErrorKind::MissingResource("catalog".into()),
+                span: 2..9,
+            }))
+        );
         for text in ["first", "second"] {
             config
                 .set_resources(&mut db)
                 .to([(name.to_string(), Arc::<str>::from(text))].into());
             let expected = Value::String(text.into());
-            assert_eq!(run(&db), Some(expected.clone()));
+            assert_eq!(run(&db), Some(Ok(expected.clone())));
             assert_eq!(
                 evaluate_in_package(&db, package, expression.clone()),
                 Ok(expected)
