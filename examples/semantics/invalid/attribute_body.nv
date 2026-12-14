@@ -1,5 +1,5 @@
-function runtime_only() -> String { "value" }
+function runtime_attribute_source() -> String effects suspend { "value" }
 
 attribute compiled() -> String {
-    runtime_only()
+    runtime_attribute_source()
 }

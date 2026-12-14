@@ -266,19 +266,21 @@ mod tests {
     }
 
     #[test]
-    fn rejects_calls_that_resolve_to_a_runtime_override() {
+    fn evaluates_the_verified_local_override_in_attribute_arguments() {
         let analyzed = Analyzed::source(indoc! {r#"
-            attribute label(_ value: Int);
+            attribute label(_ value: Int) -> Int {
+                match value {
+                    1 -> value,
+                    _ -> divide(1, 0),
+                }
+            }
             function add(_ left: Int, _ right: Int) -> Int { left }
             #[label(add(1, 2))]
             function count() -> Int { 4 }
         "#});
-        assert!(
-            analyzed
-                .diagnostics()
-                .iter()
-                .any(|d| d.code == Code::AnnotationNonConstantArgument)
-        );
+        let diagnostics = analyzed.diagnostics();
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code, Code::ShadowsPrelude);
     }
 
     #[test]
@@ -341,7 +343,7 @@ mod tests {
             attribute label(_ value: Int | String);
             attribute label(_ value: Int | Bool);
             attribute note(_ value: String);
-            function value() -> String { "runtime" }
+            function value() -> String effects suspend { "runtime" }
 
             #[label(1)]
             #[note(value())]

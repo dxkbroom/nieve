@@ -107,6 +107,9 @@ pub(crate) trait Resolver: TypeLookup {
         None
     }
     fn source_file(&self) -> usize;
+    fn compile_time_callable(&self, function: &FunctionInfo) -> bool {
+        function.has_compile_time_body()
+    }
     fn evaluate_const(
         &self,
         expression: crate::eval::Expression,
@@ -221,6 +224,10 @@ impl TypeLookup for PackageResolver<'_> {
 impl Resolver for PackageResolver<'_> {
     fn source_file(&self) -> usize {
         self.file
+    }
+
+    fn compile_time_callable(&self, function: &FunctionInfo) -> bool {
+        self.package.compile_time_callable(self.file, function)
     }
 
     fn evaluate_literal(
@@ -2082,6 +2089,32 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn compile_time_callable(&self, caller: usize, function: &FunctionInfo) -> bool {
+        if function.has_compile_time_body() {
+            return true;
+        }
+        if function.phase != ast::CallablePhase::Runtime
+            || function.const_intrinsic.is_some()
+            || function
+                .effect_clause
+                .as_ref()
+                .is_some_and(|effects| effects.may_suspend())
+        {
+            return false;
+        }
+        let Some(index) = self.callable_position(function.body) else {
+            return false;
+        };
+        let target = self.declaration_file(index);
+        let modules = &self.modules;
+        !modules.host_module(target)
+            && (target == caller
+                || modules.packages[caller]
+                    .as_ref()
+                    .zip(modules.packages[target].as_ref())
+                    .is_some_and(|(caller, callee)| caller == callee))
+    }
+
     pub(crate) fn loader_imports(&self) -> &[(usize, Expr)] {
         &self.modules.loaders
     }
@@ -2107,10 +2140,16 @@ impl PackageScope {
     ) -> Option<Arc<crate::eval::Program>> {
         let index = self.callable_position(key)?;
         let info = self.callable(index)?;
-        if !info.has_compile_time_body() && info.phase != ast::CallablePhase::Literal {
+        let file = self.declaration_file(index);
+        if !info.has_compile_time_body()
+            && (self.modules.host_module(file)
+                || !matches!(
+                    info.phase,
+                    ast::CallablePhase::Runtime | ast::CallablePhase::Literal
+                ))
+        {
             return None;
         }
-        let file = self.declaration_file(index);
         let resolver = PackageResolver {
             compiling: matches!(
                 info.phase,

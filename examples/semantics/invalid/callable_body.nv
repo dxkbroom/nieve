@@ -1,4 +1,4 @@
-function runtime_only() -> Int { 2 }
+function runtime_only() -> Int { return 2; }
 
 #[meta::comptime]
 function helper() -> Int { runtime_only() }

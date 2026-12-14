@@ -106,6 +106,12 @@ impl Resolver for BodyResolver<'_> {
         self.file
     }
 
+    fn compile_time_callable(&self, function: &FunctionInfo) -> bool {
+        super::package_scope(self.db, self.package)
+            .scope
+            .compile_time_callable(self.file, function)
+    }
+
     fn evaluate_literal(
         &self,
         expression: crate::eval::Expression,

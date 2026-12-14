@@ -272,3 +272,52 @@ mod vm_tests {
         evaluate(&db, "{old]{number]");
     }
 }
+
+#[cfg(test)]
+mod eligibility_tests {
+    use crate::test_support::Analyzed;
+
+    #[test]
+    fn compile_time_helpers_need_an_explicit_promise_across_packages() {
+        let main = r#"
+            #![scope::import(library::numbers, members: [adjust])]
+
+            attribute checked(_ value: Int) -> Int { value }
+
+            #[checked(adjust(7))]
+            function example() -> Unit {}
+        "#;
+        let manifest = r#"
+            #![project::package(app)]
+            #![project::dependency(library, source: workspace())]
+        "#;
+        let helper = r#"
+            function increment(_ value: Int) -> Int { add(value, 1) }
+
+            pub function adjust(_ value: Int) -> Int { increment(value) }
+        "#;
+        let analyze = |helper: &str| {
+            let analysis = Analyzed::package(
+                &[
+                    ("/ws/workspace.nv", ""),
+                    ("/ws/app/package.nv", manifest),
+                    ("/ws/app/src/main.nv", main),
+                    ("/ws/library/package.nv", "#![project::package(library)]"),
+                    ("/ws/library/src/numbers.nv", helper),
+                ],
+                "/ws/app",
+            );
+            let main = analysis.file("main.nv");
+            analysis.analysis().diagnostics(main).to_vec()
+        };
+        let rejected = analyze(helper);
+        assert_eq!(rejected.len(), 1, "{rejected:?}");
+        assert_eq!(rejected[0].code, "nv::annotation::non_constant_argument");
+        let promised = helper.replace(
+            "pub function adjust",
+            "#[meta::comptime]\npub function adjust",
+        );
+        let diagnostics = analyze(&promised);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+}

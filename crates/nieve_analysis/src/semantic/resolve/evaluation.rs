@@ -972,7 +972,7 @@ impl Lowering<'_> {
                         .map(|(label, term)| Ok((label.ok_or_else(unsupported)?, term)))
                         .collect::<Result<_, _>>()?;
                     Kind::Record(owner, fields)
-                } else if function.has_compile_time_body() {
+                } else if self.resolver.compile_time_callable(function) {
                     // A method call passes its receiver as the `self` parameter.
                     let receiver = match callee.as_ref() {
                         Expr::Field { base, .. } if has_receiver(function) => Some(base.as_ref()),
