@@ -186,7 +186,7 @@ enum Query {
 #[derive(Default)]
 struct CompilerValues {
     records: Vec<ItemKey>,
-    variants: Vec<(Option<ItemKey>, Name)>,
+    enums: Vec<ItemKey>,
     opaque: Vec<Value>,
 }
 
@@ -207,8 +207,8 @@ impl CompilerValues {
         identity("comptime_record", &mut self.records, owner)
     }
 
-    fn variant(&mut self, owner: Option<ItemKey>, tag: Name) -> String {
-        identity("comptime_variant", &mut self.variants, (owner, tag))
+    fn enum_owner(&mut self, owner: ItemKey) -> Name {
+        Name::new(&identity("comptime_enum", &mut self.enums, owner))
     }
 
     fn opaque_name(&mut self, value: Value) -> Option<String> {
@@ -279,7 +279,12 @@ impl CompilerValues {
         arguments: Vec<(Option<Name>, Value)>,
     ) -> Option<RunValue> {
         Some(RunValue::Variant {
-            name: self.variant(owner, name),
+            name: owner.map_or_else(
+                || name.to_string(),
+                |owner| {
+                    nieve_vm::compiler_variant_name(self.enum_owner(owner).as_str(), name.as_str())
+                },
+            ),
             arguments: arguments
                 .into_iter()
                 .map(|(label, value)| {
@@ -335,8 +340,11 @@ impl CompilerValues {
                 }
             }
             RunValue::Variant { name, arguments } => {
-                let (owner, name) = match name.strip_prefix("comptime_variant") {
-                    Some(index) => *self.variants.get(index.parse::<usize>().ok()?)?,
+                let (owner, name) = match nieve_vm::compiler_variant_parts(&name) {
+                    Some((owner, name)) => {
+                        let index = owner.strip_prefix("comptime_enum")?.parse::<usize>().ok()?;
+                        (Some(*self.enums.get(index)?), Name::new(name))
+                    }
                     None => (None, Name::new(&name)),
                 };
                 let arguments = arguments
@@ -500,17 +508,14 @@ impl<'a> Lowering<'a> {
                     span.clone(),
                 )
             }
-            Kind::Variant(owner, name, fields) => {
-                let name = Name::new(&self.values.variant(Some(*owner), *name));
-                HirExprKind::Variant {
-                    name,
-                    owner: None,
-                    fields: fields
-                        .iter()
-                        .map(|(name, value)| Some((*name, self.expression(value, locals, next)?)))
-                        .collect::<Option<_>>()?,
-                }
-            }
+            Kind::Variant(owner, name, fields) => HirExprKind::Variant {
+                name: *name,
+                owner: Some(self.values.enum_owner(*owner)),
+                fields: fields
+                    .iter()
+                    .map(|(name, value)| Some((*name, self.expression(value, locals, next)?)))
+                    .collect::<Option<_>>()?,
+            },
             Kind::Record(owner, fields) => HirExprKind::Record {
                 type_name: Some(self.values.record(*owner).into()),
                 fields: fields
@@ -657,8 +662,8 @@ impl<'a> Lowering<'a> {
                 fields,
                 rest,
             } => HirPattern::Variant {
-                name: Name::new(&self.values.variant(Some(*owner), *name)),
-                owner: None,
+                name: *name,
+                owner: Some(self.values.enum_owner(*owner)),
                 fields: fields
                     .iter()
                     .map(|(label, pattern)| {
@@ -1016,9 +1021,7 @@ fn literal(value: &Value) -> Option<HirLiteral> {
 fn compiler_intrinsic(intrinsic: Intrinsic) -> bool {
     matches!(
         intrinsic,
-        Intrinsic::EqualBool
-            | Intrinsic::Not
-            | Intrinsic::FormatPad
+        Intrinsic::FormatPad
             | Intrinsic::FormatRadix
             | Intrinsic::DecodeText
             | Intrinsic::DecodeChar
@@ -1313,6 +1316,57 @@ mod tests {
             Some(Value::Integer {
                 negative: false,
                 magnitude: 10
+            }),
+        );
+    }
+
+    #[test]
+    fn vm_matches_a_character_by_value() {
+        let root = term(Kind::Match(
+            Box::new(term(Kind::Value(Value::Char('λ')))),
+            vec![super::super::Arm {
+                pattern: Pattern::Literal(Value::Char('λ')),
+                guard: None,
+                value: term(Kind::Value(Value::Boolean(true))),
+            }],
+        ));
+        assert_eq!(
+            evaluate(&root, &|_| Err(ErrorKind::Unsupported)),
+            Some(Value::Boolean(true)),
+        );
+    }
+
+    #[test]
+    fn vm_matches_a_native_checked_result_as_an_option() {
+        let option = ItemKey::new(0, crate::semantic::ItemKind::Enum, Name::new("Option"), 0);
+        let value = Name::new("value");
+        let integer = |magnitude| {
+            term(Kind::Value(Value::Integer {
+                negative: false,
+                magnitude,
+            }))
+        };
+        let root = term(Kind::Match(
+            Box::new(term(Kind::Invoke(
+                Intrinsic::CheckedAddInt64,
+                vec![integer(40), integer(2)],
+            ))),
+            vec![super::super::Arm {
+                pattern: Pattern::Variant {
+                    owner: option,
+                    name: Name::new("Some"),
+                    fields: vec![(None, Pattern::Binding(value))],
+                    rest: false,
+                },
+                guard: None,
+                value: term(Kind::Local(value, None)),
+            }],
+        ));
+        assert_eq!(
+            evaluate(&root, &|_| Err(ErrorKind::Unsupported)),
+            Some(Value::Integer {
+                negative: false,
+                magnitude: 42
             }),
         );
     }

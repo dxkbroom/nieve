@@ -133,6 +133,16 @@ impl ScalarObject {
     }
 }
 
+/// Preserve an enum owner on the compiler query boundary, whose public value type carries
+/// only a variant name.
+pub fn compiler_variant_name(owner: &str, variant: &str) -> String {
+    format!("$enum/{owner}/{variant}")
+}
+
+pub fn compiler_variant_parts(value: &str) -> Option<(&str, &str)> {
+    value.strip_prefix("$enum/")?.split_once('/')
+}
+
 /// Run `entry` on `compiled` with `arguments` already converted to FuseVM values.
 pub fn run_compiled(
     compiled: &CompiledChunk,
@@ -259,7 +269,17 @@ pub fn run_compiled(
         NV_PATTERN_EQUALS => {
             let right = vm.pop();
             let left = vm.pop();
-            vm.push(Value::Bool(left == right));
+            let equal = match (&left, &right) {
+                (Value::Obj(left), Value::Obj(right)) => {
+                    let objects = objects_for_handler.lock().unwrap();
+                    objects
+                        .get(*left as usize)
+                        .zip(objects.get(*right as usize))
+                        .is_some_and(|(left, right)| left == right)
+                }
+                _ => left == right,
+            };
+            vm.push(Value::Bool(equal));
         }
         NV_MATCH_FAILURE => {
             *fail_for_handler.lock().unwrap() =
@@ -990,18 +1010,28 @@ fn to_fuse_value_inner(
                 })
                 .collect::<Result<Vec<_>, RunError>>()?,
         ),
-        RunValue::Variant { name, arguments } => make_variant(
-            name.clone(),
-            arguments
-                .iter()
-                .map(|(label, value)| {
-                    Ok((
-                        label.clone().unwrap_or_default(),
-                        to_fuse_value_inner(value, compiler_objects.as_deref_mut())?,
-                    ))
+        RunValue::Variant { name, arguments } => {
+            let (owner, name) = if compiler_objects.is_some() {
+                compiler_variant_parts(name).map_or((None, name.as_str()), |(owner, name)| {
+                    (Some(Arc::new(owner.to_owned())), name)
                 })
-                .collect::<Result<Vec<_>, RunError>>()?,
-        ),
+            } else {
+                (None, name.as_str())
+            };
+            make_typed_variant(
+                name.to_owned(),
+                owner,
+                arguments
+                    .iter()
+                    .map(|(label, value)| {
+                        Ok((
+                            label.clone().unwrap_or_default(),
+                            to_fuse_value_inner(value, compiler_objects.as_deref_mut())?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, RunError>>()?,
+            )
+        }
         RunValue::Map(entries) => {
             let mut values = Vec::with_capacity(1 + 2 * entries.len());
             values.push(Value::Status(MAP_TAG));
@@ -1078,8 +1108,16 @@ fn from_fuse_value(
                     })
                     .collect::<Result<_, RunError>>()?,
             },
-            [Value::Status(VARIANT_TAG), Value::Str(name), _, fields @ ..] => RunValue::Variant {
-                name: name.as_ref().clone(),
+            [
+                Value::Status(VARIANT_TAG),
+                Value::Str(name),
+                owner,
+                fields @ ..,
+            ] => RunValue::Variant {
+                name: match owner {
+                    Value::Str(owner) if compiler => compiler_variant_name(owner, name),
+                    _ => name.as_ref().clone(),
+                },
                 arguments: fields
                     .as_chunks::<2>()
                     .0
