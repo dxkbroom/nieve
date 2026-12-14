@@ -117,6 +117,68 @@ fn unsaved_text_comes_from_the_vfs_and_edits_update_diagnostics() {
 }
 
 #[test]
+fn comptime_formatter_tracks_unsaved_shared_helper_edits() {
+    use crate::{CallableKey, Host, RunLimits, RunValue};
+
+    struct NoHost;
+
+    impl Host for NoHost {
+        fn call(&mut self, key: &CallableKey, _: Vec<RunValue>) -> Result<RunValue, String> {
+            panic!("unexpected host call: {key:?}");
+        }
+    }
+
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = include_str!("../../../tests/support/comptime_formatter.nv");
+    let mut session = Session::new();
+    let file = session.set_file_text(path.clone(), source.into());
+    let package = detached(&mut session, file);
+
+    let assert_value = |session: &Session, expected: &str| {
+        let snapshot = session.snapshot();
+        let diagnostics = snapshot.diagnostics(package, file).unwrap().unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            snapshot
+                .run(
+                    package,
+                    file,
+                    "main",
+                    Vec::new(),
+                    &mut NoHost,
+                    RunLimits::default()
+                )
+                .unwrap(),
+            Ok(RunValue::String(expected.into()))
+        );
+    };
+    assert_value(&session, "[old][number]");
+
+    let edited = source.replace("builder.append(\"[\");", "builder.append(\"{\");");
+    assert_eq!(
+        session.set_file_text(path.clone(), edited.clone().into()),
+        file
+    );
+
+    {
+        let diagnostics = session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap();
+        let [error] = diagnostics.as_slice() else {
+            panic!("expected one evaluation diagnostic: {diagnostics:?}");
+        };
+        assert_eq!(error.code, "nv::eval::arithmetic");
+        assert_eq!(&edited[error.span.clone()], "verify");
+    }
+
+    let repaired = edited.replace("[old][number]", "{old]{number]");
+    assert_eq!(session.set_file_text(path, repaired.into()), file);
+    assert_value(&session, "{old]{number]");
+}
+
+#[test]
 fn setting_the_same_text_does_not_recompute() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(MemoryVfs(HashMap::new())), log.clone());

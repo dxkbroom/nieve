@@ -1,0 +1,30 @@
+#![scope::import(nv::op, members: [concat])]
+
+#[meta::comptime]
+function decorate(_ text: String) -> String {
+    var builder = nv::text::StringBuilder::new(capacity: 12);
+    builder.append("[");
+    builder.append(text);
+    builder.append("]");
+    builder.build()
+}
+
+#[meta::comptime]
+function decorate(_ number: Int) -> String {
+    if less_than(number, 1) { decorate("zero") } else { decorate("number") }
+}
+
+attribute verify(_ expected: String) -> String {
+    let actual = concat(decorate("old"), decorate(7));
+    if actual.equals(expected) {
+        actual
+    } else {
+        divide(1, 0);
+        actual
+    }
+}
+
+#[verify("[old][number]")]
+function main() -> String {
+    concat(decorate("old"), decorate(7))
+}
