@@ -1,6 +1,5 @@
-"""Compare cold CLI workloads while the tree oracle is still available."""
+"""Measure cold FuseVM CLI workloads."""
 
-import os
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -17,39 +16,20 @@ workloads = {
     "tests": ("test", "examples/test"),
 }
 
-print("workload,engine,runs,median_ms,min_ms,max_ms", flush=True)
+print("workload,runs,median_ms,min_ms,max_ms", flush=True)
 for name, workload in workloads.items():
-    samples = {"tree": [], "vm": []}
-    unavailable = set()
-    for index in range(runs):
-        engines = ("tree", "vm") if index % 2 == 0 else ("vm", "tree")
-        for engine in engines:
-            if engine in unavailable:
-                continue
-            environment = os.environ.copy()
-            environment.pop("NIEVE_TEST_TREE", None)
-            arguments = list(workload)
-            if engine == "tree":
-                if arguments[0] == "test":
-                    environment["NIEVE_TEST_TREE"] = "1"
-                else:
-                    arguments.insert(1, "--tree")
-            started = perf_counter()
-            result = subprocess.run(
-                [binary, *arguments],
-                cwd=root,
-                env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=False,
-            )
-            if result.returncode == 0:
-                samples[engine].append((perf_counter() - started) * 1000)
-            else:
-                print(f"{name},{engine},unavailable,{result.returncode},{result.stderr.strip()}", flush=True)
-                unavailable.add(engine)
-    for engine, times in samples.items():
-        if times:
-            print(f"{name},{engine},{len(times)},{median(times):.2f},{min(times):.2f},{max(times):.2f}", flush=True)
+    samples = []
+    for _ in range(runs):
+        started = perf_counter()
+        subprocess.run(
+            [binary, *workload],
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            check=True,
+        )
+        samples.append((perf_counter() - started) * 1000)
+    print(
+        f"{name},{runs},{median(samples):.2f},{min(samples):.2f},{max(samples):.2f}",
+        flush=True,
+    )

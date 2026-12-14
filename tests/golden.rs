@@ -1,4 +1,4 @@
-//! Freeze the runtime oracle. Capture with NIEVE_BLESS_GOLDEN=1 before removing it.
+//! Verify committed runtime output. Set NIEVE_BLESS_GOLDEN=1 to update it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,6 @@ fn command() -> Command {
         .current_dir(workspace())
         .env("HOME", "/nieve-golden-home")
         .env_remove("NIEVE_GREETING")
-        .env_remove("NIEVE_TEST_TREE")
         .stdin(Stdio::null());
     command
 }
@@ -45,9 +44,7 @@ fn compare(path: &Path, actual: &str) {
 fn run_case(name: &str, path: &Path, args: &[&str], json: bool) {
     let mut run = command();
     run.arg("run");
-    if bless() {
-        run.arg("--tree");
-    }
+
     if json {
         run.arg("--json-errors");
     }
@@ -175,9 +172,7 @@ fn test_runner_goldens() {
         for json in [false, true] {
             let mut test = command();
             test.args(["test", path]);
-            if bless() {
-                test.env("NIEVE_TEST_TREE", "1");
-            }
+
             if json {
                 test.args(["--list", "--format", "json"]);
             }

@@ -125,7 +125,7 @@ run = [
 ]
 
 ["bench:run"]
-description = "Compare cold runtime workloads on the tree oracle and FuseVM"
+description = "Measure cold FuseVM runtime workloads"
 run = [
   "cargo build --locked --release -p nieve",
   "python3 tests/support/bench_run.py",

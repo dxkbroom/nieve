@@ -1,4 +1,4 @@
-//! Run a checked file's entry function with the minimal interpreter or the FuseVM backend.
+//! Run a checked file's entry function with FuseVM.
 
 use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
@@ -12,29 +12,6 @@ use salsa::Cancelled;
 use crate::{PackageData, Snapshot, SourceFile};
 
 impl Snapshot {
-    /// Run the temporary differential oracle.
-    #[doc(hidden)]
-    pub fn run_tree(
-        &self,
-        package: PackageData,
-        file: SourceFile,
-        entry: &str,
-        arguments: Vec<RunValue>,
-        host: &mut dyn Host,
-        limits: RunLimits,
-    ) -> Result<Result<RunValue, RunError>, Cancelled> {
-        Cancelled::catch(AssertUnwindSafe(|| {
-            let required = db::required_ops(&self.db, package, file, entry)?;
-            let missing = db::missing_ops(&required, host.implemented_ops());
-            if !missing.is_empty() {
-                return Err(RunError::MissingOps(
-                    missing.into_iter().map(|op| op.name).collect(),
-                ));
-            }
-            db::run_entry(&self.db, package, file, entry, arguments, host, limits)
-        }))
-    }
-
     /// Host operations declared in packages this analysis can see (bodyless host callables).
     pub fn declared_ops(&self, package: PackageData) -> Result<Vec<HostOp>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {

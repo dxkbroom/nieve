@@ -167,7 +167,6 @@ impl Test {
             return Ok(ExitCode::SUCCESS);
         }
 
-        // Calls nest as Rust recursion in the tree evaluator, so give the run a deep stack.
         let inputs = inputs.to_vec();
         std::thread::Builder::new()
             .name("nieve-test".into())
@@ -191,12 +190,6 @@ fn run_selected(
     let mut skipped = 0usize;
     let mut todo = 0usize;
     let started = Instant::now();
-    // Differential coverage uses both engines until the tree oracle is frozen.
-    let run = if std::env::var_os("NIEVE_TEST_TREE").is_some_and(|value| value == "1") {
-        Snapshot::run_tree
-    } else {
-        Snapshot::run
-    };
     let mut host = TestHost;
     let mut checked_files = std::collections::HashMap::<usize, Option<String>>::new();
 
@@ -249,8 +242,7 @@ fn run_selected(
         }
 
         let timer = Instant::now();
-        let outcome = run(
-            snapshot,
+        let outcome = snapshot.run(
             package,
             file,
             &test.function,

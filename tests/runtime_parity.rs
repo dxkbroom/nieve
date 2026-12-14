@@ -1,4 +1,4 @@
-//! Runtime parity between the tree evaluator and FuseVM.
+//! Runtime checks for nondeterministic output, traps, and VM-specific behavior.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -16,17 +16,10 @@ struct Capture {
     status: Option<i32>,
 }
 
-fn run_engine(file: &Path, args: &[&str], vm: bool) -> Capture {
+fn run_program(file: &Path) -> Capture {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_nieve"));
     cmd.arg("run");
-    if !vm {
-        cmd.arg("--tree");
-    }
     cmd.arg(file).env_remove("NIEVE_GREETING");
-    if !args.is_empty() {
-        cmd.arg("--");
-        cmd.args(args);
-    }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -40,33 +33,20 @@ fn run_engine(file: &Path, args: &[&str], vm: bool) -> Capture {
 
 #[test]
 fn clock_and_random_output_has_expected_shape() {
-    for vm in [false, true] {
-        let output = run_engine(&examples_run().join(CLOCK_EXAMPLE), &[], vm);
-        assert_eq!(output.status, Some(0), "{output:?}");
-        assert!(output.stderr.is_empty(), "{output:?}");
-        let lines: Vec<_> = output.stdout.lines().collect();
-        assert_eq!(lines.len(), 5, "{output:?}");
-        assert!(
-            lines[..4].iter().all(|line| line.parse::<i64>().is_ok()),
-            "{output:?}"
-        );
-        assert!(lines[4].parse::<f64>().is_ok(), "{output:?}");
-    }
+    let output = run_program(&examples_run().join(CLOCK_EXAMPLE));
+    assert_eq!(output.status, Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let lines: Vec<_> = output.stdout.lines().collect();
+    assert_eq!(lines.len(), 5, "{output:?}");
+    assert!(
+        lines[..4].iter().all(|line| line.parse::<i64>().is_ok()),
+        "{output:?}"
+    );
+    assert!(lines[4].parse::<f64>().is_ok(), "{output:?}");
 }
 
 #[test]
-fn numeric_intrinsics_match_tree_and_vm() {
-    let path = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/support/numeric_intrinsics.nv"
-    ));
-    let tree = run_engine(path, &[], false);
-    assert_eq!(tree.status, Some(0), "{tree:?}");
-    assert_eq!(tree, run_engine(path, &[], true));
-}
-
-#[test]
-fn numeric_traps_match_tree_and_vm() {
+fn numeric_traps_report_arithmetic_errors() {
     use indoc::formatdoc;
 
     let directory = std::env::temp_dir().join(format!("nieve-numeric-{}", std::process::id()));
@@ -112,18 +92,20 @@ fn numeric_traps_match_tree_and_vm() {
                 "#},
             )
             .expect("write numeric trap");
-            let tree = run_engine(&path, &[], false);
-            assert_eq!(tree.status, Some(1), "{ty} {operator}: {tree:?}");
-            assert!(tree.stderr.contains(message), "{ty} {operator}: {tree:?}");
-            assert_eq!(tree, run_engine(&path, &[], true), "{ty} {operator}");
+            let output = run_program(&path);
+            assert_eq!(output.status, Some(1), "{ty} {operator}: {output:?}");
+            assert!(output.stdout.is_empty(), "{ty} {operator}: {output:?}");
+            assert!(
+                output.stderr.contains(message),
+                "{ty} {operator}: {output:?}"
+            );
         }
     }
 }
 
-/// i64::MIN divided by -1 overflows. Both engines must report it as an arithmetic failure instead
-/// of the VM panicking in Rust integer division.
+/// i64::MIN divided by -1 must report a Nieve arithmetic error.
 #[test]
-fn min_int_divided_by_minus_one_fails_on_both_engines() {
+fn min_int_divided_by_minus_one_reports_overflow() {
     let dir = std::env::temp_dir().join(format!("nieve-vm-divmin-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let file = dir.join("divmin.nv");
@@ -135,13 +117,11 @@ fn min_int_divided_by_minus_one_fails_on_both_engines() {
          println(ratio(7, 2));\n    println(ratio(min, subtract(0, 1)));\n}\n",
     )
     .expect("write program");
-    let tree = run_engine(&file, &[], false);
-    let vm = run_engine(&file, &[], true);
+    let vm = run_program(&file);
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(tree.stdout, "3\n", "tree stdout; stderr: {}", tree.stderr);
-    assert_eq!(vm.stdout, tree.stdout, "vm stdout; stderr: {}", vm.stderr);
-    assert_eq!(vm.status, tree.status, "vm stderr: {}", vm.stderr);
-    assert_ne!(vm.status, Some(0));
+    assert_eq!(vm.stdout, "3\n", "stderr: {}", vm.stderr);
+    assert_eq!(vm.status, Some(1), "stderr: {}", vm.stderr);
+    assert!(vm.stderr.contains("integer overflow"), "{vm:?}");
     assert!(
         !vm.stderr.contains("panicked"),
         "vm panicked: {}",
@@ -150,36 +130,12 @@ fn min_int_divided_by_minus_one_fails_on_both_engines() {
 }
 
 #[test]
-fn text_intrinsics_match_tree_and_vm() {
-    let path = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/support/text_intrinsics.nv"
-    ));
-    let tree = run_engine(path, &[], false);
-    assert_eq!(tree.status, Some(0), "{tree:?}");
-    assert_eq!(tree, run_engine(path, &[], true));
-}
-
-#[test]
-fn uncaught_error_matches_tree_and_vm() {
-    let path = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/support/throw_intrinsic.nv"
-    ));
-    let tree = run_engine(path, &[], false);
-    assert_eq!(tree.status, Some(1), "{tree:?}");
-    assert_eq!(tree.stdout, "before\n");
-    assert!(tree.stderr.contains("uncaught error: Broken"), "{tree:?}");
-    assert_eq!(tree, run_engine(path, &[], true));
-}
-
-#[test]
 fn vm_unwinds_to_the_nearest_handler() {
     let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/support/catch_intrinsic.nv"
     ));
-    let vm = run_engine(path, &[], true);
+    let vm = run_program(path);
     assert_eq!(
         vm,
         Capture {
@@ -191,23 +147,12 @@ fn vm_unwinds_to_the_nearest_handler() {
 }
 
 #[test]
-fn mutations_and_map_values_match_tree_and_vm() {
-    let path = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/support/mutable_places.nv"
-    ));
-    let tree = run_engine(path, &[], false);
-    assert_eq!(tree.status, Some(0), "{tree:?}");
-    assert_eq!(tree, run_engine(path, &[], true));
-}
-
-#[test]
 fn interpolation_uses_defaults_and_builder_writebacks() {
     let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/support/interpolation_defaults.nv"
     ));
-    let vm = run_engine(path, &[], true);
+    let vm = run_program(path);
     assert_eq!(
         vm,
         Capture {
@@ -219,24 +164,13 @@ fn interpolation_uses_defaults_and_builder_writebacks() {
 }
 
 #[test]
-fn nested_match_patterns_and_guards_match_both_engines() {
-    let path = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/support/match_patterns.nv"
-    ));
-    let tree = run_engine(path, &[], false);
-    assert_eq!(tree.status, Some(0), "{tree:?}");
-    assert_eq!(tree, run_engine(path, &[], true));
-}
-
-#[test]
 fn vm_runs_if_let_with_typed_variants() {
     let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/support/if_let_patterns.nv"
     ));
     assert_eq!(
-        run_engine(path, &[], true),
+        run_program(path),
         Capture {
             status: Some(0),
             stdout: "4\n0\n1\n20\n30\n9\nmatch\n".into(),
@@ -252,7 +186,7 @@ fn vm_runs_option_and_result_methods() {
         "/tests/support/outcome_methods.nv"
     ));
     assert_eq!(
-        run_engine(path, &[], true),
+        run_program(path),
         Capture {
             status: Some(0),
             stdout: "true\ntrue\n2\n9\ntrue\ntrue\n4\nbad\n".into(),

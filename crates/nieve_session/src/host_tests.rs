@@ -608,14 +608,10 @@ fn vm_calls_resolved_overloads_across_modules() {
         ops: &[],
     };
     let limits = crate::RunLimits::default();
-    let tree = snapshot
-        .run_tree(package, main, "main", Vec::new(), &mut host, limits)
-        .unwrap();
     let vm = snapshot
         .run(package, main, "main", Vec::new(), &mut host, limits)
         .unwrap();
-    assert_eq!(tree, Ok(crate::RunValue::Int(62)));
-    assert_eq!(vm, tree);
+    assert_eq!(vm, Ok(crate::RunValue::Int(62)));
 }
 
 #[test]
@@ -789,18 +785,14 @@ fn vm_passes_map_values_to_and_from_hosts() {
     let file = snapshot.package_files(package)[0];
     let map = RunValue::Map(vec![(RunValue::String("key".into()), RunValue::Int(42))]);
     let limits = RunLimits::default();
-    let tree = snapshot
-        .run_tree(package, file, "main", vec![map.clone()], &mut Echo, limits)
-        .unwrap();
     let vm = snapshot
         .run(package, file, "main", vec![map.clone()], &mut Echo, limits)
         .unwrap();
-    assert_eq!(tree, Ok(map));
-    assert_eq!(vm, tree);
+    assert_eq!(vm, Ok(map));
 }
 
 #[test]
-fn vm_limits_match_tree_failures() {
+fn vm_reports_fuel_depth_and_value_limits() {
     use crate::{RunError, RunLimits};
 
     for (source, limits, reason) in [
@@ -852,18 +844,9 @@ fn vm_limits_match_tree_failures() {
             calls: Vec::new(),
             ops: &[],
         };
-        let tree = snapshot
-            .run_tree(package, file, "main", Vec::new(), &mut host, limits)
-            .unwrap();
         let vm = snapshot
             .run(package, file, "main", Vec::new(), &mut host, limits)
             .unwrap();
         assert_eq!(vm, Err(RunError::Limit(reason)));
-        if reason == "fuel" {
-            // The tree evaluator does not lower while loops.
-            assert!(matches!(tree, Err(RunError::Unsupported { .. })));
-        } else {
-            assert_eq!(tree, vm);
-        }
     }
 }
