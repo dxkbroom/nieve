@@ -1,4 +1,6 @@
 [tools]
+node = { version = "26.13.1", minimum_release_age = "0s" }
+tree-sitter = "0.26.9"
 rust = "1.100.0"
 rumdl = "0.2.79"
 tombi = "1.9.8"

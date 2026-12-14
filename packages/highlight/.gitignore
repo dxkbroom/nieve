@@ -1,0 +1,3 @@
+# Built by `npm run build`; the grammar and highlight query are the source of truth.
+dist/
+src/generated/

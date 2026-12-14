@@ -1,0 +1,28 @@
+name: highlight
+
+on:
+  pull_request:
+    paths:
+      - 'packages/highlight/**'
+      - 'crates/tree-sitter-nieve/**'
+      - 'editors/nvim/queries/nieve/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/highlight-pr.yml'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install tree-sitter
+        run: npm install --global tree-sitter-cli@0.26.9
+      - run: npm ci
+      - run: npm run build --workspace nieve-highlight
+      - run: npm run test --workspace nieve-highlight
+      - run: npm pack --workspace nieve-highlight --dry-run

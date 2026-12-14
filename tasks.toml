@@ -1,7 +1,8 @@
 #:schema https://raw.githubusercontent.com/jdx/mise/refs/heads/main/schema/mise-task.json
 
 [bootstrap]
-description = "Install the CLI from this checkout"
+description = "Install the CLI and the JavaScript packages from this checkout"
+depends = ["js:install"]
 run = "cargo install --locked --path ."
 
 [build]
@@ -54,21 +55,36 @@ run = [
   "usage lint nieve.usage.kdl --warnings-as-errors",
 ]
 
-["site:install"]
-description = "Install the reference site Node dependencies"
-dir = "site"
-run = "npm ci --loglevel=error"
+["js:install"]
+description = "Install the workspace Node dependencies and build the highlight package"
+run = [
+  "npm ci --loglevel=error",
+  "npm run build --workspace nieve-highlight",
+]
+
+["js:build"]
+description = "Build the nieve-highlight package"
+run = "npm run build --workspace nieve-highlight"
+
+["js:test"]
+description = "Test the nieve-highlight package"
+run = "npm run test --workspace nieve-highlight"
+
+["js:publish"]
+description = "Publish nieve-highlight to npm"
+depends = ["js:build"]
+run = "npm publish --workspace nieve-highlight"
 
 ["site:dev"]
 description = "Run the Fumadocs reference site locally"
 dir = "site"
-depends = ["site:install"]
+depends = ["js:install"]
 run = "npm run dev"
 
 ["site:build"]
 description = "Build the Fumadocs reference site"
 dir = "site"
-depends = ["site:install"]
+depends = ["js:install"]
 run = "npm run build"
 
 [render]

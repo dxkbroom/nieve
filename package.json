@@ -1,0 +1,13 @@
+{
+  "name": "nieve-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "site",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace nieve-highlight",
+    "test": "npm run test --workspace nieve-highlight"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "name": "nieve-highlight",
+  "version": "0.1.0",
+  "description": "Tree-sitter syntax highlighting for Nieve source",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/dxkbroom/nieve/tree/main/packages/highlight",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dxkbroom/nieve.git",
+    "directory": "packages/highlight"
+  },
+  "bugs": {
+    "url": "https://github.com/dxkbroom/nieve/issues"
+  },
+  "keywords": [
+    "nieve",
+    "tree-sitter",
+    "syntax-highlighting"
+  ],
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./nieve.wasm": "./dist/nieve.wasm",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs && tsc -p tsconfig.json",
+    "test": "node --test test/",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "web-tree-sitter": "^0.26.13"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
