@@ -8,12 +8,15 @@ use nieve_ir::hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirParam,
     HirPattern, HirPatternField, HirPlace, HirStmt,
 };
-use nieve_vm::{ExecutionServices, RunEnvironment};
+use nieve_vm::{ExecutionServices, RunEnvironment, ScalarObject};
 
+use super::intrinsic::signed_int64;
 use super::{
     DEPTH_LIMIT, Error, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind, Program, ProgramKey,
 };
-use super::{InspectType, Pattern, ReadResource, Reflection, Statement, Value, text_intrinsics};
+use super::{
+    InspectType, Pattern, Place, ReadResource, Reflection, Statement, Value, text_intrinsics,
+};
 use crate::semantic::{DefKey, ItemKey, Type};
 
 struct CompilerHost;
@@ -52,12 +55,15 @@ pub(crate) fn evaluate(
     };
     let mut lower = Lowering::new(&program);
     let entry = Name::new("comptime");
-    let body = lower.expression(expression, &mut HashMap::new(), 0)?;
+    let Some(body) = lower.expression(expression, &mut HashMap::new(), 0) else {
+        return lower.projection_error.map(Err);
+    };
     lower.functions.insert(0, function(entry, Vec::new(), body));
     let compiled =
         nieve_vm::compile_functions(&lower.functions, text_intrinsics::is_text_intrinsic).ok()?;
     let mut values = lower.values;
     let mut query_failure = None;
+    let mut arithmetic_span = None;
     let mut query = |site: usize, arguments: Vec<RunValue>| {
         let unavailable = || RunError::Failed("compile-time query failed".into());
         let arguments = arguments
@@ -69,6 +75,10 @@ pub(crate) fn evaluate(
         let result = match &site.query {
             Query::Reject(kind) | Query::UnavailableCall(kind, _) => Err(kind.clone()),
             Query::Intrinsic(intrinsic) => intrinsic.execute(arguments, resource),
+            Query::ArithmeticSite => {
+                arithmetic_span = Some(site.span.clone());
+                Ok(Value::Unit)
+            }
             Query::Reflect { request, ty, from } => {
                 let item = match arguments.as_slice() {
                     [] => None,
@@ -79,7 +89,14 @@ pub(crate) fn evaluate(
             }
         };
         match result {
-            Ok(value) => values.encode(value).ok_or_else(unavailable),
+            Ok(value) => {
+                let mut budget = FUEL_LIMIT;
+                if let Err(error) = super::charge_value(&mut budget, &value, &site.span) {
+                    query_failure = Some(error);
+                    return Err(unavailable());
+                }
+                values.encode(value).ok_or_else(unavailable)
+            }
             Err(kind) => {
                 query_failure = Some(Error {
                     kind,
@@ -123,7 +140,11 @@ pub(crate) fn evaluate(
                 RunError::Arithmetic("integer overflow") => ErrorKind::Overflow,
                 _ => return None,
             },
-            span: expression.span.clone(),
+            span: if matches!(error, RunError::Arithmetic(_)) {
+                arithmetic_span.unwrap_or_else(|| expression.span.clone())
+            } else {
+                expression.span.clone()
+            },
         })),
     }
 }
@@ -152,6 +173,7 @@ struct QuerySite {
 
 enum Query {
     Reject(ErrorKind),
+    ArithmeticSite,
     UnavailableCall(ErrorKind, Name),
     Intrinsic(Intrinsic),
     Reflect {
@@ -207,9 +229,17 @@ impl CompilerValues {
             Value::Integer {
                 negative,
                 magnitude,
-            } if signed(negative, magnitude).is_some() => {
-                RunValue::Int(signed(negative, magnitude)?)
+            } if signed_int64(negative, magnitude).is_some() => {
+                RunValue::Int(signed_int64(negative, magnitude)?)
             }
+            Value::Integer {
+                negative: false,
+                magnitude,
+            } if u64::try_from(magnitude).is_ok() => {
+                ScalarObject::WideUInt(u64::try_from(magnitude).ok()?).compiler_value()
+            }
+            Value::Char(value) => ScalarObject::Char(value).compiler_value(),
+            Value::Bytes(value) => ScalarObject::Bytes(value).compiler_value(),
             Value::List(items) => RunValue::List(
                 items
                     .into_iter()
@@ -260,6 +290,16 @@ impl CompilerValues {
     }
 
     fn decode(&self, value: RunValue) -> Option<Value> {
+        if let Some(scalar) = ScalarObject::from_compiler_value(&value) {
+            return Some(match scalar {
+                ScalarObject::WideUInt(value) => Value::Integer {
+                    negative: false,
+                    magnitude: u128::from(value),
+                },
+                ScalarObject::Char(value) => Value::Char(value),
+                ScalarObject::Bytes(value) => Value::Bytes(value),
+            });
+        }
         Some(match value {
             RunValue::Unit => Value::Unit,
             RunValue::Bool(value) => Value::Boolean(value),
@@ -337,6 +377,7 @@ struct Lowering<'a> {
     queries: Vec<QuerySite>,
     values: CompilerValues,
     budget: u32,
+    projection_error: Option<Error>,
     next_local: usize,
 }
 
@@ -351,6 +392,7 @@ impl<'a> Lowering<'a> {
             queries: Vec::new(),
             values: CompilerValues::default(),
             budget: FUEL_LIMIT,
+            projection_error: None,
             next_local: 0,
         }
     }
@@ -378,20 +420,41 @@ impl<'a> Lowering<'a> {
         }
     }
 
+    fn enter(&mut self, span: &Range<usize>, depth: u16) -> Option<u16> {
+        let kind = match self.budget.checked_sub(1) {
+            Some(remaining) => {
+                self.budget = remaining;
+                if depth < DEPTH_LIMIT {
+                    return Some(depth + 1);
+                }
+                ErrorKind::DepthLimit
+            }
+            None => ErrorKind::FuelLimit,
+        };
+        self.projection_error = Some(Error {
+            kind,
+            span: self.caller_span.clone().unwrap_or_else(|| span.clone()),
+        });
+        None
+    }
+
     fn expression(
         &mut self,
         expression: &Expression,
         locals: &mut Locals,
         depth: u16,
     ) -> Option<HirExpr> {
-        self.budget = self.budget.checked_sub(1)?;
-        if depth >= DEPTH_LIMIT {
-            return None;
-        }
-        let next = depth + 1;
+        let next = self.enter(&expression.span, depth)?;
         let span = expression.span.clone();
         let kind = match &expression.kind {
-            Kind::Value(value) => return self.value(value, span, next),
+            Kind::Value(value) => {
+                let mut budget = FUEL_LIMIT;
+                let source = self.caller_span.as_ref().unwrap_or(&span);
+                match super::charge_value(&mut budget, value, source) {
+                    Ok(()) => return self.value(value, span, next),
+                    Err(error) => self.query(Query::Reject(error.kind), Vec::new(), span.clone()),
+                }
+            }
             Kind::Literal(key, source) => {
                 let source = self.value(source, span.clone(), next)?;
                 return self.call(
@@ -488,8 +551,7 @@ impl<'a> Lowering<'a> {
             }
             Kind::Call { .. } => return self.call_expression(expression, &[], locals, next),
             Kind::WriteBack { call, writes } => {
-                let slots: Vec<_> = writes.iter().map(|(slot, _)| *slot).collect();
-                return self.call_expression(call, &slots, locals, next);
+                return self.call_expression(call, writes, locals, next);
             }
             Kind::Block(statements, tail) => {
                 let mut locals = locals.clone();
@@ -536,10 +598,14 @@ impl<'a> Lowering<'a> {
                     .map(|arg| self.expression(arg, locals, next))
                     .collect::<Option<Vec<_>>>()?;
                 if let Some(hook) = hook(*intrinsic) {
-                    HirExprKind::Call {
-                        target: HirCallTarget::Intrinsic(hook.into()),
-                        arguments: args,
-                        effects: Vec::new(),
+                    if trapping_arithmetic(*intrinsic) {
+                        self.arithmetic_call(hook, args, span.clone())
+                    } else {
+                        HirExprKind::Call {
+                            target: HirCallTarget::Intrinsic(hook.into()),
+                            arguments: args,
+                            effects: Vec::new(),
+                        }
                     }
                 } else if compiler_intrinsic(*intrinsic) {
                     self.query(Query::Intrinsic(*intrinsic), args, span.clone())
@@ -547,16 +613,18 @@ impl<'a> Lowering<'a> {
                     return None;
                 }
             }
-            Kind::Mutate(place, value)
-                if place.fields.is_empty()
-                    && matches!(&value.kind, Kind::Invoke(
-                        Intrinsic::BuilderAppend | Intrinsic::BuilderAppendChar | Intrinsic::BuilderClear,
-                        arguments,
-                    ) if matches!(arguments.first(), Some(Expression {
-                        kind: Kind::Local(receiver, _), ..
-                    }) if *receiver == place.name)) =>
+            Kind::Mutate(_, value)
+                if matches!(
+                    &value.kind,
+                    Kind::Invoke(
+                        Intrinsic::BuilderAppend
+                            | Intrinsic::BuilderAppendChar
+                            | Intrinsic::BuilderClear,
+                        _,
+                    )
+                ) =>
             {
-                // Nieve IR already writes these intrinsics' results back to the receiver.
+                // Nieve IR writes the returned builder into the receiver's place.
                 return self.expression(value, locals, next);
             }
             Kind::Mutate(place, value) => HirExprKind::Block {
@@ -605,10 +673,50 @@ impl<'a> Lowering<'a> {
         })
     }
 
+    fn arithmetic_call(
+        &mut self,
+        hook: &str,
+        arguments: Vec<HirExpr>,
+        span: Range<usize>,
+    ) -> HirExprKind {
+        let mut statements = Vec::with_capacity(arguments.len() + 1);
+        let arguments = arguments
+            .into_iter()
+            .map(|value| {
+                let name = self.fresh_local();
+                let span = value.span.clone();
+                statements.push(HirStmt::Bind {
+                    name,
+                    mutable: false,
+                    value,
+                });
+                HirExpr {
+                    span,
+                    kind: HirExprKind::Local(name),
+                }
+            })
+            .collect();
+        statements.push(HirStmt::Evaluate(HirExpr {
+            span: span.clone(),
+            kind: self.query(Query::ArithmeticSite, Vec::new(), span.clone()),
+        }));
+        HirExprKind::Block {
+            statements,
+            tail: Some(Box::new(HirExpr {
+                span,
+                kind: HirExprKind::Call {
+                    target: HirCallTarget::Intrinsic(hook.into()),
+                    arguments,
+                    effects: Vec::new(),
+                },
+            })),
+        }
+    }
+
     fn call_expression(
         &mut self,
         expression: &Expression,
-        write_back: &[usize],
+        write_back: &[(usize, Place)],
         locals: &mut Locals,
         depth: u16,
     ) -> Option<HirExpr> {
@@ -621,23 +729,34 @@ impl<'a> Lowering<'a> {
             return None;
         };
         let ordered = arguments.windows(2).all(|pair| pair[0].0 < pair[1].0);
-        if !ordered && !write_back.is_empty() {
-            return None;
-        }
         let span = expression.span.clone();
         let mut values = vec![None; *parameter_count];
         let mut statements = Vec::new();
+        let mut temporary_writes = Vec::new();
         for (slot, source) in arguments {
             let value = self.expression(source, locals, depth)?;
             let value = if ordered {
                 value
             } else {
                 let name = self.fresh_local();
+                let written = write_back.iter().find(|(position, _)| position == slot);
                 statements.push(HirStmt::Bind {
                     name,
-                    mutable: false,
+                    mutable: written.is_some(),
                     value,
                 });
+                if let Some((_, place)) = written {
+                    temporary_writes.push(HirStmt::Assign {
+                        place: HirPlace {
+                            local: *locals.get(&place.name)?,
+                            fields: place.fields.clone(),
+                        },
+                        value: HirExpr {
+                            span: source.span.clone(),
+                            kind: HirExprKind::Local(name),
+                        },
+                    });
+                }
                 HirExpr {
                     span: source.span.clone(),
                     kind: HirExprKind::Local(name),
@@ -648,10 +767,25 @@ impl<'a> Lowering<'a> {
         let call = self.call(
             ProgramKey::Callable(*target),
             values,
-            write_back.to_vec(),
+            write_back.iter().map(|(slot, _)| *slot).collect(),
             span.clone(),
             depth,
         )?;
+        let call = if temporary_writes.is_empty() {
+            call
+        } else {
+            let name = self.fresh_local();
+            statements.push(HirStmt::Bind {
+                name,
+                mutable: false,
+                value: call,
+            });
+            statements.extend(temporary_writes);
+            HirExpr {
+                span: span.clone(),
+                kind: HirExprKind::Local(name),
+            }
+        };
         Some(if statements.is_empty() {
             call
         } else {
@@ -700,11 +834,7 @@ impl<'a> Lowering<'a> {
     }
 
     fn value(&mut self, value: &Value, span: Range<usize>, depth: u16) -> Option<HirExpr> {
-        self.budget = self.budget.checked_sub(1)?;
-        if depth >= DEPTH_LIMIT {
-            return None;
-        }
-        let next = depth + 1;
+        let next = self.enter(&span, depth)?;
         let kind = match value {
             Value::Constant(DefKey::Item(key)) => {
                 return self.call(
@@ -868,7 +998,12 @@ fn literal(value: &Value) -> Option<HirLiteral> {
         Value::Integer {
             negative,
             magnitude,
-        } => HirLiteral::Int(signed(*negative, *magnitude)?.to_string().into()),
+        } => match signed_int64(*negative, *magnitude) {
+            Some(value) => HirLiteral::Int(value.to_string().into()),
+            None if !negative => HirLiteral::WideUInt(u64::try_from(*magnitude).ok()?),
+            None => return None,
+        },
+        Value::Bytes(value) => HirLiteral::Bytes(value.clone()),
         Value::Float(bits) if f64::from_bits(*bits).is_finite() => {
             HirLiteral::Float(f64::from_bits(*bits).to_string().into())
         }
@@ -878,15 +1013,14 @@ fn literal(value: &Value) -> Option<HirLiteral> {
     })
 }
 
-fn signed(negative: bool, magnitude: u128) -> Option<i64> {
-    let magnitude = i128::try_from(magnitude).ok()?;
-    i64::try_from(if negative { -magnitude } else { magnitude }).ok()
-}
-
 fn compiler_intrinsic(intrinsic: Intrinsic) -> bool {
     matches!(
         intrinsic,
-        Intrinsic::DecodeText
+        Intrinsic::EqualBool
+            | Intrinsic::Not
+            | Intrinsic::FormatPad
+            | Intrinsic::FormatRadix
+            | Intrinsic::DecodeText
             | Intrinsic::DecodeChar
             | Intrinsic::DecodeBytes
             | Intrinsic::IntegerFits
@@ -903,9 +1037,28 @@ fn compiler_intrinsic(intrinsic: Intrinsic) -> bool {
     )
 }
 
+fn trapping_arithmetic(intrinsic: Intrinsic) -> bool {
+    matches!(
+        intrinsic,
+        Intrinsic::AddInt64
+            | Intrinsic::SubtractInt64
+            | Intrinsic::MultiplyInt64
+            | Intrinsic::DivideInt64
+            | Intrinsic::AddUInt64
+            | Intrinsic::SubtractUInt64
+            | Intrinsic::MultiplyUInt64
+            | Intrinsic::DivideUInt64
+            | Intrinsic::AddUInt8
+            | Intrinsic::SubtractUInt8
+            | Intrinsic::MultiplyUInt8
+            | Intrinsic::DivideUInt8
+    )
+}
+
 fn hook(intrinsic: Intrinsic) -> Option<&'static str> {
     let hook = intrinsic.hook();
-    (text_intrinsics::is_text_intrinsic(hook)
+    ((text_intrinsics::is_text_intrinsic(hook)
+        && !matches!(intrinsic, Intrinsic::FormatPad | Intrinsic::FormatRadix))
         || matches!(
             intrinsic,
             Intrinsic::AddInt64
@@ -917,6 +1070,27 @@ fn hook(intrinsic: Intrinsic) -> Option<&'static str> {
                 | Intrinsic::WrappingAddInt64
                 | Intrinsic::WrappingSubtractInt64
                 | Intrinsic::WrappingMultiplyInt64
+                | Intrinsic::CheckedAddInt64
+                | Intrinsic::CheckedSubtractInt64
+                | Intrinsic::CheckedMultiplyInt64
+                | Intrinsic::AddUInt64
+                | Intrinsic::SubtractUInt64
+                | Intrinsic::MultiplyUInt64
+                | Intrinsic::DivideUInt64
+                | Intrinsic::EqualUInt64
+                | Intrinsic::LessUInt64
+                | Intrinsic::AddUInt8
+                | Intrinsic::SubtractUInt8
+                | Intrinsic::MultiplyUInt8
+                | Intrinsic::DivideUInt8
+                | Intrinsic::EqualUInt8
+                | Intrinsic::LessUInt8
+                | Intrinsic::AddFloat64
+                | Intrinsic::SubtractFloat64
+                | Intrinsic::MultiplyFloat64
+                | Intrinsic::DivideFloat64
+                | Intrinsic::EqualFloat64
+                | Intrinsic::LessFloat64
                 | Intrinsic::Widen
         ))
     .then_some(hook)
@@ -942,6 +1116,38 @@ mod tests {
 
     fn string(value: &str) -> Expression {
         term(Kind::Value(Value::String(value.into())))
+    }
+
+    #[test]
+    fn vm_preserves_compiler_scalars_across_queries_and_native_operations() {
+        let integer = |magnitude| {
+            term(Kind::Value(Value::Integer {
+                negative: false,
+                magnitude,
+            }))
+        };
+        let root = term(Kind::List(vec![
+            term(Kind::Invoke(
+                Intrinsic::AddUInt64,
+                vec![integer(u128::from(u64::MAX) - 1), integer(1)],
+            )),
+            term(Kind::Invoke(
+                Intrinsic::DecodeChar,
+                vec![term(Kind::Value(Value::CharLiteral("'λ'".into())))],
+            )),
+            term(Kind::Value(Value::Bytes(vec![0, 1, 255]))),
+        ]));
+        assert_eq!(
+            evaluate(&root, &|_| Err(ErrorKind::Unsupported)),
+            Some(Value::List(vec![
+                Value::Integer {
+                    negative: false,
+                    magnitude: u128::from(u64::MAX)
+                },
+                Value::Char('λ'),
+                Value::Bytes(vec![0, 1, 255]),
+            ])),
+        );
     }
 
     #[test]
@@ -1108,6 +1314,33 @@ mod tests {
                 negative: false,
                 magnitude: 10
             }),
+        );
+    }
+
+    #[test]
+    fn vm_reports_the_native_arithmetic_operation_span() {
+        let integer = |magnitude| {
+            term(Kind::Value(Value::Integer {
+                negative: false,
+                magnitude,
+            }))
+        };
+        let span = 12..24;
+        let root = term(Kind::List(vec![Expression {
+            span: span.clone(),
+            kind: Kind::Invoke(Intrinsic::DivideInt64, vec![integer(1), integer(0)]),
+        }]));
+        assert_eq!(
+            super::evaluate(
+                &root,
+                &|_| Err(ErrorKind::Unsupported),
+                &|_| None,
+                &|_, _, _, _| Err(ErrorKind::InvalidReflection),
+            ),
+            Some(Err(Error {
+                kind: ErrorKind::DivideByZero,
+                span
+            })),
         );
     }
 

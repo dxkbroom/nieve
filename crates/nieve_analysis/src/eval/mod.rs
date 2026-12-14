@@ -716,6 +716,11 @@ impl Evaluator<'_> {
 /// Charge copies by the value they materialize. In a loop, one local can hold a collection
 /// containing repeated copies of the previous iteration's value.
 fn copy_value(fuel: &mut u32, value: &Value, span: &Range<usize>) -> Result<Value, Error> {
+    charge_value(fuel, value, span)?;
+    Ok(value.clone())
+}
+
+fn charge_value(fuel: &mut u32, value: &Value, span: &Range<usize>) -> Result<(), Error> {
     let mut pending = vec![(value, 0)];
     while let Some((value, depth)) = pending.pop() {
         if depth >= DEPTH_LIMIT {
@@ -760,7 +765,7 @@ fn copy_value(fuel: &mut u32, value: &Value, span: &Range<usize>) -> Result<Valu
             _ => {}
         }
     }
-    Ok(value.clone())
+    Ok(())
 }
 
 #[cfg(test)]

@@ -75,6 +75,63 @@ pub struct RunEnvironment<'a> {
     pub compiler_query: Option<&'a mut CompilerQuery<'a>>,
 }
 
+// Compiler query values can carry scalars that the embedding API displays in debug form.
+// These record names are reserved for this compiler-only conversion.
+impl ScalarObject {
+    pub fn compiler_value(&self) -> RunValue {
+        let (name, value) = match self {
+            Self::WideUInt(value) => ("$uint", RunValue::String(value.to_string())),
+            Self::Char(value) => ("$char", RunValue::String(value.to_string())),
+            Self::Bytes(value) => (
+                "$bytes",
+                RunValue::List(
+                    value
+                        .iter()
+                        .map(|&byte| RunValue::Int(i64::from(byte)))
+                        .collect(),
+                ),
+            ),
+        };
+        RunValue::Record {
+            name: name.into(),
+            fields: vec![("value".into(), value)],
+        }
+    }
+
+    pub fn from_compiler_value(value: &RunValue) -> Option<Self> {
+        let RunValue::Record { name, fields } = value else {
+            return None;
+        };
+        let [(field, value)] = fields.as_slice() else {
+            return None;
+        };
+        if field != "value" {
+            return None;
+        }
+        Some(match (name.as_str(), value) {
+            ("$uint", RunValue::String(value)) => Self::WideUInt(value.parse().ok()?),
+            ("$char", RunValue::String(value)) => {
+                let mut chars = value.chars();
+                let value = chars.next()?;
+                if chars.next().is_some() {
+                    return None;
+                }
+                Self::Char(value)
+            }
+            ("$bytes", RunValue::List(values)) => Self::Bytes(
+                values
+                    .iter()
+                    .map(|value| match value {
+                        RunValue::Int(value) => u8::try_from(*value).ok(),
+                        _ => None,
+                    })
+                    .collect::<Option<_>>()?,
+            ),
+            _ => return None,
+        })
+    }
+}
+
 /// Run `entry` on `compiled` with `arguments` already converted to FuseVM values.
 pub fn run_compiled(
     compiled: &CompiledChunk,
@@ -90,6 +147,7 @@ pub fn run_compiled(
         services,
         mut compiler_query,
     } = environment;
+    let compiler_execution = compiler_query.is_some();
     let name_idx = *compiled
         .entries
         .get(entry)
@@ -337,7 +395,7 @@ pub fn run_compiled(
                         } else {
                             &value
                         };
-                        from_fuse_value(value, &objects.lock().unwrap())
+                        from_fuse_value(value, &objects.lock().unwrap(), compiler_execution)
                     }
                 };
             }
@@ -373,7 +431,7 @@ pub fn run_compiled(
                             let run_args = {
                                 let objects = objects.lock().unwrap();
                                 args.iter()
-                                    .map(|value| from_fuse_value(value, &objects))
+                                    .map(|value| from_fuse_value(value, &objects, false))
                                     .collect::<Result<Vec<_>, _>>()?
                             };
                             let value = host.call(key, run_args).map_err(RunError::Host)?;
@@ -388,10 +446,11 @@ pub fn run_compiled(
                             let values = {
                                 let objects = objects.lock().unwrap();
                                 args.iter()
-                                    .map(|value| from_fuse_value(value, &objects))
+                                    .map(|value| from_fuse_value(value, &objects, true))
                                     .collect::<Result<Vec<_>, _>>()?
                             };
-                            to_fuse_value(&query(*site, values)?)?
+                            let result = query(*site, values)?;
+                            to_fuse_value_inner(&result, Some(&mut objects.lock().unwrap()))?
                         }
                         CallDescriptor::Intrinsic { name } => {
                             run_text_intrinsic(name, args, &mut objects.lock().unwrap(), services)?
@@ -400,7 +459,7 @@ pub fn run_compiled(
                             let values = {
                                 let objects = objects.lock().unwrap();
                                 args.iter()
-                                    .map(|value| from_fuse_value(value, &objects))
+                                    .map(|value| from_fuse_value(value, &objects, false))
                                     .collect::<Result<Vec<_>, _>>()?
                             };
                             if let Some(report) = assertion_report(
@@ -826,6 +885,18 @@ fn field_store(mut base: Value, name: &str, value: Value) -> Result<Value, RunEr
 }
 
 fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
+    to_fuse_value_inner(value, None)
+}
+
+fn to_fuse_value_inner(
+    value: &RunValue,
+    mut compiler_objects: Option<&mut Vec<ScalarObject>>,
+) -> Result<Value, RunError> {
+    if let Some(objects) = compiler_objects.as_deref_mut()
+        && let Some(scalar) = ScalarObject::from_compiler_value(value)
+    {
+        return alloc_scalar(scalar, objects);
+    }
     Ok(match value {
         RunValue::Unit => Value::Undef,
         RunValue::Bool(v) => Value::Bool(*v),
@@ -835,14 +906,19 @@ fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
         RunValue::List(items) => Value::Array(std::sync::Arc::new(
             items
                 .iter()
-                .map(to_fuse_value)
+                .map(|item| to_fuse_value_inner(item, compiler_objects.as_deref_mut()))
                 .collect::<Result<Vec<_>, _>>()?,
         )),
         RunValue::Record { name, fields } => make_record(
             name.clone(),
             fields
                 .iter()
-                .map(|(field, value)| Ok((field.clone(), to_fuse_value(value)?)))
+                .map(|(field, value)| {
+                    Ok((
+                        field.clone(),
+                        to_fuse_value_inner(value, compiler_objects.as_deref_mut())?,
+                    ))
+                })
                 .collect::<Result<Vec<_>, RunError>>()?,
         ),
         RunValue::Variant { name, arguments } => make_variant(
@@ -850,7 +926,10 @@ fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
             arguments
                 .iter()
                 .map(|(label, value)| {
-                    Ok((label.clone().unwrap_or_default(), to_fuse_value(value)?))
+                    Ok((
+                        label.clone().unwrap_or_default(),
+                        to_fuse_value_inner(value, compiler_objects.as_deref_mut())?,
+                    ))
                 })
                 .collect::<Result<Vec<_>, RunError>>()?,
         ),
@@ -858,8 +937,8 @@ fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
             let mut values = Vec::with_capacity(1 + 2 * entries.len());
             values.push(Value::Status(MAP_TAG));
             for (key, value) in entries {
-                values.push(to_fuse_value(key)?);
-                values.push(to_fuse_value(value)?);
+                values.push(to_fuse_value_inner(key, compiler_objects.as_deref_mut())?);
+                values.push(to_fuse_value_inner(value, compiler_objects.as_deref_mut())?);
             }
             Value::array(values)
         }
@@ -871,7 +950,11 @@ fn to_fuse_value(value: &RunValue) -> Result<Value, RunError> {
     })
 }
 
-fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, RunError> {
+fn from_fuse_value(
+    value: &Value,
+    objects: &[ScalarObject],
+    compiler: bool,
+) -> Result<RunValue, RunError> {
     Ok(match value {
         Value::Undef => RunValue::Unit,
         Value::Bool(v) => RunValue::Bool(*v),
@@ -880,6 +963,9 @@ fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, 
             let object = objects
                 .get(*id as usize)
                 .ok_or_else(invalid_numeric_value)?;
+            if compiler {
+                return Ok(object.compiler_value());
+            }
             RunValue::Other(match object {
                 ScalarObject::WideUInt(magnitude) => {
                     format!("Integer {{ negative: false, magnitude: {magnitude} }}")
@@ -898,8 +984,8 @@ fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, 
                     .iter()
                     .map(|[key, value]| {
                         Ok((
-                            from_fuse_value(key, objects)?,
-                            from_fuse_value(value, objects)?,
+                            from_fuse_value(key, objects, compiler)?,
+                            from_fuse_value(value, objects, compiler)?,
                         ))
                     })
                     .collect::<Result<Vec<_>, RunError>>()?,
@@ -913,7 +999,7 @@ fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, 
                     .map(|field| {
                         Ok((
                             field[0].as_str_cow().into_owned(),
-                            from_fuse_value(&field[1], objects)?,
+                            from_fuse_value(&field[1], objects, compiler)?,
                         ))
                     })
                     .collect::<Result<_, RunError>>()?,
@@ -927,14 +1013,14 @@ fn from_fuse_value(value: &Value, objects: &[ScalarObject]) -> Result<RunValue, 
                     .map(|field| {
                         let label = field[0].as_str_cow();
                         let label = (!label.is_empty()).then(|| label.into_owned());
-                        Ok((label, from_fuse_value(&field[1], objects)?))
+                        Ok((label, from_fuse_value(&field[1], objects, compiler)?))
                     })
                     .collect::<Result<_, RunError>>()?,
             },
             _ => RunValue::List(
                 items
                     .iter()
-                    .map(|value| from_fuse_value(value, objects))
+                    .map(|value| from_fuse_value(value, objects, compiler))
                     .collect::<Result<Vec<_>, _>>()?,
             ),
         },

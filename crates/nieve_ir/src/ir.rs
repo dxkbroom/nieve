@@ -484,19 +484,12 @@ impl<'a> Builder<'a> {
                             | "string_builder.clear"
                     )
                 {
-                    let Some(HirExpr {
-                        kind: HirExprKind::Local(receiver),
-                        ..
-                    }) = arguments.first()
-                    else {
-                        self.push(IrOp::Unsupported("builder receiver is not a local".into()));
+                    let Some(receiver) = arguments.first().and_then(hir_place) else {
+                        self.push(IrOp::Unsupported("builder receiver is not writable".into()));
                         return None;
                     };
                     let updated = self.lower_call(target, arguments)?;
-                    self.push(IrOp::Move {
-                        dest: *receiver,
-                        src: updated,
-                    });
+                    self.store_place(&receiver, updated);
                     let dest = self.temp("unit");
                     self.push(IrOp::Literal {
                         dest,
