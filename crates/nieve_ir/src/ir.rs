@@ -428,9 +428,11 @@ impl<'a> Builder<'a> {
                 });
                 Some(dest)
             }
-            HirExprKind::Try { body, expect_throw } => {
-                self.lower_try(body, *expect_throw, &expr.span)
-            }
+            HirExprKind::Try {
+                body,
+                expect_throw,
+                report,
+            } => self.lower_try(body, *expect_throw, *report, &expr.span),
             HirExprKind::Call {
                 target, arguments, ..
             } => {
@@ -466,6 +468,7 @@ impl<'a> Builder<'a> {
                             | "option.or_throw"
                             | "result.unwrap_or"
                             | "result.or_throw"
+                            | "result.or_throw_report"
                     )
                 {
                     return self.lower_outcome_intrinsic(hook, arguments);
@@ -602,7 +605,7 @@ impl<'a> Builder<'a> {
         }]);
         let desired = match hook {
             "option.is_none" => "None",
-            "result.unwrap_or" | "result.or_throw" => "Ok",
+            "result.unwrap_or" | "result.or_throw" | "result.or_throw_report" => "Ok",
             _ => "Some",
         };
         self.push(IrOp::MatchTag {
@@ -628,11 +631,15 @@ impl<'a> Builder<'a> {
         let value = match hook {
             "option.is_some" | "option.is_none" => self.bool_value(false),
             "option.unwrap_or" | "result.unwrap_or" => fallback?,
-            "option.or_throw" | "result.or_throw" => {
+            "option.or_throw" | "result.or_throw" | "result.or_throw_report" => {
                 let error = fallback.unwrap_or_else(|| self.variant_payload(receiver));
                 self.push(IrOp::Call {
                     dest: None,
-                    target: HirCallTarget::Intrinsic("control.throw".into()),
+                    target: HirCallTarget::Intrinsic(if hook == "result.or_throw_report" {
+                        "control.throw_report".into()
+                    } else {
+                        "control.throw".into()
+                    }),
                     args: vec![error],
                 });
                 self.unit_value()
@@ -785,6 +792,7 @@ impl<'a> Builder<'a> {
         &mut self,
         body: &HirExpr,
         expect_throw: bool,
+        report: bool,
         span: &Range<usize>,
     ) -> Option<Name> {
         let error = self.temp("thrown");
@@ -818,6 +826,7 @@ impl<'a> Builder<'a> {
                 args: vec![unit],
             });
             self.current = handler;
+            let error = self.caught_value(error, false);
             self.push(IrOp::Jump {
                 block: join,
                 args: vec![error],
@@ -839,6 +848,7 @@ impl<'a> Builder<'a> {
             });
         }
         self.current = handler;
+        let error = self.caught_value(error, report);
         let failure = self.temp("err");
         self.push(IrOp::Variant {
             dest: failure,
@@ -852,6 +862,20 @@ impl<'a> Builder<'a> {
         });
         self.current = join;
         Some(result)
+    }
+
+    fn caught_value(&mut self, error: Name, report: bool) -> Name {
+        let value = self.temp("caught");
+        self.push(IrOp::Call {
+            dest: Some(value),
+            target: HirCallTarget::Intrinsic(if report {
+                "report.ensure".into()
+            } else {
+                "report.unwrap".into()
+            }),
+            args: vec![error],
+        });
+        value
     }
 
     fn lower_match(&mut self, scrutinee: &HirExpr, arms: &[HirMatchArm]) -> Option<Name> {

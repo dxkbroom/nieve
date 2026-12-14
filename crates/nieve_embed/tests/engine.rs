@@ -625,3 +625,121 @@ fn named_function_values_can_be_called_by_generic_helpers() {
         .unwrap();
     assert_eq!(value, RunValue::Int(42));
 }
+
+#[test]
+fn the_load_config_example_reads_and_parses_through_the_host() {
+    use nieve_embed::{CallableKey, Host, RunLimits, RunValue};
+
+    #[derive(Default)]
+    struct Files {
+        calls: Vec<String>,
+    }
+
+    impl Host for Files {
+        fn implemented_ops(&self) -> &[&str] {
+            &["io.read_file", "io.parse_config"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            self.calls.push(function.name.clone());
+            match (function.name.as_str(), arguments.as_slice()) {
+                ("read_file", [RunValue::String(path)]) if path == "config.nv" => {
+                    Ok(RunValue::String("config contents".into()))
+                }
+                ("parse_config", [RunValue::String(text)]) if text == "config contents" => {
+                    Ok(RunValue::Record {
+                        name: "Config".into(),
+                        fields: vec![("path".into(), RunValue::String("config.nv".into()))],
+                    })
+                }
+                _ => Err(format!("unexpected host call: {function:?} {arguments:?}")),
+            }
+        }
+    }
+
+    let mut engine = Engine::new();
+    engine
+        .register_host(
+            HostPackage::new("files")
+                .module("io", include_str!("../../../examples/host/files/io.nv")),
+        )
+        .unwrap();
+    engine.load(
+        "load_config.nv",
+        concat!(
+            include_str!("../../../examples/host/scripts/load_config.nv"),
+            "\nfunction main() -> Result<Config, Report<StartupFailed>> { load(\"config.nv\") }\n",
+        ),
+    );
+
+    let mut host = Files::default();
+    let value = engine
+        .call(
+            "load_config.nv",
+            "main",
+            Vec::new(),
+            &mut host,
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        value,
+        RunValue::Variant {
+            name: "Ok".into(),
+            arguments: vec![(
+                None,
+                RunValue::Record {
+                    name: "Config".into(),
+                    fields: vec![("path".into(), RunValue::String("config.nv".into()))],
+                }
+            )],
+        }
+    );
+    assert_eq!(host.calls, ["read_file", "parse_config"]);
+}
+
+#[test]
+fn report_mapping_changes_the_typed_error_and_rethrows_it() {
+    use nieve_embed::{RunLimits, RunValue};
+
+    let mut engine = Engine::new();
+    engine.load(
+        "report.nv",
+        indoc! {r#"
+            struct Missing {}
+            struct BootFailed { message: String }
+
+            function read() -> Int throws Missing { throw(Missing()) }
+
+            function boot_failed(_ report: Report<Missing>) -> Report<BootFailed> {
+                report.change_context(BootFailed(message: "boot failed")).attach("startup")
+            }
+
+            function main() -> String {
+                let attempted = try(try_report(read()).map_err(boot_failed).or_throw());
+                match attempted {
+                    .Ok(_) -> "unexpected success",
+                    .Err(error) -> error.message,
+                }
+            }
+        "#},
+    );
+    let diagnostics = engine.check("report.nv").unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(
+        engine
+            .call(
+                "report.nv",
+                "main",
+                Vec::new(),
+                &mut Recorder::default(),
+                RunLimits::default()
+            )
+            .unwrap(),
+        RunValue::String("boot failed".into()),
+    );
+}

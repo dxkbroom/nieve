@@ -21,7 +21,7 @@ use crate::chunk::{
     NV_END_CATCH, NV_FIELD, NV_FUNCTION_INDEX, NV_HOST_CALL, NV_IS_OMITTED, NV_LIST_GET,
     NV_LIST_LEN, NV_MATCH_FAILURE, NV_MATCH_TAG, NV_NUMERIC, NV_PATTERN_EQUALS, NV_RECORD,
     NV_SCALAR_OBJECT, NV_STORE_FIELD, NV_THROW, NV_VARIANT, NumericExtension, OMITTED_TAG,
-    ScalarObject, lower_module,
+    REPORT_TAG, ScalarObject, lower_module,
 };
 
 #[derive(Default)]
@@ -429,7 +429,7 @@ pub fn run_compiled(
                         vm.clear_halt();
                         continue;
                     }
-                    return Err(throw_error(&value));
+                    return Err(throw_error(report_error(&value).unwrap_or(&value)));
                 }
                 let request = pending.lock().unwrap().take();
                 if let Some(PendingHost { descriptor, args }) = request {
@@ -464,6 +464,9 @@ pub fn run_compiled(
                             };
                             let result = query(*site, values)?;
                             to_fuse_value_inner(&result, Some(&mut objects.lock().unwrap()))?
+                        }
+                        CallDescriptor::Intrinsic { name } if name.starts_with("report.") => {
+                            run_report_intrinsic(name, args)?
                         }
                         CallDescriptor::Intrinsic { name } => {
                             run_text_intrinsic(name, args, &mut objects.lock().unwrap(), services)?
@@ -587,6 +590,59 @@ fn assertion_report(
         AssertionKind::MissingThrow => report.message = Some("expected a throw".into()),
     }
     Ok(Some(report))
+}
+
+fn report_parts(value: &Value) -> Option<(&Value, &Value, &Value)> {
+    let Value::Array(fields) = value else {
+        return None;
+    };
+    let [Value::Status(REPORT_TAG), error, cause, attachments] = fields.as_slice() else {
+        return None;
+    };
+    Some((error, cause, attachments))
+}
+
+fn report_error(value: &Value) -> Option<&Value> {
+    report_parts(value).map(|(error, _, _)| error)
+}
+
+fn make_report(error: Value, cause: Value, attachments: Value) -> Value {
+    Value::array(vec![Value::Status(REPORT_TAG), error, cause, attachments])
+}
+
+fn run_report_intrinsic(name: &str, arguments: Vec<Value>) -> Result<Value, RunError> {
+    let fresh =
+        |error: &Value, cause: Value| make_report(error.clone(), cause, Value::array(Vec::new()));
+    match (name, arguments.as_slice()) {
+        ("report.new", [error]) => Ok(fresh(error, Value::Undef)),
+        ("report.ensure", [value]) if report_error(value).is_some() => Ok(value.clone()),
+        ("report.ensure", [error]) => Ok(fresh(error, Value::Undef)),
+        ("report.unwrap", [value]) => Ok(report_error(value).unwrap_or(value).clone()),
+        ("report.error", [value]) => report_error(value).cloned().ok_or_else(invalid_report),
+        ("report.change_context", [prior, error]) if report_error(prior).is_some() => {
+            Ok(fresh(error, prior.clone()))
+        }
+        ("report.attach" | "report.attach_opaque", [prior, attachment]) => {
+            let Some((error, cause, Value::Array(attachments))) = report_parts(prior) else {
+                return Err(invalid_report());
+            };
+            let mut attachments = (**attachments).clone();
+            attachments.push(Value::array(vec![
+                Value::Bool(name == "report.attach_opaque"),
+                attachment.clone(),
+            ]));
+            Ok(make_report(
+                error.clone(),
+                cause.clone(),
+                Value::array(attachments),
+            ))
+        }
+        _ => Err(invalid_report()),
+    }
+}
+
+fn invalid_report() -> RunError {
+    RunError::Failed("invalid report operation".into())
 }
 
 fn throw_error(value: &Value) -> RunError {
@@ -991,6 +1047,10 @@ fn from_fuse_value(
         Value::Str(v) => RunValue::String((**v).clone()),
         Value::Array(items) => match items.as_slice() {
             [Value::Status(FUNCTION_TAG), Value::Int(_)] => RunValue::Other("function".into()),
+            [Value::Status(REPORT_TAG), error, _, _] => RunValue::Variant {
+                name: "Issued".into(),
+                arguments: vec![(None, from_fuse_value(error, objects, compiler)?)],
+            },
             [Value::Status(MAP_TAG), entries @ ..] => RunValue::Map(
                 entries
                     .as_chunks::<2>()

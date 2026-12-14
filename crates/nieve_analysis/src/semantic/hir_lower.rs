@@ -527,7 +527,10 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 })
                 .unwrap_or(HirCallTarget::Unsupported(signature));
             if let HirCallTarget::Intrinsic(hook) = &target
-                && matches!(hook.as_str(), "control.try" | "test.expect_throws")
+                && matches!(
+                    hook.as_str(),
+                    "control.try" | "control.try_report" | "test.expect_throws"
+                )
                 && let [argument] = arguments.as_slice()
                 && let Some(action) = &argument.value
             {
@@ -562,6 +565,7 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                     kind: HirExprKind::Try {
                         body: Box::new(body),
                         expect_throw: hook == "test.expect_throws",
+                        report: hook == "control.try_report",
                     },
                 };
             }

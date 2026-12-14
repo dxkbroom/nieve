@@ -114,6 +114,7 @@ pub enum HirExprKind {
     Try {
         body: Box<HirExpr>,
         expect_throw: bool,
+        report: bool,
     },
     /// Call with a target supplied by the checker.
     Call {

@@ -39,7 +39,8 @@ pub const NV_PATTERN_EQUALS: u16 = NV_EXT_BASE + 14;
 pub const NV_MATCH_FAILURE: u16 = NV_EXT_BASE + 15;
 pub const NV_DEPTH_CHECK: u16 = NV_EXT_BASE + 16;
 pub const NV_FUNCTION_INDEX: u16 = NV_EXT_BASE + 17;
-pub const FUNCTION_TAG: i32 = -23128;
+pub(crate) const FUNCTION_TAG: i32 = 4;
+pub(crate) const REPORT_TAG: i32 = 5;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -439,6 +440,13 @@ fn emit_op(
                         "is_omitted" => NV_IS_OMITTED,
                         "pattern.equals" => NV_PATTERN_EQUALS,
                         "control.throw" | "control.throw_report" => NV_THROW,
+                        "report.new"
+                        | "report.ensure"
+                        | "report.unwrap"
+                        | "report.error"
+                        | "report.change_context"
+                        | "report.attach"
+                        | "report.attach_opaque" => NV_HOST_CALL,
                         name if is_text_intrinsic(name) => NV_HOST_CALL,
                         _ => {
                             return Err(ChunkLowerError {
