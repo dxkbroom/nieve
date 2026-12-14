@@ -33,29 +33,12 @@ fn eval_const<'db>(
     let inspect = |request, ty: &crate::semantic::Type, item: Option<&Value>, from| {
         super::reflection::inspect(db, package, request, ty, item, from, early)
     };
-    let baseline = eval::evaluate_with_programs(expression, &program, &read_resource, &inspect);
-    // During migration the reference enforces existing limits and source diagnostics.
-    if matches!(
-        expression.kind,
-        eval::Kind::Attribute(..)
-            | eval::Kind::Call { .. }
-            | eval::Kind::Local(_, Some(_))
-            | eval::Kind::Block(..)
-            | eval::Kind::If { .. }
-            | eval::Kind::Match(..)
-            | eval::Kind::WriteBack { .. }
-            | eval::Kind::Invoke(..)
-            | eval::Kind::List(..)
-            | eval::Kind::Map(..)
-            | eval::Kind::Record(..)
-            | eval::Kind::Field(..)
-            | eval::Kind::Reflect { .. }
-    ) && let Some(actual) = eval::vm::evaluate(expression, &program, &read_resource, &inspect)
-        && actual == baseline
-    {
-        return actual;
-    }
-    baseline
+    eval::vm::evaluate(expression, &program, &read_resource, &inspect).unwrap_or_else(|| {
+        Err(Error {
+            kind: ErrorKind::Unsupported,
+            span: expression.span.clone(),
+        })
+    })
 }
 
 pub(super) fn lookup_program(
