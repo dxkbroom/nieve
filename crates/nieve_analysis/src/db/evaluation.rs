@@ -38,8 +38,19 @@ fn eval_const<'db>(
         },
     );
     // During migration the reference enforces existing limits and source diagnostics.
-    if matches!(expression.kind, eval::Kind::Attribute(..))
-        && let Ok(expected) = &baseline
+    if matches!(
+        expression.kind,
+        eval::Kind::Attribute(..)
+            | eval::Kind::Call { .. }
+            | eval::Kind::Local(_, Some(_))
+            | eval::Kind::Block(..)
+            | eval::Kind::If { .. }
+            | eval::Kind::Invoke(..)
+            | eval::Kind::List(..)
+            | eval::Kind::Map(..)
+            | eval::Kind::Record(..)
+            | eval::Kind::Field(..)
+    ) && let Ok(expected) = &baseline
         && let Some(actual) = eval::vm::evaluate(expression, &program)
         && &actual == expected
     {

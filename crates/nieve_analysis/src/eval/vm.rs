@@ -5,12 +5,14 @@ use std::{collections::HashMap, ops::Range, sync::Arc};
 use nieve_base::Name;
 use nieve_ir::execution::{CallableKey, Host, RunLimits, RunValue};
 use nieve_ir::hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirParam, HirPlace, HirStmt,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirParam, HirPattern, HirPlace,
+    HirStmt,
 };
 use nieve_vm::{ExecutionServices, RunEnvironment};
 
 use super::{DEPTH_LIMIT, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind, Program, ProgramKey};
 use super::{Statement, Value, text_intrinsics};
+use crate::semantic::{DefKey, ItemKey};
 
 struct CompilerHost;
 
@@ -31,6 +33,7 @@ pub(crate) fn evaluate(
         program,
         symbols: HashMap::new(),
         functions: Vec::new(),
+        record_owners: Vec::new(),
         budget: FUEL_LIMIT,
         next_local: 0,
     };
@@ -39,34 +42,71 @@ pub(crate) fn evaluate(
     lower.functions.insert(0, function(entry, Vec::new(), body));
     let compiled =
         nieve_vm::compile_functions(&lower.functions, text_intrinsics::is_text_intrinsic).ok()?;
-    match nieve_vm::run_compiled(
-        &compiled,
-        entry.as_str(),
-        Vec::new(),
-        RunEnvironment {
-            host: &mut CompilerHost,
-            host_keys: &HashMap::new(),
-            sources: &HashMap::new(),
-            services: &ExecutionServices {
-                text: text_intrinsics::apply_text_intrinsic,
-                debug_value: crate::db::runtime_debug,
-                equality_failure: crate::db::runtime_equality_failure,
+    value_from_run(
+        nieve_vm::run_compiled(
+            &compiled,
+            entry.as_str(),
+            Vec::new(),
+            RunEnvironment {
+                host: &mut CompilerHost,
+                host_keys: &HashMap::new(),
+                sources: &HashMap::new(),
+                services: &ExecutionServices {
+                    text: text_intrinsics::apply_text_intrinsic,
+                    debug_value: crate::db::runtime_debug,
+                    equality_failure: crate::db::runtime_equality_failure,
+                },
             },
-        },
-        RunLimits {
-            fuel: FUEL_LIMIT,
-            depth: DEPTH_LIMIT,
-        },
+            RunLimits {
+                fuel: FUEL_LIMIT,
+                depth: DEPTH_LIMIT,
+            },
+        )
+        .ok()?,
+        &lower.record_owners,
     )
-    .ok()?
-    {
+}
+
+fn value_from_run(value: RunValue, record_owners: &[ItemKey]) -> Option<Value> {
+    match value {
         RunValue::Unit => Some(Value::Unit),
         RunValue::Bool(value) => Some(Value::Boolean(value)),
         RunValue::Int(value) => Some(Value::Integer {
             negative: value < 0,
             magnitude: u128::from(value.unsigned_abs()),
         }),
+        RunValue::Float(value) => Some(Value::Float(value.to_bits())),
         RunValue::String(value) => Some(Value::String(value)),
+        RunValue::List(values) => Some(Value::List(
+            values
+                .into_iter()
+                .map(|value| value_from_run(value, record_owners))
+                .collect::<Option<_>>()?,
+        )),
+        RunValue::Record { name, fields } => Some(Value::Record {
+            owner: *record_owners.get(
+                name.strip_prefix("comptime_record")?
+                    .parse::<usize>()
+                    .ok()?,
+            )?,
+            fields: fields
+                .into_iter()
+                .map(|(field, value)| {
+                    Some((Name::new(&field), value_from_run(value, record_owners)?))
+                })
+                .collect::<Option<_>>()?,
+        }),
+        RunValue::Map(entries) => Some(Value::Map(
+            entries
+                .into_iter()
+                .map(|(key, value)| {
+                    Some((
+                        value_from_run(key, record_owners)?,
+                        value_from_run(value, record_owners)?,
+                    ))
+                })
+                .collect::<Option<_>>()?,
+        )),
         _ => None,
     }
 }
@@ -77,6 +117,7 @@ struct Lowering<'a> {
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     symbols: HashMap<ProgramKey, Name>,
     functions: Vec<HirFunction>,
+    record_owners: Vec<ItemKey>,
     budget: u32,
     next_local: usize,
 }
@@ -87,6 +128,19 @@ impl Lowering<'_> {
         self.next_local += 1;
         locals.insert(name, bound);
         bound
+    }
+
+    fn record_name(&mut self, owner: ItemKey) -> smol_str::SmolStr {
+        let index = self
+            .record_owners
+            .iter()
+            .position(|&registered| registered == owner)
+            .unwrap_or_else(|| {
+                let index = self.record_owners.len();
+                self.record_owners.push(owner);
+                index
+            });
+        format!("comptime_record{index}").into()
     }
 
     fn expression(
@@ -102,7 +156,7 @@ impl Lowering<'_> {
         let next = depth + 1;
         let span = expression.span.clone();
         let kind = match &expression.kind {
-            Kind::Value(value) => HirExprKind::Literal(literal(value)?),
+            Kind::Value(value) => return self.value(value, span, next),
             Kind::Literal(..) => {
                 // Keep source-token literal validation on the reference path until that path
                 // can preserve token offsets and materialize compiler-owned inputs.
@@ -115,16 +169,47 @@ impl Lowering<'_> {
                 .ok()?;
                 HirExprKind::Literal(literal(&value)?)
             }
-            Kind::Local(name, _) => HirExprKind::Local(*locals.get(name)?),
+            Kind::Local(name, fallback) => {
+                if let Some(&local) = locals.get(name) {
+                    HirExprKind::Local(local)
+                } else if let Some(DefKey::Item(key)) = fallback {
+                    return self.call(ProgramKey::Constant(*key), Vec::new(), span, next);
+                } else {
+                    return None;
+                }
+            }
+            Kind::Record(owner, fields) => HirExprKind::Record {
+                type_name: Some(self.record_name(*owner)),
+                fields: fields
+                    .iter()
+                    .map(|(name, value)| Some((*name, self.expression(value, locals, next)?)))
+                    .collect::<Option<_>>()?,
+            },
+            Kind::Field(base, name) => HirExprKind::Field {
+                base: Box::new(self.expression(base, locals, next)?),
+                name: *name,
+            },
+            Kind::List(items) => HirExprKind::List {
+                items: items
+                    .iter()
+                    .map(|item| self.expression(item, locals, next))
+                    .collect::<Option<_>>()?,
+            },
+            Kind::Map(entries) => HirExprKind::Map {
+                entries: entries
+                    .iter()
+                    .map(|(key, value)| {
+                        Some((
+                            self.expression(key, locals, next)?,
+                            self.expression(value, locals, next)?,
+                        ))
+                    })
+                    .collect::<Option<_>>()?,
+            },
             Kind::Attribute(key, values) => {
                 let args = values
                     .iter()
-                    .map(|value| {
-                        Some(HirExpr {
-                            span: span.clone(),
-                            kind: HirExprKind::Literal(literal(value.as_ref()?)?),
-                        })
-                    })
+                    .map(|value| self.value(value.as_ref()?, span.clone(), next))
                     .collect::<Option<Vec<_>>>()?;
                 return self.call(ProgramKey::Attribute(*key), args, span, next);
             }
@@ -179,7 +264,7 @@ impl Lowering<'_> {
             Kind::Mutate(place, value)
                 if place.fields.is_empty()
                     && matches!(&value.kind, Kind::Invoke(
-                        Intrinsic::BuilderAppend | Intrinsic::BuilderAppendChar,
+                        Intrinsic::BuilderAppend | Intrinsic::BuilderAppendChar | Intrinsic::BuilderClear,
                         arguments,
                     ) if matches!(arguments.first(), Some(Expression {
                         kind: Kind::Local(receiver, _), ..
@@ -223,8 +308,54 @@ impl Lowering<'_> {
                 value: self.expression(value, locals, depth)?,
             },
             Statement::Evaluate(value) => HirStmt::Evaluate(self.expression(value, locals, depth)?),
-            Statement::For(..) => return None,
+            Statement::For(name, source, body) => {
+                let iterable = self.expression(source, locals, depth)?;
+                let mut inner = locals.clone();
+                let name = self.local(*name, &mut inner);
+                HirStmt::For {
+                    pattern: HirPattern::Bind(name),
+                    iterable,
+                    iterator: None,
+                    body: self.expression(body, &mut inner, depth)?,
+                }
+            }
         })
+    }
+
+    fn value(&mut self, value: &Value, span: Range<usize>, depth: u16) -> Option<HirExpr> {
+        self.budget = self.budget.checked_sub(1)?;
+        if depth >= DEPTH_LIMIT {
+            return None;
+        }
+        let next = depth + 1;
+        let kind = match value {
+            Value::Record { owner, fields } => HirExprKind::Record {
+                type_name: Some(self.record_name(*owner)),
+                fields: fields
+                    .iter()
+                    .map(|(name, value)| Some((*name, self.value(value, span.clone(), next)?)))
+                    .collect::<Option<_>>()?,
+            },
+            Value::List(items) => HirExprKind::List {
+                items: items
+                    .iter()
+                    .map(|value| self.value(value, span.clone(), next))
+                    .collect::<Option<_>>()?,
+            },
+            Value::Map(entries) => HirExprKind::Map {
+                entries: entries
+                    .iter()
+                    .map(|(key, value)| {
+                        Some((
+                            self.value(key, span.clone(), next)?,
+                            self.value(value, span.clone(), next)?,
+                        ))
+                    })
+                    .collect::<Option<_>>()?,
+            },
+            _ => HirExprKind::Literal(literal(value)?),
+        };
+        Some(HirExpr { span, kind })
     }
 
     fn call(
@@ -298,6 +429,9 @@ fn literal(value: &Value) -> Option<HirLiteral> {
             };
             HirLiteral::Int(i64::try_from(signed).ok()?.to_string().into())
         }
+        Value::Float(bits) if f64::from_bits(*bits).is_finite() => {
+            HirLiteral::Float(f64::from_bits(*bits).to_string().into())
+        }
         Value::String(value) => HirLiteral::String(value.as_str().into()),
         Value::Char(value) => HirLiteral::Char(*value),
         _ => return None,
@@ -305,17 +439,22 @@ fn literal(value: &Value) -> Option<HirLiteral> {
 }
 
 fn hook(intrinsic: Intrinsic) -> Option<&'static str> {
-    Some(match intrinsic {
-        Intrinsic::BuilderNew => "string_builder.new",
-        Intrinsic::BuilderAppend => "string_builder.append",
-        Intrinsic::BuilderAppendChar => "string_builder.append_char",
-        Intrinsic::BuilderBuild => "string_builder.build",
-        Intrinsic::Concatenate => "string.concat",
-        Intrinsic::EqualString => "string.equals",
-        Intrinsic::LessInt64 => "int64.less_than",
-        Intrinsic::DivideInt64 => "int64.divide",
-        _ => return None,
-    })
+    let hook = intrinsic.hook();
+    (text_intrinsics::is_text_intrinsic(hook)
+        || matches!(
+            intrinsic,
+            Intrinsic::AddInt64
+                | Intrinsic::SubtractInt64
+                | Intrinsic::MultiplyInt64
+                | Intrinsic::DivideInt64
+                | Intrinsic::EqualInt64
+                | Intrinsic::LessInt64
+                | Intrinsic::WrappingAddInt64
+                | Intrinsic::WrappingSubtractInt64
+                | Intrinsic::WrappingMultiplyInt64
+                | Intrinsic::Widen
+        ))
+    .then_some(hook)
 }
 
 #[cfg(test)]
@@ -370,5 +509,42 @@ mod tests {
             Ok(compiled_body.clone())
         });
         assert_eq!(result, Some(Value::String("compiled".into())));
+    }
+
+    #[test]
+    fn vm_materializes_nested_constant_values_with_record_identity() {
+        let owner = ItemKey::new(2, crate::semantic::ItemKind::Struct, Name::new("Entry"), 1);
+        let field = Name::new("items");
+        let number = |magnitude| Value::Integer {
+            negative: false,
+            magnitude,
+        };
+        let expression = term(Kind::Record(
+            owner,
+            vec![(
+                field,
+                term(Kind::Map(vec![(
+                    string("first"),
+                    term(Kind::List(vec![term(Kind::Invoke(
+                        Intrinsic::AddInt64,
+                        vec![term(Kind::Value(number(7))), term(Kind::Value(number(2)))],
+                    ))])),
+                )])),
+            )],
+        ));
+        let expected = Value::Record {
+            owner,
+            fields: vec![(
+                field,
+                Value::Map(vec![(
+                    Value::String("first".into()),
+                    Value::List(vec![number(9)]),
+                )]),
+            )],
+        };
+        assert_eq!(
+            evaluate(&expression, &|_| Err(ErrorKind::Unsupported)),
+            Some(expected)
+        );
     }
 }
