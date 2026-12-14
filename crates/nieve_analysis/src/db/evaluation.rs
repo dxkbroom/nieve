@@ -42,6 +42,8 @@ fn eval_const<'db>(
             | eval::Kind::Local(_, Some(_))
             | eval::Kind::Block(..)
             | eval::Kind::If { .. }
+            | eval::Kind::Match(..)
+            | eval::Kind::WriteBack { .. }
             | eval::Kind::Invoke(..)
             | eval::Kind::List(..)
             | eval::Kind::Map(..)

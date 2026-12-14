@@ -5,13 +5,13 @@ use std::{collections::HashMap, ops::Range, sync::Arc};
 use nieve_base::Name;
 use nieve_ir::execution::{CallableKey, Host, RunError, RunLimits, RunValue};
 use nieve_ir::hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirParam, HirPattern, HirPlace,
-    HirStmt,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirParam,
+    HirPattern, HirPatternField, HirPlace, HirStmt,
 };
 use nieve_vm::{ExecutionServices, RunEnvironment};
 
 use super::{DEPTH_LIMIT, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind, Program, ProgramKey};
-use super::{InspectType, ReadResource, Reflection, Statement, Value, text_intrinsics};
+use super::{InspectType, Pattern, ReadResource, Reflection, Statement, Value, text_intrinsics};
 use crate::semantic::{DefKey, ItemKey, Type};
 
 struct CompilerHost;
@@ -278,9 +278,14 @@ struct Lowering<'a> {
 }
 
 impl Lowering<'_> {
-    fn local(&mut self, name: Name, locals: &mut Locals) -> Name {
+    fn fresh_local(&mut self) -> Name {
         let bound = Name::new(&format!("local{}", self.next_local));
         self.next_local += 1;
+        bound
+    }
+
+    fn local(&mut self, name: Name, locals: &mut Locals) -> Name {
+        let bound = self.fresh_local();
         locals.insert(name, bound);
         bound
     }
@@ -311,13 +316,25 @@ impl Lowering<'_> {
             Kind::Value(value) => return self.value(value, span, next),
             Kind::Literal(key, source) => {
                 let source = self.value(source, span.clone(), next)?;
-                return self.call(ProgramKey::Literal(*key), vec![source], span, next);
+                return self.call(
+                    ProgramKey::Literal(*key),
+                    vec![Some(source)],
+                    Vec::new(),
+                    span,
+                    next,
+                );
             }
             Kind::Local(name, fallback) => {
                 if let Some(&local) = locals.get(name) {
                     HirExprKind::Local(local)
                 } else if let Some(DefKey::Item(key)) = fallback {
-                    return self.call(ProgramKey::Constant(*key), Vec::new(), span, next);
+                    return self.call(
+                        ProgramKey::Constant(*key),
+                        Vec::new(),
+                        Vec::new(),
+                        span,
+                        next,
+                    );
                 } else {
                     return None;
                 }
@@ -381,31 +398,19 @@ impl Lowering<'_> {
                     .collect::<Option<_>>()?,
             },
             Kind::Attribute(key, values) => {
-                let args = values
-                    .iter()
-                    .map(|value| self.value(value.as_ref()?, span.clone(), next))
-                    .collect::<Option<Vec<_>>>()?;
-                return self.call(ProgramKey::Attribute(*key), args, span, next);
-            }
-            Kind::Call {
-                target,
-                parameter_count,
-                arguments,
-            } => {
-                // Reordering effects or materializing omitted defaults needs separate coverage.
-                if arguments.len() != *parameter_count
-                    || !arguments
-                        .iter()
-                        .enumerate()
-                        .all(|(index, (slot, _))| index == *slot)
-                {
-                    return None;
+                let mut args = Vec::with_capacity(values.len());
+                for value in values {
+                    args.push(match value {
+                        Some(value) => Some(self.value(value, span.clone(), next)?),
+                        None => None,
+                    });
                 }
-                let args = arguments
-                    .iter()
-                    .map(|(_, arg)| self.expression(arg, locals, next))
-                    .collect::<Option<Vec<_>>>()?;
-                return self.call(ProgramKey::Callable(*target), args, span, next);
+                return self.call(ProgramKey::Attribute(*key), args, Vec::new(), span, next);
+            }
+            Kind::Call { .. } => return self.call_expression(expression, &[], locals, next),
+            Kind::WriteBack { call, writes } => {
+                let slots: Vec<_> = writes.iter().map(|(slot, _)| *slot).collect();
+                return self.call_expression(call, &slots, locals, next);
             }
             Kind::Block(statements, tail) => {
                 let mut locals = locals.clone();
@@ -426,6 +431,25 @@ impl Lowering<'_> {
                     Some(no) => Some(Box::new(self.expression(no, locals, next)?)),
                     None => None,
                 },
+            },
+            Kind::Match(scrutinee, arms) => HirExprKind::Match {
+                scrutinee: Box::new(self.expression(scrutinee, locals, next)?),
+                arms: arms
+                    .iter()
+                    .map(|arm| {
+                        let mut locals = locals.clone();
+                        let pattern = self.pattern(&arm.pattern, &mut locals)?;
+                        let guard = match &arm.guard {
+                            Some(guard) => Some(self.expression(guard, &mut locals, next)?),
+                            None => None,
+                        };
+                        Some(HirMatchArm {
+                            pattern,
+                            guard,
+                            body: self.expression(&arm.value, &mut locals, next)?,
+                        })
+                    })
+                    .collect::<Option<_>>()?,
             },
             Kind::Invoke(intrinsic, arguments) => {
                 let args = arguments
@@ -456,19 +480,110 @@ impl Lowering<'_> {
                 // Nieve IR already writes these intrinsics' results back to the receiver.
                 return self.expression(value, locals, next);
             }
-            Kind::Mutate(place, value) if place.fields.is_empty() => HirExprKind::Block {
+            Kind::Mutate(place, value) => HirExprKind::Block {
                 statements: vec![HirStmt::Assign {
                     place: HirPlace {
                         local: *locals.get(&place.name)?,
-                        fields: Vec::new(),
+                        fields: place.fields.clone(),
                     },
                     value: self.expression(value, locals, next)?,
                 }],
                 tail: None,
             },
-            _ => return None,
         };
         Some(HirExpr { span, kind })
+    }
+
+    fn pattern(&mut self, pattern: &Pattern, locals: &mut Locals) -> Option<HirPattern> {
+        self.budget = self.budget.checked_sub(1)?;
+        Some(match pattern {
+            Pattern::Wildcard => HirPattern::Wildcard,
+            Pattern::Binding(name) => HirPattern::Bind(self.local(*name, locals)),
+            Pattern::Alias(name, target) => {
+                let target = self.pattern(target, locals)?;
+                HirPattern::Alias(self.local(*name, locals), Box::new(target))
+            }
+            Pattern::Literal(value) => HirPattern::Literal(literal(value)?),
+            Pattern::Variant {
+                owner,
+                name,
+                fields,
+                rest,
+            } => HirPattern::Variant {
+                name: Name::new(&self.values.variant(Some(*owner), *name)),
+                owner: None,
+                fields: fields
+                    .iter()
+                    .map(|(label, pattern)| {
+                        Some(HirPatternField {
+                            label: *label,
+                            pattern: self.pattern(pattern, locals)?,
+                        })
+                    })
+                    .collect::<Option<_>>()?,
+                rest: *rest,
+            },
+        })
+    }
+
+    fn call_expression(
+        &mut self,
+        expression: &Expression,
+        write_back: &[usize],
+        locals: &mut Locals,
+        depth: u16,
+    ) -> Option<HirExpr> {
+        let Kind::Call {
+            target,
+            parameter_count,
+            arguments,
+        } = &expression.kind
+        else {
+            return None;
+        };
+        let ordered = arguments.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        if !ordered && !write_back.is_empty() {
+            return None;
+        }
+        let span = expression.span.clone();
+        let mut values = vec![None; *parameter_count];
+        let mut statements = Vec::new();
+        for (slot, source) in arguments {
+            let value = self.expression(source, locals, depth)?;
+            let value = if ordered {
+                value
+            } else {
+                let name = self.fresh_local();
+                statements.push(HirStmt::Bind {
+                    name,
+                    mutable: false,
+                    value,
+                });
+                HirExpr {
+                    span: source.span.clone(),
+                    kind: HirExprKind::Local(name),
+                }
+            };
+            *values.get_mut(*slot)? = Some(value);
+        }
+        let call = self.call(
+            ProgramKey::Callable(*target),
+            values,
+            write_back.to_vec(),
+            span.clone(),
+            depth,
+        )?;
+        Some(if statements.is_empty() {
+            call
+        } else {
+            HirExpr {
+                span,
+                kind: HirExprKind::Block {
+                    statements,
+                    tail: Some(Box::new(call)),
+                },
+            }
+        })
     }
 
     fn statement(
@@ -550,30 +665,49 @@ impl Lowering<'_> {
     fn call(
         &mut self,
         key: ProgramKey,
-        arguments: Vec<HirExpr>,
+        arguments: Vec<Option<HirExpr>>,
+        mutable: Vec<usize>,
         span: Range<usize>,
         depth: u16,
     ) -> Option<HirExpr> {
+        let program = (self.program)(key).ok()?;
+        if program.parameters.len() != arguments.len() {
+            return None;
+        }
+        let parameter_count = arguments.len();
+        let arguments = arguments
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| match value {
+                Some(value) => Some(value),
+                None if matches!(program.parameters[index].default, Some(Ok(_))) => Some(HirExpr {
+                    span: span.clone(),
+                    kind: HirExprKind::Literal(HirLiteral::Omitted),
+                }),
+                None => None,
+            })
+            .collect::<Option<_>>()?;
         let symbol = if let Some(&symbol) = self.symbols.get(&key) {
             symbol
         } else {
-            let program = (self.program)(key).ok()?;
-            if program.parameters.len() != arguments.len() {
-                return None;
-            }
             let symbol = Name::new(&format!("comptime{}", self.symbols.len()));
             self.symbols.insert(key, symbol);
             let mut locals = HashMap::new();
-            let parameters = program
-                .parameters
-                .iter()
-                .map(|parameter| HirParam {
+            let mut parameters = Vec::new();
+            for parameter in &program.parameters {
+                let default = match &parameter.default {
+                    Some(Ok(value)) => {
+                        Some(Box::new(self.expression(value, &mut locals, depth)?))
+                    }
+                    _ => None,
+                };
+                parameters.push(HirParam {
                     name: parameter.name.map(|name| self.local(name, &mut locals)),
                     label: None,
-                    mutable: false,
-                    default: None,
-                })
-                .collect();
+                    mutable: parameter.mutable,
+                    default,
+                });
+            }
             let body = self.expression(&program.body, &mut locals, depth)?;
             self.functions.push(function(symbol, parameters, body));
             symbol
@@ -583,8 +717,8 @@ impl Lowering<'_> {
             kind: HirExprKind::Call {
                 target: HirCallTarget::Function {
                     symbol,
-                    mutable: Vec::new(),
-                    parameter_count: arguments.len(),
+                    mutable,
+                    parameter_count,
                 },
                 arguments,
                 effects: Vec::new(),
@@ -761,6 +895,94 @@ mod tests {
         assert_eq!(
             evaluate(&expression, &|_| Err(ErrorKind::Unsupported)),
             Some(expected)
+        );
+    }
+
+    #[test]
+    fn vm_executes_omitted_defaults_writeback_and_typed_patterns() {
+        let number = |magnitude| {
+            term(Kind::Value(Value::Integer {
+                negative: false,
+                magnitude,
+            }))
+        };
+        let local = |name| term(Kind::Local(name, None));
+        let value = Name::new("value");
+        let step = Name::new("step");
+        let matched = Name::new("matched");
+        let key = crate::semantic::BodyKey::Item(ItemKey::new(
+            0,
+            crate::semantic::ItemKind::Struct,
+            Name::new("bump"),
+            0,
+        ));
+        let owner = ItemKey::new(0, crate::semantic::ItemKind::Enum, Name::new("Result"), 0);
+        let ok = Name::new("Ok");
+        let helper = Arc::new(Program {
+            parameters: vec![
+                super::super::Parameter {
+                    name: Some(value),
+                    mutable: true,
+                    default: None,
+                },
+                super::super::Parameter {
+                    name: Some(step),
+                    mutable: false,
+                    default: Some(Ok(number(3))),
+                },
+            ],
+            body: term(Kind::Block(
+                vec![Statement::Assign(
+                    value,
+                    term(Kind::Invoke(
+                        Intrinsic::AddInt64,
+                        vec![local(value), local(step)],
+                    )),
+                )],
+                None,
+            )),
+        });
+        let root = term(Kind::Block(
+            vec![
+                Statement::Bind(value, number(7)),
+                Statement::Evaluate(term(Kind::WriteBack {
+                    call: Box::new(term(Kind::Call {
+                        target: key,
+                        parameter_count: 2,
+                        arguments: vec![(0, local(value))],
+                    })),
+                    writes: vec![(
+                        0,
+                        super::super::Place {
+                            name: value,
+                            fields: Vec::new(),
+                        },
+                    )],
+                })),
+            ],
+            Some(Box::new(term(Kind::Match(
+                Box::new(term(Kind::Variant(owner, ok, vec![(None, local(value))]))),
+                vec![super::super::Arm {
+                    pattern: Pattern::Variant {
+                        owner,
+                        name: ok,
+                        fields: vec![(None, Pattern::Binding(matched))],
+                        rest: false,
+                    },
+                    guard: None,
+                    value: local(matched),
+                }],
+            )))),
+        ));
+        assert_eq!(
+            evaluate(&root, &|program| {
+                assert!(matches!(program, ProgramKey::Callable(actual) if actual == key));
+                Ok(helper.clone())
+            }),
+            Some(Value::Integer {
+                negative: false,
+                magnitude: 10
+            }),
         );
     }
 }

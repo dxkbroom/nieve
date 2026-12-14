@@ -176,6 +176,7 @@ pub(crate) struct Program {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Parameter {
     pub(crate) name: Option<Name>,
+    pub(crate) mutable: bool,
     pub(crate) default: Option<Result<Expression, ErrorKind>>,
 }
 

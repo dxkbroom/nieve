@@ -85,6 +85,7 @@ pub(crate) fn compile_literal_body(
     Ok(Arc::new(Program {
         parameters: vec![eval::Parameter {
             name: Some(parameter.text),
+            mutable: false,
             default: None,
         }],
         body,
@@ -243,6 +244,10 @@ pub(super) fn compile_program(
                             ProgramBody::ArgumentRecord(_) => Some(argument_field(index, binding)),
                             ProgramBody::Block(_) => binding,
                         },
+                        mutable: info
+                            .parameters
+                            .get(index)
+                            .is_some_and(|parameter| parameter.mutable),
                         default,
                     })
                 })
