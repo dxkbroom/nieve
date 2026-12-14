@@ -263,7 +263,7 @@ pub fn runtime_equality_failure(
     Some((actual_debug, expected_debug, detail))
 }
 
-pub(super) fn from_run_value(value: &RunValue) -> Option<Value> {
+fn from_run_value(value: &RunValue) -> Option<Value> {
     Some(match value {
         RunValue::Unit => Value::Unit,
         RunValue::Bool(value) => Value::Boolean(*value),

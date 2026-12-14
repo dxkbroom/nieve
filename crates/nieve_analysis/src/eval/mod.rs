@@ -78,7 +78,6 @@ pub(crate) enum Kind {
     Field(Box<Expression>, Name),
     /// A call the host implements: a bodyless function declared in a host package. Only
     /// runtime programs contain it; compile-time evaluation has no host.
-    Host(crate::semantic::BodyKey, Vec<Expression>),
     /// A call of a compile-time callable whose `var` parameters are written back to the caller's
     /// places when it returns. `call` is a `Kind::Call`.
     WriteBack {
@@ -150,37 +149,10 @@ pub(crate) enum ErrorKind {
     ReflectionCycle,
     Thrown {
         message: Option<String>,
-        value: Box<Value>,
     },
-    /// The host refused or failed a call.
-    Host(String),
     /// A thrown record with `message`, `start` and `length` fields, such as `SegmentError`:
     /// the message and a range of decoded characters.
     ThrownRange(String, usize, usize),
-    /// A hard assertion failure (`assert`, `fail`, or `expect_throws` without a throw). Soft
-    /// `check` failures are collected on the evaluator instead. Boxed so `Error` stays small.
-    Assertion(Box<AssertionFailure>),
-}
-
-/// Details of an assertion failure shared by hard `ErrorKind::Assertion` and soft `SoftFailure`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AssertionFailure {
-    pub(crate) message: Option<String>,
-    /// Span of the condition expression, when the failure came from `assert`/`check`.
-    pub(crate) condition: Option<Range<usize>>,
-    /// `actual` operand for equality assertions: item-relative span and `Debug` text.
-    pub(crate) left: Option<(Range<usize>, String)>,
-    /// `expected` operand for equality assertions: item-relative span and `Debug` text.
-    pub(crate) right: Option<(Range<usize>, String)>,
-    /// Equality diff or call-operand `Debug` lines for reporters.
-    pub(crate) detail: Option<String>,
-}
-
-/// A soft `check` failure recorded while a body kept running.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SoftFailure {
-    pub(crate) failure: AssertionFailure,
-    pub(crate) span: Range<usize>,
 }
 
 pub(crate) type Evaluate<'a> = dyn Fn(Expression) -> Result<Value, Error> + 'a;
@@ -226,78 +198,28 @@ pub(crate) type ReadResource<'a> = dyn Fn(&str) -> Option<Arc<str>> + 'a;
 pub(crate) type InspectType<'a> = dyn Fn(Reflection, &crate::semantic::Type, Option<&Value>, usize) -> Result<Arc<Value>, ErrorKind>
     + 'a;
 
-pub(crate) type HostCall<'a> =
-    dyn Fn(crate::semantic::BodyKey, Vec<Value>) -> Result<Value, ErrorKind> + 'a;
-
-/// The execution budget: steps charged per expression and per copied value, and the nesting
-/// depth of expressions and calls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Limits {
-    pub(crate) fuel: u32,
-    pub(crate) depth: u16,
-}
-
-impl Limits {
-    pub(crate) const COMPILE_TIME: Self = Self {
-        fuel: FUEL_LIMIT,
-        depth: DEPTH_LIMIT,
-    };
-}
-
 pub(crate) fn evaluate_with_programs(
     expression: &Expression,
     program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     resource: &ReadResource<'_>,
     inspect_type: &InspectType<'_>,
 ) -> Result<Value, Error> {
-    evaluate_with_host(
-        expression,
-        Limits::COMPILE_TIME,
-        program,
-        resource,
-        inspect_type,
-        &|_, _| Err(ErrorKind::Unsupported),
-    )
-    .map(|(value, soft)| {
-        debug_assert!(soft.is_empty());
-        value
-    })
-}
-
-/// Evaluate with a host that implements bodyless host functions. The runtime interpreter
-/// behind `nieve run` uses this with larger limits. Soft `check` failures are returned alongside
-/// a successful value; callers that ignore them should treat a non-empty list as a failure.
-pub(crate) fn evaluate_with_host(
-    expression: &Expression,
-    limits: Limits,
-    program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
-    resource: &ReadResource<'_>,
-    inspect_type: &InspectType<'_>,
-    host: &HostCall<'_>,
-) -> Result<(Value, Vec<SoftFailure>), Error> {
     let mut evaluator = Evaluator {
-        fuel: limits.fuel,
-        depth_limit: limits.depth,
+        fuel: FUEL_LIMIT,
         locals: Vec::new(),
-        soft_failures: Vec::new(),
         program,
         resource,
         inspect_type,
-        host,
     };
-    let value = evaluator.expression(expression, 0)?;
-    Ok((value, evaluator.soft_failures))
+    evaluator.expression(expression, 0)
 }
 
 struct Evaluator<'a> {
     fuel: u32,
-    depth_limit: u16,
     locals: Vec<(Name, Value)>,
-    soft_failures: Vec<SoftFailure>,
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     resource: &'a ReadResource<'a>,
     inspect_type: &'a InspectType<'a>,
-    host: &'a HostCall<'a>,
 }
 
 impl Evaluator<'_> {
@@ -315,7 +237,7 @@ impl Evaluator<'_> {
             kind,
             span: term.span.clone(),
         };
-        if depth >= self.depth_limit {
+        if depth >= DEPTH_LIMIT {
             return Err(error(ErrorKind::DepthLimit));
         }
         let next = depth + 1;
@@ -385,22 +307,12 @@ impl Evaluator<'_> {
                 }
                 Err(error(ErrorKind::Unsupported))
             }
-            Kind::Invoke(intrinsic, arguments) if intrinsic.needs_expression_args() => {
-                self.test_intrinsic(*intrinsic, arguments, &term.span, next)
-            }
             Kind::Invoke(intrinsic, arguments) => {
                 let arguments = arguments
                     .iter()
                     .map(|argument| self.expression(argument, next))
                     .collect::<Result<_, _>>()?;
                 intrinsic.execute(arguments, self.resource).map_err(error)
-            }
-            Kind::Host(key, arguments) => {
-                let arguments = arguments
-                    .iter()
-                    .map(|argument| self.expression(argument, next))
-                    .collect::<Result<_, _>>()?;
-                (self.host)(*key, arguments).map_err(error)
             }
             Kind::Reflect {
                 request,
@@ -460,162 +372,6 @@ impl Evaluator<'_> {
                     .ok_or_else(|| error(ErrorKind::Unsupported))
             }
         }
-    }
-
-    fn test_intrinsic(
-        &mut self,
-        intrinsic: Intrinsic,
-        arguments: &[Expression],
-        span: &Range<usize>,
-        depth: u16,
-    ) -> Result<Value, Error> {
-        let error = |kind| Error {
-            kind,
-            span: span.clone(),
-        };
-        match intrinsic {
-            Intrinsic::ExpectThrows => {
-                let [body] = arguments else {
-                    return Err(error(ErrorKind::Unsupported));
-                };
-                match self.expression(body, depth) {
-                    Ok(_) => Err(error(ErrorKind::Assertion(Box::new(AssertionFailure {
-                        message: Some("expected a throw".into()),
-                        condition: None,
-                        left: None,
-                        right: None,
-                        detail: None,
-                    })))),
-                    Err(Error {
-                        kind: ErrorKind::Thrown { value, .. },
-                        ..
-                    }) => Ok(*value),
-                    Err(other) => Err(other),
-                }
-            }
-            Intrinsic::Fail => {
-                let message = match arguments {
-                    [message] => match self.expression(message, depth)? {
-                        Value::String(text) => Some(text),
-                        _ => return Err(error(ErrorKind::Unsupported)),
-                    },
-                    _ => return Err(error(ErrorKind::Unsupported)),
-                };
-                Err(error(ErrorKind::Assertion(Box::new(AssertionFailure {
-                    message,
-                    condition: None,
-                    left: None,
-                    right: None,
-                    detail: None,
-                }))))
-            }
-            Intrinsic::Assert | Intrinsic::Check => {
-                let (condition_expr, message) = match arguments {
-                    [condition] => (condition, None),
-                    [condition, message] => {
-                        let message = match self.expression(message, depth)? {
-                            Value::String(text) if text.is_empty() => None,
-                            Value::String(text) => Some(text),
-                            _ => return Err(error(ErrorKind::Unsupported)),
-                        };
-                        (condition, message)
-                    }
-                    _ => return Err(error(ErrorKind::Unsupported)),
-                };
-                match self.expression(condition_expr, depth)? {
-                    Value::Boolean(true) => Ok(Value::Unit),
-                    Value::Boolean(false) => {
-                        let detail = self.condition_operands(condition_expr, depth)?;
-                        let failure = SoftFailure {
-                            failure: AssertionFailure {
-                                message,
-                                condition: Some(condition_expr.span.clone()),
-                                left: None,
-                                right: None,
-                                detail: if detail.is_empty() {
-                                    None
-                                } else {
-                                    Some(detail)
-                                },
-                            },
-                            span: span.clone(),
-                        };
-                        self.finish_assertion(intrinsic == Intrinsic::Check, failure)
-                    }
-                    _ => Err(error(ErrorKind::Unsupported)),
-                }
-            }
-            Intrinsic::AssertEq | Intrinsic::AssertNe | Intrinsic::CheckEq | Intrinsic::CheckNe => {
-                let [actual_expr, expected_expr] = arguments else {
-                    return Err(error(ErrorKind::Unsupported));
-                };
-                let actual = self.expression(actual_expr, depth)?;
-                let expected = self.expression(expected_expr, depth)?;
-                let equal = actual == expected;
-                let want_equal = matches!(intrinsic, Intrinsic::AssertEq | Intrinsic::CheckEq);
-                if equal == want_equal {
-                    return Ok(Value::Unit);
-                }
-                let soft = matches!(intrinsic, Intrinsic::CheckEq | Intrinsic::CheckNe);
-                let headline = if want_equal {
-                    "values are not equal"
-                } else {
-                    "values are equal"
-                };
-                let pretty = format::wants_line_diff(&actual, &expected);
-                let left_debug = format::debug_value(&actual, pretty);
-                let right_debug = format::debug_value(&expected, pretty);
-                let detail = if want_equal {
-                    Some(format::equality_diff(&actual, &expected))
-                } else {
-                    Some(format!("both sides:\n  {left_debug}"))
-                };
-                let failure = SoftFailure {
-                    failure: AssertionFailure {
-                        message: Some(headline.into()),
-                        condition: None,
-                        left: Some((actual_expr.span.clone(), left_debug)),
-                        right: Some((expected_expr.span.clone(), right_debug)),
-                        detail,
-                    },
-                    span: span.clone(),
-                };
-                self.finish_assertion(soft, failure)
-            }
-            _ => Err(error(ErrorKind::Unsupported)),
-        }
-    }
-
-    fn finish_assertion(&mut self, soft: bool, failure: SoftFailure) -> Result<Value, Error> {
-        if soft {
-            self.soft_failures.push(failure);
-            Ok(Value::Unit)
-        } else {
-            Err(Error {
-                kind: ErrorKind::Assertion(Box::new(failure.failure)),
-                span: failure.span,
-            })
-        }
-    }
-
-    /// Debug forms of call operands when `assert`/`check` fails on a call expression.
-    fn condition_operands(&mut self, condition: &Expression, depth: u16) -> Result<String, Error> {
-        let arguments: Vec<&Expression> = match &condition.kind {
-            Kind::Invoke(_, arguments) => arguments.iter().collect(),
-            Kind::Call { arguments, .. } => {
-                arguments.iter().map(|(_, argument)| argument).collect()
-            }
-            _ => return Ok(String::new()),
-        };
-        if arguments.is_empty() {
-            return Ok(String::new());
-        }
-        let mut lines = Vec::new();
-        for argument in arguments {
-            let value = self.expression(argument, depth)?;
-            lines.push(format!("  {}", format::debug_value(&value, false)));
-        }
-        Ok(lines.join("\n"))
     }
 
     /// A call whose writable arguments are stored back into their places.
@@ -697,7 +453,7 @@ impl Evaluator<'_> {
         depth: u16,
     ) -> Result<bool, Error> {
         self.tick(span)?;
-        if depth >= self.depth_limit {
+        if depth >= DEPTH_LIMIT {
             return Err(Error {
                 kind: ErrorKind::DepthLimit,
                 span: span.clone(),
@@ -731,7 +487,6 @@ impl Evaluator<'_> {
                         name: actual,
                         arguments,
                     } => (Some(actual_owner), actual, arguments.as_slice()),
-                    // Host / `nieve run` injects untyped variants (name + payload only).
                     Value::Variant {
                         name: actual,
                         arguments,
@@ -1066,7 +821,6 @@ mod tests {
                 span: 4..7,
                 kind: ErrorKind::Thrown {
                     message: Some("bad input".into()),
-                    value: Box::new(Value::String("bad input".into())),
                 }
             }),
         );

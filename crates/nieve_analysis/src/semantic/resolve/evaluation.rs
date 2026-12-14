@@ -57,71 +57,7 @@ fn lowering<'a>(model: &'a SemanticModel, resolver: &'a dyn Resolver) -> Lowerin
         literal_calls: &model.literal_calls,
         entity_values: &model.entity_values,
         remaining: Cell::new(eval::FUEL_LIMIT),
-        runtime: false,
     }
-}
-
-/// Lower a checked runtime body for the interpreter behind `nieve run`. Calls to callables
-/// without a compile-time body become ordinary calls, which the runner compiles on demand.
-pub(crate) fn compile_runtime_body(
-    block: &Block,
-    model: &SemanticModel,
-    info: &FunctionInfo,
-    resolver: &dyn Resolver,
-) -> Result<Arc<Program>, Error> {
-    if let Some(error) = model
-        .diagnostics
-        .iter()
-        .find(|diagnostic| !diagnostic.is_warning())
-    {
-        return Err(Error {
-            kind: ErrorKind::Unsupported,
-            span: error.span.clone(),
-        });
-    }
-    let mut lower = lowering(model, resolver);
-    lower.runtime = true;
-    let body = lower.block(block, 0)?;
-    Ok(Arc::new(Program {
-        parameters: info
-            .parameters
-            .iter()
-            .map(|parameter| eval::Parameter {
-                name: parameter.binding.as_ref().map(|binding| binding.text),
-                default: None,
-            })
-            .collect(),
-        body,
-    }))
-}
-
-/// The program of a bodyless host function: it forwards its arguments to the host.
-pub(crate) fn host_forwarding_program(key: BodyKey, info: &FunctionInfo) -> Arc<Program> {
-    let names: Vec<_> = (0..info.parameters.len())
-        .map(|index| argument_field(index, None))
-        .collect();
-    Arc::new(Program {
-        parameters: names
-            .iter()
-            .map(|&name| eval::Parameter {
-                name: Some(name),
-                default: None,
-            })
-            .collect(),
-        body: Expression {
-            span: 0..0,
-            kind: Kind::Host(
-                key,
-                names
-                    .iter()
-                    .map(|&name| Expression {
-                        span: 0..0,
-                        kind: Kind::Local(name, None),
-                    })
-                    .collect(),
-            ),
-        },
-    })
 }
 
 pub(crate) fn compile_literal_body(
@@ -883,7 +819,6 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             eval::REFLECTION_CYCLE_DIAGNOSTIC,
             "attribute reflection depends on its own result".into(),
         ),
-        ErrorKind::Host(message) => (Code::EvalThrown, format!("host call failed: {message}")),
         ErrorKind::ThrownRange(message, ..) => (
             Code::EvalThrown,
             format!("compile-time expression threw: {message}"),
@@ -893,13 +828,6 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
             message.map_or_else(
                 || "compile-time expression threw".into(),
                 |message| format!("compile-time expression threw: {message}"),
-            ),
-        ),
-        ErrorKind::Assertion(failure) => (
-            Code::EvalThrown,
-            failure.message.or(failure.detail).map_or_else(
-                || "assertion failed".into(),
-                |message| format!("assertion failed: {message}"),
             ),
         ),
     };
@@ -914,8 +842,6 @@ struct Lowering<'a> {
     literal_calls: &'a HashMap<Range<usize>, LiteralCall>,
     entity_values: &'a HashMap<Range<usize>, Value>,
     remaining: Cell<u32>,
-    /// Lower calls to runtime callables too, for the interpreter behind `nieve run`.
-    runtime: bool,
 }
 
 impl Lowering<'_> {
@@ -1026,9 +952,7 @@ impl Lowering<'_> {
                         .map(|(label, term)| Ok((label.ok_or_else(unsupported)?, term)))
                         .collect::<Result<_, _>>()?;
                     Kind::Record(owner, fields)
-                } else if function.has_compile_time_body()
-                    || (self.runtime && function.const_intrinsic.is_none())
-                {
+                } else if function.has_compile_time_body() {
                     // A method call passes its receiver as the `self` parameter.
                     let receiver = match callee.as_ref() {
                         Expr::Field { base, .. } if has_receiver(function) => Some(base.as_ref()),
@@ -1074,13 +998,9 @@ impl Lowering<'_> {
                     }
                 } else {
                     let intrinsic = function.const_intrinsic.ok_or_else(unsupported)?;
-                    // Test assertion intrinsics keep their bodies as expressions (and may take
-                    // effect parameters); other effectful intrinsics stay unsupported.
-                    if !intrinsic.needs_expression_args()
-                        && function.effect_clause.as_ref().is_some_and(|effects| {
-                            effects.may_suspend() || !effects.projections.is_empty()
-                        })
-                    {
+                    if function.effect_clause.as_ref().is_some_and(|effects| {
+                        effects.may_suspend() || !effects.projections.is_empty()
+                    }) {
                         return Err(unsupported());
                     }
                     if let Some(request) = intrinsic.reflection() {
@@ -1122,18 +1042,6 @@ impl Lowering<'_> {
                         .map(lower)
                         .chain(arguments.iter().map(|argument| {
                             let source = argument.value.as_ref().ok_or_else(unsupported)?;
-                            // `expect_throws { … }` and similar: run the trailing lambda body.
-                            if intrinsic.needs_expression_args() {
-                                match source {
-                                    Expr::Lambda {
-                                        parameters, body, ..
-                                    } if parameters.is_empty() => {
-                                        return self.block(body, next);
-                                    }
-                                    Expr::Block(block) => return self.block(block, next),
-                                    _ => {}
-                                }
-                            }
                             lower(source)
                         }))
                         .collect::<Result<_, _>>()?;

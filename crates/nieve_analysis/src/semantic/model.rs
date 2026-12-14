@@ -159,10 +159,6 @@ impl FunctionInfo {
         })
     }
 
-    pub(crate) fn parameter_count(&self) -> usize {
-        self.parameters.len()
-    }
-
     pub(super) fn has_compile_time_body(&self) -> bool {
         self.comptime
             || matches!(

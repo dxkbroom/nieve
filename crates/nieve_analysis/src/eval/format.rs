@@ -211,7 +211,7 @@ pub(super) fn radix(
 }
 
 /// Approximate `Debug` text for a runtime value, matching the bundled `nv::text` forms for the
-/// shapes the tree evaluator holds. `pretty` writes one field or element per line.
+/// shapes used by compile-time evaluation. `pretty` writes one field or element per line.
 pub(crate) fn debug_value(value: &Value, pretty: bool) -> String {
     debug_value_inner(value, pretty, 0)
 }

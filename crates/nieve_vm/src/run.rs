@@ -1,7 +1,7 @@
-//! Run a compiled FuseVM chunk with the same [`Host`] the tree interpreter uses.
+//! Run a compiled FuseVM chunk with operations supplied by a [`Host`].
 //!
 //! Host calls park via `request_halt` and are answered synchronously in the driver
-//! loop (D3). Fuel maps to `Op::FuelCheck`; depth is approximated by FuseVM's
+//! loop (D3). Fuel maps to `Op::FuelCheck`; depth is enforced by FuseVM's
 //! frame stack length.
 
 use std::collections::HashMap;
