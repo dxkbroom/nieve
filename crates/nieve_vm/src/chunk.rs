@@ -10,7 +10,6 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use fusevm::{Chunk, ChunkBuilder, Op, Value};
-use nieve_analysis::db::is_text_intrinsic;
 use nieve_base::Name;
 use nieve_ir::hir::{HirCallTarget, HirLiteral};
 use nieve_ir::ir::{AssertionSite, IrBinaryOp, IrFunction, IrModule, IrOp};
@@ -117,12 +116,18 @@ pub enum NumericExtension {
 }
 
 /// Lower every function in `module` into one FuseVM chunk.
-pub fn lower_module(module: &IrModule) -> Result<CompiledChunk, ChunkLowerError> {
-    lower_module_to_chunk(module)
+pub fn lower_module(
+    module: &IrModule,
+    is_text_intrinsic: fn(&str) -> bool,
+) -> Result<CompiledChunk, ChunkLowerError> {
+    lower_module_to_chunk(module, is_text_intrinsic)
 }
 
 /// Same as [`lower_module`]; kept as an explicit name for call sites.
-pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLowerError> {
+pub fn lower_module_to_chunk(
+    module: &IrModule,
+    is_text_intrinsic: fn(&str) -> bool,
+) -> Result<CompiledChunk, ChunkLowerError> {
     let mut builder = ChunkBuilder::new();
     builder.set_int_overflow_deopt(true);
     let mut entries = HashMap::new();
@@ -154,6 +159,7 @@ pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLo
             &entries,
             &mut descriptors,
             &mut descriptor_index,
+            is_text_intrinsic,
         )?;
     }
 
@@ -183,6 +189,7 @@ fn lower_function(
     entries: &HashMap<String, u16>,
     descriptors: &mut Vec<CallDescriptor>,
     descriptor_index: &mut HashMap<String, usize>,
+    is_text_intrinsic: fn(&str) -> bool,
 ) -> Result<(), ChunkLowerError> {
     let mut slots: HashMap<String, u16> = HashMap::new();
     let mut next_slot: u16 = 0;
@@ -266,6 +273,7 @@ fn lower_function(
                 descriptor_index,
                 &mut pending_jumps,
                 function.name.as_str(),
+                is_text_intrinsic,
             )?;
         }
     }
@@ -297,6 +305,7 @@ fn emit_op(
     descriptor_index: &mut HashMap<String, usize>,
     pending_jumps: &mut Vec<(usize, u32)>,
     function: &str,
+    is_text_intrinsic: fn(&str) -> bool,
 ) -> Result<(), ChunkLowerError> {
     let slot = |name: Name| -> Result<u16, ChunkLowerError> {
         slots

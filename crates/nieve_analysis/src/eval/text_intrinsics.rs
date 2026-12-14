@@ -4,24 +4,7 @@ use nieve_base::Name;
 
 use super::{ErrorKind, Intrinsic, Value};
 
-#[derive(Debug, PartialEq)]
-pub enum TextIntrinsicValue {
-    Bool(bool),
-    Integer { negative: bool, magnitude: u128 },
-    Float(f64),
-    String(String),
-    Char(char),
-    Bytes(Vec<u8>),
-    Variant(String),
-    List(Vec<Self>),
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum TextIntrinsicError {
-    Unsupported,
-    MalformedText,
-    ValueLimit,
-}
+pub use nieve_ir::execution::{TextIntrinsicError, TextIntrinsicValue};
 
 fn text_intrinsic(hook: &str) -> Option<Intrinsic> {
     let intrinsic = Intrinsic::from_hook(hook)?;

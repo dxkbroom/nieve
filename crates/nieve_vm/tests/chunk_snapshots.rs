@@ -45,7 +45,8 @@ fn compile_path(path: &Path) -> String {
     module
         .functions
         .sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
-    let compiled = lower_module(&module).expect("lower chunk");
+    let compiled =
+        lower_module(&module, nieve_analysis::db::is_text_intrinsic).expect("lower chunk");
     dump_chunk(&compiled)
 }
 
@@ -107,7 +108,8 @@ fn unsupported_surfaces_error() {
             }],
         }],
     };
-    let err = lower_module(&module).expect_err("must refuse unsupported");
+    let err = lower_module(&module, nieve_analysis::db::is_text_intrinsic)
+        .expect_err("must refuse unsupported");
     assert!(err.message.contains("widget"), "{err}");
 }
 

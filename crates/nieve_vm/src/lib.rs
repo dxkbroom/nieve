@@ -8,4 +8,4 @@ mod run;
 pub use chunk::{
     CallDescriptor, ChunkLowerError, CompiledChunk, dump_chunk, lower_module, lower_module_to_chunk,
 };
-pub use run::{compile_functions, run_compiled};
+pub use run::{ExecutionServices, RunEnvironment, compile_functions, run_compiled};

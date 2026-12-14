@@ -186,14 +186,21 @@ fn run_entry_vm(
         );
     }
 
-    let compiled = nieve_vm::compile_functions(&functions)?;
+    let compiled = nieve_vm::compile_functions(&functions, db::is_text_intrinsic)?;
     nieve_vm::run_compiled(
         &compiled,
         db::function_chunk_symbol(db, function).as_str(),
         arguments,
-        host,
-        &host_keys,
-        &sources,
+        nieve_vm::RunEnvironment {
+            host,
+            host_keys: &host_keys,
+            sources: &sources,
+            services: &nieve_vm::ExecutionServices {
+                text: db::apply_text_intrinsic,
+                debug_value: db::runtime_debug,
+                equality_failure: db::runtime_equality_failure,
+            },
+        },
         limits,
     )
 }

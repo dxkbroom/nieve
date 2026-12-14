@@ -8,11 +8,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use fusevm::{Frame, NumOp, VM, VMResult, Value};
-use nieve_analysis::db::{
-    AssertionReport, CallableKey, Host, RunError, RunLimits, RunValue, TextIntrinsicError,
-    TextIntrinsicValue, apply_text_intrinsic, runtime_debug, runtime_equality_failure,
-};
 use nieve_ir::HirFunction;
+use nieve_ir::execution::{
+    AssertionReport, CallableKey, Host, RunError, RunLimits, RunValue, TextIntrinsicError,
+    TextIntrinsicValue,
+};
 use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
@@ -36,19 +36,40 @@ struct ActiveCatch {
 }
 
 /// Compile HIR functions into a chunk.
-pub fn compile_functions(functions: &[HirFunction]) -> Result<CompiledChunk, RunError> {
+pub fn compile_functions(
+    functions: &[HirFunction],
+    is_text_intrinsic: fn(&str) -> bool,
+) -> Result<CompiledChunk, RunError> {
     let module = IrModule {
         functions: functions.iter().map(lower_function).collect(),
     };
-    let compiled = lower_module(&module).map_err(|error| RunError::Unsupported {
-        function: error.function.map(|symbol| {
-            functions
-                .iter()
-                .find(|function| function.symbol.as_str() == symbol)
-                .map_or(symbol, |function| function.name.to_string())
-        }),
-    })?;
+    let compiled =
+        lower_module(&module, is_text_intrinsic).map_err(|error| RunError::Unsupported {
+            function: error.function.map(|symbol| {
+                functions
+                    .iter()
+                    .find(|function| function.symbol.as_str() == symbol)
+                    .map_or(symbol, |function| function.name.to_string())
+            }),
+        })?;
     Ok(compiled)
+}
+
+type EqualityFailure = Option<(String, String, String)>;
+
+/// Pure primitive and diagnostic formatting operations supplied by the caller.
+pub struct ExecutionServices {
+    pub text: fn(&str, Vec<TextIntrinsicValue>) -> Result<TextIntrinsicValue, TextIntrinsicError>,
+    pub debug_value: fn(&RunValue) -> String,
+    pub equality_failure: fn(&RunValue, &RunValue, bool) -> EqualityFailure,
+}
+
+/// Host bindings and source information for an execution.
+pub struct RunEnvironment<'a> {
+    pub host: &'a mut dyn Host,
+    pub host_keys: &'a HashMap<String, CallableKey>,
+    pub sources: &'a HashMap<String, (usize, &'a str)>,
+    pub services: &'a ExecutionServices,
 }
 
 /// Run `entry` on `compiled` with `arguments` already converted to FuseVM values.
@@ -56,11 +77,15 @@ pub fn run_compiled(
     compiled: &CompiledChunk,
     entry: &str,
     arguments: Vec<RunValue>,
-    host: &mut dyn Host,
-    host_keys: &HashMap<String, CallableKey>,
-    sources: &HashMap<String, (usize, &str)>,
+    environment: RunEnvironment<'_>,
     limits: RunLimits,
 ) -> Result<RunValue, RunError> {
+    let RunEnvironment {
+        host,
+        host_keys,
+        sources,
+        services,
+    } = environment;
     let name_idx = *compiled
         .entries
         .get(entry)
@@ -351,7 +376,7 @@ pub fn run_compiled(
                             to_fuse_value(&value)?
                         }
                         CallDescriptor::Intrinsic { name } => {
-                            run_text_intrinsic(name, args, &mut objects.lock().unwrap())?
+                            run_text_intrinsic(name, args, &mut objects.lock().unwrap(), services)?
                         }
                         CallDescriptor::Assertion { function, site } => {
                             let values = {
@@ -360,9 +385,12 @@ pub fn run_compiled(
                                     .map(|value| from_fuse_value(value, &objects))
                                     .collect::<Result<Vec<_>, _>>()?
                             };
-                            if let Some(report) =
-                                assertion_report(site, sources.get(function).copied(), &values)?
-                            {
+                            if let Some(report) = assertion_report(
+                                site,
+                                sources.get(function).copied(),
+                                &values,
+                                services,
+                            )? {
                                 if !site.soft {
                                     return Err(RunError::Assertion(Box::new(report)));
                                 }
@@ -406,6 +434,7 @@ fn assertion_report(
     site: &AssertionSite,
     source: Option<(usize, &str)>,
     values: &[RunValue],
+    services: &ExecutionServices,
 ) -> Result<Option<AssertionReport>, RunError> {
     let (offset, text) = source.unwrap_or((0, ""));
     let operand = |index: usize| {
@@ -432,7 +461,7 @@ fn assertion_report(
             let operands = values
                 .iter()
                 .skip(1)
-                .map(|value| format!("  {}", runtime_debug(value)))
+                .map(|value| format!("  {}", (services.debug_value)(value)))
                 .collect::<Vec<_>>();
             if !operands.is_empty() {
                 report.detail = Some(operands.join("\n"));
@@ -444,7 +473,7 @@ fn assertion_report(
                     "invalid equality assertion operands".into(),
                 ));
             };
-            let Some((left, right, detail)) = runtime_equality_failure(left, right, want_equal)
+            let Some((left, right, detail)) = (services.equality_failure)(left, right, want_equal)
             else {
                 return Ok(None);
             };
@@ -599,12 +628,13 @@ fn run_text_intrinsic(
     name: &str,
     arguments: Vec<Value>,
     objects: &mut Vec<ScalarObject>,
+    services: &ExecutionServices,
 ) -> Result<Value, RunError> {
     let arguments = arguments
         .into_iter()
         .map(|value| to_text_arg(value, objects))
         .collect::<Result<Vec<_>, _>>()?;
-    let result = apply_text_intrinsic(name, arguments).map_err(|error| match error {
+    let result = (services.text)(name, arguments).map_err(|error| match error {
         TextIntrinsicError::Unsupported => {
             RunError::Failed(format!("invalid arguments to `{name}`"))
         }

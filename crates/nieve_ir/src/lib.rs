@@ -4,6 +4,7 @@
 //! [`ir`]: a CFG of basic blocks over typed locals. Stage 3 (chunks) lives in
 //! the `nieve_vm` crate.
 
+pub mod execution;
 pub mod hir;
 pub mod ir;
 

@@ -9,34 +9,7 @@ use crate::ast::{Function, ParameterLabel};
 
 use super::resolve::{NodePath, PackageScope};
 
-/// What kind of callable a [`CallableKey`] names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum CallableKind {
-    Function,
-    Literal,
-    Loader,
-    Searcher,
-    Initializer,
-    OperationFunction,
-    /// An instance method declared in an inherent `impl`, with a `self` receiver.
-    Method,
-    /// An associated function declared in an inherent `impl`, without a receiver.
-    AssociatedFunction,
-    /// The builder synthesized for a struct, which named construction calls.
-    Builder,
-}
-
-/// A callable's identity that does not depend on positions: its module, name, kind and its
-/// place among callables of the same module, name and kind. Initializers and builders are
-/// named after their struct. Adding or removing other callables leaves it unchanged.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct CallableKey {
-    /// The module path, such as `app::main` or `nv::num`; a detached file uses its path.
-    pub module: String,
-    pub name: String,
-    pub kind: CallableKind,
-    pub overload: usize,
-}
+pub use nieve_ir::execution::{CallableKey, CallableKind};
 
 /// A struct's identity that does not depend on positions.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
