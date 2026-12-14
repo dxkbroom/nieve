@@ -60,6 +60,51 @@ pub(crate) enum ConstValue {
 }
 
 impl ConstValue {
+    /// A path relative to this value, built only when a member cannot be emitted.
+    pub(super) fn non_materializable_member(&self) -> Option<String> {
+        match self {
+            Self::Record { fields, .. } => fields.iter().find_map(|(name, value)| {
+                value
+                    .non_materializable_member()
+                    .map(|path| format!(".{name}{path}"))
+            }),
+            Self::List(items) => items.iter().enumerate().find_map(|(index, value)| {
+                value
+                    .non_materializable_member()
+                    .map(|path| format!("[{index}]{path}"))
+            }),
+            Self::Map(items) => items.iter().enumerate().find_map(|(index, (key, value))| {
+                key.non_materializable_member()
+                    .map(|path| format!("[{index}].key{path}"))
+                    .or_else(|| {
+                        value
+                            .non_materializable_member()
+                            .map(|path| format!("[{index}].value{path}"))
+                    })
+            }),
+            Self::Variant { arguments, .. } | Self::TypedVariant { arguments, .. } => arguments
+                .iter()
+                .enumerate()
+                .find_map(|(index, (label, value))| {
+                    value.non_materializable_member().map(|path| match label {
+                        Some(name) => format!(".{name}{path}"),
+                        None => format!("[{index}]{path}"),
+                    })
+                }),
+            Self::Unit
+            | Self::Boolean(_)
+            | Self::Float(_)
+            | Self::String(_)
+            | Self::Char(_)
+            | Self::Bytes(_) => None,
+            Self::Integer {
+                negative,
+                magnitude,
+            } if crate::eval::runtime_integer_fits(*negative, *magnitude) => None,
+            _ => Some(String::new()),
+        }
+    }
+
     pub(super) fn contains_constant(&self) -> bool {
         match self {
             Self::Constant(_) => true,

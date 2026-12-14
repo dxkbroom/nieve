@@ -5752,6 +5752,26 @@ impl SemanticModel {
                         .then(|| scope.resolver.pattern_constant(name.text))
                         .flatten()
                 }) {
+                    if !body.pure
+                        && function.phase == ast::CallablePhase::Runtime
+                        && !function.comptime
+                        && !function.key().is_some_and(|key| key.attribute)
+                        && let Some(Ok(value)) =
+                            scope.resolver.evaluate_literal(crate::eval::Expression {
+                                span: name.span.clone(),
+                                kind: crate::eval::Kind::Local(name.text, Some(*id)),
+                            })
+                        && let Some(member) = value.non_materializable_member()
+                    {
+                        self.report(
+                            Code::NonconstantInitializer,
+                            format!(
+                                "constant member `{}{member}` cannot be materialized at runtime",
+                                name.text
+                            ),
+                            name.span.clone(),
+                        );
+                    }
                     self.references.push(Reference {
                         span: name.span.clone(),
                         target: *id,

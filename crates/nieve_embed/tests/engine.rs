@@ -743,3 +743,77 @@ fn report_mapping_changes_the_typed_error_and_rethrows_it() {
         RunValue::String("boot failed".into()),
     );
 }
+
+#[test]
+fn a_module_constant_preserves_nested_typed_literal_values() {
+    use nieve_embed::{RunLimits, RunValue};
+
+    let mut engine = Engine::new();
+    engine.load(
+        "constant.nv",
+        indoc! {r#"
+            struct Bundle {
+                labels: List<String>,
+            }
+
+            literal bundle(_ source: nv::lang::literals::TextLiteral) -> Bundle {
+                Bundle(labels: [nv::lang::literals::decode_text(source), "stable"])
+            }
+
+            const BUNDLE = #:bundle("decoded");
+
+            function main() -> Bundle { BUNDLE }
+        "#},
+    );
+    let diagnostics = engine.check("constant.nv").unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let value = engine
+        .call(
+            "constant.nv",
+            "main",
+            Vec::new(),
+            &mut Recorder::default(),
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        value,
+        RunValue::Record {
+            name: "Bundle".into(),
+            fields: vec![(
+                "labels".into(),
+                RunValue::List(vec![
+                    RunValue::String("decoded".into()),
+                    RunValue::String("stable".into()),
+                ])
+            )],
+        },
+    );
+}
+
+#[test]
+fn the_checker_names_a_non_materializable_constant_member() {
+    let mut engine = Engine::new();
+    engine.load(
+        "constant.nv",
+        indoc! {r#"
+            struct Bundle {
+                metadata: nv::lang::resources::CodeObject,
+            }
+
+            literal bundle(_ source: nv::lang::literals::TextLiteral) -> Bundle {
+                Bundle(metadata: nv::lang::resources::module(nv::lang::literals::decode_text(source)))
+            }
+
+            const BUNDLE = #:bundle("source");
+
+            function main() -> Bundle { BUNDLE }
+        "#},
+    );
+    let diagnostics = engine.check("constant.nv").unwrap();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(
+        diagnostics[0].message.contains("BUNDLE.metadata"),
+        "{diagnostics:?}"
+    );
+}

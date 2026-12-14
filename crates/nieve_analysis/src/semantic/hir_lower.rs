@@ -204,24 +204,59 @@ fn evaluated_literal(value: Value) -> Option<HirLiteral> {
         Value::Integer {
             negative,
             magnitude,
-        } => {
-            let signed = i128::try_from(magnitude).ok().and_then(|magnitude| {
-                i64::try_from(if negative { -magnitude } else { magnitude }).ok()
-            });
-            if let Some(signed) = signed {
-                Some(HirLiteral::Int(signed.to_string().into()))
-            } else if !negative {
-                u64::try_from(magnitude).ok().map(HirLiteral::WideUInt)
-            } else {
-                None
-            }
-        }
+        } => crate::eval::runtime_integer(negative, magnitude),
+        Value::Unit => Some(HirLiteral::Unit),
+        Value::Boolean(value) => Some(HirLiteral::Bool(value)),
         Value::Float(bits) => Some(HirLiteral::Float(f64::from_bits(bits).to_string().into())),
         Value::Char(value) => Some(HirLiteral::Char(value)),
         Value::Bytes(value) => Some(HirLiteral::Bytes(value)),
         Value::String(value) => Some(HirLiteral::String(value.into())),
         _ => None,
     }
+}
+
+fn evaluated_value(value: Value, span: &Range<usize>) -> Option<HirExprKind> {
+    let materialize = |value| {
+        Some(HirExpr {
+            span: span.clone(),
+            kind: evaluated_value(value, span)?,
+        })
+    };
+    let variant = |owner: Option<ItemKey>, name, arguments: Vec<_>| {
+        Some(HirExprKind::Variant {
+            name,
+            owner: owner.map(enum_owner),
+            fields: arguments
+                .into_iter()
+                .map(|(label, value)| Some((label, materialize(value)?)))
+                .collect::<Option<_>>()?,
+        })
+    };
+    Some(match value {
+        Value::Record { owner, fields } => HirExprKind::Record {
+            type_name: Some(owner.name.as_str().into()),
+            fields: fields
+                .into_iter()
+                .map(|(name, value)| Some((name, materialize(value)?)))
+                .collect::<Option<_>>()?,
+        },
+        Value::List(values) => HirExprKind::List {
+            items: values.into_iter().map(materialize).collect::<Option<_>>()?,
+        },
+        Value::Map(values) => HirExprKind::Map {
+            entries: values
+                .into_iter()
+                .map(|(key, value)| Some((materialize(key)?, materialize(value)?)))
+                .collect::<Option<_>>()?,
+        },
+        Value::Variant { name, arguments } => return variant(None, name, arguments),
+        Value::TypedVariant {
+            owner,
+            name,
+            arguments,
+        } => return variant(Some(owner), name, arguments),
+        scalar => HirExprKind::Literal(evaluated_literal(scalar)?),
+    })
 }
 
 fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
@@ -249,11 +284,8 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             .literal_calls
             .get(&span)
             .and_then(|call| (context.evaluate)(call.expression(span.clone())).ok())
-            .and_then(evaluated_literal)
-            .map_or_else(
-                || HirExprKind::Unsupported(SmolStr::new_static("typed literal")),
-                HirExprKind::Literal,
-            ),
+            .and_then(|value| evaluated_value(value, &span))
+            .unwrap_or_else(|| HirExprKind::Unsupported("typed literal".into())),
         // Decode escapes, raw and multiline forms the same way the evaluator does; an interpolated
         // string has no single value and stays unsupported rather than printing its source.
         Expr::String(literal) => match super::literals::string_value(&literal.text) {
@@ -273,6 +305,22 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                     .iter()
                     .find(|reference| reference.span == name.span)
                     .map(|reference| reference.target);
+                if let Some(DefKey::Item(key)) = reference
+                    && key.kind == ItemKind::Constant
+                {
+                    let constant = crate::eval::Expression {
+                        span: span.clone(),
+                        kind: crate::eval::Kind::Local(name.text, reference),
+                    };
+                    let value = (context.evaluate)(constant)
+                        .ok()
+                        .and_then(|value| evaluated_value(value, &span));
+                    return HirExpr {
+                        span,
+                        kind: value
+                            .unwrap_or_else(|| HirExprKind::Unsupported("constant value".into())),
+                    };
+                }
                 let function = match reference {
                     Some(DefKey::Function(key)) => Some(BodyKey::Function(key)),
                     _ => None,

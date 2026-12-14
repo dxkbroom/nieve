@@ -9,6 +9,7 @@ use std::{ops::Range, sync::Arc};
 
 use crate::Code;
 use nieve_base::Name;
+use nieve_ir::hir::HirLiteral;
 
 pub(crate) use crate::semantic::constant::ConstValue as Value;
 pub(crate) use intrinsic::Intrinsic;
@@ -184,6 +185,22 @@ pub(crate) enum ProgramKey {
     Attribute(crate::semantic::ItemKey),
     Constant(crate::semantic::ItemKey),
     Callable(crate::semantic::BodyKey),
+}
+
+pub(crate) fn runtime_integer_fits(negative: bool, magnitude: u128) -> bool {
+    intrinsic::signed_int64(negative, magnitude).is_some()
+        || (!negative && u64::try_from(magnitude).is_ok())
+}
+
+pub(crate) fn runtime_integer(negative: bool, magnitude: u128) -> Option<HirLiteral> {
+    intrinsic::signed_int64(negative, magnitude)
+        .map(|value| HirLiteral::Int(value.to_string().into()))
+        .or_else(|| {
+            if negative {
+                return None;
+            }
+            u64::try_from(magnitude).ok().map(HirLiteral::WideUInt)
+        })
 }
 
 pub(crate) fn evaluate(expression: &Expression) -> Result<Value, Error> {
