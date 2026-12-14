@@ -122,9 +122,9 @@ pub trait Host {
 /// The execution budget of a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RunLimits {
-    /// Evaluation steps, charged per expression and per copied value.
+    /// Fuel charged at function entries and loop back edges.
     pub fuel: u32,
-    /// Nesting depth of expressions and calls together.
+    /// Maximum number of frames on the runtime call stack.
     pub depth: u16,
 }
 
