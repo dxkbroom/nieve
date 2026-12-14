@@ -170,6 +170,8 @@ pub(super) fn compile_program(
     resolver: &dyn Resolver,
     unsupported: fn(Error) -> Diagnostic,
 ) -> AttributeCompilation {
+    let caller_phase_defaults = info.phase == ast::CallablePhase::Runtime
+        && matches!(info.definition, DefKey::Function(key) if !key.attribute);
     let scope_end = match body {
         ProgramBody::Block(block) => block.span.end,
         ProgramBody::ArgumentRecord(_) => usize::MAX,
@@ -222,7 +224,7 @@ pub(super) fn compile_program(
                 .enumerate()
                 .map(|(index, parameter)| {
                     let binding = parameter.binding.as_ref().map(|binding| binding.text);
-                    if info.comptime {
+                    if caller_phase_defaults {
                         lower.remaining.set(eval::FUEL_LIMIT);
                     }
                     let default = parameter
@@ -230,7 +232,7 @@ pub(super) fn compile_program(
                         .as_ref()
                         .map(|term| lower.expression(term, 0));
                     let default = match default {
-                        Some(Err(error)) if !info.comptime => return Err(error),
+                        Some(Err(error)) if !caller_phase_defaults => return Err(error),
                         Some(Err(Error {
                             kind: ErrorKind::Unsupported,
                             ..
@@ -252,7 +254,7 @@ pub(super) fn compile_program(
                     })
                 })
                 .collect::<Result<_, Error>>()?;
-            if info.comptime {
+            if caller_phase_defaults {
                 lower.remaining.set(eval::FUEL_LIMIT);
             }
             let body = match body {

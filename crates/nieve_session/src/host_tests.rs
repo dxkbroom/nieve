@@ -853,6 +853,11 @@ fn vm_reports_fuel_depth_and_value_limits() {
 
 #[test]
 fn comptime_call_only_checks_a_default_when_it_is_omitted() {
+    check_caller_phase_default(true);
+    check_caller_phase_default(false);
+}
+
+fn check_caller_phase_default(marked: bool) {
     use crate::{CallableKey, Host, RunLimits, RunValue};
 
     struct Clock {
@@ -897,7 +902,12 @@ fn comptime_call_only_checks_a_default_when_it_is_omitted() {
         #[verified(choice(value: 7))]
         function main() -> Int { choice() }
     "#};
-    let package = script(&mut session, source);
+    let source = if marked {
+        source.to_owned()
+    } else {
+        source.replace("#[meta::comptime]\n", "")
+    };
+    let package = script(&mut session, &source);
     assert!(codes(&session, package).is_empty());
     let file = {
         let snapshot = session.snapshot();
