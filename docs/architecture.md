@@ -45,9 +45,10 @@ boundaries.
 
 ## Implementation today
 
-The semantic database above exists for analysis. Supported attribute arguments lower to a
-compile-time evaluator IR. General runtime lowering and execution are still planned. The crates
-layer as follows:
+The semantic database supplies checked bodies and resolved call targets. The runtime entry
+links its reachable bodies, lowers them through Nieve IR, and runs the resulting chunks on
+FuseVM. Supported attributes, constants, and literal hooks use the compile-time evaluator.
+The crates layer as follows:
 
 ```text
 nieve_base                 FileId, VfsPath, Diagnostic, positions

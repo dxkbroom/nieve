@@ -4,10 +4,9 @@ Nieve is a semantic-first, embeddable programming language implemented in Rust. 
 packages, workspaces and loose scripts (syntax and semantic diagnostics, optionally against host
 packages) and prints syntax trees and ASTs. The language server works across packages with
 incremental sync: diagnostics, hover, definition, references, rename, completion, signature help,
-inlay hints and code actions. `nieve_embed` checks scripts for embedding hosts. `nieve run` is a
-minimal interpreter: it reuses the compile-time tree evaluator to run a detached script's entry
-function, with a provisional `sys` host package. Entry signatures project to a usage-spec CLI
-(`nieve spec` prints the KDL). There is no Nieve IR, FuseVM backend or suspension yet.
+inlay hints and code actions. `nieve run` and `nieve_embed` execute checked scripts on FuseVM.
+The CLI supplies a `sys` host package, and embedding applications supply their own host packages.
+Entry signatures project to a usage-spec CLI (`nieve spec` prints the KDL).
 
 ## Commands
 
@@ -30,12 +29,13 @@ function, with a provisional `sys` host package. Entry signatures project to a u
   command arguments and handlers. A command with subcommands keeps each subcommand in its own file
   under the parent command's directory. Shared source loading and output formatting live in
   `src/source.rs` and `src/report.rs`.
-- `src/cli/run.rs` owns `nieve run` and implements the `sys` host package declared in
-  `src/cli/run/sys/`. Bodyless host functions carry `#[host::op(name:, since:)]`
-  (`nv::lang::host`); `Snapshot::required_ops` / `Host::implemented_ops` refuse a missing
-  implementation with exit 69 before the entry runs. `nieve_analysis::db::run_entry` (behind
-  `Snapshot::run`) lowers runtime bodies on demand into the compile-time evaluator's instructions
-  and forwards bodyless host functions to a `Host`. `examples/run/` holds runnable scripts.
+- `src/cli/run/mod.rs` owns `nieve run` and implements the `sys` host package declared in
+  `src/cli/run/sys/`. Bodyless host functions can declare `#[host::op(name:, since:)]` from
+  `nv::lang::host`. The required-operation check compares `Snapshot::required_ops` with
+  `Host::implemented_ops`. The CLI exits 69 for a missing implementation before the entry runs.
+  `Snapshot::run` compiles reachable checked bodies through `nieve_ir` to FuseVM chunks and
+  forwards bodyless calls to the host. The evaluator in `nieve_analysis` runs compile-time
+  expressions. `examples/run/` holds runnable scripts.
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
 - `examples/syntax/` and `examples/semantics/` are the single-file language corpus. Valid files are
   one bit of functionality each (from the grammar, AST, and checker — not one file per reference
