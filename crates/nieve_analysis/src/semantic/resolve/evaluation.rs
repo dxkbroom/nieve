@@ -221,19 +221,35 @@ pub(super) fn compile_program(
                 .enumerate()
                 .map(|(index, parameter)| {
                     let binding = parameter.binding.as_ref().map(|binding| binding.text);
+                    if info.comptime {
+                        lower.remaining.set(eval::FUEL_LIMIT);
+                    }
+                    let default = parameter
+                        .default
+                        .as_ref()
+                        .map(|term| lower.expression(term, 0));
+                    let default = match default {
+                        Some(Err(error)) if !info.comptime => return Err(error),
+                        Some(Err(Error {
+                            kind: ErrorKind::Unsupported,
+                            ..
+                        })) => Some(Err(ErrorKind::RuntimeDefault)),
+                        Some(Err(error)) => Some(Err(error.kind)),
+                        Some(Ok(expression)) => Some(Ok(expression)),
+                        None => None,
+                    };
                     Ok(eval::Parameter {
                         name: match body {
                             ProgramBody::ArgumentRecord(_) => Some(argument_field(index, binding)),
                             ProgramBody::Block(_) => binding,
                         },
-                        default: parameter
-                            .default
-                            .as_ref()
-                            .map(|term| lower.expression(term, 0))
-                            .transpose()?,
+                        default,
                     })
                 })
                 .collect::<Result<_, Error>>()?;
+            if info.comptime {
+                lower.remaining.set(eval::FUEL_LIMIT);
+            }
             let body = match body {
                 ProgramBody::Block(block) => lower.block(block, 0)?,
                 ProgramBody::ArgumentRecord(key) => Expression {
@@ -806,6 +822,10 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
         ErrorKind::InvalidCallable => (
             Code::CallableBody,
             "the callable has no valid compile-time body".into(),
+        ),
+        ErrorKind::RuntimeDefault => (
+            Code::CallableBody,
+            "the omitted argument has a runtime-only default; supply a compile-time value".into(),
         ),
         ErrorKind::MissingResource(name) => (
             Code::MissingResource,

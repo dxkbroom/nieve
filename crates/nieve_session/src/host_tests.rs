@@ -850,3 +850,87 @@ fn vm_reports_fuel_depth_and_value_limits() {
         assert_eq!(vm, Err(RunError::Limit(reason)));
     }
 }
+
+#[test]
+fn comptime_call_only_checks_a_default_when_it_is_omitted() {
+    use crate::{CallableKey, Host, RunLimits, RunValue};
+
+    struct Clock {
+        calls: usize,
+    }
+
+    impl Host for Clock {
+        fn implemented_ops(&self) -> &[&str] {
+            &["clock.read"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            assert_eq!(function.name, "read");
+            assert!(arguments.is_empty());
+            self.calls += 1;
+            Ok(RunValue::Int(17))
+        }
+    }
+
+    let mut session = Session::new();
+    session
+        .set_host_api(vec![HostPackageSource {
+            name: "engine".into(),
+            modules: vec![HostModuleSource {
+                path: "clock".into(),
+                text: "pub function read() -> Int;".into(),
+            }],
+        }])
+        .unwrap();
+    let source = indoc! {r#"
+        #![scope::import(engine::clock, members: [read])]
+
+        #[meta::comptime]
+        function choice(value: Int = read()) -> Int { value }
+
+        attribute verified(_ value: Int) -> Int { value }
+
+        #[verified(choice(value: 7))]
+        function main() -> Int { choice() }
+    "#};
+    let package = script(&mut session, source);
+    assert!(codes(&session, package).is_empty());
+    let file = {
+        let snapshot = session.snapshot();
+        let file = snapshot.package_files(package)[0];
+        let mut host = Clock { calls: 0 };
+        assert_eq!(
+            snapshot
+                .run(
+                    package,
+                    file,
+                    "main",
+                    Vec::new(),
+                    &mut host,
+                    RunLimits::default()
+                )
+                .unwrap(),
+            Ok(RunValue::Int(17))
+        );
+        assert_eq!(host.calls, 1);
+        file
+    };
+    let edited = source.replace("choice(value: 7)", "choice()");
+    assert_eq!(
+        session.set_file_text(VfsPath::in_memory("/scripts/main.nv"), edited.into()),
+        file
+    );
+    let diagnostics = session
+        .snapshot()
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap();
+    let [error] = diagnostics.as_slice() else {
+        panic!("expected the omitted default diagnostic: {diagnostics:?}");
+    };
+    assert!(error.message.contains("runtime-only default"), "{error:?}");
+}

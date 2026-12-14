@@ -145,6 +145,7 @@ pub(crate) enum ErrorKind {
     InvalidLiteral,
     InvalidAttribute,
     InvalidCallable,
+    RuntimeDefault,
     MissingResource(String),
     InvalidReflection,
     ReflectionCycle,
@@ -175,7 +176,7 @@ pub(crate) struct Program {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Parameter {
     pub(crate) name: Option<Name>,
-    pub(crate) default: Option<Expression>,
+    pub(crate) default: Option<Result<Expression, ErrorKind>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -596,7 +597,9 @@ impl Evaluator<'_> {
                         parameter
                             .default
                             .as_ref()
-                            .ok_or_else(|| error(ErrorKind::Unsupported))?,
+                            .ok_or_else(|| error(ErrorKind::Unsupported))?
+                            .as_ref()
+                            .map_err(|kind| error(kind.clone()))?,
                         depth,
                     )?,
                 };
