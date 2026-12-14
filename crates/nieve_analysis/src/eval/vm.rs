@@ -3,7 +3,7 @@
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use nieve_base::Name;
-use nieve_ir::execution::{CallableKey, Host, RunLimits, RunValue};
+use nieve_ir::execution::{CallableKey, Host, RunError, RunLimits, RunValue};
 use nieve_ir::hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirParam, HirPattern, HirPlace,
     HirStmt,
@@ -11,8 +11,8 @@ use nieve_ir::hir::{
 use nieve_vm::{ExecutionServices, RunEnvironment};
 
 use super::{DEPTH_LIMIT, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind, Program, ProgramKey};
-use super::{Statement, Value, text_intrinsics};
-use crate::semantic::{DefKey, ItemKey};
+use super::{InspectType, ReadResource, Reflection, Statement, Value, text_intrinsics};
+use crate::semantic::{DefKey, ItemKey, Type};
 
 struct CompilerHost;
 
@@ -28,12 +28,15 @@ impl Host for CompilerHost {
 pub(crate) fn evaluate(
     expression: &Expression,
     program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
+    resource: &ReadResource<'_>,
+    inspect_type: &InspectType<'_>,
 ) -> Option<Value> {
     let mut lower = Lowering {
         program,
         symbols: HashMap::new(),
         functions: Vec::new(),
-        record_owners: Vec::new(),
+        queries: Vec::new(),
+        values: CompilerValues::default(),
         budget: FUEL_LIMIT,
         next_local: 0,
     };
@@ -42,72 +45,223 @@ pub(crate) fn evaluate(
     lower.functions.insert(0, function(entry, Vec::new(), body));
     let compiled =
         nieve_vm::compile_functions(&lower.functions, text_intrinsics::is_text_intrinsic).ok()?;
-    value_from_run(
-        nieve_vm::run_compiled(
-            &compiled,
-            entry.as_str(),
-            Vec::new(),
-            RunEnvironment {
-                host: &mut CompilerHost,
-                host_keys: &HashMap::new(),
-                sources: &HashMap::new(),
-                services: &ExecutionServices {
-                    text: text_intrinsics::apply_text_intrinsic,
-                    debug_value: crate::db::runtime_debug,
-                    equality_failure: crate::db::runtime_equality_failure,
-                },
+    let mut values = lower.values;
+    let mut query = |site: usize, arguments: Vec<RunValue>| {
+        let unavailable = || RunError::Failed("compile-time query failed".into());
+        let arguments = arguments
+            .into_iter()
+            .map(|arg| values.decode(arg))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(unavailable)?;
+        let result = match lower.queries.get(site).ok_or_else(unavailable)? {
+            Query::Intrinsic(intrinsic) => intrinsic.execute(arguments, resource),
+            Query::Reflect { request, ty, from } => {
+                let item = match arguments.as_slice() {
+                    [] => None,
+                    [item] => Some(item),
+                    _ => return Err(unavailable()),
+                };
+                inspect_type(*request, ty, item, *from).map(|value| (*value).clone())
+            }
+        };
+        values
+            .encode(result.map_err(|_| unavailable())?)
+            .ok_or_else(unavailable)
+    };
+    let result = nieve_vm::run_compiled(
+        &compiled,
+        entry.as_str(),
+        Vec::new(),
+        RunEnvironment {
+            host: &mut CompilerHost,
+            host_keys: &HashMap::new(),
+            sources: &HashMap::new(),
+            compiler_query: Some(&mut query),
+            services: &ExecutionServices {
+                text: text_intrinsics::apply_text_intrinsic,
+                debug_value: crate::db::runtime_debug,
+                equality_failure: crate::db::runtime_equality_failure,
             },
-            RunLimits {
-                fuel: FUEL_LIMIT,
-                depth: DEPTH_LIMIT,
-            },
-        )
-        .ok()?,
-        &lower.record_owners,
+        },
+        RunLimits {
+            fuel: FUEL_LIMIT,
+            depth: DEPTH_LIMIT,
+        },
     )
+    .ok()?;
+    values.decode(result)
 }
 
-fn value_from_run(value: RunValue, record_owners: &[ItemKey]) -> Option<Value> {
-    match value {
-        RunValue::Unit => Some(Value::Unit),
-        RunValue::Bool(value) => Some(Value::Boolean(value)),
-        RunValue::Int(value) => Some(Value::Integer {
-            negative: value < 0,
-            magnitude: u128::from(value.unsigned_abs()),
-        }),
-        RunValue::Float(value) => Some(Value::Float(value.to_bits())),
-        RunValue::String(value) => Some(Value::String(value)),
-        RunValue::List(values) => Some(Value::List(
-            values
+enum Query {
+    Intrinsic(Intrinsic),
+    Reflect {
+        request: Reflection,
+        ty: Type,
+        from: usize,
+    },
+}
+
+#[derive(Default)]
+struct CompilerValues {
+    records: Vec<ItemKey>,
+    variants: Vec<(Option<ItemKey>, Name)>,
+    opaque: Vec<Value>,
+}
+
+fn identity<T: Copy + Eq>(prefix: &str, entries: &mut Vec<T>, entry: T) -> String {
+    let index = entries
+        .iter()
+        .position(|&known| known == entry)
+        .unwrap_or_else(|| {
+            let index = entries.len();
+            entries.push(entry);
+            index
+        });
+    format!("{prefix}{index}")
+}
+
+impl CompilerValues {
+    fn record(&mut self, owner: ItemKey) -> String {
+        identity("comptime_record", &mut self.records, owner)
+    }
+
+    fn variant(&mut self, owner: Option<ItemKey>, tag: Name) -> String {
+        identity("comptime_variant", &mut self.variants, (owner, tag))
+    }
+
+    fn opaque_name(&mut self, value: Value) -> Option<String> {
+        let index = self.opaque.len();
+        if index >= FUEL_LIMIT as usize {
+            return None;
+        }
+        self.opaque.push(value);
+        Some(format!("comptime_opaque{index}"))
+    }
+
+    fn encode(&mut self, value: Value) -> Option<RunValue> {
+        Some(match value {
+            Value::Unit => RunValue::Unit,
+            Value::Boolean(value) => RunValue::Bool(value),
+            Value::String(value) => RunValue::String(value),
+            Value::Float(bits) => RunValue::Float(f64::from_bits(bits)),
+            Value::Integer {
+                negative,
+                magnitude,
+            } if signed(negative, magnitude).is_some() => {
+                RunValue::Int(signed(negative, magnitude)?)
+            }
+            Value::List(items) => RunValue::List(
+                items
+                    .into_iter()
+                    .map(|value| self.encode(value))
+                    .collect::<Option<_>>()?,
+            ),
+            Value::Map(items) => RunValue::Map(
+                items
+                    .into_iter()
+                    .map(|(key, value)| Some((self.encode(key)?, self.encode(value)?)))
+                    .collect::<Option<_>>()?,
+            ),
+            Value::Record { owner, fields } => RunValue::Record {
+                name: self.record(owner),
+                fields: fields
+                    .into_iter()
+                    .map(|(name, value)| Some((name.to_string(), self.encode(value)?)))
+                    .collect::<Option<_>>()?,
+            },
+            Value::Variant { name, arguments } => self.encode_variant(None, name, arguments)?,
+            Value::TypedVariant {
+                owner,
+                name,
+                arguments,
+            } => self.encode_variant(Some(owner), name, arguments)?,
+            input => RunValue::Record {
+                name: self.opaque_name(input)?,
+                fields: Vec::new(),
+            },
+        })
+    }
+
+    fn encode_variant(
+        &mut self,
+        owner: Option<ItemKey>,
+        name: Name,
+        arguments: Vec<(Option<Name>, Value)>,
+    ) -> Option<RunValue> {
+        Some(RunValue::Variant {
+            name: self.variant(owner, name),
+            arguments: arguments
                 .into_iter()
-                .map(|value| value_from_run(value, record_owners))
-                .collect::<Option<_>>()?,
-        )),
-        RunValue::Record { name, fields } => Some(Value::Record {
-            owner: *record_owners.get(
-                name.strip_prefix("comptime_record")?
-                    .parse::<usize>()
-                    .ok()?,
-            )?,
-            fields: fields
-                .into_iter()
-                .map(|(field, value)| {
-                    Some((Name::new(&field), value_from_run(value, record_owners)?))
+                .map(|(label, value)| {
+                    Some((label.map(|label| label.to_string()), self.encode(value)?))
                 })
                 .collect::<Option<_>>()?,
-        }),
-        RunValue::Map(entries) => Some(Value::Map(
-            entries
-                .into_iter()
-                .map(|(key, value)| {
-                    Some((
-                        value_from_run(key, record_owners)?,
-                        value_from_run(value, record_owners)?,
-                    ))
-                })
-                .collect::<Option<_>>()?,
-        )),
-        _ => None,
+        })
+    }
+
+    fn decode(&self, value: RunValue) -> Option<Value> {
+        Some(match value {
+            RunValue::Unit => Value::Unit,
+            RunValue::Bool(value) => Value::Boolean(value),
+            RunValue::Int(value) => Value::Integer {
+                negative: value < 0,
+                magnitude: u128::from(value.unsigned_abs()),
+            },
+            RunValue::Float(value) => Value::Float(value.to_bits()),
+            RunValue::String(value) => Value::String(value),
+            RunValue::List(values) => Value::List(
+                values
+                    .into_iter()
+                    .map(|value| self.decode(value))
+                    .collect::<Option<_>>()?,
+            ),
+            RunValue::Record { name, fields } => {
+                if let Some(index) = name.strip_prefix("comptime_opaque") {
+                    if !fields.is_empty() {
+                        return None;
+                    }
+                    return self.opaque.get(index.parse::<usize>().ok()?).cloned();
+                }
+                Value::Record {
+                    owner: *self.records.get(
+                        name.strip_prefix("comptime_record")?
+                            .parse::<usize>()
+                            .ok()?,
+                    )?,
+                    fields: fields
+                        .into_iter()
+                        .map(|(field, value)| Some((Name::new(&field), self.decode(value)?)))
+                        .collect::<Option<_>>()?,
+                }
+            }
+            RunValue::Variant { name, arguments } => {
+                let (owner, name) = match name.strip_prefix("comptime_variant") {
+                    Some(index) => *self.variants.get(index.parse::<usize>().ok()?)?,
+                    None => (None, Name::new(&name)),
+                };
+                let arguments = arguments
+                    .into_iter()
+                    .map(|(label, value)| {
+                        Some((label.as_deref().map(Name::new), self.decode(value)?))
+                    })
+                    .collect::<Option<_>>()?;
+                match owner {
+                    Some(owner) => Value::TypedVariant {
+                        owner,
+                        name,
+                        arguments,
+                    },
+                    None => Value::Variant { name, arguments },
+                }
+            }
+            RunValue::Map(entries) => Value::Map(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| Some((self.decode(key)?, self.decode(value)?)))
+                    .collect::<Option<_>>()?,
+            ),
+            RunValue::Other(_) => return None,
+        })
     }
 }
 
@@ -117,7 +271,8 @@ struct Lowering<'a> {
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     symbols: HashMap<ProgramKey, Name>,
     functions: Vec<HirFunction>,
-    record_owners: Vec<ItemKey>,
+    queries: Vec<Query>,
+    values: CompilerValues,
     budget: u32,
     next_local: usize,
 }
@@ -130,17 +285,14 @@ impl Lowering<'_> {
         bound
     }
 
-    fn record_name(&mut self, owner: ItemKey) -> smol_str::SmolStr {
-        let index = self
-            .record_owners
-            .iter()
-            .position(|&registered| registered == owner)
-            .unwrap_or_else(|| {
-                let index = self.record_owners.len();
-                self.record_owners.push(owner);
-                index
-            });
-        format!("comptime_record{index}").into()
+    fn query(&mut self, query: Query, arguments: Vec<HirExpr>) -> HirExprKind {
+        let site = self.queries.len();
+        self.queries.push(query);
+        HirExprKind::Call {
+            target: HirCallTarget::CompilerQuery(site),
+            arguments,
+            effects: Vec::new(),
+        }
     }
 
     fn expression(
@@ -157,17 +309,9 @@ impl Lowering<'_> {
         let span = expression.span.clone();
         let kind = match &expression.kind {
             Kind::Value(value) => return self.value(value, span, next),
-            Kind::Literal(..) => {
-                // Keep source-token literal validation on the reference path until that path
-                // can preserve token offsets and materialize compiler-owned inputs.
-                let value = super::evaluate_with_programs(
-                    expression,
-                    self.program,
-                    &|_| None,
-                    &|_, _, _, _| Err(ErrorKind::InvalidReflection),
-                )
-                .ok()?;
-                HirExprKind::Literal(literal(&value)?)
+            Kind::Literal(key, source) => {
+                let source = self.value(source, span.clone(), next)?;
+                return self.call(ProgramKey::Literal(*key), vec![source], span, next);
             }
             Kind::Local(name, fallback) => {
                 if let Some(&local) = locals.get(name) {
@@ -178,8 +322,38 @@ impl Lowering<'_> {
                     return None;
                 }
             }
+            Kind::Reflect {
+                request,
+                ty,
+                item,
+                from,
+            } => {
+                let arguments = match item {
+                    Some(item) => vec![self.expression(item, locals, next)?],
+                    None => Vec::new(),
+                };
+                self.query(
+                    Query::Reflect {
+                        request: *request,
+                        ty: ty.clone(),
+                        from: *from,
+                    },
+                    arguments,
+                )
+            }
+            Kind::Variant(owner, name, fields) => {
+                let name = Name::new(&self.values.variant(Some(*owner), *name));
+                HirExprKind::Variant {
+                    name,
+                    owner: None,
+                    fields: fields
+                        .iter()
+                        .map(|(name, value)| Some((*name, self.expression(value, locals, next)?)))
+                        .collect::<Option<_>>()?,
+                }
+            }
             Kind::Record(owner, fields) => HirExprKind::Record {
-                type_name: Some(self.record_name(*owner)),
+                type_name: Some(self.values.record(*owner).into()),
                 fields: fields
                     .iter()
                     .map(|(name, value)| Some((*name, self.expression(value, locals, next)?)))
@@ -253,14 +427,23 @@ impl Lowering<'_> {
                     None => None,
                 },
             },
-            Kind::Invoke(intrinsic, arguments) => HirExprKind::Call {
-                target: HirCallTarget::Intrinsic(hook(*intrinsic)?.into()),
-                arguments: arguments
+            Kind::Invoke(intrinsic, arguments) => {
+                let args = arguments
                     .iter()
                     .map(|arg| self.expression(arg, locals, next))
-                    .collect::<Option<Vec<_>>>()?,
-                effects: Vec::new(),
-            },
+                    .collect::<Option<Vec<_>>>()?;
+                if let Some(hook) = hook(*intrinsic) {
+                    HirExprKind::Call {
+                        target: HirCallTarget::Intrinsic(hook.into()),
+                        arguments: args,
+                        effects: Vec::new(),
+                    }
+                } else if compiler_intrinsic(*intrinsic) {
+                    self.query(Query::Intrinsic(*intrinsic), args)
+                } else {
+                    return None;
+                }
+            }
             Kind::Mutate(place, value)
                 if place.fields.is_empty()
                     && matches!(&value.kind, Kind::Invoke(
@@ -330,7 +513,7 @@ impl Lowering<'_> {
         let next = depth + 1;
         let kind = match value {
             Value::Record { owner, fields } => HirExprKind::Record {
-                type_name: Some(self.record_name(*owner)),
+                type_name: Some(self.values.record(*owner).into()),
                 fields: fields
                     .iter()
                     .map(|(name, value)| Some((*name, self.value(value, span.clone(), next)?)))
@@ -353,7 +536,13 @@ impl Lowering<'_> {
                     })
                     .collect::<Option<_>>()?,
             },
-            _ => HirExprKind::Literal(literal(value)?),
+            _ => match literal(value) {
+                Some(literal) => HirExprKind::Literal(literal),
+                None => HirExprKind::Record {
+                    type_name: Some(self.values.opaque_name(value.clone())?.into()),
+                    fields: Vec::new(),
+                },
+            },
         };
         Some(HirExpr { span, kind })
     }
@@ -421,14 +610,7 @@ fn literal(value: &Value) -> Option<HirLiteral> {
         Value::Integer {
             negative,
             magnitude,
-        } => {
-            let signed = if *negative {
-                -i128::try_from(*magnitude).ok()?
-            } else {
-                i128::try_from(*magnitude).ok()?
-            };
-            HirLiteral::Int(i64::try_from(signed).ok()?.to_string().into())
-        }
+        } => HirLiteral::Int(signed(*negative, *magnitude)?.to_string().into()),
         Value::Float(bits) if f64::from_bits(*bits).is_finite() => {
             HirLiteral::Float(f64::from_bits(*bits).to_string().into())
         }
@@ -436,6 +618,31 @@ fn literal(value: &Value) -> Option<HirLiteral> {
         Value::Char(value) => HirLiteral::Char(*value),
         _ => return None,
     })
+}
+
+fn signed(negative: bool, magnitude: u128) -> Option<i64> {
+    let magnitude = i128::try_from(magnitude).ok()?;
+    i64::try_from(if negative { -magnitude } else { magnitude }).ok()
+}
+
+fn compiler_intrinsic(intrinsic: Intrinsic) -> bool {
+    matches!(
+        intrinsic,
+        Intrinsic::DecodeText
+            | Intrinsic::DecodeChar
+            | Intrinsic::DecodeBytes
+            | Intrinsic::IntegerFits
+            | Intrinsic::IntegerValue
+            | Intrinsic::Float32Value
+            | Intrinsic::Float64Value
+            | Intrinsic::FindResource
+            | Intrinsic::ReadResource
+            | Intrinsic::ModuleCodeObject
+            | Intrinsic::ReflectGet
+            | Intrinsic::ReflectIsVariant
+            | Intrinsic::TypeTest
+            | Intrinsic::Throw
+    )
 }
 
 fn hook(intrinsic: Intrinsic) -> Option<&'static str> {
@@ -460,6 +667,15 @@ fn hook(intrinsic: Intrinsic) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn evaluate(
+        expression: &Expression,
+        program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
+    ) -> Option<Value> {
+        super::evaluate(expression, program, &|_| None, &|_, _, _, _| {
+            Err(ErrorKind::InvalidReflection)
+        })
+    }
 
     fn term(kind: Kind) -> Expression {
         Expression { span: 0..0, kind }

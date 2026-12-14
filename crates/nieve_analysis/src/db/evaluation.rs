@@ -22,21 +22,18 @@ fn eval_const<'db>(
 ) -> Result<Value, Error> {
     let program = |key| lookup_program(db, package, key, early);
     let expression = key.expression(db);
-    let baseline = eval::evaluate_with_programs(
-        expression,
-        &program,
-        &|name| {
-            resource(
-                db,
-                super::SessionConfig::get(db),
-                nieve_base::Name::new(name),
-            )
-            .clone()
-        },
-        &|request, ty, item, from| {
-            super::reflection::inspect(db, package, request, ty, item, from, early)
-        },
-    );
+    let read_resource = |name: &str| {
+        resource(
+            db,
+            super::SessionConfig::get(db),
+            nieve_base::Name::new(name),
+        )
+        .clone()
+    };
+    let inspect = |request, ty: &crate::semantic::Type, item: Option<&Value>, from| {
+        super::reflection::inspect(db, package, request, ty, item, from, early)
+    };
+    let baseline = eval::evaluate_with_programs(expression, &program, &read_resource, &inspect);
     // During migration the reference enforces existing limits and source diagnostics.
     if matches!(
         expression.kind,
@@ -50,8 +47,9 @@ fn eval_const<'db>(
             | eval::Kind::Map(..)
             | eval::Kind::Record(..)
             | eval::Kind::Field(..)
+            | eval::Kind::Reflect { .. }
     ) && let Ok(expected) = &baseline
-        && let Some(actual) = eval::vm::evaluate(expression, &program)
+        && let Some(actual) = eval::vm::evaluate(expression, &program, &read_resource, &inspect)
         && &actual == expected
     {
         return Ok(actual);
@@ -273,7 +271,12 @@ mod vm_tests {
                 kind: eval::Kind::Attribute(attribute, vec![Some(Value::String(expected.into()))]),
             };
             assert_eq!(
-                eval::vm::evaluate(&expression, &|key| lookup_program(db, package, key, false)),
+                eval::vm::evaluate(
+                    &expression,
+                    &|key| lookup_program(db, package, key, false),
+                    &|_| None,
+                    &|_, _, _, _| Err(ErrorKind::InvalidReflection),
+                ),
                 Some(Value::String(expected.into()))
             );
         };
@@ -281,6 +284,106 @@ mod vm_tests {
         let start = source.find("builder.append(\"[\");").unwrap() + "builder.append(\"".len();
         assert!(file.edit_text(&mut db, start..start + 1, "{"));
         evaluate(&db, "{old]{number]");
+    }
+
+    #[test]
+    fn vm_reflection_reads_the_current_field_shape() {
+        let mut db = Database::default();
+        let config = load_core(&mut db);
+        let source = include_str!("../../../../examples/semantics/valid/reflect_shapes.nv");
+        let file = SourceFile::parsed(
+            &db,
+            VfsPath::in_memory("/workspace/reflection.nv"),
+            source.into(),
+            Durability::LOW,
+        );
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            PackageKind::Detached,
+            None,
+            vec![file],
+        );
+        config.set_packages(&mut db).to(vec![package]);
+        let check = |db: &Database, expected: &str| {
+            let index = package_inputs(db, package)
+                .files
+                .iter()
+                .position(|&input| input == file)
+                .unwrap();
+            let expression = Expression {
+                span: 0..0,
+                kind: eval::Kind::Attribute(
+                    ItemKey::attribute(index, Name::new("fields"), 0),
+                    vec![],
+                ),
+            };
+            let value = eval::vm::evaluate(
+                &expression,
+                &|key| lookup_program(db, package, key, false),
+                &|_| None,
+                &|request, ty, item, from| {
+                    super::super::reflection::inspect(db, package, request, ty, item, from, false)
+                },
+            );
+            let Some(Value::List(items)) = value else {
+                panic!("expected reflected fields: {value:?}");
+            };
+            let [Value::Record { fields, .. }] = items.as_slice() else {
+                panic!("expected one reflected field: {items:?}");
+            };
+            assert_eq!(fields[0].1, Value::String(expected.into()));
+            assert!(matches!(fields[3].1, Value::FieldRef { .. }));
+        };
+        check(&db, "value");
+        let start = source.find("value: T").unwrap();
+        assert!(file.edit_text(&mut db, start..start + "value".len(), "updated"));
+        check(&db, "updated");
+    }
+
+    #[test]
+    fn vm_reads_only_resources_from_the_current_snapshot() {
+        let mut db = Database::default();
+        let config = load_core(&mut db);
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            PackageKind::Detached,
+            None,
+            Vec::new(),
+        );
+        let name = Name::new("catalog");
+        let span = 2..9;
+        let expression = Expression {
+            span: span.clone(),
+            kind: eval::Kind::Invoke(
+                eval::Intrinsic::ReadResource,
+                vec![Expression {
+                    span,
+                    kind: eval::Kind::Value(Value::Resource(name)),
+                }],
+            ),
+        };
+        let run = |db: &Database| {
+            eval::vm::evaluate(
+                &expression,
+                &|_| Err(ErrorKind::Unsupported),
+                &|resource_name| resource(db, config, Name::new(resource_name)).clone(),
+                &|_, _, _, _| Err(ErrorKind::InvalidReflection),
+            )
+        };
+        assert_eq!(run(&db), None);
+        for text in ["first", "second"] {
+            config
+                .set_resources(&mut db)
+                .to([(name.to_string(), Arc::<str>::from(text))].into());
+            let expected = Value::String(text.into());
+            assert_eq!(run(&db), Some(expected.clone()));
+            assert_eq!(
+                evaluate_in_package(&db, package, expression.clone()),
+                Ok(expected)
+            );
+        }
     }
 }
 

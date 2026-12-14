@@ -88,6 +88,9 @@ pub enum CallDescriptor {
     Intrinsic {
         name: String,
     },
+    CompilerQuery {
+        site: usize,
+    },
     Numeric(NumericExtension),
     ScalarObject(ScalarObject),
     Catch {
@@ -414,6 +417,14 @@ fn emit_op(
                     );
                     builder.emit(Op::ExtendedWide(NV_HOST_CALL, (args.len() << 24) | id), 1);
                 }
+                HirCallTarget::CompilerQuery(site) => {
+                    let id = intern_descriptor(
+                        descriptors,
+                        descriptor_index,
+                        CallDescriptor::CompilerQuery { site: *site },
+                    );
+                    builder.emit(Op::ExtendedWide(NV_HOST_CALL, (args.len() << 24) | id), 1);
+                }
                 HirCallTarget::Intrinsic(hook) => {
                     let extension = match hook.as_str() {
                         "list_len" => NV_LIST_LEN,
@@ -687,6 +698,7 @@ fn intern_descriptor(
         CallDescriptor::Host { target } => format!("host:{target}"),
         CallDescriptor::Function { name } => format!("fn:{name}"),
         CallDescriptor::Intrinsic { name } => format!("intr:{name}"),
+        CallDescriptor::CompilerQuery { site } => format!("compiler:{site}"),
         CallDescriptor::Numeric(extension) => format!("numeric:{extension:?}"),
         CallDescriptor::ScalarObject(value) => format!("scalar:{value:?}"),
         CallDescriptor::Catch { .. } | CallDescriptor::Assertion { .. } => {

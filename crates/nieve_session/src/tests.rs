@@ -179,6 +179,38 @@ fn comptime_formatter_tracks_unsaved_shared_helper_edits() {
 }
 
 #[test]
+fn derive_diagnostics_follow_an_unsaved_field_rename() {
+    let source = indoc! {r#"
+        struct Uncomparable {}
+        struct Key {
+            payload: Uncomparable,
+        }
+        impl nv::op::Equatable for Key {}
+    "#};
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let mut session = Session::new();
+    let file = session.set_file_text(path.clone(), source.into());
+    let package = detached(&mut session, file);
+
+    let check = |session: &Session, expected: &str| {
+        let snapshot = session.snapshot();
+        let text = snapshot.text(file);
+        let diagnostics = snapshot.diagnostics(package, file).unwrap().unwrap();
+        assert!(
+            diagnostics.iter().any(|diagnostic| {
+                diagnostic.code == "nv::semantic::derive_field"
+                    && &text[diagnostic.span.clone()] == expected
+            }),
+            "{diagnostics:?}"
+        );
+    };
+    check(&session, "payload");
+    let edited = source.replace("payload", "renamed_field");
+    assert_eq!(session.set_file_text(path, edited.into()), file);
+    check(&session, "renamed_field");
+}
+
+#[test]
 fn setting_the_same_text_does_not_recompute() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(MemoryVfs(HashMap::new())), log.clone());

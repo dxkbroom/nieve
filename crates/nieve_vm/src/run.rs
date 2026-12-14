@@ -64,12 +64,15 @@ pub struct ExecutionServices {
     pub equality_failure: fn(&RunValue, &RunValue, bool) -> EqualityFailure,
 }
 
-/// Host bindings and source information for an execution.
+type CompilerQuery<'a> = dyn FnMut(usize, Vec<RunValue>) -> Result<RunValue, RunError> + 'a;
+
+/// Host bindings, compiler capabilities and source information for an execution.
 pub struct RunEnvironment<'a> {
     pub host: &'a mut dyn Host,
     pub host_keys: &'a HashMap<String, CallableKey>,
     pub sources: &'a HashMap<String, (usize, &'a str)>,
     pub services: &'a ExecutionServices,
+    pub compiler_query: Option<&'a mut CompilerQuery<'a>>,
 }
 
 /// Run `entry` on `compiled` with `arguments` already converted to FuseVM values.
@@ -85,6 +88,7 @@ pub fn run_compiled(
         host_keys,
         sources,
         services,
+        mut compiler_query,
     } = environment;
     let name_idx = *compiled
         .entries
@@ -374,6 +378,20 @@ pub fn run_compiled(
                             };
                             let value = host.call(key, run_args).map_err(RunError::Host)?;
                             to_fuse_value(&value)?
+                        }
+                        CallDescriptor::CompilerQuery { site } => {
+                            let query = compiler_query.as_deref_mut().ok_or_else(|| {
+                                RunError::Failed(
+                                    "compiler query unavailable in this execution".into(),
+                                )
+                            })?;
+                            let values = {
+                                let objects = objects.lock().unwrap();
+                                args.iter()
+                                    .map(|value| from_fuse_value(value, &objects))
+                                    .collect::<Result<Vec<_>, _>>()?
+                            };
+                            to_fuse_value(&query(*site, values)?)?
                         }
                         CallDescriptor::Intrinsic { name } => {
                             run_text_intrinsic(name, args, &mut objects.lock().unwrap(), services)?

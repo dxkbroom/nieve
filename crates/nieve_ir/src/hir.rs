@@ -45,6 +45,8 @@ pub enum HirCallTarget {
     },
     Host(Name),
     Intrinsic(SmolStr),
+    /// A compiler-owned query identified within this compilation.
+    CompilerQuery(usize),
     Unsupported(String),
 }
 
@@ -54,6 +56,7 @@ impl fmt::Display for HirCallTarget {
             Self::Function { symbol, .. } => write!(formatter, "fn {symbol}"),
             Self::Host(symbol) => write!(formatter, "host {symbol}"),
             Self::Intrinsic(hook) => write!(formatter, "intrinsic {hook}"),
+            Self::CompilerQuery(site) => write!(formatter, "compiler query {site}"),
             Self::Unsupported(signature) => formatter.write_str(signature),
         }
     }

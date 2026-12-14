@@ -194,6 +194,7 @@ fn run_entry_vm(
         nieve_vm::RunEnvironment {
             host,
             host_keys: &host_keys,
+            compiler_query: None,
             sources: &sources,
             services: &nieve_vm::ExecutionServices {
                 text: db::apply_text_intrinsic,
