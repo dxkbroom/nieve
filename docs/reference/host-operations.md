@@ -20,7 +20,7 @@ stripped (`sys::io` / `println` → `io.println`).
 
 ## Preflight
 
-Before `nieve run` starts the entry, it computes the operations that entry can reach
+Before the CLI starts a FuseVM entry, it computes the operations that entry can reach
 (`required_ops`, from the same reachability as `host_calls`) and compares them to the host's
 implemented list. Any missing name fails the start with exit status **69**
 (`EX_UNAVAILABLE`), listing the names. Grants and prompts are a later slice; this check is only

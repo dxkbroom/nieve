@@ -1,6 +1,6 @@
 //! Stage 1: checked bodies as an owned HIR tree.
 //!
-//! Calls name a resolved declaration (by signature string for now), labels are
+//! Calls carry their resolved targets, labels are
 //! gone, and pipelines / trailing sugar are expected to be desugared by the
 //! lowerer in `nieve_analysis`. This is not yet a package-wide index: each
 //! function is lowered on its own through a per-item query.
@@ -15,6 +15,7 @@ use smol_str::SmolStr;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HirFunction {
     pub name: Name,
+    pub symbol: Name,
     pub signature: String,
     pub parameters: Vec<HirParam>,
     pub body: HirExpr,
@@ -25,12 +26,42 @@ pub struct HirParam {
     pub name: Option<Name>,
     pub label: Option<Name>,
     pub mutable: bool,
+    pub default: Option<Box<HirExpr>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HirExpr {
     pub span: Range<usize>,
     pub kind: HirExprKind,
+}
+
+/// A resolved call or the signature of a call the backend cannot lower yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HirCallTarget {
+    Function {
+        symbol: Name,
+        mutable: Vec<usize>,
+        parameter_count: usize,
+    },
+    Host(Name),
+    Dynamic(Name),
+    Intrinsic(SmolStr),
+    /// A compiler-owned query identified within this compilation.
+    CompilerQuery(usize),
+    Unsupported(String),
+}
+
+impl fmt::Display for HirCallTarget {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Function { symbol, .. } => write!(formatter, "fn {symbol}"),
+            Self::Host(symbol) => write!(formatter, "host {symbol}"),
+            Self::Dynamic(local) => write!(formatter, "value {local}"),
+            Self::Intrinsic(hook) => write!(formatter, "intrinsic {hook}"),
+            Self::CompilerQuery(site) => write!(formatter, "compiler query {site}"),
+            Self::Unsupported(signature) => formatter.write_str(signature),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,19 +100,25 @@ pub enum HirExprKind {
     /// Enum variant construction: tag plus ordered fields (labels optional).
     Variant {
         name: Name,
+        owner: Option<Name>,
         fields: Vec<(Option<Name>, HirExpr)>,
     },
     /// `Vec` / list literal (homogeneous; type is checked earlier).
     List {
         items: Vec<HirExpr>,
     },
+    Map {
+        entries: Vec<(HirExpr, HirExpr)>,
+    },
     /// `try` wrapping a throwing expression: normal value or typed error edge.
     Try {
         body: Box<HirExpr>,
+        expect_throw: bool,
+        report: bool,
     },
-    /// Resolved call: `target` is the checker signature of the callee.
+    /// Call with a target supplied by the checker.
     Call {
-        target: String,
+        target: HirCallTarget,
         arguments: Vec<HirExpr>,
         /// Effect labels carried at the call site (`suspend`, `throws …`, …).
         effects: Vec<String>,
@@ -103,12 +140,14 @@ pub struct HirMatchArm {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HirPattern {
+    Alias(Name, Box<HirPattern>),
     Wildcard,
     Bind(Name),
     Literal(HirLiteral),
     /// Variant / path pattern. `rest` means `..` ignored remaining fields.
     Variant {
         name: Name,
+        owner: Option<Name>,
         fields: Vec<HirPatternField>,
         rest: bool,
     },
@@ -124,10 +163,27 @@ pub struct HirPatternField {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HirLiteral {
     Unit,
+    Function(Name),
+    Omitted,
     Bool(bool),
     Int(SmolStr),
+    WideUInt(u64),
     Float(SmolStr),
     String(SmolStr),
+    Char(char),
+    Bytes(Vec<u8>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HirPlace {
+    pub local: Name,
+    pub fields: Vec<Name>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HirIterator {
+    pub open: Option<HirCallTarget>,
+    pub next: HirCallTarget,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,7 +194,7 @@ pub enum HirStmt {
         value: HirExpr,
     },
     Assign {
-        name: Name,
+        place: HirPlace,
         value: HirExpr,
     },
     Evaluate(HirExpr),
@@ -147,8 +203,9 @@ pub enum HirStmt {
         body: HirExpr,
     },
     For {
-        name: Name,
+        pattern: HirPattern,
         iterable: HirExpr,
+        iterator: Option<HirIterator>,
         body: HirExpr,
     },
     Unsupported(SmolStr),
@@ -248,7 +305,7 @@ fn dump_expr(out: &mut String, expr: &HirExpr, indent: usize) {
                 dump_expr(out, value, indent + 2);
             }
         }
-        HirExprKind::Variant { name, fields } => {
+        HirExprKind::Variant { name, fields, .. } => {
             let _ = writeln!(out, "{pad}variant {}", name.as_str());
             for (label, value) in fields {
                 let label = label.as_ref().map(|n| n.as_str()).unwrap_or("_");
@@ -262,7 +319,14 @@ fn dump_expr(out: &mut String, expr: &HirExpr, indent: usize) {
                 dump_expr(out, item, indent + 1);
             }
         }
-        HirExprKind::Try { body } => {
+        HirExprKind::Map { entries } => {
+            let _ = writeln!(out, "{pad}map");
+            for (key, value) in entries {
+                dump_expr(out, key, indent + 1);
+                dump_expr(out, value, indent + 1);
+            }
+        }
+        HirExprKind::Try { body, .. } => {
             let _ = writeln!(out, "{pad}try");
             dump_expr(out, body, indent + 1);
         }
@@ -303,8 +367,12 @@ fn dump_stmt(out: &mut String, stmt: &HirStmt, indent: usize) {
             let _ = writeln!(out, "{pad}{kind} {}", name.as_str());
             dump_expr(out, value, indent + 1);
         }
-        HirStmt::Assign { name, value } => {
-            let _ = writeln!(out, "{pad}assign {}", name.as_str());
+        HirStmt::Assign { place, value } => {
+            let _ = write!(out, "{pad}assign {}", place.local);
+            for field in &place.fields {
+                let _ = write!(out, ".{field}");
+            }
+            let _ = writeln!(out);
             dump_expr(out, value, indent + 1);
         }
         HirStmt::Evaluate(value) => {
@@ -319,11 +387,15 @@ fn dump_stmt(out: &mut String, stmt: &HirStmt, indent: usize) {
             dump_expr(out, body, indent + 2);
         }
         HirStmt::For {
-            name,
+            pattern,
             iterable,
+            iterator,
             body,
         } => {
-            let _ = writeln!(out, "{pad}for {}", name.as_str());
+            let _ = writeln!(out, "{pad}for {}", format_pattern(pattern));
+            if let Some(iterator) = iterator {
+                let _ = writeln!(out, "{pad}  next {}", iterator.next);
+            }
             let _ = writeln!(out, "{pad}  in");
             dump_expr(out, iterable, indent + 2);
             let _ = writeln!(out, "{pad}  body");
@@ -337,9 +409,14 @@ fn dump_stmt(out: &mut String, stmt: &HirStmt, indent: usize) {
 
 fn format_literal(lit: &HirLiteral) -> String {
     match lit {
+        HirLiteral::Omitted => "omitted argument".into(),
         HirLiteral::Unit => "literal unit".into(),
+        HirLiteral::Function(symbol) => format!("function value {symbol}"),
         HirLiteral::Bool(v) => format!("literal bool {v}"),
         HirLiteral::Int(v) => format!("literal int {v}"),
+        HirLiteral::Char(v) => format!("literal char {v:?}"),
+        HirLiteral::Bytes(v) => format!("literal bytes {v:?}"),
+        HirLiteral::WideUInt(v) => format!("literal uint64 {v}"),
         HirLiteral::Float(v) => format!("literal float {v}"),
         HirLiteral::String(v) => format!("literal string {v:?}"),
     }
@@ -347,10 +424,14 @@ fn format_literal(lit: &HirLiteral) -> String {
 
 fn format_pattern(pattern: &HirPattern) -> String {
     match pattern {
+        HirPattern::Alias(name, pattern) => format!("{name} @ {}", format_pattern(pattern)),
+
         HirPattern::Wildcard => "_".into(),
         HirPattern::Bind(name) => name.as_str().to_owned(),
         HirPattern::Literal(lit) => format_literal(lit),
-        HirPattern::Variant { name, fields, rest } => {
+        HirPattern::Variant {
+            name, fields, rest, ..
+        } => {
             let fields: Vec<_> = fields
                 .iter()
                 .map(|field| {

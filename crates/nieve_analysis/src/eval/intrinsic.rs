@@ -2,7 +2,6 @@
 
 use super::{ErrorKind, ReadResource, Reflection, Value};
 use crate::semantic::literals;
-use nieve_base::Name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Intrinsic {
@@ -46,6 +45,7 @@ pub(crate) enum Intrinsic {
     DecodeBytes,
     GraphemeIsSingle,
     GraphemeOf,
+    GraphemeString,
     BytesIsHex,
     BytesFromHex,
     BytesIsBase64,
@@ -105,146 +105,131 @@ pub(crate) enum Intrinsic {
     Throw,
     TypeTest,
     Widen,
-    Assert,
-    AssertEq,
-    AssertNe,
-    Check,
-    CheckEq,
-    CheckNe,
-    Fail,
-    ExpectThrows,
+}
+
+macro_rules! intrinsic_hooks {
+    ($($name:literal $(| $alias:literal)* => $intrinsic:ident,)+) => {
+        impl Intrinsic {
+            pub(crate) fn from_hook(hook: &str) -> Option<Self> {
+                match hook {
+                    $($name $(| $alias)* => Some(Self::$intrinsic),)+
+                    _ => None,
+                }
+            }
+
+            pub(super) fn hook(self) -> &'static str {
+                match self {
+                    $(Self::$intrinsic => $name,)+
+                }
+            }
+        }
+    };
+}
+
+intrinsic_hooks! {
+    "int64.add" => AddInt64,
+    "int64.subtract" => SubtractInt64,
+    "int64.multiply" => MultiplyInt64,
+    "int64.divide" => DivideInt64,
+    "int64.equals" => EqualInt64,
+    "int64.less_than" => LessInt64,
+    "int64.wrapping_add" => WrappingAddInt64,
+    "int64.wrapping_subtract" => WrappingSubtractInt64,
+    "int64.wrapping_multiply" => WrappingMultiplyInt64,
+    "int64.checked_add" => CheckedAddInt64,
+    "int64.checked_subtract" => CheckedSubtractInt64,
+    "int64.checked_multiply" => CheckedMultiplyInt64,
+    "uint64.add" => AddUInt64,
+    "uint64.subtract" => SubtractUInt64,
+    "uint64.multiply" => MultiplyUInt64,
+    "uint64.divide" => DivideUInt64,
+    "uint64.equals" => EqualUInt64,
+    "uint64.less_than" => LessUInt64,
+    "uint8.add" => AddUInt8,
+    "uint8.subtract" => SubtractUInt8,
+    "uint8.multiply" => MultiplyUInt8,
+    "uint8.divide" => DivideUInt8,
+    "uint8.equals" => EqualUInt8,
+    "uint8.less_than" => LessUInt8,
+    "float64.add" => AddFloat64,
+    "float64.subtract" => SubtractFloat64,
+    "float64.multiply" => MultiplyFloat64,
+    "float64.divide" => DivideFloat64,
+    "float64.equals" => EqualFloat64,
+    "float64.less_than" => LessFloat64,
+    "bool.equals" => EqualBool,
+    "control.not" => Not,
+    "string.concat" => Concatenate,
+    "string.equals" => EqualString,
+    "string.less_than" => LessString,
+    "string.is_empty" => StringIsEmpty,
+    "string_builder.new" => BuilderNew,
+    "string_builder.append" => BuilderAppend,
+    "string_builder.append_char" => BuilderAppendChar,
+    "string_builder.byte_count" => BuilderByteCount,
+    "string_builder.is_empty" => BuilderIsEmpty,
+    "string_builder.clear" => BuilderClear,
+    "string_builder.build" => BuilderBuild,
+    "string.grapheme_count" => StringGraphemeCount,
+    "string.lines" => StringLines,
+    "string.split" => StringSplit,
+    "string.trim" => StringTrim,
+    "string.upper" => StringUpper,
+    "string.lower" => StringLower,
+    "char.upper" => CharUpper,
+    "char.lower" => CharLower,
+    "char.is_ascii" => CharIsAscii,
+    "char.is_alphabetic" => CharIsAlphabetic,
+    "char.is_numeric" => CharIsNumeric,
+    "char.is_whitespace" => CharIsWhitespace,
+    "char.scalar" => CharScalar,
+    "format.pad" => FormatPad,
+    "format.radix" => FormatRadix,
+    "format.float32_places" => FormatFloat32Places,
+    "format.float64_places" => FormatFloat64Places,
+    "string.byte_count" => StringByteCount,
+    "string.char_count" => StringCharCount,
+    "string.contains" => StringContains,
+    "string.starts_with" => StringStartsWith,
+    "string.ends_with" => StringEndsWith,
+    "literal.decode_text" => DecodeText,
+    "literal.decode_char" => DecodeChar,
+    "literal.decode_bytes" => DecodeBytes,
+    "grapheme.is_single" => GraphemeIsSingle,
+    "grapheme.of_checked" => GraphemeOf,
+    "grapheme.string" => GraphemeString,
+    "bytes.is_hex" => BytesIsHex,
+    "bytes.from_hex" => BytesFromHex,
+    "bytes.is_base64" => BytesIsBase64,
+    "bytes.from_base64" => BytesFromBase64,
+    "format.integer" => FormatInteger,
+    "format.float32" => FormatFloat32,
+    "format.float64" => FormatFloat64,
+    "format.quote_string" => QuoteString,
+    "format.quote_char" => QuoteChar,
+    "format.quote_bytes" => QuoteBytes,
+    "format.is_positional" => IsPositional,
+    "format.markdown_escape" => MarkdownEscape,
+    "format.ends_line" => EndsLine,
+    "literal.integer_fits" => IntegerFits,
+    "literal.integer_value" => IntegerValue,
+    "literal.float32_value" => Float32Value,
+    "literal.float64_value" => Float64Value,
+    "resource.find" => FindResource,
+    "resource.read" => ReadResource,
+    "resource.module" => ModuleCodeObject,
+    "reflect.fields" => ReflectFields,
+    "reflect.get" => ReflectGet,
+    "reflect.is_variant" => ReflectIsVariant,
+    "reflect.variants" => ReflectVariants,
+    "reflect.attributes" => ReflectAttributes,
+    "reflect.items_with" => ReflectItemsWith,
+    "control.throw" | "control.throw_report" => Throw,
+    "control.is" => TypeTest,
+    "type.widen" => Widen,
 }
 
 impl Intrinsic {
-    pub(crate) fn from_hook(hook: &str) -> Option<Self> {
-        Some(match hook {
-            "int64.add" => Self::AddInt64,
-            "int64.subtract" => Self::SubtractInt64,
-            "int64.multiply" => Self::MultiplyInt64,
-            "int64.divide" => Self::DivideInt64,
-            "int64.equals" => Self::EqualInt64,
-            "int64.less_than" => Self::LessInt64,
-            "int64.wrapping_add" => Self::WrappingAddInt64,
-            "int64.wrapping_subtract" => Self::WrappingSubtractInt64,
-            "int64.wrapping_multiply" => Self::WrappingMultiplyInt64,
-            "int64.checked_add" => Self::CheckedAddInt64,
-            "int64.checked_subtract" => Self::CheckedSubtractInt64,
-            "int64.checked_multiply" => Self::CheckedMultiplyInt64,
-            "uint64.add" => Self::AddUInt64,
-            "uint64.subtract" => Self::SubtractUInt64,
-            "uint64.multiply" => Self::MultiplyUInt64,
-            "uint64.divide" => Self::DivideUInt64,
-            "uint64.equals" => Self::EqualUInt64,
-            "uint64.less_than" => Self::LessUInt64,
-            "uint8.add" => Self::AddUInt8,
-            "uint8.subtract" => Self::SubtractUInt8,
-            "uint8.multiply" => Self::MultiplyUInt8,
-            "uint8.divide" => Self::DivideUInt8,
-            "uint8.equals" => Self::EqualUInt8,
-            "uint8.less_than" => Self::LessUInt8,
-            "float64.add" => Self::AddFloat64,
-            "float64.subtract" => Self::SubtractFloat64,
-            "float64.multiply" => Self::MultiplyFloat64,
-            "float64.divide" => Self::DivideFloat64,
-            "float64.equals" => Self::EqualFloat64,
-            "float64.less_than" => Self::LessFloat64,
-            "bool.equals" => Self::EqualBool,
-            "control.not" => Self::Not,
-            "string.concat" => Self::Concatenate,
-            "string.equals" => Self::EqualString,
-            "string.less_than" => Self::LessString,
-            "string.is_empty" => Self::StringIsEmpty,
-            "string_builder.new" => Self::BuilderNew,
-            "string_builder.append" => Self::BuilderAppend,
-            "string_builder.append_char" => Self::BuilderAppendChar,
-            "string_builder.byte_count" => Self::BuilderByteCount,
-            "string_builder.is_empty" => Self::BuilderIsEmpty,
-            "string_builder.clear" => Self::BuilderClear,
-            "string_builder.build" => Self::BuilderBuild,
-            "string.grapheme_count" => Self::StringGraphemeCount,
-            "string.lines" => Self::StringLines,
-            "string.split" => Self::StringSplit,
-            "string.trim" => Self::StringTrim,
-            "string.upper" => Self::StringUpper,
-            "string.lower" => Self::StringLower,
-            "char.upper" => Self::CharUpper,
-            "char.lower" => Self::CharLower,
-            "char.is_ascii" => Self::CharIsAscii,
-            "char.is_alphabetic" => Self::CharIsAlphabetic,
-            "char.is_numeric" => Self::CharIsNumeric,
-            "char.is_whitespace" => Self::CharIsWhitespace,
-            "char.scalar" => Self::CharScalar,
-            "format.pad" => Self::FormatPad,
-            "format.radix" => Self::FormatRadix,
-            "format.float32_places" => Self::FormatFloat32Places,
-            "format.float64_places" => Self::FormatFloat64Places,
-            "string.byte_count" => Self::StringByteCount,
-            "string.char_count" => Self::StringCharCount,
-            "string.contains" => Self::StringContains,
-            "string.starts_with" => Self::StringStartsWith,
-            "string.ends_with" => Self::StringEndsWith,
-            "literal.decode_text" => Self::DecodeText,
-            "literal.decode_char" => Self::DecodeChar,
-            "literal.decode_bytes" => Self::DecodeBytes,
-            "grapheme.is_single" => Self::GraphemeIsSingle,
-            "grapheme.of_checked" => Self::GraphemeOf,
-            "bytes.is_hex" => Self::BytesIsHex,
-            "bytes.from_hex" => Self::BytesFromHex,
-            "bytes.is_base64" => Self::BytesIsBase64,
-            "bytes.from_base64" => Self::BytesFromBase64,
-            "format.integer" => Self::FormatInteger,
-            "format.float32" => Self::FormatFloat32,
-            "format.float64" => Self::FormatFloat64,
-            "format.quote_string" => Self::QuoteString,
-            "format.quote_char" => Self::QuoteChar,
-            "format.quote_bytes" => Self::QuoteBytes,
-            "format.is_positional" => Self::IsPositional,
-            "format.markdown_escape" => Self::MarkdownEscape,
-            "format.ends_line" => Self::EndsLine,
-            "literal.integer_fits" => Self::IntegerFits,
-            "literal.integer_value" => Self::IntegerValue,
-            "literal.float32_value" => Self::Float32Value,
-            "literal.float64_value" => Self::Float64Value,
-            "resource.find" => Self::FindResource,
-            "resource.read" => Self::ReadResource,
-            "resource.module" => Self::ModuleCodeObject,
-            "reflect.fields" => Self::ReflectFields,
-            "reflect.get" => Self::ReflectGet,
-            "reflect.is_variant" => Self::ReflectIsVariant,
-            "reflect.variants" => Self::ReflectVariants,
-            "reflect.attributes" => Self::ReflectAttributes,
-            "reflect.items_with" => Self::ReflectItemsWith,
-            "control.throw" | "control.throw_report" => Self::Throw,
-            "control.is" => Self::TypeTest,
-            "type.widen" => Self::Widen,
-            "test.assert" => Self::Assert,
-            "test.assert_eq" => Self::AssertEq,
-            "test.assert_ne" => Self::AssertNe,
-            "test.check" => Self::Check,
-            "test.check_eq" => Self::CheckEq,
-            "test.check_ne" => Self::CheckNe,
-            "test.fail" => Self::Fail,
-            "test.expect_throws" => Self::ExpectThrows,
-            _ => return None,
-        })
-    }
-
-    /// Intrinsics whose execution needs the argument expressions (spans or deferred bodies),
-    /// not only evaluated values.
-    pub(crate) fn needs_expression_args(self) -> bool {
-        matches!(
-            self,
-            Self::Assert
-                | Self::AssertEq
-                | Self::AssertNe
-                | Self::Check
-                | Self::CheckEq
-                | Self::CheckNe
-                | Self::Fail
-                | Self::ExpectThrows
-        )
-    }
-
     pub(crate) fn reflection(self) -> Option<Reflection> {
         match self {
             Self::ReflectFields => Some(Reflection::Fields),
@@ -261,7 +246,6 @@ impl Intrinsic {
         resource: &ReadResource<'_>,
     ) -> Result<Value, ErrorKind> {
         match (self, arguments.as_slice()) {
-            (Self::Widen, [value]) => Ok(value.clone()),
             (Self::FindResource, [Value::String(name)]) => {
                 resource(name).ok_or_else(|| ErrorKind::MissingResource(name.clone()))?;
                 Ok(Value::Resource(nieve_base::Name::new(name)))
@@ -314,22 +298,8 @@ impl Intrinsic {
                     Value::Record { owner, .. } => Some(owner.name.to_string()),
                     _ => None,
                 };
-                Err(ErrorKind::Thrown {
-                    message,
-                    value: Box::new(value.clone()),
-                })
+                Err(ErrorKind::Thrown { message })
             }
-            (
-                Self::Assert
-                | Self::AssertEq
-                | Self::AssertNe
-                | Self::Check
-                | Self::CheckEq
-                | Self::CheckNe
-                | Self::Fail
-                | Self::ExpectThrows,
-                _,
-            ) => Err(ErrorKind::Unsupported),
             (Self::Not, [Value::Boolean(value)]) => Ok(Value::Boolean(!value)),
             (Self::DecodeText, [Value::TextLiteral(source)]) => {
                 crate::semantic::literals::string_value(source)
@@ -353,7 +323,9 @@ impl Intrinsic {
                 Ok(Value::Boolean(text.graphemes(true).count() == 1))
             }
             // A grapheme is held as its text; the type keeps it apart from `String`.
-            (Self::GraphemeOf, [Value::String(text)]) => Ok(Value::String(text.clone())),
+            (Self::GraphemeOf | Self::GraphemeString, [Value::String(text)]) => {
+                Ok(Value::String(text.clone()))
+            }
             (Self::BytesIsHex, [Value::String(text)]) => {
                 Ok(Value::Boolean(hex_bytes(text).is_some()))
             }
@@ -588,217 +560,8 @@ impl Intrinsic {
                 value.push_str(right);
                 Ok(Value::String(value))
             }
-            (operation, [left @ Value::Integer { .. }, right @ Value::Integer { .. }])
-                if operation.is_int64_binary() =>
-            {
-                operation.integer_binary(int64(left)?, int64(right)?)
-            }
-            (operation, [left @ Value::Integer { .. }, right @ Value::Integer { .. }])
-                if operation.is_uint64_binary() =>
-            {
-                operation.uint64_binary(uint64(left)?, uint64(right)?)
-            }
-            (operation, [left @ Value::Integer { .. }, right @ Value::Integer { .. }])
-                if operation.is_uint8_binary() =>
-            {
-                operation.uint8_binary(uint8(left)?, uint8(right)?)
-            }
-            (operation, [Value::Float(left), Value::Float(right)])
-                if operation.is_float64_binary() =>
-            {
-                operation.float64_binary(f64::from_bits(*left), f64::from_bits(*right))
-            }
             _ => Err(ErrorKind::Unsupported),
         }
-    }
-
-    fn is_int64_binary(self) -> bool {
-        matches!(
-            self,
-            Self::AddInt64
-                | Self::SubtractInt64
-                | Self::MultiplyInt64
-                | Self::DivideInt64
-                | Self::EqualInt64
-                | Self::LessInt64
-                | Self::WrappingAddInt64
-                | Self::WrappingSubtractInt64
-                | Self::WrappingMultiplyInt64
-                | Self::CheckedAddInt64
-                | Self::CheckedSubtractInt64
-                | Self::CheckedMultiplyInt64
-        )
-    }
-
-    fn is_uint64_binary(self) -> bool {
-        matches!(
-            self,
-            Self::AddUInt64
-                | Self::SubtractUInt64
-                | Self::MultiplyUInt64
-                | Self::DivideUInt64
-                | Self::EqualUInt64
-                | Self::LessUInt64
-        )
-    }
-
-    fn is_uint8_binary(self) -> bool {
-        matches!(
-            self,
-            Self::AddUInt8
-                | Self::SubtractUInt8
-                | Self::MultiplyUInt8
-                | Self::DivideUInt8
-                | Self::EqualUInt8
-                | Self::LessUInt8
-        )
-    }
-
-    fn is_float64_binary(self) -> bool {
-        matches!(
-            self,
-            Self::AddFloat64
-                | Self::SubtractFloat64
-                | Self::MultiplyFloat64
-                | Self::DivideFloat64
-                | Self::EqualFloat64
-                | Self::LessFloat64
-        )
-    }
-
-    fn integer_binary(self, left: i64, right: i64) -> Result<Value, ErrorKind> {
-        let value = match self {
-            Self::AddInt64 => left.checked_add(right),
-            Self::SubtractInt64 => left.checked_sub(right),
-            Self::MultiplyInt64 => left.checked_mul(right),
-            Self::DivideInt64 if right == 0 => return Err(ErrorKind::DivideByZero),
-            Self::DivideInt64 => left.checked_div(right),
-            Self::EqualInt64 => return Ok(Value::Boolean(left == right)),
-            Self::LessInt64 => return Ok(Value::Boolean(left < right)),
-            Self::WrappingAddInt64 => Some(left.wrapping_add(right)),
-            Self::WrappingSubtractInt64 => Some(left.wrapping_sub(right)),
-            Self::WrappingMultiplyInt64 => Some(left.wrapping_mul(right)),
-            Self::CheckedAddInt64 => {
-                return Ok(checked_int64(left.checked_add(right)));
-            }
-            Self::CheckedSubtractInt64 => {
-                return Ok(checked_int64(left.checked_sub(right)));
-            }
-            Self::CheckedMultiplyInt64 => {
-                return Ok(checked_int64(left.checked_mul(right)));
-            }
-            _ => return Err(ErrorKind::Unsupported),
-        }
-        .ok_or(ErrorKind::Overflow)?;
-        Ok(from_i64(value))
-    }
-
-    fn uint64_binary(self, left: u64, right: u64) -> Result<Value, ErrorKind> {
-        let value = match self {
-            Self::AddUInt64 => left.checked_add(right),
-            Self::SubtractUInt64 => left.checked_sub(right),
-            Self::MultiplyUInt64 => left.checked_mul(right),
-            Self::DivideUInt64 if right == 0 => return Err(ErrorKind::DivideByZero),
-            Self::DivideUInt64 => left.checked_div(right),
-            Self::EqualUInt64 => return Ok(Value::Boolean(left == right)),
-            Self::LessUInt64 => return Ok(Value::Boolean(left < right)),
-            _ => return Err(ErrorKind::Unsupported),
-        }
-        .ok_or(ErrorKind::Overflow)?;
-        Ok(from_u128(u128::from(value)))
-    }
-
-    fn uint8_binary(self, left: u8, right: u8) -> Result<Value, ErrorKind> {
-        let value = match self {
-            Self::AddUInt8 => left.checked_add(right),
-            Self::SubtractUInt8 => left.checked_sub(right),
-            Self::MultiplyUInt8 => left.checked_mul(right),
-            Self::DivideUInt8 if right == 0 => return Err(ErrorKind::DivideByZero),
-            Self::DivideUInt8 => left.checked_div(right),
-            Self::EqualUInt8 => return Ok(Value::Boolean(left == right)),
-            Self::LessUInt8 => return Ok(Value::Boolean(left < right)),
-            _ => return Err(ErrorKind::Unsupported),
-        }
-        .ok_or(ErrorKind::Overflow)?;
-        Ok(from_u128(u128::from(value)))
-    }
-
-    fn float64_binary(self, left: f64, right: f64) -> Result<Value, ErrorKind> {
-        match self {
-            Self::AddFloat64 => Ok(Value::Float((left + right).to_bits())),
-            Self::SubtractFloat64 => Ok(Value::Float((left - right).to_bits())),
-            Self::MultiplyFloat64 => Ok(Value::Float((left * right).to_bits())),
-            Self::DivideFloat64 => Ok(Value::Float((left / right).to_bits())),
-            Self::EqualFloat64 => Ok(Value::Boolean(left == right)),
-            Self::LessFloat64 => Ok(Value::Boolean(left < right)),
-            _ => Err(ErrorKind::Unsupported),
-        }
-    }
-}
-
-fn int64(value: &Value) -> Result<i64, ErrorKind> {
-    let Value::Integer {
-        negative,
-        magnitude,
-    } = *value
-    else {
-        return Err(ErrorKind::Unsupported);
-    };
-    signed_int64(negative, magnitude).ok_or(ErrorKind::Overflow)
-}
-
-fn uint64(value: &Value) -> Result<u64, ErrorKind> {
-    let Value::Integer {
-        negative,
-        magnitude,
-    } = *value
-    else {
-        return Err(ErrorKind::Unsupported);
-    };
-    if negative && magnitude != 0 {
-        return Err(ErrorKind::Overflow);
-    }
-    u64::try_from(magnitude).ok().ok_or(ErrorKind::Overflow)
-}
-
-fn uint8(value: &Value) -> Result<u8, ErrorKind> {
-    let Value::Integer {
-        negative,
-        magnitude,
-    } = *value
-    else {
-        return Err(ErrorKind::Unsupported);
-    };
-    if negative && magnitude != 0 {
-        return Err(ErrorKind::Overflow);
-    }
-    u8::try_from(magnitude).ok().ok_or(ErrorKind::Overflow)
-}
-
-fn from_i64(value: i64) -> Value {
-    Value::Integer {
-        negative: value < 0,
-        magnitude: value.unsigned_abs().into(),
-    }
-}
-
-fn from_u128(magnitude: u128) -> Value {
-    Value::Integer {
-        negative: false,
-        magnitude,
-    }
-}
-
-fn checked_int64(value: Option<i64>) -> Value {
-    match value {
-        Some(value) => Value::Variant {
-            name: Name::new("Some"),
-            arguments: vec![(None, from_i64(value))],
-        },
-        None => Value::Variant {
-            name: Name::new("None"),
-            arguments: Vec::new(),
-        },
     }
 }
 

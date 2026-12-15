@@ -1,0 +1,7 @@
+function recurse(_ n: Int) -> Int {
+    add(1, recurse(add(n, 1)))
+}
+
+function main() -> Int {
+    recurse(0)
+}

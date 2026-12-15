@@ -40,7 +40,7 @@ counterparts. `UInt` aliases `UInt64` and `Byte` aliases `UInt8`. The floating-p
 ## Arithmetic overflow
 
 Default `add`, `subtract`, and `multiply` on `Int` (and on `UInt` / `Byte`) trap on overflow: a
-defect at compile time and a run failure in the interpreter. Division by zero is the same kind of
+defect at compile time and a run failure on FuseVM. Division by zero is the same kind of
 defect. Import `wrapping_add`, `wrapping_subtract`, and `wrapping_multiply` from `nv::op` when
 two's-complement wrap is intended, or `checked_add` / `checked_subtract` / `checked_multiply` when
 the result should be `Option` (`.None` on overflow). `Float` arithmetic follows IEEE rules and does

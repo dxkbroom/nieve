@@ -1,0 +1,36 @@
+status 0
+[
+  {
+    "fails": false,
+    "file": "reporting_tests.nv",
+    "function": "condition_details",
+    "id": "reporting_tests.nv::condition_details",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "reporting_tests.nv",
+    "function": "equality_details",
+    "id": "reporting_tests.nv::equality_details",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "reporting_tests.nv",
+    "function": "soft_details",
+    "id": "reporting_tests.nv::soft_details",
+    "only": false,
+    "todo": false
+  },
+  {
+    "fails": false,
+    "file": "reporting_tests.nv",
+    "function": "explicit_failure",
+    "id": "reporting_tests.nv::explicit_failure",
+    "only": false,
+    "todo": false
+  }
+]
+stderr

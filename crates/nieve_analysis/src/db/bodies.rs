@@ -34,18 +34,22 @@ fn body_source<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<BodySo
     Some(BodySource { file, item, path })
 }
 
-/// Absolute file offset of the item that owns `function`'s body, for mapping item-relative spans.
-pub(crate) fn body_item_start(db: &dyn Db, function: FunctionId<'_>) -> Option<usize> {
-    let source = body_source(db, function)?;
-    item_start(db, source.file, source.item)
-}
-
 #[salsa::tracked(returns(copy))]
 fn template_file<'db>(db: &'db dyn Db, function: FunctionId<'db>) -> Option<usize> {
     match body_source(db, function)?.path {
         NodePath::Derived { template_file, .. } => Some(template_file),
         _ => None,
     }
+}
+
+/// The source text and item offset used to report VM diagnostics.
+pub fn function_run_source<'db>(
+    db: &'db dyn Db,
+    function: FunctionId<'db>,
+) -> Option<(usize, &'db str)> {
+    let source = body_source(db, function)?;
+    let offset = item_start(db, source.file, source.item)?;
+    Some((offset, source.file.text(db)))
 }
 
 /// The body syntax of a callable, in coordinates relative to its owning item. Missing when the

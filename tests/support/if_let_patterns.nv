@@ -1,0 +1,38 @@
+#![scope::import(sys::io, members: [println])]
+
+enum Inner { Number(Int), Empty }
+enum Outer { Wrapped(Inner), Stop }
+
+function inspect(_ outer: Outer) -> Int {
+    match outer {
+        .Wrapped(.Number(value)) if less_than(0, value) -> value,
+        .Wrapped(..) -> 0,
+        .Stop -> 1,
+    }
+}
+
+function main() -> Unit {
+    println(inspect(Outer::Wrapped(Inner::Number(4))));
+    println(inspect(Outer::Wrapped(Inner::Number(subtract(0, 8)))));
+    println(inspect(Outer::Stop));
+    println(classify(Left::Shared));
+    println(classify(Right::Shared));
+    let possible: Option<Int> = .Some(9);
+    if let .Some(value) = possible {
+        println(value);
+    };
+    match "text" {
+        "text" -> println("match"),
+        _ -> println("miss"),
+    };
+}
+
+enum Left { Shared }
+enum Right { Shared }
+
+function classify(_ value: Left | Right) -> Int {
+    match value {
+        Left::Shared -> 20,
+        Right::Shared -> 30,
+    }
+}

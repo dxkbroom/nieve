@@ -4,109 +4,262 @@ use std::ops::Range;
 
 use nieve_base::Name;
 use nieve_ir::hir::{
-    HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirParam, HirPattern,
-    HirPatternField, HirStmt,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirIterator, HirLiteral, HirMatchArm,
+    HirParam, HirPattern, HirPatternField, HirPlace, HirStmt,
 };
 use smol_str::SmolStr;
 
-use super::expression_span;
-use super::model::{FunctionInfo, SemanticModel};
+use super::model::{BodyKey, DefKey, FunctionInfo, ItemKey, ItemKind, SemanticModel};
+use super::{FunctionSignature, expression_span};
 use crate::ast::{self, BindingKind, Expr, JumpKind, Statement};
+use crate::eval::{self, Value};
+
+type LoweringModels<'a> = (
+    &'a SemanticModel,
+    Option<(&'a [ast::Parameter], &'a SemanticModel)>,
+);
 
 /// Build HIR from a resolved body and its declaration metadata.
 pub(crate) fn lower_function(
-    name: Name,
-    signature: String,
+    symbol: Name,
+    signature: &FunctionSignature,
     info: &FunctionInfo,
     block: &ast::Block,
-    model: &SemanticModel,
+    (model, defaults): LoweringModels<'_>,
+    evaluate: &eval::Evaluate<'_>,
+    resolve_target: &mut dyn FnMut(BodyKey) -> Option<HirCallTarget>,
 ) -> HirFunction {
+    let mut context = Lowering {
+        model,
+        record_owner: info.owner.map(|owner| owner.name),
+        evaluate,
+        resolve_target,
+    };
     let parameters = info
         .parameters
         .iter()
-        .map(|parameter| HirParam {
+        .enumerate()
+        .map(|(index, parameter)| HirParam {
             name: parameter.binding.as_ref().map(|binding| binding.text),
             label: parameter.label,
             mutable: parameter.mutable,
+            default: defaults.and_then(|(parameters, model)| {
+                let expression = parameters.get(index)?.default.as_ref()?;
+                Some(Box::new(lower_expr(
+                    expression,
+                    &mut Lowering {
+                        model,
+                        record_owner: context.record_owner,
+                        evaluate: context.evaluate,
+                        resolve_target: context.resolve_target,
+                    },
+                )))
+            }),
         })
         .collect();
-    let body = lower_block(block, model);
+    let body = lower_block(block, &mut context);
     HirFunction {
-        name,
-        signature,
+        name: Name::new(signature.name.as_deref().unwrap_or("_")),
+        symbol,
+        signature: signature.declared_type.clone(),
         parameters,
         body,
     }
 }
 
-fn lower_block(block: &ast::Block, model: &SemanticModel) -> HirExpr {
+struct Lowering<'a> {
+    model: &'a SemanticModel,
+    record_owner: Option<Name>,
+    evaluate: &'a eval::Evaluate<'a>,
+    resolve_target: &'a mut dyn FnMut(BodyKey) -> Option<HirCallTarget>,
+}
+
+fn lower_block(block: &ast::Block, context: &mut Lowering<'_>) -> HirExpr {
     let statements = block
         .statements
         .iter()
-        .map(|statement| lower_stmt(statement, model))
+        .map(|statement| lower_stmt(statement, context))
         .collect();
     let tail = block
         .tail
         .as_ref()
-        .map(|expression| Box::new(lower_expr(expression, model)));
+        .map(|expression| Box::new(lower_expr(expression, context)));
     HirExpr {
         span: block.span.clone(),
         kind: HirExprKind::Block { statements, tail },
     }
 }
 
-fn lower_stmt(statement: &Statement, model: &SemanticModel) -> HirStmt {
+fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
     match statement {
         Statement::Binding(binding) if binding.pattern.is_none() => {
             match (binding.name.as_ref(), binding.value.as_ref()) {
                 (Some(name), Some(value)) => HirStmt::Bind {
                     name: name.text,
                     mutable: binding.kind == BindingKind::Var,
-                    value: lower_expr(value, model),
+                    value: lower_expr(value, context),
                 },
                 _ => HirStmt::Unsupported(SmolStr::new_static("incomplete binding")),
             }
         }
         Statement::Assignment {
-            target: Some(Expr::Name(name)),
+            target: Some(target),
             value: Some(value),
             ..
-        } => HirStmt::Assign {
-            name: name.text,
-            value: lower_expr(value, model),
+        } => match lower_place(target) {
+            Some(place) => HirStmt::Assign {
+                place,
+                value: lower_expr(value, context),
+            },
+            None => HirStmt::Unsupported("assignment target".into()),
         },
         Statement::Expression {
             value: Some(value), ..
-        } => HirStmt::Evaluate(lower_expr(value, model)),
+        } => HirStmt::Evaluate(lower_expr(value, context)),
         Statement::While(loop_) if loop_.label.is_none() && loop_.pattern.is_none() => {
             match &loop_.condition {
                 Some(condition) => HirStmt::While {
-                    condition: lower_expr(condition, model),
-                    body: lower_block(&loop_.body, model),
+                    condition: lower_expr(condition, context),
+                    body: lower_block(&loop_.body, context),
                 },
                 None => HirStmt::Unsupported(SmolStr::new_static("while without condition")),
             }
         }
         Statement::For(loop_) if loop_.label.is_none() => match (&loop_.pattern, &loop_.iterable) {
-            (
-                Some(ast::Pattern {
-                    kind: ast::PatternKind::Bind(name),
-                    alias: None,
-                    ..
-                }),
-                Some(iterable),
-            ) => HirStmt::For {
-                name: name.text,
-                iterable: lower_expr(iterable, model),
-                body: lower_block(&loop_.body, model),
-            },
+            (Some(pattern), Some(iterable)) => {
+                let span = expression_span(iterable);
+                let mut methods = context
+                    .model
+                    .effects
+                    .iter()
+                    .filter(|call| call.span == span && call.target.value_errors.is_some())
+                    .map(|call| call.target.id)
+                    .filter_map(|key| (context.resolve_target)(key))
+                    .collect::<Vec<_>>();
+                let iterator = match methods.pop() {
+                    Some(HirCallTarget::Intrinsic(hook)) if hook == "collection.next" => None,
+                    Some(next) => Some(HirIterator {
+                        open: methods.pop(),
+                        next,
+                    }),
+                    None => None,
+                };
+                HirStmt::For {
+                    pattern: lower_pattern(pattern, context.model),
+                    iterable: lower_expr(iterable, context),
+                    iterator,
+                    body: lower_block(&loop_.body, context),
+                }
+            }
             _ => HirStmt::Unsupported(SmolStr::new_static("for pattern")),
         },
         _ => HirStmt::Unsupported(SmolStr::new_static("statement")),
     }
 }
 
-fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
+fn lower_place(expression: &Expr) -> Option<HirPlace> {
+    match expression {
+        Expr::Name(name) => Some(HirPlace {
+            local: name.text,
+            fields: Vec::new(),
+        }),
+        Expr::Field { base, name, .. } => {
+            let mut place = lower_place(base)?;
+            place.fields.push(name.text);
+            Some(place)
+        }
+        Expr::Borrow { target, .. } => lower_place(target),
+        _ => None,
+    }
+}
+
+fn resolved_variant(model: &SemanticModel, name: &ast::Text) -> Option<(Name, Name)> {
+    model.references.iter().find_map(|reference| {
+        if reference.span.end != name.span.end || reference.span.start < name.span.start {
+            return None;
+        }
+        match reference.target {
+            DefKey::Variant { name, owner } => Some((name, enum_owner(owner))),
+            DefKey::Item(owner) if owner.kind == ItemKind::Enum => name
+                .text
+                .as_str()
+                .rsplit_once("::")
+                .map(|(_, name)| (Name::new(name), enum_owner(owner))),
+            _ => None,
+        }
+    })
+}
+
+fn enum_owner(owner: ItemKey) -> Name {
+    Name::new(&format!(
+        "{}::{}#{}",
+        owner.file.index(),
+        owner.name,
+        owner.ordinal
+    ))
+}
+
+fn evaluated_literal(value: Value) -> Option<HirLiteral> {
+    match value {
+        Value::Integer {
+            negative,
+            magnitude,
+        } => crate::eval::runtime_integer(negative, magnitude),
+        Value::Unit => Some(HirLiteral::Unit),
+        Value::Boolean(value) => Some(HirLiteral::Bool(value)),
+        Value::Float(bits) => Some(HirLiteral::Float(f64::from_bits(bits).to_string().into())),
+        Value::Char(value) => Some(HirLiteral::Char(value)),
+        Value::Bytes(value) => Some(HirLiteral::Bytes(value)),
+        Value::String(value) => Some(HirLiteral::String(value.into())),
+        _ => None,
+    }
+}
+
+fn evaluated_value(value: Value, span: &Range<usize>) -> Option<HirExprKind> {
+    let materialize = |value| {
+        Some(HirExpr {
+            span: span.clone(),
+            kind: evaluated_value(value, span)?,
+        })
+    };
+    let variant = |owner: Option<ItemKey>, name, arguments: Vec<_>| {
+        Some(HirExprKind::Variant {
+            name,
+            owner: owner.map(enum_owner),
+            fields: arguments
+                .into_iter()
+                .map(|(label, value)| Some((label, materialize(value)?)))
+                .collect::<Option<_>>()?,
+        })
+    };
+    Some(match value {
+        Value::Record { owner, fields } => HirExprKind::Record {
+            type_name: Some(owner.name.as_str().into()),
+            fields: fields
+                .into_iter()
+                .map(|(name, value)| Some((name, materialize(value)?)))
+                .collect::<Option<_>>()?,
+        },
+        Value::List(values) => HirExprKind::List {
+            items: values.into_iter().map(materialize).collect::<Option<_>>()?,
+        },
+        Value::Map(values) => HirExprKind::Map {
+            entries: values
+                .into_iter()
+                .map(|(key, value)| Some((materialize(key)?, materialize(value)?)))
+                .collect::<Option<_>>()?,
+        },
+        Value::Variant { name, arguments } => return variant(None, name, arguments),
+        Value::TypedVariant {
+            owner,
+            name,
+            arguments,
+        } => return variant(Some(owner), name, arguments),
+        scalar => HirExprKind::Literal(evaluated_literal(scalar)?),
+    })
+}
+
+fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
     let span = expression_span(expression);
     let kind = match expression {
         Expr::Unit(_) => HirExprKind::Literal(HirLiteral::Unit),
@@ -115,14 +268,116 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
         }
         Expr::Integer(literal) => HirExprKind::Literal(HirLiteral::Int(literal.text.clone())),
         Expr::Float(literal) => HirExprKind::Literal(HirLiteral::Float(literal.text.clone())),
+        Expr::Char(literal) | Expr::Byte(literal) | Expr::Bytes(literal) => {
+            use super::literals::Decoded;
+            match super::literals::decode(&literal.text) {
+                Ok(Decoded::Char(value)) => HirExprKind::Literal(HirLiteral::Char(value)),
+                Ok(Decoded::Byte(value)) => {
+                    HirExprKind::Literal(HirLiteral::Int(value.to_string().into()))
+                }
+                Ok(Decoded::Bytes(value)) => HirExprKind::Literal(HirLiteral::Bytes(value)),
+                _ => HirExprKind::Unsupported(SmolStr::new_static("malformed literal")),
+            }
+        }
+        Expr::TypedLiteral { .. } | Expr::TypedText { .. } => context
+            .model
+            .literal_calls
+            .get(&span)
+            .and_then(|call| (context.evaluate)(call.expression(span.clone())).ok())
+            .and_then(|value| evaluated_value(value, &span))
+            .unwrap_or_else(|| HirExprKind::Unsupported("typed literal".into())),
         // Decode escapes, raw and multiline forms the same way the evaluator does; an interpolated
         // string has no single value and stays unsupported rather than printing its source.
         Expr::String(literal) => match super::literals::string_value(&literal.text) {
             Some(text) => HirExprKind::Literal(HirLiteral::String(text.into())),
             None => HirExprKind::Unsupported(SmolStr::new_static("interpolated string")),
         },
-        Expr::Name(name) => HirExprKind::Local(name.text),
-        Expr::Block(block) => return lower_block(block, model),
+        Expr::Name(name) => match resolved_variant(context.model, name) {
+            Some((name, owner)) => HirExprKind::Variant {
+                name,
+                owner: Some(owner),
+                fields: Vec::new(),
+            },
+            None => {
+                let reference = context
+                    .model
+                    .references
+                    .iter()
+                    .find(|reference| reference.span == name.span)
+                    .map(|reference| reference.target);
+                if let Some(DefKey::Item(key)) = reference
+                    && key.kind == ItemKind::Constant
+                {
+                    let constant = crate::eval::Expression {
+                        span: span.clone(),
+                        kind: crate::eval::Kind::Local(name.text, reference),
+                    };
+                    let value = (context.evaluate)(constant)
+                        .ok()
+                        .and_then(|value| evaluated_value(value, &span));
+                    return HirExpr {
+                        span,
+                        kind: value
+                            .unwrap_or_else(|| HirExprKind::Unsupported("constant value".into())),
+                    };
+                }
+                let function = match reference {
+                    Some(DefKey::Function(key)) => Some(BodyKey::Function(key)),
+                    _ => None,
+                };
+                match function.and_then(|key| (context.resolve_target)(key)) {
+                    Some(HirCallTarget::Function {
+                        symbol, mutable, ..
+                    }) if mutable.is_empty() => HirExprKind::Literal(HirLiteral::Function(symbol)),
+                    Some(_) => HirExprKind::Unsupported("function value".into()),
+                    None => HirExprKind::Local(name.text),
+                }
+            }
+        },
+        Expr::Borrow { target, .. } => return lower_expr(target, context),
+        Expr::InterpolationText {
+            literal,
+            holes,
+            index,
+            ..
+        } => {
+            match super::literals::interpolation_parts(&literal.text, holes)
+                .ok()
+                .and_then(|parts| parts.get(*index).cloned())
+            {
+                Some(part) => HirExprKind::Literal(HirLiteral::String(part.into())),
+                None => HirExprKind::Unsupported("interpolation segment".into()),
+            }
+        }
+
+        Expr::Block(block) => return lower_block(block, context),
+        Expr::If {
+            condition,
+            pattern: Some(pattern),
+            then_branch,
+            else_branch,
+            ..
+        } => HirExprKind::Match {
+            scrutinee: Box::new(lower_expr(condition, context)),
+            arms: vec![
+                HirMatchArm {
+                    pattern: lower_pattern(pattern, context.model),
+                    guard: None,
+                    body: lower_block(then_branch, context),
+                },
+                HirMatchArm {
+                    pattern: HirPattern::Wildcard,
+                    guard: None,
+                    body: else_branch
+                        .as_deref()
+                        .map(|block| lower_block(block, context))
+                        .unwrap_or_else(|| HirExpr {
+                            span: span.clone(),
+                            kind: HirExprKind::Literal(HirLiteral::Unit),
+                        }),
+                },
+            ],
+        },
         Expr::If {
             condition,
             pattern: None,
@@ -130,29 +385,29 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
             else_branch,
             ..
         } => HirExprKind::If {
-            condition: Box::new(lower_expr(condition, model)),
-            then_branch: Box::new(lower_block(then_branch, model)),
+            condition: Box::new(lower_expr(condition, context)),
+            then_branch: Box::new(lower_block(then_branch, context)),
             else_branch: else_branch
                 .as_deref()
-                .map(|block| Box::new(lower_block(block, model))),
+                .map(|block| Box::new(lower_block(block, context))),
         },
         Expr::Match {
             scrutinee, arms, ..
         } => HirExprKind::Match {
-            scrutinee: Box::new(lower_expr(scrutinee, model)),
+            scrutinee: Box::new(lower_expr(scrutinee, context)),
             arms: arms
                 .iter()
                 .map(|arm| HirMatchArm {
                     pattern: arm
                         .pattern
                         .as_ref()
-                        .map(lower_pattern)
+                        .map(|pattern| lower_pattern(pattern, context.model))
                         .unwrap_or(HirPattern::Wildcard),
-                    guard: arm.guard.as_ref().map(|guard| lower_expr(guard, model)),
+                    guard: arm.guard.as_ref().map(|guard| lower_expr(guard, context)),
                     body: arm
                         .value
                         .as_ref()
-                        .map(|value| lower_expr(value, model))
+                        .map(|value| lower_expr(value, context))
                         .unwrap_or_else(|| HirExpr {
                             span: arm.span.clone(),
                             kind: HirExprKind::Unsupported(SmolStr::new_static("empty match arm")),
@@ -167,7 +422,7 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
         } => HirExprKind::Return {
             value: value
                 .as_ref()
-                .map(|value| Box::new(lower_expr(value, model))),
+                .map(|value| Box::new(lower_expr(value, context))),
         },
         Expr::Lambda {
             parameters, body, ..
@@ -178,25 +433,45 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
                 .collect();
             HirExprKind::Lambda {
                 parameters,
-                body: Box::new(lower_block(body, model)),
+                body: Box::new(lower_block(body, context)),
                 // Capture analysis is still shallow: empty means "no free locals
                 // recorded yet"; the IR/chunk stages refuse unmarked captures.
                 captures: Vec::new(),
             }
         }
         Expr::Construct { arguments, .. } => HirExprKind::Record {
-            type_name: None,
-            fields: lower_labeled_fields(arguments, model),
+            type_name: context.record_owner.map(|name| name.as_str().into()),
+            fields: lower_labeled_fields(arguments, context),
         },
         Expr::VariantShorthand {
             name, arguments, ..
         } => HirExprKind::Variant {
             name: name.text,
+            owner: resolved_variant(context.model, name).map(|(_, owner)| owner),
             fields: arguments
                 .as_ref()
-                .map(|arguments| lower_optional_labeled_fields(arguments, model))
+                .map(|arguments| lower_optional_labeled_fields(arguments, context))
                 .unwrap_or_default(),
         },
+        Expr::Collection {
+            entries: true,
+            items,
+            ..
+        } => {
+            let entries = items
+                .iter()
+                .map(|item| {
+                    Some((
+                        lower_expr(item.key.as_ref()?, context),
+                        lower_expr(&item.value, context),
+                    ))
+                })
+                .collect::<Option<_>>();
+            entries.map_or_else(
+                || HirExprKind::Unsupported("map entry without a key".into()),
+                |entries| HirExprKind::Map { entries },
+            )
+        }
         Expr::Collection {
             entries: false,
             items,
@@ -205,7 +480,7 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
             items: items
                 .iter()
                 .filter(|item| item.key.is_none())
-                .map(|item| lower_expr(&item.value, model))
+                .map(|item| lower_expr(&item.value, context))
                 .collect(),
         },
         Expr::Call {
@@ -213,48 +488,180 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
             arguments,
             ..
         } => {
-            // `try(expr)` is a compiler-recognized call; keep it first-class so
-            // IR can attach a typed error edge instead of a plain call.
-            if let Expr::Name(name) = callee.as_ref()
-                && name.text.as_str() == "try"
-                && arguments.len() == 1
-                && let Some(ast::Argument {
-                    value: Some(body), ..
-                }) = arguments.first()
+            if let Expr::Name(callee) = callee.as_ref()
+                && let Some((name, owner)) = resolved_variant(context.model, callee)
             {
                 return HirExpr {
                     span,
-                    kind: HirExprKind::Try {
-                        body: Box::new(lower_expr(body, model)),
+                    kind: HirExprKind::Variant {
+                        name,
+                        owner: Some(owner),
+                        fields: lower_optional_labeled_fields(arguments, context),
                     },
                 };
             }
-            let mut args = Vec::new();
-            let (callee_span, callee_name) = match callee.as_ref() {
-                Expr::Name(name) => (name.span.clone(), Some(name.text)),
+            let (callee_span, callee_name, receiver) = match callee.as_ref() {
+                Expr::Name(name) => (name.span.clone(), Some(name.text), None),
                 Expr::Field { name, base, .. } => {
-                    if model
+                    let receiver = context
+                        .model
                         .calls
                         .iter()
                         .any(|call| call.span == name.span && call.implicit_receiver)
-                    {
-                        args.push(lower_expr(base, model));
-                    }
-                    (name.span.clone(), Some(name.text))
+                        .then_some(base.as_ref());
+                    (name.span.clone(), Some(name.text), receiver)
                 }
-                other => (expression_span(other), None),
+                other => (expression_span(other), None, None),
             };
-            for argument in arguments {
-                if let Some(value) = &argument.value
-                    && !matches!(value, Expr::DefaultArgument(_))
-                {
-                    args.push(lower_expr(value, model));
-                }
+            if let Some(DefKey::Item(owner)) = context
+                .model
+                .references
+                .iter()
+                .find(|reference| reference.span == callee_span)
+                .map(|reference| reference.target)
+                && owner.kind == ItemKind::Struct
+                && arguments
+                    .iter()
+                    .all(|argument| argument.label.is_some() && argument.value.is_some())
+            {
+                return HirExpr {
+                    span,
+                    kind: HirExprKind::Record {
+                        type_name: Some(owner.name.as_str().into()),
+                        fields: lower_labeled_fields(arguments, context),
+                    },
+                };
             }
-            // Enum / struct construction through a path call stays a Call when
-            // the checker filled a constructor signature; VariantShorthand covers
-            // `.Name(...)` form. Path-style `Shape::Square(...)` is still Call.
-            let (target, effects) = call_info(model, &callee_span, callee_name);
+            let (signature, effects) = call_info(context.model, &callee_span, callee_name);
+            let resolved = context
+                .model
+                .calls
+                .iter()
+                .find(|call| call.span == callee_span && call.target.value_errors.is_none())
+                .map(|call| call.target.id)
+                .or_else(|| {
+                    context
+                        .model
+                        .effects
+                        .iter()
+                        .chain(&context.model.in_place_effects)
+                        .find(|call| call.span == span && call.target.value_errors.is_none())
+                        .map(|call| call.target.id)
+                })
+                .or_else(|| {
+                    context.model.references.iter().find_map(|reference| {
+                        if reference.span == callee_span
+                            && let DefKey::Function(key) = reference.target
+                        {
+                            Some(BodyKey::Function(key))
+                        } else {
+                            None
+                        }
+                    })
+                });
+            let target = resolved
+                .and_then(|target| (context.resolve_target)(target))
+                .or_else(|| {
+                    let Expr::Name(name) = callee.as_ref() else {
+                        return None;
+                    };
+                    context
+                        .model
+                        .effects
+                        .iter()
+                        .chain(&context.model.in_place_effects)
+                        .any(|call| call.span == span && call.target.value_errors.is_some())
+                        .then_some(HirCallTarget::Dynamic(name.text))
+                })
+                .unwrap_or(HirCallTarget::Unsupported(signature));
+            if let HirCallTarget::Intrinsic(hook) = &target
+                && matches!(
+                    hook.as_str(),
+                    "control.try" | "control.try_report" | "test.expect_throws"
+                )
+                && let [argument] = arguments.as_slice()
+                && let Some(action) = &argument.value
+            {
+                let body = match action {
+                    Expr::Lambda {
+                        parameters, body, ..
+                    } if parameters.is_empty() => lower_block(body, context),
+                    Expr::Name(name) => match context
+                        .model
+                        .references
+                        .iter()
+                        .find(|reference| reference.span == name.span)
+                        .map(|reference| reference.target)
+                    {
+                        Some(DefKey::Function(key)) => HirExpr {
+                            span: name.span.clone(),
+                            kind: HirExprKind::Call {
+                                target: (context.resolve_target)(BodyKey::Function(key))
+                                    .unwrap_or_else(|| {
+                                        HirCallTarget::Unsupported(name.text.to_string())
+                                    }),
+                                arguments: Vec::new(),
+                                effects: Vec::new(),
+                            },
+                        },
+                        _ => lower_expr(action, context),
+                    },
+                    _ => lower_expr(action, context),
+                };
+                return HirExpr {
+                    span,
+                    kind: HirExprKind::Try {
+                        body: Box::new(body),
+                        expect_throw: hook == "test.expect_throws",
+                        report: hook == "control.try_report",
+                    },
+                };
+            }
+            let source_args: Vec<_> = receiver
+                .into_iter()
+                .map(Some)
+                .chain(arguments.iter().map(|argument| argument.value.as_ref()))
+                .collect();
+            let args = if let HirCallTarget::Function {
+                parameter_count, ..
+            } = &target
+            {
+                let slots = context
+                    .model
+                    .calls
+                    .iter()
+                    .find(|call| call.span == callee_span && call.slots.len() == source_args.len())
+                    .map(|call| call.slots.clone())
+                    .unwrap_or_else(|| (0..source_args.len()).collect());
+                let mut args = vec![
+                    HirExpr {
+                        span: span.clone(),
+                        kind: HirExprKind::Literal(HirLiteral::Omitted),
+                    };
+                    *parameter_count
+                ];
+                for (slot, source) in slots.into_iter().zip(source_args) {
+                    let Some(destination) = args.get_mut(slot) else {
+                        return HirExpr {
+                            span,
+                            kind: HirExprKind::Unsupported("invalid argument slot".into()),
+                        };
+                    };
+                    if let Some(source) = source
+                        && !matches!(source, Expr::DefaultArgument(_))
+                    {
+                        *destination = lower_expr(source, context);
+                    }
+                }
+                args
+            } else {
+                source_args
+                    .into_iter()
+                    .flatten()
+                    .filter(|source| !matches!(source, Expr::DefaultArgument(_)))
+                    .map(|source| lower_expr(source, context))
+                    .collect()
+            };
             HirExprKind::Call {
                 target,
                 arguments: args,
@@ -262,7 +669,7 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
             }
         }
         Expr::Field { base, name, .. } => HirExprKind::Field {
-            base: Box::new(lower_expr(base, model)),
+            base: Box::new(lower_expr(base, context)),
             name: name.text,
         },
         Expr::Pipeline { left, stage, .. } => match stage.as_ref() {
@@ -285,7 +692,7 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
                         type_arguments: type_arguments.clone(),
                         arguments: rewritten_args,
                     },
-                    model,
+                    context,
                 );
             }
             _ => HirExprKind::Unsupported(SmolStr::new_static("pipeline stage")),
@@ -295,8 +702,8 @@ fn lower_expr(expression: &Expr, model: &SemanticModel) -> HirExpr {
     HirExpr { span, kind }
 }
 
-fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
-    match &pattern.kind {
+fn lower_pattern(pattern: &ast::Pattern, model: &SemanticModel) -> HirPattern {
+    let matched = match &pattern.kind {
         ast::PatternKind::Wildcard => HirPattern::Wildcard,
         ast::PatternKind::Bind(name) => HirPattern::Bind(name.text),
         ast::PatternKind::Unit => HirPattern::Literal(HirLiteral::Unit),
@@ -314,7 +721,14 @@ fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
             rest,
             ..
         } => HirPattern::Variant {
-            name: name.text,
+            owner: resolved_variant(model, name).map(|(_, owner)| owner),
+            name: Name::new(
+                name.text
+                    .as_str()
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or(name.text.as_str()),
+            ),
             fields: arguments
                 .as_ref()
                 .map(|arguments| {
@@ -325,7 +739,7 @@ fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
                             pattern: argument
                                 .pattern
                                 .as_ref()
-                                .map(lower_pattern)
+                                .map(|pattern| lower_pattern(pattern, model))
                                 .unwrap_or(HirPattern::Wildcard),
                         })
                         .collect()
@@ -334,30 +748,41 @@ fn lower_pattern(pattern: &ast::Pattern) -> HirPattern {
             rest: *rest,
         },
         ast::PatternKind::Path(name) => HirPattern::Variant {
-            name: name.text,
+            owner: resolved_variant(model, name).map(|(_, owner)| owner),
+            name: Name::new(
+                name.text
+                    .as_str()
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or(name.text.as_str()),
+            ),
             fields: Vec::new(),
             rest: false,
         },
+    };
+    match &pattern.alias {
+        Some(alias) => HirPattern::Alias(alias.text, Box::new(matched)),
+        None => matched,
     }
 }
 
 fn lower_labeled_fields(
     arguments: &[ast::Argument],
-    model: &SemanticModel,
+    context: &mut Lowering<'_>,
 ) -> Vec<(Name, HirExpr)> {
     arguments
         .iter()
         .filter_map(|argument| {
             let label = argument.label.as_ref()?.text;
             let value = argument.value.as_ref()?;
-            Some((label, lower_expr(value, model)))
+            Some((label, lower_expr(value, context)))
         })
         .collect()
 }
 
 fn lower_optional_labeled_fields(
     arguments: &[ast::Argument],
-    model: &SemanticModel,
+    context: &mut Lowering<'_>,
 ) -> Vec<(Option<Name>, HirExpr)> {
     arguments
         .iter()
@@ -365,7 +790,7 @@ fn lower_optional_labeled_fields(
             let value = argument.value.as_ref()?;
             Some((
                 argument.label.as_ref().map(|label| label.text),
-                lower_expr(value, model),
+                lower_expr(value, context),
             ))
         })
         .collect()

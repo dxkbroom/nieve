@@ -488,3 +488,332 @@ fn the_syntax_tree_of_a_loaded_script_is_printable() {
     let tree = engine.syntax_tree("joined.nv").unwrap();
     assert!(tree.contains("function_declaration"), "{tree}");
 }
+
+#[test]
+fn compiled_scripts_match_embedding_and_argv_behavior() {
+    use nieve_embed::{RunLimits, RunValue};
+
+    let mut engine = engine();
+    engine.load("joined.nv", JOINED);
+    engine.load(
+        "argument_count.nv",
+        indoc! {r#"
+            function main(args: List<String>) -> Int {
+                var count = 0;
+                for _ in args { count = add(count, 1); }
+                count
+            }
+        "#},
+    );
+    let mut vm_host = Recorder::default();
+    let arguments = vec!["a".into(), "b".into()];
+    assert_eq!(
+        engine.call(
+            "argument_count.nv",
+            "main",
+            arguments,
+            &mut vm_host,
+            RunLimits::default()
+        ),
+        Ok(RunValue::Int(2))
+    );
+}
+
+#[test]
+fn the_count_lines_example_pulls_host_items_until_the_stream_ends() {
+    use nieve_embed::{CallableKey, Host, RunLimits, RunValue};
+
+    #[derive(Default)]
+    struct Lines {
+        yielded: usize,
+        calls: Vec<String>,
+    }
+
+    impl Host for Lines {
+        fn implemented_ops(&self) -> &[&str] {
+            &["lines.open_lines", "lines.next"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            self.calls.push(function.name.clone());
+            match (function.name.as_str(), arguments.as_slice()) {
+                ("open_lines", [RunValue::String(address)]) if address == "test" => {
+                    Ok(RunValue::Record {
+                        name: "LineReader".into(),
+                        fields: Vec::new(),
+                    })
+                }
+                ("next", [RunValue::Record { name, .. }]) if name == "LineReader" => {
+                    let (name, arguments) = if self.yielded < 2 {
+                        self.yielded += 1;
+                        ("Some", vec![(None, RunValue::String("line".into()))])
+                    } else {
+                        ("None", Vec::new())
+                    };
+                    Ok(RunValue::Variant {
+                        name: name.into(),
+                        arguments,
+                    })
+                }
+                _ => Err(format!(
+                    "unexpected host operation: {function:?} {arguments:?}"
+                )),
+            }
+        }
+    }
+
+    let mut engine = Engine::new();
+    engine
+        .register_host(
+            HostPackage::new("net")
+                .module("lines", include_str!("../../../examples/host/net/lines.nv")),
+        )
+        .unwrap();
+    engine.load(
+        "count_lines.nv",
+        concat!(
+            include_str!("../../../examples/host/scripts/count_lines.nv"),
+            "\nfunction main() -> Int throws IoError { count_lines(\"test\") }\n",
+        ),
+    );
+
+    let mut host = Lines::default();
+    assert_eq!(
+        engine
+            .call(
+                "count_lines.nv",
+                "main",
+                Vec::new(),
+                &mut host,
+                RunLimits::default(),
+            )
+            .unwrap(),
+        RunValue::Int(2),
+    );
+    assert_eq!(host.calls, ["open_lines", "next", "next", "next"]);
+}
+
+#[test]
+fn named_function_values_can_be_called_by_generic_helpers() {
+    use nieve_embed::{RunLimits, RunValue};
+
+    let mut engine = Engine::new();
+    engine.load(
+        "callback.nv",
+        indoc! {r#"
+            function add_one(_ value: Int) -> Int { add(value, 1) }
+
+            function apply<T>(_ action: function(_ value: T) -> T, _ value: T) -> T {
+                action(value)
+            }
+
+            function main() -> Int { apply(add_one, 41) }
+        "#},
+    );
+    let value = engine
+        .call(
+            "callback.nv",
+            "main",
+            Vec::new(),
+            &mut Recorder::default(),
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(value, RunValue::Int(42));
+}
+
+#[test]
+fn the_load_config_example_reads_and_parses_through_the_host() {
+    use nieve_embed::{CallableKey, Host, RunLimits, RunValue};
+
+    #[derive(Default)]
+    struct Files {
+        calls: Vec<String>,
+    }
+
+    impl Host for Files {
+        fn implemented_ops(&self) -> &[&str] {
+            &["io.read_file", "io.parse_config"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            self.calls.push(function.name.clone());
+            match (function.name.as_str(), arguments.as_slice()) {
+                ("read_file", [RunValue::String(path)]) if path == "config.nv" => {
+                    Ok(RunValue::String("config contents".into()))
+                }
+                ("parse_config", [RunValue::String(text)]) if text == "config contents" => {
+                    Ok(RunValue::Record {
+                        name: "Config".into(),
+                        fields: vec![("path".into(), RunValue::String("config.nv".into()))],
+                    })
+                }
+                _ => Err(format!("unexpected host call: {function:?} {arguments:?}")),
+            }
+        }
+    }
+
+    let mut engine = Engine::new();
+    engine
+        .register_host(
+            HostPackage::new("files")
+                .module("io", include_str!("../../../examples/host/files/io.nv")),
+        )
+        .unwrap();
+    engine.load(
+        "load_config.nv",
+        concat!(
+            include_str!("../../../examples/host/scripts/load_config.nv"),
+            "\nfunction main() -> Result<Config, Report<StartupFailed>> { load(\"config.nv\") }\n",
+        ),
+    );
+
+    let mut host = Files::default();
+    let value = engine
+        .call(
+            "load_config.nv",
+            "main",
+            Vec::new(),
+            &mut host,
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        value,
+        RunValue::Variant {
+            name: "Ok".into(),
+            arguments: vec![(
+                None,
+                RunValue::Record {
+                    name: "Config".into(),
+                    fields: vec![("path".into(), RunValue::String("config.nv".into()))],
+                }
+            )],
+        }
+    );
+    assert_eq!(host.calls, ["read_file", "parse_config"]);
+}
+
+#[test]
+fn report_mapping_changes_the_typed_error_and_rethrows_it() {
+    use nieve_embed::{RunLimits, RunValue};
+
+    let mut engine = Engine::new();
+    engine.load(
+        "report.nv",
+        indoc! {r#"
+            struct Missing {}
+            struct BootFailed { message: String }
+
+            function read() -> Int throws Missing { throw(Missing()) }
+
+            function boot_failed(_ report: Report<Missing>) -> Report<BootFailed> {
+                report.change_context(BootFailed(message: "boot failed")).attach("startup")
+            }
+
+            function main() -> String {
+                let attempted = try(try_report(read()).map_err(boot_failed).or_throw());
+                match attempted {
+                    .Ok(_) -> "unexpected success",
+                    .Err(error) -> error.message,
+                }
+            }
+        "#},
+    );
+    let diagnostics = engine.check("report.nv").unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(
+        engine
+            .call(
+                "report.nv",
+                "main",
+                Vec::new(),
+                &mut Recorder::default(),
+                RunLimits::default()
+            )
+            .unwrap(),
+        RunValue::String("boot failed".into()),
+    );
+}
+
+#[test]
+fn a_module_constant_preserves_nested_typed_literal_values() {
+    use nieve_embed::{RunLimits, RunValue};
+
+    let mut engine = Engine::new();
+    engine.load(
+        "constant.nv",
+        indoc! {r#"
+            struct Bundle {
+                labels: List<String>,
+            }
+
+            literal bundle(_ source: nv::lang::literals::TextLiteral) -> Bundle {
+                Bundle(labels: [nv::lang::literals::decode_text(source), "stable"])
+            }
+
+            const BUNDLE = #:bundle("decoded");
+
+            function main() -> Bundle { BUNDLE }
+        "#},
+    );
+    let diagnostics = engine.check("constant.nv").unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let value = engine
+        .call(
+            "constant.nv",
+            "main",
+            Vec::new(),
+            &mut Recorder::default(),
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        value,
+        RunValue::Record {
+            name: "Bundle".into(),
+            fields: vec![(
+                "labels".into(),
+                RunValue::List(vec![
+                    RunValue::String("decoded".into()),
+                    RunValue::String("stable".into()),
+                ])
+            )],
+        },
+    );
+}
+
+#[test]
+fn the_checker_names_a_non_materializable_constant_member() {
+    let mut engine = Engine::new();
+    engine.load(
+        "constant.nv",
+        indoc! {r#"
+            struct Bundle {
+                metadata: nv::lang::resources::CodeObject,
+            }
+
+            literal bundle(_ source: nv::lang::literals::TextLiteral) -> Bundle {
+                Bundle(metadata: nv::lang::resources::module(nv::lang::literals::decode_text(source)))
+            }
+
+            const BUNDLE = #:bundle("source");
+
+            function main() -> Bundle { BUNDLE }
+        "#},
+    );
+    let diagnostics = engine.check("constant.nv").unwrap();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(
+        diagnostics[0].message.contains("BUNDLE.metadata"),
+        "{diagnostics:?}"
+    );
+}

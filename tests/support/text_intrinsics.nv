@@ -1,0 +1,36 @@
+#![scope::import(sys::io, members: [println])]
+
+function main() -> Unit {
+    let text = " Straße ";
+    println(text.trim().upper());
+    println(text.lower());
+    println(text.byte_count());
+    println(text.char_count());
+    println("e\u{301}".grapheme_count());
+    println(text.contains("ß"));
+    println(text.starts_with(" "));
+    println(text.ends_with(" "));
+    println(" ".is_blank());
+    println("é".pad_start(to: 3, with: '.'));
+    println(Grapheme "e\u{301}");
+    for line in "one\r\ntwo\n".lines() {
+        println(line);
+    }
+    for part in "α|β|γ".split(by: "|") {
+        println(part);
+    }
+
+    var builder = nv::text::StringBuilder::new(capacity: 4);
+    builder.append("ça");
+    builder.append_char('!');
+    let built = builder.build();
+    println(builder.byte_count());
+    builder.clear();
+    println(builder.is_empty());
+    println(built);
+    println('ß'.upper());
+    println('α'.is_alphabetic());
+    println('λ'.scalar());
+    println(b"abc");
+    println(b'A');
+}

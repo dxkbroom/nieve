@@ -1,0 +1,5 @@
+-q
+config
+-f
+a.toml
+--long

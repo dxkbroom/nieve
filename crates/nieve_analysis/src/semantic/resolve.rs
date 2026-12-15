@@ -11,9 +11,7 @@ pub(crate) use annotation::{
 };
 pub(super) use evaluation::LiteralCall;
 pub(crate) use evaluation::diagnostic as evaluation_diagnostic;
-pub(crate) use evaluation::{
-    AttributeCompilation, compile_literal_body, compile_runtime_body, host_forwarding_program,
-};
+pub(crate) use evaluation::{AttributeCompilation, check_comptime_body, compile_literal_body};
 mod collections;
 mod control_flow;
 mod defer;
@@ -109,6 +107,9 @@ pub(crate) trait Resolver: TypeLookup {
         None
     }
     fn source_file(&self) -> usize;
+    fn compile_time_callable(&self, function: &FunctionInfo) -> bool {
+        function.has_compile_time_body()
+    }
     fn evaluate_const(
         &self,
         expression: crate::eval::Expression,
@@ -223,6 +224,10 @@ impl TypeLookup for PackageResolver<'_> {
 impl Resolver for PackageResolver<'_> {
     fn source_file(&self) -> usize {
         self.file
+    }
+
+    fn compile_time_callable(&self, function: &FunctionInfo) -> bool {
+        self.package.compile_time_callable(self.file, function)
     }
 
     fn evaluate_literal(
@@ -2084,6 +2089,32 @@ pub(super) struct ModuleConstant {
 }
 
 impl PackageScope {
+    pub(crate) fn compile_time_callable(&self, caller: usize, function: &FunctionInfo) -> bool {
+        if function.has_compile_time_body() {
+            return true;
+        }
+        if function.phase != ast::CallablePhase::Runtime
+            || function.const_intrinsic.is_some()
+            || function
+                .effect_clause
+                .as_ref()
+                .is_some_and(|effects| effects.may_suspend())
+        {
+            return false;
+        }
+        let Some(index) = self.callable_position(function.body) else {
+            return false;
+        };
+        let target = self.declaration_file(index);
+        let modules = &self.modules;
+        !modules.host_module(target)
+            && (target == caller
+                || modules.packages[caller]
+                    .as_ref()
+                    .zip(modules.packages[target].as_ref())
+                    .is_some_and(|(caller, callee)| caller == callee))
+    }
+
     pub(crate) fn loader_imports(&self) -> &[(usize, Expr)] {
         &self.modules.loaders
     }
@@ -2109,10 +2140,16 @@ impl PackageScope {
     ) -> Option<Arc<crate::eval::Program>> {
         let index = self.callable_position(key)?;
         let info = self.callable(index)?;
-        if !info.has_compile_time_body() && info.phase != ast::CallablePhase::Literal {
+        let file = self.declaration_file(index);
+        if !info.has_compile_time_body()
+            && (self.modules.host_module(file)
+                || !matches!(
+                    info.phase,
+                    ast::CallablePhase::Runtime | ast::CallablePhase::Literal
+                ))
+        {
             return None;
         }
-        let file = self.declaration_file(index);
         let resolver = PackageResolver {
             compiling: matches!(
                 info.phase,
@@ -2724,6 +2761,28 @@ impl PackageScope {
             ));
         }
         diagnostics
+    }
+
+    pub(crate) fn callable_parameters(&self, index: usize) -> Option<&[ast::Parameter]> {
+        self.declarations
+            .get(index)
+            .map(|(_, function, _)| function.parameters.as_slice())
+    }
+
+    /// The compiler hook of a bodyless intrinsic declaration.
+    pub(crate) fn intrinsic_hook(&self, index: usize) -> Option<&str> {
+        let (file, function, _) = self.declarations.get(index)?;
+        let permitted = self
+            .modules
+            .has_permission(*file, ProjectPermission::Intrinsics);
+        if function.body.is_none()
+            && core::bodyless_kind(function, permitted, self.modules.host_module(*file))
+                == Some(core::BodylessKind::Intrinsic)
+        {
+            core::annotation(&function.annotations, "compiler::intrinsic")
+        } else {
+            None
+        }
     }
 
     /// Whether callable `index` is implemented by the host: declared without a body in a module
@@ -5693,6 +5752,26 @@ impl SemanticModel {
                         .then(|| scope.resolver.pattern_constant(name.text))
                         .flatten()
                 }) {
+                    if !body.pure
+                        && function.phase == ast::CallablePhase::Runtime
+                        && !function.comptime
+                        && !function.key().is_some_and(|key| key.attribute)
+                        && let Some(Ok(value)) =
+                            scope.resolver.evaluate_literal(crate::eval::Expression {
+                                span: name.span.clone(),
+                                kind: crate::eval::Kind::Local(name.text, Some(*id)),
+                            })
+                        && let Some(member) = value.non_materializable_member()
+                    {
+                        self.report(
+                            Code::NonconstantInitializer,
+                            format!(
+                                "constant member `{}{member}` cannot be materialized at runtime",
+                                name.text
+                            ),
+                            name.span.clone(),
+                        );
+                    }
                     self.references.push(Reference {
                         span: name.span.clone(),
                         target: *id,

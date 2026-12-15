@@ -1,0 +1,9 @@
+#![scope::import(sys::io, members: [println])]
+
+function main() -> Unit {
+    var value = 0;
+    while less_than(value, 10000000) {
+        value = add(value, 1);
+    }
+    println(value);
+}

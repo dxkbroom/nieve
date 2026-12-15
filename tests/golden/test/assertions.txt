@@ -1,0 +1,12 @@
+status 1
+× condition_details
+  file has error diagnostics
+× equality_details
+  file has error diagnostics
+× soft_details
+  file has error diagnostics
+× explicit_failure
+  file has error diagnostics
+
+Tests  4 failed (4)
+stderr

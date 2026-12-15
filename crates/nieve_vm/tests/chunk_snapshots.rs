@@ -15,11 +15,15 @@ fn example(name: &str) -> PathBuf {
 }
 
 fn compile_example(name: &str) -> String {
-    let path = example(name);
+    compile_path(&example(name))
+}
+
+fn compile_path(path: &Path) -> String {
+    let name = path.file_name().unwrap().to_str().unwrap();
     let path_text = path.to_string_lossy();
     let mut session = Session::new();
     let package = session
-        .load_detached(path.parent().unwrap(), std::slice::from_ref(&path))
+        .load_detached(path.parent().unwrap(), &[path.to_path_buf()])
         .expect("load example");
     let snapshot = session.snapshot();
     let mut module = IrModule::default();
@@ -41,7 +45,8 @@ fn compile_example(name: &str) -> String {
     module
         .functions
         .sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
-    let compiled = lower_module(&module).expect("lower chunk");
+    let compiled =
+        lower_module(&module, nieve_analysis::db::is_text_intrinsic).expect("lower chunk");
     dump_chunk(&compiled)
 }
 
@@ -92,6 +97,7 @@ fn unsupported_surfaces_error() {
             name: Name::new("bad"),
             signature: "function() -> Unit".into(),
             parameters: Vec::new(),
+            returns_writebacks: false,
             blocks: vec![IrBlock {
                 id: 0,
                 params: Vec::new(),
@@ -102,7 +108,8 @@ fn unsupported_surfaces_error() {
             }],
         }],
     };
-    let err = lower_module(&module).expect_err("must refuse unsupported");
+    let err = lower_module(&module, nieve_analysis::db::is_text_intrinsic)
+        .expect_err("must refuse unsupported");
     assert!(err.message.contains("widget"), "{err}");
 }
 
@@ -113,4 +120,30 @@ fn bless(_name: &str, _expected: Expect) {}
 #[test]
 fn expect_import_used() {
     let _ = expect![["ok"]];
+}
+
+#[test]
+fn pattern_chunk() {
+    let dump = compile_path(Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/support/pattern_chunk.nv"
+    )));
+    let pattern_ops: Vec<_> = dump
+        .lines()
+        .filter_map(|line| line.split_once("ExtendedWide(").map(|(_, op)| op))
+        .collect();
+    expect![[r#"
+        19984, 0)
+        19973, 1)
+        19972, 0)
+        19972, 0)
+        19971, 0)
+        19972, 0)
+        19971, 0)
+        19982, 33554432)
+        19972, 0)
+        19971, 0)
+        19983, 0)
+        19983, 0)"#]]
+    .assert_eq(&pattern_ops.join("\n"));
 }

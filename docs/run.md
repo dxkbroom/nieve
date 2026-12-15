@@ -1,7 +1,8 @@
 # Running scripts
 
-`nieve run` executes a detached script's entry function with the tree evaluator and a provisional
-`sys` host package. There is no Nieve IR, FuseVM backend or suspension yet.
+`nieve run` checks a script, compiles the entry and its reachable functions to FuseVM chunks,
+and executes them. The CLI provides the `sys` host package. Constants, literal hooks, and
+attributes use the compile-time evaluator.
 
 ## Signature as CLI
 

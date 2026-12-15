@@ -143,6 +143,25 @@ pub(crate) fn body_file_diagnostics<'db>(
             .diagnostics
             .extend(attributes.diagnostics().iter().cloned());
     }
+    if let Some(info) = bodies::body_callable(db, function)
+        .as_ref()
+        .filter(|info| info.promises_compile_time())
+        && let Some(block) = bodies::function_body(db, function).as_ref()
+        && let Some((_, file)) = bodies::body_owner(db, function)
+        && let Some(key) = super::effects::callable_body_key(db, function)
+    {
+        let resolver = bodies::body_resolver(db, function, key, file);
+        if let Some(diagnostic) = crate::semantic::check_comptime_body(
+            block,
+            body,
+            info,
+            &resolver,
+            function.key(db).name.as_str(),
+            &|key| super::evaluation::lookup_program(db, function.package(db), key, false),
+        ) {
+            slice.diagnostics.push(diagnostic);
+        }
+    }
     bodies::project_body_diagnostic_spans(db, function, &mut slice);
     Some(slice)
 }

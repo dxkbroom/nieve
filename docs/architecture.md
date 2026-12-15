@@ -38,16 +38,16 @@ The semantic model includes entities, scopes, types, declaration identities, Cod
 instances, materialized effects and dependency provenance. Runtime reflection uses retained
 projections of this model, not necessarily the full compiler database.
 
-Compile-time and runtime execution must have distinct capability environments. Reusing FuseVM for
-compile-time evaluation is a preferred implementation direction, not yet a verified integration
-contract. Native extensions and host callbacks must obey the relevant phase and permission
-boundaries.
+Compile-time and runtime execution have distinct capability environments. Compile-time execution
+uses tracked compiler inputs for reflection and declared resources. Runtime execution uses the
+host bindings and grants supplied by the entry point.
 
 ## Implementation today
 
-The semantic database above exists for analysis. Supported attribute arguments lower to a
-compile-time evaluator IR. General runtime lowering and execution are still planned. The crates
-layer as follows:
+The semantic database supplies checked bodies and resolved call targets. The runtime entry
+links its reachable bodies, lowers them through Nieve IR, and runs the resulting chunks on
+FuseVM. The compiler checks attributes, constants, and literal hooks and projects their executable
+bodies onto FuseVM with a separate execution budget. The crates layer as follows:
 
 ```text
 nieve_base                 FileId, VfsPath, Diagnostic, positions

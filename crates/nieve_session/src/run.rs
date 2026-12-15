@@ -1,6 +1,6 @@
-//! Run a checked file's entry function with the minimal interpreter or the FuseVM backend.
+//! Run a checked file's entry function with FuseVM.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 
 use nieve_analysis::db::{
@@ -12,33 +12,6 @@ use salsa::Cancelled;
 use crate::{PackageData, Snapshot, SourceFile};
 
 impl Snapshot {
-    /// Run the function named `entry` declared in `file` when `file` is analyzed within
-    /// `package`. Host functions go to `host`. Check the file first: the runner does not run bodies
-    /// with error diagnostics. `arguments` are the entry parameters in declaration order.
-    ///
-    /// Before the entry runs, operations the entry reaches are compared to
-    /// [`Host::implemented_ops`]; missing ones become [`RunError::MissingOps`].
-    pub fn run(
-        &self,
-        package: PackageData,
-        file: SourceFile,
-        entry: &str,
-        arguments: Vec<RunValue>,
-        host: &mut dyn Host,
-        limits: RunLimits,
-    ) -> Result<Result<RunValue, RunError>, Cancelled> {
-        Cancelled::catch(AssertUnwindSafe(|| {
-            let required = db::required_ops(&self.db, package, file, entry)?;
-            let missing = db::missing_ops(&required, host.implemented_ops());
-            if !missing.is_empty() {
-                return Err(RunError::MissingOps(
-                    missing.into_iter().map(|op| op.name).collect(),
-                ));
-            }
-            db::run_entry(&self.db, package, file, entry, arguments, host, limits)
-        }))
-    }
-
     /// Host operations declared in packages this analysis can see (bodyless host callables).
     pub fn declared_ops(&self, package: PackageData) -> Result<Vec<HostOp>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
@@ -58,8 +31,13 @@ impl Snapshot {
         }))
     }
 
-    /// Like [`Self::run`], but lowers HIR → IR → FuseVM chunks and executes on the VM.
-    pub fn run_vm(
+    /// Run the function named `entry` declared in `file` when `file` is analyzed within
+    /// `package`. Host functions go to `host`. Check the file first: the runner does not run bodies
+    /// with error diagnostics. `arguments` are the entry parameters in declaration order.
+    ///
+    /// Before the entry runs, operations the entry reaches are compared to
+    /// [`Host::implemented_ops`]; missing ones become [`RunError::MissingOps`].
+    pub fn run(
         &self,
         package: PackageData,
         file: SourceFile,
@@ -126,27 +104,31 @@ impl Snapshot {
         host: &mut dyn Host,
         limits: RunLimits,
     ) -> Result<Result<RunValue, RunError>, Cancelled> {
-        Cancelled::catch(AssertUnwindSafe(|| {
-            let arguments = match entry_parameter_count(&self.db, package, file, entry)? {
-                0 => Vec::new(),
-                1 => vec![RunValue::List(
-                    argv.into_iter().map(RunValue::String).collect(),
-                )],
-                count => {
-                    return Err(RunError::InvalidEntry(format!(
-                        "`{entry}` takes {count} parameters; use typed run arguments"
-                    )));
-                }
-            };
-            let required = db::required_ops(&self.db, package, file, entry)?;
-            let missing = db::missing_ops(&required, host.implemented_ops());
-            if !missing.is_empty() {
-                return Err(RunError::MissingOps(
-                    missing.into_iter().map(|op| op.name).collect(),
-                ));
-            }
-            db::run_entry(&self.db, package, file, entry, arguments, host, limits)
-        }))
+        let arguments = Cancelled::catch(AssertUnwindSafe(|| {
+            bind_argv(&self.db, package, file, entry, argv)
+        }))?;
+        match arguments {
+            Ok(arguments) => self.run(package, file, entry, arguments, host, limits),
+            Err(error) => Ok(Err(error)),
+        }
+    }
+}
+
+fn bind_argv(
+    db: &dyn db::Db,
+    package: PackageData,
+    file: SourceFile,
+    entry: &str,
+    argv: Vec<String>,
+) -> Result<Vec<RunValue>, RunError> {
+    match entry_parameter_count(db, package, file, entry)? {
+        0 => Ok(Vec::new()),
+        1 => Ok(vec![RunValue::List(
+            argv.into_iter().map(RunValue::String).collect(),
+        )]),
+        count => Err(RunError::InvalidEntry(format!(
+            "`{entry}` takes {count} parameters; use typed run arguments"
+        ))),
     }
 }
 
@@ -170,36 +152,58 @@ fn run_entry_vm(
         )));
     }
 
-    let inputs = &db::package_inputs(db, package).files;
-    let module_id = *inputs
-        .iter()
-        .position(|&input| input == file)
-        .and_then(|index| db::package_modules(db, package).get(index))
-        .ok_or_else(|| RunError::MissingEntry(entry.to_owned()))?;
-    let module_path = module_id.path(db);
-
     let mut functions: Vec<HirFunction> = Vec::new();
-    let mut host_by_name: HashMap<String, CallableKey> = HashMap::new();
-    for key in db::module_host_calls(db, module_id) {
-        host_by_name.insert(key.name.clone(), key.clone());
-    }
-    for &candidate in db::package_functions(db, package) {
-        let key = candidate.key(db);
-        if key.module != *module_path {
+    let mut host_keys: HashMap<String, CallableKey> = HashMap::new();
+    let mut sources = HashMap::new();
+    let mut pending = vec![function];
+    let mut seen = HashSet::new();
+    while let Some(candidate) = pending.pop() {
+        if !seen.insert(candidate) {
             continue;
         }
-        let Some(hir) = db::function_hir(db, candidate).clone() else {
-            // Bodyless (host or intrinsic) — skip; calls go through descriptors.
-            continue;
+        let linked = db::linked_function_hir(db, candidate);
+        let Some(hir) = &linked.body else {
+            return Err(RunError::Unsupported {
+                function: Some(candidate.key(db).name.clone()),
+            });
         };
-        functions.push((*hir).clone());
-    }
-    if functions.is_empty() {
-        return Err(RunError::MissingEntry(entry.to_owned()));
+        host_keys.extend(
+            linked
+                .host_functions
+                .iter()
+                .map(|(name, key)| (name.to_string(), key.clone())),
+        );
+        if let Some(source) = db::function_run_source(db, candidate) {
+            sources.insert(hir.symbol.to_string(), source);
+        }
+        functions.push((**hir).clone());
+        pending.extend(
+            linked
+                .functions
+                .iter()
+                .cloned()
+                .map(|key| FunctionId::new(db, package, key)),
+        );
     }
 
-    let compiled = nieve_vm::compile_functions(&functions, &host_by_name)?;
-    nieve_vm::run_compiled(&compiled, entry, arguments, host, &host_by_name, limits)
+    let compiled = nieve_vm::compile_functions(&functions, db::is_text_intrinsic)?;
+    nieve_vm::run_compiled(
+        &compiled,
+        db::function_chunk_symbol(db, function).as_str(),
+        arguments,
+        nieve_vm::RunEnvironment {
+            host,
+            host_keys: &host_keys,
+            compiler_query: None,
+            sources: &sources,
+            services: &nieve_vm::ExecutionServices {
+                text: db::apply_text_intrinsic,
+                debug_value: db::runtime_debug,
+                equality_failure: db::runtime_equality_failure,
+            },
+        },
+        limits,
+    )
 }
 
 fn entry_parameter_count(

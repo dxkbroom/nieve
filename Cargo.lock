@@ -1255,6 +1255,7 @@ dependencies = [
  "nieve_docs",
  "nieve_ir",
  "nieve_syntax",
+ "nieve_vm",
  "salsa",
  "smol_str",
  "tree-sitter",

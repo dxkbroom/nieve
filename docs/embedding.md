@@ -26,10 +26,10 @@ let shortcut: KeyboardShortcut = "Ctrl+Shift+P"
 
 ## Host integration
 
-Rust is the implementation language; FuseVM is the execution foundation. Host integration should
-distinguish static semantic descriptors from executable implementations, so an analyzer can inspect
-APIs without invoking arbitrary native callbacks. Registration occurs before ordinary analysis.
-Runtime capabilities and compile-time capabilities are separate and host-controlled.
+The Rust embedding API registers host declarations before checking scripts. `Engine::call`
+runs a checked entry on FuseVM and invokes the supplied Rust `Host` for bodyless operations.
+Host calls are synchronous. The analyzer can inspect declarations independently of host
+implementations. Runtime and compile-time capabilities are separate and host-controlled.
 
 ```rust
 // Illustrative Nieve-facing embedding API, not an existing FuseVM API.

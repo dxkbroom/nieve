@@ -34,7 +34,7 @@ fn dump_example(name: &str) -> String {
         let Some(hir) = snapshot.function_hir(function).expect("hir") else {
             continue;
         };
-        dumps.push(dump_ir(&lower_function(&hir)));
+        dumps.push(dump_ir(&lower_function(&hir)).replace(&format!("{}::", signature.module), ""));
     }
     dumps.sort();
     dumps.join("---\n")
@@ -45,7 +45,7 @@ fn hello_ir() {
     check(
         "hello.nv",
         expect![[r#"
-            fn main () function() -> Int
+            fn main#Function:0 () function() -> Int
             bb0:
               fuel_check
               %lit0 = Int("42")
@@ -59,17 +59,17 @@ fn double_ir() {
     check(
         "double.nv",
         expect![[r#"
-            fn double (n) function(_ n: Int) -> Int
+            fn double#Function:0 (n) function(_ n: Int) -> Int
             bb0:
               fuel_check
               %bin0 = Add(Int: n, n)
               return %bin0
             ---
-            fn main () function() -> Int
+            fn main#Function:0 () function() -> Int
             bb0:
               fuel_check
               %lit0 = Int("21")
-              %call1 = call fn double(%lit0)
+              %call1 = call fn double#Function:0(%lit0)
               return %call1
         "#]],
     );
@@ -80,17 +80,17 @@ fn branch_ir() {
     check(
         "branch.nv",
         expect![[r#"
-            fn main () function() -> Int
+            fn main#Function:0 () function() -> Int
             bb0:
               fuel_check
               %lit0 = Bool(true)
-              %call1 = call fn pick(%lit0)
+              %call1 = call fn pick#Function:0(%lit0)
               %lit2 = Bool(false)
-              %call3 = call fn pick(%lit2)
+              %call3 = call fn pick#Function:0(%lit2)
               %bin4 = Add(Int: %call1, %call3)
               return %bin4
             ---
-            fn pick (flag) function(_ flag: Bool) -> Int
+            fn pick#Function:0 (flag) function(_ flag: Bool) -> Int
             bb0:
               fuel_check
               branch flag -> bb1, bb2

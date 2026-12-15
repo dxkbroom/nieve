@@ -20,42 +20,55 @@ fn eval_const<'db>(
     key: ConstKey<'db>,
     early: bool,
 ) -> Result<Value, Error> {
-    eval::evaluate_with_programs(
-        key.expression(db),
-        &|key| match key {
-            ProgramKey::Literal(key) => {
-                if early {
-                    return callable_program(db, package, key, early)
-                        .clone()
-                        .ok_or(ErrorKind::InvalidLiteral);
-                }
-                let function = super::effects::function_for_body(db, package, key)
-                    .ok_or(ErrorKind::InvalidLiteral)?;
-                literal_body(db, function).clone()
+    let program = |key| lookup_program(db, package, key, early);
+    let expression = key.expression(db);
+    let read_resource = |name: &str| {
+        resource(
+            db,
+            super::SessionConfig::get(db),
+            nieve_base::Name::new(name),
+        )
+        .clone()
+    };
+    let inspect = |request, ty: &crate::semantic::Type, item: Option<&Value>, from| {
+        super::reflection::inspect(db, package, request, ty, item, from, early)
+    };
+    eval::vm::evaluate(expression, &program, &read_resource, &inspect).unwrap_or_else(|| {
+        Err(Error {
+            kind: ErrorKind::Unsupported,
+            span: expression.span.clone(),
+        })
+    })
+}
+
+pub(super) fn lookup_program(
+    db: &dyn Db,
+    package: PackageData,
+    key: ProgramKey,
+    early: bool,
+) -> Result<Arc<Program>, ErrorKind> {
+    match key {
+        ProgramKey::Literal(key) => {
+            if early {
+                return callable_program(db, package, key, early)
+                    .clone()
+                    .ok_or(ErrorKind::InvalidLiteral);
             }
-            ProgramKey::Attribute(key) if !early => attribute_program(db, package, key)
-                .clone()
-                .ok_or(ErrorKind::InvalidAttribute),
-            ProgramKey::Constant(key) => constant_program(db, package, key, early)
-                .clone()
-                .ok_or(ErrorKind::Unsupported),
-            ProgramKey::Callable(key) => callable_program(db, package, key, early)
-                .clone()
-                .ok_or(ErrorKind::InvalidCallable),
-            ProgramKey::Attribute(_) => Err(ErrorKind::Unsupported),
-        },
-        &|name| {
-            resource(
-                db,
-                super::SessionConfig::get(db),
-                nieve_base::Name::new(name),
-            )
+            let function = super::effects::function_for_body(db, package, key)
+                .ok_or(ErrorKind::InvalidLiteral)?;
+            literal_body(db, function).clone()
+        }
+        ProgramKey::Attribute(key) if !early => attribute_program(db, package, key)
             .clone()
-        },
-        &|request, ty, item, from| {
-            super::reflection::inspect(db, package, request, ty, item, from, early)
-        },
-    )
+            .ok_or(ErrorKind::InvalidAttribute),
+        ProgramKey::Constant(key) => constant_program(db, package, key, early)
+            .clone()
+            .ok_or(ErrorKind::Unsupported),
+        ProgramKey::Callable(key) => callable_program(db, package, key, early)
+            .clone()
+            .ok_or(ErrorKind::InvalidCallable),
+        ProgramKey::Attribute(_) => Err(ErrorKind::Unsupported),
+    }
 }
 
 fn reflection_cycle<'db>(
@@ -203,39 +216,212 @@ fn constant_program(
         .compile_constant(key, binding, super::core_types(db))
 }
 
-/// The program of a literal callable, for the runner.
-pub(super) fn literal_program(
-    db: &dyn Db,
-    function: FunctionId<'_>,
-) -> Result<Arc<Program>, ErrorKind> {
-    literal_body(db, function).clone()
+#[cfg(test)]
+mod vm_tests {
+    use nieve_base::{Name, VfsPath};
+    use salsa::{Durability, Setter};
+
+    use super::*;
+    use crate::db::{Database, PackageKind, SourceFile, load_core, package_inputs};
+
+    #[test]
+    fn vm_projects_the_checked_shared_formatter() {
+        let mut db = Database::default();
+        let config = load_core(&mut db);
+        let source = include_str!("../../../../tests/support/comptime_formatter.nv");
+        let file = SourceFile::parsed(
+            &db,
+            VfsPath::in_memory("/workspace/formatter.nv"),
+            source.into(),
+            Durability::LOW,
+        );
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            PackageKind::Detached,
+            None,
+            vec![file],
+        );
+        config.set_packages(&mut db).to(vec![package]);
+        let evaluate = |db: &Database, expected: &str| {
+            let file_index = package_inputs(db, package)
+                .files
+                .iter()
+                .position(|&input| input == file)
+                .unwrap();
+            let attribute = ItemKey::attribute(file_index, Name::new("verify"), 0);
+            let expression = Expression {
+                span: 0..0,
+                kind: eval::Kind::Attribute(attribute, vec![Some(Value::String(expected.into()))]),
+            };
+            assert_eq!(
+                eval::vm::evaluate(
+                    &expression,
+                    &|key| lookup_program(db, package, key, false),
+                    &|_| None,
+                    &|_, _, _, _| Err(ErrorKind::InvalidReflection),
+                ),
+                Some(Ok(Value::String(expected.into())))
+            );
+        };
+        evaluate(&db, "[old][number]");
+        let start = source.find("builder.append(\"[\");").unwrap() + "builder.append(\"".len();
+        assert!(file.edit_text(&mut db, start..start + 1, "{"));
+        evaluate(&db, "{old]{number]");
+    }
+
+    #[test]
+    fn vm_reflection_reads_the_current_field_shape() {
+        let mut db = Database::default();
+        let config = load_core(&mut db);
+        let source = include_str!("../../../../examples/semantics/valid/reflect_shapes.nv");
+        let file = SourceFile::parsed(
+            &db,
+            VfsPath::in_memory("/workspace/reflection.nv"),
+            source.into(),
+            Durability::LOW,
+        );
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            PackageKind::Detached,
+            None,
+            vec![file],
+        );
+        config.set_packages(&mut db).to(vec![package]);
+        let check = |db: &Database, expected: &str| {
+            let index = package_inputs(db, package)
+                .files
+                .iter()
+                .position(|&input| input == file)
+                .unwrap();
+            let expression = Expression {
+                span: 0..0,
+                kind: eval::Kind::Attribute(
+                    ItemKey::attribute(index, Name::new("fields"), 0),
+                    vec![],
+                ),
+            };
+            let value = eval::vm::evaluate(
+                &expression,
+                &|key| lookup_program(db, package, key, false),
+                &|_| None,
+                &|request, ty, item, from| {
+                    super::super::reflection::inspect(db, package, request, ty, item, from, false)
+                },
+            );
+            let Some(Ok(Value::List(items))) = value else {
+                panic!("expected reflected fields: {value:?}");
+            };
+            let [Value::Record { fields, .. }] = items.as_slice() else {
+                panic!("expected one reflected field: {items:?}");
+            };
+            assert_eq!(fields[0].1, Value::String(expected.into()));
+            assert!(matches!(fields[3].1, Value::FieldRef { .. }));
+        };
+        check(&db, "value");
+        let start = source.find("value: T").unwrap();
+        assert!(file.edit_text(&mut db, start..start + "value".len(), "updated"));
+        check(&db, "updated");
+    }
+
+    #[test]
+    fn vm_reads_only_resources_from_the_current_snapshot() {
+        let mut db = Database::default();
+        let config = load_core(&mut db);
+        let package = PackageData::new(
+            &db,
+            VfsPath::in_memory("/workspace"),
+            PackageKind::Detached,
+            None,
+            Vec::new(),
+        );
+        let name = Name::new("catalog");
+        let span = 2..9;
+        let expression = Expression {
+            span: span.clone(),
+            kind: eval::Kind::Invoke(
+                eval::Intrinsic::ReadResource,
+                vec![Expression {
+                    span,
+                    kind: eval::Kind::Value(Value::Resource(name)),
+                }],
+            ),
+        };
+        let run = |db: &Database| {
+            eval::vm::evaluate(
+                &expression,
+                &|_| Err(ErrorKind::Unsupported),
+                &|resource_name| resource(db, config, Name::new(resource_name)).clone(),
+                &|_, _, _, _| Err(ErrorKind::InvalidReflection),
+            )
+        };
+        assert_eq!(
+            run(&db),
+            Some(Err(Error {
+                kind: ErrorKind::MissingResource("catalog".into()),
+                span: 2..9,
+            }))
+        );
+        for text in ["first", "second"] {
+            config
+                .set_resources(&mut db)
+                .to([(name.to_string(), Arc::<str>::from(text))].into());
+            let expected = Value::String(text.into());
+            assert_eq!(run(&db), Some(Ok(expected.clone())));
+            assert_eq!(
+                evaluate_in_package(&db, package, expression.clone()),
+                Ok(expected)
+            );
+        }
+    }
 }
 
-pub(super) fn constant_program_for(
-    db: &dyn Db,
-    package: PackageData,
-    key: ItemKey,
-) -> Result<Arc<Program>, ErrorKind> {
-    constant_program(db, package, key, false)
-        .clone()
-        .ok_or(ErrorKind::Unsupported)
-}
+#[cfg(test)]
+mod eligibility_tests {
+    use crate::test_support::Analyzed;
 
-pub(super) fn attribute_program_for(
-    db: &dyn Db,
-    package: PackageData,
-    key: ItemKey,
-) -> Result<Arc<Program>, ErrorKind> {
-    attribute_program(db, package, key)
-        .clone()
-        .ok_or(ErrorKind::InvalidAttribute)
-}
+    #[test]
+    fn compile_time_helpers_need_an_explicit_promise_across_packages() {
+        let main = r#"
+            #![scope::import(library::numbers, members: [adjust])]
 
-pub(super) fn session_resource(db: &dyn Db, name: &str) -> Option<Arc<str>> {
-    resource(
-        db,
-        super::SessionConfig::get(db),
-        nieve_base::Name::new(name),
-    )
-    .clone()
+            attribute checked(_ value: Int) -> Int { value }
+
+            #[checked(adjust(7))]
+            function example() -> Unit {}
+        "#;
+        let manifest = r#"
+            #![project::package(app)]
+            #![project::dependency(library, source: workspace())]
+        "#;
+        let helper = r#"
+            function increment(_ value: Int) -> Int { add(value, 1) }
+
+            pub function adjust(_ value: Int) -> Int { increment(value) }
+        "#;
+        let analyze = |helper: &str| {
+            let analysis = Analyzed::package(
+                &[
+                    ("/ws/workspace.nv", ""),
+                    ("/ws/app/package.nv", manifest),
+                    ("/ws/app/src/main.nv", main),
+                    ("/ws/library/package.nv", "#![project::package(library)]"),
+                    ("/ws/library/src/numbers.nv", helper),
+                ],
+                "/ws/app",
+            );
+            let main = analysis.file("main.nv");
+            analysis.analysis().diagnostics(main).to_vec()
+        };
+        let rejected = analyze(helper);
+        assert_eq!(rejected.len(), 1, "{rejected:?}");
+        assert_eq!(rejected[0].code, "nv::annotation::non_constant_argument");
+        let promised = helper.replace(
+            "pub function adjust",
+            "#[meta::comptime]\npub function adjust",
+        );
+        let diagnostics = analyze(&promised);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
 }

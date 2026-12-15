@@ -167,7 +167,6 @@ impl Test {
             return Ok(ExitCode::SUCCESS);
         }
 
-        // Calls nest as Rust recursion in the tree evaluator, so give the run a deep stack.
         let inputs = inputs.to_vec();
         std::thread::Builder::new()
             .name("nieve-test".into())

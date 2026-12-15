@@ -1,4 +1,3 @@
-#[meta::comptime]
 function double(_ value: Int, bonus: Int = 0) -> Int {
     add(add(value, value), bonus)
 }

@@ -1,0 +1,14 @@
+#![scope::import(sys::io, members: [println])]
+#![scope::import(sys::time, members: [now, monotonic, sleep])]
+#![scope::import(sys::random, members: [seed, int, float])]
+
+function main() -> Unit {
+    let start = monotonic();
+    sleep(1);
+    println(less_than(start, monotonic()));
+    println(less_than(0, now()));
+
+    seed(1);
+    println(int(100));
+    println(float());
+}

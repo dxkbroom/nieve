@@ -558,3 +558,439 @@ fn a_run_sends_bodyless_host_functions_to_the_host() {
         Err(crate::RunError::MissingOps(vec!["world.despawn".into()]))
     );
 }
+
+#[test]
+fn vm_calls_resolved_overloads_across_modules() {
+    let mut session = Session::new();
+    let root = VfsPath::in_memory("/demo");
+    let manifest = session.set_file_text(
+        VfsPath::in_memory("/demo/package.nv"),
+        "#![project::package(demo)]\n".into(),
+    );
+    let main = session.set_file_text(
+        VfsPath::in_memory("/demo/src/main.nv"),
+        indoc! {r#"
+            #![scope::import(demo::left, as: left)]
+            #![scope::import(demo::right, as: right)]
+
+            function main() -> Int {
+                add(add(left::pick(1), left::pick("x")), right::pick(1))
+            }
+        "#}
+        .into(),
+    );
+    let left = session.set_file_text(
+        VfsPath::in_memory("/demo/src/left.nv"),
+        indoc! {r#"
+            pub function pick(_ value: Int) -> Int { add(value, 10) }
+            pub function pick(_ value: String) -> Int { 20 }
+        "#}
+        .into(),
+    );
+    let right = session.set_file_text(
+        VfsPath::in_memory("/demo/src/right.nv"),
+        indoc! {r#"
+            pub function pick(_ value: Int) -> Int { add(value, 30) }
+        "#}
+        .into(),
+    );
+    let package = session.set_package(
+        root,
+        PackageKind::User,
+        Some(manifest),
+        vec![left, main, right],
+    );
+    let snapshot = session.snapshot();
+    let diagnostics = snapshot.diagnostics(package, main).unwrap().unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let mut host = Recorder {
+        calls: Vec::new(),
+        ops: &[],
+    };
+    let limits = crate::RunLimits::default();
+    let vm = snapshot
+        .run(package, main, "main", Vec::new(), &mut host, limits)
+        .unwrap();
+    assert_eq!(vm, Ok(crate::RunValue::Int(62)));
+}
+
+#[test]
+fn vm_dispatches_same_named_host_functions_by_module() {
+    let mut session = Session::new();
+    session
+        .set_host_api(vec![HostPackageSource {
+            name: "engine".into(),
+            modules: ["left", "right"]
+                .into_iter()
+                .map(|path| HostModuleSource {
+                    path: path.into(),
+                    text: "pub function spawn(_ id: Int) -> Int;\n".into(),
+                })
+                .collect(),
+        }])
+        .unwrap();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+            #![scope::import(engine::left, as: left)]
+            #![scope::import(engine::right, as: right)]
+
+            function main() -> Int { add(left::spawn(1), right::spawn(2)) }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+    let snapshot = session.snapshot();
+    let mut host = Recorder {
+        calls: Vec::new(),
+        ops: &["left.spawn", "right.spawn"],
+    };
+    let result = snapshot
+        .run(
+            package,
+            snapshot.package_files(package)[0],
+            "main",
+            Vec::new(),
+            &mut host,
+            crate::RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(result, Ok(crate::RunValue::Int(14)));
+    assert_eq!(
+        host.calls,
+        ["engine::left::spawn(1)", "engine::right::spawn(2)"]
+    );
+}
+
+#[test]
+fn vm_runs_the_host_iterator_protocol() {
+    use crate::{CallableKey, Host, RunLimits, RunValue};
+
+    struct LineHost {
+        remaining: usize,
+        calls: Vec<String>,
+    }
+
+    impl Host for LineHost {
+        fn implemented_ops(&self) -> &[&str] {
+            &["lines.open_lines", "lines.next"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            self.calls.push(function.name.clone());
+            match (function.name.as_str(), arguments.as_slice()) {
+                ("open_lines", [RunValue::String(address)]) if address == "test" => {
+                    Ok(RunValue::Record {
+                        name: "LineReader".into(),
+                        fields: Vec::new(),
+                    })
+                }
+                ("next", [RunValue::Record { name, .. }]) if name == "LineReader" => {
+                    if self.remaining == 0 {
+                        Ok(RunValue::Variant {
+                            name: "None".into(),
+                            arguments: Vec::new(),
+                        })
+                    } else {
+                        self.remaining -= 1;
+                        Ok(RunValue::Variant {
+                            name: "Some".into(),
+                            arguments: vec![(None, RunValue::String("line".into()))],
+                        })
+                    }
+                }
+                _ => Err(format!("unexpected host call: {function:?} {arguments:?}")),
+            }
+        }
+    }
+
+    let mut session = Session::new();
+    session
+        .set_host_api(vec![HostPackageSource {
+            name: "net".into(),
+            modules: vec![HostModuleSource {
+                path: "lines".into(),
+                text: include_str!("../../../examples/host/net/lines.nv").into(),
+            }],
+        }])
+        .unwrap();
+    let package = script(
+        &mut session,
+        include_str!("../../../examples/host/scripts/count_lines.nv"),
+    );
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    let mut host = LineHost {
+        remaining: 2,
+        calls: Vec::new(),
+    };
+    let value = snapshot
+        .run(
+            package,
+            file,
+            "count_lines",
+            vec![RunValue::String("test".into())],
+            &mut host,
+            RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(value, Ok(RunValue::Int(2)));
+    assert_eq!(host.calls, ["open_lines", "next", "next", "next"]);
+}
+
+#[test]
+fn vm_passes_map_values_to_and_from_hosts() {
+    use crate::{CallableKey, Host, RunLimits, RunValue};
+
+    struct Echo;
+    impl Host for Echo {
+        fn implemented_ops(&self) -> &[&str] {
+            &["world.echo"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            assert_eq!(function.name, "echo");
+            let [argument]: [RunValue; 1] =
+                arguments.try_into().map_err(|_| "expected one argument")?;
+            assert!(matches!(argument, RunValue::Map(_)));
+            Ok(argument)
+        }
+    }
+
+    let mut session = Session::new();
+    session
+        .set_host_api(engine(
+            "pub function echo(_ value: HashMap<String, Int>) -> HashMap<String, Int>;",
+        ))
+        .unwrap();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+        #![scope::import(engine::world, members: [echo])]
+
+        function main(_ value: HashMap<String, Int>) -> HashMap<String, Int> {
+            echo(value)
+        }
+    "#},
+    );
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    let map = RunValue::Map(vec![(RunValue::String("key".into()), RunValue::Int(42))]);
+    let limits = RunLimits::default();
+    let vm = snapshot
+        .run(package, file, "main", vec![map.clone()], &mut Echo, limits)
+        .unwrap();
+    assert_eq!(vm, Ok(map));
+}
+
+#[test]
+fn vm_reports_fuel_depth_and_value_limits() {
+    use crate::{RunError, RunLimits};
+
+    for (source, limits, reason) in [
+        (
+            "function main() -> Unit { while true {} }",
+            RunLimits {
+                fuel: 100,
+                ..RunLimits::default()
+            },
+            "fuel",
+        ),
+        (
+            indoc! {"
+                function recurse(_ n: Int) -> Int { add(1, recurse(add(n, 1))) }
+                function main() -> Int { recurse(0) }
+            "},
+            RunLimits {
+                depth: 100,
+                ..RunLimits::default()
+            },
+            "depth",
+        ),
+        (
+            indoc! {r#"
+                #![scope::import(nv::op, members: [concat])]
+
+                function main() -> String {
+                    grow("x", 21)
+                }
+
+                function grow(_ text: String, _ count: Int) -> String {
+                    if less_than(0, count) {
+                        grow(concat(text, text), subtract(count, 1))
+                    } else {
+                        text
+                    }
+                }
+            "#},
+            RunLimits::default(),
+            "value size",
+        ),
+    ] {
+        let mut session = Session::new();
+        let package = script(&mut session, source);
+        assert_eq!(codes(&session, package), Vec::<&str>::new());
+        let snapshot = session.snapshot();
+        let file = snapshot.package_files(package)[0];
+        let mut host = Recorder {
+            calls: Vec::new(),
+            ops: &[],
+        };
+        let vm = snapshot
+            .run(package, file, "main", Vec::new(), &mut host, limits)
+            .unwrap();
+        assert_eq!(vm, Err(RunError::Limit(reason)));
+    }
+}
+
+#[test]
+fn comptime_call_only_checks_a_default_when_it_is_omitted() {
+    check_caller_phase_default(true);
+    check_caller_phase_default(false);
+}
+
+fn check_caller_phase_default(marked: bool) {
+    use crate::{CallableKey, Host, RunLimits, RunValue};
+
+    struct Clock {
+        calls: usize,
+    }
+
+    impl Host for Clock {
+        fn implemented_ops(&self) -> &[&str] {
+            &["clock.read"]
+        }
+
+        fn call(
+            &mut self,
+            function: &CallableKey,
+            arguments: Vec<RunValue>,
+        ) -> Result<RunValue, String> {
+            assert_eq!(function.name, "read");
+            assert!(arguments.is_empty());
+            self.calls += 1;
+            Ok(RunValue::Int(17))
+        }
+    }
+
+    let mut session = Session::new();
+    session
+        .set_host_api(vec![HostPackageSource {
+            name: "engine".into(),
+            modules: vec![HostModuleSource {
+                path: "clock".into(),
+                text: "pub function read() -> Int;".into(),
+            }],
+        }])
+        .unwrap();
+    let source = indoc! {r#"
+        #![scope::import(engine::clock, members: [read])]
+
+        #[meta::comptime]
+        function choice(value: Int = read()) -> Int { value }
+
+        attribute verified(_ value: Int) -> Int { value }
+
+        #[verified(choice(value: 7))]
+        function main() -> Int { choice() }
+    "#};
+    let source = if marked {
+        source.to_owned()
+    } else {
+        source.replace("#[meta::comptime]\n", "")
+    };
+    let package = script(&mut session, &source);
+    assert!(codes(&session, package).is_empty());
+    let file = {
+        let snapshot = session.snapshot();
+        let file = snapshot.package_files(package)[0];
+        let mut host = Clock { calls: 0 };
+        assert_eq!(
+            snapshot
+                .run(
+                    package,
+                    file,
+                    "main",
+                    Vec::new(),
+                    &mut host,
+                    RunLimits::default()
+                )
+                .unwrap(),
+            Ok(RunValue::Int(17))
+        );
+        assert_eq!(host.calls, 1);
+        file
+    };
+    let edited = source.replace("choice(value: 7)", "choice()");
+    assert_eq!(
+        session.set_file_text(VfsPath::in_memory("/scripts/main.nv"), edited.into()),
+        file
+    );
+    let diagnostics = session
+        .snapshot()
+        .diagnostics(package, file)
+        .unwrap()
+        .unwrap();
+    let [error] = diagnostics.as_slice() else {
+        panic!("expected the omitted default diagnostic: {diagnostics:?}");
+    };
+    assert!(error.message.contains("runtime-only default"), "{error:?}");
+}
+
+#[test]
+fn a_comptime_promise_is_checked_without_a_compile_time_caller() {
+    let mut session = Session::new();
+    session
+        .set_host_api(vec![HostPackageSource {
+            name: "engine".into(),
+            modules: vec![HostModuleSource {
+                path: "clock".into(),
+                text: "pub function read() -> Int;".into(),
+            }],
+        }])
+        .unwrap();
+    let source = indoc! {r#"
+        #![scope::import(engine::clock, members: [read])]
+
+        #[meta::comptime]
+        function promised() -> Int { read() }
+    "#};
+    let package = script(&mut session, source);
+    let file = session.snapshot().package_files(package)[0];
+    let check = |session: &Session, source: &str, operation: &str| {
+        let diagnostics = session
+            .snapshot()
+            .diagnostics(package, file)
+            .unwrap()
+            .unwrap();
+        let [error] = diagnostics.as_slice() else {
+            panic!("expected a host operation diagnostic: {diagnostics:?}");
+        };
+        assert!(error.message.contains("required by `promised`"));
+        assert_eq!(&source[error.span.clone()], operation);
+    };
+    check(&session, source, "read()");
+
+    let edited = source
+        .replace(
+            "#[meta::comptime]",
+            "function indirect() -> Int { read() }\n#[meta::comptime]",
+        )
+        .replace(
+            "promised() -> Int { read() }",
+            "promised() -> Int { indirect() }",
+        );
+    session.set_file_text(
+        VfsPath::in_memory("/scripts/main.nv"),
+        edited.clone().into(),
+    );
+    check(&session, &edited, "indirect()");
+}

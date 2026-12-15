@@ -1,0 +1,10 @@
+#![scope::import(sys::io, members: [println])]
+
+function sum(_ value: Int, by offset: Int = value) -> Int {
+    add(value, offset)
+}
+
+function main() -> Unit {
+    let message = "hello";
+    println("a \(message) \(sum(7)) \(sum(7, by: 3)) z");
+}

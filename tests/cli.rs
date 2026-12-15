@@ -1815,7 +1815,7 @@ fn run_reports_exit_status_and_failures() {
         run_example("examples/run/unsupported_lambda.nv", &[]),
         (
             String::new(),
-            "error: `main` uses a construct the interpreter cannot run yet\n".into(),
+            "error: `main` uses a construct the VM cannot run yet\n".into(),
             Some(70)
         )
     );

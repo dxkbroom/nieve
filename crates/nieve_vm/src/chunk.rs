@@ -2,18 +2,22 @@
 //!
 //! Locals become frame slots. User functions become `sub_entries`. Numeric ops
 //! are chosen from static types (D5). `FuelCheck` is emitted at function entry
-//! and at loop back-edges (already present in IR). Host and unknown calls become
+//! and at loop back-edges (already present in IR). Host calls become
 //! `ExtendedWide` descriptors that the runner resolves; constructs that still
 //! cannot lower return [`ChunkLowerError`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use fusevm::{Chunk, ChunkBuilder, Op, Value};
 use nieve_base::Name;
-use nieve_ir::hir::HirLiteral;
-use nieve_ir::ir::{IrBinaryOp, IrFunction, IrModule, IrOp};
+use nieve_ir::hir::{HirCallTarget, HirLiteral};
+use nieve_ir::ir::{AssertionSite, IrBinaryOp, IrFunction, IrModule, IrOp};
 use smol_str::SmolStr;
+
+/// Distinguishes map literals from lists, records and variants in the VM.
+pub(crate) const MAP_TAG: i32 = 2;
+pub(crate) const OMITTED_TAG: i32 = 3;
 
 /// Nieve's extension-op ID block (must stay disjoint from other frontends).
 pub const NV_EXT_BASE: u16 = 0x4E00; // 'N' << 8
@@ -24,10 +28,19 @@ pub const NV_FIELD: u16 = NV_EXT_BASE + 3;
 pub const NV_MATCH_TAG: u16 = NV_EXT_BASE + 4;
 pub const NV_VARIANT: u16 = NV_EXT_BASE + 5;
 pub const NV_RECORD: u16 = NV_EXT_BASE + 6;
-pub const NV_CHECKED_ADD: u16 = NV_EXT_BASE + 7;
-pub const NV_WRAPPING_ADD: u16 = NV_EXT_BASE + 8;
-pub const NV_INT_DIV: u16 = NV_EXT_BASE + 9;
-pub const NV_INT_REM: u16 = NV_EXT_BASE + 10;
+pub const NV_NUMERIC: u16 = NV_EXT_BASE + 7;
+pub const NV_SCALAR_OBJECT: u16 = NV_EXT_BASE + 8;
+pub const NV_BEGIN_CATCH: u16 = NV_EXT_BASE + 9;
+pub const NV_END_CATCH: u16 = NV_EXT_BASE + 10;
+pub const NV_THROW: u16 = NV_EXT_BASE + 11;
+pub const NV_STORE_FIELD: u16 = NV_EXT_BASE + 12;
+pub const NV_IS_OMITTED: u16 = NV_EXT_BASE + 13;
+pub const NV_PATTERN_EQUALS: u16 = NV_EXT_BASE + 14;
+pub const NV_MATCH_FAILURE: u16 = NV_EXT_BASE + 15;
+pub const NV_DEPTH_CHECK: u16 = NV_EXT_BASE + 16;
+pub const NV_FUNCTION_INDEX: u16 = NV_EXT_BASE + 17;
+pub(crate) const FUNCTION_TAG: i32 = 4;
+pub(crate) const REPORT_TAG: i32 = 5;
 
 /// Why chunk lowering refused a construct.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +71,7 @@ pub struct CompiledChunk {
     pub chunk: Chunk,
     /// Name-pool index of each function, keyed by the IR function name.
     pub entries: HashMap<String, u16>,
+    pub writeback_entries: HashSet<String>,
     /// Extension descriptors referenced by `ExtendedWide` ops, in order of
     /// first emission. The runner maps these back to host/`nv::op` calls.
     pub descriptors: Vec<CallDescriptor>,
@@ -65,21 +79,61 @@ pub struct CompiledChunk {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallDescriptor {
-    /// Bodyless host-package function (signature string from HIR/IR).
-    Host { target: String },
+    /// Bodyless host-package function identified by its linked symbol.
+    Host {
+        target: String,
+    },
     /// Same-module or known user function by name (also has a `sub_entry`).
-    Function { name: String },
+    Function {
+        name: String,
+    },
     /// Intrinsic / extended helper.
-    Intrinsic { name: String },
+    Intrinsic {
+        name: String,
+    },
+    CompilerQuery {
+        site: usize,
+    },
+    Numeric(NumericExtension),
+    ScalarObject(ScalarObject),
+    Catch {
+        ip: usize,
+    },
+    Assertion {
+        function: String,
+        site: AssertionSite,
+    },
+}
+
+/// Values that need to preserve their type across erased calls and container storage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScalarObject {
+    WideUInt(u64),
+    Char(char),
+    Bytes(Vec<u8>),
+}
+
+/// Arithmetic whose semantics require a Nieve extension instead of a FuseVM opcode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumericExtension {
+    Signed(IrBinaryOp),
+    Unsigned(IrBinaryOp, u64),
+    FloatDivide,
 }
 
 /// Lower every function in `module` into one FuseVM chunk.
-pub fn lower_module(module: &IrModule) -> Result<CompiledChunk, ChunkLowerError> {
-    lower_module_to_chunk(module)
+pub fn lower_module(
+    module: &IrModule,
+    is_text_intrinsic: fn(&str) -> bool,
+) -> Result<CompiledChunk, ChunkLowerError> {
+    lower_module_to_chunk(module, is_text_intrinsic)
 }
 
 /// Same as [`lower_module`]; kept as an explicit name for call sites.
-pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLowerError> {
+pub fn lower_module_to_chunk(
+    module: &IrModule,
+    is_text_intrinsic: fn(&str) -> bool,
+) -> Result<CompiledChunk, ChunkLowerError> {
     let mut builder = ChunkBuilder::new();
     builder.set_int_overflow_deopt(true);
     let mut entries = HashMap::new();
@@ -111,6 +165,7 @@ pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLo
             &entries,
             &mut descriptors,
             &mut descriptor_index,
+            is_text_intrinsic,
         )?;
     }
 
@@ -124,6 +179,12 @@ pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLo
     Ok(CompiledChunk {
         chunk: builder.build(),
         entries,
+        writeback_entries: module
+            .functions
+            .iter()
+            .filter(|function| function.returns_writebacks)
+            .map(|function| function.name.to_string())
+            .collect(),
         descriptors,
     })
 }
@@ -134,6 +195,7 @@ fn lower_function(
     entries: &HashMap<String, u16>,
     descriptors: &mut Vec<CallDescriptor>,
     descriptor_index: &mut HashMap<String, usize>,
+    is_text_intrinsic: fn(&str) -> bool,
 ) -> Result<(), ChunkLowerError> {
     let mut slots: HashMap<String, u16> = HashMap::new();
     let mut next_slot: u16 = 0;
@@ -169,6 +231,8 @@ fn lower_function(
         builder.emit(Op::SetSlot(slot), 1);
     }
 
+    builder.emit(Op::ExtendedWide(NV_DEPTH_CHECK, 0), 1);
+
     // Record slot names for debugging / disassembly consumers.
     let slot_names: Vec<String> = {
         let mut names = vec![String::new(); next_slot as usize];
@@ -188,6 +252,7 @@ fn lower_function(
 
     let mut block_starts: HashMap<u32, usize> = HashMap::new();
     let mut pending_jumps: Vec<(usize, u32)> = Vec::new();
+    let mut pending_handlers = Vec::new();
 
     for block in &function.blocks {
         let start = builder.current_pos();
@@ -198,6 +263,13 @@ fn lower_function(
             builder.emit(Op::SetSlot(slot), 1);
         }
         for op in &block.ops {
+            if let IrOp::BeginCatch { handler } = op {
+                let id = descriptors.len();
+                descriptors.push(CallDescriptor::Catch { ip: 0 });
+                pending_handlers.push((id, *handler));
+                builder.emit(Op::ExtendedWide(NV_BEGIN_CATCH, id), 1);
+                continue;
+            }
             emit_op(
                 builder,
                 op,
@@ -207,6 +279,7 @@ fn lower_function(
                 descriptor_index,
                 &mut pending_jumps,
                 function.name.as_str(),
+                is_text_intrinsic,
             )?;
         }
     }
@@ -217,6 +290,13 @@ fn lower_function(
             message: format!("jump to unknown block bb{block_id}"),
         })?;
         builder.patch_jump(op_idx, target);
+    }
+    for (id, handler) in pending_handlers {
+        let ip = *block_starts.get(&handler).ok_or_else(|| ChunkLowerError {
+            function: Some(function.name.to_string()),
+            message: format!("catch handler references unknown block bb{handler}"),
+        })?;
+        descriptors[id] = CallDescriptor::Catch { ip };
     }
     Ok(())
 }
@@ -231,6 +311,7 @@ fn emit_op(
     descriptor_index: &mut HashMap<String, usize>,
     pending_jumps: &mut Vec<(usize, u32)>,
     function: &str,
+    is_text_intrinsic: fn(&str) -> bool,
 ) -> Result<(), ChunkLowerError> {
     let slot = |name: Name| -> Result<u16, ChunkLowerError> {
         slots
@@ -247,7 +328,7 @@ fn emit_op(
             builder.emit(Op::FuelCheck, 1);
         }
         IrOp::Literal { dest, value } => {
-            push_literal(builder, value)?;
+            push_literal(builder, value, entries, descriptors, descriptor_index)?;
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
         IrOp::Move { dest, src } => {
@@ -293,62 +374,108 @@ fn emit_op(
                 builder.emit(Op::Return, 1);
             }
         },
-        IrOp::Call {
-            dest,
-            target,
-            args,
-            ok,
-            err,
-        } => {
-            if err.is_some() || ok.is_some() {
-                // Typed error edges: emit the call as a host/intrinsic that pushes
-                // a tagged result; branching on the tag is deferred to the runner
-                // for throwing host ops. For now lower as a plain call and jump.
+        IrOp::BeginCatch { .. } => unreachable!("catch starts are recorded during block emission"),
+        IrOp::MatchFailure => {
+            builder.emit(Op::ExtendedWide(NV_MATCH_FAILURE, 0), 1);
+        }
+        IrOp::EndCatch => {
+            builder.emit(Op::ExtendedWide(NV_END_CATCH, 0), 1);
+        }
+        IrOp::Assertion { site, arguments } => {
+            for argument in arguments {
+                builder.emit(Op::GetSlot(slot(*argument)?), 1);
             }
+            let descriptor = descriptors.len();
+            descriptors.push(CallDescriptor::Assertion {
+                function: function.to_owned(),
+                site: site.clone(),
+            });
+            builder.emit(
+                Op::ExtendedWide(NV_HOST_CALL, (arguments.len() << 24) | descriptor),
+                1,
+            );
+            builder.emit(Op::Pop, 1);
+        }
+        IrOp::Call { dest, target, args } => {
             for arg in args {
                 builder.emit(Op::GetSlot(slot(*arg)?), 1);
             }
-            if let Some(name) = user_function_name(target)
-                && let Some(&name_idx) = entries.get(name)
-            {
-                builder.emit(Op::Call(name_idx, args.len() as u8), 1);
-            } else if target.starts_with("intrinsic ") {
-                let intrinsic = target.trim_start_matches("intrinsic ");
-                let id = intern_descriptor(
-                    descriptors,
-                    descriptor_index,
-                    CallDescriptor::Intrinsic {
-                        name: intrinsic.to_owned(),
-                    },
-                );
-                let ext = match intrinsic {
-                    "list_len" => NV_LIST_LEN,
-                    "list_get" => NV_LIST_GET,
-                    _ => NV_HOST_CALL,
-                };
-                let payload = (args.len() << 24) | id;
-                builder.emit(Op::ExtendedWide(ext, payload), 1);
-            } else {
-                let id = intern_descriptor(
-                    descriptors,
-                    descriptor_index,
-                    CallDescriptor::Host {
-                        target: target.clone(),
-                    },
-                );
-                let payload = (args.len() << 24) | id;
-                builder.emit(Op::ExtendedWide(NV_HOST_CALL, payload), 1);
+            match target {
+                HirCallTarget::Function { symbol, .. } => {
+                    let name_idx = entries
+                        .get(symbol.as_str())
+                        .ok_or_else(|| ChunkLowerError {
+                            function: Some(function.to_owned()),
+                            message: format!("missing linked function `{symbol}`"),
+                        })?;
+                    builder.emit(Op::Call(*name_idx, args.len() as u8), 1);
+                }
+                HirCallTarget::Dynamic(local) => {
+                    builder.emit(Op::GetSlot(slot(*local)?), 1);
+                    builder.emit(Op::ExtendedWide(NV_FUNCTION_INDEX, 0), 1);
+                    builder.emit(Op::CallDynamic(args.len() as u8), 1);
+                }
+                HirCallTarget::Host(symbol) => {
+                    let id = intern_descriptor(
+                        descriptors,
+                        descriptor_index,
+                        CallDescriptor::Host {
+                            target: symbol.to_string(),
+                        },
+                    );
+                    builder.emit(Op::ExtendedWide(NV_HOST_CALL, (args.len() << 24) | id), 1);
+                }
+                HirCallTarget::CompilerQuery(site) => {
+                    let id = intern_descriptor(
+                        descriptors,
+                        descriptor_index,
+                        CallDescriptor::CompilerQuery { site: *site },
+                    );
+                    builder.emit(Op::ExtendedWide(NV_HOST_CALL, (args.len() << 24) | id), 1);
+                }
+                HirCallTarget::Intrinsic(hook) => {
+                    let extension = match hook.as_str() {
+                        "list_len" => NV_LIST_LEN,
+                        "list_get" => NV_LIST_GET,
+                        "is_omitted" => NV_IS_OMITTED,
+                        "pattern.equals" => NV_PATTERN_EQUALS,
+                        "control.throw" | "control.throw_report" => NV_THROW,
+                        "report.new"
+                        | "report.ensure"
+                        | "report.unwrap"
+                        | "report.error"
+                        | "report.change_context"
+                        | "report.attach"
+                        | "report.attach_opaque" => NV_HOST_CALL,
+                        name if is_text_intrinsic(name) => NV_HOST_CALL,
+                        _ => {
+                            return Err(ChunkLowerError {
+                                function: Some(function.to_owned()),
+                                message: format!("unsupported intrinsic `{hook}`"),
+                            });
+                        }
+                    };
+                    let id = intern_descriptor(
+                        descriptors,
+                        descriptor_index,
+                        CallDescriptor::Intrinsic {
+                            name: hook.to_string(),
+                        },
+                    );
+                    builder.emit(Op::ExtendedWide(extension, (args.len() << 24) | id), 1);
+                }
+                HirCallTarget::Unsupported(signature) => {
+                    return Err(ChunkLowerError {
+                        function: Some(function.to_owned()),
+                        message: format!("unsupported call `{signature}`"),
+                    });
+                }
             }
             if let Some(dest) = dest {
                 builder.emit(Op::SetSlot(slot(*dest)?), 1);
             } else {
                 builder.emit(Op::Pop, 1);
             }
-            if let Some(ok) = ok {
-                let jump = builder.emit(Op::Jump(0), 1);
-                pending_jumps.push((jump, *ok));
-            }
-            let _ = err;
         }
         IrOp::Record {
             dest,
@@ -376,10 +503,19 @@ fn emit_op(
             builder.emit(Op::ExtendedWide(NV_RECORD, fields.len() << 16 | id), 1);
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
-        IrOp::Variant { dest, name, fields } => {
+        IrOp::Variant {
+            dest,
+            name,
+            owner,
+            fields,
+        } => {
             let tag =
                 builder.add_constant(Value::Str(std::sync::Arc::new(name.as_str().to_owned())));
             builder.emit(Op::LoadConst(tag), 1);
+            let owner = builder.add_constant(
+                owner.map_or(Value::Undef, |owner| Value::str(owner.as_str().to_owned())),
+            );
+            builder.emit(Op::LoadConst(owner), 1);
             for (label, value) in fields {
                 let label = label.map(|n| n.as_str().to_owned()).unwrap_or_default();
                 let label_idx = builder.add_constant(Value::Str(std::sync::Arc::new(label)));
@@ -389,11 +525,38 @@ fn emit_op(
             builder.emit(Op::ExtendedWide(NV_VARIANT, fields.len()), 1);
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
+        IrOp::Map { dest, entries } => {
+            let marker = builder.add_constant(Value::Status(MAP_TAG));
+            builder.emit(Op::LoadConst(marker), 1);
+            for (key, value) in entries {
+                builder.emit(Op::GetSlot(slot(*key)?), 1);
+                builder.emit(Op::GetSlot(slot(*value)?), 1);
+            }
+            let count = u16::try_from(1 + entries.len() * 2).map_err(|_| ChunkLowerError {
+                function: Some(function.to_owned()),
+                message: "map literal exceeds the chunk operand limit".into(),
+            })?;
+            builder.emit(Op::MakeArray(count), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
         IrOp::List { dest, items } => {
             for item in items {
                 builder.emit(Op::GetSlot(slot(*item)?), 1);
             }
             builder.emit(Op::MakeArray(items.len() as u16), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
+        }
+        IrOp::StoreField {
+            dest,
+            base,
+            name,
+            value,
+        } => {
+            let name = builder.add_constant(Value::str(name.as_str().to_owned()));
+            builder.emit(Op::GetSlot(slot(*base)?), 1);
+            builder.emit(Op::LoadConst(name), 1);
+            builder.emit(Op::GetSlot(slot(*value)?), 1);
+            builder.emit(Op::ExtendedWide(NV_STORE_FIELD, 0), 1);
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
         IrOp::Field { dest, base, name } => {
@@ -407,6 +570,7 @@ fn emit_op(
         IrOp::MatchTag {
             scrutinee,
             tag,
+            owner,
             then_block,
             else_block,
         } => {
@@ -414,6 +578,10 @@ fn emit_op(
             let tag_idx =
                 builder.add_constant(Value::Str(std::sync::Arc::new(tag.as_str().to_owned())));
             builder.emit(Op::LoadConst(tag_idx), 1);
+            let owner = builder.add_constant(
+                owner.map_or(Value::Undef, |owner| Value::str(owner.as_str().to_owned())),
+            );
+            builder.emit(Op::LoadConst(owner), 1);
             builder.emit(Op::ExtendedWide(NV_MATCH_TAG, 0), 1);
             let jump_else = builder.emit(Op::JumpIfFalse(0), 1);
             pending_jumps.push((jump_else, *else_block));
@@ -437,91 +605,69 @@ fn emit_binary(
     descriptors: &mut Vec<CallDescriptor>,
     descriptor_index: &mut HashMap<String, usize>,
 ) -> Result<(), ChunkLowerError> {
-    let float = ty.as_str() == "Float";
-    match op {
-        IrBinaryOp::Div if !float => {
-            builder.emit(Op::ExtendedWide(NV_INT_DIV, 0), 1);
-        }
-        IrBinaryOp::Rem if !float => {
-            builder.emit(Op::ExtendedWide(NV_INT_REM, 0), 1);
-        }
-        IrBinaryOp::Add
-        | IrBinaryOp::Sub
-        | IrBinaryOp::Mul
-        | IrBinaryOp::Div
-        | IrBinaryOp::Rem
-        | IrBinaryOp::Eq
-        | IrBinaryOp::Ne
-        | IrBinaryOp::Lt
-        | IrBinaryOp::Le
-        | IrBinaryOp::Gt
-        | IrBinaryOp::Ge => {
-            let fuse = match op {
-                IrBinaryOp::Add => Op::Add,
-                IrBinaryOp::Sub => Op::Sub,
-                IrBinaryOp::Mul => Op::Mul,
-                IrBinaryOp::Div => Op::Div,
-                IrBinaryOp::Rem => Op::Mod,
-                IrBinaryOp::Eq => Op::NumEq,
-                IrBinaryOp::Ne => Op::NumNe,
-                IrBinaryOp::Lt => Op::NumLt,
-                IrBinaryOp::Le => Op::NumLe,
-                IrBinaryOp::Gt => Op::NumGt,
-                IrBinaryOp::Ge => Op::NumGe,
-                _ => unreachable!(),
-            };
-            builder.emit(fuse, 1);
-        }
-        IrBinaryOp::WrappingAdd => {
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic {
-                    name: "wrapping_add".into(),
-                },
-            );
-            builder.emit(Op::ExtendedWide(NV_WRAPPING_ADD, id), 1);
-        }
-        IrBinaryOp::CheckedAdd => {
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic {
-                    name: "checked_add".into(),
-                },
-            );
-            builder.emit(Op::ExtendedWide(NV_CHECKED_ADD, id), 1);
-        }
-        IrBinaryOp::WrappingSub | IrBinaryOp::WrappingMul => {
-            let name = match op {
-                IrBinaryOp::WrappingSub => "wrapping_sub",
-                _ => "wrapping_mul",
-            };
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic { name: name.into() },
-            );
-            builder.emit(Op::ExtendedWide(NV_HOST_CALL, id), 1);
-        }
-        IrBinaryOp::CheckedSub | IrBinaryOp::CheckedMul => {
-            let name = match op {
-                IrBinaryOp::CheckedSub => "checked_sub",
-                _ => "checked_mul",
-            };
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic { name: name.into() },
-            );
-            builder.emit(Op::ExtendedWide(NV_HOST_CALL, id), 1);
-        }
+    use IrBinaryOp::*;
+    let extension = match (ty.as_str(), op) {
+        ("UInt64", _) => Some(NumericExtension::Unsigned(op, u64::MAX)),
+        ("UInt8", _) => Some(NumericExtension::Unsigned(op, u64::from(u8::MAX))),
+        ("Float", Div) => Some(NumericExtension::FloatDivide),
+        (
+            _,
+            Div | Rem | WrappingAdd | WrappingSub | WrappingMul | CheckedAdd | CheckedSub
+            | CheckedMul,
+        ) => Some(NumericExtension::Signed(op)),
+        _ => None,
+    };
+    if let Some(extension) = extension {
+        let id = intern_descriptor(
+            descriptors,
+            descriptor_index,
+            CallDescriptor::Numeric(extension),
+        );
+        builder.emit(Op::ExtendedWide(NV_NUMERIC, id), 1);
+        return Ok(());
     }
+
+    let native = match op {
+        Add => Op::Add,
+        Sub => Op::Sub,
+        Mul => Op::Mul,
+        Eq => Op::NumEq,
+        Ne => Op::NumNe,
+        Lt => Op::NumLt,
+        Le => Op::NumLe,
+        Gt => Op::NumGt,
+        Ge => Op::NumGe,
+        _ => unreachable!("arithmetic extension was selected above"),
+    };
+    builder.emit(native, 1);
     Ok(())
 }
 
-fn push_literal(builder: &mut ChunkBuilder, value: &HirLiteral) -> Result<(), ChunkLowerError> {
+fn push_literal(
+    builder: &mut ChunkBuilder,
+    value: &HirLiteral,
+    entries: &HashMap<String, u16>,
+    descriptors: &mut Vec<CallDescriptor>,
+    descriptor_index: &mut HashMap<String, usize>,
+) -> Result<(), ChunkLowerError> {
     match value {
+        HirLiteral::Omitted => {
+            let marker = builder.add_constant(Value::Status(OMITTED_TAG));
+            builder.emit(Op::LoadConst(marker), 1);
+        }
+        HirLiteral::Function(symbol) => {
+            let index = entries
+                .get(symbol.as_str())
+                .ok_or_else(|| ChunkLowerError {
+                    function: None,
+                    message: format!("missing linked function value `{symbol}`"),
+                })?;
+            let function = builder.add_constant(Value::array(vec![
+                Value::Status(FUNCTION_TAG),
+                Value::Int(i64::from(*index)),
+            ]));
+            builder.emit(Op::LoadConst(function), 1);
+        }
         HirLiteral::Unit => {
             let idx = builder.add_constant(Value::Undef);
             builder.emit(Op::LoadConst(idx), 1);
@@ -536,8 +682,22 @@ fn push_literal(builder: &mut ChunkBuilder, value: &HirLiteral) -> Result<(), Ch
             })?;
             builder.emit(Op::LoadInt(n), 1);
         }
+        HirLiteral::WideUInt(_) | HirLiteral::Char(_) | HirLiteral::Bytes(_) => {
+            let object = match value {
+                HirLiteral::WideUInt(value) => ScalarObject::WideUInt(*value),
+                HirLiteral::Char(value) => ScalarObject::Char(*value),
+                HirLiteral::Bytes(value) => ScalarObject::Bytes(value.clone()),
+                _ => unreachable!(),
+            };
+            let id = intern_descriptor(
+                descriptors,
+                descriptor_index,
+                CallDescriptor::ScalarObject(object),
+            );
+            builder.emit(Op::ExtendedWide(NV_SCALAR_OBJECT, id), 1);
+        }
         HirLiteral::Float(text) => {
-            let n: f64 = text.parse().map_err(|_| ChunkLowerError {
+            let n: f64 = text.replace('_', "").parse().map_err(|_| ChunkLowerError {
                 function: None,
                 message: format!("invalid float literal {text}"),
             })?;
@@ -558,10 +718,6 @@ fn parse_int(text: &str) -> Option<i64> {
     cleaned.parse().ok()
 }
 
-fn user_function_name(target: &str) -> Option<&str> {
-    target.strip_prefix("fn ")
-}
-
 fn intern_descriptor(
     descriptors: &mut Vec<CallDescriptor>,
     index: &mut HashMap<String, usize>,
@@ -571,6 +727,12 @@ fn intern_descriptor(
         CallDescriptor::Host { target } => format!("host:{target}"),
         CallDescriptor::Function { name } => format!("fn:{name}"),
         CallDescriptor::Intrinsic { name } => format!("intr:{name}"),
+        CallDescriptor::CompilerQuery { site } => format!("compiler:{site}"),
+        CallDescriptor::Numeric(extension) => format!("numeric:{extension:?}"),
+        CallDescriptor::ScalarObject(value) => format!("scalar:{value:?}"),
+        CallDescriptor::Catch { .. } | CallDescriptor::Assertion { .. } => {
+            unreachable!("source-specific descriptors are not interned")
+        }
     };
     if let Some(&id) = index.get(&key) {
         return id;
@@ -583,6 +745,14 @@ fn intern_descriptor(
 
 fn op_names(op: &IrOp) -> Vec<Name> {
     match op {
+        IrOp::Map { dest, entries } => std::iter::once(*dest)
+            .chain(entries.iter().flat_map(|&(key, value)| [key, value]))
+            .collect(),
+
+        IrOp::StoreField {
+            dest, base, value, ..
+        } => vec![*dest, *base, *value],
+
         IrOp::Literal { dest, .. }
         | IrOp::Binary { dest, .. }
         | IrOp::Record { dest, .. }
@@ -590,8 +760,12 @@ fn op_names(op: &IrOp) -> Vec<Name> {
         | IrOp::List { dest, .. }
         | IrOp::Field { dest, .. } => vec![*dest],
         IrOp::Move { dest, src } => vec![*dest, *src],
-        IrOp::Call { dest, args, .. } => {
+        IrOp::Assertion { arguments, .. } => arguments.clone(),
+        IrOp::Call { dest, target, args } => {
             let mut names = args.clone();
+            if let HirCallTarget::Dynamic(local) = target {
+                names.push(*local);
+            }
             if let Some(dest) = dest {
                 names.push(*dest);
             }
@@ -601,7 +775,11 @@ fn op_names(op: &IrOp) -> Vec<Name> {
         IrOp::Jump { args, .. } => args.clone(),
         IrOp::Return { value } => value.iter().copied().collect(),
         IrOp::MatchTag { scrutinee, .. } => vec![*scrutinee],
-        IrOp::FuelCheck | IrOp::Unsupported(_) => Vec::new(),
+        IrOp::FuelCheck
+        | IrOp::MatchFailure
+        | IrOp::Unsupported(_)
+        | IrOp::BeginCatch { .. }
+        | IrOp::EndCatch => Vec::new(),
     }
 }
 

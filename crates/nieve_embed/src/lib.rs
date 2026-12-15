@@ -4,9 +4,8 @@
 //! [`HostPackage`]s: `.nv` modules under a name it chooses, whose bodyless functions the host
 //! implements. Then it loads scripts, checks them and asks which host functions each one can
 //! reach. Analysis is incremental: reloading one script or replacing one host package re-checks
-//! only what depends on it. [`Engine::call`] runs a function of a checked script with the
-//! minimal tree interpreter; the host answers its host calls through [`Host`]. Host calls are
-//! synchronous for now: no suspension yet.
+//! only what depends on it. [`Engine::call`] runs a checked entry on FuseVM. The host
+//! implements bodyless operations synchronously through [`Host`].
 //!
 //! ```
 //! use indoc::indoc;
@@ -252,10 +251,8 @@ impl Engine {
     /// or one `List<String>`, which receives `arguments`. Calls to the bodyless functions of host
     /// packages go to `host`, synchronously. A script with error diagnostics does not run.
     ///
-    /// The engine stays loaded between calls: an embedder calls into the same scripts as often as
-    /// it likes, and lowered bodies are recomputed only after a script or host package changes.
-    /// The tree interpreter nests calls as Rust recursion, so deep recursion in a script needs a
-    /// thread with a large stack.
+    /// The engine retains the analyzed scripts between calls. Each call compiles its reachable
+    /// bodies and executes them on FuseVM.
     pub fn call(
         &self,
         name: &str,
@@ -272,9 +269,9 @@ impl Engine {
                 errors,
             });
         }
-        self.session
-            .snapshot()
-            .run_argv(script.unit, script.file, entry, arguments, host, limits)
+        let snapshot = self.session.snapshot();
+        let outcome = snapshot.run_argv(script.unit, script.file, entry, arguments, host, limits);
+        outcome
             .unwrap_or_else(|_| unreachable!("the engine is the only writer"))
             .map_err(Error::Run)
     }

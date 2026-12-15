@@ -36,6 +36,6 @@ impl Task {
             .map(str::to_owned)
             .collect();
         argv.extend(self.arguments);
-        run::run_script(&file, "main", &argv, false, false)
+        run::run_script(&file, "main", &argv, false)
     }
 }

@@ -34,7 +34,7 @@ fn dump_example(name: &str) -> String {
         let Some(hir) = snapshot.function_hir(function).expect("hir") else {
             continue;
         };
-        dumps.push(dump_hir(&hir));
+        dumps.push(dump_hir(&hir).replace(&format!("{}::", signature.module), ""));
     }
     dumps.sort();
     dumps.join("---\n")
@@ -62,14 +62,14 @@ fn double_hir() {
               param n
               block
                 tail
-                  call pub function add(_ self: Int, _ rhs: Int) -> Int
+                  call intrinsic int64.add
                     local n
                     local n
             ---
             fn main function() -> Int
               block
                 tail
-                  call fn double
+                  call fn double#Function:0
                     literal int 21
         "#]],
     );
@@ -83,10 +83,10 @@ fn branch_hir() {
             fn main function() -> Int
               block
                 tail
-                  call pub function add(_ self: Int, _ rhs: Int) -> Int
-                    call fn pick
+                  call intrinsic int64.add
+                    call fn pick#Function:0
                       literal bool true
-                    call fn pick
+                    call fn pick#Function:0
                       literal bool false
             ---
             fn pick function(_ flag: Bool) -> Int

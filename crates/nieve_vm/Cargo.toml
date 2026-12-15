@@ -8,7 +8,6 @@ publish = false
 
 [dependencies]
 fusevm = { path = "../fusevm" }
-nieve_analysis = { path = "../nieve_analysis" }
 nieve_base = { path = "../nieve_base" }
 nieve_ir = { path = "../nieve_ir" }
 smol_str = "0.3"
