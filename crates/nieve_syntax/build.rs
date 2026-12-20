@@ -24,10 +24,8 @@ struct ChildType {
 }
 
 fn main() {
-    let path = "../tree-sitter-nieve/src/node-types.json";
-    println!("cargo:rerun-if-changed={path}");
-    let text = fs::read_to_string(path).expect("read the grammar's node types");
-    let nodes: Vec<NodeType> = serde_json::from_str(&text).expect("parse the grammar's node types");
+    let nodes: Vec<NodeType> = serde_json::from_str(tree_sitter_nieve::NODE_TYPES)
+        .expect("parse the grammar's node types");
     let root = nodes
         .iter()
         .find(|node| node.named && node.kind == "source_file")

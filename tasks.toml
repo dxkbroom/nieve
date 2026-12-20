@@ -23,13 +23,14 @@ run = "cargo test --locked --test cli"
 description = "Measure incremental analysis latency and Salsa query executions"
 run = "cargo test --locked --release -p nieve_session latency_tests:: --features assembly_probe -- --ignored --nocapture --test-threads=1"
 
+["grammar:test"]
+description = "Generate the parser and test its Tree-sitter grammar corpus"
+run = "node crates/tree-sitter-nieve/grammar-tools.mjs test"
+
 ["nvim:build"]
 description = "Build the Nieve binary and Tree-sitter parser for Neovim"
 depends = ["build"]
-run = [
-  "mkdir -p target/nvim",
-  "tree-sitter build --output target/nvim/nieve.so crates/tree-sitter-nieve",
-]
+run = "node crates/tree-sitter-nieve/grammar-tools.mjs build-native target/nvim/nieve.so"
 
 ["nvim:test"]
 description = "Verify Tree-sitter and LSP integration in headless Neovim"

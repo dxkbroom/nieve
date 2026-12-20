@@ -133,8 +133,7 @@ fn example_packages_load_every_source_file() {
         let snapshot = session.snapshot();
         assert!(snapshot.project_diagnostics(package).unwrap().is_empty());
 
-        // Every source file under the package is an input. What each file reports is in the
-        // corpus snapshot.
+        // Every source file under the package is an input.
         let inputs = snapshot.package_inputs(package).unwrap();
         for path in Package::at(&root).unwrap().unwrap().source_files().unwrap() {
             let file = session.file(&VfsPath::new(&path).unwrap()).unwrap();

@@ -142,14 +142,11 @@ mod tests {
         assert_eq!(Code::DuplicateDeclaration.level(), Level::Error);
     }
 
-    /// A code counts as covered by an invalid example named after it, a `diag` line of the
-    /// corpus snapshot, or test code that names its variant or spelling.
+    /// A code counts as covered by an invalid example named after it or test code that
+    /// names its variant or spelling.
     #[test]
     fn every_declared_code_is_reported_by_an_example_or_test() {
         let tests = test_code();
-        let corpus =
-            fs::read_to_string(workspace().join("crates/nieve_session/src/snapshots/corpus.txt"))
-                .unwrap();
         let mut uncovered = Vec::new();
         for &code in Code::ALL {
             let example = workspace()
@@ -160,10 +157,7 @@ mod tests {
                 !tests[start + variant.len()..]
                     .starts_with(|character: char| character.is_alphanumeric())
             });
-            let covered = example.exists()
-                || corpus.contains(&format!("diag {} ", code.as_str()))
-                || named
-                || mentions(&tests, code.as_str());
+            let covered = example.exists() || named || mentions(&tests, code.as_str());
             if !covered {
                 uncovered.push(code);
             }

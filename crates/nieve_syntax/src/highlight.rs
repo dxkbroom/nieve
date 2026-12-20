@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn the_item_list_matches_the_grammar_node_types() {
-        let text = include_str!("../../tree-sitter-nieve/src/node-types.json");
+        let text = tree_sitter_nieve::NODE_TYPES;
         let nodes: serde_json::Value = serde_json::from_str(text).unwrap();
         let root = nodes
             .as_array()

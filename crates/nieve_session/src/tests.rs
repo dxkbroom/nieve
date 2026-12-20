@@ -61,8 +61,7 @@ fn two_spellings_of_a_package_root_are_one_package() {
 }
 
 /// Detached files loaded together see each other's declarations, so each invalid example
-/// must still report its own error, and the same one as when it is analyzed alone (as in the
-/// corpus snapshot).
+/// must still report its own error, and the same one as when it is analyzed alone.
 #[test]
 fn standalone_files_report_the_same_diagnostics_together_and_alone() {
     let directory = examples().join("semantics/invalid");

@@ -10,11 +10,15 @@ Entry signatures project to a usage-spec CLI (`nieve spec` prints the KDL).
 
 ## Commands
 
+Run `mise install` in a clean checkout to install the pinned Rust, Tree-sitter and Node tools.
+Cargo builds generate the parser locally and require the Tree-sitter CLI on PATH.
+
 - `mise run build` / `mise run b` builds the root CLI.
 - `mise run test` / `mise run t` runs the Rust tests.
 - `mise run test:cli` runs the CLI invocation corpus.
 - `mise run bench:incremental` runs release probes for edit latency, the first hover after an edit,
   and Salsa query executions.
+- `mise run grammar:test` generates the parser and runs the Tree-sitter test corpus.
 - `mise run nvim:build` builds the binary and Neovim parser with the Tree-sitter CLI.
 - `mise run nvim:test` verifies the editor integration in headless Neovim.
 - `mise run render` regenerates Usage KDL, shell completions, and the man page.
@@ -43,8 +47,16 @@ Entry signatures project to a usage-spec CLI (`nieve spec` prints the KDL).
   (`escaping_error.nv` → `nv::semantic::escaping_error`). Inspect with `nieve tree` and
   `nieve check`. Packages, modules, workspaces, and host fixtures cover cross-file and project
   graph concerns only.
-- `crates/tree-sitter-nieve/` owns the provisional grammar and checked-in parser. Run
-  `tree-sitter generate --abi 14` from that directory after changing `grammar.js`.
+- `crates/tree-sitter-nieve/` owns the provisional grammar, external scanner and grammar tests.
+  Cargo generates the ABI 14 parser and node metadata in `OUT_DIR`. Neovim and web highlighting
+  generate their own parsers in isolated temporary directories. Run `mise run grammar:test` after
+  changing `grammar.js`. Generated parser sources, headers and metadata stay out of Git.
+- `crates/nieve_session/src/corpus_tests.rs` exercises the example corpus through editor queries
+  with direct assertions. Add targeted regression assertions for new behavior. The tests run without
+  generating an editor snapshot.
+- Large generated parser artifacts and vendored FuseVM tests (especially
+  `crates/fusevm/tests/v0_12_2_apis.rs`) are best inspected using targeted searches and bounded
+  excerpts. Avoid reading them in full or printing unrestricted generated diffs.
 - `crates/nieve_base/` holds leaf types shared by every other crate: `FileId`, `VfsPath`,
   `Diagnostic`, source-file classification, and byte/UTF-16 position conversion. It depends on no
   parsing, analysis, or protocol crate.
