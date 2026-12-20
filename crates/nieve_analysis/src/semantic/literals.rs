@@ -586,7 +586,7 @@ fn decode_multiline(
 }
 
 /// The decoded text of a string literal of any form, or `None` if it is malformed or not text.
-pub(crate) fn string_value(source: &str) -> Option<String> {
+pub fn string_value(source: &str) -> Option<String> {
     match decode(source) {
         Ok(Decoded::Text(text)) => Some(text),
         _ => None,

@@ -633,7 +633,7 @@ local function check_documented_hover(cursor, declaration)
     vim.api.nvim_win_close(popup_win, true)
 end
 check_documented_hover({ 20, 6 }, "pub function println(_ value: Environment) -> Unit")
-check_documented_hover({ 15, 5 }, [[#[meta::doc(#:md("Optional release tag."))]] .. "]")
+check_documented_hover({ 15, 5 }, "    tag: Option<String> = .None")
 local columns = vim.o.columns
 vim.o.columns = 44
 check_documented_hover({ 20, 6 }, "pub function println(_ value: Environment) -> Unit")

@@ -63,11 +63,7 @@ impl TypeIndex {
             let Some(name) = item.name.as_ref() else {
                 continue;
             };
-            let variants = item
-                .variants
-                .iter()
-                .filter_map(|variant| variant_info(variant, source))
-                .collect();
+            let variants = item.variants.iter().filter_map(variant_info).collect();
             index.enums.insert(
                 name.text.to_string(),
                 EnumInfo {
@@ -97,7 +93,7 @@ impl TypeIndex {
     }
 }
 
-fn variant_info(variant: &ast::EnumVariant, source: &str) -> Option<VariantInfo> {
+fn variant_info(variant: &ast::EnumVariant) -> Option<VariantInfo> {
     let name = variant.name.as_ref()?.text.to_string();
     let payload = match &variant.payload {
         EnumPayload::Unit => VariantPayloadInfo::Unit,
@@ -114,7 +110,7 @@ fn variant_info(variant: &ast::EnumVariant, source: &str) -> Option<VariantInfo>
                         flatten: false,
                         subcommand: annotation_named(&field.annotations, "subcommand"),
                         short: cli_short_from(&field.annotations),
-                        help: doc_help_from_annotations(&field.annotations, source),
+                        help: doc_help_from_annotations(&field.annotations),
                         default: None,
                     })
                 })
@@ -125,7 +121,7 @@ fn variant_info(variant: &ast::EnumVariant, source: &str) -> Option<VariantInfo>
         name,
         default: annotation_named(&variant.annotations, "default"),
         alias: annotation_string(&variant.annotations, "alias"),
-        help: doc_help_from_annotations(&variant.annotations, source),
+        help: doc_help_from_annotations(&variant.annotations),
         payload,
     })
 }
@@ -138,7 +134,7 @@ fn field_info(field: &ast::Field, source: &str) -> Option<FieldInfo> {
         flatten: annotation_named(&field.annotations, "flatten"),
         subcommand: annotation_named(&field.annotations, "subcommand"),
         short: cli_short_from(&field.annotations),
-        help: doc_help_from_annotations(&field.annotations, source),
+        help: doc_help_from_annotations(&field.annotations),
         default: field
             .default
             .as_ref()
@@ -724,7 +720,7 @@ pub(super) fn project_command_functions(
         let mut cmd = SpecCommand::default();
         cmd.name = leaf.clone();
         cmd.full_cmd = path.clone();
-        if let Some(help) = doc_help_from_annotations(&function.annotations, source) {
+        if let Some(help) = doc_help_from_annotations(&function.annotations) {
             cmd.help = Some(help);
         }
         let mut fields = Vec::new();
@@ -811,7 +807,7 @@ fn parameter_as_field(parameter: &ast::Parameter, source: &str) -> Result<FieldI
         flatten: false,
         subcommand: false,
         short: cli_short_from(&parameter.annotations),
-        help: doc_help_from_annotations(&parameter.annotations, source),
+        help: doc_help_from_annotations(&parameter.annotations),
         default: parameter
             .default
             .as_ref()

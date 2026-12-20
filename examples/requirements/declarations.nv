@@ -1,4 +1,4 @@
-/// Requirement items land in scope; lookups use `name()` and infer `requires`.
+// Requirement items land in scope; lookups use `name()` and infer `requires`.
 #[meta::doc(#:md("Where log lines go."))]
 pub requirement logger: Int;
 

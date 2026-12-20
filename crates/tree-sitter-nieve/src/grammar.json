@@ -165,6 +165,19 @@
         ]
       }
     },
+    "_outer_annotation": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "annotation"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "doc_comment"
+        }
+      ]
+    },
     "inner_annotation": {
       "type": "PREC_RIGHT",
       "value": 0,
@@ -296,7 +309,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -402,7 +415,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -446,7 +459,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -490,7 +503,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -546,7 +559,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -1060,7 +1073,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -1194,7 +1207,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -1428,7 +1441,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -1565,7 +1578,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -1728,7 +1741,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -1832,7 +1845,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -1931,7 +1944,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -2023,7 +2036,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -2118,7 +2131,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -2150,7 +2163,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -2248,7 +2261,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -2611,7 +2624,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -2791,7 +2804,7 @@
                 "type": "REPEAT",
                 "content": {
                   "type": "SYMBOL",
-                  "name": "annotation"
+                  "name": "_outer_annotation"
                 }
               },
               {
@@ -2905,7 +2918,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -2995,7 +3008,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -3087,7 +3100,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -3452,7 +3465,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -4460,7 +4473,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "annotation"
+            "name": "_outer_annotation"
           }
         },
         {
@@ -5787,8 +5800,60 @@
             "value": "//"
           },
           {
-            "type": "PATTERN",
-            "value": "[^\\r\\n]*"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "PATTERN",
+                    "value": "[^/\\r\\n][^\\r\\n]*"
+                  },
+                  {
+                    "type": "PATTERN",
+                    "value": "\\/\\/[^\\r\\n]*"
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "doc_comment": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "REPEAT1",
+        "content": {
+          "type": "SYMBOL",
+          "name": "doc_comment_line"
+        }
+      }
+    },
+    "doc_comment_line": {
+      "type": "TOKEN",
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "///"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "PATTERN",
+                "value": "[^/\\r\\n][^\\r\\n]*"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
           }
         ]
       }

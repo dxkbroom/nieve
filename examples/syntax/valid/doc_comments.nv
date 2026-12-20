@@ -1,0 +1,22 @@
+//// Ordinary comment.
+/// A documented record.
+///
+/// A second paragraph.
+struct Tile {
+    /// Width in pixels.
+    width: Int,
+}
+
+/// A documented enum.
+enum Mode {
+    /// A fixed size.
+    Fixed,
+}
+
+/// Returns the input.
+function identity(
+    /// Input value.
+    _ value: Int
+) -> Int {
+    value
+}

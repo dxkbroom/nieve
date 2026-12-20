@@ -179,7 +179,19 @@ fn unescape(literal: &str) -> String {
     let mut characters = inner.chars();
     while let Some(character) = characters.next() {
         if character == '\\' {
-            text.push(characters.next().expect("an escaped character"));
+            text.push(match characters.next().expect("an escaped character") {
+                'n' => '\n',
+                'r' => '\r',
+                't' => '\t',
+                '0' => '\0',
+                'u' => {
+                    assert_eq!(characters.next(), Some('{'), "a Unicode escape");
+                    let digits: String = characters.by_ref().take_while(|&c| c != '}').collect();
+                    let scalar = u32::from_str_radix(&digits, 16).expect("hexadecimal digits");
+                    char::from_u32(scalar).expect("a Unicode scalar")
+                }
+                escaped => escaped,
+            });
         } else {
             text.push(character);
         }

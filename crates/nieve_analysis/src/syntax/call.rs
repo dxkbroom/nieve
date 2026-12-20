@@ -40,7 +40,7 @@ fn recovered_parameters(node: Node<'_>, offset: usize) -> Option<Node<'_>> {
     let mut cursor = node.walk();
     let mut header = node
         .children(&mut cursor)
-        .filter(|child| child.kind() != "comment");
+        .filter(|child| !matches!(child.kind(), "comment" | "doc_comment"));
     let first = header.next()?;
     let keyword = if first.kind() == "pub" {
         header.next()?
@@ -455,7 +455,10 @@ pub(super) fn tokens_before(root: Node<'_>, before: usize) -> impl Iterator<Item
     let mut pending = vec![root];
     std::iter::from_fn(move || {
         while let Some(node) = pending.pop() {
-            if node.start_byte() >= before || node.is_missing() || node.kind() == "comment" {
+            if node.start_byte() >= before
+                || node.is_missing()
+                || matches!(node.kind(), "comment" | "doc_comment_line")
+            {
                 continue;
             }
             if node.child_count() == 0 {

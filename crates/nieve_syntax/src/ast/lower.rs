@@ -125,13 +125,16 @@ fn inner_annotation(node: Node<'_>, source: &str) -> Option<Item> {
 }
 
 fn annotations(node: Node<'_>, source: &str) -> Vec<Annotation> {
-    children(node, "annotation", |node| annotation(node, source))
-        .into_iter()
-        .flatten()
+    node.named_children(&mut node.walk())
+        .filter(|child| matches!(child.kind(), "annotation" | "doc_comment"))
+        .filter_map(|child| annotation(child, source))
         .collect()
 }
 
 fn annotation(node: Node<'_>, source: &str) -> Option<Annotation> {
+    if node.kind() == "doc_comment" {
+        return Some(doc_annotation(node, source));
+    }
     node.child_by_field_name("close")?;
     let name = field(node, "name", source)?;
     let arguments = node
@@ -149,6 +152,67 @@ fn annotation(node: Node<'_>, source: &str) -> Option<Annotation> {
         _ => AnnotationContent::Arguments(arguments),
     };
     Some(Annotation { name, content })
+}
+
+/// Lower a group of documentation lines just like a Markdown-valued attribute.
+fn doc_annotation(node: Node<'_>, source: &str) -> Annotation {
+    use std::fmt::Write;
+
+    let mut text = String::from("\"");
+    for (index, line) in node
+        .named_children(&mut node.walk())
+        .filter(|child| child.kind() == "doc_comment_line")
+        .enumerate()
+    {
+        if index != 0 {
+            text.push_str("\\n");
+        }
+        let line = &source[line.start_byte() + 3..line.end_byte()];
+        let line = line.strip_prefix(' ').unwrap_or(line);
+        for character in line.chars() {
+            match character {
+                '\\' => text.push_str("\\\\"),
+                '"' => text.push_str("\\\""),
+                '\t' => text.push_str("\\t"),
+                c if c.is_control()
+                    || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') =>
+                {
+                    let _ = write!(text, "\\u{{{:x}}}", u32::from(c));
+                }
+                c => text.push(c),
+            }
+        }
+    }
+    text.push('"');
+
+    let span = node.byte_range();
+    let marker = span.start..span.start + 3;
+    Annotation {
+        name: Text {
+            text: Name::new("meta::doc"),
+            span: marker.clone(),
+        },
+        content: AnnotationContent::Arguments(vec![Argument {
+            span: span.clone(),
+            label: None,
+            value: Some(Expr::TypedLiteral {
+                span: span.clone(),
+                target: Text {
+                    text: Name::new("md"),
+                    span: marker,
+                },
+                type_arguments: None,
+                arguments: vec![Argument {
+                    span: span.clone(),
+                    label: None,
+                    value: Some(Expr::String(Literal {
+                        text: text.into(),
+                        span,
+                    })),
+                }],
+            }),
+        }]),
+    }
 }
 
 fn enum_variant(node: Node<'_>, source: &str) -> EnumVariant {
@@ -476,7 +540,7 @@ fn block(node: Node<'_>, source: &str) -> Block {
     let statements = node
         .named_children(&mut cursor)
         .filter_map(|child| {
-            if child.kind() == "annotation" {
+            if matches!(child.kind(), "annotation" | "doc_comment") {
                 pending.extend(annotation(child, source));
                 return None;
             }

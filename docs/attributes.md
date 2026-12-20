@@ -184,7 +184,8 @@ function get_user(
 }
 ```
 
-The frontend recognizes `#[meta::doc(#:md("…"))]` on operation declarations, overloads, functions,
+Consecutive `///` documentation lines lower to a single `#[meta::doc(#:md("…"))]` attribute.
+The frontend recognizes this attribute on operation declarations, overloads, functions,
 and bundled type declarations for symbol documentation. The signature supplies types and parameter
 identities; typed Markdown supplies prose. Do not require JSDoc/PHPDoc-style tags duplicating
 semantic information.

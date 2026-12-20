@@ -192,7 +192,9 @@ fn covered(annotation: tree_sitter::Node<'_>, length: usize) -> Option<Range<usi
         return Some(parent.byte_range());
     }
     let mut next = annotation.next_sibling();
-    while let Some(node) = next.filter(|node| matches!(node.kind(), "annotation" | "comment")) {
+    while let Some(node) =
+        next.filter(|node| matches!(node.kind(), "annotation" | "comment" | "doc_comment"))
+    {
         next = node.next_sibling();
     }
     let next = next?;

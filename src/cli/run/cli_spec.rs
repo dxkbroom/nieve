@@ -142,7 +142,7 @@ impl EntryCli {
             let syntax = function.parameters.get(index);
             let projected = project_parameter(parameter, syntax, source, enums, &types)?;
             let short = syntax.and_then(cli_short);
-            let help = syntax.and_then(|parameter| doc_help(parameter, source));
+            let help = syntax.and_then(doc_help);
             match &projected.kind {
                 ParamKind::PositionalString | ParamKind::PositionalEnum => {
                     let mut builder = SpecArgBuilder::new()
@@ -259,7 +259,7 @@ impl EntryCli {
                 apply_struct_parameter(&types, struct_name, &mut cmd, *global)?;
             }
         }
-        if let Some(about) = doc_help_from_annotations(&function.annotations, source) {
+        if let Some(about) = doc_help_from_annotations(&function.annotations) {
             cmd.help = Some(about);
         }
         let mut spec = Spec::default();
@@ -752,8 +752,8 @@ fn cli_short(parameter: &ast::Parameter) -> Option<char> {
     None
 }
 
-fn doc_help(parameter: &ast::Parameter, source: &str) -> Option<String> {
-    doc_help_from_annotations(&parameter.annotations, source)
+fn doc_help(parameter: &ast::Parameter) -> Option<String> {
+    doc_help_from_annotations(&parameter.annotations)
 }
 
 pub(super) fn annotation_named(annotations: &[Annotation], leaf: &str) -> bool {
@@ -763,10 +763,7 @@ pub(super) fn annotation_named(annotations: &[Annotation], leaf: &str) -> bool {
     })
 }
 
-pub(super) fn doc_help_from_annotations(
-    annotations: &[ast::Annotation],
-    source: &str,
-) -> Option<String> {
+pub(super) fn doc_help_from_annotations(annotations: &[ast::Annotation]) -> Option<String> {
     for annotation in annotations {
         let name = annotation.name.text.as_str();
         if name != "meta::doc" && !name.ends_with("::doc") && name != "doc" {
@@ -781,33 +778,26 @@ pub(super) fn doc_help_from_annotations(
         let Some(expr) = argument.value.as_ref() else {
             continue;
         };
-        if let Some(text) = markdown_doc_text(expr, source) {
+        if let Some(text) = markdown_doc_text(expr) {
             return Some(text);
         }
     }
     None
 }
 
-pub(super) fn markdown_doc_text(expr: &Expr, source: &str) -> Option<String> {
-    match expr {
-        Expr::TypedText { value, .. } => {
-            let raw = source.get(value.span.clone())?;
-            unescape_string_literal(raw).ok()
-        }
-        Expr::String(literal) => {
-            let raw = source.get(literal.span.clone())?;
-            unescape_string_literal(raw).ok()
-        }
+fn markdown_doc_text(expr: &Expr) -> Option<String> {
+    let literal = match expr {
+        Expr::TypedText { value, .. } | Expr::String(value) => value,
         Expr::TypedLiteral { arguments, .. } => {
             let argument = arguments.first()?;
             let Expr::String(literal) = argument.value.as_ref()? else {
                 return None;
             };
-            let raw = source.get(literal.span.clone())?;
-            unescape_string_literal(raw).ok()
+            literal
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    nieve_analysis::decode_string_literal(&literal.text)
 }
 
 fn projected_param_from_field(field: FieldInfo) -> ProjectedParam {

@@ -5,7 +5,7 @@ use std::{io, path::Path};
 use nieve_session::Vfs;
 
 /// Reads source files, turning a leading `#!` into `//` so the rest of the line is a comment.
-/// Byte offsets stay the same because both spellings are two bytes.
+/// Preserve byte offsets and avoid turning `#!/…` into a documentation comment.
 pub(crate) struct ShebangVfs {
     inner: Box<dyn Vfs>,
 }
@@ -23,7 +23,11 @@ impl Vfs for ShebangVfs {
         let mut text = self.inner.read_to_string(path)?;
         // Real shebangs are `#!…`; `#![…]` is an inner annotation and must stay intact.
         if text.starts_with("#!") && !text.starts_with("#![") {
-            text.replace_range(..2, "//");
+            if text.starts_with("#!/") {
+                text.replace_range(..3, "// ");
+            } else {
+                text.replace_range(..2, "//");
+            }
         }
         Ok(text)
     }

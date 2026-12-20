@@ -50,6 +50,7 @@ module.exports = grammar({
 
     // Keep incomplete attributes attached to the next declaration for recovery and completion.
     annotation: $ => prec.right(seq('#[', optional($._annotation_contents), optional(field('close', ']')))),
+    _outer_annotation: $ => choice($.annotation, $.doc_comment),
     inner_annotation: $ => prec.right(seq('#![', optional($._annotation_contents), optional(field('close', ']')))),
     _annotation_contents: $ => prec.right(seq(
       field('name', $.module_path),
@@ -60,19 +61,19 @@ module.exports = grammar({
       optional(field('type_arguments', $.type_arguments)), field('arguments', $.argument_list)),
 
     attribute_declaration: $ => seq(
-      repeat($.annotation), optional(field('visibility', 'pub')), 'attribute',
+      repeat($._outer_annotation), optional(field('visibility', 'pub')), 'attribute',
       field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list), optional(seq('->', field('return_type', $.type_name))),
       choice(field('body', $.block), ';'),
     ),
 
-    operation_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
+    operation_declaration: $ => seq(repeat($._outer_annotation), optional(field('visibility', 'pub')),
       'operation', field('name', $._identifier), ';'),
-    diagnostic_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
+    diagnostic_declaration: $ => seq(repeat($._outer_annotation), optional(field('visibility', 'pub')),
       'diagnostic', field('name', $._identifier), ';'),
-    requirement_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
+    requirement_declaration: $ => seq(repeat($._outer_annotation), optional(field('visibility', 'pub')),
       'requirement', field('name', $._identifier), ':', field('type', $.type_name), ';'),
-    type_declaration: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')),
+    type_declaration: $ => seq(repeat($._outer_annotation), optional(field('visibility', 'pub')),
       'type', field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       optional(field('constraints', $.constraints)),
       optional(seq('=', field('target', $.type_name))), ';'),
@@ -120,7 +121,7 @@ module.exports = grammar({
     ),
 
     trait_declaration: $ => seq(
-      repeat($.annotation), optional(field('visibility', 'pub')), 'trait',
+      repeat($._outer_annotation), optional(field('visibility', 'pub')), 'trait',
       field('name', $._identifier), optional(field('type_parameters', $.type_parameters)),
       optional(seq(':', field('parents', $.trait_parents))),
       '{', repeat(choice($.trait_method, $.associated_type_declaration, $.associated_effect_declaration)), '}',
@@ -129,7 +130,7 @@ module.exports = grammar({
     trait_parents: $ => nonemptyCommaList($.type_name),
 
     trait_method: $ => seq(
-      repeat($.annotation), 'function', field('name', $._identifier),
+      repeat($._outer_annotation), 'function', field('name', $._identifier),
       optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list), '->', field('return_type', $.type_name),
       optional($._effect_clause), optional(field('requires', $.requires_clause)),
@@ -147,7 +148,7 @@ module.exports = grammar({
 
     // The subject names a trait or an operation; name resolution decides which.
     impl_declaration: $ => seq(
-      repeat($.annotation),
+      repeat($._outer_annotation),
       optional(field('visibility', 'pub')), 'impl',
       optional(field('type_parameters', $.type_parameters)),
       field('subject', $.type_name), 'for', field('target', $.type_name),
@@ -158,7 +159,7 @@ module.exports = grammar({
     qualified_name: $ => seq($._identifier, repeat1(seq('::', $._identifier))),
 
     function_declaration: $ => seq(
-      repeat($.annotation), optional(field('visibility', 'pub')),
+      repeat($._outer_annotation), optional(field('visibility', 'pub')),
       field('kind', choice('function', 'literal', 'loader', 'searcher')),
       field('name', $._identifier), optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list),
@@ -169,7 +170,7 @@ module.exports = grammar({
     ),
 
     inherent_impl: $ => seq(
-      repeat($.annotation), optional(field('visibility', 'pub')), 'impl',
+      repeat($._outer_annotation), optional(field('visibility', 'pub')), 'impl',
       optional(field('type_parameters', $.type_parameters)), field('target', $.type_name),
       '{', repeat($.function_declaration), '}',
     ),
@@ -177,21 +178,21 @@ module.exports = grammar({
     associated_type: $ => seq('type', field('name', $._identifier), '=', field('value', $.type_name), ';'),
 
     struct_declaration: $ => seq(
-      repeat($.annotation), optional(field('visibility', 'pub')), 'struct', field('name', $._identifier),
+      repeat($._outer_annotation), optional(field('visibility', 'pub')), 'struct', field('name', $._identifier),
       optional(field('type_parameters', $.type_parameters)), '{',
       repeat(seq($.struct_field, ',')), optional($.struct_field),
       repeat($.initializer_declaration), '}',
     ),
 
     enum_declaration: $ => seq(
-      repeat($.annotation), optional(field('visibility', 'pub')), 'enum', field('name', $._identifier),
+      repeat($._outer_annotation), optional(field('visibility', 'pub')), 'enum', field('name', $._identifier),
       optional(field('type_parameters', $.type_parameters)), '{',
       repeat(seq($.enum_variant, ',')), optional($.enum_variant),
       '}',
     ),
 
     enum_variant: $ => seq(
-      repeat($.annotation),
+      repeat($._outer_annotation),
       field('name', $._identifier),
       optional(choice(
         seq('(', field('payload', $.type_name), ')'),
@@ -200,12 +201,12 @@ module.exports = grammar({
     ),
 
     enum_field: $ => seq(
-      repeat($.annotation),
+      repeat($._outer_annotation),
       field('name', $._identifier), ':', field('type', $.type_name),
     ),
 
     struct_field: $ => seq(
-      repeat($.annotation),
+      repeat($._outer_annotation),
       optional(field('visibility', 'pub')),
       optional(field('mutability', choice('let', 'var'))),
       field('name', $._identifier), ':', field('type', $.type_name),
@@ -213,7 +214,7 @@ module.exports = grammar({
     ),
 
     initializer_declaration: $ => seq(
-      repeat($.annotation),
+      repeat($._outer_annotation),
       optional(field('visibility', 'pub')), field('name', 'init'),
       field('parameters', $.parameter_list),
       optional($._effect_clause), optional(field('requires', $.requires_clause)),
@@ -233,7 +234,7 @@ module.exports = grammar({
       field('name', $._identifier), ':', field('value', choice($.type_name, $.effect_set)),
     ),
 
-    parameter: $ => seq(repeat($.annotation), choice(
+    parameter: $ => seq(repeat($._outer_annotation), choice(
       seq(optional(field('mode', 'var')), field('receiver', 'self')),
       seq(
         optional(field('external_label', choice('_', $._identifier))),
@@ -250,7 +251,7 @@ module.exports = grammar({
       prec.dynamic(-1, $.effect_application),
       prec.left(1, seq(field('left', $.type_name), '|', field('right', $.type_name))),
       prec.right(2, seq(
-        repeat($.annotation), 'function',
+        repeat($._outer_annotation), 'function',
         field('parameters', $.parameter_list),
         '->',
         field('return_type', $.type_name),
@@ -262,7 +263,7 @@ module.exports = grammar({
         optional(field('arguments', choice($.type_arguments, $.trait_arguments))),
       ),
     ),
-    _statement: $ => seq(repeat($.annotation), choice(
+    _statement: $ => seq(repeat($._outer_annotation), choice(
       $.let_statement, alias($.incomplete_callable_binding, $.let_statement),
       $.const_declaration, $.assignment, $.while_statement, $.for_statement, $.defer_statement, $.expression_statement,
     )),
@@ -275,7 +276,7 @@ module.exports = grammar({
     ),
 
     lambda_expression: $ => seq(
-      repeat($.annotation),
+      repeat($._outer_annotation),
       '{',
       field('parameters', $.lambda_parameters),
       '->',
@@ -291,7 +292,7 @@ module.exports = grammar({
     ),
 
     lambda_parameter: $ => seq(
-      repeat($.annotation),
+      repeat($._outer_annotation),
       optional(field('external_label', choice('_', $._identifier))),
       optional(field('mode', 'var')),
       field('binding', $._identifier),
@@ -322,7 +323,7 @@ module.exports = grammar({
       optional(choice('_', $._identifier)), $._identifier, ':', $.type_name,
     ),
 
-    module_constant: $ => seq(repeat($.annotation), optional(field('visibility', 'pub')), $._const_binding),
+    module_constant: $ => seq(repeat($._outer_annotation), optional(field('visibility', 'pub')), $._const_binding),
 
     const_declaration: $ => $._const_binding,
 
@@ -419,7 +420,7 @@ module.exports = grammar({
     )),
 
     match_arm: $ => seq(
-      repeat($.annotation),
+      repeat($._outer_annotation),
       field('pattern', $.pattern), optional(seq('if', field('guard', $._if_condition))),
       optional(seq(field('arrow', '->'), optional(field('value', $._expression)))),
     ),
@@ -515,7 +516,10 @@ module.exports = grammar({
     typed_text: $ => seq(field('type', $.type_name), field('value', choice($.string, $.raw_string, $.byte_string))),
     unit: _ => seq('(', ')'),
     boolean: _ => choice('true', 'false'),
-    comment: _ => token(seq('//', /[^\r\n]*/)),
+    // Four or more slashes remain an ordinary comment.
+    comment: _ => token(seq('//', optional(choice(/[^/\r\n][^\r\n]*/, /\/\/[^\r\n]*/)))),
+    doc_comment: $ => prec.right(repeat1($.doc_comment_line)),
+    doc_comment_line: _ => token(seq('///', optional(/[^/\r\n][^\r\n]*/))),
   },
 });
 

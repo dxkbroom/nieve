@@ -14,7 +14,7 @@
 (unit) @constant.builtin
 "Self" @type
 "pub" @keyword
-(comment) @comment
+[(comment) (doc_comment_line)] @comment
 [(integer) (float)] @number
 [(string) (raw_string) (byte_string)] @string
 [(char) (byte)] @character

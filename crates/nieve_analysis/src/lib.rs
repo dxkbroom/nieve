@@ -20,6 +20,7 @@ pub use code::{Code, Level};
 pub use nieve_base::{Diagnostic, FileId, Severity, VfsPath};
 pub use nieve_docs as documentation;
 pub use package::{Package, is_source_directory};
+pub use semantic::literals::string_value as decode_string_literal;
 pub use semantic::{
     BindingFix, BundledPackage, BundledSource, CallFix, ConstantNameFix, DiscoveredTest, ImportFix,
     InferredThrows, ModuleAnalysis, ModuleOrigin, PackageOrigin, SemanticModel, Speculation,

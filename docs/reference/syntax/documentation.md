@@ -5,13 +5,16 @@ title: Declaration documentation
 description: Attach Markdown documentation to a Nieve declaration.
 ---
 
-Attach `#[meta::doc(#:md("…"))]` immediately before a declaration. The Markdown supplies prose. The
-signature supplies types, labels, and defaults. Structs can also carry a documentation attribute.
+Write `///` immediately before a declaration to attach Markdown documentation. The Markdown supplies
+prose. The signature supplies types, labels, and defaults. Parameters, fields, and enum variants can
+also carry documentation.
 
 ## Example
 
 ```nieve
-#[meta::doc(#:md("Returns the **minimum** number of attempts."))]
+/// Returns the **minimum** number of attempts.
+///
+/// Used when no retry policy is specified.
 pub function minimum_attempts() -> Int {
     1
 }
@@ -26,5 +29,11 @@ The declaration supplies the argument type, completion signature, and hover text
 Go to definition on the annotation opens the bundled declaration. The fully qualified
 `nv::lang::meta::doc` and the existing `nv::meta::doc` spelling also work.
 
-`#:md("…")` supplies a Markdown argument. One documentation attribute is allowed on each
-supported declaration.
+Each group of `///` lines expands to a single `#[meta::doc(#:md("…"))]` attribute. The lines
+are joined with newlines, and one optional space after each marker is removed. Use an empty
+`///` line for a Markdown paragraph break. Remaining indentation, quotes, and backslashes are
+preserved. `////` starts an ordinary line comment.
+
+Use the explicit attribute when the documentation is a computed Markdown value or when
+documenting a module with `#![meta::doc(#:md("…"))]`. One documentation attribute is allowed
+on each supported declaration.

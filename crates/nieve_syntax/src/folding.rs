@@ -25,7 +25,7 @@ pub(super) fn collect(root: Node<'_>, source: &str) -> Vec<Fold> {
             | "raw_string" => {
                 push(node.byte_range(), FoldKind::Region, source, &mut folds);
             }
-            "comment" => comments.push(node),
+            "comment" | "doc_comment_line" => comments.push(node),
             _ => {}
         }
         let mut cursor = node.walk();

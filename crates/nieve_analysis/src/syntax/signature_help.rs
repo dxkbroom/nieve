@@ -28,7 +28,7 @@ pub(super) fn at<'a>(
     if let Some(before) = offset.checked_sub(1)
         && root
             .descendant_for_byte_range(before, offset)
-            .is_some_and(|node| node.kind() == "comment")
+            .is_some_and(|node| matches!(node.kind(), "comment" | "doc_comment_line"))
     {
         return None;
     }

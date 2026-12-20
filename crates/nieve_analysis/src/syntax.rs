@@ -324,7 +324,7 @@ pub(crate) fn file_completions<'a, 'm>(
     if offset
         .checked_sub(1)
         .and_then(|start| root.descendant_for_byte_range(start, offset))
-        .is_some_and(|node| node.kind() == "comment")
+        .is_some_and(|node| matches!(node.kind(), "comment" | "doc_comment_line"))
     {
         return items;
     }

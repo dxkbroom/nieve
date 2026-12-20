@@ -37,8 +37,8 @@ pub function run(
     _ stderr: IoMode
 ) -> RunResult;
 
-/// Declared so hosts can leave it unimplemented: `nieve run` does not answer it and fails
-/// preflight with exit 69 when a script reaches it.
+// Declared so hosts can leave it unimplemented: `nieve run` does not answer it and fails
+// preflight with exit 69 when a script reaches it.
 #[host::op(name: "process.missing", since: 1)]
 #[meta::doc(#:md("A probe operation that `nieve run` does not implement."))]
 pub function missing() -> Unit;

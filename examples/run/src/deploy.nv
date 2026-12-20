@@ -4,16 +4,16 @@
 
 pub enum Environment { Dev, Staging, Prod }
 
-#[meta::doc(#:md("Deploy a named service."))]
+/// Deploy a named service.
 function main(
-    #[meta::doc(#:md("Service to deploy."))]
+    /// Service to deploy.
     _ service: String,
     #[cli::short("e")]
-    #[meta::doc(#:md("Target environment."))]
+    /// Target environment.
     environment: Environment = .Dev,
-    #[meta::doc(#:md("Optional release tag."))]
+    /// Optional release tag.
     tag: Option<String> = .None,
-    #[meta::doc(#:md("Extra paths to include."))]
+    /// Extra paths to include.
     include: Vec<String> = []
 ) -> Unit {
     println(service);

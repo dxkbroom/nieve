@@ -18,7 +18,7 @@ pub(super) fn complete<'a>(
     if offset
         .checked_sub(1)
         .and_then(|start| root.descendant_for_byte_range(start, offset))
-        .is_some_and(|node| node.kind() == "comment")
+        .is_some_and(|node| matches!(node.kind(), "comment" | "doc_comment_line"))
     {
         return None;
     }

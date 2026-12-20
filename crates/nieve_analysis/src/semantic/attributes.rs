@@ -403,6 +403,30 @@ mod tests {
     }
 
     #[test]
+    fn doc_comments_supply_multiline_markdown() {
+        let source = indoc! {r#"
+            //// Ordinary comment.
+            /// A **documented** function.
+            ///
+            /// Includes "quotes" and \(literal text).
+            function describe() -> Unit {}
+        "#};
+        let analyzed = Analyzed::source(source);
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let declaration = analyzed
+            .symbol_at(source.find("describe").unwrap())
+            .unwrap();
+        assert_eq!(
+            declaration.documentation.as_deref(),
+            Some("A **documented** function.\n\nIncludes \"quotes\" and \\(literal text).")
+        );
+    }
+
+    #[test]
     fn documentation_check_hover_and_completion_follow_the_declaration() {
         let source = indoc! {r#"
             #[nv::lang::meta::doc("Files to scan.")]

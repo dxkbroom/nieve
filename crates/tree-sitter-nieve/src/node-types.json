@@ -535,6 +535,10 @@
         {
           "type": "annotation",
           "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
         }
       ]
     }
@@ -830,6 +834,10 @@
         },
         {
           "type": "defer_statement",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         },
         {
@@ -1493,6 +1501,10 @@
         {
           "type": "annotation",
           "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
         }
       ]
     }
@@ -1744,6 +1756,10 @@
           "named": true
         },
         {
+          "type": "doc_comment",
+          "named": true
+        },
+        {
           "type": "expression_statement",
           "named": true
         },
@@ -1809,6 +1825,25 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "doc_comment",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "doc_comment_line",
           "named": true
         }
       ]
@@ -2244,6 +2279,10 @@
           "named": true
         },
         {
+          "type": "doc_comment",
+          "named": true
+        },
+        {
           "type": "enum_variant",
           "named": true
         }
@@ -2282,6 +2321,10 @@
         {
           "type": "annotation",
           "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
         }
       ]
     }
@@ -2317,6 +2360,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         },
         {
@@ -2913,6 +2960,10 @@
         {
           "type": "annotation",
           "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
         }
       ]
     }
@@ -3154,6 +3205,10 @@
           "named": true
         },
         {
+          "type": "doc_comment",
+          "named": true
+        },
+        {
           "type": "function_declaration",
           "named": true
         }
@@ -3216,6 +3271,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         },
         {
@@ -3316,6 +3375,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         }
       ]
@@ -3719,6 +3782,10 @@
           "named": true
         },
         {
+          "type": "doc_comment",
+          "named": true
+        },
+        {
           "type": "expression_statement",
           "named": true
         },
@@ -3792,6 +3859,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         }
       ]
@@ -4306,6 +4377,10 @@
         {
           "type": "annotation",
           "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
         }
       ]
     }
@@ -4498,6 +4573,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         }
       ]
@@ -4694,6 +4773,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         }
       ]
@@ -5331,6 +5414,10 @@
         {
           "type": "annotation",
           "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
         }
       ]
     }
@@ -5478,6 +5565,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         },
         {
@@ -5673,6 +5764,10 @@
         {
           "type": "annotation",
           "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
         }
       ]
     }
@@ -5785,6 +5880,10 @@
         },
         {
           "type": "associated_type_declaration",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         },
         {
@@ -5906,6 +6005,10 @@
         {
           "type": "annotation",
           "named": true
+        },
+        {
+          "type": "doc_comment",
+          "named": true
         }
       ]
     }
@@ -6001,6 +6104,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         }
       ]
@@ -6125,6 +6232,10 @@
       "types": [
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "doc_comment",
           "named": true
         },
         {
@@ -6578,6 +6689,10 @@
   {
     "type": "diagnostic",
     "named": false
+  },
+  {
+    "type": "doc_comment_line",
+    "named": true
   },
   {
     "type": "effect",

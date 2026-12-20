@@ -1,4 +1,4 @@
-/// A named contextual requirement.
+// A named contextual requirement.
 #[meta::doc(#:md("Where log lines go."))]
 pub requirement logger: Int;
 
