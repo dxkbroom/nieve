@@ -602,4 +602,41 @@ for _, name in ipairs({ "deploy", "echo" }) do
     end), name .. ": " .. vim.inspect(vim.diagnostic.get(run_buf)))
 end
 
+-- Inline Markdown code gutters consume additional display columns. Preserve
+-- the full declaration when it fits, and grow the height when it must wrap.
+vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/run/src/deploy.nv"))
+local render_opts = {}
+dofile(root .. "/.lazy.lua")[2].opts(nil, render_opts)
+local function check_documented_hover(cursor, declaration)
+    local source = vim.api.nvim_get_current_win()
+    local popup_win = hover_window_at(cursor, true)
+    local popup_buf = vim.api.nvim_win_get_buf(popup_win)
+    local lines = vim.api.nvim_buf_get_lines(popup_buf, 0, -1, false)
+    assert(vim.tbl_contains(lines, declaration), vim.inspect(lines))
+    local width = vim.api.nvim_win_get_width(popup_win)
+    local expected = math.min(76, vim.api.nvim_win_get_width(source) - 2,
+        vim.fn.strdisplaywidth("  │ " .. declaration))
+    assert(width >= expected, "hover width " .. width .. " is smaller than " .. expected)
+
+    -- Reproduce render-markdown's inline decorations and nowrap adjustment
+    -- without depending on the optional plugin being installed in CI.
+    local markdown = vim.treesitter.get_parser(popup_buf, "markdown"):parse()[1]
+    local marks = require("nieve.markdown").render({ buf = popup_buf, root = markdown:root() })
+    local ns = vim.api.nvim_create_namespace("nieve.hover.render-test")
+    for _, mark in ipairs(marks) do
+        vim.api.nvim_buf_set_extmark(popup_buf, ns, mark.start_row, mark.start_col, mark.opts)
+    end
+    vim.wo[popup_win].wrap = false
+    render_opts.on.render({ buf = popup_buf, win = popup_win })
+    assert(vim.wo[popup_win].wrap)
+    assert(vim.api.nvim_win_get_height(popup_win) >= math.min(12, vim.api.nvim_win_text_height(popup_win, {}).all))
+    vim.api.nvim_win_close(popup_win, true)
+end
+check_documented_hover({ 20, 6 }, "pub function println(_ value: Environment) -> Unit")
+check_documented_hover({ 15, 5 }, [[#[meta::doc(#:md("Optional release tag."))]] .. "]")
+local columns = vim.o.columns
+vim.o.columns = 44
+check_documented_hover({ 20, 6 }, "pub function println(_ value: Environment) -> Unit")
+vim.o.columns = columns
+
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, code actions, and unsaved diagnostics passed")

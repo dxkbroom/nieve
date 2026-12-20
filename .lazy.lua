@@ -31,6 +31,14 @@ return {
                     return require("nieve.markdown").render(context)
                 end,
             }
+            opts.on = opts.on or {}
+            local on_render = opts.on.render
+            opts.on.render = function(context)
+                if on_render then
+                    on_render(context)
+                end
+                require("nieve.hover").resize_rendered(context)
+            end
         end,
     },
     {

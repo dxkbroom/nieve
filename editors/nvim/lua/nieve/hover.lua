@@ -2,6 +2,7 @@ local M = {}
 local api = vim.api
 local namespace = api.nvim_create_namespace("nieve.hover")
 local padding = "  "
+local max_width, max_height = 76, 12
 
 local function highlight_code(buf, snippet, lines, source_row, preview_row, prefix, shift, inset)
     if not vim.treesitter.language.add("nieve") then
@@ -40,8 +41,9 @@ local function open_preview(lines, title, markdown)
         border = "rounded",
         title = title,
         title_pos = "left",
-        max_width = 76,
-        max_height = 12,
+        width = markdown and require("nieve.markdown").preview_width(lines) or nil,
+        max_width = max_width,
+        max_height = max_height,
         focusable = markdown == true,
         focus_id = markdown and "nieve.hover" or nil,
     })
@@ -53,6 +55,29 @@ local function open_preview(lines, title, markdown)
         vim.wo[win].concealcursor = "nvic"
     end
     return buf
+end
+
+-- The Markdown renderer can disable wrapping and shrink an LSP window using
+-- the raw text dimensions. Refit our hover after its inline marks are visible.
+function M.resize_rendered(context)
+    local win = context.win
+    if not api.nvim_win_is_valid(win) or not vim.w[win]["nieve.hover"] then
+        return
+    end
+    vim.wo[win].wrap = true
+    local config = api.nvim_win_get_config(win)
+    local source = config.win
+    if not source or not api.nvim_win_is_valid(source) then
+        return
+    end
+    local available = api.nvim_win_call(source, function()
+        local above = vim.fn.winline() - 1
+        return (config.anchor:sub(1, 1) == "N" and vim.fn.winheight(0) - above or above) - 2
+    end)
+    local height = math.max(1, math.min(max_height, available, api.nvim_win_text_height(win, {}).all))
+    if api.nvim_win_get_height(win) ~= height then
+        api.nvim_win_set_height(win, height)
+    end
 end
 
 local function preview_signature(signature)
