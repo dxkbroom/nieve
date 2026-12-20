@@ -7,7 +7,7 @@
 //! queries that read it.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt, io,
     panic::AssertUnwindSafe,
     path::{Path, PathBuf},
@@ -38,6 +38,31 @@ pub struct HostModuleSource {
 }
 
 impl HostPackageSource {
+    /// Read the host packages declared by a project's configuration.
+    pub fn read_configured(root: &Path) -> Result<Vec<Self>, String> {
+        let root = root
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", root.display()))?;
+        let loaded = nieve_config::load_from(&root).map_err(|errors| {
+            errors
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })?;
+        loaded
+            .config
+            .hosts
+            .into_iter()
+            .map(|(name, directory)| {
+                let mut host = Self::read_directory(Path::new(&directory))
+                    .map_err(|error| error.to_string())?;
+                host.name = name;
+                Ok(host)
+            })
+            .collect()
+    }
+
     /// Read every `.nv` file below `directory` as a host package named after the directory.
     /// A file's module path is its path below `directory` without the extension, with `::`
     /// between directories, so `world/entities.nv` is module `world::entities`.
@@ -191,11 +216,59 @@ impl Session {
     /// so setting the same API again changes nothing. On error nothing changes.
     pub fn set_host_api(&mut self, packages: Vec<HostPackageSource>) -> Result<(), HostApiError> {
         validate(&packages)?;
+        let previous = std::mem::take(&mut self.host_packages);
+        let inputs = self.replace_host_packages(None, previous, packages);
+        let list: Vec<_> = inputs.values().copied().collect();
+        let api = HostApi::get(&self.db);
+        if *api.packages(&self.db) != list {
+            api.set_packages(&mut self.db)
+                .with_durability(Durability::HIGH)
+                .to(list);
+        }
+        self.host_packages = inputs.into_iter().collect();
+        Ok(())
+    }
+
+    /// Set a package's own host environment independently of other packages in the session.
+    pub fn set_package_host_api(
+        &mut self,
+        package: PackageData,
+        hosts: Vec<HostPackageSource>,
+    ) -> Result<(), HostApiError> {
+        validate(&hosts)?;
+        let root = package.root(&self.db).clone();
+        let previous = package
+            .hosts(&self.db)
+            .iter()
+            .flatten()
+            .map(|&host| (host.name(&self.db).clone(), host))
+            .collect();
+        let inputs = self.replace_host_packages(Some(&root), previous, hosts);
+        let list = Some(inputs.into_values().collect());
+        if *package.hosts(&self.db) != list {
+            package.set_hosts(&mut self.db).to(list);
+        }
+        Ok(())
+    }
+
+    fn replace_host_packages(
+        &mut self,
+        scope: Option<&VfsPath>,
+        previous: HashMap<String, HostPackage>,
+        packages: Vec<HostPackageSource>,
+    ) -> BTreeMap<String, HostPackage> {
         let mut inputs = BTreeMap::new();
         for package in packages {
             let mut modules = Vec::new();
             for module in package.modules {
-                let path = host_module_path(&package.name, &module.path);
+                let path = if let Some(root) = scope {
+                    VfsPath::in_memory(format!(
+                        "<hosts for {root}>/{}",
+                        host_module_path(&package.name, &module.path)
+                    ))
+                } else {
+                    host_module_path(&package.name, &module.path)
+                };
                 let file = match self.files.get(&path) {
                     Some(&file) => {
                         if *file.text(&self.db) != module.text {
@@ -217,7 +290,7 @@ impl Session {
                 modules.push((module.path, file));
             }
             modules.sort_by(|left, right| left.0.cmp(&right.0));
-            let input = match self.host_packages.get(&package.name) {
+            let input = match previous.get(&package.name) {
                 Some(&input) => {
                     if *input.modules(&self.db) != modules {
                         input
@@ -233,22 +306,13 @@ impl Session {
             };
             inputs.insert(package.name, input);
         }
-        let removed: Vec<_> = self
-            .host_packages
+        let removed: Vec<_> = previous
             .iter()
             .filter(|(name, _)| !inputs.contains_key(*name))
             .flat_map(|(_, input)| input.modules(&self.db).iter().map(|(_, file)| *file))
             .collect();
         self.files.retain(|_, file| !removed.contains(file));
-        let list: Vec<_> = inputs.values().copied().collect();
-        let api = HostApi::get(&self.db);
-        if *api.packages(&self.db) != list {
-            api.set_packages(&mut self.db)
-                .with_durability(Durability::HIGH)
-                .to(list);
-        }
-        self.host_packages = inputs.into_iter().collect();
-        Ok(())
+        inputs
     }
 }
 

@@ -27,7 +27,7 @@ pub(super) fn prepare(request: Request, documents: &View) -> Response {
             let at = documents.at(&params.text_document.uri, offset)?;
             let snapshot = documents.snapshot();
             let (file, symbol) = unwind(snapshot.symbol_at(at))?;
-            if documents.is_bundled(file) {
+            if documents.is_bundled(file) || documents.uri(file).is_none() {
                 return None;
             }
             let placeholder = documents
@@ -107,12 +107,15 @@ pub(super) fn workspace_edit(
             new_name.to_owned(),
         ));
     }
-    (!changes.is_empty()).then_some(WorkspaceEdit {
+    if changes.is_empty() {
+        return None;
+    }
+    Some(WorkspaceEdit {
         changes: Some(
             changes
                 .into_iter()
-                .map(|(file, edits)| (documents.uri(file), edits))
-                .collect(),
+                .map(|(file, edits)| Some((documents.uri(file)?, edits)))
+                .collect::<Option<_>>()?,
         ),
         ..WorkspaceEdit::default()
     })

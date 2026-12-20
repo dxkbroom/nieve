@@ -1577,33 +1577,22 @@ fn run_example(file: &str, arguments: &[&str]) -> (String, String, Option<i32>) 
 
 #[test]
 fn run_examples_check_against_the_sys_host_package() {
-    for path in example_nv_files("examples/run") {
-        let file = path.to_str().unwrap();
-        let check = nieve(&[
-            "check",
-            file,
-            "--host",
-            "src/cli/run/sys",
-            "--host",
-            "src/cli/run/cli",
-            "--format",
-            "json",
-        ]);
-        assert!(check.status.success(), "{file}: {check:?}");
-        assert_eq!(check.stdout, b"[]\n", "{file}");
-    }
+    let check = nieve(&["check", "examples/run", "--format", "json"]);
+    assert!(check.status.success(), "{check:?}");
+    assert_eq!(check.stdout, b"[]\n");
+    assert_valid_examples("examples/run/src");
 }
 
 #[test]
 fn run_executes_the_entry_function() {
     assert_eq!(
-        run_example("examples/run/hello.nv", &[]),
+        run_example("examples/run/src/hello.nv", &[]),
         ("Hello from Nieve!\n".into(), String::new(), Some(0))
     );
-    let (stdout, _, status) = run_example("examples/run/greet.nv", &["ada", "grace"]);
+    let (stdout, _, status) = run_example("examples/run/src/greet.nv", &["ada", "grace"]);
     assert_eq!(status, Some(0));
     assert_eq!(stdout, "[\"ada\", \"grace\"]\nHello, ada!\nHello, grace!\n");
-    let (stdout, _, status) = run_example("examples/run/fizzbuzz.nv", &[]);
+    let (stdout, _, status) = run_example("examples/run/src/fizzbuzz.nv", &[]);
     assert_eq!(status, Some(0));
     assert_eq!(
         stdout.lines().collect::<Vec<_>>(),
@@ -1612,7 +1601,7 @@ fn run_executes_the_entry_function() {
             "14", "FizzBuzz"
         ]
     );
-    let (stdout, _, status) = run_example("examples/run/shapes.nv", &[]);
+    let (stdout, _, status) = run_example("examples/run/src/shapes.nv", &[]);
     assert_eq!(status, Some(0));
     assert_eq!(
         stdout,
@@ -1633,10 +1622,10 @@ fn run_executes_the_entry_function() {
 #[test]
 fn run_accepts_a_shebang_and_completes_script_flags() {
     assert_eq!(
-        run_example("examples/run/shebang_echo.nv", &["hi"]),
+        run_example("examples/run/src/shebang_echo.nv", &["hi"]),
         ("hi\n".into(), String::new(), Some(0))
     );
-    let complete = nieve(&["complete", "examples/run/echo.nv", "--", "echo", "--l"]);
+    let complete = nieve(&["complete", "examples/run/src/echo.nv", "--", "echo", "--l"]);
     assert!(complete.status.success(), "{complete:?}");
     let stdout = String::from_utf8(complete.stdout).unwrap();
     assert!(stdout.lines().any(|line| line == "--loud"), "{stdout}");
@@ -1645,20 +1634,23 @@ fn run_accepts_a_shebang_and_completes_script_flags() {
 #[test]
 fn run_projects_typed_signature_arguments() {
     assert_eq!(
-        run_example("examples/run/echo.nv", &["hi", "--loud", "--times", "3"]),
+        run_example(
+            "examples/run/src/echo.nv",
+            &["hi", "--loud", "--times", "3"]
+        ),
         ("hi!\n3\n".into(), String::new(), Some(0))
     );
-    let help = nieve(&["run", "examples/run/echo.nv", "--", "--help"]);
+    let help = nieve(&["run", "examples/run/src/echo.nv", "--", "--help"]);
     assert_eq!(help.status.code(), Some(0));
     let help = String::from_utf8(help.stdout).unwrap();
     assert!(help.contains("Usage: echo"), "{help}");
     assert!(help.contains("<message>"), "{help}");
-    let missing = nieve(&["run", "examples/run/echo.nv", "--"]);
+    let missing = nieve(&["run", "examples/run/src/echo.nv", "--"]);
     assert_eq!(missing.status.code(), Some(2));
     let stderr = String::from_utf8(missing.stderr).unwrap();
     assert!(stderr.contains("Missing required arg"), "{stderr}");
     assert!(stderr.contains("Usage: echo"), "{stderr}");
-    let spec = nieve(&["spec", "examples/run/echo.nv"]);
+    let spec = nieve(&["spec", "examples/run/src/echo.nv"]);
     assert!(spec.status.success(), "{spec:?}");
     let kdl = String::from_utf8(spec.stdout).unwrap();
     assert!(kdl.contains("bin echo"), "{kdl}");
@@ -1670,18 +1662,18 @@ fn run_projects_typed_signature_arguments() {
 #[test]
 fn run_projects_subcommand_enums_and_command_sugar() {
     assert_eq!(
-        run_example("examples/run/tool.nv", &["status", "--verbose"]),
+        run_example("examples/run/src/tool.nv", &["status", "--verbose"]),
         ("status: verbose\n".into(), String::new(), Some(0))
     );
     assert_eq!(
-        run_example("examples/run/tool.nv", &[]),
+        run_example("examples/run/src/tool.nv", &[]),
         ("status\n".into(), String::new(), Some(0))
     );
     assert_eq!(
-        run_example("examples/run/tool.nv", &["sw", "main", "--create"]),
+        run_example("examples/run/src/tool.nv", &["sw", "main", "--create"]),
         ("main\ntrue\n".into(), String::new(), Some(0))
     );
-    let spec = nieve(&["spec", "examples/run/tool.nv"]);
+    let spec = nieve(&["spec", "examples/run/src/tool.nv"]);
     assert!(spec.status.success(), "{spec:?}");
     let kdl = String::from_utf8(spec.stdout).unwrap();
     assert!(kdl.contains("default_subcommand status"), "{kdl}");
@@ -1689,14 +1681,14 @@ fn run_projects_subcommand_enums_and_command_sugar() {
     assert!(kdl.contains("alias sw"), "{kdl}");
 
     assert_eq!(
-        run_example("examples/run/tasks_cmds.nv", &["build", "--release"]),
+        run_example("examples/run/src/tasks_cmds.nv", &["build", "--release"]),
         ("release\n".into(), String::new(), Some(0))
     );
     assert_eq!(
-        run_example("examples/run/tasks_cmds.nv", &["db", "migrate", "2"]),
+        run_example("examples/run/src/tasks_cmds.nv", &["db", "migrate", "2"]),
         ("2\n".into(), String::new(), Some(0))
     );
-    let sugar = nieve(&["spec", "examples/run/tasks_cmds.nv"]);
+    let sugar = nieve(&["spec", "examples/run/src/tasks_cmds.nv"]);
     assert!(sugar.status.success(), "{sugar:?}");
     let kdl = String::from_utf8(sugar.stdout).unwrap();
     assert!(kdl.contains("flag --release"), "{kdl}");
@@ -1704,7 +1696,7 @@ fn run_projects_subcommand_enums_and_command_sugar() {
 
     assert_eq!(
         run_example(
-            "examples/run/nested.nv",
+            "examples/run/src/nested.nv",
             &["-q", "config", "-f", "a.toml", "--long"]
         ),
         (
@@ -1714,7 +1706,7 @@ fn run_projects_subcommand_enums_and_command_sugar() {
         )
     );
     assert_eq!(
-        run_example("examples/run/nested.nv", &["sync", "apply"]),
+        run_example("examples/run/src/nested.nv", &["sync", "apply"]),
         ("false\n.Some(.Apply)\n".into(), String::new(), Some(0))
     );
 }
@@ -1723,7 +1715,7 @@ fn run_projects_subcommand_enums_and_command_sugar() {
 fn run_projects_enums_option_vec_and_short_flags() {
     assert_eq!(
         run_example(
-            "examples/run/deploy.nv",
+            "examples/run/src/deploy.nv",
             &[
                 "api",
                 "-e",
@@ -1743,16 +1735,16 @@ fn run_projects_enums_option_vec_and_short_flags() {
         )
     );
     assert_eq!(
-        run_example("examples/run/deploy.nv", &["api"]),
+        run_example("examples/run/src/deploy.nv", &["api"]),
         ("api\n.Dev\n.None\n[]\n".into(), String::new(), Some(0))
     );
-    let help = nieve(&["run", "examples/run/deploy.nv", "--", "--help"]);
+    let help = nieve(&["run", "examples/run/src/deploy.nv", "--", "--help"]);
     assert_eq!(help.status.code(), Some(0));
     let help = String::from_utf8(help.stdout).unwrap();
     assert!(help.contains("Deploy a named service."), "{help}");
     assert!(help.contains("-e, --environment"), "{help}");
     assert!(help.contains("Target environment."), "{help}");
-    let spec = nieve(&["spec", "examples/run/deploy.nv"]);
+    let spec = nieve(&["spec", "examples/run/src/deploy.nv"]);
     assert!(spec.status.success(), "{spec:?}");
     let kdl = String::from_utf8(spec.stdout).unwrap();
     assert!(kdl.contains(r#"flag "-e --environment""#), "{kdl}");
@@ -1766,7 +1758,11 @@ fn run_expr_json_errors_and_task_commands() {
     let expr = nieve(&["run", "-e", "println(\"hi\")"]);
     assert_eq!(expr.status.code(), Some(0));
     assert_eq!(String::from_utf8(expr.stdout).unwrap(), "hi\n");
-    let json = nieve(&["run", "examples/run/unsupported_lambda.nv", "--json-errors"]);
+    let json = nieve(&[
+        "run",
+        "examples/run/src/unsupported_lambda.nv",
+        "--json-errors",
+    ]);
     assert_eq!(json.status.code(), Some(70));
     let stderr = String::from_utf8(json.stderr).unwrap();
     assert!(stderr.contains("\"error\""), "{stderr}");
@@ -1779,7 +1775,7 @@ fn run_expr_json_errors_and_task_commands() {
             .as_nanos()
     ));
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::copy("examples/run/tasks_cmds.nv", root.join("tasks.nv")).unwrap();
+    std::fs::copy("examples/run/src/tasks_cmds.nv", root.join("tasks.nv")).unwrap();
     let task = nieve(&[
         "task",
         "--dir",
@@ -1796,15 +1792,15 @@ fn run_expr_json_errors_and_task_commands() {
 #[test]
 fn run_reports_exit_status_and_failures() {
     assert_eq!(
-        run_example("examples/run/exit_status.nv", &[]),
+        run_example("examples/run/src/exit_status.nv", &[]),
         (String::new(), "exiting with status 3\n".into(), Some(3))
     );
     assert_eq!(
-        run_example("examples/run/divide_by_zero.nv", &[]),
+        run_example("examples/run/src/divide_by_zero.nv", &[]),
         ("5\n".into(), "error: division by zero\n".into(), Some(1))
     );
     assert_eq!(
-        run_example("examples/run/integer_overflow.nv", &[]),
+        run_example("examples/run/src/integer_overflow.nv", &[]),
         (
             "-9223372036854775808\nnone\n".into(),
             "error: integer overflow\n".into(),
@@ -1812,14 +1808,14 @@ fn run_reports_exit_status_and_failures() {
         )
     );
     assert_eq!(
-        run_example("examples/run/unsupported_lambda.nv", &[]),
+        run_example("examples/run/src/unsupported_lambda.nv", &[]),
         (
             String::new(),
             "error: `main` uses a construct the VM cannot run yet\n".into(),
             Some(70)
         )
     );
-    let missing = nieve(&["run", "examples/run/hello.nv", "--entry", "start"]);
+    let missing = nieve(&["run", "examples/run/src/hello.nv", "--entry", "start"]);
     assert_eq!(missing.status.code(), Some(1));
     assert_eq!(
         String::from_utf8(missing.stderr).unwrap(),

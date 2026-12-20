@@ -181,8 +181,7 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                 ),
             );
         }
-        if HostApi::get(db)
-            .packages(db)
+        if HostApi::for_package(db, package)
             .iter()
             .any(|host| *host.name(db) == manifest.name)
         {
@@ -448,7 +447,7 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
     }
     let mut host_permissions = HashMap::new();
     if package != core {
-        for &host in HostApi::get(db).packages(db) {
+        for &host in HostApi::for_package(db, package) {
             let name: Arc<str> = host.name(db).as_str().into();
             let modules = host.modules(db);
             let manifest = modules

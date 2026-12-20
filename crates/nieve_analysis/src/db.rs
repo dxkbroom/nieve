@@ -220,6 +220,11 @@ pub struct PackageData {
     /// The package's files under `src/` and `test/`, sorted by path.
     #[returns(ref)]
     pub files: Vec<SourceFile>,
+    /// An explicitly configured host environment for this analysis unit.
+    /// None inherits the embedding session's host API.
+    #[default]
+    #[returns(ref)]
+    pub hosts: Option<Vec<HostPackage>>,
 }
 
 /// A workspace: a grouping of packages under a directory with a `workspace.nv` file. Packages
@@ -266,6 +271,15 @@ pub struct HostPackage {
 pub struct HostApi {
     #[returns(ref)]
     pub packages: Vec<HostPackage>,
+}
+
+impl HostApi {
+    pub fn for_package(db: &dyn Db, package: PackageData) -> &[HostPackage] {
+        package
+            .hosts(db)
+            .as_deref()
+            .unwrap_or_else(|| Self::get(db).packages(db))
+    }
 }
 
 /// Assemble the file view expected by clients that need a single AST in absolute coordinates.
@@ -723,13 +737,23 @@ impl Copier<'_> {
             .iter()
             .map(|&file| self.file(scratch, file))
             .collect();
-        let copied = PackageData::new(
-            scratch,
-            package.root(db).clone(),
-            package.kind(db),
-            manifest,
-            files,
-        );
+        let hosts = package.hosts(db).as_ref().map(|hosts| {
+            hosts
+                .iter()
+                .map(|&host| {
+                    let modules = host
+                        .modules(db)
+                        .iter()
+                        .map(|(module, file)| (module.clone(), self.file(scratch, *file)))
+                        .collect();
+                    HostPackage::new(scratch, host.name(db).clone(), modules)
+                })
+                .collect()
+        });
+        let copied =
+            PackageData::builder(package.root(db).clone(), package.kind(db), manifest, files)
+                .hosts(hosts)
+                .new(scratch);
         self.packages.insert(package, copied);
         copied
     }

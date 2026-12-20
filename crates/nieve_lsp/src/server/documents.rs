@@ -20,7 +20,8 @@ use lsp_types::{
 use nieve_analysis::{Package, ParsedSource, is_source_file};
 use nieve_base::VfsPath;
 use nieve_session::{
-    Cancelled, FilePosition, PackageData, PackageKind, Session, Snapshot, SourceFile,
+    Cancelled, FilePosition, HostPackageSource, PackageData, PackageKind, Session, Snapshot,
+    SourceFile,
 };
 use url::Url;
 
@@ -122,7 +123,7 @@ impl View {
             ));
         }
         Some(Location::new(
-            self.uri(location.file),
+            self.uri(location.file)?,
             position::lsp_range(self.text(location.file), location.span.clone()),
         ))
     }
@@ -134,18 +135,13 @@ impl View {
         }
     }
 
-    pub(super) fn uri(&self, file: SourceFile) -> Uri {
+    pub(super) fn uri(&self, file: SourceFile) -> Option<Uri> {
         if let Some(uri) = self.uris.get(&file) {
-            return uri.clone();
+            return Some(uri.clone());
         }
         Url::from_file_path(self.snapshot.path(file).as_path())
             .ok()
             .and_then(|url| url.as_str().parse().ok())
-            .unwrap_or_else(|| {
-                format!("file://{}", self.snapshot.path(file))
-                    .parse()
-                    .expect("a file URI parses")
-            })
     }
 
     /// Diagnostics for every open document, or `Cancelled` if the session changed meanwhile.
@@ -308,6 +304,19 @@ impl Documents {
                         self.sync_package(&root);
                     }
                 }
+                // Descriptor files and configuration may live outside the package using them.
+                let mut roots: Vec<_> = self
+                    .open
+                    .values()
+                    .filter_map(|document| document.package.clone())
+                    .collect();
+                roots.sort();
+                roots.dedup();
+                for root in roots {
+                    if let Some(package) = self.session.package(&VfsPath::in_memory(&root)) {
+                        self.sync_host_api(&root, package);
+                    }
+                }
             }
             _ => {}
         }
@@ -367,6 +376,18 @@ impl Documents {
             }
         }
         self.session.set_package_files(package, files);
+        self.sync_host_api(root, package);
+    }
+
+    fn sync_host_api(&mut self, root: &Path, package: PackageData) {
+        let result = HostPackageSource::read_configured(root).and_then(|hosts| {
+            self.session
+                .set_package_host_api(package, hosts)
+                .map_err(|error| error.to_string())
+        });
+        if let Err(error) = result {
+            eprintln!("nieve lsp: {}: {error}", root.display());
+        }
     }
 }
 
@@ -417,6 +438,44 @@ mod tests {
     use super::*;
     use indoc::{formatdoc, indoc};
     use serde_json::json;
+
+    #[test]
+    fn configured_host_packages_are_visible_only_in_their_analysis_unit() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let deploy = root.join("examples/run/src/deploy.nv");
+        let text = std::fs::read_to_string(&deploy).unwrap();
+        let deploy_uri = Url::from_file_path(deploy).unwrap().to_string();
+        let other_uri =
+            Url::from_file_path(root.join("examples/packages/basic/src/unsaved_deploy.nv"))
+                .unwrap()
+                .to_string();
+        let mut documents = Documents::default();
+        documents
+            .update(open_notification(&deploy_uri, 1, &text))
+            .unwrap();
+        let notifications = documents
+            .update(open_notification(&other_uri, 1, &text))
+            .unwrap();
+        let diagnostics = |uri: &str| {
+            notifications
+                .iter()
+                .find(|notification| notification.params["uri"] == uri)
+                .unwrap()
+                .params["diagnostics"]
+                .clone()
+        };
+        assert_eq!(diagnostics(&deploy_uri), json!([]));
+        assert!(
+            diagnostics(&other_uri)
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|diagnostic| diagnostic["code"] == "nv::semantic::unknown_module")
+        );
+    }
 
     #[test]
     fn unsaved_export_updates_importers_without_leaking_into_sibling_files() {

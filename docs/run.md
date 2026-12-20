@@ -101,6 +101,10 @@ the entry runs, `nieve run` collects the operations the entry reaches (`required
 to start with exit 69 if any are missing from the host's implementation list. Scripts that use
 `cli::*` attributes also import `cli::api`.
 
+The runnable examples form a package under `examples/run`. Its `nieve.jsonc` supplies the
+`sys` and `cli` host declarations from this checkout, so `nieve check examples/run` checks all
+of them. Run a particular example with `nieve run examples/run/src/echo.nv -- hello`.
+
 `sys::env` keeps an overlay: `set` / `unset` change this execution's view and what children
 inherit, never the host process environment. `sys::process.run` takes argv as data and IO modes
 (`.Pipe`, `.Inherit`, `.Null`, `.File`, `.Bytes`); a nonzero child exit is a `status`, not an
@@ -111,12 +115,12 @@ whole-value stdin/stdout/stderr reads and writes. `sys::permissions.query` alway
 `sys::time` and `sys::random` cover clocks, sleep, and a seedable PRNG.
 
 ```text
-nieve run examples/run/missing_host_op.nv   # exits 69: process.missing
-nieve run examples/run/missing_signal.nv    # exits 69: signal.signals
+nieve run examples/run/src/missing_host_op.nv   # exits 69: process.missing
+nieve run examples/run/src/missing_signal.nv    # exits 69: signal.signals
 nieve run examples/host/ops/declared.nv     # runs implemented ops
-nieve run examples/run/env_overlay.nv
-nieve run examples/run/process_run.nv
-nieve run examples/run/time_random.nv
-nieve run examples/run/fs_roundtrip.nv
-nieve run examples/run/term_permissions.nv
+nieve run examples/run/src/env_overlay.nv
+nieve run examples/run/src/process_run.nv
+nieve run examples/run/src/time_random.nv
+nieve run examples/run/src/fs_roundtrip.nv
+nieve run examples/run/src/term_permissions.nv
 ```

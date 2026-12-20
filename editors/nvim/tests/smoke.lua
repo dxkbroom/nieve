@@ -584,4 +584,22 @@ assert(vim.deep_equal(vim.tbl_map(function(item) return item.label end, permissi
     "LangItems",
 }), vim.inspect(permission_items))
 
+-- The runner package declares its CLI host APIs in nieve.jsonc.
+local published = {}
+vim.api.nvim_create_autocmd("DiagnosticChanged", {
+    callback = function(event) published[event.buf] = true end,
+})
+for _, name in ipairs({ "deploy", "echo" }) do
+    vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/run/src/" .. name .. ".nv"))
+    local run_buf = vim.api.nvim_get_current_buf()
+    assert(vim.wait(5000, function()
+        local client = vim.lsp.get_clients({ name = "nieve", bufnr = run_buf })[1]
+        if not client then
+            return false
+        end
+        local namespace = vim.lsp.diagnostic.get_namespace(client.id)
+        return published[run_buf] and #vim.diagnostic.get(run_buf, { namespace = namespace }) == 0
+    end), name .. ": " .. vim.inspect(vim.diagnostic.get(run_buf)))
+end
+
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, code actions, and unsaved diagnostics passed")

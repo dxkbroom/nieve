@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 fn examples_run() -> &'static Path {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/run"))
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/run/src"))
 }
 
 const CLOCK_EXAMPLE: &str = "time_random.nv";

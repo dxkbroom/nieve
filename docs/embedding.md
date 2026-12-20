@@ -65,7 +65,11 @@ supply the manifest under the module path `package`.
 ```
 
 `nieve check script.nv --host path/to/engine` checks a script against the `.nv` files under a
-directory, named after it. In Rust, `Session::set_host_api` replaces the whole host API with high
+directory, named after it. For a package, `nieve check` and the language server also read the
+`hosts` map from `nieve.jsonc`. Its keys are host package import names, and its values are
+directories relative to the configuration file. Explicit `--host` arguments replace the
+configured hosts when checking. The editor uses each package's own host environment.
+In Rust, `Session::set_host_api` replaces the whole host API with high
 durability, and `Snapshot::host_calls` lists the host functions that a module's callables reach,
 directly or through other callables, so a host can refuse a script before it runs. Reaching means
 naming: a host function bound to a local, passed as an argument, returned or stored counts as much

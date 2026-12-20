@@ -56,21 +56,30 @@ impl Check {
         let directory = self.file.is_dir();
         let unit = self.unit(directory)?;
         let mut session = Session::with_vfs(Box::new(super::run::shebang::ShebangVfs::std()));
-        let hosts = self
-            .host
-            .iter()
-            .map(|directory| HostPackageSource::read_directory(directory))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?;
-        session
-            .set_host_api(hosts)
-            .map_err(|error| error.to_string())?;
+        let hosts = if self.host.is_empty() {
+            match &unit.package {
+                Some(root) => HostPackageSource::read_configured(root)?,
+                None => Vec::new(),
+            }
+        } else {
+            self.host
+                .iter()
+                .map(|directory| HostPackageSource::read_directory(directory))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| error.to_string())?
+        };
         let package = match &unit.package {
             Some(root) => session.load_package(root).and_then(|package| {
                 session.include_files(package, &unit.selected)?;
                 Ok(package)
             }),
             None => session.load_detached(&unit.directory, &unit.selected),
+        }
+        .map_err(|error| error.to_string())?;
+        if self.host.is_empty() && unit.package.is_some() {
+            session.set_package_host_api(package, hosts)
+        } else {
+            session.set_host_api(hosts)
         }
         .map_err(|error| error.to_string())?;
         let selected = unit

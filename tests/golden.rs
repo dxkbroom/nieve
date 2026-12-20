@@ -76,7 +76,7 @@ fn run_case(name: &str, path: &Path, args: &[&str], json: bool) {
 
 #[test]
 fn run_goldens() {
-    let mut files: Vec<PathBuf> = fs::read_dir(workspace().join("examples/run"))
+    let mut files: Vec<PathBuf> = fs::read_dir(workspace().join("examples/run/src"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "nv"))
@@ -114,7 +114,7 @@ fn run_goldens() {
     }
     run_case(
         "json_error",
-        Path::new("examples/run/divide_by_zero.nv"),
+        Path::new("examples/run/src/divide_by_zero.nv"),
         &[],
         true,
     );

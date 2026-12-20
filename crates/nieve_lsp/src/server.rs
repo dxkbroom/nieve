@@ -148,10 +148,13 @@ fn watch_source_files() -> Request {
         RegistrationParams,
     };
     let options = DidChangeWatchedFilesRegistrationOptions {
-        watchers: vec![FileSystemWatcher {
-            glob_pattern: GlobPattern::String("**/*.nv".to_owned()),
-            kind: None,
-        }],
+        watchers: ["**/*.nv", "**/nieve.json", "**/nieve.jsonc"]
+            .into_iter()
+            .map(|pattern| FileSystemWatcher {
+                glob_pattern: GlobPattern::String(pattern.to_owned()),
+                kind: None,
+            })
+            .collect(),
     };
     Request::new(
         "nieve/watch-source-files".to_owned().into(),

@@ -111,12 +111,24 @@ fn discover_chain(
 
 fn load_with_extends(path: &Path) -> Result<serde_json::Value, Vec<ConfigError>> {
     let (config, mut value) = parse_file_value(path)?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    // Resolve host directories relative to the file declaring them, before merging configs.
+    if let Some(hosts) = value
+        .get_mut("hosts")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        for (name, directory) in &config.hosts {
+            hosts.insert(
+                name.clone(),
+                serde_json::Value::String(base_dir.join(directory).to_string_lossy().into_owned()),
+            );
+        }
+    }
     let extends = config.extends.clone();
     if extends.is_empty() {
         return Ok(strip_structural_keys(value));
     }
 
-    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged = serde_json::Value::Object(serde_json::Map::new());
     for entry in extends {
         if entry.starts_with("nieve:") {

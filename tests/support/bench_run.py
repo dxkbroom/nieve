@@ -9,8 +9,8 @@ root = Path(__file__).resolve().parents[2]
 binary = root / "target/release/nieve"
 runs = 30
 workloads = {
-    "hello": ("run", "examples/run/hello.nv"),
-    "fizzbuzz": ("run", "examples/run/fizzbuzz.nv"),
+    "hello": ("run", "examples/run/src/hello.nv"),
+    "fizzbuzz": ("run", "examples/run/src/fizzbuzz.nv"),
     "loop": ("run", "examples/bench/loop.nv"),
     "fib": ("run", "examples/bench/fib.nv"),
     "tests": ("test", "examples/test"),
