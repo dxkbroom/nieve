@@ -407,12 +407,8 @@ fn execute(
             println!("{value}");
             Ok(ExitCode::SUCCESS)
         }
-        Err(RunError::Unsupported { function }) => {
-            let message = match function {
-                Some(name) => format!("`{name}` uses a construct the VM cannot run yet"),
-                None => "the program uses a construct the VM cannot run yet".to_owned(),
-            };
-            report_failure(&message, json_errors, 70)
+        Err(error @ RunError::Unsupported { .. }) => {
+            report_failure(&error.to_string(), json_errors, 70)
         }
         Err(RunError::MissingOps(names)) => {
             let message = if names.len() == 1 {

@@ -1,1 +1,1 @@
-error: `main` uses a construct the VM cannot run yet
+error: `main` uses a construct the VM cannot run yet: mutable lambda capture

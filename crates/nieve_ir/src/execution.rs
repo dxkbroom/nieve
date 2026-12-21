@@ -213,7 +213,10 @@ pub enum RunError {
     /// The entry has a signature the runner does not support.
     InvalidEntry(String),
     /// A callable uses a construct the VM cannot run yet.
-    Unsupported { function: Option<String> },
+    Unsupported {
+        function: Option<String>,
+        reason: String,
+    },
     /// The program threw.
     Thrown(Option<String>),
     /// A thrown error describing a span in a decoded literal.
@@ -262,13 +265,18 @@ impl fmt::Display for RunError {
             Self::InvalidEntry(message) => formatter.write_str(message),
             Self::Unsupported {
                 function: Some(function),
+                reason,
             } => write!(
                 formatter,
-                "`{function}` uses a construct the VM cannot run yet"
+                "`{function}` uses a construct the VM cannot run yet: {reason}"
             ),
-            Self::Unsupported { function: None } => {
-                formatter.write_str("the program uses a construct the VM cannot run yet")
-            }
+            Self::Unsupported {
+                function: None,
+                reason,
+            } => write!(
+                formatter,
+                "the program uses a construct the VM cannot run yet: {reason}"
+            ),
             Self::Thrown(Some(message)) => write!(formatter, "uncaught error: {message}"),
             Self::Thrown(None) => formatter.write_str("uncaught error"),
             Self::ThrownRange { message, .. } => write!(formatter, "uncaught error: {message}"),

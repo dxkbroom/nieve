@@ -1801,7 +1801,7 @@ fn run_reports_exit_status_and_failures() {
         run_example("examples/run/src/mutable_capture.nv", &[]),
         (
             String::new(),
-            "error: `main` uses a construct the VM cannot run yet\n".into(),
+            "error: `main` uses a construct the VM cannot run yet: mutable lambda capture\n".into(),
             Some(70)
         )
     );

@@ -43,6 +43,7 @@ pub fn compile_functions(functions: &[HirFunction]) -> Result<CompiledChunk, Run
         functions: functions.iter().flat_map(lower_function).collect(),
     };
     let compiled = lower_module(&module).map_err(|error| RunError::Unsupported {
+        reason: error.message,
         function: error.function.map(|symbol| {
             functions
                 .iter()

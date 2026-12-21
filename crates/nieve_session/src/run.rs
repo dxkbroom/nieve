@@ -165,6 +165,7 @@ fn run_entry_vm(
         let Some(hir) = &linked.body else {
             return Err(RunError::Unsupported {
                 function: Some(candidate.key(db).name.clone()),
+                reason: "no executable body".into(),
             });
         };
         host_keys.extend(
