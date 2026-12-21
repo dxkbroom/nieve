@@ -208,7 +208,15 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
             }
             _ => HirStmt::Unsupported(SmolStr::new_static("for pattern")),
         },
-        _ => HirStmt::Unsupported(SmolStr::new_static("statement")),
+        Statement::Binding(_) => HirStmt::Unsupported("destructuring binding".into()),
+        Statement::Defer(_) => HirStmt::Unsupported("defer statement".into()),
+        Statement::While(loop_) if loop_.label.is_some() => {
+            HirStmt::Unsupported("labeled while loop".into())
+        }
+        Statement::While(_) => HirStmt::Unsupported("while pattern".into()),
+        Statement::For(_) => HirStmt::Unsupported("labeled for loop".into()),
+        Statement::Assignment { .. } => HirStmt::Unsupported("incomplete assignment".into()),
+        Statement::Expression { .. } => HirStmt::Unsupported("missing statement expression".into()),
     }
 }
 
@@ -338,6 +346,7 @@ pub(super) trait StructuralLowering {
         &mut self,
         pattern: &ast::Pattern,
     ) -> Result<HirPattern<Self::PatternExtension>, Self::Error>;
+    fn model(&self) -> &SemanticModel;
     fn unsupported(&self, span: Range<usize>, reason: &'static str) -> Self::Error;
 }
 
@@ -460,16 +469,27 @@ pub(super) fn lower_block_structure<L: StructuralLowering>(
     block: &ast::Block,
     context: &mut L,
 ) -> Result<LoweredExpression<L>, L::Error> {
+    let cutoff = context
+        .model()
+        .block_cutoffs
+        .iter()
+        .find(|cutoff| cutoff.block == block.span)
+        .map(|cutoff| cutoff.reachable_statements);
     let statements = block
         .statements
         .iter()
+        .take(cutoff.unwrap_or(block.statements.len()))
         .map(|statement| context.statement(statement, block.span.clone()))
         .collect::<Result<_, _>>()?;
-    let tail = block
-        .tail
-        .as_ref()
-        .map(|expression| context.expression(expression).map(Box::new))
-        .transpose()?;
+    let tail = if cutoff.is_some() {
+        None
+    } else {
+        block
+            .tail
+            .as_ref()
+            .map(|expression| context.expression(expression).map(Box::new))
+            .transpose()?
+    };
     Ok(HirExpr {
         span: block.span.clone(),
         kind: HirExprKind::Block { statements, tail },
@@ -536,6 +556,10 @@ impl StructuralLowering for Lowering<'_> {
 
     fn pattern(&mut self, pattern: &ast::Pattern) -> Result<HirPattern, HirExpr> {
         Ok(lower_pattern(pattern, self))
+    }
+
+    fn model(&self) -> &SemanticModel {
+        self.model
     }
 
     fn unsupported(&self, span: Range<usize>, reason: &'static str) -> HirExpr {
@@ -942,7 +966,24 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             HirExprKind::Unsupported("pipeline topic".into())
         }
 
-        _ => HirExprKind::Unsupported(SmolStr::new_static("expression")),
+        Expr::Compose { .. } => HirExprKind::Unsupported("callable composition".into()),
+        Expr::PartialApply { .. } => HirExprKind::Unsupported("partial application".into()),
+        Expr::Jump {
+            kind: JumpKind::Break,
+            ..
+        } => HirExprKind::Unsupported("break jump".into()),
+        Expr::Jump {
+            kind: JumpKind::Continue,
+            ..
+        } => HirExprKind::Unsupported("continue jump".into()),
+        Expr::Dollar {
+            kind: ast::DollarKind::Hole,
+            ..
+        } => HirExprKind::Unsupported("partial application hole".into()),
+        Expr::DefaultArgument(_) => HirExprKind::Unsupported("default argument expression".into()),
+        Expr::Call { callee: None, .. } => HirExprKind::Unsupported("call without callee".into()),
+
+        _ => HirExprKind::Unsupported(SmolStr::new_static("unlowered checked expression")),
     };
     HirExpr { span, kind }
 }
@@ -1024,11 +1065,11 @@ fn lower_lambda(
         return HirExprKind::Unsupported("jump across lambda boundary".into());
     }
     let referenced = |key| {
-        context
-            .model
-            .references
-            .iter()
-            .any(|reference| reference.target == key && span.contains(&reference.span.start))
+        context.model.references.iter().any(|reference| {
+            reference.target == key
+                && span.contains(&reference.span.start)
+                && context.model.reference_is_reachable(reference.span.start)
+        })
     };
     let mut captures = Vec::new();
     for local in &context.model.locals {

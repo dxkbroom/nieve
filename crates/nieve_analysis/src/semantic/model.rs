@@ -224,6 +224,13 @@ pub(crate) struct Local {
     pub(super) show_type_hint: bool,
 }
 
+#[derive(Clone)]
+pub(super) struct BlockCutoff {
+    pub(super) block: Range<usize>,
+    pub(super) reachable_statements: usize,
+    pub(super) dead_from: usize,
+}
+
 impl Local {
     pub(crate) fn map_visible(&mut self, map: &dyn Fn(Range<usize>) -> Range<usize>) {
         let span = self.visible.clone();
@@ -336,6 +343,7 @@ pub struct SemanticModel {
     pub(super) refinement_calls: Vec<super::resolve::narrowing::RefinementCall>,
     pub(super) place_writes: Vec<DefKey>,
     pub(super) lambda_bodies: Vec<Range<usize>>,
+    pub(super) block_cutoffs: Vec<BlockCutoff>,
     pub(super) lambda_gives: Vec<(usize, Type, Range<usize>)>,
     pub(super) crossed_lambdas: Vec<usize>,
     pub(super) cleanup_scopes: Vec<CleanupScope>,
@@ -423,6 +431,13 @@ pub(crate) struct PatternFields {
 }
 
 impl SemanticModel {
+    pub(super) fn reference_is_reachable(&self, offset: usize) -> bool {
+        !self
+            .block_cutoffs
+            .iter()
+            .any(|cutoff| (cutoff.dead_from..cutoff.block.end).contains(&offset))
+    }
+
     pub(crate) fn evaluated_documentation<'a>(
         &self,
         values: &'a [AttributeValue],
@@ -562,6 +577,10 @@ impl SemanticModel {
         for (offset, _) in &mut self.enum_shorthands {
             position(offset);
         }
+        for cutoff in &mut self.block_cutoffs {
+            range(&mut cutoff.block);
+            position(&mut cutoff.dead_from);
+        }
         for span in &mut self.lambda_bodies {
             range(span);
         }
@@ -624,6 +643,8 @@ impl SemanticModel {
             ..local.clone()
         }));
         self.calls.extend(body.calls.iter().cloned());
+        self.block_cutoffs
+            .extend(body.block_cutoffs.iter().cloned());
         self.lambda_bodies
             .extend(body.lambda_bodies.iter().cloned());
         self.crossed_lambdas

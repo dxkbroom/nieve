@@ -717,6 +717,7 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         refinement_calls: Vec::new(),
         place_writes: Vec::new(),
         lambda_bodies: Vec::new(),
+        block_cutoffs: Vec::new(),
         lambda_gives: Vec::new(),
         crossed_lambdas: Vec::new(),
         cleanup_scopes: Vec::new(),
@@ -4596,22 +4597,22 @@ impl SemanticModel {
         let mut defers = Vec::new();
         let mut diverges = false;
         let mut refinements = scope.refinements.to_vec();
-        for statement in &block.statements {
+        for (index, statement) in block.statements.iter().enumerate() {
             let scope = Scope {
                 refinements: &refinements,
                 ..scope
             };
             let writes_before = self.place_writes.len();
             let mut continuation = Vec::new();
+            let statement_span = match statement {
+                Statement::Binding(binding) => &binding.span,
+                Statement::While(loop_) => &loop_.span,
+                Statement::For(loop_) => &loop_.span,
+                Statement::Defer(defer) => &defer.span,
+                Statement::Assignment { span, .. } | Statement::Expression { span, .. } => span,
+            };
             if diverges && !body.unreachable {
-                let span = match statement {
-                    Statement::Binding(binding) => &binding.span,
-                    Statement::While(loop_) => &loop_.span,
-                    Statement::For(loop_) => &loop_.span,
-                    Statement::Defer(defer) => &defer.span,
-                    Statement::Assignment { span, .. } | Statement::Expression { span, .. } => span,
-                };
-                self.unreachable(span.clone());
+                self.unreachable(statement_span.clone());
             }
             let body = Body {
                 unreachable: body.unreachable || diverges,
@@ -4780,7 +4781,14 @@ impl SemanticModel {
                     None => None,
                 },
             };
-            diverges |= result == Some(Type::Builtin(Primitive::Never));
+            if !diverges && result == Some(Type::Builtin(Primitive::Never)) {
+                self.block_cutoffs.push(super::model::BlockCutoff {
+                    block: block.span.clone(),
+                    reachable_statements: index + 1,
+                    dead_from: statement_span.end,
+                });
+                diverges = true;
+            }
             if !continuation.is_empty() {
                 refinements = narrowing::with_facts(&refinements, &continuation);
             }
@@ -7120,7 +7128,10 @@ impl SemanticModel {
                             continue;
                         }
                     };
-                if !diagnostics.is_empty() {
+                if diagnostics
+                    .iter()
+                    .any(|diagnostic| !diagnostic.is_warning())
+                {
                     contextual_errors = diagnostics;
                     continue;
                 }

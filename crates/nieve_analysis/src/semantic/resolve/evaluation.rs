@@ -19,7 +19,11 @@ pub(super) fn constant_expression(
 ) -> Result<Value, Diagnostic> {
     let mut model = empty_model(core);
     let resolved = model.resolve_expected(value, expected, body, scope);
-    if let Some(error) = model.diagnostics.first() {
+    if let Some(error) = model
+        .diagnostics
+        .iter()
+        .find(|diagnostic| !diagnostic.is_warning())
+    {
         return Err(error.clone());
     }
     if resolved.is_none() {
@@ -112,7 +116,11 @@ pub(crate) fn compile_literal_body(
         .binding
         .as_ref()
         .ok_or(ErrorKind::InvalidLiteral)?;
-    if !model.diagnostics.is_empty() {
+    if model
+        .diagnostics
+        .iter()
+        .any(|diagnostic| !diagnostic.is_warning())
+    {
         return Err(ErrorKind::InvalidLiteral);
     }
     let body = lowering(model, resolver)
@@ -171,7 +179,11 @@ pub(super) fn compile_constant(
         refinements: &[],
     };
     model.resolve_expected(value, expected, body, scope)?;
-    if !model.diagnostics.is_empty() {
+    if model
+        .diagnostics
+        .iter()
+        .any(|diagnostic| !diagnostic.is_warning())
+    {
         return None;
     }
     let body = lowering(&model, resolver).expression(value, 0).ok()?;
@@ -253,7 +265,7 @@ pub(super) fn compile_program(
         }
     }
     model.locals.truncate(body_locals);
-    let program = if model.diagnostics.is_empty() {
+    let program = if model.diagnostics.iter().all(Diagnostic::is_warning) {
         let lower = lowering(&model, resolver);
         let program = (|| {
             let parameters: Vec<_> = parameters
@@ -373,7 +385,11 @@ pub(super) fn compile_loader_call(
     let actual =
         model.resolve_expected(value, resolver.lang_type(LangItem::CodeObject), body, scope);
     let result = (|| {
-        if let Some(error) = model.diagnostics.first() {
+        if let Some(error) = model
+            .diagnostics
+            .iter()
+            .find(|diagnostic| !diagnostic.is_warning())
+        {
             return Err(error.clone());
         }
         let expression = lowering(&model, resolver)
@@ -973,6 +989,10 @@ impl crate::semantic::hir_lower::StructuralLowering for CompilerStructure<'_, '_
         self.lower.pattern(pattern, self.depth)
     }
 
+    fn model(&self) -> &SemanticModel {
+        self.lower.model
+    }
+
     fn unsupported(&self, span: Range<usize>, _: &'static str) -> Error {
         Error {
             kind: ErrorKind::Unsupported,
@@ -1304,7 +1324,9 @@ impl Lowering<'_> {
         }
         let referenced = |key| {
             self.model.references.iter().any(|reference| {
-                reference.target == key && body.span.contains(&reference.span.start)
+                reference.target == key
+                    && body.span.contains(&reference.span.start)
+                    && self.model.reference_is_reachable(reference.span.start)
             })
         };
         let mut captures = Vec::new();
@@ -1321,6 +1343,7 @@ impl Lowering<'_> {
         for reference in &self.model.references {
             if let DefKey::Parameter { owner, index } = reference.target
                 && body.span.contains(&reference.span.start)
+                && self.model.reference_is_reachable(reference.span.start)
             {
                 let parameter = &self.resolver.function(BodyKey::Function(owner)).parameters[index];
                 if parameter.mutable {
