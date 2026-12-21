@@ -213,6 +213,13 @@ impl CompilerValues {
                 negative: false,
                 magnitude,
             } if u64::try_from(magnitude).is_ok() => RunValue::UInt(u64::try_from(magnitude).ok()?),
+            Value::Integer {
+                negative,
+                magnitude,
+            } => RunValue::WideInteger {
+                negative,
+                magnitude,
+            },
             Value::Char(value) => RunValue::Char(value),
             Value::Bytes(value) => RunValue::Bytes(value),
             Value::List(items) => RunValue::List(
@@ -273,6 +280,13 @@ impl CompilerValues {
             RunValue::UInt(value) => Value::Integer {
                 negative: false,
                 magnitude: u128::from(value),
+            },
+            RunValue::WideInteger {
+                negative,
+                magnitude,
+            } => Value::Integer {
+                negative,
+                magnitude,
             },
             RunValue::Char(value) => Value::Char(value),
             RunValue::Bytes(value) => Value::Bytes(value),
@@ -955,13 +969,16 @@ fn literal(value: &Value) -> Option<HirLiteral> {
             magnitude,
         } => match signed_int64(*negative, *magnitude) {
             Some(value) => HirLiteral::Int(value.to_string().into()),
-            None if !negative => HirLiteral::WideUInt(u64::try_from(*magnitude).ok()?),
-            None => return None,
+            None if !negative && u64::try_from(*magnitude).is_ok() => {
+                HirLiteral::WideUInt(u64::try_from(*magnitude).ok()?)
+            }
+            None => HirLiteral::WideInteger {
+                negative: *negative,
+                magnitude: *magnitude,
+            },
         },
         Value::Bytes(value) => HirLiteral::Bytes(value.clone()),
-        Value::Float(bits) if f64::from_bits(*bits).is_finite() => {
-            HirLiteral::Float(f64::from_bits(*bits).to_string().into())
-        }
+        Value::Float(bits) => HirLiteral::Float(f64::from_bits(*bits).to_string().into()),
         Value::String(value) => HirLiteral::String(value.as_str().into()),
         Value::Char(value) => HirLiteral::Char(*value),
         _ => return None,
@@ -990,6 +1007,29 @@ mod tests {
         term(Kind::Extension(CompilerKind::Value(Value::String(
             value.into(),
         ))))
+    }
+
+    #[test]
+    fn vm_formats_a_wide_integer_without_a_compiler_value_callback() {
+        let root = term(super::super::invoke(
+            Intrinsic::FormatRadix,
+            vec![
+                term(Kind::Extension(CompilerKind::Value(Value::Integer {
+                    negative: false,
+                    magnitude: u128::MAX,
+                }))),
+                term(Kind::Extension(CompilerKind::Value(Value::Variant {
+                    name: Name::new("Hex"),
+                    arguments: Vec::new(),
+                }))),
+                term(Kind::Literal(HirLiteral::Bool(true))),
+                term(Kind::Literal(HirLiteral::Bool(false))),
+            ],
+        ));
+        assert_eq!(
+            evaluate(&root, &|_| Err(ErrorKind::Unsupported)),
+            Some(Value::String("0xffffffffffffffffffffffffffffffff".into()))
+        );
     }
 
     #[test]

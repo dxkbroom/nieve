@@ -129,6 +129,7 @@ pub enum CallDescriptor {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScalarObject {
     WideUInt(u64),
+    WideInteger { negative: bool, magnitude: u128 },
     CompilerHandle(u32),
     Char(char),
     Bytes(Vec<u8>),
@@ -706,12 +707,20 @@ fn push_literal(
             builder.emit(Op::LoadInt(n), 1);
         }
         HirLiteral::WideUInt(_)
+        | HirLiteral::WideInteger { .. }
         | HirLiteral::Char(_)
         | HirLiteral::Bytes(_)
         | HirLiteral::CompilerHandle(_) => {
             let object = match value {
                 HirLiteral::CompilerHandle(value) => ScalarObject::CompilerHandle(*value),
                 HirLiteral::WideUInt(value) => ScalarObject::WideUInt(*value),
+                HirLiteral::WideInteger {
+                    negative,
+                    magnitude,
+                } => ScalarObject::WideInteger {
+                    negative: *negative,
+                    magnitude: *magnitude,
+                },
                 HirLiteral::Char(value) => ScalarObject::Char(*value),
                 HirLiteral::Bytes(value) => ScalarObject::Bytes(value.clone()),
                 _ => unreachable!(),

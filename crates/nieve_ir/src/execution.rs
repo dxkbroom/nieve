@@ -38,6 +38,10 @@ pub enum RunValue {
     Bool(bool),
     Int(i64),
     UInt(u64),
+    WideInteger {
+        negative: bool,
+        magnitude: u128,
+    },
     Char(char),
     Bytes(Vec<u8>),
     Float(f64),
@@ -68,6 +72,18 @@ impl RunValue {
             Self::Bool(value) => write!(formatter, "{value}"),
             Self::Int(value) => write!(formatter, "{value}"),
             Self::UInt(value) => write!(formatter, "{value}"),
+            Self::WideInteger {
+                negative,
+                magnitude,
+            } => write!(
+                formatter,
+                "{}{magnitude}",
+                if *negative && *magnitude != 0 {
+                    "-"
+                } else {
+                    ""
+                }
+            ),
             Self::Char(value) => write!(formatter, "{value:?}"),
             Self::Bytes(value) => write!(formatter, "{value:?}"),
             Self::Float(value) => write!(formatter, "{value:?}"),

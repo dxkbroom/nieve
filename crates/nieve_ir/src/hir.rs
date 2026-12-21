@@ -172,6 +172,7 @@ pub enum HirLiteral {
     Bool(bool),
     Int(SmolStr),
     WideUInt(u64),
+    WideInteger { negative: bool, magnitude: u128 },
     CompilerHandle(u32),
     Float(SmolStr),
     String(SmolStr),
@@ -424,6 +425,13 @@ fn format_literal(lit: &HirLiteral) -> String {
         HirLiteral::Bytes(v) => format!("literal bytes {v:?}"),
         HirLiteral::CompilerHandle(v) => format!("compiler value {v}"),
         HirLiteral::WideUInt(v) => format!("literal uint64 {v}"),
+        HirLiteral::WideInteger {
+            negative,
+            magnitude,
+        } => format!(
+            "literal wide integer {}{magnitude}",
+            if *negative { "-" } else { "" }
+        ),
         HirLiteral::Float(v) => format!("literal float {v}"),
         HirLiteral::String(v) => format!("literal string {v:?}"),
     }

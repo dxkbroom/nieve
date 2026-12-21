@@ -883,6 +883,16 @@ fn to_fuse_value(
         RunValue::Bool(v) => Value::Bool(*v),
         RunValue::Int(v) => Value::Int(*v),
         RunValue::UInt(v) => wide_unsigned(*v, objects)?,
+        RunValue::WideInteger {
+            negative,
+            magnitude,
+        } => alloc_scalar(
+            ScalarObject::WideInteger {
+                negative: *negative,
+                magnitude: *magnitude,
+            },
+            objects,
+        )?,
         RunValue::Char(v) => alloc_scalar(ScalarObject::Char(*v), objects)?,
         RunValue::Bytes(v) => alloc_scalar(ScalarObject::Bytes(v.clone()), objects)?,
         RunValue::Float(v) => Value::Float(*v),
@@ -963,6 +973,13 @@ fn from_fuse_value(
                     ));
                 }
                 ScalarObject::WideUInt(value) => RunValue::UInt(*value),
+                ScalarObject::WideInteger {
+                    negative,
+                    magnitude,
+                } => RunValue::WideInteger {
+                    negative: *negative,
+                    magnitude: *magnitude,
+                },
                 ScalarObject::Char(value) => RunValue::Char(*value),
                 ScalarObject::Bytes(value) => RunValue::Bytes(value.clone()),
             }

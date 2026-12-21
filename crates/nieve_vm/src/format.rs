@@ -248,6 +248,10 @@ fn debug_value_inner(value: &Value, pretty: bool, depth: usize) -> String {
     match value {
         Value::Int(value) => value.to_string(),
         Value::UInt(value) => value.to_string(),
+        Value::WideInteger {
+            negative,
+            magnitude,
+        } => integer(*negative, *magnitude),
         Value::Float(value) => float64(*value, true),
         Value::Bool(value) => {
             if *value {

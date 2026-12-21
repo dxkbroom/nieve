@@ -213,6 +213,10 @@ fn integer_parts(value: &Value) -> Option<(bool, u128)> {
     match value {
         Value::Int(value) => Some((value.is_negative(), u128::from(value.unsigned_abs()))),
         Value::UInt(value) => Some((false, u128::from(*value))),
+        Value::WideInteger {
+            negative,
+            magnitude,
+        } => Some((*negative, *magnitude)),
         _ => None,
     }
 }

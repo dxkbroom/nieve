@@ -130,8 +130,8 @@ These operations should track dependencies, provenance, permissions, execution b
 invalidation. Compile-time capability environments are separate from runtime environments. Packages
 may supply extensions, but installing a package is not unrestricted authority to execute native code
 or access the host. Editor services have separate activation and authority; see
-[tooling extensions](tooling.md). A restricted compile-time FuseVM environment remains an
-implementation direction to investigate, not an established VM API.
+[tooling extensions](tooling.md). Nieve supplies the restricted compile-time environment through
+its own FuseVM runner and tracks compiler-service dependencies in Salsa.
 
 ## Open decisions
 
