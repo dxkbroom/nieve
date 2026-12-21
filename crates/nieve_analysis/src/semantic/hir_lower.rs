@@ -31,6 +31,7 @@ pub(crate) fn lower_function(
 ) -> HirFunction {
     let mut context = Lowering {
         model,
+        topic: None,
         parameters: &info.parameters,
         record_owner: info.owner.map(|owner| owner.name),
         evaluate,
@@ -50,6 +51,7 @@ pub(crate) fn lower_function(
                     expression,
                     &mut Lowering {
                         model,
+                        topic: None,
                         parameters: context.parameters,
                         record_owner: context.record_owner,
                         evaluate: context.evaluate,
@@ -71,6 +73,7 @@ pub(crate) fn lower_function(
 
 struct Lowering<'a> {
     model: &'a SemanticModel,
+    topic: Option<Name>,
     parameters: &'a [super::model::Parameter],
     record_owner: Option<Name>,
     evaluate: &'a eval::Evaluate<'a>,
@@ -346,8 +349,10 @@ pub(super) trait StructuralLowering {
         &mut self,
         pattern: &ast::Pattern,
     ) -> Result<HirPattern<Self::PatternExtension>, Self::Error>;
-    fn model(&self) -> &SemanticModel;
     fn unsupported(&self, span: Range<usize>, reason: &'static str) -> Self::Error;
+    fn model(&self) -> &SemanticModel;
+    fn topic(&self) -> Option<Name>;
+    fn replace_topic(&mut self, topic: Option<Name>) -> Option<Name>;
 }
 
 type LoweredExpression<L> = HirExpr<
@@ -365,6 +370,33 @@ pub(super) fn lower_structure<L: StructuralLowering>(
 ) -> Result<Option<LoweredExpression<L>>, L::Error> {
     let span = expression_span(expression);
     let kind = match expression {
+        Expr::Dollar {
+            kind: ast::DollarKind::Topic,
+            ..
+        } => {
+            let name = context
+                .topic()
+                .ok_or_else(|| context.unsupported(span.clone(), "pipeline topic outside stage"))?;
+            HirExprKind::Local(name)
+        }
+        Expr::Pipeline { left, stage, .. } => {
+            if !super::resolve::stage_uses_topic(stage) {
+                return context.expression(&pipeline_call(left, stage)).map(Some);
+            }
+            let value = context.expression(left)?;
+            let name = Name::new(&format!("%topic{}:{}", span.start, span.end));
+            let previous = context.replace_topic(Some(name));
+            let tail = context.expression(stage);
+            context.replace_topic(previous);
+            HirExprKind::Block {
+                statements: vec![HirStmt::Bind {
+                    name,
+                    mutable: false,
+                    value,
+                }],
+                tail: Some(Box::new(tail?)),
+            }
+        }
         Expr::Jump {
             kind: JumpKind::Give,
             value,
@@ -560,6 +592,14 @@ impl StructuralLowering for Lowering<'_> {
 
     fn model(&self) -> &SemanticModel {
         self.model
+    }
+
+    fn topic(&self) -> Option<Name> {
+        self.topic
+    }
+
+    fn replace_topic(&mut self, topic: Option<Name>) -> Option<Name> {
+        std::mem::replace(&mut self.topic, topic)
     }
 
     fn unsupported(&self, span: Range<usize>, reason: &'static str) -> HirExpr {
@@ -959,13 +999,6 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 call
             }
         }
-        Expr::Pipeline { left, stage, .. } => {
-            if let Some(call) = pipeline_call(left, stage) {
-                return lower_expr(&call, context);
-            }
-            HirExprKind::Unsupported("pipeline topic".into())
-        }
-
         Expr::Compose { .. } => HirExprKind::Unsupported("callable composition".into()),
         Expr::PartialApply { .. } => HirExprKind::Unsupported("partial application".into()),
         Expr::Jump {
@@ -1021,16 +1054,13 @@ fn lower_action_call(action: &Expr, context: &mut Lowering<'_>) -> HirExpr {
 }
 
 /// Rewrite first-argument insertion using the checked stage's original call span.
-pub(super) fn pipeline_call(left: &Expr, stage: &Expr) -> Option<Expr> {
-    if super::resolve::stage_uses_topic(stage) {
-        return None;
-    }
+fn pipeline_call(left: &Expr, stage: &Expr) -> Expr {
     let inserted = ast::Argument {
         span: expression_span(left),
         label: None,
         value: Some(left.clone()),
     };
-    Some(match stage {
+    match stage {
         Expr::Call {
             callee,
             arguments,
@@ -1052,7 +1082,7 @@ pub(super) fn pipeline_call(left: &Expr, stage: &Expr) -> Option<Expr> {
             type_arguments: None,
             arguments: vec![inserted],
         },
-    })
+    }
 }
 
 fn lower_lambda(

@@ -59,6 +59,7 @@ fn lowering<'a>(model: &'a SemanticModel, resolver: &'a dyn Resolver) -> Lowerin
     Lowering {
         resolver,
         model,
+        topic: Cell::new(None),
         calls,
         enumerations,
         variants,
@@ -926,6 +927,7 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
 struct Lowering<'a> {
     resolver: &'a dyn Resolver,
     model: &'a SemanticModel,
+    topic: Cell<Option<Name>>,
     calls: HashMap<Range<usize>, &'a super::super::effects::Effect>,
     enumerations: HashMap<Range<usize>, ItemKey>,
     variants: HashMap<usize, (usize, ItemKey, Name)>,
@@ -991,6 +993,14 @@ impl crate::semantic::hir_lower::StructuralLowering for CompilerStructure<'_, '_
 
     fn model(&self) -> &SemanticModel {
         self.lower.model
+    }
+
+    fn topic(&self) -> Option<Name> {
+        self.lower.topic.get()
+    }
+
+    fn replace_topic(&mut self, topic: Option<Name>) -> Option<Name> {
+        self.lower.topic.replace(topic)
     }
 
     fn unsupported(&self, span: Range<usize>, _: &'static str) -> Error {
@@ -1060,11 +1070,6 @@ impl Lowering<'_> {
                 kind: ast::DollarKind::Implicit(index),
                 ..
             } => Kind::Extension(CompilerKind::Local(Name::new(&format!("${index}")), None)),
-            Expr::Pipeline { left, stage, .. } => {
-                let call = crate::semantic::hir_lower::pipeline_call(left, stage)
-                    .ok_or_else(unsupported)?;
-                return self.expression(&call, next);
-            }
             Expr::Name(name) => {
                 if let Some((owner, variant)) = self.enum_value(name) {
                     Kind::Extension(CompilerKind::Variant(owner, variant, Vec::new()))
