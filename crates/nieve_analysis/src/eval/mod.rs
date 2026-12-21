@@ -12,7 +12,7 @@ use nieve_base::Name;
 use nieve_ir::hir::HirLiteral;
 
 pub(crate) use crate::semantic::constant::ConstValue as Value;
-pub(crate) use intrinsic::Intrinsic;
+pub(crate) use intrinsic::{CompilerIntrinsic, Intrinsic};
 
 /// A plain string literal whose decoded text is `text`, for checks that take a `TextLiteral`.
 pub(crate) fn quote_text(text: &str) -> String {

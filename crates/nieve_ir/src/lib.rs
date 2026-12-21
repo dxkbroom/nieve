@@ -6,6 +6,7 @@
 
 pub mod execution;
 pub mod hir;
+pub mod intrinsic;
 pub mod ir;
 
 pub use hir::{

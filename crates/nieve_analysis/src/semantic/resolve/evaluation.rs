@@ -2,7 +2,9 @@
 
 use std::cell::Cell;
 
-use crate::eval::{self, Arm, Error, ErrorKind, Expression, Kind, Program, Statement, Value};
+use crate::eval::{
+    self, Arm, CompilerIntrinsic, Error, ErrorKind, Expression, Kind, Program, Statement, Value,
+};
 
 use super::*;
 use crate::Code;

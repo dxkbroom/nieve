@@ -2,67 +2,14 @@
 
 use nieve_base::Name;
 
-use super::{ErrorKind, Intrinsic, Value};
+use super::{CompilerIntrinsic, ErrorKind, Intrinsic, Value};
 
 pub use nieve_ir::execution::{TextIntrinsicError, TextIntrinsicValue};
 
 fn text_intrinsic(hook: &str) -> Option<Intrinsic> {
     let intrinsic = Intrinsic::from_hook(hook)?;
-    use Intrinsic::*;
-    matches!(
-        intrinsic,
-        Not | EqualBool
-            | Concatenate
-            | EqualString
-            | LessString
-            | GraphemeIsSingle
-            | GraphemeOf
-            | GraphemeString
-            | BytesIsHex
-            | BytesFromHex
-            | BytesIsBase64
-            | BytesFromBase64
-            | FormatInteger
-            | FormatFloat32
-            | FormatFloat64
-            | QuoteString
-            | QuoteChar
-            | QuoteBytes
-            | IsPositional
-            | StringIsEmpty
-            | StringGraphemeCount
-            | StringLines
-            | StringSplit
-            | StringTrim
-            | StringUpper
-            | StringLower
-            | StringByteCount
-            | StringCharCount
-            | StringContains
-            | StringStartsWith
-            | StringEndsWith
-            | CharUpper
-            | CharLower
-            | CharIsAscii
-            | CharIsAlphabetic
-            | CharIsNumeric
-            | CharIsWhitespace
-            | CharScalar
-            | FormatPad
-            | FormatRadix
-            | FormatFloat32Places
-            | FormatFloat64Places
-            | MarkdownEscape
-            | EndsLine
-            | BuilderNew
-            | BuilderAppend
-            | BuilderAppendChar
-            | BuilderByteCount
-            | BuilderIsEmpty
-            | BuilderClear
-            | BuilderBuild
-    )
-    .then_some(intrinsic)
+    (intrinsic.implementation() == nieve_ir::intrinsic::IntrinsicImplementation::Value)
+        .then_some(intrinsic)
 }
 
 pub fn is_text_intrinsic(hook: &str) -> bool {

@@ -12,7 +12,8 @@ use nieve_vm::{ExecutionServices, RunEnvironment};
 
 use super::intrinsic::signed_int64;
 use super::{
-    DEPTH_LIMIT, Error, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind, Program, ProgramKey,
+    CompilerIntrinsic, DEPTH_LIMIT, Error, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind,
+    Program, ProgramKey,
 };
 use super::{
     InspectType, Pattern, Place, ReadResource, Reflection, Statement, Value, text_intrinsics,
