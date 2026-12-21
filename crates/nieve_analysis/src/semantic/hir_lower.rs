@@ -31,6 +31,7 @@ pub(crate) fn lower_function(
 ) -> HirFunction {
     let mut context = Lowering {
         model,
+        lifted_lambda: false,
         parameters: &info.parameters,
         record_owner: info.owner.map(|owner| owner.name),
         evaluate,
@@ -50,6 +51,7 @@ pub(crate) fn lower_function(
                     expression,
                     &mut Lowering {
                         model,
+                        lifted_lambda: false,
                         parameters: context.parameters,
                         record_owner: context.record_owner,
                         evaluate: context.evaluate,
@@ -71,6 +73,7 @@ pub(crate) fn lower_function(
 
 struct Lowering<'a> {
     model: &'a SemanticModel,
+    lifted_lambda: bool,
     parameters: &'a [super::model::Parameter],
     record_owner: Option<Name>,
     evaluate: &'a eval::Evaluate<'a>,
@@ -547,6 +550,19 @@ impl StructuralLowering for Lowering<'_> {
 }
 
 fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
+    if matches!(
+        expression,
+        Expr::Jump {
+            kind: JumpKind::Give,
+            ..
+        }
+    ) && !context.lifted_lambda
+    {
+        return HirExpr {
+            span: expression_span(expression),
+            kind: HirExprKind::Unsupported("give in an in-place lambda".into()),
+        };
+    }
     if let Expr::Block(block) = expression
         && context.model.lambda_bodies.contains(&block.span)
     {
@@ -836,7 +852,8 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 let body = match action {
                     Expr::Lambda {
                         parameters, body, ..
-                    } if parameters.is_empty() => lower_block(body, context),
+                    } if parameters.is_empty() => lower_inline_lambda(body, context),
+                    Expr::Block(block) => lower_inline_lambda(block, context),
                     Expr::Name(name) => match context
                         .model
                         .references
@@ -855,9 +872,9 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                                 effects: Vec::new(),
                             },
                         },
-                        _ => lower_expr(action, context),
+                        _ => lower_action_call(action, context),
                     },
-                    _ => lower_expr(action, context),
+                    _ => lower_action_call(action, context),
                 };
                 return HirExpr {
                     span,
@@ -944,6 +961,36 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
         _ => HirExprKind::Unsupported(SmolStr::new_static("expression")),
     };
     HirExpr { span, kind }
+}
+
+fn lower_inline_lambda(block: &ast::Block, context: &mut Lowering<'_>) -> HirExpr {
+    let previous = std::mem::replace(&mut context.lifted_lambda, false);
+    let body = lower_block(block, context);
+    context.lifted_lambda = previous;
+    body
+}
+
+fn lower_action_call(action: &Expr, context: &mut Lowering<'_>) -> HirExpr {
+    let span = expression_span(action);
+    let name = Name::new(&format!("%action{}", span.start));
+    HirExpr {
+        span: span.clone(),
+        kind: HirExprKind::Block {
+            statements: vec![HirStmt::Bind {
+                name,
+                mutable: false,
+                value: lower_expr(action, context),
+            }],
+            tail: Some(Box::new(HirExpr {
+                span,
+                kind: HirExprKind::Call {
+                    target: HirCallTarget::Dynamic(name),
+                    arguments: Vec::new(),
+                    effects: Vec::new(),
+                },
+            })),
+        },
+    }
 }
 
 /// Rewrite first-argument insertion using the checked stage's original call span.
@@ -1044,9 +1091,12 @@ fn lower_lambda(
             })
             .collect()
     };
+    let previous = std::mem::replace(&mut context.lifted_lambda, true);
+    let body = lower_block(body, context);
+    context.lifted_lambda = previous;
     HirExprKind::Lambda {
         parameters,
-        body: Box::new(lower_block(body, context)),
+        body: Box::new(body),
         captures,
     }
 }
