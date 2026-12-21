@@ -470,6 +470,54 @@ impl<'a> Linker<'a> {
                     return None;
                 }
             }
+            Kind::Extension(CompilerKind::Function(target, count)) => {
+                let call = self.call(
+                    ProgramKey::Callable(*target),
+                    vec![None; *count],
+                    Vec::new(),
+                    span.clone(),
+                    next,
+                )?;
+                match call.kind {
+                    HirExprKind::Call {
+                        target: HirCallTarget::Function { symbol, .. },
+                        ..
+                    } => HirExprKind::Literal(HirLiteral::Function(symbol)),
+                    _ => return Some(call),
+                }
+            }
+            Kind::Lambda {
+                parameters,
+                body,
+                captures,
+            } => {
+                let captures = captures
+                    .iter()
+                    .map(|name| locals.get(name).copied())
+                    .collect::<Option<Vec<_>>>()?;
+                let mut inner = locals.clone();
+                let parameters = parameters
+                    .iter()
+                    .map(|name| self.local(*name, &mut inner))
+                    .collect();
+                HirExprKind::Lambda {
+                    parameters,
+                    captures,
+                    body: Box::new(self.expression(body, &mut inner, next)?),
+                }
+            }
+            Kind::Call {
+                target: HirCallTarget::Dynamic(name),
+                arguments,
+                effects,
+            } => HirExprKind::Call {
+                target: HirCallTarget::Dynamic(*locals.get(name)?),
+                arguments: arguments
+                    .iter()
+                    .map(|arg| self.expression(arg, locals, next))
+                    .collect::<Option<_>>()?,
+                effects: effects.clone(),
+            },
             Kind::Extension(CompilerKind::Reflect {
                 request,
                 ty,
@@ -641,8 +689,16 @@ impl<'a> Linker<'a> {
                 fields,
                 rest,
             }) => HirPattern::Variant {
-                name: *name,
-                owner: Some(self.values.enum_owner(*owner)),
+                name: if owner.kind == crate::semantic::ItemKind::Struct {
+                    Name::new(&self.values.record(*owner))
+                } else {
+                    *name
+                },
+                owner: if owner.kind == crate::semantic::ItemKind::Struct {
+                    None
+                } else {
+                    Some(self.values.enum_owner(*owner))
+                },
                 fields: fields
                     .iter()
                     .map(|(label, pattern)| {
@@ -766,16 +822,16 @@ impl<'a> Linker<'a> {
             },
             Statement::Evaluate(value) => HirStmt::Evaluate(self.expression(value, locals, depth)?),
             Statement::For {
-                pattern: Pattern::Bind(name),
+                pattern,
                 iterable: source,
                 body,
                 ..
             } => {
                 let iterable = self.expression(source, locals, depth)?;
                 let mut inner = locals.clone();
-                let name = self.local(*name, &mut inner);
+                let pattern = self.pattern(pattern, &mut inner)?;
                 HirStmt::For {
-                    pattern: HirPattern::Bind(name),
+                    pattern,
                     iterable,
                     iterator: None,
                     body: self.expression(body, &mut inner, depth)?,

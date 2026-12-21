@@ -54,6 +54,7 @@ fn lowering<'a>(model: &'a SemanticModel, resolver: &'a dyn Resolver) -> Lowerin
     }
     Lowering {
         resolver,
+        model,
         calls,
         enumerations,
         variants,
@@ -908,6 +909,7 @@ pub(crate) fn diagnostic(Error { kind, span }: Error) -> Diagnostic {
 
 struct Lowering<'a> {
     resolver: &'a dyn Resolver,
+    model: &'a SemanticModel,
     calls: HashMap<Range<usize>, &'a super::super::effects::Effect>,
     enumerations: HashMap<Range<usize>, ItemKey>,
     variants: HashMap<usize, (usize, ItemKey, Name)>,
@@ -948,20 +950,16 @@ impl crate::semantic::hir_lower::StructuralLowering for CompilerStructure<'_, '_
         }
         match statement {
             ast::Statement::For(loop_) if loop_.label.is_none() => {
-                let Some(ast::Pattern {
-                    kind: ast::PatternKind::Bind(name),
-                    alias: None,
-                    ..
-                }) = &loop_.pattern
-                else {
-                    return Err(self.unsupported(block_span, "loop pattern"));
-                };
+                let pattern = loop_
+                    .pattern
+                    .as_ref()
+                    .ok_or_else(|| self.unsupported(block_span.clone(), "loop pattern"))?;
                 let iterable = loop_
                     .iterable
                     .as_ref()
                     .ok_or_else(|| self.unsupported(block_span, "loop iterable"))?;
                 Ok(Statement::For {
-                    pattern: Pattern::Bind(name.text),
+                    pattern: self.pattern(pattern)?,
                     iterable: self.expression(iterable)?,
                     iterator: None,
                     body: self.lower.block(&loop_.body, self.depth + 1)?,
@@ -1017,6 +1015,14 @@ impl Lowering<'_> {
                 kind: Kind::Extension(CompilerKind::Value(value.clone())),
             });
         }
+        if let Expr::Block(block) = term
+            && self.model.lambda_bodies.contains(&block.span)
+        {
+            return Ok(Expression {
+                span,
+                kind: self.lambda(&[], block, next)?,
+            });
+        }
         if let Some(result) = crate::semantic::hir_lower::lower_structure(
             term,
             &mut CompilerStructure {
@@ -1027,9 +1033,40 @@ impl Lowering<'_> {
             return Ok(result);
         }
         let kind = match term {
+            Expr::Lambda {
+                parameters, body, ..
+            } => self.lambda(parameters, body, next)?,
+            Expr::Dollar {
+                kind: ast::DollarKind::Implicit(index),
+                ..
+            } => Kind::Extension(CompilerKind::Local(Name::new(&format!("${index}")), None)),
+            Expr::Pipeline { left, stage, .. } => {
+                let call = crate::semantic::hir_lower::pipeline_call(left, stage)
+                    .ok_or_else(unsupported)?;
+                return self.expression(&call, next);
+            }
             Expr::Name(name) => {
                 if let Some((owner, variant)) = self.enum_value(name) {
                     Kind::Extension(CompilerKind::Variant(owner, variant, Vec::new()))
+                } else if let Some(DefKey::Function(key)) = self
+                    .model
+                    .references
+                    .iter()
+                    .find(|reference| reference.span == name.span)
+                    .map(|reference| reference.target)
+                    && name.text.as_str().rsplit("::").next() == Some(key.name.as_str())
+                {
+                    let target = BodyKey::Function(key);
+                    let function = self.resolver.function(target);
+                    if function
+                        .parameters
+                        .iter()
+                        .any(|parameter| parameter.mutable)
+                        || !self.resolver.compile_time_callable(function)
+                    {
+                        return Err(unsupported());
+                    }
+                    Kind::Extension(CompilerKind::Function(target, function.parameters.len()))
                 } else {
                     Kind::Extension(CompilerKind::Local(
                         name.text,
@@ -1052,6 +1089,44 @@ impl Lowering<'_> {
                     return Ok(Expression {
                         span,
                         kind: Kind::Extension(CompilerKind::Variant(owner, variant, fields)),
+                    });
+                }
+                if self
+                    .calls
+                    .get(&span)
+                    .is_some_and(|call| call.target.value_errors.is_some())
+                    || matches!(callee.as_ref(), Expr::Lambda { .. })
+                    || matches!(callee.as_ref(), Expr::Block(block)
+                        if self.model.lambda_bodies.contains(&block.span))
+                {
+                    let name = Name::new(&format!("%callee{}", span.start));
+                    let value = lower(callee)?;
+                    let arguments = arguments
+                        .iter()
+                        .map(|argument| {
+                            if argument.label.is_some() {
+                                return Err(unsupported());
+                            }
+                            lower(argument.value.as_ref().ok_or_else(unsupported)?)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    return Ok(Expression {
+                        span: span.clone(),
+                        kind: Kind::Block {
+                            statements: vec![Statement::Bind {
+                                name,
+                                mutable: false,
+                                value,
+                            }],
+                            tail: Some(Box::new(Expression {
+                                span: span.clone(),
+                                kind: Kind::Call {
+                                    target: nieve_ir::hir::HirCallTarget::Dynamic(name),
+                                    arguments,
+                                    effects: Vec::new(),
+                                },
+                            })),
+                        },
                     });
                 }
                 let target = self
@@ -1214,6 +1289,80 @@ impl Lowering<'_> {
         Ok(Expression { span, kind })
     }
 
+    fn lambda(
+        &self,
+        parameters: &[ast::Parameter],
+        body: &Block,
+        depth: u16,
+    ) -> Result<Kind, Error> {
+        let unsupported = || Error {
+            kind: ErrorKind::Unsupported,
+            span: body.span.clone(),
+        };
+        if self.model.crossed_lambdas.contains(&body.span.start) {
+            return Err(unsupported());
+        }
+        let referenced = |key| {
+            self.model.references.iter().any(|reference| {
+                reference.target == key && body.span.contains(&reference.span.start)
+            })
+        };
+        let mut captures = Vec::new();
+        for local in &self.model.locals {
+            if local.visible.start < body.span.start && referenced(local.key) {
+                if local.kind == BindingKind::Var {
+                    return Err(unsupported());
+                }
+                if !captures.contains(&local.name) {
+                    captures.push(local.name);
+                }
+            }
+        }
+        for reference in &self.model.references {
+            if let DefKey::Parameter { owner, index } = reference.target
+                && body.span.contains(&reference.span.start)
+            {
+                let parameter = &self.resolver.function(BodyKey::Function(owner)).parameters[index];
+                if parameter.mutable {
+                    return Err(unsupported());
+                }
+                if let Some(binding) = &parameter.binding
+                    && !captures.contains(&binding.text)
+                {
+                    captures.push(binding.text);
+                }
+            }
+        }
+        let parameters = if parameters.is_empty() {
+            let locals = self.model.locals.iter().filter(|local| {
+                local.visible.start == body.span.start && local.name.as_str().starts_with('$')
+            });
+            if locals.clone().any(|local| local.kind == BindingKind::Var) {
+                return Err(unsupported());
+            }
+            locals.map(|local| local.name).collect()
+        } else {
+            if parameters.iter().any(|parameter| parameter.mutable) {
+                return Err(unsupported());
+            }
+            parameters
+                .iter()
+                .enumerate()
+                .map(|(index, parameter)| {
+                    parameter
+                        .binding
+                        .as_ref()
+                        .map_or_else(|| Name::new(&format!("%unused{index}")), |name| name.text)
+                })
+                .collect()
+        };
+        Ok(Kind::Lambda {
+            parameters,
+            captures,
+            body: Box::new(self.block(body, depth)?),
+        })
+    }
+
     fn enum_value(&self, value: &Text) -> Option<(ItemKey, Name)> {
         let &owner = self.enumerations.get(&value.span)?;
         let name = value.text.as_str().rsplit("::").next()?;
@@ -1284,10 +1433,23 @@ impl Lowering<'_> {
                 rest,
                 ..
             } => {
-                let &(_, owner, name) = self
+                let (owner, name) = self
                     .variants
                     .get(&name.span.end)
                     .filter(|(start, _, _)| *start >= name.span.start)
+                    .map(|&(_, owner, name)| (owner, name))
+                    .or_else(|| {
+                        self.model.references.iter().find_map(|reference| {
+                            if reference.span == name.span
+                                && let DefKey::Item(owner) = reference.target
+                                && owner.kind == ItemKind::Struct
+                            {
+                                Some((owner, owner.name))
+                            } else {
+                                None
+                            }
+                        })
+                    })
                     .ok_or_else(|| error(ErrorKind::Unsupported))?;
                 Pattern::Extension(CompilerPattern::Variant {
                     owner,

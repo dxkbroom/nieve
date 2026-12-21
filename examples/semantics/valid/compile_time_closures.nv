@@ -1,0 +1,41 @@
+fn plus(_ value: Int) -> Int { add(value, 1) }
+
+#[meta::comptime]
+fn calculate(_ amount: Int) -> Int {
+    let local: fn(_ value: Int) -> Int = { v -> add(v, amount) };
+    let base = 2 |> plus;
+    let result = base |> local;
+    result |> { v -> add(v, 1) }
+}
+
+attribute check(_ value: Int) -> Int {
+    match calculate(value) {
+        8 -> 8,
+        _ -> divide(1, 0),
+    }
+}
+
+#[check(4)]
+fn main() -> Int { 0 }
+
+struct Pair { left: Int, right: Int }
+
+#[meta::comptime]
+fn sum_pairs() -> Int {
+    var total = 0;
+    let pairs = [Pair(left: 1, right: 2), Pair(left: 3, right: 4)];
+    for Pair(left:, right:) in pairs {
+        total = add(total, add(left, right));
+    }
+    total
+}
+
+attribute check_pairs() -> Int {
+    match sum_pairs() {
+        10 -> 10,
+        _ -> divide(1, 0),
+    }
+}
+
+#[check_pairs]
+fn checked_pairs() -> Unit {}

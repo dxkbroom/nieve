@@ -66,6 +66,7 @@ pub(crate) enum CompilerKind {
     Reject(ErrorKind),
     Value(Value),
     Local(Name, Option<crate::semantic::DefKey>),
+    Function(crate::semantic::BodyKey, usize),
     Invoke(Intrinsic, Vec<Expression>),
     Reflect {
         request: Reflection,
