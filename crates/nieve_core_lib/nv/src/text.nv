@@ -1,7 +1,7 @@
 // Text types. `String` is the one text storage type. `Char`, `Grapheme` and `Bytes` are distinct
 // types for scalar values, clusters and raw bytes; nothing converts between them implicitly.
 
-#[meta::doc(#:md("Immutable UTF-8 text. It is not iterable: read it through `chars()`, `graphemes()` or `bytes()`."))]
+/// Immutable UTF-8 text. It is not iterable: read it through `chars()`, `graphemes()` or `bytes()`.
 #[compiler::primitive("string")]
 pub type String;
 
@@ -35,7 +35,7 @@ pub impl nv::op::Ordered for String {
     }
 }
 
-#[meta::doc(#:md("A Unicode normalization form for `String.normalize`."))]
+/// A Unicode normalization form for `String.normalize`.
 pub enum NormalForm {
     Nfc,
     Nfd,
@@ -43,7 +43,7 @@ pub enum NormalForm {
     Nfkd,
 }
 
-#[meta::doc(#:md("A position in a `String`: a byte offset that always lands on a scalar boundary. Only the string methods produce one."))]
+/// A position in a `String`: a byte offset that always lands on a scalar boundary. Only the string methods produce one.
 pub type StringIndex;
 
 pub impl nv::op::Equatable for StringIndex {
@@ -63,30 +63,30 @@ pub impl nv::op::Ordered for StringIndex {
 }
 
 impl String {
-    #[meta::doc(#:md("The number of UTF-8 bytes. O(1)."))]
+    /// The number of UTF-8 bytes. O(1).
     #[compiler::intrinsic("string.byte_count")]
     pub fn byte_count(self) -> Int;
 
-    #[meta::doc(#:md("The number of Unicode scalar values. O(n)."))]
+    /// The number of Unicode scalar values. O(n).
     #[compiler::intrinsic("string.char_count")]
     pub fn char_count(self) -> Int;
 
-    #[meta::doc(#:md("The number of extended grapheme clusters. O(n)."))]
+    /// The number of extended grapheme clusters. O(n).
     #[compiler::intrinsic("string.grapheme_count")]
     pub fn grapheme_count(self) -> Int;
 
     #[compiler::intrinsic("string.is_empty")]
     pub fn is_empty(self) -> Bool;
 
-    #[meta::doc(#:md("The scalar values, in order."))]
+    /// The scalar values, in order.
     #[compiler::intrinsic("string.chars")]
     pub fn chars(self) -> Chars;
 
-    #[meta::doc(#:md("The extended grapheme clusters, in order."))]
+    /// The extended grapheme clusters, in order.
     #[compiler::intrinsic("string.graphemes")]
     pub fn graphemes(self) -> Graphemes;
 
-    #[meta::doc(#:md("The UTF-8 encoding."))]
+    /// The UTF-8 encoding.
     #[compiler::intrinsic("string.bytes")]
     pub fn bytes(self) -> Bytes;
 
@@ -99,7 +99,7 @@ impl String {
     #[compiler::intrinsic("string.ends_with")]
     pub fn ends_with(self, _ suffix: String) -> Bool;
 
-    #[meta::doc(#:md("The index of the first occurrence of `needle`."))]
+    /// The index of the first occurrence of `needle`.
     #[compiler::intrinsic("string.find")]
     pub fn find(self, _ needle: String) -> Option<StringIndex>;
 
@@ -109,49 +109,49 @@ impl String {
     #[compiler::intrinsic("string.end_index")]
     pub fn end_index(self) -> StringIndex;
 
-    #[meta::doc(#:md("The text between two indexes, or `.None` when they are out of order or do not fall on scalar boundaries of this string."))]
+    /// The text between two indexes, or `.None` when they are out of order or do not fall on scalar boundaries of this string.
     #[compiler::intrinsic("string.slice")]
     pub fn slice(self, from start: StringIndex, to end: StringIndex) -> Option<String>;
 
     #[compiler::intrinsic("string.split")]
     pub fn split(self, by separator: String) -> Vec<String>;
 
-    #[meta::doc(#:md("Splits on `\\n` and `\\r\\n` and drops one trailing empty line."))]
+    /// Splits on `\n` and `\r\n` and drops one trailing empty line.
     #[compiler::intrinsic("string.lines")]
     pub fn lines(self) -> Vec<String>;
 
-    #[meta::doc(#:md("Removes Unicode `White_Space` at both ends."))]
+    /// Removes Unicode `White_Space` at both ends.
     #[compiler::intrinsic("string.trim")]
     pub fn trim(self) -> String;
 
-    #[meta::doc(#:md("Unicode default case mapping, with no locale. The length may change."))]
+    /// Unicode default case mapping, with no locale. The length may change.
     #[compiler::intrinsic("string.upper")]
     pub fn upper(self) -> String;
 
-    #[meta::doc(#:md("Unicode default case mapping, with no locale. The length may change."))]
+    /// Unicode default case mapping, with no locale. The length may change.
     #[compiler::intrinsic("string.lower")]
     pub fn lower(self) -> String;
 
     #[compiler::intrinsic("string.normalize")]
     pub fn normalize(self, _ form: NormalForm) -> String;
 
-    #[meta::doc(#:md("The index of the last occurrence of `needle`."))]
+    /// The index of the last occurrence of `needle`.
     #[compiler::intrinsic("string.find_last")]
     pub fn find_last(self, _ needle: String) -> Option<StringIndex>;
 
-    #[meta::doc(#:md("Removes Unicode `White_Space` at the start."))]
+    /// Removes Unicode `White_Space` at the start.
     #[compiler::intrinsic("string.trim_start")]
     pub fn trim_start(self) -> String;
 
-    #[meta::doc(#:md("Removes Unicode `White_Space` at the end."))]
+    /// Removes Unicode `White_Space` at the end.
     #[compiler::intrinsic("string.trim_end")]
     pub fn trim_end(self) -> String;
 
-    #[meta::doc(#:md("Replaces every occurrence of `from` with `to`."))]
+    /// Replaces every occurrence of `from` with `to`.
     #[compiler::intrinsic("string.replace")]
     pub fn replace(self, _ from: String, with to: String) -> String;
 
-    #[meta::doc(#:md("Repeats this string `n` times."))]
+    /// Repeats this string `n` times.
     pub fn repeated(self, times n: Int) -> String {
         var out = "";
         var i = 0;
@@ -162,12 +162,12 @@ impl String {
         out
     }
 
-    #[meta::doc(#:md("True when every scalar is whitespace, or the string is empty."))]
+    /// True when every scalar is whitespace, or the string is empty.
     pub fn is_blank(self) -> Bool {
         self.trim().is_empty()
     }
 
-    #[meta::doc(#:md("Drops `prefix` when present."))]
+    /// Drops `prefix` when present.
     pub fn strip_prefix(self, _ prefix: String) -> Option<String> {
         if not(self.starts_with(prefix)) {
             return .None
@@ -178,7 +178,7 @@ impl String {
         }
     }
 
-    #[meta::doc(#:md("Drops `suffix` when present."))]
+    /// Drops `suffix` when present.
     pub fn strip_suffix(self, _ suffix: String) -> Option<String> {
         if not(self.ends_with(suffix)) {
             return .None
@@ -189,17 +189,17 @@ impl String {
         }
     }
 
-    #[meta::doc(#:md("Pads on the left to at least `width` graphemes."))]
+    /// Pads on the left to at least `width` graphemes.
     pub fn pad_start(self, to width: Int, with fill: Char = ' ') -> String {
         pad(self, width, fill, .Right)
     }
 
-    #[meta::doc(#:md("Pads on the right to at least `width` graphemes."))]
+    /// Pads on the right to at least `width` graphemes.
     pub fn pad_end(self, to width: Int, with fill: Char = ' ') -> String {
         pad(self, width, fill, .Left)
     }
 
-    #[meta::doc(#:md("Splits at the first `separator`, or `.None` when it is absent."))]
+    /// Splits at the first `separator`, or `.None` when it is absent.
     pub fn split_once(self, by separator: String) -> Option<StringPair> {
         match self.find(separator) {
             .None -> .None,
@@ -213,14 +213,14 @@ impl String {
     }
 }
 
-#[meta::doc(#:md("Two strings from `split_once`."))]
+/// Two strings from `split_once`.
 pub struct StringPair {
     pub first: String,
     pub second: String,
 }
 
 impl Vec<String> {
-    #[meta::doc(#:md("Joins the parts with `separator` between them."))]
+    /// Joins the parts with `separator` between them.
     pub fn joined(self, with separator: String) -> String {
         var out = "";
         var first = true;
@@ -236,7 +236,7 @@ impl Vec<String> {
     }
 }
 
-#[meta::doc(#:md("One Unicode scalar value, written `'a'`. Never a surrogate."))]
+/// One Unicode scalar value, written `'a'`. Never a surrogate.
 #[compiler::primitive("char")]
 pub type Char;
 
@@ -269,7 +269,7 @@ impl Char {
     #[compiler::intrinsic("char.scalar")]
     pub fn scalar(self) -> UInt32;
 
-    #[meta::doc(#:md("The char for a scalar value, or `.None` for a surrogate or a value above `0x10FFFF`."))]
+    /// The char for a scalar value, or `.None` for a surrogate or a value above `0x10FFFF`.
     #[compiler::intrinsic("char.from_scalar")]
     pub fn from_scalar(_ value: UInt32) -> Option<Char>;
 
@@ -291,7 +291,7 @@ impl Char {
     #[compiler::intrinsic("char.digit_value")]
     pub fn digit_value(self, radix: Int = 10) -> Option<Int>;
 
-    #[meta::doc(#:md("A mapping can produce several scalar values, so the result is a `String`."))]
+    /// A mapping can produce several scalar values, so the result is a `String`.
     #[compiler::intrinsic("char.upper")]
     pub fn upper(self) -> String;
 
@@ -311,7 +311,7 @@ pub impl<T> Iterator<T> for TextIterator<T> {
     fn next(var self) -> Option<T>;
 }
 
-#[meta::doc(#:md("The scalar values of a `String`, from `String.chars`."))]
+/// The scalar values of a `String`, from `String.chars`.
 pub type Chars;
 
 pub impl Iterable<Char> for Chars {
@@ -321,7 +321,7 @@ pub impl Iterable<Char> for Chars {
     fn iterator(self) -> Iter;
 }
 
-#[meta::doc(#:md("Exactly one extended grapheme cluster (UAX #29), written `Grapheme \"e\\u{301}\"`. The literal and `Grapheme::of` are the only constructors."))]
+/// Exactly one extended grapheme cluster (UAX #29), written `Grapheme "e\u{301}"`. The literal and `Grapheme::of` are the only constructors.
 pub type Grapheme;
 
 pub impl nv::op::Equatable for Grapheme {
@@ -347,7 +347,7 @@ pub impl nv::op::Ordered for Grapheme {
 }
 
 impl Grapheme {
-    #[meta::doc(#:md("The cluster, or `.None` unless `text` is exactly one grapheme cluster."))]
+    /// The cluster, or `.None` unless `text` is exactly one grapheme cluster.
     #[compiler::intrinsic("grapheme.of")]
     pub fn of(_ text: String) -> Option<Grapheme>;
 
@@ -358,7 +358,7 @@ impl Grapheme {
     pub fn scalars(self) -> Vec<Char>;
 }
 
-#[meta::doc(#:md("The grapheme clusters of a `String`, from `String.graphemes`."))]
+/// The grapheme clusters of a `String`, from `String.graphemes`.
 pub type Graphemes;
 
 pub impl Iterable<Grapheme> for Graphemes {
@@ -374,7 +374,7 @@ fn is_single_grapheme(_ text: String) -> Bool;
 #[compiler::intrinsic("grapheme.of_checked")]
 fn grapheme_unchecked(_ text: String) -> Grapheme;
 
-#[meta::doc(#:md("Builds a `Grapheme` from text that is exactly one cluster."))]
+/// Builds a `Grapheme` from text that is exactly one cluster.
 pub literal Grapheme(_ source: nv::lang::literals::TextLiteral) -> nv::text::Grapheme
     throws nv::lang::literals::LiteralError
 {
@@ -386,11 +386,11 @@ pub literal Grapheme(_ source: nv::lang::literals::TextLiteral) -> nv::text::Gra
     }
 }
 
-#[meta::doc(#:md("An immutable sequence of bytes with no UTF-8 promise, written `b\"ELF\"`. It is not `Display`."))]
+/// An immutable sequence of bytes with no UTF-8 promise, written `b"ELF"`. It is not `Display`.
 #[compiler::primitive("bytes")]
 pub type Bytes;
 
-#[meta::doc(#:md("Bytes that are not valid UTF-8. `valid_up_to` is the length of the valid prefix."))]
+/// Bytes that are not valid UTF-8. `valid_up_to` is the length of the valid prefix.
 pub struct Utf8Error {
     pub valid_up_to: Int,
 }
@@ -456,7 +456,7 @@ impl Bytes {
     #[compiler::intrinsic("bytes.from_elements")]
     pub fn from(_ values: Vec<Byte>) -> Bytes;
 
-    #[meta::doc(#:md("The bytes in `[from, to)`, or `.None` when the range is out of bounds or reversed."))]
+    /// The bytes in `[from, to)`, or `.None` when the range is out of bounds or reversed.
     #[compiler::intrinsic("bytes.slice")]
     pub fn slice(self, from start: Int, to end: Int) -> Option<Bytes>;
 
@@ -476,7 +476,7 @@ fn is_base64(_ text: String) -> Bool;
 #[compiler::intrinsic("bytes.from_base64")]
 fn bytes_from_base64(_ text: String) -> Bytes;
 
-#[meta::doc(#:md("Bytes from hexadecimal pairs, such as `#:hex(\"7f 45 4c 46\")`. Spaces between pairs are allowed."))]
+/// Bytes from hexadecimal pairs, such as `#:hex("7f 45 4c 46")`. Spaces between pairs are allowed.
 pub literal hex(_ source: nv::lang::literals::TextLiteral) -> Bytes
     throws nv::lang::literals::LiteralError
 {
@@ -488,7 +488,7 @@ pub literal hex(_ source: nv::lang::literals::TextLiteral) -> Bytes
     }
 }
 
-#[meta::doc(#:md("Bytes from standard base64 with padding (RFC 4648)."))]
+/// Bytes from standard base64 with padding (RFC 4648).
 pub literal base64(_ source: nv::lang::literals::TextLiteral) -> Bytes
     throws nv::lang::literals::LiteralError
 {
@@ -500,7 +500,7 @@ pub literal base64(_ source: nv::lang::literals::TextLiteral) -> Bytes
     }
 }
 
-#[meta::doc(#:md("Markdown source. Written `Markdown \"...\"` or `#:md(\"...\")`. It has no `concat`: join fragments with interpolation."))]
+/// Markdown source. Written `Markdown "..."` or `#:md("...")`. It has no `concat`: join fragments with interpolation.
 pub struct Markdown {
     source: String,
 }
@@ -530,12 +530,12 @@ pub impl nv::op::Ordered for Markdown {
 }
 
 impl Markdown {
-    #[meta::doc(#:md("Markdown that shows `text` literally: Markdown punctuation is backslash-escaped."))]
+    /// Markdown that shows `text` literally: Markdown punctuation is backslash-escaped.
     #[compiler::intrinsic("markdown.plain")]
     pub fn plain(_ text: String) -> Markdown;
 }
 
-#[meta::doc(#:md("A growable UTF-8 buffer. `build` shares the buffer with the result; a later write copies first."))]
+/// A growable UTF-8 buffer. `build` shares the buffer with the result; a later write copies first.
 pub type StringBuilder;
 
 impl StringBuilder {
@@ -545,7 +545,7 @@ impl StringBuilder {
     #[compiler::intrinsic("string_builder.append")]
     pub fn append(var self, _ text: String) -> Unit;
 
-    #[meta::doc(#:md("Appends `text` in place. The same as `append`; named for compound-update style."))]
+    /// Appends `text` in place. The same as `append`; named for compound-update style.
     pub fn concat_assign(var self, _ text: String) -> Unit {
         self.append(text);
     }
@@ -588,19 +588,19 @@ pub literal md(_ source: nv::lang::literals::TextLiteral) -> Markdown {
 
 // Formatting: Display, Debug and the writers they use.
 
-#[meta::doc(#:md("Values with a text form for people. `display` writes into the builder it is given and never builds a `String` of its own. It has no effects, so a conformance is total and usable in constants. `Display` is never derived."))]
+/// Values with a text form for people. `display` writes into the builder it is given and never builds a `String` of its own. It has no effects, so a conformance is total and usable in constants. `Display` is never derived.
 #[compiler::lang("display")]
 pub trait Display {
     fn display(self, into var out: nv::text::StringBuilder) -> Unit;
 }
 
-#[meta::doc(#:md("Values with a developer form, written as a valid Nieve expression where the type has one. An empty `impl Debug for T {}` derives it."))]
+/// Values with a developer form, written as a valid Nieve expression where the type has one. An empty `impl Debug for T {}` derives it.
 #[compiler::lang("debug")]
 pub trait Debug {
     fn debug(self, into var out: DebugWriter) -> Unit;
 }
 
-#[meta::doc(#:md("The sink of `Debug`. It owns all layout, comma and indent rules, so a hand-written `Debug` matches derived output. `pretty` writes one element per line."))]
+/// The sink of `Debug`. It owns all layout, comma and indent rules, so a hand-written `Debug` matches derived output. `pretty` writes one element per line.
 pub struct DebugWriter {
     var out: StringBuilder,
     pretty: Bool = false,
@@ -610,19 +610,19 @@ pub struct DebugWriter {
 }
 
 impl DebugWriter {
-    #[meta::doc(#:md("Writes `text` as it is."))]
+    /// Writes `text` as it is.
     pub fn write(var self, _ text: String) -> Unit {
         self.out.append(text);
     }
 
-    #[meta::doc(#:md("Opens `Name(` for a struct or a constructor call."))]
+    /// Opens `Name(` for a struct or a constructor call.
     pub fn begin(var self, _ name: String) -> Unit {
         self.out.append(name);
         self.out.append("(");
         self.open();
     }
 
-    #[meta::doc(#:md("Opens `Owner::Variant`. The parentheses appear only when a field follows."))]
+    /// Opens `Owner::Variant`. The parentheses appear only when a field follows.
     pub fn begin_variant(var self, _ owner: String, _ variant: String) -> Unit {
         self.out.append(owner);
         self.out.append("::");
@@ -631,14 +631,14 @@ impl DebugWriter {
         self.pending = true;
     }
 
-    #[meta::doc(#:md("Opens `[`, after `name` when it is not empty, such as `IndexSet `."))]
+    /// Opens `[`, after `name` when it is not empty, such as `IndexSet `.
     pub fn begin_list(var self, _ name: String) -> Unit {
         self.out.append(name);
         self.out.append("[");
         self.open();
     }
 
-    #[meta::doc(#:md("Writes `name: value`. A positional field such as `0` writes the value alone."))]
+    /// Writes `name: value`. A positional field such as `0` writes the value alone.
     pub fn field<T>(var self, _ name: String, _ value: T) -> Unit when T: Debug {
         self.separate();
         if not(is_positional(name)) {
@@ -649,7 +649,7 @@ impl DebugWriter {
         self.finish();
     }
 
-    #[meta::doc(#:md("Writes `name: <redacted>` in place of a hidden field."))]
+    /// Writes `name: <redacted>` in place of a hidden field.
     pub fn redacted(var self, _ name: String) -> Unit {
         self.separate();
         if not(is_positional(name)) {
@@ -660,14 +660,14 @@ impl DebugWriter {
         self.finish();
     }
 
-    #[meta::doc(#:md("Writes one element of a sequence."))]
+    /// Writes one element of a sequence.
     pub fn item<T>(var self, _ value: T) -> Unit when T: Debug {
         self.separate();
         value.debug(into: &self);
         self.finish();
     }
 
-    #[meta::doc(#:md("Writes one `key: value` entry of a map."))]
+    /// Writes one `key: value` entry of a map.
     pub fn entry<K, V>(var self, _ key: K, _ value: V) -> Unit when K: Debug, V: Debug {
         self.separate();
         key.debug(into: &self);
@@ -676,7 +676,7 @@ impl DebugWriter {
         self.finish();
     }
 
-    #[meta::doc(#:md("Closes what `begin` or `begin_variant` opened."))]
+    /// Closes what `begin` or `begin_variant` opened.
     pub fn end(var self) -> Unit {
         if self.pending {
             self.pending = false;
@@ -686,12 +686,12 @@ impl DebugWriter {
         }
     }
 
-    #[meta::doc(#:md("Closes a `begin_list` sequence."))]
+    /// Closes a `begin_list` sequence.
     pub fn end_list(var self) -> Unit {
         self.close("]");
     }
 
-    #[meta::doc(#:md("Closes a `begin_list` map; an empty map is `[:]`."))]
+    /// Closes a `begin_list` map; an empty map is `[:]`.
     pub fn end_map(var self) -> Unit {
         if self.first {
             self.out.append(":");
@@ -748,13 +748,13 @@ impl DebugWriter {
 #[compiler::intrinsic("format.is_positional")]
 fn is_positional(_ name: String) -> Bool;
 
-#[meta::doc(#:md("A value shown through its `Debug` form. `debug(value)` makes one."))]
+/// A value shown through its `Debug` form. `debug(value)` makes one.
 pub struct Debugged<T> {
     value: T,
     pretty: Bool,
 }
 
-#[meta::doc(#:md("Wraps `value` so that `Display` writes its `Debug` form. `pretty: true` writes one field per line."))]
+/// Wraps `value` so that `Display` writes its `Debug` form. `pretty: true` writes one field per line.
 pub fn debug<T>(_ value: T, pretty: Bool = false) -> Debugged<T> when T: Debug {
     Debugged(value: value, pretty: pretty)
 }
@@ -767,12 +767,12 @@ pub impl<T> Display for Debugged<T> when T: Debug {
     }
 }
 
-#[meta::doc(#:md("A string shown as a literal, with the same escapes as its `Debug` form."))]
+/// A string shown as a literal, with the same escapes as its `Debug` form.
 pub struct Quoted {
     text: String,
 }
 
-#[meta::doc(#:md("Wraps `text` so that `Display` writes it as a quoted literal."))]
+/// Wraps `text` so that `Display` writes it as a quoted literal.
 #[meta::comptime]
 pub fn quoted(_ text: String) -> Quoted {
     Quoted(text: text)
@@ -1204,7 +1204,7 @@ impl<T> Debug for T {
 // Interpolation: `\(value, label: x)` in a string is a call to `nv::op::interpolate` with the
 // builder as receiver.
 
-#[meta::doc(#:md("How `\\(n, radix: ...)` writes an integer."))]
+/// How `\(n, radix: ...)` writes an integer.
 pub enum Radix {
     Binary,
     Octal,
@@ -1213,7 +1213,7 @@ pub enum Radix {
     HexUpper,
 }
 
-#[meta::doc(#:md("Where padding goes when a value is shorter than `width`."))]
+/// Where padding goes when a value is shorter than `width`.
 pub enum Align {
     Left,
     Right,
@@ -1348,13 +1348,13 @@ fn pad(_ text: String, _ width: Int, _ fill: Char, _ align: Align) -> String;
 // lowers the literal to `T::begin`, one `append_literal` per decoded text part, one `interpolate`
 // per hole, and `T::finish`.
 
-#[meta::doc(#:md("Receives the decoded fixed text of an interpolated literal."))]
+/// Receives the decoded fixed text of an interpolated literal.
 #[compiler::lang("interpolation_builder")]
 pub trait InterpolationBuilder {
     fn append_literal(var self, _ text: String) -> Unit;
 }
 
-#[meta::doc(#:md("A type built from an interpolated literal written `T \"... \\(value) ...\"`."))]
+/// A type built from an interpolated literal written `T "... \(value) ..."`.
 #[compiler::lang("from_interpolation")]
 pub trait FromInterpolation {
     type Builder: InterpolationBuilder;
@@ -1386,7 +1386,7 @@ pub impl FromInterpolation for String {
     }
 }
 
-#[meta::doc(#:md("Builds `Markdown` from an interpolated literal. `String` and `Display` values are escaped; `Markdown` values are written raw."))]
+/// Builds `Markdown` from an interpolated literal. `String` and `Display` values are escaped; `Markdown` values are written raw.
 pub struct MarkdownBuilder {
     var source: StringBuilder,
     var line_start: Bool,
@@ -1461,13 +1461,13 @@ fn markdown_escape(_ text: String, line_start: Bool) -> String;
 #[compiler::intrinsic("format.ends_line")]
 fn ends_line(_ text: String, otherwise: Bool) -> Bool;
 
-#[meta::doc(#:md("Checks the fixed text of a `T \"...\"` literal at compile time. The checker calls `check_segment` once per decoded text part and reports a thrown `SegmentError` at its range."))]
+/// Checks the fixed text of a `T "..."` literal at compile time. The checker calls `check_segment` once per decoded text part and reports a thrown `SegmentError` at its range.
 #[compiler::lang("interpolation_segments")]
 pub trait InterpolationSegments {
     fn check_segment(_ text: nv::lang::literals::TextLiteral, at position: SegmentPosition) -> Unit throws SegmentError;
 }
 
-#[meta::doc(#:md("Where a text part sits among the holes. `Only` is a literal with no holes."))]
+/// Where a text part sits among the holes. `Only` is a literal with no holes.
 pub enum SegmentPosition {
     Only,
     First,
@@ -1475,7 +1475,7 @@ pub enum SegmentPosition {
     Last,
 }
 
-#[meta::doc(#:md("A malformed text part: `start` and `length` count decoded characters within it."))]
+/// A malformed text part: `start` and `length` count decoded characters within it.
 pub struct SegmentError {
     pub message: String,
     pub start: Int,

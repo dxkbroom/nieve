@@ -1,7 +1,7 @@
 // Filesystem access. This will be the first capability-gated module; for now it only
 // declares `Path`.
 
-#[meta::doc(#:md("A path used to identify a file or other resource."))]
+/// A path used to identify a file or other resource.
 pub struct Path {
     pub value: String,
 }

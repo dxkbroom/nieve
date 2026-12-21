@@ -1,17 +1,17 @@
-#[meta::doc(#:md("How a scope attribute changes the names visible in the module it is written in."))]
+/// How a scope attribute changes the names visible in the module it is written in.
 pub enum Effect {
-    #[meta::doc(#:md("Brings the selected names of a module into scope, or names the module with an alias."))]
+    /// Brings the selected names of a module into scope, or names the module with an alias.
     #[compiler::lang("scope_import")]
     Import,
-    #[meta::doc(#:md("Re-exports the selected names of a module from the module that writes it."))]
+    /// Re-exports the selected names of a module from the module that writes it.
     #[compiler::lang("scope_export")]
     Export,
-    #[meta::doc(#:md("Activates the selected operation overloads of a provider module."))]
+    /// Activates the selected operation overloads of a provider module.
     #[compiler::lang("scope_operations")]
     Operations,
 }
 
-#[meta::doc(#:md("Makes an attribute declaration a scope rule. The attribute takes a `ModuleRef` and a selector: `types: Vec<TypeRef>`, `members: Vec<CallableRef>`, `requirements: Vec<RequirementRef>` or, for an import, an `as` alias `String`. Any package can declare one, and writing it as a module attribute changes the names in scope the same way `scope::import` does."))]
+/// Makes an attribute declaration a scope rule. The attribute takes a `ModuleRef` and a selector: `types: Vec<TypeRef>`, `members: Vec<CallableRef>`, `requirements: Vec<RequirementRef>` or, for an import, an `as` alias `String`. Any package can declare one, and writing it as a module attribute changes the names in scope the same way `scope::import` does.
 #[compiler::lang("scope_effect")]
 #[meta::targets([.Attribute])]
 pub attribute rule(_ kind: Effect);

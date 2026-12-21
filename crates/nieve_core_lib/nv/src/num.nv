@@ -1,137 +1,137 @@
 // Numeric types: sized integers and floats, the `Int`, `UInt`, `Float` and `Byte` aliases, and
 // their arithmetic and comparison operations.
 
-#[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
+/// A signed integer with the width given in bits by its type name.
 #[compiler::primitive("int8")]
 pub type Int8;
 
-#[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
+/// A signed integer with the width given in bits by its type name.
 #[compiler::primitive("int16")]
 pub type Int16;
 
-#[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
+/// A signed integer with the width given in bits by its type name.
 #[compiler::primitive("int32")]
 pub type Int32;
 
-#[meta::doc(#:md("A signed 64-bit integer. Also known as `Int`."))]
+/// A signed 64-bit integer. Also known as `Int`.
 #[compiler::primitive("int64")]
 pub type Int64;
 
-#[meta::doc(#:md("A signed integer with the width given in bits by its type name."))]
+/// A signed integer with the width given in bits by its type name.
 #[compiler::primitive("int128")]
 pub type Int128;
 
-#[meta::doc(#:md("An unsigned 8-bit integer. Also known as `Byte`."))]
+/// An unsigned 8-bit integer. Also known as `Byte`.
 #[compiler::primitive("uint8")]
 pub type UInt8;
 
-#[meta::doc(#:md("An unsigned integer with the width given in bits by its type name."))]
+/// An unsigned integer with the width given in bits by its type name.
 #[compiler::primitive("uint16")]
 pub type UInt16;
 
-#[meta::doc(#:md("An unsigned integer with the width given in bits by its type name."))]
+/// An unsigned integer with the width given in bits by its type name.
 #[compiler::primitive("uint32")]
 pub type UInt32;
 
-#[meta::doc(#:md("A unsigned 64-bit integer. Also known as `UInt`."))]
+/// A unsigned 64-bit integer. Also known as `UInt`.
 #[compiler::primitive("uint64")]
 pub type UInt64;
 
-#[meta::doc(#:md("An unsigned integer with the width given in bits by its type name."))]
+/// An unsigned integer with the width given in bits by its type name.
 #[compiler::primitive("uint128")]
 pub type UInt128;
 
-#[meta::doc(#:md("A 32-bit binary floating-point number."))]
+/// A 32-bit binary floating-point number.
 #[compiler::primitive("float32")]
 pub type Float32;
 
-#[meta::doc(#:md("A 64-bit binary floating-point number. Also known as `Float`."))]
+/// A 64-bit binary floating-point number. Also known as `Float`.
 #[compiler::primitive("float64")]
 pub type Float64;
 
-#[meta::doc(#:md("An alias of `Int64` and the default type for integer literals."))]
+/// An alias of `Int64` and the default type for integer literals.
 #[compiler::lang("default_integer")]
 pub type Int = Int64;
 
-#[meta::doc(#:md("An alias of `UInt64`."))]
+/// An alias of `UInt64`.
 #[compiler::lang("preferred_unsigned")]
 pub type UInt = UInt64;
 
-#[meta::doc(#:md("An alias of `Float64` and the default type for fractional and exponent-form literals."))]
+/// An alias of `Float64` and the default type for fractional and exponent-form literals.
 #[compiler::lang("default_fractional")]
 pub type Float = Float64;
 
-#[meta::doc(#:md("An alias of `UInt8`."))]
+/// An alias of `UInt8`.
 pub type Byte = UInt8;
 
 pub impl nv::op::add for Int64 {
-    #[meta::doc(#:md("Adds two signed 64-bit integers. Overflow is a defect."))]
+    /// Adds two signed 64-bit integers. Overflow is a defect.
     #[compiler::intrinsic("int64.add")]
     fn add(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::subtract for Int64 {
-    #[meta::doc(#:md("Subtracts the second signed 64-bit integer from the first. Overflow is a defect."))]
+    /// Subtracts the second signed 64-bit integer from the first. Overflow is a defect.
     #[compiler::intrinsic("int64.subtract")]
     fn subtract(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::divide for Int64 {
-    #[meta::doc(#:md("Divides the first signed 64-bit integer by the second. Division by zero is a defect."))]
+    /// Divides the first signed 64-bit integer by the second. Division by zero is a defect.
     #[compiler::intrinsic("int64.divide")]
     fn divide(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::less_than for Int64 {
-    #[meta::doc(#:md("Returns true when the first signed 64-bit integer is smaller than the second."))]
+    /// Returns true when the first signed 64-bit integer is smaller than the second.
     #[compiler::intrinsic("int64.less_than")]
     fn less_than(self, _ rhs: Int64) -> Bool;
 }
 
 pub impl nv::op::multiply for Int64 {
-    #[meta::doc(#:md("Multiplies two signed 64-bit integers. Overflow is a defect."))]
+    /// Multiplies two signed 64-bit integers. Overflow is a defect.
     #[compiler::intrinsic("int64.multiply")]
     fn multiply(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::wrapping_add for Int64 {
-    #[meta::doc(#:md("Adds two signed 64-bit integers with two's-complement wrap on overflow."))]
+    /// Adds two signed 64-bit integers with two's-complement wrap on overflow.
     #[compiler::intrinsic("int64.wrapping_add")]
     fn wrapping_add(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::wrapping_subtract for Int64 {
-    #[meta::doc(#:md("Subtracts with two's-complement wrap on overflow."))]
+    /// Subtracts with two's-complement wrap on overflow.
     #[compiler::intrinsic("int64.wrapping_subtract")]
     fn wrapping_subtract(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::wrapping_multiply for Int64 {
-    #[meta::doc(#:md("Multiplies with two's-complement wrap on overflow."))]
+    /// Multiplies with two's-complement wrap on overflow.
     #[compiler::intrinsic("int64.wrapping_multiply")]
     fn wrapping_multiply(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::checked_add for Int64 {
-    #[meta::doc(#:md("Adds two signed 64-bit integers, or `.None` when the sum would overflow."))]
+    /// Adds two signed 64-bit integers, or `.None` when the sum would overflow.
     #[compiler::intrinsic("int64.checked_add")]
     fn checked_add(self, _ rhs: Int64) -> Option<Int64>;
 }
 
 pub impl nv::op::checked_subtract for Int64 {
-    #[meta::doc(#:md("Subtracts, or `.None` when the difference would overflow."))]
+    /// Subtracts, or `.None` when the difference would overflow.
     #[compiler::intrinsic("int64.checked_subtract")]
     fn checked_subtract(self, _ rhs: Int64) -> Option<Int64>;
 }
 
 pub impl nv::op::checked_multiply for Int64 {
-    #[meta::doc(#:md("Multiplies, or `.None` when the product would overflow."))]
+    /// Multiplies, or `.None` when the product would overflow.
     #[compiler::intrinsic("int64.checked_multiply")]
     fn checked_multiply(self, _ rhs: Int64) -> Option<Int64>;
 }
 
 pub impl nv::op::Equatable for Int64 {
-    #[meta::doc(#:md("Tests whether two signed 64-bit integers have the same value."))]
+    /// Tests whether two signed 64-bit integers have the same value.
     #[compiler::intrinsic("int64.equals")]
     fn equals(self, _ rhs: Int64) -> Bool;
 }
@@ -146,37 +146,37 @@ pub impl nv::op::Hashable for Int64 {
 fn hash_word(_ value: Int64) -> UInt;
 
 pub impl nv::op::add for Float64 {
-    #[meta::doc(#:md("Adds two 64-bit floating-point numbers."))]
+    /// Adds two 64-bit floating-point numbers.
     #[compiler::intrinsic("float64.add")]
     fn add(self, _ rhs: Float64) -> Float64;
 }
 
 pub impl nv::op::subtract for Float64 {
-    #[meta::doc(#:md("Subtracts the second 64-bit floating-point number from the first."))]
+    /// Subtracts the second 64-bit floating-point number from the first.
     #[compiler::intrinsic("float64.subtract")]
     fn subtract(self, _ rhs: Float64) -> Float64;
 }
 
 pub impl nv::op::multiply for Float64 {
-    #[meta::doc(#:md("Multiplies two 64-bit floating-point numbers."))]
+    /// Multiplies two 64-bit floating-point numbers.
     #[compiler::intrinsic("float64.multiply")]
     fn multiply(self, _ rhs: Float64) -> Float64;
 }
 
 pub impl nv::op::divide for Float64 {
-    #[meta::doc(#:md("Divides the first 64-bit floating-point number by the second."))]
+    /// Divides the first 64-bit floating-point number by the second.
     #[compiler::intrinsic("float64.divide")]
     fn divide(self, _ rhs: Float64) -> Float64;
 }
 
 pub impl nv::op::less_than for Float64 {
-    #[meta::doc(#:md("Returns true when the first 64-bit floating-point number is smaller than the second."))]
+    /// Returns true when the first 64-bit floating-point number is smaller than the second.
     #[compiler::intrinsic("float64.less_than")]
     fn less_than(self, _ rhs: Float64) -> Bool;
 }
 
 pub impl nv::op::Equatable for Float64 {
-    #[meta::doc(#:md("Tests whether two 64-bit floating-point numbers have the same value."))]
+    /// Tests whether two 64-bit floating-point numbers have the same value.
     #[compiler::intrinsic("float64.equals")]
     fn equals(self, _ rhs: Float64) -> Bool;
 }
@@ -188,37 +188,37 @@ pub impl nv::op::Ordered for Float64 {
 }
 
 pub impl nv::op::add for UInt64 {
-    #[meta::doc(#:md("Adds two unsigned 64-bit integers. Overflow is a defect."))]
+    /// Adds two unsigned 64-bit integers. Overflow is a defect.
     #[compiler::intrinsic("uint64.add")]
     fn add(self, _ rhs: UInt64) -> UInt64;
 }
 
 pub impl nv::op::subtract for UInt64 {
-    #[meta::doc(#:md("Subtracts the second unsigned 64-bit integer from the first. Overflow is a defect."))]
+    /// Subtracts the second unsigned 64-bit integer from the first. Overflow is a defect.
     #[compiler::intrinsic("uint64.subtract")]
     fn subtract(self, _ rhs: UInt64) -> UInt64;
 }
 
 pub impl nv::op::multiply for UInt64 {
-    #[meta::doc(#:md("Multiplies two unsigned 64-bit integers. Overflow is a defect."))]
+    /// Multiplies two unsigned 64-bit integers. Overflow is a defect.
     #[compiler::intrinsic("uint64.multiply")]
     fn multiply(self, _ rhs: UInt64) -> UInt64;
 }
 
 pub impl nv::op::divide for UInt64 {
-    #[meta::doc(#:md("Divides the first unsigned 64-bit integer by the second. Division by zero is a defect."))]
+    /// Divides the first unsigned 64-bit integer by the second. Division by zero is a defect.
     #[compiler::intrinsic("uint64.divide")]
     fn divide(self, _ rhs: UInt64) -> UInt64;
 }
 
 pub impl nv::op::less_than for UInt64 {
-    #[meta::doc(#:md("Returns true when the first unsigned 64-bit integer is smaller than the second."))]
+    /// Returns true when the first unsigned 64-bit integer is smaller than the second.
     #[compiler::intrinsic("uint64.less_than")]
     fn less_than(self, _ rhs: UInt64) -> Bool;
 }
 
 pub impl nv::op::Equatable for UInt64 {
-    #[meta::doc(#:md("Tests whether two unsigned 64-bit integers have the same value."))]
+    /// Tests whether two unsigned 64-bit integers have the same value.
     #[compiler::intrinsic("uint64.equals")]
     fn equals(self, _ rhs: UInt64) -> Bool;
 }
@@ -230,37 +230,37 @@ pub impl nv::op::Ordered for UInt64 {
 }
 
 pub impl nv::op::add for UInt8 {
-    #[meta::doc(#:md("Adds two unsigned 8-bit integers. Overflow is a defect."))]
+    /// Adds two unsigned 8-bit integers. Overflow is a defect.
     #[compiler::intrinsic("uint8.add")]
     fn add(self, _ rhs: UInt8) -> UInt8;
 }
 
 pub impl nv::op::subtract for UInt8 {
-    #[meta::doc(#:md("Subtracts the second unsigned 8-bit integer from the first. Overflow is a defect."))]
+    /// Subtracts the second unsigned 8-bit integer from the first. Overflow is a defect.
     #[compiler::intrinsic("uint8.subtract")]
     fn subtract(self, _ rhs: UInt8) -> UInt8;
 }
 
 pub impl nv::op::multiply for UInt8 {
-    #[meta::doc(#:md("Multiplies two unsigned 8-bit integers. Overflow is a defect."))]
+    /// Multiplies two unsigned 8-bit integers. Overflow is a defect.
     #[compiler::intrinsic("uint8.multiply")]
     fn multiply(self, _ rhs: UInt8) -> UInt8;
 }
 
 pub impl nv::op::divide for UInt8 {
-    #[meta::doc(#:md("Divides the first unsigned 8-bit integer by the second. Division by zero is a defect."))]
+    /// Divides the first unsigned 8-bit integer by the second. Division by zero is a defect.
     #[compiler::intrinsic("uint8.divide")]
     fn divide(self, _ rhs: UInt8) -> UInt8;
 }
 
 pub impl nv::op::less_than for UInt8 {
-    #[meta::doc(#:md("Returns true when the first unsigned 8-bit integer is smaller than the second."))]
+    /// Returns true when the first unsigned 8-bit integer is smaller than the second.
     #[compiler::intrinsic("uint8.less_than")]
     fn less_than(self, _ rhs: UInt8) -> Bool;
 }
 
 pub impl nv::op::Equatable for UInt8 {
-    #[meta::doc(#:md("Tests whether two unsigned 8-bit integers have the same value."))]
+    /// Tests whether two unsigned 8-bit integers have the same value.
     #[compiler::intrinsic("uint8.equals")]
     fn equals(self, _ rhs: UInt8) -> Bool;
 }
@@ -437,68 +437,68 @@ pub impl nv::op::Ordered for Int64 {
 }
 
 impl Int64 {
-    #[meta::doc(#:md("Adds `amount` into this integer in place. Overflow is a defect."))]
+    /// Adds `amount` into this integer in place. Overflow is a defect.
     pub fn add_assign(var self, _ amount: Int64) -> Unit {
         self = add(self, amount);
     }
 
-    #[meta::doc(#:md("Subtracts `amount` from this integer in place. Overflow is a defect."))]
+    /// Subtracts `amount` from this integer in place. Overflow is a defect.
     pub fn subtract_assign(var self, _ amount: Int64) -> Unit {
         self = subtract(self, amount);
     }
 
-    #[meta::doc(#:md("Multiplies this integer by `amount` in place. Overflow is a defect."))]
+    /// Multiplies this integer by `amount` in place. Overflow is a defect.
     pub fn multiply_assign(var self, _ amount: Int64) -> Unit {
         self = nv::op::multiply(self, amount);
     }
 }
 
 impl Float64 {
-    #[meta::doc(#:md("Adds `amount` into this floating-point value in place."))]
+    /// Adds `amount` into this floating-point value in place.
     pub fn add_assign(var self, _ amount: Float64) -> Unit {
         self = add(self, amount);
     }
 
-    #[meta::doc(#:md("Subtracts `amount` from this floating-point value in place."))]
+    /// Subtracts `amount` from this floating-point value in place.
     pub fn subtract_assign(var self, _ amount: Float64) -> Unit {
         self = subtract(self, amount);
     }
 
-    #[meta::doc(#:md("Multiplies this floating-point value by `amount` in place."))]
+    /// Multiplies this floating-point value by `amount` in place.
     pub fn multiply_assign(var self, _ amount: Float64) -> Unit {
         self = nv::op::multiply(self, amount);
     }
 }
 
 impl UInt64 {
-    #[meta::doc(#:md("Adds `amount` into this unsigned integer in place. Overflow is a defect."))]
+    /// Adds `amount` into this unsigned integer in place. Overflow is a defect.
     pub fn add_assign(var self, _ amount: UInt64) -> Unit {
         self = add(self, amount);
     }
 
-    #[meta::doc(#:md("Subtracts `amount` from this unsigned integer in place. Overflow is a defect."))]
+    /// Subtracts `amount` from this unsigned integer in place. Overflow is a defect.
     pub fn subtract_assign(var self, _ amount: UInt64) -> Unit {
         self = subtract(self, amount);
     }
 
-    #[meta::doc(#:md("Multiplies this unsigned integer by `amount` in place. Overflow is a defect."))]
+    /// Multiplies this unsigned integer by `amount` in place. Overflow is a defect.
     pub fn multiply_assign(var self, _ amount: UInt64) -> Unit {
         self = nv::op::multiply(self, amount);
     }
 }
 
 impl UInt8 {
-    #[meta::doc(#:md("Adds `amount` into this byte in place. Overflow is a defect."))]
+    /// Adds `amount` into this byte in place. Overflow is a defect.
     pub fn add_assign(var self, _ amount: UInt8) -> Unit {
         self = add(self, amount);
     }
 
-    #[meta::doc(#:md("Subtracts `amount` from this byte in place. Overflow is a defect."))]
+    /// Subtracts `amount` from this byte in place. Overflow is a defect.
     pub fn subtract_assign(var self, _ amount: UInt8) -> Unit {
         self = subtract(self, amount);
     }
 
-    #[meta::doc(#:md("Multiplies this byte by `amount` in place. Overflow is a defect."))]
+    /// Multiplies this byte by `amount` in place. Overflow is a defect.
     pub fn multiply_assign(var self, _ amount: UInt8) -> Unit {
         self = nv::op::multiply(self, amount);
     }

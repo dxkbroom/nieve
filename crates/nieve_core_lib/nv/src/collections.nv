@@ -71,7 +71,7 @@ pub impl<T> Iterator<T> for CollectionIterator<T> {
     fn next(var self) -> Option<T>;
 }
 
-#[meta::doc(#:md("A contiguous list and the default storage for element literals."))]
+/// A contiguous list and the default storage for element literals.
 #[compiler::primitive("list")]
 #[compiler::lang("default_elements")]
 pub type Vec<T>;
@@ -113,7 +113,7 @@ pub impl<T> nv::op::concat for Vec<T> {
     fn concat(self, _ rhs: Vec<T>) -> Vec<T>;
 }
 
-#[meta::doc(#:md("An ordered list with efficient updates at both ends."))]
+/// An ordered list with efficient updates at both ends.
 pub type Deque<T>;
 
 pub impl<T> Iterable<T> for Deque<T> {
@@ -153,7 +153,7 @@ pub impl<T> nv::op::concat for Deque<T> {
     fn concat(self, _ rhs: Deque<T>) -> Deque<T>;
 }
 
-#[meta::doc(#:md("A node-based list."))]
+/// A node-based list.
 pub type LinkedList<T>;
 
 pub impl<T> Iterable<T> for LinkedList<T> {
@@ -193,7 +193,7 @@ pub impl<T> nv::op::concat for LinkedList<T> {
     fn concat(self, _ rhs: LinkedList<T>) -> LinkedList<T>;
 }
 
-#[meta::doc(#:md("An unordered hash-based set."))]
+/// An unordered hash-based set.
 pub type HashSet<T> when T: nv::op::Hashable;
 
 pub impl<T> Iterable<T> for HashSet<T> when T: nv::op::Hashable {
@@ -229,7 +229,7 @@ pub impl<T> FromElements for HashSet<T> when T: nv::op::Hashable {
     fn from_elements(_ input: Vec<T>) -> Self;
 }
 
-#[meta::doc(#:md("A hash-based set in insertion order."))]
+/// A hash-based set in insertion order.
 pub type IndexSet<T> when T: nv::op::Hashable;
 
 pub impl<T> Iterable<T> for IndexSet<T> when T: nv::op::Hashable {
@@ -265,7 +265,7 @@ pub impl<T> FromElements for IndexSet<T> when T: nv::op::Hashable {
     fn from_elements(_ input: Vec<T>) -> Self;
 }
 
-#[meta::doc(#:md("A set ordered by its elements."))]
+/// A set ordered by its elements.
 pub type TreeSet<T> when T: nv::op::Ordered;
 
 pub impl<T> Iterable<T> for TreeSet<T> when T: nv::op::Ordered {
@@ -301,7 +301,7 @@ pub impl<T> FromElements for TreeSet<T> when T: nv::op::Ordered {
     fn from_elements(_ input: Vec<T>) -> Self;
 }
 
-#[meta::doc(#:md("An unordered hash-based map."))]
+/// An unordered hash-based map.
 pub type HashMap<K, V> when K: nv::op::Hashable;
 
 pub impl<K, V> Iterable<Entry<K, V>> for HashMap<K, V> when K: nv::op::Hashable {
@@ -349,7 +349,7 @@ pub impl<K, V> FromEntries for HashMap<K, V> when K: nv::op::Hashable {
     fn from_entries(_ input: Vec<Entry<K, V>>) -> Self;
 }
 
-#[meta::doc(#:md("A hash-based map in insertion order and the default for entry literals."))]
+/// A hash-based map in insertion order and the default for entry literals.
 #[compiler::lang("default_entries")]
 pub type IndexMap<K, V> when K: nv::op::Hashable;
 
@@ -398,7 +398,7 @@ pub impl<K, V> FromEntries for IndexMap<K, V> when K: nv::op::Hashable {
     fn from_entries(_ input: Vec<Entry<K, V>>) -> Self;
 }
 
-#[meta::doc(#:md("A map ordered by key."))]
+/// A map ordered by key.
 pub type TreeMap<K, V> when K: nv::op::Ordered;
 
 pub impl<K, V> Iterable<Entry<K, V>> for TreeMap<K, V> when K: nv::op::Ordered {

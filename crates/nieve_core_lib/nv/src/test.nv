@@ -4,12 +4,12 @@
 
 #![scope::import(nv::lang::refs, types: [ModuleRef, CallableRef])]
 
-#[meta::doc(#:md("A span of time. Attribute durations such as `timeout:` take this type."))]
+/// A span of time. Attribute durations such as `timeout:` take this type.
 pub struct Duration {
     pub millis: Int,
 }
 
-#[meta::doc(#:md("How long a fixture value lives."))]
+/// How long a fixture value lives.
 pub enum Scope {
     Test,
     File,
@@ -17,7 +17,7 @@ pub enum Scope {
     Session,
 }
 
-#[meta::doc(#:md("Marks a function as a test. Options configure display name, grouping, skip, and run policy."))]
+/// Marks a function as a test. Options configure display name, grouping, skip, and run policy.
 #[meta::targets([.Function])]
 pub attribute test(
     name: String = "",
@@ -31,11 +31,11 @@ pub attribute test(
     timeout: Duration = Duration(millis: 0)
 );
 
-#[meta::doc(#:md("Expands a test once per case from a compile-time case list function."))]
+/// Expands a test once per case from a compile-time case list function.
 #[meta::targets([.Function])]
 pub attribute each(_ cases: CallableRef);
 
-#[meta::doc(#:md("Marks a function as a fixture that tests request by parameter name."))]
+/// Marks a function as a fixture that tests request by parameter name.
 #[meta::targets([.Function])]
 pub attribute fixture(
     scope: Scope = .Test,
@@ -43,47 +43,47 @@ pub attribute fixture(
     overrides: Bool = false
 );
 
-#[meta::doc(#:md("Marks a `*_test.nv` companion file as sharing private items with another module. Design spelling is `#![test::for(module)]`; `for` is reserved today, so this ships as `companion` until attribute names can use that word."))]
+/// Marks a `*_test.nv` companion file as sharing private items with another module. Design spelling is `#![test::for(module)]`; `for` is reserved today, so this ships as `companion` until attribute names can use that word.
 #[meta::targets([.Module])]
 pub attribute companion(_ module: ModuleRef);
 
-#[meta::doc(#:md("Fails the test when `condition` is false. On failure the runner prints the condition's source and, for a call, each operand's `Debug` form."))]
+/// Fails the test when `condition` is false. On failure the runner prints the condition's source and, for a call, each operand's `Debug` form.
 #[compiler::intrinsic("test.assert")]
 pub fn assert(_ condition: Bool) -> Unit;
 
-#[meta::doc(#:md("Fails the test when `condition` is false, with a message."))]
+/// Fails the test when `condition` is false, with a message.
 #[compiler::intrinsic("test.assert")]
 pub fn assert(_ condition: Bool, _ message: String) -> Unit;
 
-#[meta::doc(#:md("Fails the test when `actual` is not equal to `expected`. Needs `Equatable` and `Debug`; the reporter prints both operands and a line diff for long strings and collections."))]
+/// Fails the test when `actual` is not equal to `expected`. Needs `Equatable` and `Debug`; the reporter prints both operands and a line diff for long strings and collections.
 #[compiler::intrinsic("test.assert_eq")]
 pub fn assert_eq<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
 
-#[meta::doc(#:md("Fails the test when `actual` equals `expected`. Needs `Equatable` and `Debug`."))]
+/// Fails the test when `actual` equals `expected`. Needs `Equatable` and `Debug`.
 #[compiler::intrinsic("test.assert_ne")]
 pub fn assert_ne<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
 
-#[meta::doc(#:md("Records a soft failure when `condition` is false and continues. Soft failures fail the test at the end."))]
+/// Records a soft failure when `condition` is false and continues. Soft failures fail the test at the end.
 #[compiler::intrinsic("test.check")]
 pub fn check(_ condition: Bool) -> Unit;
 
-#[meta::doc(#:md("Records a soft failure when `condition` is false, with a message, and continues."))]
+/// Records a soft failure when `condition` is false, with a message, and continues.
 #[compiler::intrinsic("test.check")]
 pub fn check(_ condition: Bool, _ message: String) -> Unit;
 
-#[meta::doc(#:md("Records a soft failure when `actual` is not equal to `expected` and continues. Needs `Equatable` and `Debug`."))]
+/// Records a soft failure when `actual` is not equal to `expected` and continues. Needs `Equatable` and `Debug`.
 #[compiler::intrinsic("test.check_eq")]
 pub fn check_eq<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
 
-#[meta::doc(#:md("Records a soft failure when `actual` equals `expected` and continues. Needs `Equatable` and `Debug`."))]
+/// Records a soft failure when `actual` equals `expected` and continues. Needs `Equatable` and `Debug`.
 #[compiler::intrinsic("test.check_ne")]
 pub fn check_ne<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
 
-#[meta::doc(#:md("Fails the test immediately with `message`."))]
+/// Fails the test immediately with `message`.
 #[compiler::intrinsic("test.fail")]
 pub fn fail(_ message: String) -> Never;
 
-#[meta::doc(#:md("Runs `body` and returns the typed error it throws. Fails the test when `body` returns normally."))]
+/// Runs `body` and returns the typed error it throws. Fails the test when `body` returns normally.
 #[compiler::intrinsic("test.expect_throws")]
 #[contract::calls_in_place(body, count: .ExactlyOnce)]
 pub fn expect_throws<T, effect E>(_ body: fn() -> T effects E) -> errors_of(E);

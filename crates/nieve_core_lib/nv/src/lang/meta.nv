@@ -1,6 +1,6 @@
 #![scope::import(nv::text, types: [Markdown])]
 
-#[meta::doc(#:md("Where an attribute may be written."))]
+/// Where an attribute may be written.
 pub enum AttributeTarget {
     Package,
     Module,
@@ -32,7 +32,7 @@ pub attribute targets(_ targets: Vec<AttributeTarget>);
 #[compiler::lang("documentation")]
 #[meta::targets([.Function, .Method, .Parameter, .Struct, .Field, .Enum, .Variant, .Trait,
     .Operation, .TypeAlias, .Constant, .Attribute, .Module, .Diagnostic, .Requirement])]
-#[meta::doc(#:md("Attaches Markdown documentation to a declaration."))]
+/// Attaches Markdown documentation to a declaration.
 pub attribute doc(_ text: Markdown);
 
 #[compiler::lang("comptime_function")]

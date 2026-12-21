@@ -1,11 +1,11 @@
 #[compiler::lang("text_literal")]
 pub type TextLiteral;
 
-#[meta::doc(#:md("The source of a char literal such as `'a'`, before decoding."))]
+/// The source of a char literal such as `'a'`, before decoding.
 #[compiler::lang("char_literal")]
 pub type CharLiteral;
 
-#[meta::doc(#:md("The source of a byte string such as `b\"ELF\"`, before decoding."))]
+/// The source of a byte string such as `b"ELF"`, before decoding.
 #[compiler::lang("bytes_literal")]
 pub type BytesLiteral;
 
