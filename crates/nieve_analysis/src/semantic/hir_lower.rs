@@ -31,7 +31,6 @@ pub(crate) fn lower_function(
 ) -> HirFunction {
     let mut context = Lowering {
         model,
-        lifted_lambda: false,
         parameters: &info.parameters,
         record_owner: info.owner.map(|owner| owner.name),
         evaluate,
@@ -51,7 +50,6 @@ pub(crate) fn lower_function(
                     expression,
                     &mut Lowering {
                         model,
-                        lifted_lambda: false,
                         parameters: context.parameters,
                         record_owner: context.record_owner,
                         evaluate: context.evaluate,
@@ -73,7 +71,6 @@ pub(crate) fn lower_function(
 
 struct Lowering<'a> {
     model: &'a SemanticModel,
-    lifted_lambda: bool,
     parameters: &'a [super::model::Parameter],
     record_owner: Option<Name>,
     evaluate: &'a eval::Evaluate<'a>,
@@ -363,7 +360,7 @@ pub(super) fn lower_structure<L: StructuralLowering>(
             kind: JumpKind::Give,
             value,
             ..
-        } => HirExprKind::Return {
+        } => HirExprKind::Give {
             value: value
                 .as_ref()
                 .map(|value| context.expression(value).map(Box::new))
@@ -550,19 +547,6 @@ impl StructuralLowering for Lowering<'_> {
 }
 
 fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
-    if matches!(
-        expression,
-        Expr::Jump {
-            kind: JumpKind::Give,
-            ..
-        }
-    ) && !context.lifted_lambda
-    {
-        return HirExpr {
-            span: expression_span(expression),
-            kind: HirExprKind::Unsupported("give in an in-place lambda".into()),
-        };
-    }
     if let Expr::Block(block) = expression
         && context.model.lambda_bodies.contains(&block.span)
     {
@@ -964,10 +948,12 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
 }
 
 fn lower_inline_lambda(block: &ast::Block, context: &mut Lowering<'_>) -> HirExpr {
-    let previous = std::mem::replace(&mut context.lifted_lambda, false);
-    let body = lower_block(block, context);
-    context.lifted_lambda = previous;
-    body
+    HirExpr {
+        span: block.span.clone(),
+        kind: HirExprKind::InlineLambda {
+            body: Box::new(lower_block(block, context)),
+        },
+    }
 }
 
 fn lower_action_call(action: &Expr, context: &mut Lowering<'_>) -> HirExpr {
@@ -1091,9 +1077,7 @@ fn lower_lambda(
             })
             .collect()
     };
-    let previous = std::mem::replace(&mut context.lifted_lambda, true);
     let body = lower_block(body, context);
-    context.lifted_lambda = previous;
     HirExprKind::Lambda {
         parameters,
         body: Box::new(body),

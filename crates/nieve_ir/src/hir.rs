@@ -87,6 +87,14 @@ pub enum HirExprKind<E = Infallible, P = Infallible> {
     Return {
         value: Option<Box<HirExpr<E, P>>>,
     },
+    /// Exit the nearest lambda with a value.
+    Give {
+        value: Option<Box<HirExpr<E, P>>>,
+    },
+    /// A lambda executed in its caller's frame.
+    InlineLambda {
+        body: Box<HirExpr<E, P>>,
+    },
     /// Lambda / function value. Captures are listed explicitly.
     Lambda {
         parameters: Vec<Name>,
@@ -287,6 +295,16 @@ fn dump_expr(out: &mut String, expr: &HirExpr, indent: usize) {
             if let Some(value) = value {
                 dump_expr(out, value, indent + 1);
             }
+        }
+        HirExprKind::Give { value } => {
+            let _ = writeln!(out, "{pad}give");
+            if let Some(value) = value {
+                dump_expr(out, value, indent + 1);
+            }
+        }
+        HirExprKind::InlineLambda { body } => {
+            let _ = writeln!(out, "{pad}inline lambda");
+            dump_expr(out, body, indent + 1);
         }
         HirExprKind::Lambda {
             parameters,

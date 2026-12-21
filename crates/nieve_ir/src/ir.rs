@@ -222,11 +222,18 @@ fn lower_callable(hir: &HirFunction, lifted: &mut Vec<IrFunction>) -> IrFunction
     }
 }
 
+#[derive(Clone, Copy)]
+struct InlineExit {
+    block: u32,
+    catch_depth: usize,
+}
+
 struct Builder<'a> {
     blocks: Vec<IrBlock>,
     current: u32,
     next_temp: u32,
     catch_depth: usize,
+    inline_exit: Option<InlineExit>,
     source_span: Option<Range<usize>>,
     writebacks: &'a [Name],
     symbol: Name,
@@ -240,6 +247,7 @@ impl<'a> Builder<'a> {
             current: 0,
             next_temp: 0,
             catch_depth: 0,
+            inline_exit: None,
             source_span: None,
             writebacks,
             symbol,
@@ -399,6 +407,44 @@ impl<'a> Builder<'a> {
                 self.emit_return(value);
                 // Unreachable continuation temp so expression position stays typed.
                 Some(self.temp("ret"))
+            }
+            HirExprKind::Give { value } => {
+                let value = value.as_ref().and_then(|value| self.expr(value));
+                if let Some(exit) = self.inline_exit {
+                    let value = value.unwrap_or_else(|| self.unit_value());
+                    for _ in exit.catch_depth..self.catch_depth {
+                        self.push(IrOp::EndCatch);
+                    }
+                    self.push(IrOp::Jump {
+                        block: exit.block,
+                        args: vec![value],
+                    });
+                } else {
+                    for _ in 0..self.catch_depth {
+                        self.push(IrOp::EndCatch);
+                    }
+                    self.emit_return(value);
+                }
+                Some(self.temp("give"))
+            }
+            HirExprKind::InlineLambda { body } => {
+                let result = self.temp("given");
+                let join = self.new_block(vec![IrLocal {
+                    name: result,
+                    ty: SmolStr::new_static("any"),
+                }]);
+                let previous = self.inline_exit.replace(InlineExit {
+                    block: join,
+                    catch_depth: self.catch_depth,
+                });
+                let value = self.expr(body).unwrap_or_else(|| self.unit_value());
+                self.inline_exit = previous;
+                self.push(IrOp::Jump {
+                    block: join,
+                    args: vec![value],
+                });
+                self.current = join;
+                Some(result)
             }
             HirExprKind::Lambda {
                 parameters,

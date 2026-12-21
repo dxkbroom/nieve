@@ -660,6 +660,12 @@ impl<'a> Linker<'a> {
             }
             Kind::Literal(value) => HirExprKind::Literal(value.clone()),
             Kind::Local(name) => HirExprKind::Local(*locals.get(name)?),
+            Kind::Give { value } => HirExprKind::Give {
+                value: match value {
+                    Some(value) => Some(Box::new(self.expression(value, locals, next)?)),
+                    None => None,
+                },
+            },
             Kind::Return { value } => HirExprKind::Return {
                 value: match value {
                     Some(value) => Some(Box::new(self.expression(value, locals, next)?)),
