@@ -1405,7 +1405,7 @@ mod tests {
                 pattern: Pattern::Bind(Name::new("outer")),
                 iterable: sequence(),
                 iterator: None,
-                body: body,
+                body,
             }],
             tail: None,
         });

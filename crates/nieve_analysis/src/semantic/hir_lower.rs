@@ -255,10 +255,19 @@ pub(super) trait StructuralLowering {
     fn unsupported(&self, span: Range<usize>, reason: &'static str) -> Self::Error;
 }
 
+type LoweredExpression<L> = HirExpr<
+    <L as StructuralLowering>::ExpressionExtension,
+    <L as StructuralLowering>::PatternExtension,
+>;
+type LoweredStatement<L> = HirStmt<
+    <L as StructuralLowering>::ExpressionExtension,
+    <L as StructuralLowering>::PatternExtension,
+>;
+
 pub(super) fn lower_structure<L: StructuralLowering>(
     expression: &Expr,
     context: &mut L,
-) -> Result<Option<HirExpr<L::ExpressionExtension, L::PatternExtension>>, L::Error> {
+) -> Result<Option<LoweredExpression<L>>, L::Error> {
     let span = expression_span(expression);
     let kind = match expression {
         Expr::Borrow { target, .. } => return context.expression(target).map(Some),
@@ -354,7 +363,7 @@ pub(super) fn lower_structure<L: StructuralLowering>(
 pub(super) fn lower_block_structure<L: StructuralLowering>(
     block: &ast::Block,
     context: &mut L,
-) -> Result<HirExpr<L::ExpressionExtension, L::PatternExtension>, L::Error> {
+) -> Result<LoweredExpression<L>, L::Error> {
     let statements = block
         .statements
         .iter()
@@ -375,7 +384,7 @@ pub(super) fn lower_statement_structure<L: StructuralLowering>(
     statement: &Statement,
     block_span: Range<usize>,
     context: &mut L,
-) -> Result<Option<HirStmt<L::ExpressionExtension, L::PatternExtension>>, L::Error> {
+) -> Result<Option<LoweredStatement<L>>, L::Error> {
     let lowered = match statement {
         Statement::Binding(binding) if binding.pattern.is_none() => {
             let name = binding
