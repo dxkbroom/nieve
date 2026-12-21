@@ -44,14 +44,25 @@ host bindings and grants supplied by the entry point.
 
 ## Implementation today
 
-The semantic database supplies checked bodies and resolved call targets. The runtime entry
-links its reachable bodies, lowers them through Nieve IR, and runs the resulting chunks on
-FuseVM. The compiler checks attributes, constants, and literal hooks and projects their executable
-bodies onto FuseVM with a separate execution budget. The crates layer as follows:
+The semantic database supplies checked bodies and resolved call targets. Runtime functions,
+constants, attributes, and literal hooks share checked HIR in `nieve_ir`. Structural lowering
+handles their blocks, bindings, control flow, patterns, and ordinary expressions. The compiler
+links its unresolved declaration references and compiler-service calls before instruction lowering.
+Both phases then lower through Nieve IR and execute the resulting chunks in `nieve_vm` on FuseVM.
+
+The intrinsic registry in `nieve_ir` records each declared hook and its implementation status.
+Pure value operations and formatting are implemented in `nieve_vm`, along with the lowering
+and execution of arithmetic and control flow. The execution environment supplies tracked
+compiler queries or runtime host calls. The two phases use the same VM value interface and
+instruction source-location metadata, with separate execution budgets.
+
+The crates layer as follows:
 
 ```text
 nieve_base                 FileId, VfsPath, Diagnostic, positions
 nieve_syntax               tree-sitter parse, owned AST, syntax-only editor features
+nieve_ir                   shared HIR, IR, intrinsic identities, execution values
+nieve_vm                   chunk lowering, value intrinsics, FuseVM execution
 nieve_analysis             resolution, types, effects; salsa inputs and queries (db)
 nieve_session              Session (the one writer) and Snapshot (read-only, Send)
 nieve (CLI)  nieve_lsp  nieve_embed

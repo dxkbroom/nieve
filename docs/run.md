@@ -2,7 +2,7 @@
 
 `nieve run` checks a script, compiles the entry and its reachable functions to FuseVM chunks,
 and executes them. The CLI provides the `sys` host package. Constants, literal hooks, and
-attributes use the compile-time evaluator.
+attributes use the same VM and intrinsic implementations with a compiler-service environment.
 
 ## Signature as CLI
 

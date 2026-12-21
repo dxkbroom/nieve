@@ -52,7 +52,8 @@ Integer arithmetic, Boolean and string comparisons, string concatenation, interp
 with constant holes, conditionals, matches,
 local bindings, and loops over list values are supported. Expressions can construct enum values,
 construct records by supplying every field, and read fields of those records. Calls use either a
-supported compiler intrinsic or a compile-time helper selected by overload resolution.
+supported compiler intrinsic or a compile-time helper selected by overload resolution. Checked
+expressions lower through the shared HIR and IR pipeline and execute on FuseVM.
 
 ```nieve
 attribute estimate(_ value: Int, bonus extra: Int = 2) -> Int {
@@ -73,7 +74,8 @@ division by zero, and throws report diagnostics at the use that triggered evalua
 Mark a module-level function with `#[meta::comptime]` to let compile-time expressions call it.
 Its body must use the supported evaluator constructs. A `var` parameter is written back to the
 caller's local or field when the helper returns, so helpers can fill a builder. It can declare
-`throws`. The evaluator has no host callbacks or suspension.
+`throws`. The compiler execution environment supplies reflection and tracked resources. Runtime host calls
+and suspension are unavailable in this environment.
 
 Interpolated literals evaluate at compile time when every hole is constant and its `interpolate`
 overload is a compile-time helper, as the bundled concrete `StringBuilder` and `Markdown`

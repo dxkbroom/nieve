@@ -38,8 +38,8 @@ Cargo builds generate the parser locally and require the Tree-sitter CLI on PATH
   `nv::lang::host`. The required-operation check compares `Snapshot::required_ops` with
   `Host::implemented_ops`. The CLI exits 69 for a missing implementation before the entry runs.
   `Snapshot::run` compiles reachable checked bodies through `nieve_ir` to FuseVM chunks and
-  forwards bodyless calls to the host. The evaluator in `nieve_analysis` runs compile-time
-  expressions. `examples/run/` holds runnable scripts.
+  forwards bodyless calls to the host. Compile-time expressions also lower through `nieve_ir` and execute in `nieve_vm` with
+  tracked compiler services supplied by `nieve_analysis`. `examples/run/` holds runnable scripts.
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
 - `examples/syntax/` and `examples/semantics/` are the single-file language corpus. Valid files are
   one bit of functionality each (from the grammar, AST, and checker — not one file per reference
@@ -164,7 +164,7 @@ Do not leave implemented syntax covered only by Rust tests or package narratives
 - Share diagnostics and analysis across the CLI, LSP, and future embedding hosts. Keep LSP messages
   and position encoding conversion at the protocol boundary.
 - Name built-in diagnostic codes `nv::domain::name`, for example `nv::syntax::missing_token`.
- Declare each one as a `diagnostic` item with `meta::doc` and `diagnostic::level` in
+ Declare each one as a `diagnostic` item with `///` documentation and `diagnostic::level` in
  `crates/nieve_core_lib/nv/src/lang/diagnostics/<domain>.nv`. The `nieve_analysis` build script
  generates the `Code` enum from those declarations; analysis reports `Code` variants, not strings.
  Run `NIEVE_BLESS=1 cargo test -p nieve_analysis diagnostics_reference` to regenerate
