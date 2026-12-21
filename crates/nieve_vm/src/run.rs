@@ -39,17 +39,29 @@ struct ActiveCatch {
 
 /// Compile HIR functions into a chunk.
 pub fn compile_functions(functions: &[HirFunction]) -> Result<CompiledChunk, RunError> {
+    let mut origins = HashMap::new();
     let module = IrModule {
-        functions: functions.iter().flat_map(lower_function).collect(),
+        functions: functions
+            .iter()
+            .flat_map(|function| {
+                let lowered = lower_function(function);
+                for (index, callable) in lowered.iter().enumerate() {
+                    let display_name = if index == 0 {
+                        function.name.to_string()
+                    } else {
+                        format!("lambda in {}", function.name)
+                    };
+                    origins.insert(callable.name.to_string(), display_name);
+                }
+                lowered
+            })
+            .collect(),
     };
     let compiled = lower_module(&module).map_err(|error| RunError::Unsupported {
         reason: error.message,
-        function: error.function.map(|symbol| {
-            functions
-                .iter()
-                .find(|function| function.symbol.as_str() == symbol)
-                .map_or(symbol, |function| function.name.to_string())
-        }),
+        function: error
+            .function
+            .map(|symbol| origins.remove(&symbol).unwrap_or(symbol)),
     })?;
     Ok(compiled)
 }
