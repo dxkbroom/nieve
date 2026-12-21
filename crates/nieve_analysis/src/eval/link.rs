@@ -781,10 +781,6 @@ impl<'a> Linker<'a> {
                     body: self.expression(body, &mut inner, depth)?,
                 }
             }
-            Statement::While { condition, body } => HirStmt::While {
-                condition: self.expression(condition, locals, depth)?,
-                body: self.expression(body, &mut locals.clone(), depth)?,
-            },
             _ => return None,
         })
     }
