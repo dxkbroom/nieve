@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn labels_trait_declarations_and_uses_as_interfaces() {
         let uri = "file:///interfaces.nv";
-        let source = "trait Source {}\nfunction use_source(_ source: Source) -> Unit { () }";
+        let source = "trait Source {}\nfn use_source(_ source: Source) -> Unit { () }";
         let mut documents = Documents::default();
         documents.update(Notification::new(
             "textDocument/didOpen".into(),

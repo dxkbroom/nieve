@@ -9,11 +9,11 @@ Put function type parameters after the name. At a call, put explicit type argume
 or let the checker infer them from the arguments.
 
 ```nieve
-function keep<T>(_ value: T) -> T {
+fn keep<T>(_ value: T) -> T {
     value
 }
 
-function example() -> Vec<Int> {
+fn example() -> Vec<Int> {
     let inferred = keep([1, 2]);
     keep<Vec<Int>>(inferred)
 }
@@ -24,7 +24,7 @@ The bundled package provides types including `Vec<T>`, `IndexSet<T>`, `IndexMap<
 [errors and outcomes](errors.md) for `Option`, `Result`, and `Report`.
 
 ```nieve
-function empty_by_zone() -> IndexMap<String, Vec<Int>> {
+fn empty_by_zone() -> IndexMap<String, Vec<Int>> {
     [:]
 }
 ```
@@ -40,7 +40,7 @@ Write `type Name = Type` to name a type. The right-hand side may be a union or a
 
 ```nieve
 type Errors = NetworkError | Timeout;
-type Mapper = function(_ id: Int) -> Int throws Errors;
+type Mapper = fn(_ id: Int) -> Int throws Errors;
 ```
 
 ## Runtime type tests
@@ -50,7 +50,7 @@ and primitives without type arguments can be tested. A test such as `is<Vec<Int>
 produces `nv::semantic::type_test_unsupported`.
 
 ```nieve
-function number_or_zero(_ value: Int | String) -> Int {
+fn number_or_zero(_ value: Int | String) -> Int {
     if is<Int>(value) { value } else { 0 }
 }
 ```

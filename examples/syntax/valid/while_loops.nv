@@ -1,4 +1,4 @@
-function wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit {
+fn wait(_ outer_ready: Bool, _ inner_ready: Bool) -> Unit {
     outer: while outer_ready {
         while inner_ready {
             continue outer;

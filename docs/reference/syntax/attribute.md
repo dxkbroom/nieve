@@ -23,7 +23,7 @@ attribute label(_ text: String);
 pub const QUANTITY: String = "tile count";
 
 #[label(QUANTITY)]
-function tiles() -> Int { 4 }
+fn tiles() -> Int { 4 }
 ```
 
 Arguments can use literals, Markdown literals, enum cases, lists and maps of constants, and public
@@ -54,7 +54,7 @@ attribute score(_ base: Int, bonus value: Int = 2) -> Int {
 }
 
 #[score(BASE)]
-function checked() -> Unit {}
+fn checked() -> Unit {}
 ```
 
 The checker type-checks the body against its declared return type and evaluates it for each
@@ -87,7 +87,7 @@ visible overloads of a name.
 attribute uses(_ source: ModuleRef, #[refs::within(source)] types: Vec<TypeRef>);
 
 #[uses(nv::text, types: [String, Markdown])]
-function count() -> Int { 4 }
+fn count() -> Int { 4 }
 ```
 
 `refs::within(source)` limits the names to the module provided by the earlier parameter
@@ -108,7 +108,7 @@ type `String`. Any package can declare a scope rule.
 #[meta::targets([.Module])]
 attribute bring(_ module: ModuleRef, #[refs::within(module)] members: Vec<CallableRef>);
 
-function fingerprint(_ key: String) -> UInt {
+fn fingerprint(_ key: String) -> UInt {
     hash_of(key)
 }
 ```
@@ -124,13 +124,13 @@ The bundled package declares attributes that tools and hosts will read. The chec
 their targets and arguments and stores their values, but does not act on them yet.
 
 ```nieve
-function sql_service(_ request: String) -> String { request }
+fn sql_service(_ request: String) -> String { request }
 
 #[tooling::embedded(parameter: source, service: sql_service)]
-function query(_ source: String) -> String { source }
+fn query(_ source: String) -> String { source }
 
 #[capability::requires("network")]
-function fetch_rates() -> Int { 1 }
+fn fetch_rates() -> Int { 1 }
 ```
 
 `tooling::embedded` names the parameter that holds embedded source and the callable that serves it.

@@ -1,4 +1,4 @@
-function runtime_attribute_source() -> String effects suspend { "value" }
+fn runtime_attribute_source() -> String effects suspend { "value" }
 
 attribute compiled() -> String {
     runtime_attribute_source()

@@ -9,4 +9,4 @@ attribute estimate(_ value: Int);
     .Approved(value) -> value,
     .Declined -> 0,
 })]
-function conduct() -> Int { 12 }
+fn conduct() -> Int { 12 }

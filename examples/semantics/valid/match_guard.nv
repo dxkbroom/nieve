@@ -1,4 +1,4 @@
-function status(_ reading: Option<Int>, _ ceiling: Int) -> Int {
+fn status(_ reading: Option<Int>, _ ceiling: Int) -> Int {
     match reading {
         .Some(value) if less_than(ceiling, value) -> value,
         .Some(_) -> ceiling,

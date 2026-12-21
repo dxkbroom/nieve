@@ -127,7 +127,7 @@ impl ParsedSource {
             .descendant_for_byte_range(offset, offset + 1)?;
         let topic = match token.kind() {
             "attribute" => "nv::syntax::attribute",
-            "function" | "return" => "nv::syntax::function",
+            "fn" | "return" => "nv::syntax::function",
             "for" | "in" | "while" | "break" | "continue" => "nv::syntax::loops",
             "trait" | "effect" | "effects" | "suspend" | "when" => "nv::syntax::traits",
             "give" => "nv::syntax::lambda",
@@ -285,7 +285,7 @@ mod reparse_tests {
             "(",
             ")",
             "let a: Int = 1;\n",
-            "function f() -> Int { 1 }\n",
+            "fn f() -> Int { 1 }\n",
             "\"text\"",
             "// note\n",
             "é",

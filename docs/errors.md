@@ -35,7 +35,7 @@ outcomes from runtime infrastructure failures.
 ## 2. Absence without universal null (preferred)
 
 ```nieve
-function display_name(_ nickname: Option<String>) -> String {
+fn display_name(_ nickname: Option<String>) -> String {
     match nickname {
         .Some(value) -> value,
         .None -> "Anonymous",
@@ -118,13 +118,13 @@ error InvalidConfig {
 
 type FileError = FileNotFound | PermissionDenied;
 
-function read_file(_ path: Path) -> Buffer throws FileError {
+fn read_file(_ path: Path) -> Buffer throws FileError {
     // ...
 }
-function parse_config(_ content: Buffer) -> Config throws InvalidConfig {
+fn parse_config(_ content: Buffer) -> Config throws InvalidConfig {
     // ...
 }
-function load_config(_ path: Path) -> Config {
+fn load_config(_ path: Path) -> Config {
     path |> read_file() |> parse_config()
 }
 ```
@@ -136,7 +136,7 @@ identities. `throw` terminates the successful control-flow path and introduces a
 effect.
 
 ```nieve
-function parse_port(_ value: Int) -> Int throws InvalidPort {
+fn parse_port(_ value: Int) -> Int throws InvalidPort {
     if less_than(value, 0) { throw(InvalidPort(value: value)); }
     if greater_than(value, 65535) { throw(InvalidPort(value: value)); }
     value
@@ -280,7 +280,7 @@ be lowered to a tagged result internally, but the source-level call does not nec
 Result value.
 
 ```nieve
-function parse_int(_ input: String) -> Int throws ParseError { /* ... */ }
+fn parse_int(_ input: String) -> Int throws ParseError { /* ... */ }
 let value = parse_int("42"); // Int; failure propagates
 let outcome = try(parse_int("42")); // Result<Int, ParseError>
 ```
@@ -321,13 +321,13 @@ compiler privileges attach to resolved identity, not name. Typed expected failur
 implicitly at ordinary calls; defects and cancellation are not expected errors.
 
 ```text
-function throw<E>(_ error: E) -> Never throws E;
-function throw<E>(_ report: Report<E>) -> Never throws E;
-function try<T, effect E>(
+fn throw<E>(_ error: E) -> Never throws E;
+fn throw<E>(_ report: Report<E>) -> Never throws E;
+fn try<T, effect E>(
     _ action: deferred T effects E,
 ) -> Result<T, errors_of(E)>
 effects without_errors(E);
-function try_report<T, effect E>(
+fn try_report<T, effect E>(
     _ action: deferred T effects E,
 ) -> Result<T, Report<errors_of(E)>>
 effects without_errors(E);
@@ -342,14 +342,14 @@ preserves its provenance instead of wrapping it in another occurrence. No ordina
 overload: users must not manufacture cancellation/defects by throwing domain errors.
 
 ```text
-function load_settings(_ path: Path) {
+fn load_settings(_ path: Path) {
     try_report {
         path |> read_file() |> parse_config() |> validate_config()
     }
 }
 
 // Inferred (assuming each stage's indicated contract):
-// suspend function load_settings(_ path: Path)
+// suspend fn load_settings(_ path: Path)
 //     -> Result<Config, Report<FileError | ParseError | ValidationError>>
 // requires filesystem;
 ```
@@ -366,7 +366,7 @@ decided. See effects.md.
 ## 7. Implicit propagation and pipelines
 
 ```nieve
-function load_config(_ path: Path) -> Config {
+fn load_config(_ path: Path) -> Config {
     path |> read_file() |> parse_config() |> validate_config()
 }
 ```
@@ -484,7 +484,7 @@ constraints remain open. Opaque is not equivalent to secret or safe to export: h
 applies.
 
 ```text
-function initialize() -> Config {
+fn initialize() -> Config {
     match try_report(read_config()) {
         .Ok(config) -> config,
         .Err(report) -> throw(
@@ -557,7 +557,7 @@ For dynamic diagnostics:
 
 ```nieve
 impl DiagnosticProvider for InvalidPort {
-    function diagnostic(self) -> Diagnostic {
+    fn diagnostic(self) -> Diagnostic {
         Diagnostic(
             code: "config.invalid_port",
             severity: .Error,
@@ -649,7 +649,7 @@ exit. Finalizers may suspend or fail; their effects become observable at scope c
 resources.md for preferred APIs and lifecycle constraints.
 
 ```text
-function read_config(_ path: Path) -> Buffer {
+fn read_config(_ path: Path) -> Buffer {
     scoped {
         let file = using(filesystem().open(path));
         file.read()
@@ -657,7 +657,7 @@ function read_config(_ path: Path) -> Buffer {
 }
 
 // Inferred:
-// suspend function read_config(_ path: Path) -> Buffer
+// suspend fn read_config(_ path: Path) -> Buffer
 // throws OpenError | ReadError | CloseError
 // requires filesystem;
 ```

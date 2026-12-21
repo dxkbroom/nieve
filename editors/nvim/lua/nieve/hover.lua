@@ -85,8 +85,8 @@ local function preview_signature(signature)
         open_preview({ signature }, " Type parameter ")
         return
     end
-    local is_function = signature:match("^function%f[^%w_]") ~= nil
-        or signature:match("^pub%s+function%f[^%w_]") ~= nil
+    local is_function = signature:match("^fn%f[^%w_]") ~= nil
+        or signature:match("^pub%s+fn%f[^%w_]") ~= nil
     local is_local = signature:match("^let ") ~= nil
         or signature:match("^var ") ~= nil
         or signature:match("^const ") ~= nil
@@ -113,8 +113,8 @@ local function preview_signature(signature)
     local buf = open_preview(lines, title)
     -- Parse a complete function for highlighting, then show only the signature fragment.
     local snippet = is_function and (signature .. " { 0 }")
-        or (is_local and ("function hover() -> Unit {\n" .. signature .. " = 0;\n}")
-            or ("function hover(\n" .. signature .. "\n) -> Unit { 0 }"))
+        or (is_local and ("fn hover() -> Unit {\n" .. signature .. " = 0;\n}")
+            or ("fn hover(\n" .. signature .. "\n) -> Unit { 0 }"))
     highlight_code(buf, snippet, lines, is_function and 0 or 1, 0)
 end
 
@@ -140,7 +140,7 @@ local function preview_reference(markdown)
             local builtin = marker == "Built-in type"
             local callable = marker == "Intrinsic" or ((marker == "Operation" or marker == "Declaration")
                 and not example:match("[;}]%s*$"))
-            local snippet = builtin and ("function preview() ->\n" .. example .. "\n{}")
+            local snippet = builtin and ("fn preview() ->\n" .. example .. "\n{}")
                 or (callable and (example .. " {}") or example)
             api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
             highlight_code(buf, snippet, code, builtin and 1 or 0, row, nil, nil, 0)

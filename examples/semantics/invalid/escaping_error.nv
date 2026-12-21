@@ -8,18 +8,18 @@ struct Chunk {
     }
 }
 
-function resume() -> Chunk throws Unexpected {
+fn resume() -> Chunk throws Unexpected {
     Chunk(offset: 0)
 }
 
-function through_callback<T, effect E>(_ action: function() -> T effects E) -> T effects E {
+fn through_callback<T, effect E>(_ action: fn() -> T effects E) -> T effects E {
     action()
 }
 
-function callback_escape() -> Int throws Never {
+fn callback_escape() -> Int throws Never {
     through_callback { throw(Invalid()) }
 }
 
-function report_escape(_ report: Report<Invalid>) -> Never throws Never {
+fn report_escape(_ report: Report<Invalid>) -> Never throws Never {
     throw(report)
 }

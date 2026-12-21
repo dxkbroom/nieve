@@ -166,11 +166,11 @@ mod tests {
     #[test]
     fn validates_recovery_in_one_function() {
         let source = indoc! {"
-            function first() -> Int {
+            fn first() -> Int {
                 1
             }
 
-            function second() -> Int { 2 }
+            fn second() -> Int { 2 }
         "};
         let previous = parse(source).unwrap();
         let start = source.find('1').unwrap();
@@ -200,8 +200,8 @@ mod tests {
 
     #[test]
     fn rejects_recovery_that_can_move_a_function_boundary() {
-        let text = "function first() -> Int { 1 }
-function second() -> Int { 2 }
+        let text = "fn first() -> Int { 1 }
+fn second() -> Int { 2 }
 ";
         let before = parse(text).unwrap();
         let start = text.find('}').unwrap();
@@ -221,7 +221,7 @@ function second() -> Int { 2 }
     fn reparses_a_method_body_like_a_fresh_parse() {
         let source = indoc! {"
             impl User {
-                function display_name(self) -> String {
+                fn display_name(self) -> String {
                     self.name
                 }
             }

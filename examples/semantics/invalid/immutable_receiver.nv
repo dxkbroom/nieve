@@ -3,12 +3,12 @@ struct Counter {
 }
 
 impl Counter {
-    function increment(var self) -> Unit {
+    fn increment(var self) -> Unit {
         self.count = add(self.count, 1);
     }
 }
 
-function frozen() -> Unit {
+fn frozen() -> Unit {
     let counter = Counter();
     counter.increment();
 }

@@ -11,6 +11,6 @@ const JOINED = """
     line with \""" inside
     """;
 
-function poem() -> String {
+fn poem() -> String {
     POEM
 }

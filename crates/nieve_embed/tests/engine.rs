@@ -7,15 +7,15 @@ use nieve_embed::{Engine, Error, HostCall, HostPackage, Position, Severity};
 mod embed;
 
 const WORLD: &str = indoc! {r#"
-    pub function spawn(_ name: String) -> Int;
+    pub fn spawn(_ name: String) -> Int;
 
-    pub function despawn(_ id: Int) -> Int;
+    pub fn despawn(_ id: Int) -> Int;
 "#};
 
 const JOINED: &str = indoc! {r#"
     #![scope::import(engine::world, members: [spawn])]
 
-    function joined() -> Int { spawn("ada") }
+    fn joined() -> Int { spawn("ada") }
 "#};
 
 fn engine() -> Engine {
@@ -71,16 +71,16 @@ fn scripts_check_against_registered_hosts() {
 #[test]
 fn scripts_do_not_see_each_other() {
     let mut engine = engine();
-    engine.load("a.nv", "function helper() -> Int { 1 }");
+    engine.load("a.nv", "fn helper() -> Int { 1 }");
     engine.load(
         "b.nv",
         indoc! {r#"
-            function helper() -> Int { 2 }
+            fn helper() -> Int { 2 }
 
-            function main() -> Int { helper() }
+            fn main() -> Int { helper() }
         "#},
     );
-    engine.load("c.nv", "function main() -> Int { helper() }");
+    engine.load("c.nv", "fn main() -> Int { helper() }");
     assert_eq!(codes(&engine, "a.nv"), Vec::<&str>::new());
     assert_eq!(codes(&engine, "b.nv"), Vec::<&str>::new());
     assert_eq!(codes(&engine, "c.nv"), ["nv::semantic::unknown_function"]);
@@ -93,12 +93,12 @@ fn scripts_do_not_see_each_other() {
 #[test]
 fn loading_again_replaces_a_script_and_unloading_removes_it() {
     let mut engine = engine();
-    engine.load("main.nv", "function main() -> Int { missing() }");
+    engine.load("main.nv", "fn main() -> Int { missing() }");
     assert_eq!(
         codes(&engine, "main.nv"),
         ["nv::semantic::unknown_function"]
     );
-    engine.load("main.nv", "function main() -> Int { 1 }");
+    engine.load("main.nv", "fn main() -> Int { 1 }");
     assert_eq!(codes(&engine, "main.nv"), Vec::<&str>::new());
     assert!(engine.unload("main.nv"));
     assert!(!engine.unload("main.nv"));
@@ -117,7 +117,7 @@ fn diagnostics_carry_spans_and_positions() {
     let mut engine = engine();
     let source = indoc! {r#"
         // héllo
-        function main() -> Int {
+        fn main() -> Int {
             missing()
         }
     "#};
@@ -145,7 +145,7 @@ fn diagnostics_carry_spans_and_positions() {
         "late.nv",
         indoc! {r#"
             // é
-            function main() -> Int { missing() }
+            fn main() -> Int { missing() }
         "#},
     );
     let late = engine.check("late.nv").unwrap();
@@ -154,7 +154,7 @@ fn diagnostics_carry_spans_and_positions() {
         late[0].start,
         Position {
             line: 2,
-            column: 26
+            column: 20
         }
     );
 }
@@ -181,8 +181,8 @@ fn several_host_packages_and_nested_modules() {
     engine
         .register_host(
             HostPackage::new("audio")
-                .module("mixer", "pub function play(_ sound: String) -> Int;")
-                .module("mixer::filters", "pub function echo(_ times: Int) -> Int;"),
+                .module("mixer", "pub fn play(_ sound: String) -> Int;")
+                .module("mixer::filters", "pub fn echo(_ times: Int) -> Int;"),
         )
         .unwrap();
     engine.load(
@@ -192,11 +192,11 @@ fn several_host_packages_and_nested_modules() {
             #![scope::import(audio::mixer, members: [play])]
             #![scope::import(audio::mixer::filters, members: [echo])]
 
-            function show() -> Int { spawn("ada") }
+            fn show() -> Int { spawn("ada") }
 
-            function music() -> Int { play("song") }
+            fn music() -> Int { play("song") }
 
-            function louder() -> Int { echo(music()) }
+            fn louder() -> Int { echo(music()) }
         "#},
     );
     assert_eq!(codes(&engine, "show.nv"), Vec::<&str>::new());
@@ -234,7 +234,7 @@ fn host_functions_used_as_values_count_as_reached() {
         (
             "bound_to_a_local",
             indoc! {r#"
-                function main() -> Int {
+                fn main() -> Int {
                     let action = despawn;
                     1
                 }
@@ -243,15 +243,15 @@ fn host_functions_used_as_values_count_as_reached() {
         (
             "passed_as_an_argument",
             indoc! {r#"
-                function apply(_ action: Int) -> Int { 1 }
+                fn apply(_ action: Int) -> Int { 1 }
 
-                function main() -> Int { apply(despawn) }
+                fn main() -> Int { apply(despawn) }
             "#},
         ),
         (
             "returned",
             indoc! {r#"
-                function main() -> Int { despawn }
+                fn main() -> Int { despawn }
             "#},
         ),
         (
@@ -259,21 +259,21 @@ fn host_functions_used_as_values_count_as_reached() {
             indoc! {r#"
                 struct Holder { action: Int }
 
-                function main() -> Holder { Holder(action: despawn) }
+                fn main() -> Holder { Holder(action: despawn) }
             "#},
         ),
         (
             "through_the_script's_own_function",
             indoc! {r#"
-                function pick() -> Int { despawn }
+                fn pick() -> Int { despawn }
 
-                function main() -> Int { pick() }
+                fn main() -> Int { pick() }
             "#},
         ),
         (
             "in_a_parameter_default",
             indoc! {r#"
-                function main(action: Int = despawn) -> Int { 1 }
+                fn main(action: Int = despawn) -> Int { 1 }
             "#},
         ),
     ];
@@ -299,7 +299,7 @@ fn unreachable_calls_still_count_as_reached() {
 
             struct Stop {}
 
-            function main() -> Int throws Stop {
+            fn main() -> Int throws Stop {
                 throw(Stop());
                 despawn(1)
             }
@@ -315,11 +315,11 @@ fn an_overloaded_host_function_used_as_a_value_reaches_every_overload() {
         .register_host(HostPackage::new("audio").module(
             "mixer",
             indoc! {r#"
-                pub function play(_ sound: String) -> Int;
+                pub fn play(_ sound: String) -> Int;
 
-                pub function play(_ volume: Int) -> Int;
+                pub fn play(_ volume: Int) -> Int;
 
-                pub function stop() -> Int;
+                pub fn stop() -> Int;
             "#},
         ))
         .unwrap();
@@ -328,9 +328,9 @@ fn an_overloaded_host_function_used_as_a_value_reaches_every_overload() {
         indoc! {r#"
             #![scope::import(audio::mixer, members: [play, stop])]
 
-            function apply(_ action: Int) -> Int { 1 }
+            fn apply(_ action: Int) -> Int { 1 }
 
-            function main() -> Int { apply(play) }
+            fn main() -> Int { apply(play) }
         "#},
     );
     // Both overloads are reached; the engine lists the name once.
@@ -448,7 +448,7 @@ fn a_loaded_script_is_called_repeatedly_and_its_host_calls_reach_the_host() {
         indoc! {r#"
             #![scope::import(engine::world, members: [despawn])]
 
-            function leave() -> Int { despawn(1) }
+            fn leave() -> Int { despawn(1) }
         "#},
     );
     assert_eq!(
@@ -465,7 +465,7 @@ fn a_loaded_script_is_called_repeatedly_and_its_host_calls_reach_the_host() {
     );
 
     // A script with errors does not run.
-    engine.load("broken.nv", "function main() -> Int { missing() }\n");
+    engine.load("broken.nv", "fn main() -> Int { missing() }\n");
     assert_eq!(
         engine.call(
             "broken.nv",
@@ -498,7 +498,7 @@ fn compiled_scripts_match_embedding_and_argv_behavior() {
     engine.load(
         "argument_count.nv",
         indoc! {r#"
-            function main(args: List<String>) -> Int {
+            fn main(args: List<String>) -> Int {
                 var count = 0;
                 for _ in args { count = add(count, 1); }
                 count
@@ -577,7 +577,7 @@ fn the_count_lines_example_pulls_host_items_until_the_stream_ends() {
         "count_lines.nv",
         concat!(
             include_str!("../../../examples/host/scripts/count_lines.nv"),
-            "\nfunction main() -> Int throws IoError { count_lines(\"test\") }\n",
+            "\nfn main() -> Int throws IoError { count_lines(\"test\") }\n",
         ),
     );
 
@@ -605,13 +605,13 @@ fn named_function_values_can_be_called_by_generic_helpers() {
     engine.load(
         "callback.nv",
         indoc! {r#"
-            function add_one(_ value: Int) -> Int { add(value, 1) }
+            fn add_one(_ value: Int) -> Int { add(value, 1) }
 
-            function apply<T>(_ action: function(_ value: T) -> T, _ value: T) -> T {
+            fn apply<T>(_ action: fn(_ value: T) -> T, _ value: T) -> T {
                 action(value)
             }
 
-            function main() -> Int { apply(add_one, 41) }
+            fn main() -> Int { apply(add_one, 41) }
         "#},
     );
     let value = engine
@@ -672,7 +672,7 @@ fn the_load_config_example_reads_and_parses_through_the_host() {
         "load_config.nv",
         concat!(
             include_str!("../../../examples/host/scripts/load_config.nv"),
-            "\nfunction main() -> Result<Config, Report<StartupFailed>> { load(\"config.nv\") }\n",
+            "\nfn main() -> Result<Config, Report<StartupFailed>> { load(\"config.nv\") }\n",
         ),
     );
 
@@ -713,13 +713,13 @@ fn report_mapping_changes_the_typed_error_and_rethrows_it() {
             struct Missing {}
             struct BootFailed { message: String }
 
-            function read() -> Int throws Missing { throw(Missing()) }
+            fn read() -> Int throws Missing { throw(Missing()) }
 
-            function boot_failed(_ report: Report<Missing>) -> Report<BootFailed> {
+            fn boot_failed(_ report: Report<Missing>) -> Report<BootFailed> {
                 report.change_context(BootFailed(message: "boot failed")).attach("startup")
             }
 
-            function main() -> String {
+            fn main() -> String {
                 let attempted = try(try_report(read()).map_err(boot_failed).or_throw());
                 match attempted {
                     .Ok(_) -> "unexpected success",
@@ -762,7 +762,7 @@ fn a_module_constant_preserves_nested_typed_literal_values() {
 
             const BUNDLE = #:bundle("decoded");
 
-            function main() -> Bundle { BUNDLE }
+            fn main() -> Bundle { BUNDLE }
         "#},
     );
     let diagnostics = engine.check("constant.nv").unwrap();
@@ -807,7 +807,7 @@ fn the_checker_names_a_non_materializable_constant_member() {
 
             const BUNDLE = #:bundle("source");
 
-            function main() -> Bundle { BUNDLE }
+            fn main() -> Bundle { BUNDLE }
         "#},
     );
     let diagnostics = engine.check("constant.nv").unwrap();

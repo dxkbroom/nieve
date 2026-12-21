@@ -27,7 +27,7 @@ fn hole(expr: &Expr) -> bool {
 
 #[test]
 fn lowers_calls_with_holes_to_partial_application() {
-    let doubled = tail("function demo() -> Int { multiply($, 2) }");
+    let doubled = tail("fn demo() -> Int { multiply($, 2) }");
     let Expr::PartialApply { arguments, .. } = doubled else {
         panic!("{doubled:?}");
     };
@@ -35,7 +35,7 @@ fn lowers_calls_with_holes_to_partial_application() {
     assert!(hole(arguments[0].value.as_ref().unwrap()));
     assert!(!hole(arguments[1].value.as_ref().unwrap()));
 
-    let binary = tail("function demo() -> Int { multiply($, $) }");
+    let binary = tail("fn demo() -> Int { multiply($, $) }");
     let Expr::PartialApply { arguments, .. } = binary else {
         panic!("{binary:?}");
     };
@@ -43,7 +43,7 @@ fn lowers_calls_with_holes_to_partial_application() {
     assert!(hole(arguments[0].value.as_ref().unwrap()));
     assert!(hole(arguments[1].value.as_ref().unwrap()));
 
-    let labeled = tail("function demo() -> Int { connect(host: \"localhost\", port: $) }");
+    let labeled = tail("fn demo() -> Int { connect(host: \"localhost\", port: $) }");
     let Expr::PartialApply { arguments, .. } = labeled else {
         panic!("{labeled:?}");
     };
@@ -54,10 +54,10 @@ fn lowers_calls_with_holes_to_partial_application() {
     );
     assert!(hole(arguments[1].value.as_ref().unwrap()));
 
-    let invoke = tail("function demo() -> Int { multiply(1, 2) }");
+    let invoke = tail("fn demo() -> Int { multiply(1, 2) }");
     assert!(matches!(invoke, Expr::Call { .. }));
 
-    let self_square = tail("function demo() -> Int { { multiply($0, $0) } }");
+    let self_square = tail("fn demo() -> Int { { multiply($0, $0) } }");
     let Expr::Block(block) = self_square else {
         panic!("{self_square:?}");
     };
@@ -75,7 +75,7 @@ fn lowers_calls_with_holes_to_partial_application() {
 
 #[test]
 fn a_bare_hole_is_not_a_call() {
-    let bare = tail("function demo() -> Int { $ }");
+    let bare = tail("fn demo() -> Int { $ }");
     assert!(matches!(
         bare,
         Expr::Dollar {
@@ -88,7 +88,7 @@ fn a_bare_hole_is_not_a_call() {
 #[test]
 fn incremental_reparse_inside_a_hole_argument() {
     let source = indoc! {"
-        function demo() -> Int { multiply($, 2) }
+        fn demo() -> Int { multiply($, 2) }
     "};
     let parsed = parse_ok(source);
     let start = source.find('$').unwrap();

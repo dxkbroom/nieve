@@ -48,7 +48,7 @@ not a lint. It does not prohibit return types or parameter types, nor annotation
 expressions.
 
 ```text
-function default_port() -> UInt16 {
+fn default_port() -> UInt16 {
     #:UInt16(8080)
 }
 
@@ -210,7 +210,7 @@ pub attribute doc(
     examples: [#:md("`find_user(42)`")],
 )]
 #[meta::since(#:Version("1.2.0"))]
-pub function find_user(_ id: Int) -> User;
+pub fn find_user(_ id: Int) -> User;
 ```
 
 The literal validates Markdown independently; the attribute attaches documentation. Markdown is

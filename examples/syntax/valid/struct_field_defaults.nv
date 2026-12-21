@@ -5,7 +5,7 @@ struct Retry {
     var delay: Int = INITIAL,
 }
 
-function sample() -> Int {
+fn sample() -> Int {
     let policy = Retry(limit: 5);
     policy.delay
 }

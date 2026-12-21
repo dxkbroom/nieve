@@ -1,6 +1,6 @@
 # Lambdas
 
-Lambdas are first-class function values. A lambda inhabits the `function(...)` type it is passed
+Lambdas are first-class function values. A lambda inhabits the `fn(...)` type it is passed
 into. There is no short `(Int) -> Int` spelling.
 
 ## Implicit parameters
@@ -9,14 +9,14 @@ into. There is no short `(Int) -> Int` spelling.
 same argument. Parameters can be reordered or ignored:
 
 ```nieve
-function times(_ left: Int, _ right: Int) -> Int { left }
+fn times(_ left: Int, _ right: Int) -> Int { left }
 
-function apply(_ action: function(_ value: Int) -> Int, _ value: Int) -> Int {
+fn apply(_ action: fn(_ value: Int) -> Int, _ value: Int) -> Int {
     action(value)
 }
 
-function run() -> Int {
-    let double: function(_ x: Int) -> Int = { times($0, 2) };
+fn run() -> Int {
+    let double: fn(_ x: Int) -> Int = { times($0, 2) };
     apply({ times($0, $0) }, 3)
 }
 ```
@@ -24,7 +24,7 @@ function run() -> Int {
 `$0` in a nested lambda shadows an outer `$0`. Name the outer parameter explicitly to use it:
 
 ```nieve
-function run() -> Int {
+fn run() -> Int {
     apply({ outer -> apply({ $0 }, outer) }, 1)
 }
 ```
@@ -39,7 +39,7 @@ Write a header before `->`. Mix of explicit names and `$n` in one lambda is an e
 ```
 
 Parameter labels follow ordinary parameter style when they are written. Types on the header are
-optional; the expected `function(...)` type supplies them.
+optional; the expected `fn(...)` type supplies them.
 
 ## Trailing lambdas
 
@@ -73,4 +73,4 @@ This stack introduces the tokens. Only `$n` has lambda meaning here.
 Do not reuse `_` as a lambda parameter. String interpolation with `$` is not part of this design.
 
 See [callables](callables.md) for the broader callable model and
-[function types](reference/syntax/function.md) for `function(...)` spelling.
+[function types](reference/syntax/function.md) for `fn(...)` spelling.

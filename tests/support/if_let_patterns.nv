@@ -3,7 +3,7 @@
 enum Inner { Number(Int), Empty }
 enum Outer { Wrapped(Inner), Stop }
 
-function inspect(_ outer: Outer) -> Int {
+fn inspect(_ outer: Outer) -> Int {
     match outer {
         .Wrapped(.Number(value)) if less_than(0, value) -> value,
         .Wrapped(..) -> 0,
@@ -11,7 +11,7 @@ function inspect(_ outer: Outer) -> Int {
     }
 }
 
-function main() -> Unit {
+fn main() -> Unit {
     println(inspect(Outer::Wrapped(Inner::Number(4))));
     println(inspect(Outer::Wrapped(Inner::Number(subtract(0, 8)))));
     println(inspect(Outer::Stop));
@@ -30,7 +30,7 @@ function main() -> Unit {
 enum Left { Shared }
 enum Right { Shared }
 
-function classify(_ value: Left | Right) -> Int {
+fn classify(_ value: Left | Right) -> Int {
     match value {
         Left::Shared -> 20,
         Right::Shared -> 30,

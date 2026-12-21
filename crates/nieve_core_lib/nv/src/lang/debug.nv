@@ -10,7 +10,7 @@ pub attribute redact() -> Redacted {
 }
 
 #[meta::doc(#:md("Whether `field` carries `#[debug::redact]`."))]
-pub function is_redacted(_ field: nv::lang::reflect::Field) -> Bool {
+pub fn is_redacted(_ field: nv::lang::reflect::Field) -> Bool {
     for _ in nv::lang::reflect::field_attributes<Redacted>(of: field) {
         return true
     }

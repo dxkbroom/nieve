@@ -22,11 +22,11 @@ Write `requires` after the effect clause on a function, method, trait method, or
 entry may carry pending effects in parentheses.
 
 ```nieve
-function load() -> Int requires logger {
+fn load() -> Int requires logger {
     1
 }
 
-function start() -> Int
+fn start() -> Int
 effects suspend
 requires logger, task_scope(suspend throws Int) {
     1

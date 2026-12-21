@@ -12,14 +12,14 @@ persistent/immutable: adding or replacing a binding returns a new context. The v
 be mutable according to the future memory model.
 
 ```text
-function production_context() {
+fn production_context() {
     Context()
         .add(config, ProductionConfig())
         .add(logger, ProductionLogger())
 }
 
 // Inferred:
-// function production_context() -> Context<config, logger>;
+// fn production_context() -> Context<config, logger>;
 ```
 
 Assume the constructors are pure, infallible and nonsuspending. Export/import reusable constructors
@@ -48,14 +48,14 @@ for the body; it does not replace unrelated bindings. Previous `with(...)` and v
 providers/bind examples are superseded by this direction.
 
 ```text
-function run_silently() {
+fn run_silently() {
     provide(Context().add(logger, SilentLogger())) {
         process_orders();
     };
 }
 
 // Inferred (assuming process_orders requires config, logger only):
-// function run_silently() -> Unit
+// fn run_silently() -> Unit
 // requires config;
 ```
 
@@ -65,9 +65,9 @@ alone does not install anything. A Context does not own task/resource lifetimes 
 provide alone is not a managed-scope constructor.
 
 ```text
-function provide<T, requirements R, effect E>(
+fn provide<T, requirements R, effect E>(
     _ context: Context<R>,
-    _ action: function() -> T effects E,
+    _ action: fn() -> T effects E,
 ) -> T
 effects satisfy(E, R);
 ```
@@ -84,12 +84,12 @@ Prefer explicit typed projection rather than an unrestricted ambient service loc
 context requirement.
 
 ```text
-function extract_context() {
+fn extract_context() {
     Context::current<config, logger>()
 }
 
 // Inferred:
-// function extract_context() -> Context<config, logger>
+// fn extract_context() -> Context<config, logger>
 // requires config, logger;
 ```
 

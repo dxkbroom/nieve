@@ -86,7 +86,7 @@ fn numeric_traps_report_arithmetic_errors() {
                     #![scope::import(sys::io, members: [println])]
                     #![scope::import(nv::op, members: [multiply])]
 
-                    function main() -> Unit {{
+                    fn main() -> Unit {{
                         println({operator}(#:{ty}({left}), #:{ty}({right})));
                     }}
                 "#},
@@ -112,8 +112,8 @@ fn min_int_divided_by_minus_one_reports_overflow() {
     std::fs::write(
         &file,
         "#![scope::import(sys::io, members: [println])]\n\
-         function ratio(_ a: Int, _ b: Int) -> Int {\n    divide(a, b)\n}\n\
-         function main() -> Unit {\n    let min = subtract(subtract(0, 9223372036854775807), 1);\n    \
+         fn ratio(_ a: Int, _ b: Int) -> Int {\n    divide(a, b)\n}\n\
+         fn main() -> Unit {\n    let min = subtract(subtract(0, 9223372036854775807), 1);\n    \
          println(ratio(7, 2));\n    println(ratio(min, subtract(0, 1)));\n}\n",
     )
     .expect("write program");

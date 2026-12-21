@@ -18,9 +18,9 @@ fn messages(source: &str) -> Vec<String> {
 #[test]
 fn composition_keeps_the_first_input_and_last_return() {
     let source = indoc! {r#"
-        function plus(_ x: Int, _ y: Int) -> Int { x }
-        function as_text(_ value: Int) -> String { "1" }
-        function run() -> function(_ x: Int, _ y: Int) -> String {
+        fn plus(_ x: Int, _ y: Int) -> Int { x }
+        fn as_text(_ value: Int) -> String { "1" }
+        fn run() -> fn(_ x: Int, _ y: Int) -> String {
             plus >> as_text
         }
     "#};
@@ -30,10 +30,10 @@ fn composition_keeps_the_first_input_and_last_return() {
 #[test]
 fn composition_threads_partial_application_stages() {
     let source = indoc! {r#"
-        function trim(_ value: String) -> String { value }
-        function lowercase(_ value: String) -> String { value }
-        function replace(_ value: String, _ from: String, with: String) -> String { value }
-        function run() -> function(_ value: String) -> String {
+        fn trim(_ value: String) -> String { value }
+        fn lowercase(_ value: String) -> String { value }
+        fn replace(_ value: String, _ from: String, with: String) -> String { value }
+        fn run() -> fn(_ value: String) -> String {
             trim >> lowercase >> replace($, "-", with: "_")
         }
     "#};
@@ -44,9 +44,9 @@ fn composition_threads_partial_application_stages() {
 fn a_labeled_later_stage_needs_an_adapter() {
     assert_eq!(
         codes(indoc! {r#"
-            function identity(_ value: String) -> String { value }
-            function greet(to name: String) -> String { name }
-            function run() -> function(_ value: String) -> String {
+            fn identity(_ value: String) -> String { value }
+            fn greet(to name: String) -> String { name }
+            fn run() -> fn(_ value: String) -> String {
                 identity >> greet
             }
         "#}),
@@ -54,18 +54,18 @@ fn a_labeled_later_stage_needs_an_adapter() {
     );
     assert!(
         codes(indoc! {r#"
-            function identity(_ value: String) -> String { value }
-            function greet(to name: String) -> String { name }
-            function run() -> function(_ value: String) -> String {
+            fn identity(_ value: String) -> String { value }
+            fn greet(to name: String) -> String { name }
+            fn run() -> fn(_ value: String) -> String {
                 identity >> { value -> greet(to: value) }
             }
         "#})
         .is_empty(),
         "{:?}",
         codes(indoc! {r#"
-            function identity(_ value: String) -> String { value }
-            function greet(to name: String) -> String { name }
-            function run() -> function(_ value: String) -> String {
+            fn identity(_ value: String) -> String { value }
+            fn greet(to name: String) -> String { name }
+            fn run() -> fn(_ value: String) -> String {
                 identity >> { value -> greet(to: value) }
             }
         "#})
@@ -76,8 +76,8 @@ fn a_labeled_later_stage_needs_an_adapter() {
 fn a_call_in_composition_is_not_a_hole() {
     assert_eq!(
         codes(indoc! {r#"
-            function multiply(_ x: Int, _ y: Int) -> Int { x }
-            function run() -> Int {
+            fn multiply(_ x: Int, _ y: Int) -> Int { x }
+            fn run() -> Int {
                 multiply(2) >> multiply
             }
         "#}),
@@ -88,11 +88,11 @@ fn a_call_in_composition_is_not_a_hole() {
 #[test]
 fn composition_runs_a_factory_during_construction() {
     let source = indoc! {r#"
-        function trim(_ value: String) -> String { value }
-        function create_normalizer(_ config: Int) -> function(_ value: String) -> String {
+        fn trim(_ value: String) -> String { value }
+        fn create_normalizer(_ config: Int) -> fn(_ value: String) -> String {
             trim
         }
-        function run() -> function(_ value: String) -> String {
+        fn run() -> fn(_ value: String) -> String {
             create_normalizer(1) >> trim
         }
     "#};
@@ -104,11 +104,11 @@ fn composition_merges_throws() {
     let source = indoc! {r#"
         struct ReadError {}
         struct WriteError {}
-        function load(_ path: String) -> String throws ReadError { path }
-        function save(_ text: String) -> String throws WriteError { text }
+        fn load(_ path: String) -> String throws ReadError { path }
+        fn save(_ text: String) -> String throws WriteError { text }
         type Errors = ReadError | WriteError;
-        type Loader = function(_ path: String) -> String throws Errors;
-        function run() -> Loader {
+        type Loader = fn(_ path: String) -> String throws Errors;
+        fn run() -> Loader {
             load >> save
         }
     "#};

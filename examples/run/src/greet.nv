@@ -3,13 +3,13 @@
 #![scope::import(sys::env, members: [var_or])]
 #![scope::import(nv::op, members: [concat])]
 
-function greeting(_ name: String) -> String {
+fn greeting(_ name: String) -> String {
     let prefix = concat(var_or("NIEVE_GREETING", fallback: "Hello"), ", ");
     let suffix = concat(name, "!");
     concat(prefix, suffix)
 }
 
-function main(args: List<String>) -> Unit {
+fn main(args: List<String>) -> Unit {
     println(args);
     for name in args {
         println(greeting(name));

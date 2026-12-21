@@ -5,16 +5,16 @@ title: Lambdas
 description: Write function values with `$n`, explicit `{ a, b -> }` headers, and trailing blocks.
 ---
 
-A lambda is a function value. It takes the `function(...)` type expected at that position.
+A lambda is a function value. It takes the `fn(...)` type expected at that position.
 
 ## Implicit parameters
 
 ```nieve
-function apply(_ action: function(_ value: Int) -> Int, _ value: Int) -> Int {
+fn apply(_ action: fn(_ value: Int) -> Int, _ value: Int) -> Int {
     action(value)
 }
 
-function run() -> Int {
+fn run() -> Int {
     apply({ $0 }, 1)
 }
 ```
@@ -39,7 +39,7 @@ users.filter { $0.active }
 is `users.filter({ $0.active })`. One trailing lambda fills the last written argument. `if`
 conditions still use `{` for the then-block.
 
-A lambda used where no `function(...)` type is expected is an error.
+A lambda used where no `fn(...)` type is expected is an error.
 
 `$` without a digit is a partial-application hole, not a lambda parameter. See
 [partial application and composition](composition.md).
@@ -53,7 +53,7 @@ Both forms have type `Never`. A `give` outside a lambda produces
 `nv::semantic::give_outside_lambda`.
 
 ```nieve
-function non_negative(_ input: Option<Int>) -> Option<Int> {
+fn non_negative(_ input: Option<Int>) -> Option<Int> {
     input.map({ value ->
         if less_than(value, 0) { give 0; };
         value

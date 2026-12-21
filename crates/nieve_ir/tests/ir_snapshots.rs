@@ -45,7 +45,7 @@ fn hello_ir() {
     check(
         "hello.nv",
         expect![[r#"
-            fn main#Function:0 () function() -> Int
+            fn main#Function:0 () fn() -> Int
             bb0:
               fuel_check
               %lit0 = Int("42")
@@ -59,13 +59,13 @@ fn double_ir() {
     check(
         "double.nv",
         expect![[r#"
-            fn double#Function:0 (n) function(_ n: Int) -> Int
+            fn double#Function:0 (n) fn(_ n: Int) -> Int
             bb0:
               fuel_check
               %bin0 = Add(Int: n, n)
               return %bin0
             ---
-            fn main#Function:0 () function() -> Int
+            fn main#Function:0 () fn() -> Int
             bb0:
               fuel_check
               %lit0 = Int("21")
@@ -80,7 +80,7 @@ fn branch_ir() {
     check(
         "branch.nv",
         expect![[r#"
-            fn main#Function:0 () function() -> Int
+            fn main#Function:0 () fn() -> Int
             bb0:
               fuel_check
               %lit0 = Bool(true)
@@ -90,7 +90,7 @@ fn branch_ir() {
               %bin4 = Add(Int: %call1, %call3)
               return %bin4
             ---
-            fn pick#Function:0 (flag) function(_ flag: Bool) -> Int
+            fn pick#Function:0 (flag) fn(_ flag: Bool) -> Int
             bb0:
               fuel_check
               branch flag -> bb1, bb2

@@ -9,7 +9,7 @@ Use `[element, element]` for elements and `[key: value]` for entries. Keys, valu
 expressions. A trailing comma is allowed.
 
 ```nieve
-function samples() -> Unit {
+fn samples() -> Unit {
     let readings = [10, 20, 10];
     let counts = ["cold": 2, "warm": 1];
     let unique = Set [10, 20, 10];
@@ -60,17 +60,17 @@ elements are; `Hashable` is only for the ordered storages until a commutative mi
 `HashSet` / `HashMap`.
 
 ```nieve
-function first(_ readings: List<Int>) -> Option<Int> {
+fn first(_ readings: List<Int>) -> Option<Int> {
     readings.get(at: 0)
 }
 
-function store() -> Option<Int> {
+fn store() -> Option<Int> {
     var readings: Vec<Int> = [10];
     readings.push(20);
     first(readings)
 }
 
-function positives(_ values: Vec<Int>) -> Int {
+fn positives(_ values: Vec<Int>) -> Int {
     values.filter({ n -> less_than(0, n) }).size()
 }
 ```
@@ -100,12 +100,12 @@ struct Readings {
 impl FromElements for Readings {
     type Element = Int;
 
-    function from_elements(_ values: Vec<Element>) -> Self {
+    fn from_elements(_ values: Vec<Element>) -> Self {
         Readings(values: values)
     }
 }
 
-function initial_readings() -> Readings {
+fn initial_readings() -> Readings {
     Readings [10, 20]
 }
 ```
@@ -125,12 +125,12 @@ impl FromEntries for ZoneReport {
     type Key = Int;
     type Value = String;
 
-    function from_entries(_ entries: Vec<Entry<Key, Value>>) -> Self {
+    fn from_entries(_ entries: Vec<Entry<Key, Value>>) -> Self {
         ZoneReport(entries: entries)
     }
 }
 
-function zone_report() -> ZoneReport {
+fn zone_report() -> ZoneReport {
     [2: "inspection started", 2: "inspection complete"]
 }
 ```

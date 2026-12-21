@@ -78,7 +78,7 @@ fn tree_and_ast_show_source_structure() {
     assert!(tree.status.success(), "{tree:?}");
     let tree = String::from_utf8_lossy(&tree.stdout);
     assert!(
-        tree.contains("    name: identifier \"identity\" [1:10"),
+        tree.contains("    name: identifier \"identity\" [1:4"),
         "{tree}"
     );
     assert!(
@@ -219,7 +219,7 @@ fn lsp_probes_query_a_stdio_server() {
     let hover: serde_json::Value = serde_json::from_slice(&hover.stdout).unwrap();
     assert_eq!(
         hover["contents"]["value"],
-        "function identity(value input: Int) -> Int"
+        "fn identity(value input: Int) -> Int"
     );
     assert_eq!(hover["contents"]["kind"], "plaintext");
 
@@ -235,7 +235,7 @@ fn lsp_probes_query_a_stdio_server() {
     );
     assert_eq!(
         keyword["range"]["end"],
-        serde_json::json!({ "line": 0, "character": 8 })
+        serde_json::json!({ "line": 0, "character": 2 })
     );
 
     let definition = nieve(&["lsp", "definition", file, "6:5"]);
@@ -243,7 +243,7 @@ fn lsp_probes_query_a_stdio_server() {
     let definition: serde_json::Value = serde_json::from_slice(&definition.stdout).unwrap();
     assert_eq!(
         definition["range"]["start"],
-        serde_json::json!({ "line": 0, "character": 9 })
+        serde_json::json!({ "line": 0, "character": 3 })
     );
     let alias = nieve(&["lsp", "goto-definition", file, "6:5"]);
     assert!(alias.status.success(), "{alias:?}");
@@ -260,8 +260,8 @@ fn lsp_probes_query_a_stdio_server() {
     assert_eq!(
         label_definition["range"],
         serde_json::json!({
-            "start": { "line": 0, "character": 18 },
-            "end": { "line": 0, "character": 23 }
+            "start": { "line": 0, "character": 12 },
+            "end": { "line": 0, "character": 17 }
         })
     );
 
@@ -283,7 +283,7 @@ fn lsp_probes_query_a_stdio_server() {
     assert_eq!(references.len(), 3);
     assert_eq!(
         references[0]["range"]["start"],
-        serde_json::json!({ "line": 0, "character": 9 })
+        serde_json::json!({ "line": 0, "character": 3 })
     );
     assert_eq!(
         references[1]["range"]["start"],
@@ -325,7 +325,7 @@ fn lsp_probes_query_a_stdio_server() {
     let signature: serde_json::Value = serde_json::from_slice(&signature.stdout).unwrap();
     assert_eq!(
         signature["signatures"][0]["label"],
-        "function identity(value input: Int) -> Int"
+        "fn identity(value input: Int) -> Int"
     );
     assert_eq!(signature["activeParameter"], 0);
 
@@ -456,21 +456,18 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
         "src/main.nv",
         indoc! {r#"
             #![scope::import(helper, members: [helper])]
-            function main() -> Int { helper(value: 1) }"#},
+            fn main() -> Int { helper(value: 1) }"#},
     );
     write(
         "src/helper.nv",
-        "pub function helper(value: Int) -> Int { value }",
+        "pub fn helper(value: Int) -> Int { value }",
     );
-    write("src/child/main.nv", "function main() -> Int { 2 }");
-    write("test/check.nv", "function main() -> Int { 3 }");
+    write("src/child/main.nv", "fn main() -> Int { 2 }");
+    write("test/check.nv", "fn main() -> Int { 3 }");
     write("src/nested/package.nv", "// Separate package.");
-    write(
-        "src/nested/src/main.nv",
-        "function main() -> Int { unknown() }",
-    );
-    write("notes/bad.nv", "function scratch() -> Int { helper() }");
-    write("notes/helper.nv", "function helper() -> Int { 4 }");
+    write("src/nested/src/main.nv", "fn main() -> Int { unknown() }");
+    write("notes/bad.nv", "fn scratch() -> Int { helper() }");
+    write("notes/helper.nv", "fn helper() -> Int { 4 }");
 
     let clean = check("");
     assert!(clean.status.success(), "{clean:?}");
@@ -489,23 +486,23 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
         serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()
     };
     assert!(
-        probe("definition", "src/main.nv", "2:26")["uri"]
+        probe("definition", "src/main.nv", "2:20")["uri"]
             .as_str()
             .unwrap()
             .ends_with("/src/helper.nv")
     );
-    assert!(probe("definition", "notes/bad.nv", "1:29").is_null());
+    assert!(probe("definition", "notes/bad.nv", "1:23").is_null());
 
     assert_eq!(
-        probe("completion", "src/main.nv", "2:34")[0]["label"],
+        probe("completion", "src/main.nv", "2:28")[0]["label"],
         "value:"
     );
     assert_eq!(
-        probe("signature-help", "src/main.nv", "2:39")["signatures"][0]["parameters"][0]["label"],
+        probe("signature-help", "src/main.nv", "2:33")["signatures"][0]["parameters"][0]["label"],
         "value: Int"
     );
 
-    write("test/check.nv", "function main() -> Int { helper() }");
+    write("test/check.nv", "fn main() -> Int { helper() }");
     let invalid = check("");
     assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
     let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&invalid.stdout).unwrap();
@@ -521,7 +518,7 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
     let broken_import = indoc! {r#"
         #![scope::import(helper, )]
 
-        function main() -> Int { helper() }"#};
+        fn main() -> Int { helper() }"#};
     write("src/main.nv", broken_import);
     let broken = check("src/main.nv");
     assert_eq!(broken.status.code(), Some(1), "{broken:?}");
@@ -572,9 +569,8 @@ fn cold_chain_package_shows_inferred_and_explicit_generic_calls() {
             serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
         };
         let call = format!("{line}:{column}");
-        let expected = format!(
-            "pub function prefer_verified(reported _reported: {ty}, verified: {ty}) -> {ty}"
-        );
+        let expected =
+            format!("pub fn prefer_verified(reported _reported: {ty}, verified: {ty}) -> {ty}");
         assert_eq!(probe("hover", call.clone())["contents"]["value"], expected);
         assert!(
             probe("definition", call)["uri"]
@@ -697,10 +693,9 @@ fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
     let hover = probe("hover", "add(policy.delay_ms", 0);
     let hover = hover["contents"]["value"].as_str().unwrap();
     assert!(
-        hover.contains("nv::op::add")
-            && hover.contains("function add(_ self: Int, _ rhs: Int) -> Int")
+        hover.contains("nv::op::add") && hover.contains("fn add(_ self: Int, _ rhs: Int) -> Int")
     );
-    let hover = probe("hover", "function resumed_chunk", "function ".len());
+    let hover = probe("hover", "fn resumed_chunk", "fn ".len());
     assert!(
         hover["contents"]["value"]
             .as_str()
@@ -714,7 +709,7 @@ fn upload_package_supports_initializers_fields_and_omitted_defaults_in_lsp() {
     let (line, header) = source
         .lines()
         .enumerate()
-        .find(|(_, line)| line.starts_with("function resumed_chunk"))
+        .find(|(_, line)| line.starts_with("fn resumed_chunk"))
         .unwrap();
     assert!(
         hints.iter().any(|hint| {
@@ -749,10 +744,7 @@ fn imported_functions_work_in_checks_and_lsp() {
         );
     }
     let hover = query("hover", file, "4:5");
-    assert_eq!(
-        hover["contents"]["value"],
-        "pub function https_port() -> Int"
-    );
+    assert_eq!(hover["contents"]["value"], "pub fn https_port() -> Int");
     for (position, label, replacement) in [
         ("1:4", "scope::import", "scope::import"),
         ("1:28", "ports", "ports"),
@@ -788,7 +780,7 @@ fn imported_functions_work_in_checks_and_lsp() {
     assert_eq!(call["kind"], 3, "a function in an expression is callable");
     assert_eq!(
         query("signature-help", file, "4:16")["signatures"][0]["label"],
-        "pub function https_port() -> Int"
+        "pub fn https_port() -> Int"
     );
     let references = query("references", file, "4:5");
     assert_eq!(references.as_array().unwrap().len(), 3);
@@ -938,7 +930,7 @@ fn docs_list_read_and_complete_embedded_topics() {
     let completions = String::from_utf8(completion.stdout).unwrap();
     let listing = String::from_utf8(index.stdout).unwrap();
     for (alias, example) in [
-        ("function", "function identity(value input: Int) -> Int"),
+        ("function", "fn identity(value input: Int) -> Int"),
         ("parameter", "_ fallback: Int"),
         ("call", "choose(first: 1, second: identity(value: 42), 0)"),
     ] {
@@ -1070,11 +1062,11 @@ fn lsp_declaration_groups_overloads_and_expands_inferred_throws() {
     assert_eq!(
         family[0]["declaration"],
         indoc! {r#"
-            function choose(left: Int) -> Int {
+            fn choose(left: Int) -> Int {
                 left
             }"#}
     );
-    assert_eq!(family[1]["signature"], "function choose(right: Int) -> Int");
+    assert_eq!(family[1]["signature"], "fn choose(right: Int) -> Int");
     assert_eq!(family[1]["location"]["range"]["start"]["line"], 4);
 
     let response = probe(overloads, None);
@@ -1099,13 +1091,9 @@ fn lsp_declaration_groups_overloads_and_expands_inferred_throws() {
             .ends_with("-> UploadChunk throws InvalidRange")
     );
     let source = std::fs::read_to_string(resume).unwrap();
-    let original = source
-        .split_once("function resumed_chunk")
-        .unwrap()
-        .1
-        .trim_end();
+    let original = source.split_once("fn resumed_chunk").unwrap().1.trim_end();
     let expanded = format!(
-        "function resumed_chunk{}",
+        "fn resumed_chunk{}",
         original.replacen(
             "-> UploadChunk {",
             "-> UploadChunk throws InvalidRange {",
@@ -1414,10 +1402,7 @@ fn check_reports_manifest_and_workspace_errors() {
     write("workspace.nv", "// Outer workspace.\n");
     write("inner/workspace.nv", "// Nested workspace.\n");
     write("inner/packages/nv/package.nv", "#![project::package(nv)]\n");
-    write(
-        "inner/packages/nv/src/main.nv",
-        "function main() -> Int { 1 }\n",
-    );
+    write("inner/packages/nv/src/main.nv", "fn main() -> Int { 1 }\n");
 
     let package = fixture.0.join("inner/packages/nv");
     let output = nieve(&["check", package.to_str().unwrap(), "--format", "json"]);
@@ -1473,17 +1458,14 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
             #![project::dependency(audio, source: workspace())]
         "#},
     );
-    write("packages/app/src/main.nv", "function main() -> Int { 1 }\n");
+    write("packages/app/src/main.nv", "fn main() -> Int { 1 }\n");
     write("packages/left/package.nv", "#![project::package(shared)]\n");
-    write("packages/left/src/lib.nv", "function left() -> Int { 1 }\n");
+    write("packages/left/src/lib.nv", "fn left() -> Int { 1 }\n");
     write(
         "packages/right/package.nv",
         "#![project::package(shared)]\n",
     );
-    write(
-        "packages/right/src/lib.nv",
-        "function right() -> Int { 1 }\n",
-    );
+    write("packages/right/src/lib.nv", "fn right() -> Int { 1 }\n");
     write(
         "packages/bad/package.nv",
         indoc! {r#"
@@ -1491,7 +1473,7 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
             #![project::dependency(audio, source: workspace("unexpected"))]
         "#},
     );
-    write("packages/bad/src/main.nv", "function main() -> Int { 1 }\n");
+    write("packages/bad/src/main.nv", "fn main() -> Int { 1 }\n");
 
     let codes = |package: &str| {
         let path = fixture.0.join("packages").join(package);

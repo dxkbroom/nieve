@@ -5,6 +5,6 @@ struct Chunk {
     }
 }
 
-function sample() -> Chunk {
+fn sample() -> Chunk {
     Self(offset: 1)
 }

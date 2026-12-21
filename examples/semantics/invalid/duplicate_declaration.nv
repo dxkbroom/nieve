@@ -1,7 +1,7 @@
-function duplicate(_ value: Int) -> Int {
+fn duplicate(_ value: Int) -> Int {
     value
 }
 
-function duplicate(_ amount: Int) -> Int {
+fn duplicate(_ amount: Int) -> Int {
     amount
 }

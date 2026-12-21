@@ -613,7 +613,7 @@ mod tests {
     use crate::test_support::Analyzed;
 
     const LOOP: &str = indoc! {r#"
-        function sum() -> Int {
+        fn sum() -> Int {
             var sum = 0;
             for item in [1, 2] {
                 sum = add(sum, item);

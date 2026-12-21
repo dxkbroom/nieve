@@ -40,7 +40,7 @@ diagnostic internal;
 Diagnostic as an ordinary identifier
 ==================
 
-function diagnostic(_ diagnostic: Int) -> Int {
+fn diagnostic(_ diagnostic: Int) -> Int {
   let diagnostic = diagnostic;
   diagnostic
 }

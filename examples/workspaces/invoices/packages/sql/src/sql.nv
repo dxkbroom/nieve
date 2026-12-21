@@ -17,7 +17,7 @@ pub struct SqlBuilder {
 }
 
 pub impl InterpolationBuilder for SqlBuilder {
-    function append_literal(var self, _ text: String) -> Unit {
+    fn append_literal(var self, _ text: String) -> Unit {
         self.text.append(text);
     }
 }
@@ -26,22 +26,22 @@ pub impl FromInterpolation for Sql {
     type Builder = SqlBuilder;
     effect Build = ;
 
-    function begin(literal_length: Int, interpolations: Int) -> SqlBuilder {
+    fn begin(literal_length: Int, interpolations: Int) -> SqlBuilder {
         SqlBuilder(text: StringBuilder::new(capacity: literal_length), binds: [])
     }
 
-    function finish(_ builder: SqlBuilder) -> Sql {
+    fn finish(_ builder: SqlBuilder) -> Sql {
         Sql(text: builder.text.build(), binds: builder.binds)
     }
 }
 
 pub impl nv::op::interpolate for SqlBuilder {
-    function interpolate(var self, _ value: String) -> Unit {
+    fn interpolate(var self, _ value: String) -> Unit {
         self.text.append("?");
         self.binds.push(SqlValue::Text(value));
     }
 
-    function interpolate(var self, _ value: Int) -> Unit {
+    fn interpolate(var self, _ value: Int) -> Unit {
         self.text.append("?");
         self.binds.push(SqlValue::Number(value));
     }

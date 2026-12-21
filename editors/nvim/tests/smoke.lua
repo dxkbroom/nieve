@@ -95,16 +95,16 @@ local params = {
 }
 local hover = assert(client:request_sync("textDocument/hover", params, 3000, buf))
 assert(hover.result.contents.kind == "plaintext")
-assert(hover.result.contents.value == "function identity(value input: Int) -> Int")
+assert(hover.result.contents.value == "fn identity(value input: Int) -> Int")
 local definition = assert(client:request_sync("textDocument/definition", params, 3000, buf))
 assert(definition.result.uri == params.textDocument.uri)
 assert(definition.result.range.start.line == 0)
-assert(definition.result.range.start.character == 9)
+assert(definition.result.range.start.character == 3)
 
 vim.api.nvim_win_set_cursor(0, { 6, 13 })
 vim.lsp.buf.definition()
 assert(vim.wait(3000, function()
-    return vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 1, 18 })
+    return vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 1, 12 })
 end), "go-to-definition on value did not jump to the declared label")
 assert(vim.api.nvim_get_current_buf() == buf)
 
@@ -148,9 +148,9 @@ assert(vim.iter(folds.result):any(function(range) return range.kind == "region" 
 
 local selection = assert(client:request_sync("textDocument/selectionRange", {
     textDocument = params.textDocument,
-    positions = { { line = 0, character = 10 } },
+    positions = { { line = 0, character = 4 } },
 }, 3000, buf))
-assert(selection.result[1].range.start.character == 9, vim.inspect(selection.result))
+assert(selection.result[1].range.start.character == 3, vim.inspect(selection.result))
 assert(selection.result[1].parent ~= nil, vim.inspect(selection.result))
 assert(vim.fn.maparg("<C-Space>", "n", false, true).desc == "Expand Nieve selection range")
 assert(vim.fn.maparg("<C-Backspace>", "n", false, true).desc == "Shrink Nieve selection range")
@@ -228,7 +228,7 @@ local function assert_hover(cursor, expected, title, capture, command, markdown)
     vim.api.nvim_win_close(hover_window, true)
 end
 
-assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve")
+assert_hover({ 6, 4 }, "fn identity(value input: Int) -> Int", " Function ", "@function.nieve")
 assert_hover({ 2, 4 }, "value input: Int", " Parameter ", "@variable.parameter.nieve")
 
 local reference = hover_window_at({ 1, 0 })
@@ -236,7 +236,7 @@ assert(vim.api.nvim_win_get_config(reference).title[1][1] == " Syntax reference 
 local reference_buf = vim.api.nvim_win_get_buf(reference)
 local reference_text = table.concat(vim.api.nvim_buf_get_lines(reference_buf, 0, -1, false), "\n")
 assert(reference_text:find("Declare a function", 1, true), reference_text)
-assert(reference_text:find("function identity(value input: Int) -> Int", 1, true), reference_text)
+assert(reference_text:find("fn identity(value input: Int) -> Int", 1, true), reference_text)
 assert(vim.treesitter.get_parser(reference_buf):lang() == "markdown")
 local reference_marks = vim.api.nvim_buf_get_extmarks(reference_buf,
     vim.api.nvim_create_namespace("nieve.hover"), 0, -1, { details = true })
@@ -276,41 +276,41 @@ assert(vim.fn.filereadable(path) == 0, "the smoke test should exercise unsaved t
 
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
     "const PORT = #:UInt16(8080);",
-    "function sample() -> IndexMap<String, Vec<Int>> {",
+    "fn sample() -> IndexMap<String, Vec<Int>> {",
     '    IndexMap ["cold": [1, 2]]',
     "}",
 })
 local map_hover = "A hash-based map in insertion order and the default for entry literals."
 local list_hover = "A contiguous list and the default storage for element literals."
 local unsigned_hover = "An unsigned integer with the width given in bits by its type name."
-assert_hover({ 2, 21 }, map_hover, " Declaration ", "@type.nieve", true, true)
-assert_hover({ 2, 38 }, list_hover, " Built-in type ", "@type.nieve", true, true)
+assert_hover({ 2, 15 }, map_hover, " Declaration ", "@type.nieve", true, true)
+assert_hover({ 2, 32 }, list_hover, " Built-in type ", "@type.nieve", true, true)
 assert_hover({ 3, 4 }, map_hover, " Declaration ", "@type.nieve", true, true)
 assert_hover({ 1, 15 }, unsigned_hover, " Built-in type ", "@type.nieve", true, true)
-assert_hover({ 2, 21 }, "nv::collections::IndexMap", " Declaration ", "@type.nieve", true, true)
+assert_hover({ 2, 15 }, "nv::collections::IndexMap", " Declaration ", "@type.nieve", true, true)
 
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
     "struct Option { value: Int }",
-    "function make(_ value: Option) -> Int { value.value }",
+    "fn make(_ value: Option) -> Int { value.value }",
 })
 assert(vim.wait(5000, function()
     local diagnostics = vim.diagnostic.get(buf)
     return #diagnostics == 1 and diagnostics[1].severity == vim.diagnostic.severity.WARN
 end), vim.inspect(vim.diagnostic.get(buf)))
-assert_hover({ 2, 24 }, "Shadows `nv::outcome::Option` from the prelude", " Declaration ", "@type.nieve",
+assert_hover({ 2, 18 }, "Shadows `nv::outcome::Option` from the prelude", " Declaration ", "@type.nieve",
     true, true)
 
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
     [[#[meta::doc(#:md("Returns **one** as an `Int`.\n\n```nieve\nconst ONE = 1;\n```"))]] .. "]",
-    "function one() -> Int { 1 }",
+    "fn one() -> Int { 1 }",
 })
-local doc_win = hover_window_at({ 2, 9 }, true)
+local doc_win = hover_window_at({ 2, 3 }, true)
 assert(vim.api.nvim_win_get_config(doc_win).title[1][1] == " Declaration ")
 local doc_buf = vim.api.nvim_win_get_buf(doc_win)
 local doc_lines = vim.api.nvim_buf_get_lines(doc_buf, 0, -1, false)
 assert(doc_lines[1] == "Returns **one** as an `Int`.", vim.inspect(doc_lines))
 assert(vim.tbl_contains(doc_lines, "const ONE = 1;"), vim.inspect(doc_lines))
-assert(vim.tbl_contains(doc_lines, "function one() -> Int"), vim.inspect(doc_lines))
+assert(vim.tbl_contains(doc_lines, "fn one() -> Int"), vim.inspect(doc_lines))
 vim.treesitter.get_parser(doc_buf):parse(true)
 local function assert_markdown_capture(column, name)
     local captures = vim.treesitter.get_captures_at_pos(doc_buf, 0, column)
@@ -325,7 +325,7 @@ assert_hover({ 1, 8 }, "Attaches Markdown documentation to a declaration.",
     " Declaration ", "@function.nieve", true, true)
 
 local function attribute_items(line, character)
-    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { line, "function one() -> Int { 1 }" })
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { line, "fn one() -> Int { 1 }" })
     return assert(client:request_sync("textDocument/completion", {
         textDocument = { uri = vim.uri_from_bufnr(buf) },
         position = { line = 0, character = character },
@@ -390,7 +390,7 @@ assert(vim.wait(5000, function()
 end))
 assert(vim.wait(3000, function() return not vim.lsp.inlay_hint.is_enabled({ bufnr = custom_buf }) end),
     "hints should start disabled with the plugin defaults")
-assert_hover({ 6, 4 }, "function identity(value input: Int) -> Int", " Function ", "@function.nieve", true)
+assert_hover({ 6, 4 }, "fn identity(value input: Int) -> Int", " Function ", "@function.nieve", true)
 assert(vim.fn.maparg("K", "n", false, true).callback == custom_hover, "custom K mapping was replaced")
 vim.api.nvim_buf_set_lines(custom_buf, 0, -1, false,
     vim.fn.readfile(root .. "/examples/semantics/valid/local_bindings.nv"))
@@ -487,7 +487,7 @@ assert_hover(upload_position("-> RetryPolicy", 3),
     "pub struct RetryPolicy {\n    pub let max_attempts: Int = 3,\n    pub var delay_ms: Int = STANDARD_RETRY_DELAY_MS,\n}",
     " Struct ", "@property.nieve", true)
 assert_hover(upload_position("add(policy.delay_ms"),
-    "Adds two signed 64-bit integers. Overflow is a defect.\n\nnv::op::add from nv::num\n\n```nieve\npub function add(_ self: Int, _ rhs: Int) -> Int",
+    "Adds two signed 64-bit integers. Overflow is a defect.\n\nnv::op::add from nv::num\n\n```nieve\npub fn add(_ self: Int, _ rhs: Int) -> Int",
     " Operation ", "@function.nieve", true, true)
 
 -- The checkout copy of a bundled source is analyzed as the bundled package, so opening it reports
@@ -632,11 +632,11 @@ local function check_documented_hover(cursor, declaration)
     assert(vim.api.nvim_win_get_height(popup_win) >= math.min(12, vim.api.nvim_win_text_height(popup_win, {}).all))
     vim.api.nvim_win_close(popup_win, true)
 end
-check_documented_hover({ 20, 6 }, "pub function println(_ value: Environment) -> Unit")
+check_documented_hover({ 20, 6 }, "pub fn println(_ value: Environment) -> Unit")
 check_documented_hover({ 15, 5 }, "    tag: Option<String> = .None")
 local columns = vim.o.columns
 vim.o.columns = 44
-check_documented_hover({ 20, 6 }, "pub function println(_ value: Environment) -> Unit")
+check_documented_hover({ 20, 6 }, "pub fn println(_ value: Environment) -> Unit")
 vim.o.columns = columns
 
 print("Nieve highlighting, hover, definition, document highlights, folding, selection ranges, completion, inlay hints, code actions, and unsaved diagnostics passed")

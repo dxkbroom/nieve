@@ -931,7 +931,7 @@ impl SemanticModel {
 
 /// Pair each declaration key before a rename with its key after the rename.
 ///
-/// Function keys contain the function's name, so renaming a function (or anything it owns)
+/// Function keys contain the function's name, so renaming a fn (or anything it owns)
 /// changes its key. Renaming never adds or removes declarations, so models with the same
 /// declaration count line up position by position.
 pub(super) fn renamed_keys<'m>(

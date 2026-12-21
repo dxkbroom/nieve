@@ -1,15 +1,15 @@
 struct Constant {}
 
 trait Source<T> {
-    function read(self) -> T;
+    fn read(self) -> T;
 }
 
 impl Source<Int> for Constant {
-    function read(self) -> Bool { true }
+    fn read(self) -> Bool { true }
 }
 
 struct Participant {}
 
 impl nv::op::Equatable for Participant {
-    function equals(self, _ rhs: Self) -> Int { 0 }
+    fn equals(self, _ rhs: Self) -> Int { 0 }
 }

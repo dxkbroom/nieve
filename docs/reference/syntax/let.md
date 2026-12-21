@@ -16,7 +16,7 @@ binding. A [code action](../lsp/code_action.md) can write that annotation or omi
 ## Example
 
 ```nieve
-function nested(_ input: Int) -> Int {
+fn nested(_ input: Int) -> Int {
     let result = {
         let input = input;
         input
@@ -33,7 +33,7 @@ Use `let` for a binding whose value stays fixed. Use `var` to allow assignment a
 Both require an initializer.
 
 ```nieve
-function next_attempt(_ attempts: Int) -> Int {
+fn next_attempt(_ attempts: Int) -> Int {
     var count = attempts;
     count = add(count, 1);
     count
@@ -69,7 +69,7 @@ initializer value unless it has an `else` block.
 ```nieve
 struct Window { start: Int, end: Int }
 
-function start_of(_ window: Window) -> Int {
+fn start_of(_ window: Window) -> Int {
     let Window(start:, ..) = window;
     start
 }
@@ -81,7 +81,7 @@ fails, the `else` block runs and must have type `Never`.
 ```nieve
 struct MissingPort {}
 
-function require_port(_ port: Option<Int>) -> Int throws MissingPort {
+fn require_port(_ port: Option<Int>) -> Int throws MissingPort {
     let .Some(value) = port else {
         throw(MissingPort())
     };
@@ -94,7 +94,7 @@ and `else if let`. If there is no `else`, the branch and the whole expression ha
 When using `if let` as a statement, add a semicolon after its closing brace.
 
 ```nieve
-function label(_ configured: Option<Int>, _ defaults: Option<Int>) -> String {
+fn label(_ configured: Option<Int>, _ defaults: Option<Int>) -> String {
     if let .Some(80) = configured {
         "http"
     } else if let .Some(_) = defaults {

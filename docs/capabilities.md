@@ -36,13 +36,13 @@ inspiration for request/response suspension, not a claim that its API forbids ev
 host object reference.
 
 ```text
-function find_user(_ id: Int) -> Option<User> {
+fn find_user(_ id: Int) -> Option<User> {
     let db = replica_database();
     db.find_user(id)
 }
 
 // Inferred:
-// suspend function find_user(_ id: Int) -> Option<User>
+// suspend fn find_user(_ id: Int) -> Option<User>
 // throws DatabaseError
 // requires replica_database;
 ```

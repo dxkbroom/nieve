@@ -1,9 +1,9 @@
-function runtime_literal_source() -> String effects suspend { "value" }
+fn runtime_literal_source() -> String effects suspend { "value" }
 
 literal example(_ source: nv::lang::literals::TextLiteral) -> String {
     runtime_literal_source()
 }
 
-function use_literal() -> String {
+fn use_literal() -> String {
     #:example("s")
 }

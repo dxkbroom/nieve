@@ -261,11 +261,11 @@ fn edits_in_a_checkout_copy_are_analyzed_as_the_bundled_module() {
         #[meta::targets([.Module])]
         pub attribute probe(_ module: ModuleRef);
 
-        function added() -> Int { 1 }
+        fn added() -> Int { 1 }
 
-        function user() -> Int { added() }
+        fn user() -> Int { added() }
 
-        function broken() -> Int { missing_name }
+        fn broken() -> Int { missing_name }
     "#};
     let diagnostics = editor.append(&scope, &text, addition);
     assert_eq!(

@@ -33,7 +33,7 @@ fn topic(expr: &Expr) -> bool {
 
 #[test]
 fn lowers_insertion_topic_method_and_bare_stages() {
-    let inserted = tail("function demo() -> Int { value |> transform(a, b) }");
+    let inserted = tail("fn demo() -> Int { value |> transform(a, b) }");
     let Expr::Pipeline { stage, .. } = inserted else {
         panic!("{inserted:?}");
     };
@@ -43,7 +43,7 @@ fn lowers_insertion_topic_method_and_bare_stages() {
     assert_eq!(arguments.len(), 2);
     assert!(!topic(arguments[0].value.as_ref().unwrap()));
 
-    let explicit = tail("function demo() -> Int { value |> transform(a, $$, b) }");
+    let explicit = tail("fn demo() -> Int { value |> transform(a, $$, b) }");
     let Expr::Pipeline { stage, .. } = explicit else {
         panic!("{explicit:?}");
     };
@@ -54,7 +54,7 @@ fn lowers_insertion_topic_method_and_bare_stages() {
     assert!(topic(arguments[1].value.as_ref().unwrap()));
     assert!(!topic(arguments[0].value.as_ref().unwrap()));
 
-    let method = tail("function demo() -> Int { value |> $$.normalize() }");
+    let method = tail("fn demo() -> Int { value |> $$.normalize() }");
     let Expr::Pipeline { stage, .. } = method else {
         panic!("{method:?}");
     };
@@ -71,7 +71,7 @@ fn lowers_insertion_topic_method_and_bare_stages() {
     assert_eq!(name.text, Name::new("normalize"));
     assert!(topic(base));
 
-    let field = tail("function demo() -> Int { value |> $$.name }");
+    let field = tail("fn demo() -> Int { value |> $$.name }");
     let Expr::Pipeline { stage, .. } = field else {
         panic!("{field:?}");
     };
@@ -81,7 +81,7 @@ fn lowers_insertion_topic_method_and_bare_stages() {
     assert_eq!(name.text, Name::new("name"));
     assert!(topic(base));
 
-    let bare = tail("function demo() -> Int { input |> trim |> lowercase }");
+    let bare = tail("fn demo() -> Int { input |> trim |> lowercase }");
     let Expr::Pipeline { left, stage, .. } = bare else {
         panic!("{bare:?}");
     };
@@ -97,7 +97,7 @@ fn lowers_insertion_topic_method_and_bare_stages() {
     };
     assert_eq!(name.text, Name::new("trim"));
 
-    let nested_topic = tail("function demo() -> Int { load_user() |> compare($$, $$) }");
+    let nested_topic = tail("fn demo() -> Int { load_user() |> compare($$, $$) }");
     let Expr::Pipeline { stage, .. } = nested_topic else {
         panic!("{nested_topic:?}");
     };
@@ -111,7 +111,7 @@ fn lowers_insertion_topic_method_and_bare_stages() {
 
 #[test]
 fn lowers_trailing_lambda_and_method_pipeline_stages() {
-    let lexical = tail("function demo() -> Int { users |> filter { $0.active } }");
+    let lexical = tail("fn demo() -> Int { users |> filter { $0.active } }");
     let Expr::Pipeline { stage, .. } = lexical else {
         panic!("{lexical:?}");
     };
@@ -128,7 +128,7 @@ fn lowers_trailing_lambda_and_method_pipeline_stages() {
     assert_eq!(arguments.len(), 1);
     assert!(matches!(arguments[0].value, Some(Expr::Block(_))));
 
-    let method = tail("function demo() -> Int { users |> $$.filter { $0.active } }");
+    let method = tail("fn demo() -> Int { users |> $$.filter { $0.active } }");
     let Expr::Pipeline { stage, .. } = method else {
         panic!("{method:?}");
     };
@@ -149,7 +149,7 @@ fn lowers_trailing_lambda_and_method_pipeline_stages() {
 #[test]
 fn highlights_pipeline_topics_and_bare_stages() {
     let source = indoc! {"
-        function demo() -> Int { input |> trim |> $$.name }
+        fn demo() -> Int { input |> trim |> $$.name }
     "};
     let parsed = parse_ok(source);
     let highlights = parsed.highlights(source);
@@ -165,7 +165,7 @@ fn highlights_pipeline_topics_and_bare_stages() {
 #[test]
 fn incremental_reparse_inside_a_pipeline_stage() {
     let source = indoc! {"
-        function demo() -> Int { value |> transform(a, $$, b) }
+        fn demo() -> Int { value |> transform(a, $$, b) }
     "};
     let parsed = parse_ok(source);
     let start = source.find("$$").unwrap();

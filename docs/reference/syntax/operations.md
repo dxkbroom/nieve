@@ -19,11 +19,11 @@ A pipeline supplies its left-hand value as the first unlabeled argument. See
 ```nieve
 #![scope::import(nv::op, members: [concat, get])]
 
-function join(_ left: String, _ right: String) -> String {
+fn join(_ left: String, _ right: String) -> String {
     left |> concat(right)
 }
 
-function first(_ values: List<Int>) -> Option<Int> {
+fn first(_ values: List<Int>) -> Option<Int> {
     values |> get(at: 0)
 }
 ```
@@ -50,16 +50,16 @@ pub struct Image {
 }
 
 pub impl imaging::ops::resize for Image {
-    function resize(self, width: Int, height: Int = 600) -> Image {
+    fn resize(self, width: Int, height: Int = 600) -> Image {
         Image(width: width, height: height, dpi: self.dpi)
     }
 
-    function resize(self, square size: Int) -> Image {
+    fn resize(self, square size: Int) -> Image {
         Image(width: size, height: size, dpi: self.dpi)
     }
 }
 
-pub function with_print_density(_ image: Image, dpi: Int) -> Image {
+pub fn with_print_density(_ image: Image, dpi: Int) -> Image {
     Image(width: image.width, height: image.height, dpi: dpi)
 }
 ```
@@ -77,7 +77,7 @@ struct Money {
 }
 
 impl nv::op::add for Money {
-    function add(self, _ rhs: Money) -> Money {
+    fn add(self, _ rhs: Money) -> Money {
         Money(cents: add(self.cents, rhs.cents))
     }
 }
@@ -97,7 +97,7 @@ contribute via the same `impl` syntax. Here is `printing/src/press.nv`.
 #![scope::import(imaging::pixels, as: Pixels)]
 
 pub impl imaging::ops::resize for Pixels::Image {
-    function resize(self, width: Int, dpi: Int = 300) -> Pixels::Image {
+    fn resize(self, width: Int, dpi: Int = 300) -> Pixels::Image {
         self
             |> Pixels::resize(width: width)
             |> Pixels::with_print_density(dpi: dpi)
@@ -115,19 +115,19 @@ select a provider for a single call with `Provider::verb(...)` without activatin
 #![scope::import(printing::press, as: Press)]
 #![scope::operations(Press, members: [resize])]
 
-function for_screen(_ image: Pixels::Image) -> Pixels::Image {
+fn for_screen(_ image: Pixels::Image) -> Pixels::Image {
     image |> Pixels::resize(width: 800)
 }
 
-function for_print(_ image: Pixels::Image) -> Pixels::Image {
+fn for_print(_ image: Pixels::Image) -> Pixels::Image {
     image |> Press::resize(width: 800)
 }
 
-function by_label(_ image: Pixels::Image) -> Pixels::Image {
+fn by_label(_ image: Pixels::Image) -> Pixels::Image {
     image |> resize(width: 800, dpi: default)
 }
 
-function thumbnail(_ image: Pixels::Image) -> Pixels::Image {
+fn thumbnail(_ image: Pixels::Image) -> Pixels::Image {
     image |> resize(square: 512)
 }
 ```
@@ -195,11 +195,11 @@ A type-parameter constraint can name either a trait or an operation:
   both type-check for `T`; a concrete call such as `add(1, 2)` still uses the `Int` overload.
 
 ```nieve
-function max_of<T>(_ a: T, _ b: T) -> T when T: nv::op::Ordered {
+fn max_of<T>(_ a: T, _ b: T) -> T when T: nv::op::Ordered {
     if less_than(a, b) { b } else { a }
 }
 
-function sum_of<T>(_ a: T, _ b: T) -> T when T: add {
+fn sum_of<T>(_ a: T, _ b: T) -> T when T: add {
     a.add(b)
 }
 ```

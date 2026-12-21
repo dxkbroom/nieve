@@ -29,15 +29,15 @@ parameter with a default. This lets you distinguish overloads without copying th
 expression.
 
 ```nieve
-function choose(width: Int, height: Int = 600) -> Int {
+fn choose(width: Int, height: Int = 600) -> Int {
     height
 }
 
-function choose(width: Int, dpi: Int = 300) -> Int {
+fn choose(width: Int, dpi: Int = 300) -> Int {
     dpi
 }
 
-function print_density() -> Int {
+fn print_density() -> Int {
     choose(width: 800, dpi: default)
 }
 ```

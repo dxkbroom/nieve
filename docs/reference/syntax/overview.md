@@ -12,7 +12,7 @@ Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or 
 - [Requirements](requirements.md) covers `requirement` declarations and `requires` clauses.
 - [Declaration documentation](documentation.md) covers attaching Markdown for hover.
 - [Function declarations](function.md), [parameters](parameter.md), and [calls](call.md) cover
-  labels, defaults, result types, effect declarations, and `function(...)` types. A `type` alias may
+  labels, defaults, result types, effect declarations, and `fn(...)` types. A `type` alias may
   name a union or a function type.
 - [Errors and outcomes](errors.md) covers `throw`, `Never`, `try`, `try_report`, `Option`,
   `Result`, and `Report`.
@@ -44,7 +44,7 @@ An `if` expression takes a `Bool` condition. Use `else if` to test another condi
 previous one is false.
 
 ```nieve
-function label(_ early: Bool, _ late: Bool) -> String {
+fn label(_ early: Bool, _ late: Bool) -> String {
     if early {
         "early"
     } else if late {

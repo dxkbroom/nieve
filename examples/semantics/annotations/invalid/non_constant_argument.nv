@@ -1,6 +1,6 @@
 attribute label(_ value: Int);
 
-function next() -> Int effects suspend { 2 }
+fn next() -> Int effects suspend { 2 }
 
 #[label(next())]
-function report() -> Int { 1 }
+fn report() -> Int { 1 }

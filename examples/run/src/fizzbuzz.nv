@@ -2,15 +2,15 @@
 #![scope::import(sys::io, members: [println])]
 #![scope::import(nv::op, members: [multiply, equals])]
 
-function remainder(_ value: Int, _ divisor: Int) -> Int {
+fn remainder(_ value: Int, _ divisor: Int) -> Int {
     subtract(value, multiply(divide(value, divisor), divisor))
 }
 
-function divisible(_ value: Int, by divisor: Int) -> Bool {
+fn divisible(_ value: Int, by divisor: Int) -> Bool {
     equals(remainder(value, divisor), 0)
 }
 
-function say(_ n: Int) -> Unit {
+fn say(_ n: Int) -> Unit {
     if divisible(n, by: 15) {
         println("FizzBuzz")
     } else if divisible(n, by: 3) {
@@ -22,7 +22,7 @@ function say(_ n: Int) -> Unit {
     }
 }
 
-function count(from n: Int, to last: Int) -> Unit {
+fn count(from n: Int, to last: Int) -> Unit {
     if less_than(last, n) {
         ()
     } else {
@@ -31,6 +31,6 @@ function count(from n: Int, to last: Int) -> Unit {
     }
 }
 
-function main() -> Unit {
+fn main() -> Unit {
     count(from: 1, to: 15);
 }

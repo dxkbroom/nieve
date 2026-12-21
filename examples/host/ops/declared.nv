@@ -2,6 +2,6 @@
 #![scope::import(sys::env, members: [var_or])]
 
 /// Uses annotated `sys` operations that `nieve run` implements.
-function main() -> Unit {
+fn main() -> Unit {
     println(var_or("HOME", fallback: "(unset)"));
 }

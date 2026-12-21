@@ -1,7 +1,7 @@
-function required(value: Int) -> Int {
+fn required(value: Int) -> Int {
     value
 }
 
-function sample() -> Int {
+fn sample() -> Int {
     required(value: default)
 }

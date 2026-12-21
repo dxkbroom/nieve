@@ -2,6 +2,6 @@
 #![test::companion(parser)]
 
 #[test]
-function parses_default_port() -> Unit {
+fn parses_default_port() -> Unit {
     assert(true)
 }

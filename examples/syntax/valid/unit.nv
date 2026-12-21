@@ -1,3 +1,3 @@
-function no_value() -> Unit {
+fn no_value() -> Unit {
     ()
 }

@@ -232,7 +232,7 @@ mod tests {
             const second_value = 2;
 
             #[lint::warn(nv::semantic::constant_name)]
-            function sample() -> Int {
+            fn sample() -> Int {
                 const third = first_value;
                 #[lint::allow(nv::semantic::constant_name, reason: #:md("Mirrors a field."))]
                 const fourth = second_value;
@@ -262,10 +262,10 @@ mod tests {
     fn lint_attributes_cannot_name_errors_or_unknown_codes() {
         let analyzed = Analyzed::source(indoc! {r#"
             #[lint::allow(nv::semantic::unknown_name, reason: #:md("Errors stay errors."))]
-            function first() -> Int { missing }
+            fn first() -> Int { missing }
 
             #[lint::deny(nv::semantic::no_such_lint)]
-            function second() -> Int { 2 }
+            fn second() -> Int { 2 }
         "#});
         let codes: Vec<_> = analyzed
             .diagnostics()

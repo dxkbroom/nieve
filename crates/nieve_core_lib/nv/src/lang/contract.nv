@@ -22,10 +22,10 @@ pub enum Outcome {
 pub type TypeTest;
 
 #[compiler::intrinsic("contract.is")]
-pub function is<T>(_ value: ParamRef) -> TypeTest;
+pub fn is<T>(_ value: ParamRef) -> TypeTest;
 
 #[compiler::intrinsic("contract.negated")]
-pub function negated(_ value: ParamRef) -> TypeTest;
+pub fn negated(_ value: ParamRef) -> TypeTest;
 
 #[meta::doc(#:md("Guarantees how often a callback parameter is invoked, and that it cannot escape."))]
 #[compiler::lang("contract_calls_in_place")]

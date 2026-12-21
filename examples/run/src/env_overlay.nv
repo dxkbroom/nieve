@@ -2,7 +2,7 @@
 #![scope::import(sys::io, members: [println])]
 #![scope::import(sys::env, members: [set, unset, get, has, var_or, cwd])]
 
-function main() -> Unit {
+fn main() -> Unit {
     set("NIEVE_DEMO", "overlay");
     println(has("NIEVE_DEMO"));
     println(var_or("NIEVE_DEMO", fallback: "(missing)"));

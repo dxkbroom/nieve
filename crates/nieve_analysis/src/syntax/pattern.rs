@@ -201,7 +201,7 @@ mod tests {
             let marked = formatdoc! {r#"
                 enum A {{ Shared, Alpha }}
                 enum B {{ Shared, Beta }}
-                function example(_ value: A | B) -> Int {{
+                fn example(_ value: A | B) -> Int {{
                     match value {{
                         .Alpha -> 1,
                         {query}
@@ -239,7 +239,7 @@ mod tests {
         ] {
             let marked = formatdoc! {r#"
                 enum Event {{ Started, Moved {{ x: Int, y: Int }} }}
-                function example(_ event: Event) -> Int {{
+                fn example(_ event: Event) -> Int {{
                     match event {{
                         {arm}
                     }}

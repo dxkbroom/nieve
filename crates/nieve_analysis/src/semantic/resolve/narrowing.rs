@@ -411,10 +411,10 @@ mod tests {
     #[test]
     fn the_bundled_negation_contract_swaps_both_refinements() {
         let source = indoc! {r#"
-            function text(_ value: Int | String) -> String {
+            fn text(_ value: Int | String) -> String {
                 if not(is<Int>(value)) { value } else { "integer" }
             }
-            function number(_ value: Int | String) -> Int {
+            fn number(_ value: Int | String) -> Int {
                 if not(is<Int>(value)) { 0 } else { value }
             }
         "#};
@@ -424,8 +424,8 @@ mod tests {
     #[test]
     fn assignment_and_escaping_lambdas_discard_narrowing_of_var() {
         let source = indoc! {r#"
-            function save(_ read: function() -> Int) -> Unit {}
-            function check(_ initial: Int | String) -> Unit {
+            fn save(_ read: fn() -> Int) -> Unit {}
+            fn check(_ initial: Int | String) -> Unit {
                 var value = initial;
                 if is<Int>(value) {
                     save { value };
@@ -445,8 +445,8 @@ mod tests {
             struct User { name: String }
             struct Guest {}
             #[contract::implies(when: .Returned(true), condition: is<User>(visitor))]
-            function member(_ visitor: User | Guest) -> Bool { is<User>(visitor) }
-            function incorrect(_ visitor: User | Guest) -> String {
+            fn member(_ visitor: User | Guest) -> Bool { is<User>(visitor) }
+            fn incorrect(_ visitor: User | Guest) -> String {
                 if member(visitor) { "member" } else { visitor.name }
             }
         "#};

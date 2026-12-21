@@ -39,7 +39,7 @@ pub enum Command {
     Sync(Sync),
 }
 
-function main(output: Output, _ command: Command) -> Unit {
+fn main(output: Output, _ command: Command) -> Unit {
     println(output.quiet);
     match command {
         .Config(args) -> {

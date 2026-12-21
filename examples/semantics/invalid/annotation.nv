@@ -1,4 +1,4 @@
 #[meta::doc("plain string")]
-function sample() -> Int {
+fn sample() -> Int {
     1
 }

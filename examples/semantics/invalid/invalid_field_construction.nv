@@ -1,4 +1,4 @@
-function sample() -> Int {
+fn sample() -> Int {
     Self { offset: 1 };
     1
 }

@@ -1,4 +1,4 @@
-function burn(_ depth: Int) -> Unit {
+fn burn(_ depth: Int) -> Unit {
     if less_than(0, depth) {
         let next = subtract(depth, 1);
         burn(next);
@@ -6,6 +6,6 @@ function burn(_ depth: Int) -> Unit {
     }
 }
 
-function main() -> Unit {
+fn main() -> Unit {
     burn(28);
 }

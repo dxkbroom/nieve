@@ -3,6 +3,6 @@ enum Slot<T> {
     Filled(T),
 }
 
-function sample() -> Slot<Int> {
+fn sample() -> Slot<Int> {
     Slot::Filled(7)
 }

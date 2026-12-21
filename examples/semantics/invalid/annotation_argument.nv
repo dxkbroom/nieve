@@ -2,4 +2,4 @@
 attribute rank(_ value: Int);
 
 #[rank("first", "second")]
-function count() -> Int { 4 }
+fn count() -> Int { 4 }

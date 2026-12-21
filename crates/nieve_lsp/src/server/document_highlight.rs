@@ -50,8 +50,8 @@ mod tests {
 
     const URI: &str = "file:///document_highlight.nv";
     const TEXT: &str = "\
-function target(label value: Int) -> Int { value }
-function main() -> Int { target(label: 1) }";
+fn target(label value: Int) -> Int { value }
+fn main() -> Int { target(label: 1) }";
 
     fn documents() -> Documents {
         let mut documents = Documents::default();
@@ -86,38 +86,38 @@ function main() -> Int { target(label: 1) }";
     #[test]
     fn document_highlights_mark_the_declaration_as_write_and_uses_as_read() {
         assert_eq!(
-            highlights(1, 27),
+            highlights(1, 21),
             json!([
                 {
                     "range": {
-                        "start": { "line": 0, "character": 9 },
-                        "end": { "line": 0, "character": 15 },
+                        "start": { "line": 0, "character": 3 },
+                        "end": { "line": 0, "character": 9 },
                     },
                     "kind": 3,
                 },
                 {
                     "range": {
-                        "start": { "line": 1, "character": 25 },
-                        "end": { "line": 1, "character": 31 },
+                        "start": { "line": 1, "character": 19 },
+                        "end": { "line": 1, "character": 25 },
                     },
                     "kind": 2,
                 },
             ])
         );
         assert_eq!(
-            highlights(0, 23),
+            highlights(0, 17),
             json!([
                 {
                     "range": {
-                        "start": { "line": 0, "character": 22 },
-                        "end": { "line": 0, "character": 27 },
+                        "start": { "line": 0, "character": 16 },
+                        "end": { "line": 0, "character": 21 },
                     },
                     "kind": 3,
                 },
                 {
                     "range": {
-                        "start": { "line": 0, "character": 43 },
-                        "end": { "line": 0, "character": 48 },
+                        "start": { "line": 0, "character": 37 },
+                        "end": { "line": 0, "character": 42 },
                     },
                     "kind": 2,
                 },

@@ -9,7 +9,7 @@ attribute describes(
 
 #[describes(nv::text, types: [String, Markdown], members: [], parameter: value,
     lint: nv::semantic::unreachable_code)]
-function inspect(_ value: Int) -> Int { value }
+fn inspect(_ value: Int) -> Int { value }
 
 struct Tile {
     width: Int,
@@ -18,4 +18,4 @@ struct Tile {
 attribute records(_ category: TypeRef);
 
 #[records(Tile)]
-function count() -> Int { 4 }
+fn count() -> Int { 4 }

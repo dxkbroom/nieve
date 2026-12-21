@@ -48,7 +48,7 @@ fn module_text(module: usize, parameter: &str, literal: usize) -> String {
         };
         let _ = writeln!(
             text,
-            "pub function m{module}_f{function}({parameter}: Int) -> Int {{\n    \
+            "pub fn m{module}_f{function}({parameter}: Int) -> Int {{\n    \
              let local = shared_rule(value: {parameter});\n    \
              add(shared_rule(value: local), {literal})\n}}\n"
         );
@@ -57,9 +57,9 @@ fn module_text(module: usize, parameter: &str, literal: usize) -> String {
 }
 
 fn shared_text(extra: bool) -> String {
-    let mut text = String::from("pub function shared_rule(value: Int) -> Int {\n    value\n}\n");
+    let mut text = String::from("pub fn shared_rule(value: Int) -> Int {\n    value\n}\n");
     if extra {
-        text.push_str("\npub function shared_extra(value: Int) -> Int {\n    value\n}\n");
+        text.push_str("\npub fn shared_extra(value: Int) -> Int {\n    value\n}\n");
     }
     text
 }
@@ -249,7 +249,7 @@ impl Bench {
 
     /// After a warm session, apply one append item and compare `package_scope` to full check.
     fn append_scope_vs_check(&mut self, path: &VfsPath, offset: usize) -> (Sample, Sample) {
-        let item = "pub function probe_scope_attrib() -> Int { 1 }\n\n";
+        let item = "pub fn probe_scope_attrib() -> Int { 1 }\n\n";
         let edit = Edit {
             offset,
             before: "",
@@ -365,7 +365,7 @@ fn first_hover_report() {
 /// reference. The remaining bodies exercise ordinary parameter and operator resolution.
 fn large_text(functions: usize) -> String {
     let mut text = String::from(indoc! {r#"
-        pub function seed() -> Int {
+        pub fn seed() -> Int {
             0
         }
 
@@ -373,7 +373,7 @@ fn large_text(functions: usize) -> String {
     for function in 1..functions {
         let result = if function <= 3 { "seed()" } else { "0" };
         text.push_str(&formatdoc! {r#"
-            pub function f{function}(input: Int) -> Int {{
+            pub fn f{function}(input: Int) -> Int {{
                 let local = add(input, 1);
                 add(local, {result})
             }}
@@ -388,7 +388,7 @@ fn large_interpolation_text(functions: usize) -> String {
     let mut text = String::new();
     for function in 0..functions {
         text.push_str(&formatdoc! {r#"
-            pub function f{function}(input: Int) -> String {{
+            pub fn f{function}(input: Int) -> String {{
                 let local = add(input, 1);
                 "a \(input) b \(local, width: 4) c \({function})"
             }}
@@ -490,7 +490,7 @@ impl Bench {
         let mut final_bodies = BTreeSet::new();
         let samples = (0..RUNS)
             .map(|run| {
-                let item = format!("pub function probe_{label}_{run}() -> Int {{ 1 }}\n\n");
+                let item = format!("pub fn probe_{label}_{run}() -> Int {{ 1 }}\n\n");
                 let edit = Edit {
                     offset,
                     before: "",
@@ -710,9 +710,7 @@ fn large_file_report() {
                  ({share:.0}% in package_scope); per-function diagnostics projection dominates check"
             );
         }
-        let middle_offset = source
-            .find(&format!("pub function f{}(", functions / 2))
-            .unwrap();
+        let middle_offset = source.find(&format!("pub fn f{}(", functions / 2)).unwrap();
         let mut append = None;
         let mut prepend = None;
         let mut middle_samples = None;

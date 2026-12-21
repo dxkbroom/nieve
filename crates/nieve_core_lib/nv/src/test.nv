@@ -49,41 +49,41 @@ pub attribute companion(_ module: ModuleRef);
 
 #[meta::doc(#:md("Fails the test when `condition` is false. On failure the runner prints the condition's source and, for a call, each operand's `Debug` form."))]
 #[compiler::intrinsic("test.assert")]
-pub function assert(_ condition: Bool) -> Unit;
+pub fn assert(_ condition: Bool) -> Unit;
 
 #[meta::doc(#:md("Fails the test when `condition` is false, with a message."))]
 #[compiler::intrinsic("test.assert")]
-pub function assert(_ condition: Bool, _ message: String) -> Unit;
+pub fn assert(_ condition: Bool, _ message: String) -> Unit;
 
 #[meta::doc(#:md("Fails the test when `actual` is not equal to `expected`. Needs `Equatable` and `Debug`; the reporter prints both operands and a line diff for long strings and collections."))]
 #[compiler::intrinsic("test.assert_eq")]
-pub function assert_eq<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
+pub fn assert_eq<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
 
 #[meta::doc(#:md("Fails the test when `actual` equals `expected`. Needs `Equatable` and `Debug`."))]
 #[compiler::intrinsic("test.assert_ne")]
-pub function assert_ne<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
+pub fn assert_ne<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
 
 #[meta::doc(#:md("Records a soft failure when `condition` is false and continues. Soft failures fail the test at the end."))]
 #[compiler::intrinsic("test.check")]
-pub function check(_ condition: Bool) -> Unit;
+pub fn check(_ condition: Bool) -> Unit;
 
 #[meta::doc(#:md("Records a soft failure when `condition` is false, with a message, and continues."))]
 #[compiler::intrinsic("test.check")]
-pub function check(_ condition: Bool, _ message: String) -> Unit;
+pub fn check(_ condition: Bool, _ message: String) -> Unit;
 
 #[meta::doc(#:md("Records a soft failure when `actual` is not equal to `expected` and continues. Needs `Equatable` and `Debug`."))]
 #[compiler::intrinsic("test.check_eq")]
-pub function check_eq<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
+pub fn check_eq<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
 
 #[meta::doc(#:md("Records a soft failure when `actual` equals `expected` and continues. Needs `Equatable` and `Debug`."))]
 #[compiler::intrinsic("test.check_ne")]
-pub function check_ne<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
+pub fn check_ne<T>(_ actual: T, _ expected: T) -> Unit when T: nv::op::Equatable, T: Debug;
 
 #[meta::doc(#:md("Fails the test immediately with `message`."))]
 #[compiler::intrinsic("test.fail")]
-pub function fail(_ message: String) -> Never;
+pub fn fail(_ message: String) -> Never;
 
 #[meta::doc(#:md("Runs `body` and returns the typed error it throws. Fails the test when `body` returns normally."))]
 #[compiler::intrinsic("test.expect_throws")]
 #[contract::calls_in_place(body, count: .ExactlyOnce)]
-pub function expect_throws<T, effect E>(_ body: function() -> T effects E) -> errors_of(E);
+pub fn expect_throws<T, effect E>(_ body: fn() -> T effects E) -> errors_of(E);

@@ -823,35 +823,35 @@ mod tests {
         let cases = [
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let slot: Slot<Int> = .¦\n\
                  }",
                 &["Empty", "Filled"][..],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let slot: Slot<Int> = .Em¦\n\
                  }",
                 &["Empty"],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let slot: Slot = .¦\n\
                  }",
                 &["Empty", "Filled"],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      .¦\n\
                  }",
                 &["Empty", "Filled"],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let slot: Slot<Int> = .¦;\n\
                      slot\n\
                  }",
@@ -882,42 +882,42 @@ mod tests {
         let cases = [
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let whoami: Slot = ¦\n\
                  }",
                 &[".Empty", ".Filled", "Slot"][..],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let whoami: Slot<Int> = ¦\n\
                  }",
                 &[".Empty", ".Filled", "Slot"][..],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      ¦\n\
                  }",
                 &[".Empty", ".Filled", "Slot"][..],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let whoami: Slot<Int> = .Em¦\n\
                  }",
                 &["Empty"][..],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let whoami: Slot<Int> = Slot::¦\n\
                  }",
                 &["Empty", "Filled"][..],
             ),
             (
                 "enum Slot<T> { Empty, Filled(T), }\n\
-                 function sample() -> Slot<Int> {\n\
+                 fn sample() -> Slot<Int> {\n\
                      let whoami: Slot<Int> = S¦\n\
                  }",
                 &["Slot"][..],
@@ -944,7 +944,7 @@ mod tests {
     fn inserts_payload_parens_for_enum_variants() {
         let marked = "\
 enum Slot<T> { Empty, Filled(T), }
-function sample() -> Slot<Int> {
+fn sample() -> Slot<Int> {
     let whoami: Slot<Int> = ¦
 }";
         let offset = marked.find('¦').unwrap();
@@ -966,7 +966,7 @@ function sample() -> Slot<Int> {
     fn still_completes_struct_names_in_expressions() {
         let marked = "\
 struct Point { x: Int, y: Int }
-function sample() -> Point {
+fn sample() -> Point {
     let point: Point = ¦
 }";
         let offset = marked.find('¦').unwrap();
@@ -985,18 +985,18 @@ function sample() -> Point {
         for marked in [
             indoc::indoc! {r#"
                 struct Point { x: Int }
-                function pick(_ point: Point) -> Int {
+                fn pick(_ point: Point) -> Int {
                     match point { Point(x:) -> x¦ }
                 }
             "#},
             indoc::indoc! {r#"
                 struct Point { x: Int }
-                function pick(_ point: Point) -> Int {
+                fn pick(_ point: Point) -> Int {
                     match point { Point(x:) -> ¦ }
                 }
             "#},
             indoc::indoc! {r#"
-                function pick() -> function(_ value: Int) -> Int {
+                fn pick() -> fn(_ value: Int) -> Int {
                     { value -> v¦ }
                 }
             "#},
@@ -1020,13 +1020,13 @@ function sample() -> Point {
     fn completing_a_variant_keeps_its_existing_arguments() {
         for marked in [
             indoc::indoc! {r#"
-                function pick() -> Option<Int> { .So¦me(1) }
+                fn pick() -> Option<Int> { .So¦me(1) }
             "#},
             indoc::indoc! {r#"
-                function pick() -> Option<Int> { Option::So¦me(1) }
+                fn pick() -> Option<Int> { Option::So¦me(1) }
             "#},
             indoc::indoc! {r#"
-                function pick(_ value: Option<Int>) -> Int {
+                fn pick(_ value: Option<Int>) -> Int {
                     match value { .So¦me(number) -> number, .None -> 0 }
                 }
             "#},
@@ -1054,22 +1054,19 @@ function sample() -> Point {
         let declarations = indoc::indoc! {r#"
             trait Source<T> {
                 effect Read;
-                function read(self) -> T effects Read;
+                fn read(self) -> T effects Read;
             }
         "#};
         for (example, expected) in [
             (
-                "function get<S>(_ source: S) -> Int effects S::Read when S: Source<Int> { source.r¦ }",
+                "fn get<S>(_ source: S) -> Int effects S::Read when S: Source<Int> { source.r¦ }",
                 "read",
             ),
+            ("fn get(_ source: Source<Int>) -> Int { source.r¦ }", "read"),
+            ("fn get<T>(_ value: T) -> T¦ { value }", "T"),
+            ("fn get<T>() -> So¦ { return; }", "Source"),
             (
-                "function get(_ source: Source<Int>) -> Int { source.r¦ }",
-                "read",
-            ),
-            ("function get<T>(_ value: T) -> T¦ { value }", "T"),
-            ("function get<T>() -> So¦ { return; }", "Source"),
-            (
-                "function get<S>(_ source: S) -> Int effects S::R¦ when S: Source<Int> { source.read() }",
+                "fn get<S>(_ source: S) -> Int effects S::R¦ when S: Source<Int> { source.read() }",
                 "Read",
             ),
         ] {
@@ -1098,10 +1095,10 @@ function sample() -> Point {
         let source = indoc::indoc! {r#"
             trait Source {
                 effect Read;
-                function read(self) -> Int effects Read;
+                fn read(self) -> Int effects Read;
             }
 
-            function get<S>(_ source: S) -> Int effects S::Read when S: Source {
+            fn get<S>(_ source: S) -> Int effects S::Read when S: Source {
                 source.read()
             }
         "#};
@@ -1116,7 +1113,7 @@ function sample() -> Point {
     #[test]
     fn completes_and_hovers_enclosing_loop_labels() {
         let source = indoc::indoc! {r#"
-            function run() -> Unit {
+            fn run() -> Unit {
                 outer: while true {
                     while true {
                         continue outer;
@@ -1144,12 +1141,12 @@ function sample() -> Point {
     fn completes_and_hovers_typed_entry_fields() {
         for marked in [
             indoc::indoc! {r#"
-                function quota(_ entry: Entry<String, Int>) -> Int {
+                fn quota(_ entry: Entry<String, Int>) -> Int {
                     entry.¦value
                 }
             "#},
             indoc::indoc! {r#"
-                function quota(_ counts: IndexMap<String, Int>) -> Int {
+                fn quota(_ counts: IndexMap<String, Int>) -> Int {
                     for entry in counts {
                         return entry.¦value;
                     }
@@ -1168,9 +1165,9 @@ function sample() -> Point {
                 [
                     "let key: String",
                     "let value: Int",
-                    "function debug<K, V>(_ self: Entry<K, V>, into var out: DebugWriter) -> Unit",
-                    "function equals<K, V>(_ self: Entry<K, V>, _ rhs: Entry<K, V>) -> Bool",
-                    "function hash<K, V>(_ self: Entry<K, V>, into var hasher: Hasher) -> Unit",
+                    "fn debug<K, V>(_ self: Entry<K, V>, into var out: DebugWriter) -> Unit",
+                    "fn equals<K, V>(_ self: Entry<K, V>, _ rhs: Entry<K, V>) -> Bool",
+                    "fn hash<K, V>(_ self: Entry<K, V>, into var hasher: Hasher) -> Unit",
                 ]
             );
             let (_, hover) = analyzed
@@ -1185,15 +1182,15 @@ function sample() -> Point {
     fn type_slots_offer_only_types() {
         let cases = [
             "struct Failed {}\n\
-             function fail() -> ¦ {\n\
+             fn fail() -> ¦ {\n\
              }\n",
             "struct Failed {}\n\
-             function fail() -> Int throws ¦ {\n\
+             fn fail() -> Int throws ¦ {\n\
                  throw(Failed())\n\
              }\n",
             "struct Failed {}\n\
              struct Other {}\n\
-             function fail() -> Int throws Failed | ¦ {\n\
+             fn fail() -> Int throws Failed | ¦ {\n\
                  throw(Failed())\n\
              }\n",
         ];
@@ -1231,7 +1228,7 @@ function sample() -> Point {
 
         let marked = "\
 struct Failed {}
-function fail() -> F¦ {
+fn fail() -> F¦ {
 }
 ";
         let offset = marked.find('¦').unwrap();

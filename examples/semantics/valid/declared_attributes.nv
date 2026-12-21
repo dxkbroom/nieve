@@ -7,13 +7,13 @@ attribute label(_ number: Int);
 pub const LABEL: String = "tiles";
 
 #[label(LABEL)]
-function count() -> Int { 4 }
+fn count() -> Int { 4 }
 
 #[label(8)]
-function limit() -> Int { 8 }
+fn limit() -> Int { 8 }
 
 #[meta::targets([.Function])]
 attribute indexed();
 
 #[indexed]
-function start() -> Unit { () }
+fn start() -> Unit { () }

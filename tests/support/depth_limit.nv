@@ -1,7 +1,7 @@
-function recurse(_ n: Int) -> Int {
+fn recurse(_ n: Int) -> Int {
     add(1, recurse(add(n, 1)))
 }
 
-function main() -> Int {
+fn main() -> Int {
     recurse(0)
 }

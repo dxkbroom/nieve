@@ -1,8 +1,8 @@
-function increment(_ var amount: Int) -> Unit {
+fn increment(_ var amount: Int) -> Unit {
     amount = add(amount, 1);
 }
 
-function bad_call() -> Unit {
+fn bad_call() -> Unit {
     var amount = 0;
     increment(amount);
     let action = increment($);

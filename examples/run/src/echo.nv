@@ -2,7 +2,7 @@
 #![scope::import(sys::io, members: [println])]
 #![scope::import(nv::op, members: [concat])]
 
-function main(_ message: String, loud: Bool = false, times: Int = 1) -> Unit {
+fn main(_ message: String, loud: Bool = false, times: Int = 1) -> Unit {
     let text = if loud {
         concat(message, "!")
     } else {

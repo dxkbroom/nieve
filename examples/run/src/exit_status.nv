@@ -1,7 +1,7 @@
 // A `main` that returns `Int` sets the process exit status.
 #![scope::import(sys::io, members: [eprintln])]
 
-function main() -> Int {
+fn main() -> Int {
     eprintln("exiting with status 3");
     3
 }

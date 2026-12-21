@@ -3,5 +3,5 @@ pub operation lookup;
 struct Table<K> {}
 
 impl<K> lookup for Table<K> when K: nv::op::Hashable {
-    function lookup(self) -> Unit { () }
+    fn lookup(self) -> Unit { () }
 }

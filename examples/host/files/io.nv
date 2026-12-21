@@ -9,6 +9,6 @@ pub struct Config {
     path: String,
 }
 
-pub function read_file(_ path: String) -> String throws ConfigError;
+pub fn read_file(_ path: String) -> String throws ConfigError;
 
-pub function parse_config(_ text: String) -> Config throws ConfigError;
+pub fn parse_config(_ text: String) -> Config throws ConfigError;

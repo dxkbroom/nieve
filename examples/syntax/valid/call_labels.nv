@@ -1,7 +1,7 @@
-function greet(to name: String) -> String {
+fn greet(to name: String) -> String {
     name
 }
 
-function sample() -> String {
+fn sample() -> String {
     greet(to: "snow")
 }

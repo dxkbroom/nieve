@@ -145,23 +145,22 @@ mod tests {
 
     #[test]
     fn suggests_only_public_imports_that_resolve_the_call() {
-        let source =
-            "// Listener configuration\r\nfunction listener() -> Int { port(number: 443) }";
+        let source = "// Listener configuration\r\nfn listener() -> Int { port(number: 443) }";
         let mut analyzed = Analyzed::package(
             &[
                 ("/app/package.nv", "#![project::package(app)]"),
                 ("/app/src/main.nv", source),
                 (
                     "/app/src/network/port.nv",
-                    "pub function port(number: Int) -> Int { number }",
+                    "pub fn port(number: Int) -> Int { number }",
                 ),
                 (
                     "/app/src/private.nv",
-                    "function port(number: Int) -> Int { number }",
+                    "fn port(number: Int) -> Int { number }",
                 ),
                 (
                     "/app/src/other.nv",
-                    "pub function port(_ number: Int) -> Int { number }",
+                    "pub fn port(_ number: Int) -> Int { number }",
                 ),
             ],
             "/app",
@@ -173,7 +172,7 @@ mod tests {
             analysis.import_fixes(&sources, &mut analyzed.speculation(), main, cursor..cursor);
         assert_eq!(fixes.len(), 1);
         assert_eq!(fixes[0].module, "network::port");
-        assert_eq!(fixes[0].offset, source.find("function").unwrap());
+        assert_eq!(fixes[0].offset, source.find("fn").unwrap());
         assert_eq!(
             fixes[0].insertion,
             "#![scope::import(network::port, members: [port])]\r\n\r\n"

@@ -6,7 +6,7 @@ pub struct RetryPolicy {
 }
 
 // Use a tenth of the request deadline as the initial retry delay.
-pub function request_policy(
+pub fn request_policy(
     _ deadline_ms: Int,
     delay_ms: Int = divide(deadline_ms, 10),
     max_attempts: Int = 3

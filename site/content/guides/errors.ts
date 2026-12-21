@@ -2,19 +2,19 @@ import type { Guide } from './model.ts';
 
 const missingPort = `struct MissingPort {}
 
-function require_port(_ port: Option<Int>) -> Int throws MissingPort {
+fn require_port(_ port: Option<Int>) -> Int throws MissingPort {
     port.or_throw(MissingPort())
 }`;
 
 const missingLabel = `struct MissingLabel {}
 
-function require_label(_ label: Option<String>) -> String throws MissingLabel {
+fn require_label(_ label: Option<String>) -> String throws MissingLabel {
     label.or_throw(MissingLabel())
 }`;
 
 const validation = `struct InvalidPort { value: Int }
 
-function validate_port(_ port: Int) -> Int throws InvalidPort {
+fn validate_port(_ port: Int) -> Int throws InvalidPort {
     if less_than(port, 1) { throw(InvalidPort(value: port)) } else { port }
 }`;
 
@@ -33,7 +33,7 @@ export const errors: Guide = {
         examples: [
           {
             id: 'outcome-port-fallback', label: 'Use a default',
-            code: `function configured(_ port: Option<Int>) -> Int {
+            code: `fn configured(_ port: Option<Int>) -> Int {
     port.unwrap_or(443)
 }`,
             explanation: 'The contract returns an `Int`. The fallback supplies a value for `.None`.',
@@ -43,7 +43,7 @@ export const errors: Guide = {
             id: 'outcome-port-required', label: 'Propagate the error',
             code: `${missingPort}
 
-function configured(_ port: Option<Int>) -> Int throws MissingPort {
+fn configured(_ port: Option<Int>) -> Int throws MissingPort {
     require_port(port)
 }`,
             explanation: 'A value comes back as an `Int`. A missing value can escape as a `MissingPort` error.',
@@ -53,7 +53,7 @@ function configured(_ port: Option<Int>) -> Int throws MissingPort {
             id: 'outcome-port-result', label: 'Return a Result',
             code: `${missingPort}
 
-function configured(_ port: Option<Int>) -> Result<Int, MissingPort> {
+fn configured(_ port: Option<Int>) -> Result<Int, MissingPort> {
     try { require_port(port) }
 }`,
             explanation: '`try` takes the deferred action and puts its error in the result type.',
@@ -72,7 +72,7 @@ function configured(_ port: Option<Int>) -> Result<Int, MissingPort> {
         examples: [
           {
             id: 'outcome-label-fallback', label: 'Use a default',
-            code: `function display(_ label: Option<String>) -> String {
+            code: `fn display(_ label: Option<String>) -> String {
     label.unwrap_or("unknown")
 }`,
             explanation: 'The fallback handles the absent label at this boundary.',
@@ -82,7 +82,7 @@ function configured(_ port: Option<Int>) -> Result<Int, MissingPort> {
             id: 'outcome-label-required', label: 'Propagate the error',
             code: `${missingLabel}
 
-function display(_ label: Option<String>) -> String throws MissingLabel {
+fn display(_ label: Option<String>) -> String throws MissingLabel {
     require_label(label)
 }`,
             explanation: '`MissingLabel` is part of the function’s thrown set.',
@@ -92,7 +92,7 @@ function display(_ label: Option<String>) -> String throws MissingLabel {
             id: 'outcome-label-result', label: 'Return a Result',
             code: `${missingLabel}
 
-function display(_ label: Option<String>) -> Result<String, MissingLabel> {
+fn display(_ label: Option<String>) -> Result<String, MissingLabel> {
     try(require_label(label))
 }`,
             explanation: 'The special `try` form defers the call and puts its error in the result.',
@@ -135,7 +135,7 @@ function display(_ label: Option<String>) -> Result<String, MissingLabel> {
             id: 'outcome-throws-inferred', label: 'Infer the error',
             code: `${validation}
 
-function configured(_ port: Int) -> Int {
+fn configured(_ port: Int) -> Int {
     validate_port(port)
 }`,
             explanation: 'The checker infers `InvalidPort` from the call.',
@@ -146,7 +146,7 @@ function configured(_ port: Int) -> Int {
 
 struct MissingPort {}
 
-function configured(_ port: Option<Int>) -> Int throws InvalidPort | MissingPort {
+fn configured(_ port: Option<Int>) -> Int throws InvalidPort | MissingPort {
     validate_port(port.or_throw(MissingPort()))
 }`,
             explanation: 'One operation can throw for an absent value and the other for an invalid value. The union permits both.',
@@ -155,7 +155,7 @@ function configured(_ port: Option<Int>) -> Int throws InvalidPort | MissingPort
             id: 'outcome-throws-never', label: 'Require no escaping errors',
             code: `${validation}
 
-function configured(_ port: Int) -> Int throws Never {
+fn configured(_ port: Int) -> Int throws Never {
     validate_port(port)
 }`,
             explanation: '`validate_port` can throw `InvalidPort`. Either let that type escape or handle it before returning.',
@@ -180,11 +180,11 @@ function configured(_ port: Int) -> Int throws Never {
             id: 'outcome-result-map', label: 'Map the success value',
             code: `struct MissingPort {}
 
-function label(_ port: Int) -> String {
+fn label(_ port: Int) -> String {
     if less_than(port, 1024) { "system" } else { "user" }
 }
 
-function classified(_ value: Result<Int, MissingPort>) -> Result<String, MissingPort> {
+fn classified(_ value: Result<Int, MissingPort>) -> Result<String, MissingPort> {
     value.map(label)
 }`,
             explanation: '`map` changes the success payload from `Int` to `String`. The error type stays `MissingPort`.',
@@ -194,11 +194,11 @@ function classified(_ value: Result<Int, MissingPort>) -> Result<String, Missing
             code: `struct MissingPort {}
 struct LoadFailed { reason: String }
 
-function translate(_ error: MissingPort) -> LoadFailed {
+fn translate(_ error: MissingPort) -> LoadFailed {
     LoadFailed(reason: "port is missing")
 }
 
-function reported(_ value: Result<Int, MissingPort>) -> Result<Int, LoadFailed> {
+fn reported(_ value: Result<Int, MissingPort>) -> Result<Int, LoadFailed> {
     value.map_err(translate)
 }`,
             explanation: '`map_err` changes the error type while preserving the integer success type.',
@@ -207,7 +207,7 @@ function reported(_ value: Result<Int, MissingPort>) -> Result<Int, LoadFailed> 
             id: 'outcome-result-throw', label: 'Propagate the stored error',
             code: `struct MissingPort {}
 
-function require(_ value: Result<Int, MissingPort>) -> Int throws MissingPort {
+fn require(_ value: Result<Int, MissingPort>) -> Int throws MissingPort {
     value.or_throw()
 }`,
             explanation: 'The error that was in the result becomes a typed effect of the caller.',
@@ -230,7 +230,7 @@ function require(_ value: Result<Int, MissingPort>) -> Int throws MissingPort {
             id: 'outcome-capture-plain', label: 'Collect the error',
             code: `${validation}
 
-function checked(_ port: Int) -> Result<Int, InvalidPort> {
+fn checked(_ port: Int) -> Result<Int, InvalidPort> {
     try(validate_port(port))
 }`,
             explanation: 'The result carries the original `InvalidPort` value on its error side.',
@@ -241,11 +241,11 @@ function checked(_ port: Int) -> Result<Int, InvalidPort> {
 
 struct StartupFailed {}
 
-function checked(_ port: Int) -> Result<Int, Report<InvalidPort>> {
+fn checked(_ port: Int) -> Result<Int, Report<InvalidPort>> {
     try_report { validate_port(port) }
 }
 
-function startup(_ report: Report<InvalidPort>) -> Report<StartupFailed> {
+fn startup(_ report: Report<InvalidPort>) -> Report<StartupFailed> {
     report.attach("loading configuration").change_context(StartupFailed())
 }`,
             explanation: 'The error side is a `Report<InvalidPort>`. The next boundary can attach detail and change its context.',

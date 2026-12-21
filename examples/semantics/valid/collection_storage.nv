@@ -1,7 +1,7 @@
 #![scope::import(nv::op, members: [get])]
 #![scope::import(nv::op, types: [Equatable, Hashable])]
 
-function samples() -> Unit {
+fn samples() -> Unit {
     let delays = [100, 250, 250];
     let counts = ["timeout": 2, "retry": 1];
     let unique = Set [100, 250, 250];
@@ -16,7 +16,7 @@ function samples() -> Unit {
     let contextual: Deque<Int> = Deque [];
 }
 
-function total(_ values: Collection<Int>) -> Int {
+fn total(_ values: Collection<Int>) -> Int {
     var sum = 0;
     for value in values {
         sum = add(sum, value);
@@ -24,23 +24,23 @@ function total(_ values: Collection<Int>) -> Int {
     sum
 }
 
-function first_or_zero(_ values: List<Int>) -> Int {
+fn first_or_zero(_ values: List<Int>) -> Int {
     values.get(at: 0).unwrap_or(0)
 }
 
-function pipeline(_ values: List<Int>) -> Option<Int> {
+fn pipeline(_ values: List<Int>) -> Option<Int> {
     values |> get(at: 0)
 }
 
-function knows(_ seen: Set<String>, _ name: String) -> Bool {
+fn knows(_ seen: Set<String>, _ name: String) -> Bool {
     seen.contains(name)
 }
 
-function retry_count(_ counts: Map<String, Int>) -> Int {
+fn retry_count(_ counts: Map<String, Int>) -> Int {
     counts.get("retry").unwrap_or(0)
 }
 
-function total_static<C>(_ values: C) -> Int when C: Collection<Int> {
+fn total_static<C>(_ values: C) -> Int when C: Collection<Int> {
     var sum = 0;
     for value in values {
         sum = add(sum, value);
@@ -48,7 +48,7 @@ function total_static<C>(_ values: C) -> Int when C: Collection<Int> {
     sum
 }
 
-function busiest(_ counts: Map<String, Int>) -> String {
+fn busiest(_ counts: Map<String, Int>) -> String {
     var best = "";
     var most = 0;
     for Entry(key:, value:) in counts {
@@ -60,7 +60,7 @@ function busiest(_ counts: Map<String, Int>) -> String {
     best
 }
 
-function run() -> Int {
+fn run() -> Int {
     var delays = [100, 250];
     delays.push(500);
     let ordered = Deque [5, 6];
@@ -68,11 +68,11 @@ function run() -> Int {
     add(add(total(delays), total_static(ordered)), first_or_zero(ordered))
 }
 
-function fingerprint(_ key: String) -> UInt {
+fn fingerprint(_ key: String) -> UInt {
     nv::op::hash_of(key)
 }
 
-function concrete_iteration(_ values: Vec<Int>) -> Int {
+fn concrete_iteration(_ values: Vec<Int>) -> Int {
     var count = 0;
     for _ in values {
         count = add(count, 1);
@@ -85,25 +85,25 @@ struct CustomerKey {
 }
 
 impl Equatable for CustomerKey {
-    function equals(self, _ rhs: Self) -> Bool {
+    fn equals(self, _ rhs: Self) -> Bool {
         nv::op::equals(self.value, rhs.value)
     }
 }
 
 impl Hashable for CustomerKey {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         self.value.hash(into: &hasher);
     }
 }
 
-function customer_records() -> HashMap<CustomerKey, String> {
+fn customer_records() -> HashMap<CustomerKey, String> {
     [CustomerKey(value: 1): "one"]
 }
 
-function singleton<T>(_ key: T) -> HashSet<T> when T: nv::op::Hashable {
+fn singleton<T>(_ key: T) -> HashSet<T> when T: nv::op::Hashable {
     [key]
 }
 
-function equivalent<T>(_ left: T, _ right: T) -> Bool when T: nv::op::Equatable {
+fn equivalent<T>(_ left: T, _ right: T) -> Bool when T: nv::op::Equatable {
     nv::op::equals(left, right)
 }

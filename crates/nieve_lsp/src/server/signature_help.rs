@@ -66,69 +66,66 @@ mod tests {
     fn signature_help_tracks_the_innermost_call_during_edits() {
         let uri = "file:///signature_help.nv";
         let declarations = "\
-function choose(value input: Int, _ fallback: Int) -> Int { input }
-function zero() -> Int { 0 }
-function ambiguous() -> Int { 0 }
-function ambiguous() -> Int { 1 }
-function pick(left: Int) -> Int { left }
-function pick(right: Int) -> Int { right }
+fn choose(value input: Int, _ fallback: Int) -> Int { input }
+fn zero() -> Int { 0 }
+fn ambiguous() -> Int { 0 }
+fn ambiguous() -> Int { 1 }
+fn pick(left: Int) -> Int { left }
+fn pick(right: Int) -> Int { right }
 ";
-        let choose = "function choose(value input: Int, _ fallback: Int) -> Int";
-        let zero = "function zero() -> Int";
-        let pick_left = "function pick(left: Int) -> Int";
-        let pick_right = "function pick(right: Int) -> Int";
+        let choose = "fn choose(value input: Int, _ fallback: Int) -> Int";
+        let zero = "fn zero() -> Int";
+        let pick_left = "fn pick(left: Int) -> Int";
+        let pick_right = "fn pick(right: Int) -> Int";
         let cases = [
+            ("fn main() -> Int { choose(¦", Some((vec![choose], Some(0)))),
             (
-                "function main() -> Int { choose(¦",
-                Some((vec![choose], Some(0))),
-            ),
-            (
-                "function main() -> Int { choose(value: 42, ¦",
+                "fn main() -> Int { choose(value: 42, ¦",
                 Some((vec![choose], Some(1))),
             ),
             (
-                "function main() -> Int { choose(value: 4¦2, 0) }",
+                "fn main() -> Int { choose(value: 4¦2, 0) }",
                 Some((vec![choose], Some(0))),
             ),
             (
-                "function main() -> Int { choose(value: choose(value: 1, ¦2), 3) }",
+                "fn main() -> Int { choose(value: choose(value: 1, ¦2), 3) }",
                 Some((vec![choose], Some(1))),
             ),
             (
-                "function main() -> Int { choose(value: choose(value: 1, 2)¦, 3) }",
+                "fn main() -> Int { choose(value: choose(value: 1, 2)¦, 3) }",
                 Some((vec![choose], Some(0))),
             ),
             (
-                "function main() -> Int { choose(value: zero(¦), 2) }",
+                "fn main() -> Int { choose(value: zero(¦), 2) }",
                 Some((vec![zero], None)),
             ),
             (
                 indoc! {r#"
-                    function main() -> Int { choose(// 雪 ❄
+                    fn main() -> Int { choose(// 雪 ❄
                         value: 1, ¦2) }"#},
                 Some((vec![choose], Some(1))),
             ),
             (
                 indoc! {r#"
-                    function main() -> Int { choose(// snow,¦
+                    fn main() -> Int { choose(// snow,¦
                         1, 2) }"#},
                 None,
             ),
-            ("function main(_ choose: Int) -> Int { choose(¦", None),
-            ("function main() -> Int { ambiguous(¦) }", None),
-            ("function main() -> Int { missing(¦) }", None),
-            ("function main(¦) -> Int { choose(value: 1, 2) }", None),
-            ("function main() -> Int { choose(value: 1, 2)¦ }", None),
+            ("fn main(_ choose: Int) -> Int { choose(¦", None),
+            ("fn main() -> Int { ambiguous(¦) }", None),
+            ("fn main() -> Int { missing(¦) }", None),
+            ("fn main(¦) -> Int { choose(value: 1, 2) }", None),
+            ("fn main() -> Int { choose(value: 1, 2)¦ }", None),
             (
-                "function main() -> Int { pick(¦",
+                "fn main() -> Int { pick(¦",
                 Some((vec![pick_left, pick_right], Some(0))),
             ),
             (
-                "function main() -> Int { pick(right:¦",
+                "fn main() -> Int { pick(right:¦",
                 Some((vec![pick_right], Some(0))),
             ),
             (
-                "function main() -> Int { pick(left: 1¦",
+                "fn main() -> Int { pick(left: 1¦",
                 Some((vec![pick_left], Some(0))),
             ),
         ];

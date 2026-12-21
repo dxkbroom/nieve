@@ -1,8 +1,8 @@
 type Executor =
     #[contract::calls_in_place(callback, count: .AtMostOnce)]
-    function(_ callback: function() -> Unit) -> Unit;
+    fn(_ callback: fn() -> Unit) -> Unit;
 
 #[contract::calls_in_place(action, count: .ExactlyOnce)]
-function execute(_ action: function() -> Unit) -> Unit { action() }
+fn execute(_ action: fn() -> Unit) -> Unit { action() }
 
-function executor() -> Executor { execute }
+fn executor() -> Executor { execute }

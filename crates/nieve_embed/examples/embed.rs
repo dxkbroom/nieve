@@ -8,14 +8,14 @@ pub fn main() -> Result<(), Error> {
     let world = indoc! {r#"
         pub struct Player { name: String }
 
-        pub function spawn(_ player: Player) -> Int;
+        pub fn spawn(_ player: Player) -> Int;
     "#};
     engine.register_host(HostPackage::new("engine").module("world", world))?;
     let script = indoc! {r#"
         #![scope::import(engine::world, members: [spawn])]
         #![scope::import(engine::world, types: [Player])]
 
-        function joined(name: String) -> Int {
+        fn joined(name: String) -> Int {
             spawn(Player(name: name))
         }
     "#};

@@ -1,8 +1,8 @@
-function identity(_ amount: Int) -> Int {
+fn identity(_ amount: Int) -> Int {
     amount
 }
 
-function bad_call() -> Int {
+fn bad_call() -> Int {
     var amount = 0;
     identity(&amount)
 }

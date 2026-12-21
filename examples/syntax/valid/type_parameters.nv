@@ -1,7 +1,7 @@
-function identity<T>(_ value: T) -> T {
+fn identity<T>(_ value: T) -> T {
     value
 }
 
-function sample() -> Int {
+fn sample() -> Int {
     identity<Int>(1)
 }

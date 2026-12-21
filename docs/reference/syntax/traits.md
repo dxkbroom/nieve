@@ -15,8 +15,8 @@ impl that omits a method with a default uses that body. An impl may still overri
 
 ```nieve
 trait Counted {
-    function size(self) -> Int;
-    function is_empty(self) -> Bool {
+    fn size(self) -> Int;
+    fn is_empty(self) -> Bool {
         nv::op::equals(self.size(), 0)
     }
 }
@@ -25,7 +25,7 @@ trait Counted {
 ```nieve
 trait Source<T> {
     effect Read;
-    function read(var self) -> T effects Read;
+    fn read(var self) -> T effects Read;
 }
 
 struct Counter {
@@ -35,7 +35,7 @@ struct Counter {
 impl Source<Int> for Counter {
     effect Read = ;
 
-    function read(var self) -> Int {
+    fn read(var self) -> Int {
         self.value = add(self.value, 1);
         self.value
     }
@@ -63,7 +63,7 @@ struct GridKey {
 impl nv::op::Equatable for GridKey {}
 impl nv::op::Hashable for GridKey {}
 
-function tile_names() -> HashMap<GridKey, String> {
+fn tile_names() -> HashMap<GridKey, String> {
     [GridKey(column: 2, row: 6): "saved"]
 }
 ```
@@ -94,7 +94,7 @@ it.
 ```nieve
 impl<T, I> Iterator<T> for Wrap<T, I> when I: Iterator<T> {
     effect Next = I::Next;
-    function next(var self) -> Option<T> {
+    fn next(var self) -> Option<T> {
         self.inner.next()
     }
 }
@@ -106,7 +106,7 @@ A `when` clause can require a trait on a type parameter. Use `T::Item` for an as
 and `effects T::Read` to propagate an associated effect.
 
 ```nieve
-function read<S>(_ var source: S) -> Int effects S::Read when S: Source<Int> {
+fn read<S>(_ var source: S) -> Int effects S::Read when S: Source<Int> {
     source.read()
 }
 ```
@@ -128,7 +128,7 @@ with `effects E` supplies the effect argument. Use `effects E` on the outer call
 to forward the callback's suspension and errors.
 
 ```nieve
-function run<T, effect E>(_ action: function() -> T effects E) -> T effects E {
+fn run<T, effect E>(_ action: fn() -> T effects E) -> T effects E {
     action()
 }
 ```

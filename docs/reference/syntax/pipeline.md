@@ -14,11 +14,11 @@ parameter has no external label.
 ```nieve
 #![scope::import(nv::op, members: [concat, get])]
 
-function join(_ left: String, _ right: String) -> String {
+fn join(_ left: String, _ right: String) -> String {
     left |> concat(right)
 }
 
-function first(_ values: Vec<Int>) -> Option<Int> {
+fn first(_ values: Vec<Int>) -> Option<Int> {
     values |> get(at: 0)
 }
 ```
@@ -27,14 +27,14 @@ function first(_ values: Vec<Int>) -> Option<Int> {
 `load_user()` once.
 
 ```nieve
-function trim(_ value: String) -> String { value }
-function lowercase(_ value: String) -> String { value }
+fn trim(_ value: String) -> String { value }
+fn lowercase(_ value: String) -> String { value }
 
-function clean(_ text: String) -> String {
+fn clean(_ text: String) -> String {
     text |> trim |> lowercase
 }
 
-function titled(_ user: User) -> String {
+fn titled(_ user: User) -> String {
     user |> $$.display_name()
 }
 ```

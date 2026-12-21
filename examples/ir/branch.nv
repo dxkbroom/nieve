@@ -1,5 +1,5 @@
 // If/else over a prelude comparison.
-function pick(_ flag: Bool) -> Int {
+fn pick(_ flag: Bool) -> Int {
     if flag {
         1
     } else {
@@ -7,6 +7,6 @@ function pick(_ flag: Bool) -> Int {
     }
 }
 
-function main() -> Int {
+fn main() -> Int {
     add(pick(true), pick(false))
 }

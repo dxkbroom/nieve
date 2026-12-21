@@ -178,17 +178,17 @@ model before privileged late fields. Ownership, mutation and synchronization API
 | `T` | expression | `value` | eager value |
 | `deferred T` | expression | `value()` | evaluate on every invocation |
 | `lazy T` | expression | `value()` | evaluate on demand and memoize |
-| `function() -> T` | explicit callable | `value()` | invoke callable normally |
+| `fn() -> T` | explicit callable | `value()` | invoke callable normally |
 
 Swift autoclosures automatically form thunks; Scala by-name parameters re-evaluate on use. Nieve
 takes automatic wrapping at argument boundaries, but makes invocation explicit in the body. See
 `signatures.md` for variadics and effects.
 
 ```nieve
-function twice(_ value: deferred Int) -> Int {
+fn twice(_ value: deferred Int) -> Int {
     add(value(), value())
 }
-function twice_cached(_ value: lazy Int) -> Int {
+fn twice_cached(_ value: lazy Int) -> Int {
     add(value(), value())
 }
 twice(generate_number());

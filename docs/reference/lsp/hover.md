@@ -9,10 +9,10 @@ Press `K` in a Nieve buffer or run `:NieveHover` to show a reference or signatur
 
 | Cursor target | Hover content |
 | :--- | :--- |
-| `function` keyword | Declaration syntax and an example |
+| `fn` keyword | Declaration syntax and an example |
 | `enum`, `impl`, `throws`, or `type` | Matching syntax reference page |
 | Function name at a declaration or call | Function signature |
-| Function value, `$` hole, or `>>` binding | Derived `function(...)` type |
+| Function value, `$` hole, or `>>` binding | Derived `fn(...)` type |
 | Parameter binding or use in the body | Parameter declaration with its label and type |
 | Argument label in a call | Declaration of the corresponding parameter |
 | Method or associated function | Method signature |
@@ -26,11 +26,11 @@ Press `K` in a Nieve buffer or run `:NieveHover` to show a reference or signatur
 ## Example
 
 ```nieve title="hover targets"
-function identity(value input: Int) -> Int {
+fn identity(value input: Int) -> Int {
     input
 }
 
-function main() -> Int {
+fn main() -> Int {
     identity(value: 42)
 }
 ```

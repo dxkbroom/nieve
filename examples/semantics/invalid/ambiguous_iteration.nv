@@ -2,14 +2,14 @@ struct Reader {}
 
 impl Iterator<Int> for Reader {
     effect Next = ;
-    function next(var self) -> Option<Int> { .None }
+    fn next(var self) -> Option<Int> { .None }
 }
 
 impl Iterator<String> for Reader {
     effect Next = ;
-    function next(var self) -> Option<String> { .None }
+    fn next(var self) -> Option<String> { .None }
 }
 
-function sample() -> Unit {
+fn sample() -> Unit {
     for _ in Reader() {}
 }

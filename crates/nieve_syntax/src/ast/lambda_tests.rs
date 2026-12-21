@@ -24,10 +24,10 @@ fn tail(source: &str) -> Expr {
 #[test]
 fn lowers_implicit_parameter_block_and_parenthesized_call() {
     let parenthesized = tail(indoc! {"
-        function demo() -> Int { users.filter({ $0.active }) }
+        fn demo() -> Int { users.filter({ $0.active }) }
     "});
     let trailing = tail(indoc! {"
-        function demo() -> Int { users.filter { $0.active } }
+        fn demo() -> Int { users.filter { $0.active } }
     "});
     for call in [&parenthesized, &trailing] {
         let Expr::Call {
@@ -64,7 +64,7 @@ fn lowers_implicit_parameter_block_and_parenthesized_call() {
 #[test]
 fn lowers_explicit_lambda_and_nested_trailing_calls() {
     let lambda = tail(indoc! {"
-        function demo() -> Int { { a, b -> subtract(a, b) } }
+        fn demo() -> Int { { a, b -> subtract(a, b) } }
     "});
     let Expr::Lambda {
         parameters, body, ..
@@ -84,7 +84,7 @@ fn lowers_explicit_lambda_and_nested_trailing_calls() {
     assert!(matches!(body.tail, Some(Expr::Call { .. })));
 
     let nested = tail(indoc! {"
-        function demo() -> Int { outer { inner { $0 } } }
+        fn demo() -> Int { outer { inner { $0 } } }
     "});
     let Expr::Call { arguments, .. } = nested else {
         panic!("{nested:?}");
@@ -113,9 +113,9 @@ fn lowers_explicit_lambda_and_nested_trailing_calls() {
 
 #[test]
 fn lowers_dollar_family_tokens_and_mixed_header() {
-    let hole = tail("function demo() -> Int { $ }");
-    let topic = tail("function demo() -> Int { $$ }");
-    let implicit = tail("function demo() -> Int { $12 }");
+    let hole = tail("fn demo() -> Int { $ }");
+    let topic = tail("fn demo() -> Int { $$ }");
+    let implicit = tail("fn demo() -> Int { $12 }");
     assert!(matches!(
         hole,
         Expr::Dollar {
@@ -139,7 +139,7 @@ fn lowers_dollar_family_tokens_and_mixed_header() {
     ));
 
     let mixed = tail(indoc! {"
-        function demo() -> Int { { a -> $0 } }
+        fn demo() -> Int { { a -> $0 } }
     "});
     let Expr::Lambda {
         parameters, body, ..
@@ -159,7 +159,7 @@ fn lowers_dollar_family_tokens_and_mixed_header() {
 
 #[test]
 fn if_conditions_keep_then_blocks() {
-    let ready = tail("function demo() -> Int { if ready { 1 } else { 0 } }");
+    let ready = tail("fn demo() -> Int { if ready { 1 } else { 0 } }");
     let Expr::If { condition, .. } = ready else {
         panic!("{ready:?}");
     };
@@ -168,7 +168,7 @@ fn if_conditions_keep_then_blocks() {
     };
     assert_eq!(name.text, Name::new("ready"));
 
-    let call = tail("function demo() -> Int { if check() { 2 } }");
+    let call = tail("fn demo() -> Int { if check() { 2 } }");
     let Expr::If { condition, .. } = call else {
         panic!("{call:?}");
     };
@@ -177,7 +177,7 @@ fn if_conditions_keep_then_blocks() {
 
 #[test]
 fn paren_call_with_trailing_lambda_flattens_arguments() {
-    let call = tail("function demo() -> Int { foo(1) { $0 } }");
+    let call = tail("fn demo() -> Int { foo(1) { $0 } }");
     let Expr::Call {
         callee, arguments, ..
     } = call
@@ -196,7 +196,7 @@ fn paren_call_with_trailing_lambda_flattens_arguments() {
 #[test]
 fn highlights_lambda_parameters_and_dollar_tokens() {
     let source = indoc! {"
-        function demo() -> Int { users.filter { $0 }; { a -> $ }; $$ }
+        fn demo() -> Int { users.filter { $0 }; { a -> $ }; $$ }
     "};
     let parsed = parse_ok(source);
     let highlights = parsed.highlights(source);
@@ -216,7 +216,7 @@ fn highlights_lambda_parameters_and_dollar_tokens() {
 #[test]
 fn recovers_an_unclosed_trailing_lambda() {
     let source = indoc! {"
-        function demo() -> Int { users.filter { $0
+        fn demo() -> Int { users.filter { $0
     "};
     let parsed = parse(source).unwrap();
     assert!(parsed.root().has_error());
@@ -228,7 +228,7 @@ fn recovers_an_unclosed_trailing_lambda() {
 #[test]
 fn incremental_reparse_inside_a_trailing_lambda() {
     let source = indoc! {"
-        function demo() -> Int { users.filter { $0 } }
+        fn demo() -> Int { users.filter { $0 } }
     "};
     let parsed = parse_ok(source);
     let start = source.find("$0").unwrap();

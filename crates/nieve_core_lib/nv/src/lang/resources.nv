@@ -5,10 +5,10 @@ pub type Resource;
 pub type CodeObject;
 
 #[compiler::intrinsic("resource.find")]
-pub function find(_ name: String) -> Resource;
+pub fn find(_ name: String) -> Resource;
 
 #[compiler::intrinsic("resource.read")]
-pub function read(_ resource: Resource) -> String;
+pub fn read(_ resource: Resource) -> String;
 
 #[compiler::intrinsic("resource.module")]
-pub function module(_ name: String) -> CodeObject;
+pub fn module(_ name: String) -> CodeObject;

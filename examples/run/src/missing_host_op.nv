@@ -2,6 +2,6 @@
 
 /// Reaches `process.missing`, which `nieve run` declares but does not implement.
 /// Expect exit 69 at start.
-function main() -> Unit {
+fn main() -> Unit {
     missing();
 }

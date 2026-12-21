@@ -11,7 +11,7 @@ do not break long-lived protocols:
 
 ```nieve
 #[host::op(name: "io.println", since: 1)]
-pub function println<T>(_ value: T) -> Unit;
+pub fn println<T>(_ value: T) -> Unit;
 ```
 
 `name` is the identity a host lists as implemented. `since` is a protocol version (default `1`).

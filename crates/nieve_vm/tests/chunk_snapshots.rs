@@ -95,7 +95,7 @@ fn unsupported_surfaces_error() {
     let module = IrModule {
         functions: vec![IrFunction {
             name: Name::new("bad"),
-            signature: "function() -> Unit".into(),
+            signature: "fn() -> Unit".into(),
             parameters: Vec::new(),
             returns_writebacks: false,
             blocks: vec![IrBlock {

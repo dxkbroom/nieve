@@ -1,7 +1,7 @@
-function one(_ value: Int) -> Int {
+fn one(_ value: Int) -> Int {
     value
 }
 
-function wrong_count() -> Int {
+fn wrong_count() -> Int {
     one()
 }

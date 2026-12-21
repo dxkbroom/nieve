@@ -6,7 +6,7 @@ pub trait Iterator<T> {
     effect Next;
 
     #[compiler::lang("iterator_next")]
-    function next(var self) -> Option<T> effects Next;
+    fn next(var self) -> Option<T> effects Next;
 }
 
 #[meta::doc(#:md("Supplies a fresh iterator over values of type `T`."))]
@@ -14,5 +14,5 @@ pub trait Iterator<T> {
 pub trait Iterable<T> {
     type Iter: Iterator<T>;
 
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }

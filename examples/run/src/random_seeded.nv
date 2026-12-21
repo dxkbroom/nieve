@@ -2,7 +2,7 @@
 #![scope::import(sys::time, members: [now, monotonic, sleep])]
 #![scope::import(sys::random, members: [seed, int, float])]
 
-function main() -> Unit {
+fn main() -> Unit {
     let start = monotonic();
     sleep(1);
     println(less_than(start, monotonic()));

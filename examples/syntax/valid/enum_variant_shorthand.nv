@@ -3,6 +3,6 @@ enum Slot<T> {
     Filled(T),
 }
 
-function sample() -> Slot<Int> {
+fn sample() -> Slot<Int> {
     .Filled(7)
 }

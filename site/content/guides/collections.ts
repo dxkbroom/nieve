@@ -1,7 +1,7 @@
 import type { Guide } from './model.ts';
 
-const publish = `function publish(_ values: List<Int>) -> Int { 1 }
-function publish(_ values: Set<Int>) -> Int { 2 }`;
+const publish = `fn publish(_ values: List<Int>) -> Int { 1 }
+fn publish(_ values: Set<Int>) -> Int { 2 }`;
 
 export const collections: Guide = {
   slug: 'collections',
@@ -18,7 +18,7 @@ export const collections: Guide = {
         examples: [
           {
             id: 'collection-retry-list', label: 'Keep a list of delays',
-            code: `function schedule() -> List<Int> {
+            code: `fn schedule() -> List<Int> {
     let delays = [100, 250, 250];
     delays
 }`,
@@ -26,14 +26,14 @@ export const collections: Guide = {
           },
           {
             id: 'collection-retry-set', label: 'Choose a set',
-            code: `function distinct_delays() -> Set<Int> {
+            code: `fn distinct_delays() -> Set<Int> {
     [100, 250, 250]
 }`,
             explanation: 'The return type selects `Set<Int>` for the same brackets.',
           },
           {
             id: 'collection-retry-map', label: 'Name the schedules',
-            code: `function schedules() -> Map<String, List<Int>> {
+            code: `fn schedules() -> Map<String, List<Int>> {
     ["interactive": [100, 250], "background": [250, 500]]
 }`,
             explanation: 'The outer initializer supplies entries. Its value type supplies context for each inner list.',
@@ -51,7 +51,7 @@ export const collections: Guide = {
         examples: [
           {
             id: 'collection-log-list', label: 'Collect labels',
-            code: `function labels() -> List<String> {
+            code: `fn labels() -> List<String> {
     let observed = ["timeout", "retry", "timeout"];
     observed
 }`,
@@ -59,7 +59,7 @@ export const collections: Guide = {
           },
           {
             id: 'collection-log-set', label: 'Select Set explicitly',
-            code: `function unique_labels() -> Set<String> {
+            code: `fn unique_labels() -> Set<String> {
     let observed = Set ["timeout", "retry", "timeout"];
     observed
 }`,
@@ -67,7 +67,7 @@ export const collections: Guide = {
           },
           {
             id: 'collection-log-indexmap', label: 'Use an ordered map',
-            code: `function counts() -> IndexMap<String, Int> {
+            code: `fn counts() -> IndexMap<String, Int> {
     let observed = IndexMap ["timeout": 2, "retry": 1];
     observed
 }`,
@@ -90,7 +90,7 @@ export const collections: Guide = {
         examples: [
           {
             id: 'collection-inferred-entries', label: 'Infer key and value types',
-            code: `function counts() -> Map<String, Int> {
+            code: `fn counts() -> Map<String, Int> {
     let observed = ["timeout": 2, "retry": add(1, 1),];
     observed
 }`,
@@ -98,7 +98,7 @@ export const collections: Guide = {
           },
           {
             id: 'collection-inconsistent-elements', label: 'Mix element types',
-            code: `function sample() -> Unit {
+            code: `fn sample() -> Unit {
     let observed = [1, "timeout"];
 }`,
             explanation: 'A list has one element type. Use elements that agree, or model alternatives with a type that can hold them.',
@@ -120,12 +120,12 @@ export const collections: Guide = {
         examples: [
           {
             id: 'collection-empty-map-context', label: 'Use a return type',
-            code: 'function counts() -> Map<String, Int> { [:] }',
+            code: 'fn counts() -> Map<String, Int> { [:] }',
             explanation: 'The return type supplies both the key and the value type.',
           },
           {
             id: 'collection-empty-set-prefix', label: 'Use an explicit prefix',
-            code: `function unique_labels() -> Set<String> {
+            code: `fn unique_labels() -> Set<String> {
     let labels = Set<String> [];
     labels
 }`,
@@ -133,7 +133,7 @@ export const collections: Guide = {
           },
           {
             id: 'collection-empty-unbound', label: 'Remove context',
-            code: `function sample() -> Unit {
+            code: `fn sample() -> Unit {
     let values = [];
 }`,
             explanation: 'The checker can identify the list shape but has no element to infer from.',
@@ -156,7 +156,7 @@ export const collections: Guide = {
             id: 'collection-overload-bare', label: 'Use bare brackets',
             code: `${publish}
 
-function send() -> Int { publish([100, 250]) }`,
+fn send() -> Int { publish([100, 250]) }`,
             explanation: 'Both overloads accept the element initializer. Supply the intended target.',
             diagnostics: ['nv::semantic::ambiguous_call'],
           },
@@ -164,7 +164,7 @@ function send() -> Int { publish([100, 250]) }`,
             id: 'collection-overload-prefix', label: 'Choose the target',
             code: `${publish}
 
-function send() -> Int { publish(Set [100, 250]) }`,
+fn send() -> Int { publish(Set [100, 250]) }`,
             explanation: 'The prefix supplies the `Set<Int>` argument expected by one overload.',
           },
         ],
@@ -189,12 +189,12 @@ function send() -> Int { publish(Set [100, 250]) }`,
 impl FromElements for Schedule {
     type Element = Int;
 
-    function from_elements(_ values: Vec<Element>) -> Self {
+    fn from_elements(_ values: Vec<Element>) -> Self {
         Schedule(delays: values)
     }
 }
 
-function schedule() -> Schedule { Schedule [100, 250] }`,
+fn schedule() -> Schedule { Schedule [100, 250] }`,
             explanation: 'The prefix selects the custom constructor. `Element` makes the allowed values integers.',
           },
           {
@@ -205,12 +205,12 @@ impl FromEntries for Log {
     type Key = String;
     type Value = String;
 
-    function from_entries(_ entries: Vec<Entry<Key, Value>>) -> Self {
+    fn from_entries(_ entries: Vec<Entry<Key, Value>>) -> Self {
         Log(entries: entries)
     }
 }
 
-function log() -> Log { ["http": "retry", "http": "timeout"] }`,
+fn log() -> Log { ["http": "retry", "http": "timeout"] }`,
             explanation: 'The return type selects the custom constructor. The list of entries can carry both occurrences of the same key.',
           },
         ],

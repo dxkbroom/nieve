@@ -1,7 +1,7 @@
-function choose<T>(value: T = 1) -> T {
+fn choose<T>(value: T = 1) -> T {
     value
 }
 
-function run() -> Int {
+fn run() -> Int {
     choose()
 }

@@ -14,7 +14,7 @@ The package returns **scopes** (`keyword`, `string.escape`, `entity.name.type`,
 import { highlightNieve, init } from 'nieve-highlight';
 
 await init();
-const result = await highlightNieve('pub function main() -> Unit {}');
+const result = await highlightNieve('pub fn main() -> Unit {}');
 
 for (const line of result.lines) {
   for (const span of line.spans) {

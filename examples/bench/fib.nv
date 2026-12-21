@@ -1,6 +1,6 @@
 #![scope::import(sys::io, members: [println])]
 
-function fib(_ n: Int) -> Int {
+fn fib(_ n: Int) -> Int {
     if less_than(n, 2) {
         n
     } else {
@@ -8,6 +8,6 @@ function fib(_ n: Int) -> Int {
     }
 }
 
-function main() -> Unit {
+fn main() -> Unit {
     println(fib(30));
 }

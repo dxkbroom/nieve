@@ -4,11 +4,11 @@ pub struct Broken {
     code: Int,
 }
 
-function fail_inside() -> Int throws Broken {
+fn fail_inside() -> Int throws Broken {
     throw(Broken(code: 42))
 }
 
-function main() -> Unit throws Broken {
+fn main() -> Unit throws Broken {
     println("before");
     println(fail_inside());
 }

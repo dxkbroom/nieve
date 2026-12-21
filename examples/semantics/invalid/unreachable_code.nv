@@ -1,6 +1,6 @@
 struct OutOfSpace {}
 
-function fail() -> Int {
+fn fail() -> Int {
     throw(OutOfSpace());
     let unused = 10;
     unused

@@ -1,6 +1,6 @@
 requirement logger: Int;
 requirement replica: Bool;
 
-function load() -> Int requires replica {
+fn load() -> Int requires replica {
     logger()
 }

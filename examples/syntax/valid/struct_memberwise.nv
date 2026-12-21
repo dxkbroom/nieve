@@ -3,6 +3,6 @@ struct Chunk {
     size: Int,
 }
 
-function sample() -> Chunk {
+fn sample() -> Chunk {
     Chunk(offset: 0, size: 16)
 }

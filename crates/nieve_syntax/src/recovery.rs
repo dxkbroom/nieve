@@ -161,7 +161,7 @@ mod tests {
             let source = formatdoc! {r#"
                 {header}
 
-                function listener_port() -> Int {{ https_port() }}"#};
+                fn listener_port() -> Int {{ https_port() }}"#};
             let parsed = parse(&source).unwrap();
             assert_eq!(parsed.ast(&source).functions.len(), 1);
             assert!(parsed.syntax_diagnostics().is_empty());
@@ -176,7 +176,7 @@ mod tests {
                 Filled(),
             }
 
-            function favorite() -> Int { 1 }
+            fn favorite() -> Int { 1 }
         "};
         let parsed = parse(source).unwrap();
         let ast = parsed.ast(source);
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn missing_return_type_names_the_slot() {
         let source = indoc! {"
-            function fail() -> {
+            fn fail() -> {
             }
         "};
         let parsed = parse(source).unwrap();
@@ -206,7 +206,7 @@ mod tests {
         let source = indoc! {"
             enum Color { 1, Red }
 
-            function favorite() -> Int { 1 }
+            fn favorite() -> Int { 1 }
         "};
         let parsed = parse(source).unwrap();
         let ast = parsed.ast(source);
@@ -225,12 +225,12 @@ mod tests {
     #[test]
     fn recovers_an_incomplete_function_type_without_swallowing_the_next_function() {
         let source = indoc! {r#"
-            function apply() -> Int {
-                let action: function(_ id: Int
+            fn apply() -> Int {
+                let action: fn(_ id: Int
                 1
             }
 
-            function next() -> Int { 2 }
+            fn next() -> Int { 2 }
         "#};
         let parsed = parse(source).unwrap();
         assert_eq!(parsed.ast(source).functions.len(), 2);

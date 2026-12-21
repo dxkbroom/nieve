@@ -268,7 +268,7 @@ fn imported_function_definition_references_and_rename_agree() {
     };
 
     let (_, symbol) = snapshot.symbol_at(at).unwrap().unwrap();
-    assert_eq!(symbol.signature, "pub function https_port() -> Int");
+    assert_eq!(symbol.signature, "pub fn https_port() -> Int");
     assert_eq!(snapshot.definition(at).unwrap(), Some(declaration.clone()));
     let assert_locations = |actual: Vec<Location>, expected: &[Location]| {
         assert_eq!(actual.len(), expected.len(), "{actual:?}");

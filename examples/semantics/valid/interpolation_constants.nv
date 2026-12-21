@@ -7,12 +7,12 @@ const MASK = "\(255, radix: .Hex, prefix: true)";
 const SHOWN = "\(true) \(2.5) \(-3, sign: true)";
 
 #[meta::doc(Markdown "Listens on **\(PORT)**.")]
-function serve() -> Unit {}
+fn serve() -> Unit {}
 
 pub struct Checked {}
 
 #[meta::comptime]
-function expect(_ actual: String, _ wanted: String) -> Checked throws nv::lang::literals::LiteralError {
+fn expect(_ actual: String, _ wanted: String) -> Checked throws nv::lang::literals::LiteralError {
     if nv::op::equals(actual, wanted) {
         Checked()
     } else {
@@ -51,7 +51,7 @@ pub literal version(_ source: nv::lang::literals::TextLiteral) -> Version
     }
 }
 
-function checks() -> Unit {
+fn checks() -> Unit {
     let _root = #:check("root");
     let _padded = #:check("padded");
     let _mask = #:check("mask");

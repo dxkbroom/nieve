@@ -1,4 +1,4 @@
-function label(_ early: Bool, _ late: Bool) -> String {
+fn label(_ early: Bool, _ late: Bool) -> String {
     if early {
         "early"
     } else if late {

@@ -10,7 +10,7 @@ A `match` evaluates its scrutinee and tests the arms in source order. Each arm h
 commas and can end with a trailing comma. A block is also a result expression.
 
 ```nieve
-function port_label(_ port: Option<Int>, _ default_port: Int) -> String {
+fn port_label(_ port: Option<Int>, _ default_port: Int) -> String {
     match port {
         .Some(value) if nv::op::equals(value, default_port) -> "default",
         .Some(80) -> "http",

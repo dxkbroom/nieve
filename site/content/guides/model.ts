@@ -54,12 +54,12 @@ export interface Guide {
   sections: Section[];
 }
 
-export const requestFunction = `function extend(_ timeout: Int, by extra: Int) -> Int {
+export const requestFunction = `fn extend(_ timeout: Int, by extra: Int) -> Int {
     add(timeout, extra)
 }`;
 
 export const textFunction = `#![scope::import(nv::op, members: [concat])]
 
-function qualify(_ label: String, with prefix: String) -> String {
+fn qualify(_ label: String, with prefix: String) -> String {
     concat(prefix, label)
 }`;

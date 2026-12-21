@@ -220,7 +220,7 @@ mod tests {
     #[test]
     fn replaces_a_collection_trait_annotation_for_a_storage_method() {
         let source = indoc::indoc! {r#"
-            function sample() -> Unit {
+            fn sample() -> Unit {
                 var values: List<Int> = [1, 2];
                 values.push(3);
             }
@@ -244,9 +244,9 @@ mod tests {
 
     #[test]
     fn qualifies_ambiguous_collection_initializers() {
-        let source = "function publish(_ value: List<Int>) -> Int { 1 }
-function publish(_ value: Set<Int>) -> Int { 2 }
-function run() -> Int { publish([1, 2]) }";
+        let source = "fn publish(_ value: List<Int>) -> Int { 1 }
+fn publish(_ value: Set<Int>) -> Int { 2 }
+fn run() -> Int { publish([1, 2]) }";
         let offset = source.find("[1, 2]").unwrap();
         let fixes = fixes_at(source, offset);
         assert_eq!(fixes.len(), 2);
@@ -264,11 +264,11 @@ function run() -> Int { publish([1, 2]) }";
     #[test]
     fn renames_constant_declarations_and_their_bound_references() {
         let source = "const retryDelay = 2;
-function local_delay() -> Int {
+fn local_delay() -> Int {
     const retryDelay = 3;
     retryDelay
 }
-function standard_delay() -> Int {
+fn standard_delay() -> Int {
     retryDelay
 }";
         for (ordinal, expected_lines) in [(0, [0, 6]), (1, [2, 3])] {
@@ -294,7 +294,7 @@ function standard_delay() -> Int {
     #[test]
     fn omits_the_fix_when_the_new_name_would_capture_a_reference() {
         let source = "const retryDelay = 2;
-function read() -> Int {
+fn read() -> Int {
     let RETRY_DELAY = 4;
     retryDelay
 }";
@@ -304,7 +304,7 @@ function read() -> Int {
     #[test]
     fn toggles_inferred_and_explicit_throws() {
         let inferred = "struct Failed {}
-function fail() -> Int {
+fn fail() -> Int {
     throw(Failed())
 }";
         let actions = actions_at(inferred, inferred.find("fail").unwrap(), &["refactor"]);
@@ -341,11 +341,11 @@ function fail() -> Int {
         assert!(
             actions
                 .iter()
-                .any(|action| action["title"] == "Omit type function(_ x: Int) -> Int"),
+                .any(|action| action["title"] == "Omit type fn(_ x: Int) -> Int"),
             "{actions:?}"
         );
 
-        let inferred = "function sample() -> Int {
+        let inferred = "fn sample() -> Int {
     let count = 1;
     count
 }";
@@ -360,7 +360,7 @@ function fail() -> Int {
 
     #[test]
     fn replaces_a_redundant_interpolation_with_its_value() {
-        let source = "function f(_ name: String) -> String {\n    \"\\(name)\"\n}\n";
+        let source = "fn f(_ name: String) -> String {\n    \"\\(name)\"\n}\n";
         let offset = source.find("name)").unwrap();
         let fixes = fixes_at(source, offset);
         let fix = fixes
@@ -377,7 +377,7 @@ function fail() -> Int {
 
     #[test]
     fn wraps_a_value_that_cannot_be_interpolated_in_debug() {
-        let source = "struct Point { x: Int }\n\nfunction f(_ point: Point) -> String {\n    \"at \\(point)\"\n}\n";
+        let source = "struct Point { x: Int }\n\nfn f(_ point: Point) -> String {\n    \"at \\(point)\"\n}\n";
         let offset = source.find("point)").unwrap();
         let fixes = fixes_at(source, offset);
         let fix = fixes

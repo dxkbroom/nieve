@@ -11,7 +11,7 @@ exit leaves several blocks, inner cleanups run first. A loop-body defer can run 
 iteration. A defer statement ends at `}` and takes no semicolon.
 
 ```nieve
-function cleanup(_ close: function() -> Unit) -> Unit {
+fn cleanup(_ close: fn() -> Unit) -> Unit {
     defer { close(); }
 }
 ```
@@ -21,7 +21,7 @@ where `E` is the union of errors that can escape the block after that registrati
 handled by `try` in the block do not reach the cleanup. If none can escape, `E` is `Never`.
 
 ```nieve
-function cleanup(_ close: function() -> Unit) -> Unit {
+fn cleanup(_ close: fn() -> Unit) -> Unit {
     defer { exit ->
         match exit {
             .Ok(()) -> close(),

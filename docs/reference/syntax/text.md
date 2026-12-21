@@ -11,7 +11,7 @@ another implicitly. `String`, `Char`, `Grapheme`, `Bytes`, `Markdown`, `Display`
 `debug` come from the prelude.
 
 ```nieve
-function counts(_ word: String) -> Int {
+fn counts(_ word: String) -> Int {
     let size = word.byte_count();
     let letters = word.char_count();
     word.grapheme_count()
@@ -27,7 +27,7 @@ with `chars()`, `graphemes()` or `bytes()`. Positions are `StringIndex` values, 
 offsets that always fall on a scalar boundary, and there is no integer indexing.
 
 ```nieve
-function extension(_ name: String) -> Option<String> {
+fn extension(_ name: String) -> Option<String> {
     match name.find(".") {
         .Some(dot) -> name.slice(from: dot, to: name.end_index()),
         .None -> .None,
@@ -61,7 +61,7 @@ it. An interpolated literal uses the same builder.
 ```nieve
 #![scope::import(nv::text, types: [StringBuilder])]
 
-function render(_ rows: Vec<String>) -> String {
+fn render(_ rows: Vec<String>) -> String {
     var out = StringBuilder::new(capacity: 256);
     for row in rows {
         out.append(row);
@@ -87,12 +87,12 @@ struct Point {
 }
 
 impl Display for Point {
-    function display(self, into var out: StringBuilder) -> Unit {
+    fn display(self, into var out: StringBuilder) -> Unit {
         out.append("(\(self.x), \(self.y))");
     }
 }
 
-function describe(_ point: Point) -> String {
+fn describe(_ point: Point) -> String {
     "at \(point)"
 }
 ```
@@ -118,7 +118,7 @@ The bundled `interpolate` overloads take these labels:
 | `places` | digits after the point (floats) | shortest |
 
 ```nieve
-function report(_ id: Int, _ mask: Int, _ ratio: Float) -> String {
+fn report(_ id: Int, _ mask: Int, _ ratio: Float) -> String {
     "\(id, width: 6, fill: '0') \(mask, radix: .Hex, prefix: true) \(ratio, places: 2)"
 }
 ```
@@ -133,13 +133,13 @@ struct Money {
 }
 
 pub impl nv::op::interpolate for StringBuilder {
-    function interpolate(var self, _ value: Money, symbol: String = "$") -> Unit {
+    fn interpolate(var self, _ value: Money, symbol: String = "$") -> Unit {
         self.append(symbol);
         self.append("\(value.cents)");
     }
 }
 
-function price(_ amount: Money) -> String {
+fn price(_ amount: Money) -> String {
     "\(amount, symbol: "EUR ")"
 }
 ```

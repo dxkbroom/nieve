@@ -1,15 +1,15 @@
-function save(_ run: function() -> Unit) -> Unit {}
+fn save(_ run: fn() -> Unit) -> Unit {}
 
-function sample(_ ready: Bool) -> Unit {
+fn sample(_ ready: Bool) -> Unit {
     while ready {
         save { break; };
     }
 }
 
 #[contract::calls_in_place(action, count: .ExactlyOnce)]
-function execute(_ action: function() -> Unit) -> Unit { action() }
+fn execute(_ action: fn() -> Unit) -> Unit { action() }
 
-function nested(_ ready: Bool) -> Unit {
+fn nested(_ ready: Bool) -> Unit {
     outer: while ready {
         save {
             execute { break outer; };

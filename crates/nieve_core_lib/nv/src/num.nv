@@ -67,122 +67,122 @@ pub type Byte = UInt8;
 pub impl nv::op::add for Int64 {
     #[meta::doc(#:md("Adds two signed 64-bit integers. Overflow is a defect."))]
     #[compiler::intrinsic("int64.add")]
-    function add(self, _ rhs: Int64) -> Int64;
+    fn add(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::subtract for Int64 {
     #[meta::doc(#:md("Subtracts the second signed 64-bit integer from the first. Overflow is a defect."))]
     #[compiler::intrinsic("int64.subtract")]
-    function subtract(self, _ rhs: Int64) -> Int64;
+    fn subtract(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::divide for Int64 {
     #[meta::doc(#:md("Divides the first signed 64-bit integer by the second. Division by zero is a defect."))]
     #[compiler::intrinsic("int64.divide")]
-    function divide(self, _ rhs: Int64) -> Int64;
+    fn divide(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::less_than for Int64 {
     #[meta::doc(#:md("Returns true when the first signed 64-bit integer is smaller than the second."))]
     #[compiler::intrinsic("int64.less_than")]
-    function less_than(self, _ rhs: Int64) -> Bool;
+    fn less_than(self, _ rhs: Int64) -> Bool;
 }
 
 pub impl nv::op::multiply for Int64 {
     #[meta::doc(#:md("Multiplies two signed 64-bit integers. Overflow is a defect."))]
     #[compiler::intrinsic("int64.multiply")]
-    function multiply(self, _ rhs: Int64) -> Int64;
+    fn multiply(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::wrapping_add for Int64 {
     #[meta::doc(#:md("Adds two signed 64-bit integers with two's-complement wrap on overflow."))]
     #[compiler::intrinsic("int64.wrapping_add")]
-    function wrapping_add(self, _ rhs: Int64) -> Int64;
+    fn wrapping_add(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::wrapping_subtract for Int64 {
     #[meta::doc(#:md("Subtracts with two's-complement wrap on overflow."))]
     #[compiler::intrinsic("int64.wrapping_subtract")]
-    function wrapping_subtract(self, _ rhs: Int64) -> Int64;
+    fn wrapping_subtract(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::wrapping_multiply for Int64 {
     #[meta::doc(#:md("Multiplies with two's-complement wrap on overflow."))]
     #[compiler::intrinsic("int64.wrapping_multiply")]
-    function wrapping_multiply(self, _ rhs: Int64) -> Int64;
+    fn wrapping_multiply(self, _ rhs: Int64) -> Int64;
 }
 
 pub impl nv::op::checked_add for Int64 {
     #[meta::doc(#:md("Adds two signed 64-bit integers, or `.None` when the sum would overflow."))]
     #[compiler::intrinsic("int64.checked_add")]
-    function checked_add(self, _ rhs: Int64) -> Option<Int64>;
+    fn checked_add(self, _ rhs: Int64) -> Option<Int64>;
 }
 
 pub impl nv::op::checked_subtract for Int64 {
     #[meta::doc(#:md("Subtracts, or `.None` when the difference would overflow."))]
     #[compiler::intrinsic("int64.checked_subtract")]
-    function checked_subtract(self, _ rhs: Int64) -> Option<Int64>;
+    fn checked_subtract(self, _ rhs: Int64) -> Option<Int64>;
 }
 
 pub impl nv::op::checked_multiply for Int64 {
     #[meta::doc(#:md("Multiplies, or `.None` when the product would overflow."))]
     #[compiler::intrinsic("int64.checked_multiply")]
-    function checked_multiply(self, _ rhs: Int64) -> Option<Int64>;
+    fn checked_multiply(self, _ rhs: Int64) -> Option<Int64>;
 }
 
 pub impl nv::op::Equatable for Int64 {
     #[meta::doc(#:md("Tests whether two signed 64-bit integers have the same value."))]
     #[compiler::intrinsic("int64.equals")]
-    function equals(self, _ rhs: Int64) -> Bool;
+    fn equals(self, _ rhs: Int64) -> Bool;
 }
 
 pub impl nv::op::Hashable for Int64 {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         hasher.combine(hash_word(self));
     }
 }
 
 #[compiler::intrinsic("int64.hash")]
-function hash_word(_ value: Int64) -> UInt;
+fn hash_word(_ value: Int64) -> UInt;
 
 pub impl nv::op::add for Float64 {
     #[meta::doc(#:md("Adds two 64-bit floating-point numbers."))]
     #[compiler::intrinsic("float64.add")]
-    function add(self, _ rhs: Float64) -> Float64;
+    fn add(self, _ rhs: Float64) -> Float64;
 }
 
 pub impl nv::op::subtract for Float64 {
     #[meta::doc(#:md("Subtracts the second 64-bit floating-point number from the first."))]
     #[compiler::intrinsic("float64.subtract")]
-    function subtract(self, _ rhs: Float64) -> Float64;
+    fn subtract(self, _ rhs: Float64) -> Float64;
 }
 
 pub impl nv::op::multiply for Float64 {
     #[meta::doc(#:md("Multiplies two 64-bit floating-point numbers."))]
     #[compiler::intrinsic("float64.multiply")]
-    function multiply(self, _ rhs: Float64) -> Float64;
+    fn multiply(self, _ rhs: Float64) -> Float64;
 }
 
 pub impl nv::op::divide for Float64 {
     #[meta::doc(#:md("Divides the first 64-bit floating-point number by the second."))]
     #[compiler::intrinsic("float64.divide")]
-    function divide(self, _ rhs: Float64) -> Float64;
+    fn divide(self, _ rhs: Float64) -> Float64;
 }
 
 pub impl nv::op::less_than for Float64 {
     #[meta::doc(#:md("Returns true when the first 64-bit floating-point number is smaller than the second."))]
     #[compiler::intrinsic("float64.less_than")]
-    function less_than(self, _ rhs: Float64) -> Bool;
+    fn less_than(self, _ rhs: Float64) -> Bool;
 }
 
 pub impl nv::op::Equatable for Float64 {
     #[meta::doc(#:md("Tests whether two 64-bit floating-point numbers have the same value."))]
     #[compiler::intrinsic("float64.equals")]
-    function equals(self, _ rhs: Float64) -> Bool;
+    fn equals(self, _ rhs: Float64) -> Bool;
 }
 
 pub impl nv::op::Ordered for Float64 {
-    function less_than(self, _ rhs: Float64) -> Bool {
+    fn less_than(self, _ rhs: Float64) -> Bool {
         nv::op::less_than(self, rhs)
     }
 }
@@ -190,41 +190,41 @@ pub impl nv::op::Ordered for Float64 {
 pub impl nv::op::add for UInt64 {
     #[meta::doc(#:md("Adds two unsigned 64-bit integers. Overflow is a defect."))]
     #[compiler::intrinsic("uint64.add")]
-    function add(self, _ rhs: UInt64) -> UInt64;
+    fn add(self, _ rhs: UInt64) -> UInt64;
 }
 
 pub impl nv::op::subtract for UInt64 {
     #[meta::doc(#:md("Subtracts the second unsigned 64-bit integer from the first. Overflow is a defect."))]
     #[compiler::intrinsic("uint64.subtract")]
-    function subtract(self, _ rhs: UInt64) -> UInt64;
+    fn subtract(self, _ rhs: UInt64) -> UInt64;
 }
 
 pub impl nv::op::multiply for UInt64 {
     #[meta::doc(#:md("Multiplies two unsigned 64-bit integers. Overflow is a defect."))]
     #[compiler::intrinsic("uint64.multiply")]
-    function multiply(self, _ rhs: UInt64) -> UInt64;
+    fn multiply(self, _ rhs: UInt64) -> UInt64;
 }
 
 pub impl nv::op::divide for UInt64 {
     #[meta::doc(#:md("Divides the first unsigned 64-bit integer by the second. Division by zero is a defect."))]
     #[compiler::intrinsic("uint64.divide")]
-    function divide(self, _ rhs: UInt64) -> UInt64;
+    fn divide(self, _ rhs: UInt64) -> UInt64;
 }
 
 pub impl nv::op::less_than for UInt64 {
     #[meta::doc(#:md("Returns true when the first unsigned 64-bit integer is smaller than the second."))]
     #[compiler::intrinsic("uint64.less_than")]
-    function less_than(self, _ rhs: UInt64) -> Bool;
+    fn less_than(self, _ rhs: UInt64) -> Bool;
 }
 
 pub impl nv::op::Equatable for UInt64 {
     #[meta::doc(#:md("Tests whether two unsigned 64-bit integers have the same value."))]
     #[compiler::intrinsic("uint64.equals")]
-    function equals(self, _ rhs: UInt64) -> Bool;
+    fn equals(self, _ rhs: UInt64) -> Bool;
 }
 
 pub impl nv::op::Ordered for UInt64 {
-    function less_than(self, _ rhs: UInt64) -> Bool {
+    fn less_than(self, _ rhs: UInt64) -> Bool {
         nv::op::less_than(self, rhs)
     }
 }
@@ -232,41 +232,41 @@ pub impl nv::op::Ordered for UInt64 {
 pub impl nv::op::add for UInt8 {
     #[meta::doc(#:md("Adds two unsigned 8-bit integers. Overflow is a defect."))]
     #[compiler::intrinsic("uint8.add")]
-    function add(self, _ rhs: UInt8) -> UInt8;
+    fn add(self, _ rhs: UInt8) -> UInt8;
 }
 
 pub impl nv::op::subtract for UInt8 {
     #[meta::doc(#:md("Subtracts the second unsigned 8-bit integer from the first. Overflow is a defect."))]
     #[compiler::intrinsic("uint8.subtract")]
-    function subtract(self, _ rhs: UInt8) -> UInt8;
+    fn subtract(self, _ rhs: UInt8) -> UInt8;
 }
 
 pub impl nv::op::multiply for UInt8 {
     #[meta::doc(#:md("Multiplies two unsigned 8-bit integers. Overflow is a defect."))]
     #[compiler::intrinsic("uint8.multiply")]
-    function multiply(self, _ rhs: UInt8) -> UInt8;
+    fn multiply(self, _ rhs: UInt8) -> UInt8;
 }
 
 pub impl nv::op::divide for UInt8 {
     #[meta::doc(#:md("Divides the first unsigned 8-bit integer by the second. Division by zero is a defect."))]
     #[compiler::intrinsic("uint8.divide")]
-    function divide(self, _ rhs: UInt8) -> UInt8;
+    fn divide(self, _ rhs: UInt8) -> UInt8;
 }
 
 pub impl nv::op::less_than for UInt8 {
     #[meta::doc(#:md("Returns true when the first unsigned 8-bit integer is smaller than the second."))]
     #[compiler::intrinsic("uint8.less_than")]
-    function less_than(self, _ rhs: UInt8) -> Bool;
+    fn less_than(self, _ rhs: UInt8) -> Bool;
 }
 
 pub impl nv::op::Equatable for UInt8 {
     #[meta::doc(#:md("Tests whether two unsigned 8-bit integers have the same value."))]
     #[compiler::intrinsic("uint8.equals")]
-    function equals(self, _ rhs: UInt8) -> Bool;
+    fn equals(self, _ rhs: UInt8) -> Bool;
 }
 
 pub impl nv::op::Ordered for UInt8 {
-    function less_than(self, _ rhs: UInt8) -> Bool {
+    fn less_than(self, _ rhs: UInt8) -> Bool {
         nv::op::less_than(self, rhs)
     }
 }
@@ -275,7 +275,7 @@ pub impl nv::op::Ordered for UInt8 {
 // source integer in the return type of its declaration.
 
 #[compiler::intrinsic("literal.integer_value")]
-function int8_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int8;
+fn int8_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int8;
 
 #[compiler::lang("numeric_literal")]
 pub literal Int8(_ source: nv::lang::literals::IntegerLiteral) -> Int8 throws nv::lang::literals::LiteralError {
@@ -289,7 +289,7 @@ pub literal Int8(_ source: nv::lang::literals::IntegerLiteral) -> Int8 throws nv
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function int16_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int16;
+fn int16_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int16;
 
 #[compiler::lang("numeric_literal")]
 pub literal Int16(_ source: nv::lang::literals::IntegerLiteral) -> Int16 throws nv::lang::literals::LiteralError {
@@ -303,7 +303,7 @@ pub literal Int16(_ source: nv::lang::literals::IntegerLiteral) -> Int16 throws 
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function int32_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int32;
+fn int32_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int32;
 
 #[compiler::lang("numeric_literal")]
 pub literal Int32(_ source: nv::lang::literals::IntegerLiteral) -> Int32 throws nv::lang::literals::LiteralError {
@@ -317,7 +317,7 @@ pub literal Int32(_ source: nv::lang::literals::IntegerLiteral) -> Int32 throws 
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function int64_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int64;
+fn int64_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int64;
 
 #[compiler::lang("numeric_literal")]
 pub literal Int64(_ source: nv::lang::literals::IntegerLiteral) -> Int64 throws nv::lang::literals::LiteralError {
@@ -331,7 +331,7 @@ pub literal Int64(_ source: nv::lang::literals::IntegerLiteral) -> Int64 throws 
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function int128_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int128;
+fn int128_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> Int128;
 
 #[compiler::lang("numeric_literal")]
 pub literal Int128(_ source: nv::lang::literals::IntegerLiteral) -> Int128 throws nv::lang::literals::LiteralError {
@@ -345,7 +345,7 @@ pub literal Int128(_ source: nv::lang::literals::IntegerLiteral) -> Int128 throw
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function uint8_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt8;
+fn uint8_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt8;
 
 #[compiler::lang("numeric_literal")]
 pub literal UInt8(_ source: nv::lang::literals::IntegerLiteral) -> UInt8 throws nv::lang::literals::LiteralError {
@@ -359,7 +359,7 @@ pub literal UInt8(_ source: nv::lang::literals::IntegerLiteral) -> UInt8 throws 
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function uint16_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt16;
+fn uint16_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt16;
 
 #[compiler::lang("numeric_literal")]
 pub literal UInt16(_ source: nv::lang::literals::IntegerLiteral) -> UInt16 throws nv::lang::literals::LiteralError {
@@ -373,7 +373,7 @@ pub literal UInt16(_ source: nv::lang::literals::IntegerLiteral) -> UInt16 throw
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function uint32_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt32;
+fn uint32_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt32;
 
 #[compiler::lang("numeric_literal")]
 pub literal UInt32(_ source: nv::lang::literals::IntegerLiteral) -> UInt32 throws nv::lang::literals::LiteralError {
@@ -387,7 +387,7 @@ pub literal UInt32(_ source: nv::lang::literals::IntegerLiteral) -> UInt32 throw
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function uint64_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt64;
+fn uint64_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt64;
 
 #[compiler::lang("numeric_literal")]
 pub literal UInt64(_ source: nv::lang::literals::IntegerLiteral) -> UInt64 throws nv::lang::literals::LiteralError {
@@ -401,7 +401,7 @@ pub literal UInt64(_ source: nv::lang::literals::IntegerLiteral) -> UInt64 throw
 }
 
 #[compiler::intrinsic("literal.integer_value")]
-function uint128_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt128;
+fn uint128_literal_value(_ source: nv::lang::literals::IntegerLiteral) -> UInt128;
 
 #[compiler::lang("numeric_literal")]
 pub literal UInt128(_ source: nv::lang::literals::IntegerLiteral) -> UInt128 throws nv::lang::literals::LiteralError {
@@ -415,7 +415,7 @@ pub literal UInt128(_ source: nv::lang::literals::IntegerLiteral) -> UInt128 thr
 }
 
 #[compiler::intrinsic("literal.float32_value")]
-function float32_literal_value(_ source: nv::lang::literals::NumberLiteral) -> Float32 throws nv::lang::literals::LiteralError;
+fn float32_literal_value(_ source: nv::lang::literals::NumberLiteral) -> Float32 throws nv::lang::literals::LiteralError;
 
 #[compiler::lang("numeric_literal")]
 pub literal Float32(_ source: nv::lang::literals::NumberLiteral) -> Float32 throws nv::lang::literals::LiteralError {
@@ -423,7 +423,7 @@ pub literal Float32(_ source: nv::lang::literals::NumberLiteral) -> Float32 thro
 }
 
 #[compiler::intrinsic("literal.float64_value")]
-function float64_literal_value(_ source: nv::lang::literals::NumberLiteral) -> Float64 throws nv::lang::literals::LiteralError;
+fn float64_literal_value(_ source: nv::lang::literals::NumberLiteral) -> Float64 throws nv::lang::literals::LiteralError;
 
 #[compiler::lang("numeric_literal")]
 pub literal Float64(_ source: nv::lang::literals::NumberLiteral) -> Float64 throws nv::lang::literals::LiteralError {
@@ -431,75 +431,75 @@ pub literal Float64(_ source: nv::lang::literals::NumberLiteral) -> Float64 thro
 }
 
 pub impl nv::op::Ordered for Int64 {
-    function less_than(self, _ rhs: Int64) -> Bool {
+    fn less_than(self, _ rhs: Int64) -> Bool {
         nv::op::less_than(self, rhs)
     }
 }
 
 impl Int64 {
     #[meta::doc(#:md("Adds `amount` into this integer in place. Overflow is a defect."))]
-    pub function add_assign(var self, _ amount: Int64) -> Unit {
+    pub fn add_assign(var self, _ amount: Int64) -> Unit {
         self = add(self, amount);
     }
 
     #[meta::doc(#:md("Subtracts `amount` from this integer in place. Overflow is a defect."))]
-    pub function subtract_assign(var self, _ amount: Int64) -> Unit {
+    pub fn subtract_assign(var self, _ amount: Int64) -> Unit {
         self = subtract(self, amount);
     }
 
     #[meta::doc(#:md("Multiplies this integer by `amount` in place. Overflow is a defect."))]
-    pub function multiply_assign(var self, _ amount: Int64) -> Unit {
+    pub fn multiply_assign(var self, _ amount: Int64) -> Unit {
         self = nv::op::multiply(self, amount);
     }
 }
 
 impl Float64 {
     #[meta::doc(#:md("Adds `amount` into this floating-point value in place."))]
-    pub function add_assign(var self, _ amount: Float64) -> Unit {
+    pub fn add_assign(var self, _ amount: Float64) -> Unit {
         self = add(self, amount);
     }
 
     #[meta::doc(#:md("Subtracts `amount` from this floating-point value in place."))]
-    pub function subtract_assign(var self, _ amount: Float64) -> Unit {
+    pub fn subtract_assign(var self, _ amount: Float64) -> Unit {
         self = subtract(self, amount);
     }
 
     #[meta::doc(#:md("Multiplies this floating-point value by `amount` in place."))]
-    pub function multiply_assign(var self, _ amount: Float64) -> Unit {
+    pub fn multiply_assign(var self, _ amount: Float64) -> Unit {
         self = nv::op::multiply(self, amount);
     }
 }
 
 impl UInt64 {
     #[meta::doc(#:md("Adds `amount` into this unsigned integer in place. Overflow is a defect."))]
-    pub function add_assign(var self, _ amount: UInt64) -> Unit {
+    pub fn add_assign(var self, _ amount: UInt64) -> Unit {
         self = add(self, amount);
     }
 
     #[meta::doc(#:md("Subtracts `amount` from this unsigned integer in place. Overflow is a defect."))]
-    pub function subtract_assign(var self, _ amount: UInt64) -> Unit {
+    pub fn subtract_assign(var self, _ amount: UInt64) -> Unit {
         self = subtract(self, amount);
     }
 
     #[meta::doc(#:md("Multiplies this unsigned integer by `amount` in place. Overflow is a defect."))]
-    pub function multiply_assign(var self, _ amount: UInt64) -> Unit {
+    pub fn multiply_assign(var self, _ amount: UInt64) -> Unit {
         self = nv::op::multiply(self, amount);
     }
 }
 
 impl UInt8 {
     #[meta::doc(#:md("Adds `amount` into this byte in place. Overflow is a defect."))]
-    pub function add_assign(var self, _ amount: UInt8) -> Unit {
+    pub fn add_assign(var self, _ amount: UInt8) -> Unit {
         self = add(self, amount);
     }
 
     #[meta::doc(#:md("Subtracts `amount` from this byte in place. Overflow is a defect."))]
-    pub function subtract_assign(var self, _ amount: UInt8) -> Unit {
+    pub fn subtract_assign(var self, _ amount: UInt8) -> Unit {
         self = subtract(self, amount);
     }
 
     #[meta::doc(#:md("Multiplies this byte by `amount` in place. Overflow is a defect."))]
-    pub function multiply_assign(var self, _ amount: UInt8) -> Unit {
+    pub fn multiply_assign(var self, _ amount: UInt8) -> Unit {
         self = nv::op::multiply(self, amount);
     }
 }

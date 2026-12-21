@@ -3,20 +3,20 @@ struct Guest {}
 struct Rejected {}
 
 #[contract::implies(when: .Returned(true), condition: is<Registered>(visitor))]
-function is_registered(_ visitor: Registered | Guest) -> Bool {
+fn is_registered(_ visitor: Registered | Guest) -> Bool {
     is<Registered>(visitor)
 }
 
 #[contract::implies(when: .ReturnedNormally, condition: is<Registered>(visitor))]
-function require_registered(_ visitor: Registered | Guest) -> Unit throws Rejected {
+fn require_registered(_ visitor: Registered | Guest) -> Unit throws Rejected {
     if not(is<Registered>(visitor)) { throw(Rejected()) };
 }
 
-function greeting(_ visitor: Registered | Guest) -> String {
+fn greeting(_ visitor: Registered | Guest) -> String {
     if is_registered(visitor) { visitor.name } else { "guest" }
 }
 
-function checked_name(_ visitor: Registered | Guest) -> String throws Rejected {
+fn checked_name(_ visitor: Registered | Guest) -> String throws Rejected {
     require_registered(visitor);
     visitor.name
 }

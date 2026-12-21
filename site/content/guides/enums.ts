@@ -25,11 +25,11 @@ export const enums: Guide = {
           label: 'Model three states',
           code: `${job}
 
-function state(_ retrying: Bool) -> JobState {
+fn state(_ retrying: Bool) -> JobState {
     if retrying { .Retrying(attempt: 2, delay: 250) } else { .Queued }
 }
 
-function failed() -> JobState { JobState::Failed("deadline exceeded") }`,
+fn failed() -> JobState { JobState::Failed("deadline exceeded") }`,
           explanation: 'Use labels for the named fields. The single message is positional, and the unit variant stands alone.',
           focus: '    if retrying { .Retrying(attempt: 2, delay: 250) } else { .Queued }',
         }],
@@ -51,10 +51,10 @@ function failed() -> JobState { JobState::Failed("deadline exceeded") }`,
     Qualified { namespace: String, label: String },
 }
 
-function empty() -> LogKind { .Empty }
-function plain(_ line: String) -> LogKind { .Plain(line) }
+fn empty() -> LogKind { .Empty }
+fn plain(_ line: String) -> LogKind { .Plain(line) }
 
-function timeout() -> LogKind {
+fn timeout() -> LogKind {
     LogKind::Qualified(namespace: "http", label: "timeout")
 }`,
           explanation: '`empty` and `plain` use their declared result type. `LogKind::Qualified` names the enum at the value site.',
@@ -78,9 +78,9 @@ function timeout() -> LogKind {
           label: 'Compare the three shapes',
           code: `${job}
 
-function keep(_ state: JobState) -> JobState { state }
+fn keep(_ state: JobState) -> JobState { state }
 
-function current() -> JobState {
+fn current() -> JobState {
     keep(JobState::Queued);
     keep(JobState::Failed("offline"));
     keep(JobState::Retrying(attempt: 2, delay: 250))
@@ -104,7 +104,7 @@ function current() -> JobState {
             id: 'enum-context-qualified', label: 'Qualify the variant',
             code: `${job}
 
-function current() -> JobState {
+fn current() -> JobState {
     let state = JobState::Queued;
     state
 }`,
@@ -114,7 +114,7 @@ function current() -> JobState {
             id: 'enum-context-lost', label: 'Use a bare leading dot',
             code: `${job}
 
-function current() -> Unit {
+fn current() -> Unit {
     let state = .Queued;
 }`,
             explanation: 'Give `state` a type annotation or use `JobState::Queued`.',
@@ -137,12 +137,12 @@ function current() -> Unit {
           id: 'enum-generic-slot', label: 'Payload and annotation',
           code: `${slot}
 
-function available() -> Slot<Int> {
+fn available() -> Slot<Int> {
     let value = Slot::Filled(7);
     value
 }
 
-function unavailable() -> Slot<Int> {
+fn unavailable() -> Slot<Int> {
     let value: Slot<Int> = .Empty;
     value
 }`,

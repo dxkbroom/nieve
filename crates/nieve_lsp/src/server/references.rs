@@ -46,13 +46,13 @@ mod tests {
     fn references_follow_same_file_bindings() {
         let uri = "file:///references.nv";
         let text = "\
-function target(label value: Int, tail: Int) -> Int { target(label: value, tail: tail) }
-function shadow(_ target: Int) -> Int { target }
-function main() -> Int { target(label: 1, tail: 2) }
-function isolated(_ value: Int) -> Int { value }
-function idle() -> Int { missing } // target label
-function ambiguous() -> Int { ambiguous }
-function ambiguous() -> Int { 1 }";
+fn target(label value: Int, tail: Int) -> Int { target(label: value, tail: tail) }
+fn shadow(_ target: Int) -> Int { target }
+fn main() -> Int { target(label: 1, tail: 2) }
+fn isolated(_ value: Int) -> Int { value }
+fn idle() -> Int { missing } // target label
+fn ambiguous() -> Int { ambiguous }
+fn ambiguous() -> Int { 1 }";
         let mut documents = Documents::default();
         documents
             .update(Notification::new(
@@ -64,27 +64,22 @@ function ambiguous() -> Int { 1 }";
             .unwrap();
 
         let cases = [
+            (0, 4, true, [(0, 3, 9), (0, 48, 54), (2, 19, 25)].as_slice()),
+            (2, 19, false, &[(0, 48, 54), (2, 19, 25)]),
+            (1, 34, true, &[(1, 12, 18), (1, 34, 40)]),
+            (0, 10, false, &[(0, 55, 60), (2, 26, 31)]),
+            (2, 26, true, &[(0, 10, 15), (0, 55, 60), (2, 26, 31)]),
+            (0, 16, true, &[(0, 16, 21), (0, 62, 67)]),
             (
                 0,
-                10,
+                75,
                 true,
-                [(0, 9, 15), (0, 54, 60), (2, 25, 31)].as_slice(),
+                &[(0, 28, 32), (0, 69, 73), (0, 75, 79), (2, 36, 40)],
             ),
-            (2, 25, false, &[(0, 54, 60), (2, 25, 31)]),
-            (1, 40, true, &[(1, 18, 24), (1, 40, 46)]),
-            (0, 16, false, &[(0, 61, 66), (2, 32, 37)]),
-            (2, 32, true, &[(0, 16, 21), (0, 61, 66), (2, 32, 37)]),
-            (0, 22, true, &[(0, 22, 27), (0, 68, 73)]),
-            (
-                0,
-                81,
-                true,
-                &[(0, 34, 38), (0, 75, 79), (0, 81, 85), (2, 42, 46)],
-            ),
-            (4, 9, false, &[]),
-            (4, 25, true, &[]),
-            (4, 38, true, &[]),
-            (5, 30, true, &[]),
+            (4, 3, false, &[]),
+            (4, 19, true, &[]),
+            (4, 32, true, &[]),
+            (5, 24, true, &[]),
         ];
         for (line, character, include_declaration, expected) in cases {
             let response = respond(

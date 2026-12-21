@@ -2,7 +2,7 @@ struct Retry {
     var delay: Int = 3,
 }
 
-function sample() -> Int {
+fn sample() -> Int {
     var policy = Retry();
     policy = true;
     policy.delay

@@ -34,7 +34,7 @@ pub struct TypeName {
     pub kind: TypeKind,
 }
 
-/// A written type: a path, a `function(...)` type, or a `|` union.
+/// A written type: a path, a `fn(...)` type, or a `|` union.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TypeKind {
     EffectApplication(EffectApplication),
@@ -696,8 +696,8 @@ mod tests {
         let source = indoc! {r#"
             type Errors = NetworkError | Timeout;
 
-            function apply(
-                _ action: function(_ id: Int) -> Int throws Errors,
+            fn apply(
+                _ action: fn(_ id: Int) -> Int throws Errors,
                 _ id: Int
             ) -> Int throws Errors {
                 1
@@ -759,7 +759,7 @@ mod tests {
 
     #[test]
     fn does_not_parse_a_short_arrow_function_type() {
-        let source = "function apply(_ action: (Int) -> Int, _ id: Int) -> Int { 1 }\n";
+        let source = "fn apply(_ action: (Int) -> Int, _ id: Int) -> Int { 1 }\n";
         let parsed = parse(source).unwrap();
         assert!(
             !parsed.syntax_diagnostics().is_empty(),

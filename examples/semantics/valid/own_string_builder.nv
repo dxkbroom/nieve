@@ -4,6 +4,6 @@ pub struct StringBuilder {
     parts: Vec<String>,
 }
 
-pub function make() -> StringBuilder {
+pub fn make() -> StringBuilder {
     StringBuilder(parts: [])
 }

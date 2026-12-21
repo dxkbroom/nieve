@@ -77,7 +77,7 @@ mod tests {
     fn requires_uppercase_module_and_local_constant_names() {
         let source = "const MAX_HTTP2_SIZE = 4;
 const max_upload_size = MAX_HTTP2_SIZE;
-function read() -> Int {
+fn read() -> Int {
     const chunkSize = max_upload_size;
     chunkSize
 }";

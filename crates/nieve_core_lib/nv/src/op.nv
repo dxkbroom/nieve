@@ -50,13 +50,13 @@ pub operation interpolate;
 #[meta::doc(#:md("Values that can be compared for equality."))]
 #[compiler::lang("equatable")]
 pub trait Equatable {
-    function equals(self, _ rhs: Self) -> Bool;
+    fn equals(self, _ rhs: Self) -> Bool;
 }
 
 #[meta::doc(#:md("Values with a hash compatible with equality. A value feeds the parts that equality compares into a `Hasher`."))]
 #[compiler::lang("hashable")]
 pub trait Hashable: Equatable {
-    function hash(self, into var hasher: Hasher) -> Unit;
+    fn hash(self, into var hasher: Hasher) -> Unit;
 }
 
 #[meta::doc(#:md("Accumulates a hash. `Hashable` values write into it with `value.hash(into: &hasher)`, and `finish` reads the result."))]
@@ -66,18 +66,18 @@ pub struct Hasher {
 
 impl Hasher {
     #[meta::doc(#:md("Mixes one hash word into the state."))]
-    pub function combine(var self, _ word: UInt) -> Unit {
+    pub fn combine(var self, _ word: UInt) -> Unit {
         self.state = combine_hash(self.state, word);
     }
 
     #[meta::doc(#:md("The hash of everything written so far."))]
-    pub function finish(self) -> UInt {
+    pub fn finish(self) -> UInt {
         self.state
     }
 }
 
 #[meta::doc(#:md("Hashes one value with a fresh `Hasher`."))]
-pub function hash_of<T>(_ value: T) -> UInt when T: Hashable {
+pub fn hash_of<T>(_ value: T) -> UInt when T: Hashable {
     var hasher = Hasher();
     value.hash(into: &hasher);
     hasher.finish()
@@ -85,7 +85,7 @@ pub function hash_of<T>(_ value: T) -> UInt when T: Hashable {
 
 #[meta::doc(#:md("Values with a total order."))]
 pub trait Ordered: Equatable {
-    function less_than(self, _ rhs: Self) -> Bool;
+    fn less_than(self, _ rhs: Self) -> Bool;
 }
 
 #[compiler::lang("provided_by")]
@@ -93,11 +93,11 @@ pub trait Ordered: Equatable {
 pub attribute provided_by(_ provider: TypeRef);
 
 #[compiler::intrinsic("uint64.hash_mix")]
-function combine_hash(_ state: UInt, _ value: UInt) -> UInt;
+fn combine_hash(_ state: UInt, _ value: UInt) -> UInt;
 
 #[derive::template]
 impl<T> Equatable for T {
-    function equals(self, _ rhs: Self) -> Bool {
+    fn equals(self, _ rhs: Self) -> Bool {
         for field in nv::lang::reflect::fields<Self>() {
             if not(nv::op::equals(nv::lang::reflect::get(self, field), nv::lang::reflect::get(rhs, field))) {
                 return false
@@ -121,7 +121,7 @@ impl<T> Equatable for T {
 
 #[derive::template]
 impl<T> Hashable for T {
-    function hash(self, into var hasher: Hasher) -> Unit {
+    fn hash(self, into var hasher: Hasher) -> Unit {
         for field in nv::lang::reflect::fields<Self>() {
             nv::lang::reflect::get(self, field).hash(into: &hasher);
         }

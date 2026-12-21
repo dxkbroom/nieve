@@ -4,6 +4,6 @@
 #[meta::targets([.Module])]
 attribute bring(_ module: ModuleRef, #[refs::within(module)] members: Vec<CallableRef>);
 
-function fingerprint(_ key: String) -> UInt {
+fn fingerprint(_ key: String) -> UInt {
     hash_of(key)
 }

@@ -8,11 +8,11 @@ Start with `[values]` for a sequence, `[key: value]` for an insertion-ordered ma
 and `IndexSet` storage respectively.
 
 ```nieve
-function first(_ delays: List<Int>) -> Option<Int> {
+fn first(_ delays: List<Int>) -> Option<Int> {
     delays.get(at: 0)
 }
 
-function first_delay() -> Option<Int> {
+fn first_delay() -> Option<Int> {
     let delays = [100, 250];
     let queued: Deque<Int> = [500, 1000];
     first(queued).map({ queued_delay -> add(queued_delay, first(delays).unwrap_or(0)) })
@@ -26,7 +26,7 @@ such as `Vec.push`.
 Iterate a map as a collection of entries. Destructure each `Entry` to use its key and value.
 
 ```nieve
-function busiest(_ counts: Map<String, Int>) -> String {
+fn busiest(_ counts: Map<String, Int>) -> String {
     var best = "";
     var most = 0;
     for Entry(key:, value:) in counts {
@@ -38,7 +38,7 @@ function busiest(_ counts: Map<String, Int>) -> String {
     best
 }
 
-function busiest_zone() -> String {
+fn busiest_zone() -> String {
     busiest(["north": 2, "south": 5])
 }
 ```

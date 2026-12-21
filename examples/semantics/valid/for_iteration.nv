@@ -5,7 +5,7 @@ struct Countdown {
 impl Iterator<Int> for Countdown {
     effect Next = ;
 
-    function next(var self) -> Option<Int> {
+    fn next(var self) -> Option<Int> {
         if less_than(self.remaining, 1) {
             return .None;
         };
@@ -21,12 +21,12 @@ struct Steps {
 impl Iterable<Int> for Steps {
     type Iter = Countdown;
 
-    function iterator(self) -> Countdown {
+    fn iterator(self) -> Countdown {
         Countdown(remaining: self.limit)
     }
 }
 
-function total(_ start: Int) -> Int {
+fn total(_ start: Int) -> Int {
     var sum = 0;
     outer: for number in Steps(limit: start) {
         for step in Countdown(remaining: number) {
@@ -42,7 +42,7 @@ function total(_ start: Int) -> Int {
     sum
 }
 
-function add_one<I>(_ items: I) -> Int effects I::Next when I: Iterator<Int> {
+fn add_one<I>(_ items: I) -> Int effects I::Next when I: Iterator<Int> {
     var sum = 1;
     for value in items {
         sum = add(sum, value);
@@ -50,6 +50,6 @@ function add_one<I>(_ items: I) -> Int effects I::Next when I: Iterator<Int> {
     sum
 }
 
-function total_now<I>(_ items: I) -> Int when I: Iterator<Int>, I::Next: NonSuspending {
+fn total_now<I>(_ items: I) -> Int when I: Iterator<Int>, I::Next: NonSuspending {
     add_one(items)
 }

@@ -23,11 +23,11 @@ Generic parameters follow the name of a type or function declaration. Generic
 arguments follow the name being instantiated.
 
 ```nieve
-function prefer_verified<T>(reported _reported: T, verified: T) -> T {
+fn prefer_verified<T>(reported _reported: T, verified: T) -> T {
     verified
 }
 
-function dispatch_temperature(booking_reading: Int, calibrated_probe: Int) -> Int {
+fn dispatch_temperature(booking_reading: Int, calibrated_probe: Int) -> Int {
     prefer_verified<Int>(reported: booking_reading, verified: calibrated_probe)
 }
 ```
@@ -53,7 +53,7 @@ The preferred placement extends to other generic callable declaration kinds,
 subject to their respective semantic contracts and final grammar.
 
 ```nieve
-function map<T, U, effect E, requirements R>(...) {
+fn map<T, U, effect E, requirements R>(...) {
     // ...
 }
 ```
@@ -85,12 +85,12 @@ Nieve retains `when` as the preferred constraint clause. Trait conformance and
 subtyping are distinct concepts; the proposed syntax preserves that distinction.
 
 ```nieve
-function clone<T>(_ value: T) -> T
+fn clone<T>(_ value: T) -> T
 when T: Clone {
     return value.clone()
 }
 
-function report<T>(_ error: T)
+fn report<T>(_ error: T)
 when T <: IoError {
     // ...
 }
@@ -125,16 +125,16 @@ Variance markers are declaration annotations, not ordinary type arguments.
 
 ```nieve
 trait Producer<+T> {
-    function get() -> T
+    fn get() -> T
 }
 
 trait Consumer<-T> {
-    function accept(_ value: T)
+    fn accept(_ value: T)
 }
 
 trait Container<T> {
-    function get() -> T
-    function set(_ value: T)
+    fn get() -> T
+    fn set(_ value: T)
 }
 ```
 
@@ -154,7 +154,7 @@ enum Result<+T, +E> {
     Err(E)
 }
 
-function read_config() -> Result<Config, ReadError> {
+fn read_config() -> Result<Config, ReadError> {
     // ...
 }
 
@@ -171,10 +171,10 @@ a decision about the syntax or representation of callable error effects.
 type InputEvent = KeyboardEvent | MouseEvent
 
 trait EventHandler<-T> {
-    function handle(_ event: T)
+    fn handle(_ event: T)
 }
 
-function on_keyboard(_ handler: EventHandler<KeyboardEvent>) {
+fn on_keyboard(_ handler: EventHandler<KeyboardEvent>) {
     // ...
 }
 
@@ -192,8 +192,8 @@ necessarily handle mouse events.
 type Entity = User | Product
 
 trait Repository<T> {
-    function find(_ id: Int) -> T?
-    function save(_ value: T)
+    fn find(_ id: Int) -> T?
+    fn save(_ value: T)
 }
 
 let users: Repository<User> = ...
@@ -208,11 +208,11 @@ Separating the interfaces permits safe variance:
 
 ```nieve
 trait Reader<+T> {
-    function find(_ id: Int) -> T?
+    fn find(_ id: Int) -> T?
 }
 
 trait Writer<-T> {
-    function save(_ value: T)
+    fn save(_ value: T)
 }
 ```
 
@@ -221,12 +221,12 @@ trait Writer<-T> {
 Ordinary function types are proposed to be contravariant in their input types and
 covariant in their output types, subject to compatibility of the rest of their
 signature, including effects. How requirements are written in a function type is
-still open. Write the type with the word `function`; there is no short
+still open. Write the type with the word `fn`; there is no short
 `(Int) -> Int` form.
 
 ```nieve
-let handler: function(_ event: InputEvent) -> ReadError = ...
-let keyboard_handler: function(_ event: KeyboardEvent) -> IoError = handler
+let handler: fn(_ event: InputEvent) -> ReadError = ...
+let keyboard_handler: fn(_ event: KeyboardEvent) -> IoError = handler
 ```
 
 The supplied function accepts every keyboard event and only returns errors
@@ -253,20 +253,20 @@ trait Flow<+T> {
 }
 
 trait Deferred<+T> {
-    function await() -> T
+    fn await() -> T
 }
 
 trait SendChannel<-T> {
-    function send(_ value: T)
+    fn send(_ value: T)
 }
 
 trait ReceiveChannel<+T> {
-    function receive() -> T
+    fn receive() -> T
 }
 
 trait Channel<T> {
-    function send(_ value: T)
-    function receive() -> T
+    fn send(_ value: T)
+    fn receive() -> T
 }
 ```
 
@@ -282,9 +282,9 @@ the element type of the returned collection.
 
 ```nieve
 trait List<+T> {
-    function get(_ index: Int) -> T
+    fn get(_ index: Int) -> T
 
-    function append<U>(_ value: U) -> List<U>
+    fn append<U>(_ value: U) -> List<U>
     when U >: T
 }
 ```
@@ -306,7 +306,7 @@ constructor accepting one type argument. This notation is a proposal.
 
 ```nieve
 trait Functor<F<_>> {
-    function map<A, B>(
+    fn map<A, B>(
         _ value: F<A>,
         _ transform: (A) -> B
     ) -> F<B>
@@ -355,9 +355,9 @@ unchecked assertion. For example:
 
 ```nieve
 trait Box<+T> {
-    function get() -> T
+    fn get() -> T
 
-    function set(_ value: T) // Invalid: covariant T in a consuming position
+    fn set(_ value: T) // Invalid: covariant T in a consuming position
 }
 ```
 

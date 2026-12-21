@@ -1,15 +1,15 @@
 struct Before {}
 struct After {}
 
-function before(_ failed: Bool) -> Unit throws Before {
+fn before(_ failed: Bool) -> Unit throws Before {
     if failed { throw(Before()); };
 }
 
-function after(_ failed: Bool) -> Unit throws After {
+fn after(_ failed: Bool) -> Unit throws After {
     if failed { throw(After()); };
 }
 
-function cleanup(_ failed: Bool) -> Unit throws Before | After {
+fn cleanup(_ failed: Bool) -> Unit throws Before | After {
     before(failed);
     defer { exit ->
         match exit {

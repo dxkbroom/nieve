@@ -1,3 +1,3 @@
-function unknown_function() -> Int {
+fn unknown_function() -> Int {
     missing()
 }

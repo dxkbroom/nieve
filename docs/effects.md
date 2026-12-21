@@ -13,7 +13,7 @@ with no effect clause infers effects from its calls. The frontend rejects suspen
 parameter default and in a context with a nonsuspending ceiling.
 
 ```nieve
-function sum<I>(_ items: I) -> Int effects I::Next when I: Iterator<Int> {
+fn sum<I>(_ items: I) -> Int effects I::Next when I: Iterator<Int> {
     var total = 0;
     for value in items {
         total = add(total, value);
@@ -21,7 +21,7 @@ function sum<I>(_ items: I) -> Int effects I::Next when I: Iterator<Int> {
     total
 }
 
-function sum_now<I>(_ items: I) -> Int when I: Iterator<Int>, I::Next: NonSuspending {
+fn sum_now<I>(_ items: I) -> Int when I: Iterator<Int>, I::Next: NonSuspending {
     sum(items)
 }
 ```
@@ -56,8 +56,8 @@ verified against the implementation; it does not create authority or magically h
 Ordinary userland wrappers should express the same contracts:
 
 ```text
-function with_testing<T, effect E>(
-    _ action: function() -> T effects E,
+fn with_testing<T, effect E>(
+    _ action: fn() -> T effects E,
 ) -> T
 effects satisfy(E, config, logger) {
     provide(testing_context(), action)
@@ -71,14 +71,14 @@ Scala context functions and Koka.
 ## Intrinsic error handlers
 
 ```text
-function throw<E>(_ error: E) -> Never throws E;
-function throw<E>(_ report: Report<E>) -> Never throws E;
-function try<T, effect E>(
-    _ action: function() -> T effects E,
+fn throw<E>(_ error: E) -> Never throws E;
+fn throw<E>(_ report: Report<E>) -> Never throws E;
+fn try<T, effect E>(
+    _ action: fn() -> T effects E,
 ) -> Result<T, errors_of(E)>
 effects without_errors(E);
-function try_report<T, effect E>(
-    _ action: function() -> T effects E,
+fn try_report<T, effect E>(
+    _ action: fn() -> T effects E,
 ) -> Result<T, Report<errors_of(E)>>
 effects without_errors(E);
 ```
@@ -108,19 +108,19 @@ spelling of a requirement. This is not yet a complete type algebra: nested provi
 values, escapes, simultaneous failure and cancellation require careful treatment.
 
 ```text
-function open_document(_ path: Path) -> File {
+fn open_document(_ path: Path) -> File {
     using(filesystem().open(path)) { it.close(); }
 }
 
 // Inferred:
-// suspend function open_document(_ path: Path) -> File
+// suspend fn open_document(_ path: Path) -> File
 // throws OpenError
 // requires filesystem, resource_scope;
 // Pending finalization at resource_scope: CloseError, may suspend.
 ```
 
 ```text
-function read_document(_ path: Path) {
+fn read_document(_ path: Path) {
     try_report {
         scoped {
             let file = open_document(path);
@@ -130,7 +130,7 @@ function read_document(_ path: Path) {
 }
 
 // Inferred (single expected failure case):
-// suspend function read_document(_ path: Path)
+// suspend fn read_document(_ path: Path)
 //     -> Result<Buffer, Report<OpenError | ReadError | CloseError>>
 // requires filesystem;
 ```

@@ -1,11 +1,11 @@
-function identity(_ value: String) -> String {
+fn identity(_ value: String) -> String {
     value
 }
 
-function greet(to name: String) -> String {
+fn greet(to name: String) -> String {
     name
 }
 
-function sample() -> function(_ value: String) -> String {
+fn sample() -> fn(_ value: String) -> String {
     identity >> greet
 }

@@ -2,7 +2,7 @@ struct Retry {
     let limit: Int = 3,
 }
 
-function sample() -> Int {
+fn sample() -> Int {
     var policy = Retry();
     policy.limit = 5;
     policy.limit

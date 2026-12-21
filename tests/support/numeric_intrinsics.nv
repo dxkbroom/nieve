@@ -3,7 +3,7 @@
 #![scope::import(nv::op, members: [multiply, equals, wrapping_add,
     wrapping_subtract, wrapping_multiply, checked_add, checked_subtract, checked_multiply])]
 
-function byte_ops(_ left: UInt8, _ right: UInt8) -> Unit {
+fn byte_ops(_ left: UInt8, _ right: UInt8) -> Unit {
     println(add(left, right));
     println(subtract(left, right));
     println(multiply(left, right));
@@ -12,7 +12,7 @@ function byte_ops(_ left: UInt8, _ right: UInt8) -> Unit {
     println(less_than(right, left));
 }
 
-function uint_ops(_ max_int: UInt64, _ one: UInt64) -> Unit {
+fn uint_ops(_ max_int: UInt64, _ one: UInt64) -> Unit {
     let high = add(max_int, one);
     println(high);
     println(subtract(high, one));
@@ -22,7 +22,7 @@ function uint_ops(_ max_int: UInt64, _ one: UInt64) -> Unit {
     println(less_than(max_int, high));
 }
 
-function main() -> Unit {
+fn main() -> Unit {
     let byte_six = #:UInt8(6);
     let byte_two = #:UInt8(2);
     byte_ops(byte_six, byte_two);

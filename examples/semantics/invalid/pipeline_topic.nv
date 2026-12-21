@@ -1,7 +1,7 @@
-function map(_ values: List<Int>, _ transform: function(_ value: Int) -> Int) -> List<Int> {
+fn map(_ values: List<Int>, _ transform: fn(_ value: Int) -> Int) -> List<Int> {
     values
 }
 
-function run(_ values: List<Int>) -> List<Int> {
+fn run(_ values: List<Int>) -> List<Int> {
     values |> map { $$ }
 }

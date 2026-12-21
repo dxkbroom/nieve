@@ -57,11 +57,11 @@ provide several call shapes:
 
 ```nieve
 impl<T> nv::op::get for List<T> {
-    function get(self, at index: Int) -> Option<T> { /* ... */ }
-    function get(self, from start: Int, to end: Int) -> List<T> { /* ... */ }
+    fn get(self, at index: Int) -> Option<T> { /* ... */ }
+    fn get(self, from start: Int, to end: Int) -> List<T> { /* ... */ }
 }
 impl nv::op::get for Image {
-    function get(self, x: Int, y: Int) -> Pixel { /* ... */ }
+    fn get(self, x: Int, y: Int) -> Pixel { /* ... */ }
 }
 ```
 
@@ -88,11 +88,11 @@ provider for the entire operation/type pair as ordinary trait coherence might.
 ```nieve
 // package A
 impl imaging::resize for Image {
-    function resize(self, width: Int, height: Int) -> Image { /* ... */ }
+    fn resize(self, width: Int, height: Int) -> Image { /* ... */ }
 }
 // package B
 impl imaging::resize for Image {
-    function resize(self, scale: Float) -> Image { /* ... */ }
+    fn resize(self, scale: Float) -> Image { /* ... */ }
 }
 ```
 
@@ -102,8 +102,8 @@ parameter names and default expressions do not distinguish overloads. Different 
 overlap:
 
 ```nieve
-function resize(self, width: Int, height: Int = 600) -> Image;
-function resize(self, width: Int, dpi: Int = 300) -> Image;
+fn resize(self, width: Int, height: Int = 600) -> Image;
+fn resize(self, width: Int, dpi: Int = 300) -> Image;
 ```
 
 A more specific match takes priority. Among equally specific candidates, prefer fewer defaults. A
@@ -151,7 +151,7 @@ impl<T: std::fmt::Display> Describe for T {
 ```nieve
 impl nv::op::describe for T
 when T: Display {
-    function describe(self) -> String { display(self) }
+    fn describe(self) -> String { display(self) }
 }
 ```
 
@@ -170,7 +170,7 @@ projection of an operation family:
 trait Reversible {
     operation nv::op::reverse(self) -> Self;
 }
-function reversed<T>(_ value: T) -> T
+fn reversed<T>(_ value: T) -> T
 when T: Reversible {
     reverse(value)
 }
@@ -213,7 +213,7 @@ struct Validator {
     schema: Schema,
 }
 impl nv::op::call for Validator {
-    function call(self, _ document: Document, strict: Bool = true)
+    fn call(self, _ document: Document, strict: Bool = true)
         -> ValidatedDocument throws ValidationError { /* ... */ }
 }
 let validator = Validator(schema: schema);
@@ -246,7 +246,7 @@ class Validator:
 
 ```lua
 local v = setmetatable({min = 3}, {
-  __call = function(self, n) return n > self.min end
+  __call = fn(self, n) return n > self.min end
 })
 print(v(5))
 ```
@@ -337,13 +337,13 @@ pipelines. `and`, `or`, `not` are Boolean logic, not truthiness, bitwise or set 
 `bit_and`, `intersection`, etc. for separate meanings.
 
 ```nieve
-function and(_ conditions: variadic lazy Bool) -> Bool {
+fn and(_ conditions: variadic lazy Bool) -> Bool {
     for condition in conditions {
         if not(condition()) { return false; }
     }
     true
 }
-function or(_ conditions: variadic lazy Bool) -> Bool {
+fn or(_ conditions: variadic lazy Bool) -> Bool {
     for condition in conditions {
         if condition() { return true; }
     }
@@ -385,9 +385,9 @@ illustrative):
 
 ```text
 impl nv::op::map for List<T> {
-    function map<U, effect E>(
+    fn map<U, effect E>(
         self,
-        _ transform: function(_ value: T) -> U effects E,
+        _ transform: fn(_ value: T) -> U effects E,
     ) -> List<U>
     effects E {
         let output = List<U>();

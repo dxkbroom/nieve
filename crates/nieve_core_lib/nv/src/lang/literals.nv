@@ -21,13 +21,13 @@ pub enum LiteralError {
 }
 
 #[compiler::intrinsic("literal.decode_text")]
-pub function decode_text(_ source: TextLiteral) -> String;
+pub fn decode_text(_ source: TextLiteral) -> String;
 
 #[compiler::intrinsic("literal.decode_char")]
-pub function decode_char(_ source: CharLiteral) -> nv::text::Char;
+pub fn decode_char(_ source: CharLiteral) -> nv::text::Char;
 
 #[compiler::intrinsic("literal.decode_bytes")]
-pub function decode_bytes(_ source: BytesLiteral) -> nv::text::Bytes;
+pub fn decode_bytes(_ source: BytesLiteral) -> nv::text::Bytes;
 
 #[compiler::intrinsic("literal.integer_fits")]
-pub function integer_fits(_ source: IntegerLiteral, _ min: String, _ max: String) -> Bool;
+pub fn integer_fits(_ source: IntegerLiteral, _ min: String, _ max: String) -> Bool;

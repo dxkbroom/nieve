@@ -5,7 +5,7 @@ replacement. Dot calls stay the way to look up a type's own members. The pipelin
 search for methods.
 
 The shipped syntax is in the [pipeline reference](reference/syntax/pipeline.md). Function types use
-`function(...)`; there is no short `(Int) -> Int` form.
+`fn(...)`; there is no short `(Int) -> Int` form.
 
 ## Insertion and `$$`
 
@@ -37,10 +37,10 @@ value |> Type::convert()           // Type::convert(value)
 `$$` appears twice:
 
 ```nieve
-function load_user() -> User { User(name: "a") }
-function compare(_ left: User, _ right: User) -> Bool { true }
+fn load_user() -> User { User(name: "a") }
+fn compare(_ left: User, _ right: User) -> Bool { true }
 
-function same() -> Bool {
+fn same() -> Bool {
     load_user() |> compare($$, $$)
 }
 ```
@@ -48,7 +48,7 @@ function same() -> Bool {
 That is equivalent to binding the input once:
 
 ```nieve
-function same() -> Bool {
+fn same() -> Bool {
     let temp = load_user();
     compare(temp, temp)
 }
@@ -60,7 +60,7 @@ Each pipeline has its own topic. A lambda inside a stage does not capture an out
 for the lambda parameter. Nested pipelines bind `$$` independently:
 
 ```nieve
-function names(_ users: List<User>) -> List<String> {
+fn names(_ users: List<User>) -> List<String> {
     users |> filter { $0.active } |> map { $0.name |> trim }
 }
 ```

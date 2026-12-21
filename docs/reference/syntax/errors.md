@@ -13,7 +13,7 @@ struct ParseFailed {
     input: String,
 }
 
-function parse_int(_ input: String) -> Int throws ParseFailed {
+fn parse_int(_ input: String) -> Int throws ParseFailed {
     throw(ParseFailed(input: input))
 }
 ```
@@ -41,15 +41,15 @@ also has `is_ok` / `is_err`, `ok` / `err`, `map_err`, and `or_else`. Payload typ
 `Equatable` / `Hashable` make `Option` and `Result` conform too.
 
 ```nieve
-function require_name(_ nickname: Option<String>) -> String throws MissingName {
+fn require_name(_ nickname: Option<String>) -> String throws MissingName {
     nickname.or_throw(MissingName())
 }
 
-function port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort {
+fn port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort {
     outcome.or_throw()
 }
 
-function doubled(_ value: Option<Int>) -> Option<Int> {
+fn doubled(_ value: Option<Int>) -> Option<Int> {
     value.and_then({ n -> .Some(add(n, n)) })
 }
 ```
@@ -62,15 +62,15 @@ into the result type and preserve suspension. Pass a function value, a trailing 
 or a deferred expression.
 
 ```nieve
-function collected(_ input: String) -> Result<Int, ParseFailed> {
+fn collected(_ input: String) -> Result<Int, ParseFailed> {
     try(parse_int(input))
 }
 
-function from_block(_ input: String) -> Result<Int, ParseFailed> {
+fn from_block(_ input: String) -> Result<Int, ParseFailed> {
     try { parse_int(input) }
 }
 
-function port_or_zero(_ input: String) -> Int {
+fn port_or_zero(_ input: String) -> Int {
     try(parse_int(input)).unwrap_or(0)
 }
 ```

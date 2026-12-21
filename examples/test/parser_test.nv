@@ -6,7 +6,7 @@ pub struct ParseError {
     offset: Int,
 }
 
-function parse_port(_ text: String) -> Int throws ParseError {
+fn parse_port(_ text: String) -> Int throws ParseError {
     if equals(text, "8080") {
         8080
     } else if equals(text, "80") {
@@ -19,28 +19,28 @@ function parse_port(_ text: String) -> Int throws ParseError {
 }
 
 #[test]
-function parses_a_port() -> Unit {
+fn parses_a_port() -> Unit {
     assert_eq(parse_port("8080"), 8080)
 }
 
 #[test(name: "rejects garbage", timeout: Duration(millis: 500))]
-function rejects_garbage() -> Unit {
+fn rejects_garbage() -> Unit {
     let err = expect_throws { parse_port("x") };
     assert_eq(err.offset, 0)
 }
 
 #[test(skip: "needs a tty")]
-function interactive() -> Unit {
+fn interactive() -> Unit {
     fail("should not run")
 }
 
 #[test(fails: true)]
-function known_bug() -> Unit {
+fn known_bug() -> Unit {
     assert_eq(parse_port(""), 0)
 }
 
 #[test(group: "strings > escapes")]
-function escapes_decode() -> Unit {
+fn escapes_decode() -> Unit {
     check_eq(1, 1);
     assert(true)
 }
@@ -50,7 +50,7 @@ pub struct PortCase {
     expected: Int,
 }
 
-function port_cases() -> Vec<PortCase> {
+fn port_cases() -> Vec<PortCase> {
     [
         PortCase(input: "80", expected: 80),
         PortCase(input: "0", expected: 0),
@@ -59,6 +59,6 @@ function port_cases() -> Vec<PortCase> {
 
 #[test(skip: "case expansion is not implemented yet")]
 #[each(port_cases)]
-function parses_ports(input: String, expected: Int) -> Unit throws ParseError {
+fn parses_ports(input: String, expected: Int) -> Unit throws ParseError {
     assert_eq(parse_port(input), expected)
 }

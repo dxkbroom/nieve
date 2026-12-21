@@ -1,7 +1,7 @@
-function sample() -> Bool {
+fn sample() -> Bool {
     true
 }
 
-function opposite() -> Bool {
+fn opposite() -> Bool {
     false
 }

@@ -23,9 +23,9 @@ const HANDLERS: &str = indoc! {r#"
         pub body: String,
     }
 
-    pub function not_found() -> Int { 404 }
+    pub fn not_found() -> Int { 404 }
 
-    function hidden() -> Int { 0 }
+    fn hidden() -> Int { 0 }
 "#};
 
 fn package(main: &str) -> Analyzed {
@@ -57,7 +57,7 @@ fn a_package_attribute_binds_names_like_scope_import() {
         #![uses(handlers, members: [not_found])]
         #![web::uses(handlers, types: [Json])]
 
-        function run() -> Int {
+        fn run() -> Int {
             let reply = Json(body: "missing");
             not_found()
         }
@@ -77,7 +77,7 @@ fn only_a_declared_scope_rule_binds_names() {
         #![scope::import(web, members: [plain])]
         #![plain(handlers, members: [not_found])]
 
-        function run() -> Int { not_found() }
+        fn run() -> Int { not_found() }
     "#});
     assert_eq!(codes(&analyzed), vec![Code::UnknownFunction]);
 }
@@ -87,7 +87,7 @@ fn a_package_import_checks_member_visibility() {
     let analyzed = package(indoc! {r#"
         #![web::uses(handlers, members: [hidden])]
 
-        function run() -> Int { 1 }
+        fn run() -> Int { 1 }
     "#});
     assert_eq!(codes(&analyzed), vec![Code::PrivateMember]);
 }
@@ -111,7 +111,7 @@ fn struct_fields_are_private_outside_their_file() {
                 indoc! {r#"
                     #![scope::import(cell, types: [Cell])]
 
-                    function leak(_ cell: Cell) -> Int {
+                    fn leak(_ cell: Cell) -> Int {
                         cell.sealed
                     }
                 "#},
@@ -147,7 +147,7 @@ fn attribute_completion_offers_each_declaration_once() {
         #![scope::import(web, members: [column])]
 
         #[
-        function run() -> Int { 1 }
+        fn run() -> Int { 1 }
     "#};
     let analyzed = package(main);
     let file = analyzed.file("src/main.nv");

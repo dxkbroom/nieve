@@ -1,4 +1,4 @@
-function sample() -> Int {
+fn sample() -> Int {
     var count = 0;
     count = 1;
     count

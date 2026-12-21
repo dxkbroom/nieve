@@ -5,7 +5,7 @@
 pub enum Environment { Dev, Staging, Prod }
 
 /// Deploy a named service.
-function main(
+fn main(
     /// Service to deploy.
     _ service: String,
     #[cli::short("e")]

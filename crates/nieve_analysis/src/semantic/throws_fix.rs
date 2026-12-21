@@ -150,7 +150,7 @@ mod tests {
         let source = indoc! {"
             struct Failed {}
 
-            function fail() -> Int {
+            fn fail() -> Int {
                 throw(Failed())
             }
         "};
@@ -160,7 +160,7 @@ mod tests {
             indoc! {"
                 struct Failed {}
 
-                function fail() -> Int throws Failed {
+                fn fail() -> Int throws Failed {
                     throw(Failed())
                 }
             "}
@@ -172,7 +172,7 @@ mod tests {
         let source = indoc! {"
             struct Failed {}
 
-            function fail() -> Int throws Failed {
+            fn fail() -> Int throws Failed {
                 throw(Failed())
             }
         "};
@@ -182,7 +182,7 @@ mod tests {
             indoc! {"
                 struct Failed {}
 
-                function fail() -> Int {
+                fn fail() -> Int {
                     throw(Failed())
                 }
             "}
@@ -194,7 +194,7 @@ mod tests {
         let source = indoc! {"
             struct Failed {}
 
-            function fail() -> Int // The result on success.
+            fn fail() -> Int // The result on success.
                 throws Failed {
                 throw(Failed())
             }
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn omits_throws_never() {
         let source = indoc! {"
-            function quiet() -> Int throws Never {
+            fn quiet() -> Int throws Never {
                 1
             }
         "};

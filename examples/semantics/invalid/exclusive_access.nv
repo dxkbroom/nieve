@@ -1,14 +1,14 @@
-function swap<T>(_ var first: T, _ var second: T) -> Unit {
+fn swap<T>(_ var first: T, _ var second: T) -> Unit {
     let previous = first;
     first = second;
     second = previous;
 }
 
-function shift(_ var amount: Int, _ step: Int) -> Unit {
+fn shift(_ var amount: Int, _ step: Int) -> Unit {
     amount = add(amount, step);
 }
 
-function bad_access() -> Unit {
+fn bad_access() -> Unit {
     var offset = 1;
     swap(&offset, &offset);
     shift(&offset, offset);

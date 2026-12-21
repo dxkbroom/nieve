@@ -5,7 +5,7 @@ const BLOCK = r#"""
     a "quoted" \n stays as written
     """#;
 
-function matches(_ text: String) -> Int {
+fn matches(_ text: String) -> Int {
     match text {
         r"\d" -> 1,
         _ -> 0,

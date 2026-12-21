@@ -9,7 +9,7 @@ struct Size {
 }
 
 impl Size {
-    function area(self) -> Int {
+    fn area(self) -> Int {
         multiply(self.width, self.height)
     }
 }
@@ -20,7 +20,7 @@ enum Shape {
     Point,
 }
 
-function area(_ shape: Shape) -> Int {
+fn area(_ shape: Shape) -> Int {
     match shape {
         .Square(side:) -> multiply(side, side),
         .Rectangle(size:) -> size.area(),
@@ -28,7 +28,7 @@ function area(_ shape: Shape) -> Int {
     }
 }
 
-function name(_ shape: Shape) -> String {
+fn name(_ shape: Shape) -> String {
     match shape {
         .Square(..) -> "square",
         .Rectangle(..) -> "rectangle",
@@ -36,7 +36,7 @@ function name(_ shape: Shape) -> String {
     }
 }
 
-function main() -> String {
+fn main() -> String {
     let shapes = [
         Shape::Square(side: 3),
         Shape::Rectangle(size: Size(width: 2, height: 5)),

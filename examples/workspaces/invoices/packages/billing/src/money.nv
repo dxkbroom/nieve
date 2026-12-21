@@ -8,7 +8,7 @@ pub enum Currency {
 }
 
 impl Currency {
-    pub function code(self) -> String {
+    pub fn code(self) -> String {
         match self {
             .Usd -> "USD",
             .Eur -> "EUR",
@@ -23,7 +23,7 @@ pub struct Money {
 }
 
 pub impl Display for Money {
-    function display(self, into var out: StringBuilder) -> Unit {
+    fn display(self, into var out: StringBuilder) -> Unit {
         out.append(self.currency.code());
         out.append(" ");
         interpolate(&out, self.major);
@@ -34,7 +34,7 @@ pub impl Display for Money {
 
 // A labeled overload: \(price, symbol: true) writes "$19.05" or "EUR 19.05".
 pub impl interpolate for StringBuilder {
-    function interpolate(var self, _ value: Money, symbol: Bool) -> Unit {
+    fn interpolate(var self, _ value: Money, symbol: Bool) -> Unit {
         match value.currency {
             .Usd -> {
                 if symbol {

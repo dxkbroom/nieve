@@ -1,4 +1,4 @@
 attribute estimate(_ value: Int);
 
 #[estimate(divide(12, 0))]
-function conduct() -> Int { 12 }
+fn conduct() -> Int { 12 }

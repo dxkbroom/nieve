@@ -2,6 +2,6 @@ struct ParseFailed {
     input: String,
 }
 
-function parse_int(_ input: String) -> Int throws ParseFailed {
+fn parse_int(_ input: String) -> Int throws ParseFailed {
     throw(ParseFailed(input: input))
 }

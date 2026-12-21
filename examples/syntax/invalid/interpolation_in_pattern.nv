@@ -1,4 +1,4 @@
-function in_pattern(_ s: String) -> Int {
+fn in_pattern(_ s: String) -> Int {
     match s {
         "a \(1)" -> 1,
         _ -> 0,

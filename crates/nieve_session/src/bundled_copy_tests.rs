@@ -130,7 +130,7 @@ fn edits_to_a_copy_are_analyzed_as_the_bundled_module_and_stay_local() {
     let file = session.file(&path).expect("loaded with the package");
     let original = session.snapshot().text(file);
     let edited = format!(
-        "{original}\n#[compiler::lang(\"scope_import\")]\npub attribute extra(_ module: ModuleRef);\n\nfunction broken() -> Int {{ missing_name }}\n"
+        "{original}\n#[compiler::lang(\"scope_import\")]\npub attribute extra(_ module: ModuleRef);\n\nfn broken() -> Int {{ missing_name }}\n"
     );
     session.set_file_text(path.clone(), edited.into());
     {
@@ -145,7 +145,7 @@ fn edits_to_a_copy_are_analyzed_as_the_bundled_module_and_stay_local() {
         assert_eq!(codes(&snapshot, session.core()), []);
     }
     let mut other = Session::new();
-    let text = "function main() -> Int { add(1, 2) }";
+    let text = "fn main() -> Int { add(1, 2) }";
     let file = other.set_file_text(VfsPath::in_memory("/memory/main.nv"), text.into());
     let detached = other.set_package(
         VfsPath::in_memory("/memory"),

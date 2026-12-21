@@ -45,7 +45,7 @@ fn hello_hir() {
     check(
         "hello.nv",
         expect![[r#"
-            fn main function() -> Int
+            fn main fn() -> Int
               block
                 tail
                   literal int 42
@@ -58,7 +58,7 @@ fn double_hir() {
     check(
         "double.nv",
         expect![[r#"
-            fn double function(_ n: Int) -> Int
+            fn double fn(_ n: Int) -> Int
               param n
               block
                 tail
@@ -66,7 +66,7 @@ fn double_hir() {
                     local n
                     local n
             ---
-            fn main function() -> Int
+            fn main fn() -> Int
               block
                 tail
                   call fn double#Function:0
@@ -80,7 +80,7 @@ fn branch_hir() {
     check(
         "branch.nv",
         expect![[r#"
-            fn main function() -> Int
+            fn main fn() -> Int
               block
                 tail
                   call intrinsic int64.add
@@ -89,7 +89,7 @@ fn branch_hir() {
                     call fn pick#Function:0
                       literal bool false
             ---
-            fn pick function(_ flag: Bool) -> Int
+            fn pick fn(_ flag: Bool) -> Int
               param flag
               block
                 tail

@@ -25,7 +25,7 @@ inlay after the return type. The refactor switches between that inferred form an
 ```nieve title="inferred throws"
 struct Failed {}
 
-function fail() -> Int {
+fn fail() -> Int {
     throw(Failed())
 }
 ```
@@ -33,7 +33,7 @@ function fail() -> Int {
 ```nieve title="explicit throws"
 struct Failed {}
 
-function fail() -> Int throws Failed {
+fn fail() -> Int throws Failed {
     throw(Failed())
 }
 ```
@@ -47,14 +47,14 @@ language server shows that type as an inlay after the name. The refactor switche
 inferred form and a written annotation:
 
 ```nieve title="inferred let type"
-function sample() -> Int {
+fn sample() -> Int {
     let count = 1;
     count
 }
 ```
 
 ```nieve title="explicit let type"
-function sample() -> Int {
+fn sample() -> Int {
     let count: Int = 1;
     count
 }

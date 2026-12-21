@@ -11,7 +11,7 @@ pub struct PathBuilder {
 }
 
 pub impl InterpolationBuilder for PathBuilder {
-    function append_literal(var self, _ text: String) -> Unit {
+    fn append_literal(var self, _ text: String) -> Unit {
         self.text.append(text);
     }
 }
@@ -20,17 +20,17 @@ pub impl FromInterpolation for Path {
     type Builder = PathBuilder;
     effect Build = ;
 
-    function begin(literal_length: Int, interpolations: Int) -> PathBuilder {
+    fn begin(literal_length: Int, interpolations: Int) -> PathBuilder {
         PathBuilder(text: StringBuilder::new(capacity: literal_length))
     }
 
-    function finish(_ builder: PathBuilder) -> Path {
+    fn finish(_ builder: PathBuilder) -> Path {
         Path(text: builder.text.build())
     }
 }
 
 pub impl nv::op::interpolate for PathBuilder {
-    function interpolate(var self, _ part: String) -> Unit {
+    fn interpolate(var self, _ part: String) -> Unit {
         self.text.append(part);
     }
 }
@@ -38,7 +38,7 @@ pub impl nv::op::interpolate for PathBuilder {
 // Paths are relative: the fixed text of the first part may not start with a slash.
 pub impl InterpolationSegments for Path {
     #[meta::comptime]
-    function check_segment(_ text: nv::lang::literals::TextLiteral, at position: SegmentPosition) -> Unit throws SegmentError {
+    fn check_segment(_ text: nv::lang::literals::TextLiteral, at position: SegmentPosition) -> Unit throws SegmentError {
         let value = nv::lang::literals::decode_text(text);
         let opening = match position {
             .First -> true,
@@ -53,6 +53,6 @@ pub impl InterpolationSegments for Path {
     }
 }
 
-function file(_ name: String) -> Path {
+fn file(_ name: String) -> Path {
     Path "assets/\(name).png"
 }

@@ -12,12 +12,12 @@ pub const TRUE: Bool = true;
 
 pub impl nv::op::Equatable for Bool {
     #[compiler::intrinsic("bool.equals")]
-    function equals(self, _ rhs: Bool) -> Bool;
+    fn equals(self, _ rhs: Bool) -> Bool;
 }
 
 impl Bool {
     #[meta::doc(#:md("Flips this boolean in place."))]
-    pub function toggle(var self) -> Unit {
+    pub fn toggle(var self) -> Unit {
         self = not(self);
     }
 }
@@ -35,13 +35,13 @@ pub type Never;
 pub type Any;
 
 pub impl nv::op::Hashable for Bool {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         hasher.combine(hash_word(self));
     }
 }
 
 #[compiler::intrinsic("bool.hash")]
-function hash_word(_ value: Bool) -> nv::num::UInt;
+fn hash_word(_ value: Bool) -> nv::num::UInt;
 
 // Bounds that can be placed on a trait's associated effects.
 #[compiler::lang("non_suspending")]

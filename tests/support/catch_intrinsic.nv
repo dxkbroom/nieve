@@ -1,10 +1,10 @@
 #![scope::import(sys::io, members: [println])]
 
-function fail_inside() -> Int throws String {
+fn fail_inside() -> Int throws String {
     throw("bad")
 }
 
-function recover() -> Int {
+fn recover() -> Int {
     let result = try { fail_inside() };
     match result {
         .Ok(value) -> value,
@@ -15,7 +15,7 @@ function recover() -> Int {
     }
 }
 
-function main() -> Unit {
+fn main() -> Unit {
     let result = try { recover() };
     match result {
         .Ok(value) -> println(value),

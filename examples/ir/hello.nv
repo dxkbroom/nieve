@@ -1,4 +1,4 @@
 // Smallest body for HIR snapshots: returns a literal.
-function main() -> Int {
+fn main() -> Int {
     42
 }

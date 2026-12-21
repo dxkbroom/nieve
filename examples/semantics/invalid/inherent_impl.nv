@@ -1,5 +1,5 @@
 impl Missing {
-    function label(self) -> String {
+    fn label(self) -> String {
         "guest"
     }
 }

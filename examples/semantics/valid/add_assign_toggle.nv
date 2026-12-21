@@ -1,4 +1,4 @@
-function tally(_ start: Int, _ step: Int) -> Int {
+fn tally(_ start: Int, _ step: Int) -> Int {
     var total = start;
     total.add_assign(step);
     total.subtract_assign(1);
@@ -6,13 +6,13 @@ function tally(_ start: Int, _ step: Int) -> Int {
     total
 }
 
-function flip(_ start: Bool) -> Bool {
+fn flip(_ start: Bool) -> Bool {
     var flag = start;
     flag.toggle();
     flag
 }
 
-function grow(_ prefix: String, _ more: String) -> String {
+fn grow(_ prefix: String, _ more: String) -> String {
     var builder = nv::text::StringBuilder::new();
     builder.concat_assign(prefix);
     builder.concat_assign(more);

@@ -1,4 +1,4 @@
-function invalid(_ repeating: Bool) -> Unit {
+fn invalid(_ repeating: Bool) -> Unit {
     while repeating {
         defer { break; }
     }

@@ -1,4 +1,4 @@
-function repeated(_ ready: Bool) -> Unit {
+fn repeated(_ ready: Bool) -> Unit {
     outer: while ready {
         outer: while ready {
             continue outer;

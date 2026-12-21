@@ -1,4 +1,4 @@
-function choose(_ ready: Bool, _ waiting: Bool) -> Option<Int> {
+fn choose(_ ready: Bool, _ waiting: Bool) -> Option<Int> {
     if ready {
         .Some(1)
     } else if waiting {

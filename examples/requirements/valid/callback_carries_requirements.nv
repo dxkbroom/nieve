@@ -1,10 +1,10 @@
 requirement logger: Int;
 
-function call_it<T, effect E>(_ action: function() -> T effects E) -> T effects E {
+fn call_it<T, effect E>(_ action: fn() -> T effects E) -> T effects E {
     action()
 }
 
-function run() -> Int {
+fn run() -> Int {
     call_it {
         logger()
     }

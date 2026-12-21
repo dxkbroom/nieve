@@ -31,7 +31,7 @@ pub fn highlight_fragment(code: &str) -> Result<Vec<Highlight>, String> {
     if has_top_level_item(parsed.root()) {
         return Ok(parsed.highlights(code));
     }
-    let prefix = "function example() -> Int {\n";
+    let prefix = "fn example() -> Int {\n";
     let wrapped = format!("{prefix}{code}\n}}");
     Ok(crate::parse(&wrapped)?
         .highlights(&wrapped)
@@ -90,7 +90,7 @@ mod tests {
     fn highlights_annotation_paths_and_call_argument_labels() {
         let source = indoc! {r#"
             #[tools::label(text: "tiles")]
-            function tiles() -> Int { count(limit: 4) }
+            fn tiles() -> Int { count(limit: 4) }
         "#};
         let parsed = parse(source).unwrap();
         let highlights = parsed.highlights(source);
@@ -109,9 +109,9 @@ mod tests {
     fn highlights_inherent_impls_and_method_calls() {
         let source = indoc! {r#"
             impl User {
-                function display_name(self) -> String { self.name }
+                fn display_name(self) -> String { self.name }
             }
-            function show(user: User) -> String { user.display_name() }
+            fn show(user: User) -> String { user.display_name() }
         "#};
         let parsed = parse(source).unwrap();
         let highlights = parsed.highlights(source);
@@ -160,15 +160,15 @@ mod tests {
     fn every_top_level_item_lowers_and_is_not_wrapped() {
         let source = indoc! {r#"
             #![meta::doc(#:md("Items."))]
-            pub function area() -> Int { 1 }
+            pub fn area() -> Int { 1 }
             struct Point { x: Int }
             enum Color { Red }
             const LIMIT = 1;
             operation combine;
-            impl Equatable for Point { function equals(self, _ other: Point) -> Bool { true } }
-            impl Point { function x(self) -> Int { self.x } }
+            impl Equatable for Point { fn equals(self, _ other: Point) -> Bool { true } }
+            impl Point { fn x(self) -> Int { self.x } }
             type Count = Int;
-            trait Shape { function area(self) -> Int; }
+            trait Shape { fn area(self) -> Int; }
             attribute marker();
             diagnostic unused_value;
             requirement logger: Int;

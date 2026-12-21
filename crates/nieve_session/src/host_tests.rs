@@ -14,18 +14,18 @@ use super::{
 const WORLD: &str = indoc! {r#"
     pub struct Player { name: String }
 
-    pub function spawn(_ player: Player) -> Int;
+    pub fn spawn(_ player: Player) -> Int;
 
-    pub function despawn(_ id: Int) -> Int;
+    pub fn despawn(_ id: Int) -> Int;
 "#};
 
 const SCRIPT: &str = indoc! {r#"
     #![scope::import(engine::world, members: [spawn])]
     #![scope::import(engine::world, types: [Player])]
 
-    function joined(name: String) -> Int { spawn(Player(name: name)) }
+    fn joined(name: String) -> Int { spawn(Player(name: name)) }
 
-    function main() -> Int { joined(name: "ada") }
+    fn main() -> Int { joined(name: "ada") }
 "#};
 
 fn engine(world: &str) -> Vec<HostPackageSource> {
@@ -210,7 +210,7 @@ fn a_package_cannot_take_a_host_package_name() {
 fn bodyless_functions_stay_errors_outside_host_packages() {
     let mut session = Session::new();
     session.set_host_api(engine(WORLD)).unwrap();
-    let package = script(&mut session, "pub function spawn(_ name: String) -> Int;\n");
+    let package = script(&mut session, "pub fn spawn(_ name: String) -> Int;\n");
     assert_eq!(
         codes(&session, package),
         ["nv::semantic::invalid_intrinsic"]
@@ -230,15 +230,15 @@ fn bodyless_functions_stay_errors_outside_host_packages() {
 fn a_registered_host_manifest_authorizes_only_its_requested_compiler_permissions() {
     let world = indoc! {r#"
         #[compiler::intrinsic("int64.add")]
-        pub function sum(_ left: Int, _ right: Int) -> Int;
+        pub fn sum(_ left: Int, _ right: Int) -> Int;
 
-        pub function external() -> Int;
+        pub fn external() -> Int;
     "#};
     let mut session = Session::new();
     let package = script(
         &mut session,
         indoc! {r#"
-        function main() -> Int { engine::world::sum(1, engine::world::external()) }
+        fn main() -> Int { engine::world::sum(1, engine::world::external()) }
     "#},
     );
     for manifest in [
@@ -299,10 +299,7 @@ fn a_host_cannot_override_an_existing_bundled_lang_item() {
         text: "#![project::package(engine, permissions: [.LangItems])]".into(),
     });
     session.set_host_api(packages).unwrap();
-    let package = script(
-        &mut session,
-        "function sample() -> Option<Int> { .Some(1) }",
-    );
+    let package = script(&mut session, "fn sample() -> Option<Int> { .Some(1) }");
     assert!(codes(&session, package).is_empty());
     let host = session
         .file(&super::host_module_path("engine", "world"))
@@ -326,9 +323,9 @@ fn host_calls_follow_calls_through_script_functions() {
         &mut session,
         &formatdoc! {r#"
             {SCRIPT}
-            function ping(n: Int) -> Int {{ pong(n: n) }}
+            fn ping(n: Int) -> Int {{ pong(n: n) }}
 
-            function pong(n: Int) -> Int {{ ping(n: subtract(n, 1)) }}
+            fn pong(n: Int) -> Int {{ ping(n: subtract(n, 1)) }}
         "#},
     );
     assert_eq!(codes(&session, package), Vec::<&str>::new());
@@ -346,7 +343,7 @@ fn host_calls_follow_calls_through_script_functions() {
         &mut session,
         &formatdoc! {r#"
             {SCRIPT}
-            function leave() -> Int {{ despawn(1) }}
+            fn leave() -> Int {{ despawn(1) }}
         "#}
         .replace("members: [spawn]", "members: [spawn, despawn]"),
     );
@@ -425,7 +422,7 @@ fn replacing_the_host_api_reruns_only_the_queries_that_read_it() {
     session
         .set_host_api(engine(&formatdoc! {r#"
             {WORLD}
-            pub function tick() -> Int;
+            pub fn tick() -> Int;
         "#}))
         .unwrap();
     analyze(&session);
@@ -447,7 +444,7 @@ fn replacing_the_host_api_reruns_only_the_queries_that_read_it() {
         name: "audio".to_owned(),
         modules: vec![HostModuleSource {
             path: "mixer".to_owned(),
-            text: "pub function play(_ sound: String) -> Int;\n".into(),
+            text: "pub fn play(_ sound: String) -> Int;\n".into(),
         }],
     });
     session.set_host_api(more).unwrap();
@@ -535,7 +532,7 @@ fn a_run_sends_bodyless_host_functions_to_the_host() {
         indoc! {r#"
             #![scope::import(engine::world, members: [despawn])]
 
-            function main() -> Int { despawn(1) }
+            fn main() -> Int { despawn(1) }
         "#},
     );
     let snapshot = session.snapshot();
@@ -573,7 +570,7 @@ fn vm_calls_resolved_overloads_across_modules() {
             #![scope::import(demo::left, as: left)]
             #![scope::import(demo::right, as: right)]
 
-            function main() -> Int {
+            fn main() -> Int {
                 add(add(left::pick(1), left::pick("x")), right::pick(1))
             }
         "#}
@@ -582,15 +579,15 @@ fn vm_calls_resolved_overloads_across_modules() {
     let left = session.set_file_text(
         VfsPath::in_memory("/demo/src/left.nv"),
         indoc! {r#"
-            pub function pick(_ value: Int) -> Int { add(value, 10) }
-            pub function pick(_ value: String) -> Int { 20 }
+            pub fn pick(_ value: Int) -> Int { add(value, 10) }
+            pub fn pick(_ value: String) -> Int { 20 }
         "#}
         .into(),
     );
     let right = session.set_file_text(
         VfsPath::in_memory("/demo/src/right.nv"),
         indoc! {r#"
-            pub function pick(_ value: Int) -> Int { add(value, 30) }
+            pub fn pick(_ value: Int) -> Int { add(value, 30) }
         "#}
         .into(),
     );
@@ -624,7 +621,7 @@ fn vm_dispatches_same_named_host_functions_by_module() {
                 .into_iter()
                 .map(|path| HostModuleSource {
                     path: path.into(),
-                    text: "pub function spawn(_ id: Int) -> Int;\n".into(),
+                    text: "pub fn spawn(_ id: Int) -> Int;\n".into(),
                 })
                 .collect(),
         }])
@@ -635,7 +632,7 @@ fn vm_dispatches_same_named_host_functions_by_module() {
             #![scope::import(engine::left, as: left)]
             #![scope::import(engine::right, as: right)]
 
-            function main() -> Int { add(left::spawn(1), right::spawn(2)) }
+            fn main() -> Int { add(left::spawn(1), right::spawn(2)) }
         "#},
     );
     assert_eq!(codes(&session, package), Vec::<&str>::new());
@@ -768,7 +765,7 @@ fn vm_passes_map_values_to_and_from_hosts() {
     let mut session = Session::new();
     session
         .set_host_api(engine(
-            "pub function echo(_ value: HashMap<String, Int>) -> HashMap<String, Int>;",
+            "pub fn echo(_ value: HashMap<String, Int>) -> HashMap<String, Int>;",
         ))
         .unwrap();
     let package = script(
@@ -776,7 +773,7 @@ fn vm_passes_map_values_to_and_from_hosts() {
         indoc! {r#"
         #![scope::import(engine::world, members: [echo])]
 
-        function main(_ value: HashMap<String, Int>) -> HashMap<String, Int> {
+        fn main(_ value: HashMap<String, Int>) -> HashMap<String, Int> {
             echo(value)
         }
     "#},
@@ -797,7 +794,7 @@ fn vm_reports_fuel_depth_and_value_limits() {
 
     for (source, limits, reason) in [
         (
-            "function main() -> Unit { while true {} }",
+            "fn main() -> Unit { while true {} }",
             RunLimits {
                 fuel: 100,
                 ..RunLimits::default()
@@ -806,8 +803,8 @@ fn vm_reports_fuel_depth_and_value_limits() {
         ),
         (
             indoc! {"
-                function recurse(_ n: Int) -> Int { add(1, recurse(add(n, 1))) }
-                function main() -> Int { recurse(0) }
+                fn recurse(_ n: Int) -> Int { add(1, recurse(add(n, 1))) }
+                fn main() -> Int { recurse(0) }
             "},
             RunLimits {
                 depth: 100,
@@ -819,11 +816,11 @@ fn vm_reports_fuel_depth_and_value_limits() {
             indoc! {r#"
                 #![scope::import(nv::op, members: [concat])]
 
-                function main() -> String {
+                fn main() -> String {
                     grow("x", 21)
                 }
 
-                function grow(_ text: String, _ count: Int) -> String {
+                fn grow(_ text: String, _ count: Int) -> String {
                     if less_than(0, count) {
                         grow(concat(text, text), subtract(count, 1))
                     } else {
@@ -887,7 +884,7 @@ fn check_caller_phase_default(marked: bool) {
             name: "engine".into(),
             modules: vec![HostModuleSource {
                 path: "clock".into(),
-                text: "pub function read() -> Int;".into(),
+                text: "pub fn read() -> Int;".into(),
             }],
         }])
         .unwrap();
@@ -895,12 +892,12 @@ fn check_caller_phase_default(marked: bool) {
         #![scope::import(engine::clock, members: [read])]
 
         #[meta::comptime]
-        function choice(value: Int = read()) -> Int { value }
+        fn choice(value: Int = read()) -> Int { value }
 
         attribute verified(_ value: Int) -> Int { value }
 
         #[verified(choice(value: 7))]
-        function main() -> Int { choice() }
+        fn main() -> Int { choice() }
     "#};
     let source = if marked {
         source.to_owned()
@@ -953,7 +950,7 @@ fn a_comptime_promise_is_checked_without_a_compile_time_caller() {
             name: "engine".into(),
             modules: vec![HostModuleSource {
                 path: "clock".into(),
-                text: "pub function read() -> Int;".into(),
+                text: "pub fn read() -> Int;".into(),
             }],
         }])
         .unwrap();
@@ -961,7 +958,7 @@ fn a_comptime_promise_is_checked_without_a_compile_time_caller() {
         #![scope::import(engine::clock, members: [read])]
 
         #[meta::comptime]
-        function promised() -> Int { read() }
+        fn promised() -> Int { read() }
     "#};
     let package = script(&mut session, source);
     let file = session.snapshot().package_files(package)[0];
@@ -982,7 +979,7 @@ fn a_comptime_promise_is_checked_without_a_compile_time_caller() {
     let edited = source
         .replace(
             "#[meta::comptime]",
-            "function indirect() -> Int { read() }\n#[meta::comptime]",
+            "fn indirect() -> Int { read() }\n#[meta::comptime]",
         )
         .replace(
             "promised() -> Int { read() }",

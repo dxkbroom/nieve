@@ -32,7 +32,7 @@ export const structs: Guide = {
             label: 'Override the delay',
             code: `${retry}
 
-function network_policy() -> RetryPolicy {
+fn network_policy() -> RetryPolicy {
     RetryPolicy(delay: 250)
 }`,
             explanation: 'The caller supplies `delay:`. The declaration supplies the other field.',
@@ -43,7 +43,7 @@ function network_policy() -> RetryPolicy {
             label: 'Read the policy',
             code: `${retry}
 
-function attempts(_ policy: RetryPolicy) -> Int {
+fn attempts(_ policy: RetryPolicy) -> Int {
     policy.attempts
 }`,
             explanation: 'Dot syntax reads the stored field. The type of `policy` tells the checker where to look.',
@@ -70,10 +70,10 @@ struct LogLabel {
 }
 
 impl LogLabel {
-    function render(self) -> String { concat(self.namespace, self.name) }
+    fn render(self) -> String { concat(self.namespace, self.name) }
 }
 
-function format() -> String {
+fn format() -> String {
     let label = LogLabel(name: "timeout");
     label.render()
 }`,
@@ -100,7 +100,7 @@ function format() -> String {
             label: 'Use a writable binding',
             code: `${retry}
 
-function adjusted() -> Int {
+fn adjusted() -> Int {
     var policy = RetryPolicy();
     policy.delay = 200;
     policy.delay
@@ -113,7 +113,7 @@ function adjusted() -> Int {
             label: 'Use a fixed binding',
             code: `${retry}
 
-function adjusted() -> Int {
+fn adjusted() -> Int {
     let policy = RetryPolicy();
     policy.delay = 200;
     policy.delay
@@ -140,7 +140,7 @@ function adjusted() -> Int {
             label: 'Supply the field',
             code: `struct Label { namespace: String = "http.", name: String }
 
-function label() -> Label { Label(name: "deadline") }`,
+fn label() -> Label { Label(name: "deadline") }`,
             explanation: '`name:` is required. `namespace:` has a fallback.',
           },
           {
@@ -148,7 +148,7 @@ function label() -> Label { Label(name: "deadline") }`,
             label: 'Omit the field',
             code: `struct Label { namespace: String = "http.", name: String }
 
-function label() -> Label { Label() }`,
+fn label() -> Label { Label() }`,
             explanation: 'Supply a value for `name:` to complete the record.',
             diagnostics: ['nv::semantic::missing_field'],
           },
@@ -171,7 +171,7 @@ function label() -> Label { Label() }`,
             label: 'Use the initializer',
             code: `${upload}
 
-function first_chunk() -> UploadChunk { UploadChunk(start: 0, end: 16) }`,
+fn first_chunk() -> UploadChunk { UploadChunk(start: 0, end: 16) }`,
             explanation: '`start:` and `end:` are the labels on the initializer. It derives `length` before constructing the value.',
           },
           {
@@ -179,7 +179,7 @@ function first_chunk() -> UploadChunk { UploadChunk(start: 0, end: 16) }`,
             label: 'Call by field names',
             code: `${upload}
 
-function first_chunk() -> UploadChunk { UploadChunk(offset: 0, length: 16) }`,
+fn first_chunk() -> UploadChunk { UploadChunk(offset: 0, length: 16) }`,
             explanation: 'The call needs to match a declared initializer once the struct has one.',
             diagnostics: ['nv::semantic::argument_label', 'nv::semantic::argument_label'],
           },
@@ -188,7 +188,7 @@ function first_chunk() -> UploadChunk { UploadChunk(offset: 0, length: 16) }`,
             label: 'Add a delegating initializer',
             code: `${upload.replace('    init(start:', '    init(length: Int) { Self(start: 0, end: length) }\n\n    init(start:')}
 
-function first_chunk() -> UploadChunk { UploadChunk(length: 16) }`,
+fn first_chunk() -> UploadChunk { UploadChunk(length: 16) }`,
             explanation: '`Self(start: 0, end: length)` calls the other initializer. That initializer still fills all fields.',
             focus: '    init(length: Int) { Self(start: 0, end: length) }',
           },
@@ -212,11 +212,11 @@ function first_chunk() -> UploadChunk { UploadChunk(length: 16) }`,
           code: `struct Retry { delay: Int }
 
 impl Retry {
-    function standard() -> Retry { Retry(delay: 100) }
-    function extended(self, by extra: Int) -> Int { add(self.delay, extra) }
+    fn standard() -> Retry { Retry(delay: 100) }
+    fn extended(self, by extra: Int) -> Int { add(self.delay, extra) }
 }
 
-function next_wait() -> Int {
+fn next_wait() -> Int {
     let policy = Retry::standard();
     policy.extended(by: 10);
     Retry::extended(policy, by: 20)

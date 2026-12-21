@@ -19,7 +19,7 @@ Use `var amount: Int` when the label and binding have the same name.
 ## Example
 
 ```nieve title="choose.nv"
-function choose(first: Int, second input: Int, _ fallback: Int) -> Int {
+fn choose(first: Int, second input: Int, _ fallback: Int) -> Int {
     input
 }
 ```
@@ -32,7 +32,7 @@ source order, then omitted defaults are evaluated in parameter order. Only suppl
 explicit type arguments participate in generic inference.
 
 ```nieve
-function retry_delay(
+fn retry_delay(
     _ deadline_ms: Int,
     delay_ms: Int = divide(deadline_ms, 10),
     ceiling_ms: Int = 1000
@@ -40,7 +40,7 @@ function retry_delay(
     if less_than(ceiling_ms, delay_ms) { ceiling_ms } else { delay_ms }
 }
 
-function resume_delay(_ deadline_ms: Int) -> Int {
+fn resume_delay(_ deadline_ms: Int) -> Int {
     retry_delay(deadline_ms, ceiling_ms: 5000)
 }
 ```

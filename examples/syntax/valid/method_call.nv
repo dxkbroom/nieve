@@ -3,11 +3,11 @@ struct User {
 }
 
 impl User {
-    function display_name(self) -> String {
+    fn display_name(self) -> String {
         self.name
     }
 }
 
-function show(_ user: User) -> String {
+fn show(_ user: User) -> String {
     user.display_name()
 }

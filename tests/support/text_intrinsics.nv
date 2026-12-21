@@ -1,6 +1,6 @@
 #![scope::import(sys::io, members: [println])]
 
-function main() -> Unit {
+fn main() -> Unit {
     let text = " Straße ";
     println(text.trim().upper());
     println(text.lower());

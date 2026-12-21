@@ -48,7 +48,7 @@ fn recovered_parameters(node: Node<'_>, offset: usize) -> Option<Node<'_>> {
         first
     };
     let name = header.next()?;
-    if keyword.kind() != "function" || name.kind() != "identifier" {
+    if keyword.kind() != "fn" || name.kind() != "identifier" {
         return None;
     }
     let mut parameters = header.next()?;
@@ -384,7 +384,7 @@ pub(super) fn argument_context_for<'tree, 'a>(
                     return None;
                 }
                 if previous.is_some_and(|node| {
-                    matches!(node.kind(), "function" | "literal" | "loader" | "searcher")
+                    matches!(node.kind(), "fn" | "literal" | "loader" | "searcher")
                 }) {
                     return None;
                 }

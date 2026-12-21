@@ -3,7 +3,7 @@
 #![scope::import(cli::api, as: cli)]
 
 #[cli::command]
-function build(release: Bool = false) -> Unit {
+fn build(release: Bool = false) -> Unit {
     if release {
         println("release");
     } else {
@@ -12,8 +12,8 @@ function build(release: Bool = false) -> Unit {
 }
 
 #[cli::command(path: ["db", "migrate"])]
-function migrate(_ steps: Int = 1) -> Unit {
+fn migrate(_ steps: Int = 1) -> Unit {
     println(steps);
 }
 
-function main() -> Unit {}
+fn main() -> Unit {}

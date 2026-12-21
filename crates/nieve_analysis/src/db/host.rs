@@ -27,7 +27,7 @@ pub struct HostOp {
     pub callable: CallableKey,
 }
 
-/// The host functions that calling `function` can reach: `function` itself if the host
+/// The host functions that calling `fn` can reach: `fn` itself if the host
 /// implements it, otherwise every host function its body or parameter defaults name (called or
 /// used as a value, reachable or not), directly or through other callables they name. An
 /// overloaded name used as a value counts every overload. Mutually recursive callables form a

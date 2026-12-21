@@ -1,11 +1,11 @@
-function wrap(_ value: Int) -> Int {
+fn wrap(_ value: Int) -> Int {
     value
 }
 
-function wrap(_ value: Bool) -> Bool {
+fn wrap(_ value: Bool) -> Bool {
     value
 }
 
-function sample() -> Int {
+fn sample() -> Int {
     wrap(1)
 }

@@ -16,7 +16,7 @@ struct RetryPolicy {
     var delay_ms: Int = 250,
 }
 
-function resume_delay() -> Int {
+fn resume_delay() -> Int {
     var policy = RetryPolicy(max_attempts: 5);
     policy.delay_ms = add(policy.delay_ms, 200);
     policy.delay_ms
@@ -46,7 +46,7 @@ struct Pair<T> {
     second: T,
 }
 
-function offsets() -> Pair<Int> {
+fn offsets() -> Pair<Int> {
     Pair(first: 0, second: 64)
 }
 ```

@@ -1,16 +1,16 @@
 import { requestFunction, textFunction, type Guide } from './model.ts';
 
-const unary = 'type Policy = function(_ value: Int) -> Int;';
+const unary = 'type Policy = fn(_ value: Int) -> Int;';
 const receiver = `struct Request { timeout: Int }
 
 impl Request {
-    function transform(self, _ policy: function(_ value: Int) -> Int) -> Int {
+    fn transform(self, _ policy: fn(_ value: Int) -> Int) -> Int {
         policy(self.timeout)
     }
 }`;
 
 const throwingClosure = `struct MissingTimeout {}
-type Policy = function(_ timeout: Int) -> Int throws MissingTimeout;`;
+type Policy = fn(_ timeout: Int) -> Int throws MissingTimeout;`;
 
 export const closures: Guide = {
   slug: 'closures',
@@ -31,11 +31,11 @@ export const closures: Guide = {
 
 ${unary}
 
-function with_buffer(_ extra: Int) -> Policy {
+fn with_buffer(_ extra: Int) -> Policy {
     { timeout -> extend(timeout, by: extra) }
 }
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     let policy = with_buffer(50);
     policy(250)
 }`,
@@ -49,11 +49,11 @@ function request_timeout() -> Int {
 
 ${unary}
 
-function with_buffer(_ extra: Int) -> Policy {
+fn with_buffer(_ extra: Int) -> Policy {
     { extend($0, by: extra) }
 }
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     let policy = with_buffer(50);
     policy(250)
 }`,
@@ -76,13 +76,13 @@ function request_timeout() -> Int {
             id: 'text-capture', label: 'Named parameter',
             code: `${textFunction}
 
-type Formatter = function(_ label: String) -> String;
+type Formatter = fn(_ label: String) -> String;
 
-function in_namespace(_ prefix: String) -> Formatter {
+fn in_namespace(_ prefix: String) -> Formatter {
     { label -> qualify(label, with: prefix) }
 }
 
-function log_label() -> String {
+fn log_label() -> String {
     let format = in_namespace("http.");
     format("timeout")
 }`,
@@ -94,13 +94,13 @@ function log_label() -> String {
             id: 'text-capture-short', label: 'Implicit parameter',
             code: `${textFunction}
 
-type Formatter = function(_ label: String) -> String;
+type Formatter = fn(_ label: String) -> String;
 
-function in_namespace(_ prefix: String) -> Formatter {
+fn in_namespace(_ prefix: String) -> Formatter {
     { qualify($0, with: prefix) }
 }
 
-function log_label() -> String {
+fn log_label() -> String {
     let format = in_namespace("http.");
     format("timeout")
 }`,
@@ -125,13 +125,13 @@ function log_label() -> String {
         prompt: 'Find the declaration of each input to `add`.',
         examples: [{
           id: 'nested-capture', label: 'Capture the outer parameter',
-          code: `type Policy = function(_ value: Int) -> Int;
+          code: `type Policy = fn(_ value: Int) -> Int;
 
-function apply(_ action: Policy, _ value: Int) -> Int {
+fn apply(_ action: Policy, _ value: Int) -> Int {
     action(value)
 }
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     apply({ base -> apply({ add(base, $0) }, 50) }, 250)
 }`,
           explanation: '`base` is bound by the outer lambda. `$0` belongs to the inner lambda and gets its input from the inner `apply` call.',
@@ -144,7 +144,7 @@ function request_timeout() -> Int {
       id: 'expected-type',
       title: 'Expected function type',
       index: 'See where parameter and result types come from.',
-      summary: 'A lambda needs an expected `function(...) -> ...` type. A typed binding, the result of a function, or a function-typed argument can provide it.',
+      summary: 'A lambda needs an expected `fn(...) -> ...` type. A typed binding, the result of a function, or a function-typed argument can provide it.',
       explanation: 'The checker assigns the parameter types from that signature and checks the body against its result type. A standalone lambda with a header or numbered parameters produces `nv::semantic::untyped_lambda` when it lacks that context. Plain braces without either form can be an ordinary expression block.',
       detail: 'An explicit parameter header can contain parameter types and labels syntactically. The current checker takes the lambda’s signature from the expected function type, including the argument labels at its call site. Header annotations alone give a standalone lambda no expected type.',
       probe: {
@@ -155,7 +155,7 @@ function request_timeout() -> Int {
             id: 'lambda-context', label: 'Typed binding',
             code: `${unary}
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     let policy: Policy = { value -> add(value, 50) };
     policy(250)
 }`,
@@ -164,7 +164,7 @@ function request_timeout() -> Int {
           },
           {
             id: 'lambda-untyped', label: 'Remove the type',
-            code: `function request_timeout() -> Unit {
+            code: `fn request_timeout() -> Unit {
     let policy = { value -> add(value, 50) };
 }`,
             explanation: 'Give the binding an annotation, or put the lambda in an argument or result position with a function type.',
@@ -174,7 +174,7 @@ function request_timeout() -> Int {
             id: 'lambda-wrong-result', label: 'Change the result',
             code: `${unary}
 
-function policy() -> Policy {
+fn policy() -> Policy {
     { value -> "timeout" }
 }`,
             explanation: 'The function type requires `Int`. The body supplies a `String`.',
@@ -182,13 +182,13 @@ function policy() -> Policy {
           },
           {
             id: 'lambda-header-context', label: 'Compare header and type',
-            code: `type Policy = function(at value: Int) -> Int;
+            code: `type Policy = fn(at value: Int) -> Int;
 
-function policy() -> Policy {
+fn policy() -> Policy {
     { using timeout: String -> add(timeout, 1) }
 }
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     let apply = policy();
     apply(at: 250)
 }`,
@@ -214,7 +214,7 @@ function request_timeout() -> Int {
             id: 'lambda-implicit-repeat', label: 'Repeat $0',
             code: `${unary}
 
-function double() -> Policy {
+fn double() -> Policy {
     { add($0, $0) }
 }`,
             explanation: 'Both occurrences read the same first argument.',
@@ -223,7 +223,7 @@ function double() -> Policy {
             id: 'lambda-mixed', label: 'Mix the forms',
             code: `${unary}
 
-function double() -> Policy {
+fn double() -> Policy {
     { value -> add(value, $0) }
 }`,
             explanation: 'Use the named parameter twice, or remove the header and use `$0` twice.',
@@ -233,7 +233,7 @@ function double() -> Policy {
             id: 'lambda-arity', label: 'Use $1',
             code: `${unary}
 
-function double() -> Policy {
+fn double() -> Policy {
     { $1 }
 }`,
             explanation: 'A unary closure has only `$0`. The checker reports the out-of-range parameter.',
@@ -258,7 +258,7 @@ function double() -> Policy {
             id: 'lambda-trailing', label: 'Trailing',
             code: `${receiver}
 
-function deadline(_ request: Request) -> Int {
+fn deadline(_ request: Request) -> Int {
     request.transform { add($0, 50) }
 }`,
             explanation: 'The braces are the last argument to the method.',
@@ -268,7 +268,7 @@ function deadline(_ request: Request) -> Int {
             id: 'lambda-in-call', label: 'Parenthesized',
             code: `${receiver}
 
-function deadline(_ request: Request) -> Int {
+fn deadline(_ request: Request) -> Int {
     request.transform({ add($0, 50) })
 }`,
             explanation: 'The receiver and callable argument are unchanged.',
@@ -276,11 +276,11 @@ function deadline(_ request: Request) -> Int {
           },
           {
             id: 'lambda-zero', label: 'Zero arguments',
-            code: `type Task = function() -> Int;
+            code: `type Task = fn() -> Int;
 
-function run(_ task: Task) -> Int { task() }
+fn run(_ task: Task) -> Int { task() }
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     run { 250 }
 }`,
             explanation: '`Task` expects no parameters. The block supplies its result when the task is called.',
@@ -305,7 +305,7 @@ function request_timeout() -> Int {
             id: 'lambda-try', label: 'Collect the error',
             code: `struct MissingTimeout {}
 
-function deadline(_ value: Option<Int>) -> Result<Int, MissingTimeout> {
+fn deadline(_ value: Option<Int>) -> Result<Int, MissingTimeout> {
     try { value.or_throw(MissingTimeout()) }
 }`,
             explanation: 'The trailing block can throw `MissingTimeout`. The surrounding function returns that possibility as the error side of `Result`.',
@@ -315,7 +315,7 @@ function deadline(_ value: Option<Int>) -> Result<Int, MissingTimeout> {
             id: 'lambda-throws-declaration', label: 'Allow an escaping error',
             code: `${throwingClosure}
 
-function policy() -> Policy throws MissingTimeout {
+fn policy() -> Policy throws MissingTimeout {
     { timeout -> if less_than(timeout, 1) { throw(MissingTimeout()) } else { timeout } }
 }`,
             explanation: 'Both the expected function type and the enclosing declaration allow `MissingTimeout`.',
@@ -324,7 +324,7 @@ function policy() -> Policy throws MissingTimeout {
             id: 'lambda-throws-ceiling', label: 'Set the outer ceiling to Never',
             code: `${throwingClosure}
 
-function policy() -> Policy throws Never {
+fn policy() -> Policy throws Never {
     { timeout -> if less_than(timeout, 1) { throw(MissingTimeout()) } else { timeout } }
 }`,
             explanation: 'The expected `Policy` still allows the error. The checker flags the throw against the outer declaration’s `throws Never`.',

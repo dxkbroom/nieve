@@ -3,13 +3,13 @@ struct Chunk {
     size: Int,
 }
 
-function sample() -> Chunk {
+fn sample() -> Chunk {
     Chunk(size: 16)
 }
 
 struct Position { latitude: Int, longitude: Int }
 
-function position_latitude(_ position: Position) -> Int {
+fn position_latitude(_ position: Position) -> Int {
     match position {
         Position(latitude:) -> latitude,
     }

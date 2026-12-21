@@ -751,7 +751,7 @@ fn type_name<'a>(ty: Option<&'a TypeName>) -> impl Display + 'a {
                     effects,
                     ..
                 } => {
-                    f.write_str("function(")?;
+                    f.write_str("fn(")?;
                     for (index, parameter) in parameters.iter().enumerate() {
                         if index > 0 {
                             f.write_str(", ")?;

@@ -1,18 +1,18 @@
 import { requestFunction, textFunction, type Guide } from './model.ts';
 
-const timeout = `function timeout(_ base: Int, buffer: Int = 20, limit: Int = add(base, buffer)) -> Int {
+const timeout = `fn timeout(_ base: Int, buffer: Int = 20, limit: Int = add(base, buffer)) -> Int {
     limit
 }`;
 
-const overloads = `function channel(name: String, priority: Int = 1) -> Int { priority }
-function channel(name: String, retries: Int = 3) -> Int { retries }`;
+const overloads = `fn channel(name: String, priority: Int = 1) -> Int { priority }
+fn channel(name: String, retries: Int = 3) -> Int { retries }`;
 
-const formatters = `function format(_ value: Int) -> Int { value }
-function format(_ value: String) -> String { value }`;
+const formatters = `fn format(_ value: Int) -> Int { value }
+fn format(_ value: String) -> String { value }`;
 
 const effects = `struct MissingTimeout {}
 
-function required(_ value: Option<Int>) -> Int throws MissingTimeout {
+fn required(_ value: Option<Int>) -> Int throws MissingTimeout {
     value.or_throw(MissingTimeout())
 }`;
 
@@ -34,7 +34,7 @@ export const functions: Guide = {
             label: 'Use the label',
             code: `${requestFunction}
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     extend(250, by: 50)
 }`,
             explanation: '`by:` selects the second parameter. The function body reads it as `extra`.',
@@ -46,7 +46,7 @@ function request_timeout() -> Int {
             label: 'Use the local name',
             code: `${requestFunction}
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     extend(250, extra: 50)
 }`,
             explanation: 'Use `by:` at the call. `extra` is the binding in the body.',
@@ -68,7 +68,7 @@ function request_timeout() -> Int {
             label: 'Use the label',
             code: `${textFunction}
 
-function log_label() -> String {
+fn log_label() -> String {
     qualify("timeout", with: "http.")
 }`,
             explanation: '`with:` selects the second parameter. The function body reads it as `prefix`.',
@@ -80,7 +80,7 @@ function log_label() -> String {
             label: 'Use the local name',
             code: `${textFunction}
 
-function log_label() -> String {
+fn log_label() -> String {
     qualify("timeout", prefix: "http.")
 }`,
             explanation: 'Use `with:` at the call. `prefix` is the binding in the body.',
@@ -95,27 +95,27 @@ function log_label() -> String {
       id: 'declarations',
       title: 'Declarations and results',
       index: 'Read a signature and find its result.',
-      summary: 'A declaration starts with `function`, a name, a parameter list, and `->` with the result type. The final expression of its block supplies the result. Use `()` for a parameterless declaration or call.',
+      summary: 'A declaration starts with `fn`, a name, a parameter list, and `->` with the result type. The final expression of its block supplies the result. Use `()` for a parameterless declaration or call.',
       explanation: 'A semicolon turns an expression into a statement. A body without a final expression has type `Unit`, unless it diverges, for example by calling `throw`.',
-      detail: 'A function is local to its module by default. Mark it `pub function` to make it available for explicit import. Ordinary source modules require a body. Host packages can declare functions with a terminating semicolon, and Nieve’s bundled compiler hooks have their own bodyless declarations.',
+      detail: 'A function is local to its module by default. Mark it `pub fn` to make it available for explicit import. Ordinary source modules require a body. Host packages can declare functions with a terminating semicolon, and Nieve’s bundled compiler hooks have their own bodyless declarations.',
       probe: {
         title: 'A semicolon changes the result',
         prompt: 'What does the checker see when the final expression becomes a statement?',
         examples: [
           {
             id: 'tail-value', label: 'Tail expression',
-            code: 'pub function retry_limit() -> Int { 3 }',
+            code: 'pub fn retry_limit() -> Int { 3 }',
             explanation: 'The result of the block is the integer literal.',
           },
           {
             id: 'tail-unit-error', label: 'Add a semicolon',
-            code: 'pub function retry_limit() -> Int { 3; }',
+            code: 'pub fn retry_limit() -> Int { 3; }',
             explanation: 'The block now has type `Unit`. The signature still requires `Int`.',
             diagnostics: ['nv::semantic::return_type'],
           },
           {
             id: 'unit-body', label: 'Declare Unit',
-            code: 'function finish() -> Unit {}',
+            code: 'fn finish() -> Unit {}',
             explanation: 'The empty block matches the declared result type.',
           },
         ],
@@ -133,11 +133,11 @@ function log_label() -> String {
         prompt: 'Read the three forms in one call.',
         examples: [{
           id: 'label-forms', label: 'All three forms',
-          code: `function budget(base: Int, by extra: Int, _ retries: Int) -> Int {
+          code: `fn budget(base: Int, by extra: Int, _ retries: Int) -> Int {
     add(add(base, extra), retries)
 }
 
-function total() -> Int {
+fn total() -> Int {
     budget(base: 200, by: 20, 3)
 }`,
           explanation: '`base:` names the same binding on both sides. `by:` maps to `extra`. The last argument fills the positional `retries` slot.',
@@ -161,7 +161,7 @@ function total() -> Int {
             id: 'dependent-default', label: 'Skip a default',
             code: `${timeout}
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     timeout(200, limit: 500)
 }`,
             explanation: 'The call goes directly to the `limit:` slot. The omitted `buffer` still has a default, and the declaration’s default for `limit` can read earlier parameters.',
@@ -170,7 +170,7 @@ function request_timeout() -> Int {
             id: 'ambiguous-default', label: 'Two matching defaults',
             code: `${overloads}
 
-function select_channel() -> Int {
+fn select_channel() -> Int {
     channel(name: "jobs")
 }`,
             explanation: 'Both overloads accept this call. Give the checker the label of the parameter you want.',
@@ -180,7 +180,7 @@ function select_channel() -> Int {
             id: 'selected-default', label: 'Request a default',
             code: `${overloads}
 
-function select_channel() -> Int {
+fn select_channel() -> Int {
     channel(name: "jobs", retries: default)
 }`,
             explanation: 'Only the retries overload has a `retries:` parameter, and the call requests its declared default.',
@@ -194,7 +194,7 @@ function select_channel() -> Int {
       id: 'function-values',
       title: 'Functions as values',
       index: 'Store, pass, return, and call a callable.',
-      summary: 'Use the name alone to take a function value. Use `()` with arguments to call it. Write the type as `function(...) -> ResultType` and use a type alias if the signature recurs.',
+      summary: 'Use the name alone to take a function value. Use `()` with arguments to call it. Write the type as `fn(...) -> ResultType` and use a type alias if the signature recurs.',
       explanation: 'Function-typed values can be stored, passed in, or returned. The function type includes external labels, argument types, the result, and allowed errors. Local parameter names can differ, and defaults are not part of the written type.',
       detail: 'A signature with `to:` requires that label when you call a value of that type. A positional function is a different type. Use a closure adapter when you need to change the shape. Calling the declaration directly can still use its defaults, while a bare function value has all slots in its signature required.',
       probe: {
@@ -202,19 +202,19 @@ function select_channel() -> Int {
         prompt: 'Where does the call happen?',
         examples: [{
           id: 'stored-function', label: 'A first-class function',
-          code: `type Policy = function(to timeout: Int) -> Int;
+          code: `type Policy = fn(to timeout: Int) -> Int;
 
-function limit(to value: Int) -> Int { value }
+fn limit(to value: Int) -> Int { value }
 
-function policy() -> Policy {
+fn policy() -> Policy {
     limit
 }
 
-function apply(_ action: Policy, _ value: Int) -> Int {
+fn apply(_ action: Policy, _ value: Int) -> Int {
     action(to: value)
 }
 
-function request_timeout() -> Int {
+fn request_timeout() -> Int {
     let chosen = policy();
     apply(chosen, 400)
 }`,
@@ -235,11 +235,11 @@ function request_timeout() -> Int {
         prompt: 'See where the checker gets `T` on each line.',
         examples: [{
           id: 'generic-call', label: 'Inferred and explicit',
-          code: `function pick<T>(_ preferred: T, fallback: T) -> T {
+          code: `fn pick<T>(_ preferred: T, fallback: T) -> T {
     preferred
 }
 
-function label() -> String {
+fn label() -> String {
     let preferred = pick("ready", fallback: "unknown");
     pick<String>(preferred, fallback: "unknown")
 }`,
@@ -263,18 +263,18 @@ function label() -> String {
             id: 'overload-context', label: 'Give a type',
             code: `${formatters}
 
-function selected() -> Int {
-    let render: function(_ value: Int) -> Int = format;
+fn selected() -> Int {
+    let render: fn(_ value: Int) -> Int = format;
     render(3)
 }`,
             explanation: 'The expected function type selects the integer overload.',
-            focus: '    let render: function(_ value: Int) -> Int = format;',
+            focus: '    let render: fn(_ value: Int) -> Int = format;',
           },
           {
             id: 'overload-ambiguous', label: 'Leave it inferred',
             code: `${formatters}
 
-function selected() -> Unit {
+fn selected() -> Unit {
     let render = format;
 }`,
             explanation: 'The name alone leaves two choices. Give the binding an expected function type or call an overload with a typed argument.',
@@ -298,7 +298,7 @@ function selected() -> Unit {
             id: 'throws-allowed', label: 'Allow the error',
             code: `${effects}
 
-function configured(_ value: Option<Int>) -> Int throws MissingTimeout {
+fn configured(_ value: Option<Int>) -> Int throws MissingTimeout {
     required(value)
 }`,
             explanation: 'The caller’s declared error set already includes `MissingTimeout`.',
@@ -307,7 +307,7 @@ function configured(_ value: Option<Int>) -> Int throws MissingTimeout {
             id: 'throws-ceiling', label: 'Require no errors',
             code: `${effects}
 
-function configured(_ value: Option<Int>) -> Int throws Never {
+fn configured(_ value: Option<Int>) -> Int throws Never {
     required(value)
 }`,
             explanation: 'The error can escape from `required(value)`. The caller declared `throws Never`.',
@@ -331,12 +331,12 @@ function configured(_ value: Option<Int>) -> Int throws Never {
           code: `struct Request { timeout: Int }
 
 impl Request {
-    function extended(self, by buffer: Int) -> Int {
+    fn extended(self, by buffer: Int) -> Int {
         add(self.timeout, buffer)
     }
 }
 
-function deadline(_ request: Request) -> Int {
+fn deadline(_ request: Request) -> Int {
     request.extended(by: 50)
 }`,
           explanation: 'The value before the dot supplies `self`, and `by:` supplies `buffer`.',

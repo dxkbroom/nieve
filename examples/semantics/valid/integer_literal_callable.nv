@@ -8,4 +8,4 @@ const TOO_LARGE = #:byte_fits(0x100);
 attribute byte_value(_ value: UInt8);
 
 #[byte_value(#:Byte(0xff))]
-function mask() -> UInt8 { #:Byte(0xff) }
+fn mask() -> UInt8 { #:Byte(0xff) }

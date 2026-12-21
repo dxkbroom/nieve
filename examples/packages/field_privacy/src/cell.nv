@@ -3,10 +3,10 @@ pub struct Cell {
     sealed: Int = 0,
 }
 
-pub function make(_ value: Int) -> Cell {
+pub fn make(_ value: Int) -> Cell {
     Cell(value: value, sealed: 1)
 }
 
-pub function sealed_of(_ cell: Cell) -> Int {
+pub fn sealed_of(_ cell: Cell) -> Int {
     cell.sealed
 }

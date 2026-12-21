@@ -142,8 +142,8 @@ mod ownership_tests {
 
     #[test]
     fn ast_and_analysis_outlive_the_source_text() {
-        let source = "function area(width: Int, height: Int) -> Int { width }
-function main() -> Int { area(width: 2, height: missing) }"
+        let source = "fn area(width: Int, height: Int) -> Int { width }
+fn main() -> Int { area(width: 2, height: missing) }"
             .to_owned();
         let call = source.rfind("area").unwrap();
         let (ast, analyzed) = analyze_temporary(source);
@@ -163,7 +163,7 @@ function main() -> Int { area(width: 2, height: missing) }"
 
     #[test]
     fn identifiers_are_interned_once() {
-        let source = "function f(value: Int) -> Int { value }";
+        let source = "fn f(value: Int) -> Int { value }";
         let ast = parse(source).unwrap().ast(source);
         let other = parse(source).unwrap().ast(source);
         let name = |ast: &SourceFile| ast.functions[0].parameters[0].binding.clone().unwrap().text;
@@ -178,11 +178,11 @@ mod def_key_tests {
     use crate::FileId;
     use indoc::formatdoc;
 
-    const AREA: &str = "function area(width: Int) -> Int {
+    const AREA: &str = "fn area(width: Int) -> Int {
     let doubled = width
     doubled
 }
-function main() -> Int { area(width: 2) }";
+fn main() -> Int { area(width: 2) }";
 
     /// Keys of `area`, its parameter, its local, and the call's target, in `source`.
     fn keys(prefix: &str) -> [DefKey; 4] {
@@ -211,7 +211,7 @@ function main() -> Int { area(width: 2) }";
     #[test]
     fn keys_survive_inserting_an_unrelated_function_above() {
         let before = keys("");
-        let after = keys("function helper() -> Int { 1 }\n");
+        let after = keys("fn helper() -> Int { 1 }\n");
         assert_eq!(before, after);
         let [area, width, doubled, call] = before;
         let DefKey::Function(function) = area else {
@@ -240,7 +240,7 @@ function main() -> Int { area(width: 2) }";
     #[test]
     fn renaming_a_function_keeps_resolution() {
         let source = formatdoc! {r#"
-            function helper() -> Int {{ 1 }}
+            fn helper() -> Int {{ 1 }}
             {AREA}"#};
         let analyzed = crate::test_support::Analyzed::source(&source);
         let offset = source.find("area").unwrap();

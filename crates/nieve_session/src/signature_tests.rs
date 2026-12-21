@@ -55,11 +55,11 @@ fn signatures_and_struct_shapes_come_from_the_package_scope() {
     assert_eq!(checked.initializer_of, None);
     assert_eq!(
         checked.declared_type,
-        "function(_ start: Int, _ end_exclusive: Int) -> Int throws InvalidRange"
+        "fn(_ start: Int, _ end_exclusive: Int) -> Int throws InvalidRange"
     );
     assert_eq!(
         signature(&snapshot, package, "validate_chunk").declared_type,
-        "function(offset: Int, length: Int) -> Unit"
+        "fn(offset: Int, length: Int) -> Unit"
     );
     assert!(!checked.public);
 
@@ -133,15 +133,15 @@ fn declared_function_types_include_labels_and_omit_defaults() {
     let file = session.set_file_text(
         path,
         indoc! {r#"
-            function greet(to name: String) -> String {
+            fn greet(to name: String) -> String {
                 name
             }
 
-            function shout(_ text: String) -> String {
+            fn shout(_ text: String) -> String {
                 text
             }
 
-            function connect(host: String, port: Int = 443) -> String {
+            fn connect(host: String, port: Int = 443) -> String {
                 host
             }
         "#}
@@ -156,15 +156,15 @@ fn declared_function_types_include_labels_and_omit_defaults() {
     let snapshot = session.snapshot();
     assert_eq!(
         signature(&snapshot, package, "greet").declared_type,
-        "function(to name: String) -> String"
+        "fn(to name: String) -> String"
     );
     assert_eq!(
         signature(&snapshot, package, "shout").declared_type,
-        "function(_ text: String) -> String"
+        "fn(_ text: String) -> String"
     );
     assert_eq!(
         signature(&snapshot, package, "connect").declared_type,
-        "function(host: String, port: Int) -> String"
+        "fn(host: String, port: Int) -> String"
     );
 }
 
@@ -177,14 +177,11 @@ fn an_unrelated_signature_change_reuses_the_constant_evaluation() {
         formatdoc! {r#"
         attribute score(_ value: Int);
         #[score(add(2, {operand}))]
-        function scored() -> Int {{ 1 }}
+        fn scored() -> Int {{ 1 }}
         {other}
     "#}
     };
-    let file = session.set_file_text(
-        path.clone(),
-        source(3, "function other() -> Int { 1 }").into(),
-    );
+    let file = session.set_file_text(path.clone(), source(3, "fn other() -> Int { 1 }").into());
     let package = session.set_package(
         VfsPath::in_memory("/memory"),
         PackageKind::Detached,
@@ -216,7 +213,7 @@ fn an_unrelated_signature_change_reuses_the_constant_evaluation() {
 
     session.set_file_text(
         path.clone(),
-        source(3, "function other() -> Bool { true }").into(),
+        source(3, "fn other() -> Bool { true }").into(),
     );
     let executed = read(&session);
     assert!(executed.iter().any(|query| query == "package_scope"));
@@ -225,7 +222,7 @@ fn an_unrelated_signature_change_reuses_the_constant_evaluation() {
         "{executed:?}"
     );
 
-    session.set_file_text(path, source(4, "function other() -> Bool { true }").into());
+    session.set_file_text(path, source(4, "fn other() -> Bool { true }").into());
     assert!(read(&session).iter().any(|query| query == "eval_const"));
 }
 
@@ -240,7 +237,7 @@ fn a_literal_rechecks_only_when_its_compile_time_body_changes() {
                 {body}
             }}
 
-            function greeting() -> String {{ #:message("hello") }}
+            fn greeting() -> String {{ #:message("hello") }}
             {other}
         "#}
     };
@@ -248,7 +245,7 @@ fn a_literal_rechecks_only_when_its_compile_time_body_changes() {
         path.clone(),
         source(
             "nv::lang::literals::decode_text(source)",
-            "function other() -> Int { 1 }",
+            "fn other() -> Int { 1 }",
         )
         .into(),
     );
@@ -281,7 +278,7 @@ fn a_literal_rechecks_only_when_its_compile_time_body_changes() {
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert!(evaluated);
 
-    let other = "function other() -> Bool { true }";
+    let other = "fn other() -> Bool { true }";
     session.set_file_text(
         path.clone(),
         source("nv::lang::literals::decode_text(source)", other).into(),
@@ -310,7 +307,7 @@ fn recursive_literal_evaluation_reports_the_limit_at_the_caller() {
             #:looping("inside")
         }
 
-        function read() -> String { #:looping("outside") }
+        fn read() -> String { #:looping("outside") }
     "#};
     let file = session.set_file_text(VfsPath::in_memory("/memory/main.nv"), source.into());
     let package = session.set_package(
@@ -340,9 +337,9 @@ fn editing_a_body_leaves_signatures_cached() {
         formatdoc! {r#"
             struct Point {{ x: Int }}
 
-            function helper({parameters}) -> Int {{ {body} }}
+            fn helper({parameters}) -> Int {{ {body} }}
 
-            function main() -> Int {{ helper(value: 1) }}
+            fn main() -> Int {{ helper(value: 1) }}
         "#}
     };
     let file = session.set_file_text(path.clone(), source("value: Int", "value").into());
@@ -438,9 +435,9 @@ fn function_ids_survive_inserting_a_function_above() {
     let path = VfsPath::in_memory("/memory/main.nv");
     let source = |extra: &str| {
         formatdoc! {r#"
-            {extra}function helper(value: Int) -> Int {{ value }}
+            {extra}fn helper(value: Int) -> Int {{ value }}
 
-            function main() -> Int {{ helper(value: 1) }}
+            fn main() -> Int {{ helper(value: 1) }}
         "#}
     };
     let file = session.set_file_text(path.clone(), source("").into());
@@ -479,7 +476,7 @@ fn function_ids_survive_inserting_a_function_above() {
 
     session.set_file_text(
         path,
-        source("function inserted(a: Int, b: Int) -> Int { a }\n\n").into(),
+        source("fn inserted(a: Int, b: Int) -> Int { a }\n\n").into(),
     );
     let snapshot = session.snapshot();
     let after = ids(&snapshot);
@@ -529,11 +526,11 @@ fn module_scopes_cut_off_changes_to_other_modules() {
         indoc! {r#"
             struct Point { x: Int }
 
-            function helper(value: Int) -> Int { value }
+            fn helper(value: Int) -> Int { value }
         "#}
         .into(),
     );
-    let b_file = session.set_file_text(b.clone(), "function other() -> Int { 1 }\n".into());
+    let b_file = session.set_file_text(b.clone(), "fn other() -> Int { 1 }\n".into());
     let package = session.set_package(
         VfsPath::in_memory("/memory"),
         PackageKind::Detached,
@@ -567,9 +564,9 @@ fn module_scopes_cut_off_changes_to_other_modules() {
     session.set_file_text(
         b,
         indoc! {r#"
-            function other() -> Int { 1 }
+            fn other() -> Int { 1 }
 
-            function another() -> Int { 2 }
+            fn another() -> Int { 2 }
         "#}
         .into(),
     );
@@ -618,7 +615,7 @@ fn module_scope_reexecutes_for_an_imported_overload() {
     let source = session.set_file_text(
         source_path.clone(),
         indoc! {"
-            pub function read(value: Int) -> Int { value }
+            pub fn read(value: Int) -> Int { value }
             const VALUE: Int = 1;
         "}
         .into(),
@@ -627,13 +624,13 @@ fn module_scope_reexecutes_for_an_imported_overload() {
         VfsPath::in_memory("/app/src/main.nv"),
         indoc! {"
             #![scope::import(defs, members: [read])]
-            function main() -> Int { read(value: 1) }
+            fn main() -> Int { read(value: 1) }
         "}
         .into(),
     );
     let other = session.set_file_text(
         VfsPath::in_memory("/app/src/other.nv"),
-        "function other() -> Int { 0 }\n".into(),
+        "fn other() -> Int { 0 }\n".into(),
     );
     let package = session.set_package(
         VfsPath::in_memory("/app"),
@@ -668,7 +665,7 @@ fn module_scope_reexecutes_for_an_imported_overload() {
     session.set_file_text(
         source_path.clone(),
         indoc! {"
-            pub function read(value: Int) -> Int { add(value, 1) }
+            pub fn read(value: Int) -> Int { add(value, 1) }
             const VALUE: Int = 1;
         "}
         .into(),
@@ -679,8 +676,8 @@ fn module_scope_reexecutes_for_an_imported_overload() {
     session.set_file_text(
         source_path,
         indoc! {"
-            pub function read(value: Int) -> Int { add(value, 1) }
-            pub function read(_ value: Int) -> Int { value }
+            pub fn read(value: Int) -> Int { add(value, 1) }
+            pub fn read(_ value: Int) -> Int { value }
             const VALUE: Int = 1;
         "}
         .into(),
@@ -718,8 +715,8 @@ fn an_unrelated_overload_keeps_consumers_of_other_names_cached() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let source = indoc! {"
-        function read(value: Int) -> Int { value }
-        function other(value: Int) -> Int { value }
+        fn read(value: Int) -> Int { value }
+        fn other(value: Int) -> Int { value }
     "};
     let file = session.set_file_text(path.clone(), source.into());
     let package = session.set_package(
@@ -747,7 +744,7 @@ fn an_unrelated_overload_keeps_consumers_of_other_names_cached() {
         session.edit_file(
             &path,
             source.len()..source.len(),
-            "function other(_ value: Int) -> Int { value }\n",
+            "fn other(_ value: Int) -> Int { value }\n",
         ),
         Some(file)
     );
@@ -792,11 +789,11 @@ fn inherent_methods_are_visible_on_the_struct() {
             }
 
             impl User {
-                function new(_ name: String) -> User {
+                fn new(_ name: String) -> User {
                     User(name: name)
                 }
 
-                function display_name(self) -> String {
+                fn display_name(self) -> String {
                     self.name
                 }
             }
@@ -835,9 +832,9 @@ fn inherent_methods_are_visible_on_the_struct() {
     );
     let method = signature(&snapshot, package, "display_name");
     assert_eq!(method.parameters, vec![parameter(None, "self", "User")]);
-    assert_eq!(method.declared_type, "function(_ self: User) -> String");
+    assert_eq!(method.declared_type, "fn(_ self: User) -> String");
     let associated = signature(&snapshot, package, "new");
-    assert_eq!(associated.declared_type, "function(_ name: String) -> User");
+    assert_eq!(associated.declared_type, "fn(_ name: String) -> User");
     assert!(
         snapshot
             .diagnostics(package, file)
@@ -860,7 +857,7 @@ fn inherent_methods_are_visible_on_the_enum() {
             }
 
             impl Slot {
-                function is_empty(self) -> Bool {
+                fn is_empty(self) -> Bool {
                     true
                 }
             }
@@ -934,7 +931,7 @@ fn an_impl_in_another_package_is_an_error() {
             #![scope::import(imaging::lib, types: [Point])]
 
             impl Point {
-                function label(self) -> String {
+                fn label(self) -> String {
                     "guest"
                 }
             }
@@ -980,7 +977,7 @@ fn enum_shapes_come_from_the_package_scope() {
             Moved { x: Int, y: Int },
         }
 
-        function helper(value: Int) -> Int { value }
+        fn helper(value: Int) -> Int { value }
     "};
     let file = session.set_file_text(path, source.into());
     let package = session.set_package(
@@ -1065,7 +1062,7 @@ fn importing_an_enum_uses_the_types_selector() {
         indoc! {"
             #![scope::import(defs, types: [Slot])]
 
-            function hold(_ value: Slot<Int>) -> Slot<Int> {
+            fn hold(_ value: Slot<Int>) -> Slot<Int> {
                 value
             }
         "}
@@ -1137,7 +1134,7 @@ fn editing_a_body_leaves_enum_data_cached() {
                 Filled(T),
             }}
 
-            function helper(value: Int) -> Int {{ {body} }}
+            fn helper(value: Int) -> Int {{ {body} }}
         "#}
     };
     let file = session.set_file_text(path.clone(), source("value").into());

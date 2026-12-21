@@ -21,14 +21,14 @@ requirement. It registers a callback with the currently provided resource scope.
 try/finally at that scope's boundary, not necessarily at the end of the function that calls it.
 
 ```text
-function temporary_file() -> File {
+fn temporary_file() -> File {
     let file = filesystem().create_temp();
     defer { file.close(); };
     file
 }
 
 // Inferred:
-// suspend function temporary_file() -> File
+// suspend fn temporary_file() -> File
 // throws FileError
 // requires filesystem, resource_scope;
 // Pending finalization: CloseError, filesystem, possible suspension.
@@ -42,8 +42,8 @@ dependency order; do not silently suppress body or cleanup failures. An outcome-
 accepting ScopeExit is a useful candidate.
 
 ```text
-function defer<effect E>(
-    _ action: function() -> Unit effects E,
+fn defer<effect E>(
+    _ action: fn() -> Unit effects E,
 ) -> Unit
 requires resource_scope {
     resource_scope().add_finalizer(action);
@@ -65,23 +65,23 @@ not immediately at using's return.
 Three preferred overload shapes, with schematic effect notation:
 
 ```text
-function using<T, effect A>(
+fn using<T, effect A>(
     _ acquire: deferred T effects A,
 ) -> T
 effects A
 requires resource_scope
 when T: Finalizable;
 
-function using<T, effect A, effect R>(
+fn using<T, effect A, effect R>(
     _ acquire: deferred T effects A,
-    _ release: function(_ resource: T) -> Unit effects R,
+    _ release: fn(_ resource: T) -> Unit effects R,
 ) -> T
 effects A
 requires resource_scope;
 
-function using<T, effect A, effect R>(
+fn using<T, effect A, effect R>(
     _ acquire: deferred T effects A,
-    _ release: function(_ resource: T, _ exit: ScopeExit)
+    _ release: fn(_ resource: T, _ exit: ScopeExit)
         -> Unit effects R,
 ) -> T
 effects A
@@ -120,11 +120,11 @@ Its exit binding describes normal exits and typed errors through `Result<Unit, E
 pub operation finalize;
 
 trait Finalizable {
-    function finalize(self, _ exit: ScopeExit) -> Unit;
+    fn finalize(self, _ exit: ScopeExit) -> Unit;
 }
 
 impl nv::op::finalize for Transaction {
-    function finalize(self, _ exit: ScopeExit) -> Unit {
+    fn finalize(self, _ exit: ScopeExit) -> Unit {
         match exit {
             .Success -> self.commit(),
             .Failure(_) -> self.rollback(),
@@ -145,8 +145,8 @@ The standard library can be written largely in Nieve over trusted lifetime primi
 accepts a materialized Context only. Managed helpers construct that context inside the lifetime.
 
 ```text
-pub function scoped<T, effect E>(
-    _ action: function() -> T effects E,
+pub fn scoped<T, effect E>(
+    _ action: fn() -> T effects E,
 ) -> T
 effects satisfy(complete_scope(E, resource_scope), resource_scope) {
     runtime::managed_scope { |lifetime|
@@ -161,7 +161,7 @@ and finalization. Runtime primitives must preserve the installed cleanup environ
 cancellation/liveness. A normal lexical return is not equivalent to closing all inherited scopes.
 
 ```text
-function read_config(_ path: Path) -> Buffer {
+fn read_config(_ path: Path) -> Buffer {
     scoped {
         let file = using(filesystem().open(path));
         file.read()
@@ -169,7 +169,7 @@ function read_config(_ path: Path) -> Buffer {
 }
 
 // Inferred:
-// suspend function read_config(_ path: Path) -> Buffer
+// suspend fn read_config(_ path: Path) -> Buffer
 // throws OpenError | ReadError | CloseError
 // requires filesystem;
 ```
@@ -205,8 +205,8 @@ unobserved errors. Dispatcher policies and native work are host-controlled; see 
 ### Standard-library coroutine wrappers (illustrative)
 
 ```text
-pub suspend function coroutine_scoped<T, effect E>(
-    _ action: function() -> T effects E,
+pub suspend fn coroutine_scoped<T, effect E>(
+    _ action: fn() -> T effects E,
 ) -> T
 effects satisfy(
     complete_scope(E, coroutine_scope),
@@ -218,8 +218,8 @@ effects satisfy(
     }
 }
 
-pub suspend function supervisor_scoped<T, effect E>(
-    _ action: function() -> T effects E,
+pub suspend fn supervisor_scoped<T, effect E>(
+    _ action: fn() -> T effects E,
 ) -> T
 effects satisfy(
     complete_scope(E, coroutine_scope),
@@ -231,8 +231,8 @@ effects satisfy(
     }
 }
 
-pub suspend function managed<T, effect E>(
-    _ action: function() -> T effects E,
+pub suspend fn managed<T, effect E>(
+    _ action: fn() -> T effects E,
 ) -> T
 effects satisfy(
     complete_scope(E, resource_scope, coroutine_scope),
@@ -253,7 +253,7 @@ any closure can safely escape or that cancellation can be recovered. These helpe
 preferred standard-library/native split, not an implemented scheduler.
 
 ```text
-function load_dashboard(_ id: UserId) -> Dashboard {
+fn load_dashboard(_ id: UserId) -> Dashboard {
     coroutine_scoped {
         let profile = async { load_profile(id) };
         let activity = async { load_activity(id) };
@@ -262,7 +262,7 @@ function load_dashboard(_ id: UserId) -> Dashboard {
 }
 
 // Inferred (assuming the two loaders suspend and throw indicated errors):
-// suspend function load_dashboard(_ id: UserId) -> Dashboard
+// suspend fn load_dashboard(_ id: UserId) -> Dashboard
 // throws ProfileError | ActivityError
 // requires profiles, activities;
 ```

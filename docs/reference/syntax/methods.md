@@ -16,20 +16,20 @@ pub struct User {
 }
 
 impl User {
-    function new(_ name: String) -> User {
+    fn new(_ name: String) -> User {
         User(name: name)
     }
 
-    function display_name(self) -> String {
+    fn display_name(self) -> String {
         self.name
     }
 }
 
-function show(_ user: User) -> String {
+fn show(_ user: User) -> String {
     user.display_name()
 }
 
-function created() -> User {
+fn created() -> User {
     User::new("snow")
 }
 ```
@@ -47,7 +47,7 @@ Call it as `value.method()` with a writable receiver, or as `Type::method(&value
 
 Write `value.method(args)` for an instance method. The name after the dot is a method, not a stored
 field. `value.method` without `()` is a method used as a function value when the expected type is a
-`function(...)` type; otherwise it is an error.
+`fn(...)` type; otherwise it is an error.
 
 Only the type's own methods use the dot. A free function used as `user.label("guest")` is
 `nv::semantic::unknown_method`. A field used with `()` is not a method.

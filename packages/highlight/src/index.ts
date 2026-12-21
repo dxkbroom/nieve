@@ -151,7 +151,7 @@ function tokenize(parser: Parser, query: Query, code: string): Result {
   // Expression snippets are not a source file on their own. Match the terminal renderer
   // by parsing them in a function body, then shift the captures back out of the wrapper.
   const wrapped = !parsed.rootNode.namedChildren.some((node) => node && TOP_LEVEL_ITEMS.has(node.type));
-  const prefix = wrapped ? 'function example() -> Int {\n' : '';
+  const prefix = wrapped ? 'fn example() -> Int {\n' : '';
   const suffix = wrapped ? '\n}' : '';
   const tree = wrapped ? parser.parse(prefix + code + suffix) : parsed;
   if (!tree) {

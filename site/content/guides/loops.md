@@ -7,7 +7,7 @@ A `for` loop reads one item at a time. Use a pattern in its header to bind each 
 item needs a conditional pattern, bind the whole item in the header and match inside the loop.
 
 ```nieve
-function first_positive(_ readings: Vec<Option<Int>>) -> Option<Int> {
+fn first_positive(_ readings: Vec<Option<Int>>) -> Option<Int> {
     scan: for reading in readings {
         let .Some(value) = reading else {
             continue scan;
@@ -27,7 +27,7 @@ when loops are nested.
 Use `while` to repeat a block while a Boolean condition holds.
 
 ```nieve
-function steps_to_zero(_ start: Int) -> Int {
+fn steps_to_zero(_ start: Int) -> Int {
     var remaining = start;
     var steps = 0;
     while less_than(0, remaining) {

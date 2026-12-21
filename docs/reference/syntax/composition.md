@@ -6,7 +6,7 @@ description: Specialize a call with `$` holes, or compose callables with `>>`.
 ---
 
 A function name without `()` is a function value. Overload choice uses the expected
-`function(...)` type. See [function types](function.md#function-types). A call still means a
+`fn(...)` type. See [function types](function.md#function-types). A call still means a
 call: `multiply(2)` is not implicit partial application.
 
 ## Partial application
@@ -18,16 +18,16 @@ Reusing one remaining parameter is a [lambda](lambda.md): `{ multiply($0, $0) }`
 Remaining parameters keep their external labels, order, types, unbound defaults, and thrown errors.
 
 ```nieve
-function multiply(_ x: Int, _ y: Int) -> Int {
+fn multiply(_ x: Int, _ y: Int) -> Int {
     x
 }
 
-function apply(_ action: function(_ value: Int) -> Int, _ value: Int) -> Int {
+fn apply(_ action: fn(_ value: Int) -> Int, _ value: Int) -> Int {
     action(value)
 }
 
-function run() -> Int {
-    let double: function(_ x: Int) -> Int = multiply($, 2);
+fn run() -> Int {
+    let double: fn(_ x: Int) -> Int = multiply($, 2);
     apply(double, 3)
 }
 ```
@@ -47,27 +47,27 @@ previous result as a single unlabeled argument. A labeled later parameter needs 
 a lambda.
 
 ```nieve
-function plus(_ x: Int, _ y: Int) -> Int {
+fn plus(_ x: Int, _ y: Int) -> Int {
     x
 }
 
-function as_text(_ value: Int) -> String {
+fn as_text(_ value: Int) -> String {
     "1"
 }
 
-function trim(_ value: String) -> String {
+fn trim(_ value: String) -> String {
     value
 }
 
-function greet(to name: String) -> String {
+fn greet(to name: String) -> String {
     name
 }
 
-function numbers() -> function(_ x: Int, _ y: Int) -> String {
+fn numbers() -> fn(_ x: Int, _ y: Int) -> String {
     plus >> as_text
 }
 
-function named() -> function(_ value: String) -> String {
+fn named() -> fn(_ value: String) -> String {
     trim >> { value -> greet(to: value) }
 }
 ```
@@ -79,7 +79,7 @@ composed callable must be used as a pipeline stage.
 Thrown errors from the stages combine as ordinary `throws` unions. A later stage that cannot accept
 the previous result is `nv::semantic::composition_stage`.
 
-Hover on the specialized or composed binding shows the derived `function(...)` type. Navigation
+Hover on the specialized or composed binding shows the derived `fn(...)` type. Navigation
 from the callee name still reaches the original declaration.
 
 See the design note [callables](../../callables.md).

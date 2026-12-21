@@ -1,10 +1,10 @@
 requirement logger: Int;
 
-function f() -> Int {
+fn f() -> Int {
     g()
 }
 
-function g() -> Int {
+fn g() -> Int {
     logger();
     f()
 }

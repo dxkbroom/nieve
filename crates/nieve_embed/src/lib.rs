@@ -12,9 +12,9 @@
 //! use nieve_embed::{Engine, HostPackage};
 //!
 //! let world = indoc! {r#"
-//!     pub function spawn(_ name: String) -> Int;
+//!     pub fn spawn(_ name: String) -> Int;
 //!
-//!     pub function despawn(_ id: Int) -> Int;
+//!     pub fn despawn(_ id: Int) -> Int;
 //! "#};
 //! let mut engine = Engine::new();
 //! engine.register_host(HostPackage::new("engine").module("world", world))?;
@@ -24,7 +24,7 @@
 //!     indoc! {r#"
 //!         #![scope::import(engine::world, members: [spawn])]
 //!
-//!         function joined() -> Int {
+//!         fn joined() -> Int {
 //!             spawn("ada")
 //!         }
 //!     "#},
@@ -36,7 +36,7 @@
 //! engine.load(
 //!     "broken.nv",
 //!     indoc! {r#"
-//!         function main() -> Int {
+//!         fn main() -> Int {
 //!             missing()
 //!         }
 //!     "#},
@@ -100,7 +100,7 @@ impl HostPackage {
 /// ```nieve
 /// #![scope::import(engine::world, members: [spawn])]
 ///
-/// function joined() -> Int {
+/// fn joined() -> Int {
 ///     spawn("ada")
 /// }
 /// ```

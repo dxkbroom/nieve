@@ -2,14 +2,14 @@ struct InvalidPort {
     value: Int,
 }
 
-function port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort {
+fn port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort {
     outcome.or_throw()
 }
 
-function mapped(_ outcome: Result<Int, InvalidPort>) -> Result<String, InvalidPort> {
+fn mapped(_ outcome: Result<Int, InvalidPort>) -> Result<String, InvalidPort> {
     outcome.map(as_text)
 }
 
-function as_text(_ value: Int) -> String {
+fn as_text(_ value: Int) -> String {
     "n"
 }

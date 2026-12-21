@@ -4,7 +4,7 @@
 #![scope::import(sys::env, members: [cwd])]
 #![scope::import(nv::op, members: [concat])]
 
-function main() -> Unit {
+fn main() -> Unit {
     let root = temp_dir();
     let dir = concat(root, "/nieve-fs-demo");
     mkdir(dir);

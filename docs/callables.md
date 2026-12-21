@@ -5,11 +5,11 @@ The current frontend is documented in the [function](reference/syntax/function.m
 [partial application and composition](reference/syntax/composition.md) reference pages. This note
 is the design specification those pages implement.
 
-A callable is a first-class value whose type uses the word `function`, with labels as part of the
+A callable is a first-class value whose type uses the word `fn`, with labels as part of the
 type and defaults not part of the type:
 
 ```nieve
-function(to name: String) -> String throws NetworkError
+fn(to name: String) -> String throws NetworkError
 ```
 
 There is no short `(Int) -> Int` form. How requirements are written in a function type is still
@@ -22,24 +22,24 @@ holes, `>>`, and derived signatures.
 
 ## First-class references
 
-A function name without `()` is a function value. Overload choice uses the expected `function(...)`
+A function name without `()` is a function value. Overload choice uses the expected `fn(...)`
 type. An ambiguous name without that evidence is `nv::semantic::ambiguous_call`.
 
 ```nieve
-function despawn(_ id: Int) -> Int { id }
+fn despawn(_ id: Int) -> Int { id }
 
-function apply(_ action: function(_ id: Int) -> Int, _ id: Int) -> Int {
+fn apply(_ action: fn(_ id: Int) -> Int, _ id: Int) -> Int {
     action(id)
 }
 
-function stored(_ id: Int) -> Int {
-    let action: function(_ id: Int) -> Int = despawn;
+fn stored(_ id: Int) -> Int {
+    let action: fn(_ id: Int) -> Int = despawn;
     apply(action, id)
 }
 ```
 
-Labels are part of the type. `function(to name: String) -> String` is not inhabited by
-`function(_ text: String) -> String`. Thrown errors on a function value must be allowed by the
+Labels are part of the type. `fn(to name: String) -> String` is not inhabited by
+`fn(_ text: String) -> String`. Thrown errors on a function value must be allowed by the
 expected type.
 
 A call still means a call. `multiply(2)` is not implicit partial application.
@@ -57,18 +57,18 @@ Remaining parameters keep their external labels, order, types, unbound defaults,
 Partial application does not turn a labeled parameter into a positional one.
 
 ```nieve
-function multiply(_ x: Int, _ y: Int) -> Int { x }
-function connect(host: String, port: Int = 443) -> Int { 1 }
-function apply(_ action: function(_ value: Int) -> Int, _ value: Int) -> Int {
+fn multiply(_ x: Int, _ y: Int) -> Int { x }
+fn connect(host: String, port: Int = 443) -> Int { 1 }
+fn apply(_ action: fn(_ value: Int) -> Int, _ value: Int) -> Int {
     action(value)
 }
 
-function run() -> Int {
-    let double: function(_ x: Int) -> Int = multiply($, 2);
+fn run() -> Int {
+    let double: fn(_ x: Int) -> Int = multiply($, 2);
     apply(double, 3)
 }
 
-function local() -> Int {
+fn local() -> Int {
     let connect_local = connect(host: "localhost", port: $);
     connect_local()
 }
@@ -86,11 +86,11 @@ invocation.
 
 ```nieve
 struct TokenError {}
-type Sender = function(_ body: String) -> Int;
-function load_token() -> String throws TokenError { "t" }
-function send_message(_ body: String, token: String) -> Int { 1 }
+type Sender = fn(_ body: String) -> Int;
+fn load_token() -> String throws TokenError { "t" }
+fn send_message(_ body: String, token: String) -> Int { 1 }
 
-function build() -> Sender throws TokenError {
+fn build() -> Sender throws TokenError {
     send_message($, token: load_token())
 }
 ```
@@ -99,7 +99,7 @@ function build() -> Sender throws TokenError {
 body keeps that throw on later invocation, because the call is in the lambda body rather than in a
 bound argument.
 
-Hover and inlay on the specialized binding show the derived `function(...)` type. Navigation from
+Hover and inlay on the specialized binding show the derived `fn(...)` type. Navigation from
 the callee name still reaches the original declaration.
 
 ## Composition
@@ -110,22 +110,22 @@ stage's return type. Each later stage must accept the previous result as a singl
 argument. A labeled later parameter needs an explicit adapter, usually a lambda.
 
 ```nieve
-function plus(_ x: Int, _ y: Int) -> Int { x }
-function as_text(_ value: Int) -> String { "1" }
-function trim(_ value: String) -> String { value }
-function lowercase(_ value: String) -> String { value }
-function replace(_ value: String, _ from: String, with: String) -> String { value }
-function greet(to name: String) -> String { name }
+fn plus(_ x: Int, _ y: Int) -> Int { x }
+fn as_text(_ value: Int) -> String { "1" }
+fn trim(_ value: String) -> String { value }
+fn lowercase(_ value: String) -> String { value }
+fn replace(_ value: String, _ from: String, with: String) -> String { value }
+fn greet(to name: String) -> String { name }
 
-function numbers() -> function(_ x: Int, _ y: Int) -> String {
+fn numbers() -> fn(_ x: Int, _ y: Int) -> String {
     plus >> as_text
 }
 
-function slug() -> function(_ value: String) -> String {
+fn slug() -> fn(_ value: String) -> String {
     trim >> lowercase >> replace($, "-", with: "_")
 }
 
-function named() -> function(_ value: String) -> String {
+fn named() -> fn(_ value: String) -> String {
     trim >> { value -> greet(to: value) }
 }
 ```
@@ -146,7 +146,7 @@ A later stage that cannot accept the previous result is `nv::semantic::compositi
 ## Derived signatures
 
 Partial application and composition do not rewrite source into a new function declaration. The
-analyzer derives a `function(...)` type from `function_signature`, `infer_body`, and
+analyzer derives a `fn(...)` type from `function_signature`, `infer_body`, and
 `function_effects`. Hover shows that derived type on the binding and the original declaration on
 the callee name.
 

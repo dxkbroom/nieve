@@ -56,14 +56,14 @@ fn mutual_recursion_without_annotations_converges() {
     let (package, _) = package(
         &mut session,
         indoc! {r#"
-            function ping(n: Int) -> Int {
+            fn ping(n: Int) -> Int {
                 if less_than(n, 0) { throw(Failure(code: n)); };
                 pong(n: n)
             }
 
-            function pong(n: Int) -> Int { ping(n: subtract(n, 1)) }
+            fn pong(n: Int) -> Int { ping(n: subtract(n, 1)) }
 
-            function quiet(n: Int) -> Int { n }
+            fn quiet(n: Int) -> Int { n }
         "#},
     );
     assert_eq!(codes(&session, package), Vec::new());
@@ -79,11 +79,11 @@ fn a_declared_throws_type_is_a_ceiling() {
     let (package, _) = package(
         &mut session,
         indoc! {r#"
-            function fails() -> Int { throw(Failure(code: 1)) }
+            fn fails() -> Int { throw(Failure(code: 1)) }
 
-            function strict() -> Int throws Other { fails() }
+            fn strict() -> Int throws Other { fails() }
 
-            function caller() -> Int { strict() }
+            fn caller() -> Int { strict() }
         "#},
     );
     assert_eq!(
@@ -107,19 +107,19 @@ fn a_declared_throws_union_is_a_ceiling() {
         indoc! {r#"
             type Errors = Failure | Other;
 
-            function subset() -> Int throws Failure | Other {
+            fn subset() -> Int throws Failure | Other {
                 throw(Failure(code: 1))
             }
 
-            function aliased() -> Int throws Errors {
+            fn aliased() -> Int throws Errors {
                 throw(Other(code: 2))
             }
 
-            function both() -> Int throws Failure | Other {
+            fn both() -> Int throws Failure | Other {
                 if true { throw(Failure(code: 1)) } else { throw(Other(code: 2)) }
             }
 
-            function caller() -> Int { subset() }
+            fn caller() -> Int { subset() }
         "#},
     );
     assert_eq!(codes(&session, package), Vec::new());
@@ -134,7 +134,7 @@ fn a_narrow_throws_union_rejects_an_error_outside_the_ceiling() {
         indoc! {r#"
             struct Extra { code: Int }
 
-            function narrow() -> Int throws Failure | Other {
+            fn narrow() -> Int throws Failure | Other {
                 throw(Extra(code: 1))
             }
         "#},
@@ -156,7 +156,7 @@ fn omitting_throws_infers_a_union() {
     let (package, _) = package(
         &mut session,
         indoc! {r#"
-            function mixed() -> Int {
+            fn mixed() -> Int {
                 if true { throw(Failure(code: 1)) } else { throw(Other(code: 2)) }
             }
         "#},
@@ -171,11 +171,11 @@ fn editing_a_leaf_reruns_only_its_dependents() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let text = |leaf: &str| {
         formatdoc! {r#"
-            function leaf() -> Int {{ {leaf} }}
+            fn leaf() -> Int {{ {leaf} }}
 
-            function middle() -> Int {{ leaf() }}
+            fn middle() -> Int {{ leaf() }}
 
-            function unrelated() -> Int {{ 2 }}
+            fn unrelated() -> Int {{ 2 }}
         "#}
     };
     let (package, path) = package(&mut session, &text("throw(Failure(code: 1))"));
@@ -210,12 +210,12 @@ fn self_recursion_throws_what_its_body_throws() {
     let (package, _) = package(
         &mut session,
         indoc! {r#"
-            function countdown(n: Int) -> Int {
+            fn countdown(n: Int) -> Int {
                 if less_than(n, 0) { throw(Failure(code: n)); };
                 countdown(n: subtract(n, 1))
             }
 
-            function loop_forever(n: Int) -> Int { loop_forever(n: n) }
+            fn loop_forever(n: Int) -> Int { loop_forever(n: n) }
         "#},
     );
     assert_eq!(codes(&session, package), Vec::new());
@@ -228,16 +228,16 @@ fn an_error_entering_a_long_cycle_reaches_every_member() {
     let (package, _) = package(
         &mut session,
         indoc! {r#"
-            function first(n: Int) -> Int { second(n: n) }
+            fn first(n: Int) -> Int { second(n: n) }
 
-            function second(n: Int) -> Int { third(n: n) }
+            fn second(n: Int) -> Int { third(n: n) }
 
-            function third(n: Int) -> Int {
+            fn third(n: Int) -> Int {
                 if less_than(n, 0) { throw(Other(code: n)); };
                 first(n: subtract(n, 1))
             }
 
-            function outside() -> Int { second(n: 3) }
+            fn outside() -> Int { second(n: 3) }
         "#},
     );
     assert_eq!(codes(&session, package), Vec::new());
@@ -258,12 +258,12 @@ fn a_cycle_collects_the_errors_of_every_member() {
     let (package, _) = package(
         &mut session,
         indoc! {r#"
-            function left(n: Int) -> Int {
+            fn left(n: Int) -> Int {
                 if less_than(n, 0) { throw(Failure(code: n)); };
                 right(n: subtract(n, 1))
             }
 
-            function right(n: Int) -> Int {
+            fn right(n: Int) -> Int {
                 if less_than(n, 5) { throw(Other(code: n)); };
                 left(n: subtract(n, 1))
             }
@@ -285,14 +285,14 @@ fn generic_errors_are_substituted_through_a_cycle() {
     let (package, _) = package(
         &mut session,
         indoc! {r#"
-            function fail<E>(error: E) -> Int { throw(error) }
+            fn fail<E>(error: E) -> Int { throw(error) }
 
-            function retry(n: Int) -> Int {
+            fn retry(n: Int) -> Int {
                 if less_than(n, 0) { fail(error: Failure(code: n)); };
                 again(n: subtract(n, 1))
             }
 
-            function again(n: Int) -> Int { retry(n: n) }
+            fn again(n: Int) -> Int { retry(n: n) }
         "#},
     );
     assert_eq!(codes(&session, package), Vec::new());
@@ -316,7 +316,7 @@ fn removing_a_throw_only_rechecks_the_affected_files() {
         leaf_path.clone(),
         formatdoc! {"
             struct Failure {{ code: Int }}
-            pub function leaf() -> Int {{ {leaf_body} }}
+            pub fn leaf() -> Int {{ {leaf_body} }}
         "}
         .into(),
     );
@@ -324,13 +324,13 @@ fn removing_a_throw_only_rechecks_the_affected_files() {
         VfsPath::in_memory("/app/src/main.nv"),
         indoc! {"
             #![scope::import(leaf, members: [leaf])]
-            function main() -> Int throws Never { leaf() }
+            fn main() -> Int throws Never { leaf() }
         "}
         .into(),
     );
     let other = session.set_file_text(
         VfsPath::in_memory("/app/src/other.nv"),
-        "function unrelated() -> Int { 0 }\n".into(),
+        "fn unrelated() -> Int { 0 }\n".into(),
     );
     let package = session.set_package(
         VfsPath::in_memory("/app"),

@@ -127,7 +127,7 @@ fn is_identifier(name: &str) -> bool {
         return false;
     };
     name != "_"
-        && !matches!(name, "function" | "let" | "pub")
+        && !matches!(name, "fn" | "let" | "pub")
         && (first.is_ascii_alphabetic() || first == '_')
         && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
@@ -141,8 +141,8 @@ mod tests {
 
     const URI: &str = "file:///rename.nv";
     const TEXT: &str = "\
-function target(label value: Int, _ tail: Int) -> Int { value }
-function main() -> Int { target(label: 1, 2) }";
+fn target(label value: Int, _ tail: Int) -> Int { value }
+fn main() -> Int { target(label: 1, 2) }";
 
     fn documents() -> Documents {
         let mut documents = Documents::default();
@@ -210,69 +210,69 @@ function main() -> Int { target(label: 1, 2) }";
     #[test]
     fn prepare_rename_returns_the_symbol_at_the_cursor() {
         assert_eq!(
-            prepare(0, 10),
-            json!({ "range": range(0, 9, 15), "placeholder": "target" })
+            prepare(0, 4),
+            json!({ "range": range(0, 3, 9), "placeholder": "target" })
         );
         assert_eq!(
-            prepare(1, 27),
-            json!({ "range": range(0, 9, 15), "placeholder": "target" })
-        );
-        assert_eq!(
-            prepare(0, 23),
-            json!({ "range": range(0, 22, 27), "placeholder": "value" })
+            prepare(1, 21),
+            json!({ "range": range(0, 3, 9), "placeholder": "target" })
         );
         assert_eq!(
             prepare(0, 17),
-            json!({ "range": range(0, 16, 21), "placeholder": "label" })
+            json!({ "range": range(0, 16, 21), "placeholder": "value" })
         );
         assert_eq!(
-            prepare(1, 10),
-            json!({ "range": range(1, 9, 13), "placeholder": "main" })
+            prepare(0, 11),
+            json!({ "range": range(0, 10, 15), "placeholder": "label" })
+        );
+        assert_eq!(
+            prepare(1, 4),
+            json!({ "range": range(1, 3, 7), "placeholder": "main" })
         );
         assert_eq!(prepare(0, 0), Value::Null);
-        assert_eq!(prepare(1, 40), Value::Null);
+        assert_eq!(prepare(1, 34), Value::Null);
     }
 
     #[test]
     fn rename_updates_declarations_and_references() {
         assert_eq!(
-            rename(0, 10, "other"),
+            rename(0, 4, "other"),
             json!({
                 "changes": {
                     (URI): [
-                        edit(0, 9, 15, "other"),
-                        edit(1, 25, 31, "other"),
+                        edit(0, 3, 9, "other"),
+                        edit(1, 19, 25, "other"),
                     ],
                 },
             })
         );
         assert_eq!(
-            rename(0, 23, "input"),
+            rename(0, 17, "input"),
             json!({
                 "changes": {
                     (URI): [
-                        edit(0, 22, 27, "input"),
-                        edit(0, 56, 61, "input"),
+                        edit(0, 16, 21, "input"),
+                        edit(0, 50, 55, "input"),
                     ],
                 },
             })
         );
         assert_eq!(
-            rename(0, 17, "tag"),
+            rename(0, 11, "tag"),
             json!({
                 "changes": {
                     (URI): [
-                        edit(0, 16, 21, "tag"),
-                        edit(1, 32, 37, "tag"),
+                        edit(0, 10, 15, "tag"),
+                        edit(1, 26, 31, "tag"),
                     ],
                 },
             })
         );
         assert_eq!(
-            rename(0, 37, "rest"),
+            rename(0, 31, "rest"),
             json!({
                 "changes": {
-                    (URI): [edit(0, 36, 40, "rest")],
+                    (URI): [edit(0, 30, 34, "rest")],
                 },
             })
         );
@@ -280,14 +280,14 @@ function main() -> Int { target(label: 1, 2) }";
 
     #[test]
     fn rename_rejects_invalid_identifiers() {
-        for name in ["", "_", "function", "9lives", "two words", "snow❄"] {
+        for name in ["", "_", "fn", "9lives", "two words", "snow❄"] {
             let response = respond(
                 Request::new(
                     1.into(),
                     "textDocument/rename".to_owned(),
                     json!({
                         "textDocument": { "uri": URI },
-                        "position": position(0, 10),
+                        "position": position(0, 4),
                         "newName": name,
                     }),
                 ),

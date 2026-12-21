@@ -93,7 +93,7 @@ fn unsaved_text_comes_from_the_vfs_and_edits_update_diagnostics() {
     let path = PathBuf::from("/memory/main.nv");
     let vfs = MemoryVfs(HashMap::from([(
         path.clone(),
-        "function main() -> Int { 1 }".to_owned(),
+        "fn main() -> Int { 1 }".to_owned(),
     )]));
     let mut session = Session::with_vfs(Box::new(vfs));
     let file = session.load_file(&path).unwrap();
@@ -105,13 +105,13 @@ fn unsaved_text_comes_from_the_vfs_and_edits_update_diagnostics() {
 
     let edited = session.set_file_text(
         VfsPath::new(&path).unwrap(),
-        "function main() -> Int { missing }".into(),
+        "fn main() -> Int { missing }".into(),
     );
     assert_eq!(edited, file);
     let snapshot = session.snapshot();
     let diagnostics = snapshot.diagnostics(package, file).unwrap().unwrap();
     assert_eq!(diagnostics[0].code, "nv::semantic::unknown_name");
-    assert_eq!(&*snapshot.text(file), "function main() -> Int { missing }");
+    assert_eq!(&*snapshot.text(file), "fn main() -> Int { missing }");
     assert_eq!(diagnostics.len(), 1);
 }
 
@@ -214,7 +214,7 @@ fn setting_the_same_text_does_not_recompute() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(MemoryVfs(HashMap::new())), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
-    let file = session.set_file_text(path.clone(), "function main() -> Int { 1 }".into());
+    let file = session.set_file_text(path.clone(), "fn main() -> Int { 1 }".into());
     let package = detached(&mut session, file);
     let _ = session.snapshot().analysis(package).unwrap();
     let executions = |log: &Mutex<Vec<salsa::Event>>| {
@@ -225,11 +225,11 @@ fn setting_the_same_text_does_not_recompute() {
     };
     assert!(executions(&log) > 0);
 
-    session.set_file_text(path.clone(), "function main() -> Int { 1 }".into());
+    session.set_file_text(path.clone(), "fn main() -> Int { 1 }".into());
     let _ = session.snapshot().analysis(package).unwrap();
     assert_eq!(executions(&log), 0);
 
-    session.set_file_text(path, "function main() -> Int { 2 }".into());
+    session.set_file_text(path, "fn main() -> Int { 2 }".into());
     let _ = session.snapshot().analysis(package).unwrap();
     assert!(executions(&log) > 0);
 }
@@ -238,7 +238,7 @@ fn setting_the_same_text_does_not_recompute() {
 fn writing_cancels_queries_on_live_snapshots() {
     let mut session = Session::new();
     let path = VfsPath::in_memory("/memory/main.nv");
-    let file = session.set_file_text(path.clone(), "function main() -> Int { 1 }".into());
+    let file = session.set_file_text(path.clone(), "fn main() -> Int { 1 }".into());
     let package = detached(&mut session, file);
     let snapshot = session.snapshot();
     let (started, ready) = mpsc::channel();
@@ -257,7 +257,7 @@ fn writing_cancels_queries_on_live_snapshots() {
     });
     ready.recv().unwrap();
     // The write waits until the reader observes cancellation and drops its snapshot.
-    session.set_file_text(path, "function main() -> Int { 2 }".into());
+    session.set_file_text(path, "fn main() -> Int { 2 }".into());
     let _cancelled = reader.join().unwrap();
     assert!(session.snapshot().analysis(package).is_ok());
 }
@@ -272,8 +272,10 @@ fn snapshots_move_across_threads() {
 fn edits_reparse_incrementally_and_reject_bad_ranges() {
     let mut session = Session::new();
     let path = VfsPath::in_memory("/memory/edit.nv");
-    let file = session.set_file_text(path.clone(), "function main() -> Int { 1 }\n".into());
-    assert_eq!(session.edit_file(&path, 25..26, "2"), Some(file));
+    let source = "fn main() -> Int { 1 }\n";
+    let file = session.set_file_text(path.clone(), source.into());
+    let value = source.find('1').unwrap();
+    assert_eq!(session.edit_file(&path, value..value + 1, "2"), Some(file));
     assert_eq!(session.edit_file(&path, 0..0, "// é\n"), Some(file));
     // Inside the two-byte `é`.
     assert_eq!(session.edit_file(&path, 4..5, "x"), None);
@@ -288,7 +290,7 @@ fn edits_reparse_incrementally_and_reject_bad_ranges() {
         &*text,
         indoc! {r#"
         // é
-        function main() -> Int { 2 }
+        fn main() -> Int { 2 }
     "#}
     );
     assert_eq!(

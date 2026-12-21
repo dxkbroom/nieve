@@ -157,9 +157,9 @@ mod tests {
         ];
         for (body, expected) in cases {
             let marked = format!(
-                "function choose(value input: Int, last: Int) -> Int {{ input }}\n\
-                 function positional(_ input: Int) -> Int {{ input }}\n\
-                 function main() -> Int {{\n    {body}"
+                "fn choose(value input: Int, last: Int) -> Int {{ input }}\n\
+                 fn positional(_ input: Int) -> Int {{ input }}\n\
+                 fn main() -> Int {{\n    {body}"
             );
             let offset = marked.find('¦').unwrap();
             let source = marked.replace('¦', "");
@@ -183,9 +183,9 @@ mod tests {
     #[test]
     fn completes_labels_across_overloads() {
         let source = "\
-function choose(left: Int) -> Int { left }
-function choose(right: Int) -> Int { right }
-function main() -> Int {
+fn choose(left: Int) -> Int { left }
+fn choose(right: Int) -> Int { right }
+fn main() -> Int {
     choose(¦
 ";
         let offset = source.find('¦').unwrap();
@@ -208,7 +208,7 @@ function main() -> Int {
         let marked = indoc! {"
             #![scope::import(money, types: [Money])]
 
-            function total(_ price: Money, _ shipping: Money) -> Money {
+            fn total(_ price: Money, _ shipping: Money) -> Money {
                 add(price, ¦shipping)
             }
         "};
@@ -223,7 +223,7 @@ function main() -> Int {
                     indoc! {"
                         pub struct Money { cents: Int }
                         pub impl nv::op::add for Money {
-                            function add(self, _ rhs: Money) -> Money { self }
+                            fn add(self, _ rhs: Money) -> Money { self }
                         }
                     "},
                 ),
@@ -255,7 +255,7 @@ function main() -> Int {
         for (body, expected) in cases {
             let marked = format!(
                 "enum Event {{ Moved {{ x: Int, y: Int }}, }}\n\
-                 function sample() -> Event {{ {body} }}"
+                 fn sample() -> Event {{ {body} }}"
             );
             let offset = marked.find('¦').unwrap();
             let source = marked.replace('¦', "");

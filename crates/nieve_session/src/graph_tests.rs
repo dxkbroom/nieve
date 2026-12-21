@@ -96,7 +96,7 @@ impl Project {
         let imaging = self.package(
             "ws/imaging",
             "#![project::package(imaging)]\n",
-            &[("lib.nv", "pub function scale() -> Int { 1 }\n")],
+            &[("lib.nv", "pub fn scale() -> Int { 1 }\n")],
         );
         let app = self.package(
             "ws/app",
@@ -109,7 +109,7 @@ impl Project {
                 indoc! {r#"
                     #![scope::import(imaging::lib, members: [scale])]
 
-                    function main() -> Int { scale() }
+                    fn main() -> Int { scale() }
                 "#},
             )],
         );
@@ -239,11 +239,11 @@ fn a_session_resource_can_select_the_module_a_loader_imports() {
                     nv::lang::resources::module(nv::lang::resources::read(source))
                 }
 
-                function main() -> Int { value() }
-                function imported() -> Int { Selected::value() }
+                fn main() -> Int { value() }
+                fn imported() -> Int { Selected::value() }
             "#}),
-            ("first.nv", "pub function value() -> Int { 1 }"),
-            ("second.nv", r#"pub function value() -> String { "second" }"#),
+            ("first.nv", "pub fn value() -> Int { 1 }"),
+            ("second.nv", r#"pub fn value() -> String { "second" }"#),
         ],
     );
     let diagnostics = codes_of(&project.session.snapshot(), app);
@@ -317,7 +317,7 @@ fn editing_a_source_file_keeps_the_graph() {
         indoc! {r#"
             #![scope::import(imaging::lib, members: [scale])]
 
-            function main() -> Int { scale() + 1 }
+            fn main() -> Int { scale() + 1 }
         "#},
     );
     let _ = codes_of(&project.session.snapshot(), app);
@@ -360,7 +360,7 @@ fn package_names_and_permissions_come_from_the_parsed_manifest() {
             "main.nv",
             indoc! {r#"
                 #[compiler::intrinsic("string.equals")]
-                function equal(_ lhs: String, _ rhs: String) -> Bool;
+                fn equal(_ lhs: String, _ rhs: String) -> Bool;
             "#},
         )],
     );
@@ -618,7 +618,7 @@ fn duplicate_package_names_in_a_workspace_are_manifest_errors() {
     let copy = project.package(
         "ws/imaging_copy",
         "#![project::package(imaging)]\n",
-        &[("lib.nv", "pub function scale() -> Int { 2 }\n")],
+        &[("lib.nv", "pub fn scale() -> Int { 2 }\n")],
     );
     project.workspace("ws", vec![imaging, app, copy]);
     // The same name in another workspace is not a conflict.

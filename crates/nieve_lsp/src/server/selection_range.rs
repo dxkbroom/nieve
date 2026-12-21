@@ -51,7 +51,7 @@ mod tests {
     use crate::server::{documents::Documents, respond};
 
     const URI: &str = "file:///selection_range.nv";
-    const TEXT: &str = "function main() -> Int { 1 }";
+    const TEXT: &str = "fn main() -> Int { 1 }";
 
     #[test]
     fn selection_ranges_nest_from_the_token_to_the_file() {
@@ -70,7 +70,7 @@ mod tests {
                 "textDocument/selectionRange".to_owned(),
                 json!({
                     "textDocument": { "uri": URI },
-                    "positions": [{ "line": 0, "character": 10 }],
+                    "positions": [{ "line": 0, "character": 4 }],
                 }),
             ),
             &documents,
@@ -81,13 +81,13 @@ mod tests {
             json!([
                 {
                     "range": {
-                        "start": { "line": 0, "character": 9 },
-                        "end": { "line": 0, "character": 13 },
+                        "start": { "line": 0, "character": 3 },
+                        "end": { "line": 0, "character": 7 },
                     },
                     "parent": {
                         "range": {
                             "start": { "line": 0, "character": 0 },
-                            "end": { "line": 0, "character": 28 },
+                            "end": { "line": 0, "character": 22 },
                         },
                     },
                 },

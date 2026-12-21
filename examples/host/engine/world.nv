@@ -4,6 +4,6 @@ pub struct Player {
     name: String,
 }
 
-pub function spawn(_ player: Player) -> Int;
+pub fn spawn(_ player: Player) -> Int;
 
-pub function despawn(_ id: Int) -> Int;
+pub fn despawn(_ id: Int) -> Int;

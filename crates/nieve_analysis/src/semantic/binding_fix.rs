@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn omits_an_explicit_let_type() {
         let source = indoc! {"
-            function sample() -> Int {
+            fn sample() -> Int {
                 let count: Int = 1;
                 count
             }
@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(
             apply(source, "count:"),
             indoc! {"
-                function sample() -> Int {
+                fn sample() -> Int {
                     let count = 1;
                     count
                 }
@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn adds_an_inferred_let_type() {
         let source = indoc! {"
-            function sample() -> Int {
+            fn sample() -> Int {
                 let count = 1;
                 count
             }
@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(
             apply(source, "count"),
             indoc! {"
-                function sample() -> Int {
+                fn sample() -> Int {
                     let count: Int = 1;
                     count
                 }
@@ -305,23 +305,20 @@ mod tests {
     #[test]
     fn omits_a_function_typed_let() {
         let source = indoc! {"
-            function times(_ left: Int, _ right: Int) -> Int {
+            fn times(_ left: Int, _ right: Int) -> Int {
                 left
             }
 
-            function apply(_ action: function(_ value: Int) -> Int, _ value: Int) -> Int {
+            fn apply(_ action: fn(_ value: Int) -> Int, _ value: Int) -> Int {
                 action(value)
             }
 
-            function sample() -> Int {
-                let double: function(_ x: Int) -> Int = { times($0, 2) };
+            fn sample() -> Int {
+                let double: fn(_ x: Int) -> Int = { times($0, 2) };
                 apply(double, 3)
             }
         "};
-        assert_eq!(
-            titles(source, "double"),
-            ["Omit type function(_ x: Int) -> Int"]
-        );
+        assert_eq!(titles(source, "double"), ["Omit type fn(_ x: Int) -> Int"]);
         assert!(apply(source, "double").contains("let double = { times($0, 2) };"));
     }
 }

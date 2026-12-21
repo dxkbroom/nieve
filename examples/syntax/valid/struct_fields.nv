@@ -4,6 +4,6 @@ struct Point {
     var z: Int,
 }
 
-function sample() -> Point {
+fn sample() -> Point {
     Point(x: 1, y: 2, z: 3)
 }

@@ -3,39 +3,39 @@
 #[collection::default_storage(nv::collections::Vec)]
 #[compiler::lang("collection")]
 pub trait Collection<T>: Iterable<T> {
-    function size(self) -> Int;
-    function contains(self, _ value: T) -> Bool when T: equals;
+    fn size(self) -> Int;
+    fn contains(self, _ value: T) -> Bool when T: equals;
 }
 
 #[collection::default_storage(nv::collections::Vec)]
 pub trait List<T>: Collection<T> {
-    function get(self, at index: Int) -> Option<T>;
+    fn get(self, at index: Int) -> Option<T>;
 }
 
 pub impl<T> nv::op::get for List<T> {
-    function get(self, at index: Int) -> Option<T> {
+    fn get(self, at index: Int) -> Option<T> {
         self.get(at: index)
     }
 }
 
 #[collection::default_storage(nv::collections::IndexSet)]
 pub trait Set<T>: Collection<T> {
-    function insert(var self, _ item: T) -> Bool;
-    function remove(var self, _ item: T) -> Bool;
-    function clear(var self) -> Unit;
+    fn insert(var self, _ item: T) -> Bool;
+    fn remove(var self, _ item: T) -> Bool;
+    fn clear(var self) -> Unit;
 }
 
 #[collection::default_storage(nv::collections::IndexMap)]
 pub trait Map<K, V>: Collection<Entry<K, V>> {
-    function get(self, _ key: K) -> Option<V>;
-    function insert(var self, _ key: K, _ value: V) -> Option<V>;
-    function remove(var self, _ key: K) -> Option<V>;
-    function clear(var self) -> Unit;
-    function get_or_insert(var self, _ key: K, _ value: V) -> V;
+    fn get(self, _ key: K) -> Option<V>;
+    fn insert(var self, _ key: K, _ value: V) -> Option<V>;
+    fn remove(var self, _ key: K) -> Option<V>;
+    fn clear(var self) -> Unit;
+    fn get_or_insert(var self, _ key: K, _ value: V) -> V;
 }
 
 pub impl<K, V> nv::op::get for Map<K, V> {
-    function get(self, _ key: K) -> Option<V> {
+    fn get(self, _ key: K) -> Option<V> {
         self.get(key)
     }
 }
@@ -43,14 +43,14 @@ pub impl<K, V> nv::op::get for Map<K, V> {
 #[compiler::lang("from_elements")]
 pub trait FromElements {
     type Element;
-    function from_elements(_ input: Vec<Element>) -> Self;
+    fn from_elements(_ input: Vec<Element>) -> Self;
 }
 
 #[compiler::lang("from_entries")]
 pub trait FromEntries {
     type Key;
     type Value;
-    function from_entries(_ input: Vec<Entry<Key, Value>>) -> Self;
+    fn from_entries(_ input: Vec<Entry<Key, Value>>) -> Self;
 }
 
 // Maps iterate over key-value entries.
@@ -68,7 +68,7 @@ pub impl<T> Iterator<T> for CollectionIterator<T> {
     effect Next = ;
 
     #[compiler::intrinsic("collection.next")]
-    function next(var self) -> Option<T>;
+    fn next(var self) -> Option<T>;
 }
 
 #[meta::doc(#:md("A contiguous list and the default storage for element literals."))]
@@ -80,37 +80,37 @@ pub impl<T> Iterable<T> for Vec<T> {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<T> Collection<T> for Vec<T> {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: T) -> Bool when T: equals;
+    fn contains(self, _ value: T) -> Bool when T: equals;
 }
 
 pub impl<T> List<T> for Vec<T> {
     #[compiler::intrinsic("collection.get")]
-    function get(self, at index: Int) -> Option<T>;
+    fn get(self, at index: Int) -> Option<T>;
 }
 
 pub impl<T> nv::op::get for Vec<T> {
     #[compiler::intrinsic("collection.get")]
-    function get(self, at index: Int) -> Option<T>;
+    fn get(self, at index: Int) -> Option<T>;
 }
 
 pub impl<T> FromElements for Vec<T> {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
-    function from_elements(_ input: Vec<T>) -> Self;
+    fn from_elements(_ input: Vec<T>) -> Self;
 }
 
 pub impl<T> nv::op::concat for Vec<T> {
     #[compiler::intrinsic("collection.concat")]
-    function concat(self, _ rhs: Vec<T>) -> Vec<T>;
+    fn concat(self, _ rhs: Vec<T>) -> Vec<T>;
 }
 
 #[meta::doc(#:md("An ordered list with efficient updates at both ends."))]
@@ -120,37 +120,37 @@ pub impl<T> Iterable<T> for Deque<T> {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<T> Collection<T> for Deque<T> {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: T) -> Bool when T: equals;
+    fn contains(self, _ value: T) -> Bool when T: equals;
 }
 
 pub impl<T> List<T> for Deque<T> {
     #[compiler::intrinsic("collection.get")]
-    function get(self, at index: Int) -> Option<T>;
+    fn get(self, at index: Int) -> Option<T>;
 }
 
 pub impl<T> nv::op::get for Deque<T> {
     #[compiler::intrinsic("collection.get")]
-    function get(self, at index: Int) -> Option<T>;
+    fn get(self, at index: Int) -> Option<T>;
 }
 
 pub impl<T> FromElements for Deque<T> {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
-    function from_elements(_ input: Vec<T>) -> Self;
+    fn from_elements(_ input: Vec<T>) -> Self;
 }
 
 pub impl<T> nv::op::concat for Deque<T> {
     #[compiler::intrinsic("collection.concat")]
-    function concat(self, _ rhs: Deque<T>) -> Deque<T>;
+    fn concat(self, _ rhs: Deque<T>) -> Deque<T>;
 }
 
 #[meta::doc(#:md("A node-based list."))]
@@ -160,37 +160,37 @@ pub impl<T> Iterable<T> for LinkedList<T> {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<T> Collection<T> for LinkedList<T> {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: T) -> Bool when T: equals;
+    fn contains(self, _ value: T) -> Bool when T: equals;
 }
 
 pub impl<T> List<T> for LinkedList<T> {
     #[compiler::intrinsic("collection.get")]
-    function get(self, at index: Int) -> Option<T>;
+    fn get(self, at index: Int) -> Option<T>;
 }
 
 pub impl<T> nv::op::get for LinkedList<T> {
     #[compiler::intrinsic("collection.get")]
-    function get(self, at index: Int) -> Option<T>;
+    fn get(self, at index: Int) -> Option<T>;
 }
 
 pub impl<T> FromElements for LinkedList<T> {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
-    function from_elements(_ input: Vec<T>) -> Self;
+    fn from_elements(_ input: Vec<T>) -> Self;
 }
 
 pub impl<T> nv::op::concat for LinkedList<T> {
     #[compiler::intrinsic("collection.concat")]
-    function concat(self, _ rhs: LinkedList<T>) -> LinkedList<T>;
+    fn concat(self, _ rhs: LinkedList<T>) -> LinkedList<T>;
 }
 
 #[meta::doc(#:md("An unordered hash-based set."))]
@@ -200,33 +200,33 @@ pub impl<T> Iterable<T> for HashSet<T> when T: nv::op::Hashable {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<T> Collection<T> for HashSet<T> when T: nv::op::Hashable {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: T) -> Bool when T: equals;
+    fn contains(self, _ value: T) -> Bool when T: equals;
 }
 
 pub impl<T> Set<T> for HashSet<T> when T: nv::op::Hashable {
     #[compiler::intrinsic("collection.set_insert")]
-    function insert(var self, _ item: T) -> Bool;
+    fn insert(var self, _ item: T) -> Bool;
 
     #[compiler::intrinsic("collection.set_remove")]
-    function remove(var self, _ item: T) -> Bool;
+    fn remove(var self, _ item: T) -> Bool;
 
     #[compiler::intrinsic("collection.clear")]
-    function clear(var self) -> Unit;
+    fn clear(var self) -> Unit;
 }
 
 pub impl<T> FromElements for HashSet<T> when T: nv::op::Hashable {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
-    function from_elements(_ input: Vec<T>) -> Self;
+    fn from_elements(_ input: Vec<T>) -> Self;
 }
 
 #[meta::doc(#:md("A hash-based set in insertion order."))]
@@ -236,33 +236,33 @@ pub impl<T> Iterable<T> for IndexSet<T> when T: nv::op::Hashable {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<T> Collection<T> for IndexSet<T> when T: nv::op::Hashable {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: T) -> Bool when T: equals;
+    fn contains(self, _ value: T) -> Bool when T: equals;
 }
 
 pub impl<T> Set<T> for IndexSet<T> when T: nv::op::Hashable {
     #[compiler::intrinsic("collection.set_insert")]
-    function insert(var self, _ item: T) -> Bool;
+    fn insert(var self, _ item: T) -> Bool;
 
     #[compiler::intrinsic("collection.set_remove")]
-    function remove(var self, _ item: T) -> Bool;
+    fn remove(var self, _ item: T) -> Bool;
 
     #[compiler::intrinsic("collection.clear")]
-    function clear(var self) -> Unit;
+    fn clear(var self) -> Unit;
 }
 
 pub impl<T> FromElements for IndexSet<T> when T: nv::op::Hashable {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
-    function from_elements(_ input: Vec<T>) -> Self;
+    fn from_elements(_ input: Vec<T>) -> Self;
 }
 
 #[meta::doc(#:md("A set ordered by its elements."))]
@@ -272,33 +272,33 @@ pub impl<T> Iterable<T> for TreeSet<T> when T: nv::op::Ordered {
     type Iter = CollectionIterator<T>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<T> Collection<T> for TreeSet<T> when T: nv::op::Ordered {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: T) -> Bool when T: equals;
+    fn contains(self, _ value: T) -> Bool when T: equals;
 }
 
 pub impl<T> Set<T> for TreeSet<T> when T: nv::op::Ordered {
     #[compiler::intrinsic("collection.set_insert")]
-    function insert(var self, _ item: T) -> Bool;
+    fn insert(var self, _ item: T) -> Bool;
 
     #[compiler::intrinsic("collection.set_remove")]
-    function remove(var self, _ item: T) -> Bool;
+    fn remove(var self, _ item: T) -> Bool;
 
     #[compiler::intrinsic("collection.clear")]
-    function clear(var self) -> Unit;
+    fn clear(var self) -> Unit;
 }
 
 pub impl<T> FromElements for TreeSet<T> when T: nv::op::Ordered {
     type Element = T;
 
     #[compiler::intrinsic("collection.from_elements")]
-    function from_elements(_ input: Vec<T>) -> Self;
+    fn from_elements(_ input: Vec<T>) -> Self;
 }
 
 #[meta::doc(#:md("An unordered hash-based map."))]
@@ -308,37 +308,37 @@ pub impl<K, V> Iterable<Entry<K, V>> for HashMap<K, V> when K: nv::op::Hashable 
     type Iter = CollectionIterator<Entry<K, V>>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<K, V> Collection<Entry<K, V>> for HashMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: Entry<K, V>) -> Bool;
+    fn contains(self, _ value: Entry<K, V>) -> Bool;
 }
 
 pub impl<K, V> Map<K, V> for HashMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
-    function get(self, _ key: K) -> Option<V>;
+    fn get(self, _ key: K) -> Option<V>;
 
     #[compiler::intrinsic("collection.map_insert")]
-    function insert(var self, _ key: K, _ value: V) -> Option<V>;
+    fn insert(var self, _ key: K, _ value: V) -> Option<V>;
 
     #[compiler::intrinsic("collection.map_remove")]
-    function remove(var self, _ key: K) -> Option<V>;
+    fn remove(var self, _ key: K) -> Option<V>;
 
     #[compiler::intrinsic("collection.clear")]
-    function clear(var self) -> Unit;
+    fn clear(var self) -> Unit;
 
     #[compiler::intrinsic("collection.get_or_insert")]
-    function get_or_insert(var self, _ key: K, _ value: V) -> V;
+    fn get_or_insert(var self, _ key: K, _ value: V) -> V;
 }
 
 pub impl<K, V> nv::op::get for HashMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
-    function get(self, _ key: K) -> Option<V>;
+    fn get(self, _ key: K) -> Option<V>;
 }
 
 pub impl<K, V> FromEntries for HashMap<K, V> when K: nv::op::Hashable {
@@ -346,7 +346,7 @@ pub impl<K, V> FromEntries for HashMap<K, V> when K: nv::op::Hashable {
     type Value = V;
 
     #[compiler::intrinsic("collection.from_entries")]
-    function from_entries(_ input: Vec<Entry<K, V>>) -> Self;
+    fn from_entries(_ input: Vec<Entry<K, V>>) -> Self;
 }
 
 #[meta::doc(#:md("A hash-based map in insertion order and the default for entry literals."))]
@@ -357,37 +357,37 @@ pub impl<K, V> Iterable<Entry<K, V>> for IndexMap<K, V> when K: nv::op::Hashable
     type Iter = CollectionIterator<Entry<K, V>>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<K, V> Collection<Entry<K, V>> for IndexMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: Entry<K, V>) -> Bool;
+    fn contains(self, _ value: Entry<K, V>) -> Bool;
 }
 
 pub impl<K, V> Map<K, V> for IndexMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
-    function get(self, _ key: K) -> Option<V>;
+    fn get(self, _ key: K) -> Option<V>;
 
     #[compiler::intrinsic("collection.map_insert")]
-    function insert(var self, _ key: K, _ value: V) -> Option<V>;
+    fn insert(var self, _ key: K, _ value: V) -> Option<V>;
 
     #[compiler::intrinsic("collection.map_remove")]
-    function remove(var self, _ key: K) -> Option<V>;
+    fn remove(var self, _ key: K) -> Option<V>;
 
     #[compiler::intrinsic("collection.clear")]
-    function clear(var self) -> Unit;
+    fn clear(var self) -> Unit;
 
     #[compiler::intrinsic("collection.get_or_insert")]
-    function get_or_insert(var self, _ key: K, _ value: V) -> V;
+    fn get_or_insert(var self, _ key: K, _ value: V) -> V;
 }
 
 pub impl<K, V> nv::op::get for IndexMap<K, V> when K: nv::op::Hashable {
     #[compiler::intrinsic("collection.get")]
-    function get(self, _ key: K) -> Option<V>;
+    fn get(self, _ key: K) -> Option<V>;
 }
 
 pub impl<K, V> FromEntries for IndexMap<K, V> when K: nv::op::Hashable {
@@ -395,7 +395,7 @@ pub impl<K, V> FromEntries for IndexMap<K, V> when K: nv::op::Hashable {
     type Value = V;
 
     #[compiler::intrinsic("collection.from_entries")]
-    function from_entries(_ input: Vec<Entry<K, V>>) -> Self;
+    fn from_entries(_ input: Vec<Entry<K, V>>) -> Self;
 }
 
 #[meta::doc(#:md("A map ordered by key."))]
@@ -405,37 +405,37 @@ pub impl<K, V> Iterable<Entry<K, V>> for TreeMap<K, V> when K: nv::op::Ordered {
     type Iter = CollectionIterator<Entry<K, V>>;
 
     #[compiler::intrinsic("collection.iterator")]
-    function iterator(self) -> Iter;
+    fn iterator(self) -> Iter;
 }
 
 pub impl<K, V> Collection<Entry<K, V>> for TreeMap<K, V> when K: nv::op::Ordered {
     #[compiler::intrinsic("collection.size")]
-    function size(self) -> Int;
+    fn size(self) -> Int;
 
     #[compiler::intrinsic("collection.contains")]
-    function contains(self, _ value: Entry<K, V>) -> Bool;
+    fn contains(self, _ value: Entry<K, V>) -> Bool;
 }
 
 pub impl<K, V> Map<K, V> for TreeMap<K, V> when K: nv::op::Ordered {
     #[compiler::intrinsic("collection.get")]
-    function get(self, _ key: K) -> Option<V>;
+    fn get(self, _ key: K) -> Option<V>;
 
     #[compiler::intrinsic("collection.map_insert")]
-    function insert(var self, _ key: K, _ value: V) -> Option<V>;
+    fn insert(var self, _ key: K, _ value: V) -> Option<V>;
 
     #[compiler::intrinsic("collection.map_remove")]
-    function remove(var self, _ key: K) -> Option<V>;
+    fn remove(var self, _ key: K) -> Option<V>;
 
     #[compiler::intrinsic("collection.clear")]
-    function clear(var self) -> Unit;
+    fn clear(var self) -> Unit;
 
     #[compiler::intrinsic("collection.get_or_insert")]
-    function get_or_insert(var self, _ key: K, _ value: V) -> V;
+    fn get_or_insert(var self, _ key: K, _ value: V) -> V;
 }
 
 pub impl<K, V> nv::op::get for TreeMap<K, V> when K: nv::op::Ordered {
     #[compiler::intrinsic("collection.get")]
-    function get(self, _ key: K) -> Option<V>;
+    fn get(self, _ key: K) -> Option<V>;
 }
 
 pub impl<K, V> FromEntries for TreeMap<K, V> when K: nv::op::Ordered {
@@ -443,41 +443,41 @@ pub impl<K, V> FromEntries for TreeMap<K, V> when K: nv::op::Ordered {
     type Value = V;
 
     #[compiler::intrinsic("collection.from_entries")]
-    function from_entries(_ input: Vec<Entry<K, V>>) -> Self;
+    fn from_entries(_ input: Vec<Entry<K, V>>) -> Self;
 }
 
 impl<T> Vec<T> {
     #[compiler::intrinsic("collection.push")]
-    pub function push(var self, _ item: T) -> Unit;
+    pub fn push(var self, _ item: T) -> Unit;
 
     #[compiler::intrinsic("collection.pop")]
-    pub function pop(var self) -> Option<T>;
+    pub fn pop(var self) -> Option<T>;
 
     #[compiler::intrinsic("collection.clear")]
-    pub function clear(var self) -> Unit;
+    pub fn clear(var self) -> Unit;
 
     #[compiler::intrinsic("collection.insert")]
-    pub function insert(var self, at index: Int, _ item: T) -> Unit;
+    pub fn insert(var self, at index: Int, _ item: T) -> Unit;
 
     #[compiler::intrinsic("collection.remove_at")]
-    pub function remove_at(var self, at index: Int) -> Option<T>;
+    pub fn remove_at(var self, at index: Int) -> Option<T>;
 
-    pub function is_empty(self) -> Bool {
+    pub fn is_empty(self) -> Bool {
         nv::op::equals(self.size(), 0)
     }
 
-    pub function first(self) -> Option<T> {
+    pub fn first(self) -> Option<T> {
         self.get(at: 0)
     }
 
-    pub function last(self) -> Option<T> {
+    pub fn last(self) -> Option<T> {
         self.get(at: subtract(self.size(), 1))
     }
 
     #[contract::calls_in_place(transform, count: .Unknown)]
-    pub function map<U, effect E>(
+    pub fn map<U, effect E>(
         self,
-        _ transform: function(_ value: T) -> U effects E
+        _ transform: fn(_ value: T) -> U effects E
     ) -> Vec<U> effects E {
         var out: Vec<U> = [];
         for item in self {
@@ -487,9 +487,9 @@ impl<T> Vec<T> {
     }
 
     #[contract::calls_in_place(keep, count: .Unknown)]
-    pub function filter<effect E>(
+    pub fn filter<effect E>(
         self,
-        _ keep: function(_ value: T) -> Bool effects E
+        _ keep: fn(_ value: T) -> Bool effects E
     ) -> Vec<T> effects E {
         var out: Vec<T> = [];
         for item in self {
@@ -501,10 +501,10 @@ impl<T> Vec<T> {
     }
 
     #[contract::calls_in_place(step, count: .Unknown)]
-    pub function fold<A, effect E>(
+    pub fn fold<A, effect E>(
         self,
         initial: A,
-        _ step: function(_ acc: A, _ value: T) -> A effects E
+        _ step: fn(_ acc: A, _ value: T) -> A effects E
     ) -> A effects E {
         var acc = initial;
         for item in self {
@@ -514,9 +514,9 @@ impl<T> Vec<T> {
     }
 
     #[contract::calls_in_place(test, count: .Unknown)]
-    pub function any<effect E>(
+    pub fn any<effect E>(
         self,
-        _ test: function(_ value: T) -> Bool effects E
+        _ test: fn(_ value: T) -> Bool effects E
     ) -> Bool effects E {
         for item in self {
             if test(item) {
@@ -527,9 +527,9 @@ impl<T> Vec<T> {
     }
 
     #[contract::calls_in_place(test, count: .Unknown)]
-    pub function all<effect E>(
+    pub fn all<effect E>(
         self,
-        _ test: function(_ value: T) -> Bool effects E
+        _ test: fn(_ value: T) -> Bool effects E
     ) -> Bool effects E {
         for item in self {
             if not(test(item)) {
@@ -540,9 +540,9 @@ impl<T> Vec<T> {
     }
 
     #[contract::calls_in_place(test, count: .Unknown)]
-    pub function none<effect E>(
+    pub fn none<effect E>(
         self,
-        _ test: function(_ value: T) -> Bool effects E
+        _ test: fn(_ value: T) -> Bool effects E
     ) -> Bool effects E {
         for item in self {
             if test(item) {
@@ -552,7 +552,7 @@ impl<T> Vec<T> {
         true
     }
 
-    pub function reversed(self) -> Vec<T> {
+    pub fn reversed(self) -> Vec<T> {
         var out: Vec<T> = [];
         var i = subtract(self.size(), 1);
         while not(less_than(i, 0)) {
@@ -565,7 +565,7 @@ impl<T> Vec<T> {
         out
     }
 
-    pub function take(self, _ count: Int) -> Vec<T> {
+    pub fn take(self, _ count: Int) -> Vec<T> {
         var out: Vec<T> = [];
         var i = 0;
         while less_than(i, count) {
@@ -578,7 +578,7 @@ impl<T> Vec<T> {
         out
     }
 
-    pub function drop(self, _ count: Int) -> Vec<T> {
+    pub fn drop(self, _ count: Int) -> Vec<T> {
         var out: Vec<T> = [];
         var i = count;
         while less_than(i, self.size()) {
@@ -591,20 +591,20 @@ impl<T> Vec<T> {
         out
     }
 
-    pub function extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
+    pub fn extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
         for item in items {
             self.push(item);
         }
     }
 
-    pub function append(var self, _ other: Vec<T>) -> Unit {
+    pub fn append(var self, _ other: Vec<T>) -> Unit {
         self.extend(other);
     }
 
     #[contract::calls_in_place(keep, count: .Unknown)]
-    pub function retain<effect E>(
+    pub fn retain<effect E>(
         var self,
-        _ keep: function(_ value: T) -> Bool effects E
+        _ keep: fn(_ value: T) -> Bool effects E
     ) -> Unit effects E {
         var kept: Vec<T> = [];
         for item in self {
@@ -615,7 +615,7 @@ impl<T> Vec<T> {
         self = kept;
     }
 
-    pub function sorted(self) -> Vec<T> when T: nv::op::Ordered {
+    pub fn sorted(self) -> Vec<T> when T: nv::op::Ordered {
         var out: Vec<T> = [];
         for item in self {
             var placed = false;
@@ -640,55 +640,55 @@ impl<T> Vec<T> {
         out
     }
 
-    pub function sort(var self) -> Unit when T: nv::op::Ordered {
+    pub fn sort(var self) -> Unit when T: nv::op::Ordered {
         self = self.sorted();
     }
 }
 
 impl<T> Deque<T> {
     #[compiler::intrinsic("collection.push_back")]
-    pub function push(var self, _ item: T) -> Unit;
+    pub fn push(var self, _ item: T) -> Unit;
 
     #[compiler::intrinsic("collection.push_back")]
-    pub function push_back(var self, _ item: T) -> Unit;
+    pub fn push_back(var self, _ item: T) -> Unit;
 
     #[compiler::intrinsic("collection.push_front")]
-    pub function push_front(var self, _ item: T) -> Unit;
+    pub fn push_front(var self, _ item: T) -> Unit;
 
     #[compiler::intrinsic("collection.pop_back")]
-    pub function pop(var self) -> Option<T>;
+    pub fn pop(var self) -> Option<T>;
 
     #[compiler::intrinsic("collection.pop_back")]
-    pub function pop_back(var self) -> Option<T>;
+    pub fn pop_back(var self) -> Option<T>;
 
     #[compiler::intrinsic("collection.pop_front")]
-    pub function pop_front(var self) -> Option<T>;
+    pub fn pop_front(var self) -> Option<T>;
 
     #[compiler::intrinsic("collection.clear")]
-    pub function clear(var self) -> Unit;
+    pub fn clear(var self) -> Unit;
 
     #[compiler::intrinsic("collection.insert")]
-    pub function insert(var self, at index: Int, _ item: T) -> Unit;
+    pub fn insert(var self, at index: Int, _ item: T) -> Unit;
 
     #[compiler::intrinsic("collection.remove_at")]
-    pub function remove_at(var self, at index: Int) -> Option<T>;
+    pub fn remove_at(var self, at index: Int) -> Option<T>;
 
-    pub function is_empty(self) -> Bool {
+    pub fn is_empty(self) -> Bool {
         nv::op::equals(self.size(), 0)
     }
 
-    pub function first(self) -> Option<T> {
+    pub fn first(self) -> Option<T> {
         self.get(at: 0)
     }
 
-    pub function last(self) -> Option<T> {
+    pub fn last(self) -> Option<T> {
         self.get(at: subtract(self.size(), 1))
     }
 
     #[contract::calls_in_place(transform, count: .Unknown)]
-    pub function map<U, effect E>(
+    pub fn map<U, effect E>(
         self,
-        _ transform: function(_ value: T) -> U effects E
+        _ transform: fn(_ value: T) -> U effects E
     ) -> Vec<U> effects E {
         var out: Vec<U> = [];
         for item in self {
@@ -698,9 +698,9 @@ impl<T> Deque<T> {
     }
 
     #[contract::calls_in_place(keep, count: .Unknown)]
-    pub function filter<effect E>(
+    pub fn filter<effect E>(
         self,
-        _ keep: function(_ value: T) -> Bool effects E
+        _ keep: fn(_ value: T) -> Bool effects E
     ) -> Vec<T> effects E {
         var out: Vec<T> = [];
         for item in self {
@@ -712,10 +712,10 @@ impl<T> Deque<T> {
     }
 
     #[contract::calls_in_place(step, count: .Unknown)]
-    pub function fold<A, effect E>(
+    pub fn fold<A, effect E>(
         self,
         initial: A,
-        _ step: function(_ acc: A, _ value: T) -> A effects E
+        _ step: fn(_ acc: A, _ value: T) -> A effects E
     ) -> A effects E {
         var acc = initial;
         for item in self {
@@ -724,7 +724,7 @@ impl<T> Deque<T> {
         acc
     }
 
-    pub function reversed(self) -> Deque<T> {
+    pub fn reversed(self) -> Deque<T> {
         var out: Deque<T> = Deque [];
         var i = subtract(self.size(), 1);
         while not(less_than(i, 0)) {
@@ -737,7 +737,7 @@ impl<T> Deque<T> {
         out
     }
 
-    pub function take(self, _ count: Int) -> Deque<T> {
+    pub fn take(self, _ count: Int) -> Deque<T> {
         var out: Deque<T> = Deque [];
         var i = 0;
         while less_than(i, count) {
@@ -750,7 +750,7 @@ impl<T> Deque<T> {
         out
     }
 
-    pub function drop(self, _ count: Int) -> Deque<T> {
+    pub fn drop(self, _ count: Int) -> Deque<T> {
         var out: Deque<T> = Deque [];
         var i = count;
         while less_than(i, self.size()) {
@@ -763,20 +763,20 @@ impl<T> Deque<T> {
         out
     }
 
-    pub function extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
+    pub fn extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
         for item in items {
             self.push_back(item);
         }
     }
 
-    pub function append(var self, _ other: Deque<T>) -> Unit {
+    pub fn append(var self, _ other: Deque<T>) -> Unit {
         self.extend(other);
     }
 
     #[contract::calls_in_place(keep, count: .Unknown)]
-    pub function retain<effect E>(
+    pub fn retain<effect E>(
         var self,
-        _ keep: function(_ value: T) -> Bool effects E
+        _ keep: fn(_ value: T) -> Bool effects E
     ) -> Unit effects E {
         var kept: Deque<T> = Deque [];
         for item in self {
@@ -790,36 +790,36 @@ impl<T> Deque<T> {
 
 impl<T> LinkedList<T> {
     #[compiler::intrinsic("collection.push")]
-    pub function push(var self, _ item: T) -> Unit;
+    pub fn push(var self, _ item: T) -> Unit;
 
     #[compiler::intrinsic("collection.pop")]
-    pub function pop(var self) -> Option<T>;
+    pub fn pop(var self) -> Option<T>;
 
     #[compiler::intrinsic("collection.clear")]
-    pub function clear(var self) -> Unit;
+    pub fn clear(var self) -> Unit;
 
     #[compiler::intrinsic("collection.insert")]
-    pub function insert(var self, at index: Int, _ item: T) -> Unit;
+    pub fn insert(var self, at index: Int, _ item: T) -> Unit;
 
     #[compiler::intrinsic("collection.remove_at")]
-    pub function remove_at(var self, at index: Int) -> Option<T>;
+    pub fn remove_at(var self, at index: Int) -> Option<T>;
 
-    pub function is_empty(self) -> Bool {
+    pub fn is_empty(self) -> Bool {
         nv::op::equals(self.size(), 0)
     }
 
-    pub function first(self) -> Option<T> {
+    pub fn first(self) -> Option<T> {
         self.get(at: 0)
     }
 
-    pub function last(self) -> Option<T> {
+    pub fn last(self) -> Option<T> {
         self.get(at: subtract(self.size(), 1))
     }
 
     #[contract::calls_in_place(transform, count: .Unknown)]
-    pub function map<U, effect E>(
+    pub fn map<U, effect E>(
         self,
-        _ transform: function(_ value: T) -> U effects E
+        _ transform: fn(_ value: T) -> U effects E
     ) -> Vec<U> effects E {
         var out: Vec<U> = [];
         for item in self {
@@ -829,9 +829,9 @@ impl<T> LinkedList<T> {
     }
 
     #[contract::calls_in_place(keep, count: .Unknown)]
-    pub function filter<effect E>(
+    pub fn filter<effect E>(
         self,
-        _ keep: function(_ value: T) -> Bool effects E
+        _ keep: fn(_ value: T) -> Bool effects E
     ) -> Vec<T> effects E {
         var out: Vec<T> = [];
         for item in self {
@@ -843,10 +843,10 @@ impl<T> LinkedList<T> {
     }
 
     #[contract::calls_in_place(step, count: .Unknown)]
-    pub function fold<A, effect E>(
+    pub fn fold<A, effect E>(
         self,
         initial: A,
-        _ step: function(_ acc: A, _ value: T) -> A effects E
+        _ step: fn(_ acc: A, _ value: T) -> A effects E
     ) -> A effects E {
         var acc = initial;
         for item in self {
@@ -855,7 +855,7 @@ impl<T> LinkedList<T> {
         acc
     }
 
-    pub function reversed(self) -> LinkedList<T> {
+    pub fn reversed(self) -> LinkedList<T> {
         var out: LinkedList<T> = LinkedList [];
         var i = subtract(self.size(), 1);
         while not(less_than(i, 0)) {
@@ -868,7 +868,7 @@ impl<T> LinkedList<T> {
         out
     }
 
-    pub function take(self, _ count: Int) -> LinkedList<T> {
+    pub fn take(self, _ count: Int) -> LinkedList<T> {
         var out: LinkedList<T> = LinkedList [];
         var i = 0;
         while less_than(i, count) {
@@ -881,7 +881,7 @@ impl<T> LinkedList<T> {
         out
     }
 
-    pub function drop(self, _ count: Int) -> LinkedList<T> {
+    pub fn drop(self, _ count: Int) -> LinkedList<T> {
         var out: LinkedList<T> = LinkedList [];
         var i = count;
         while less_than(i, self.size()) {
@@ -894,20 +894,20 @@ impl<T> LinkedList<T> {
         out
     }
 
-    pub function extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
+    pub fn extend<C>(var self, _ items: C) -> Unit when C: Iterable<T> {
         for item in items {
             self.push(item);
         }
     }
 
-    pub function append(var self, _ other: LinkedList<T>) -> Unit {
+    pub fn append(var self, _ other: LinkedList<T>) -> Unit {
         self.extend(other);
     }
 
     #[contract::calls_in_place(keep, count: .Unknown)]
-    pub function retain<effect E>(
+    pub fn retain<effect E>(
         var self,
-        _ keep: function(_ value: T) -> Bool effects E
+        _ keep: fn(_ value: T) -> Bool effects E
     ) -> Unit effects E {
         var kept: LinkedList<T> = LinkedList [];
         for item in self {
@@ -920,7 +920,7 @@ impl<T> LinkedList<T> {
 }
 
 pub impl<T> nv::op::Equatable for Vec<T> when T: nv::op::Equatable {
-    function equals(self, _ rhs: Vec<T>) -> Bool {
+    fn equals(self, _ rhs: Vec<T>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -942,7 +942,7 @@ pub impl<T> nv::op::Equatable for Vec<T> when T: nv::op::Equatable {
 }
 
 pub impl<T> nv::op::Hashable for Vec<T> when T: nv::op::Hashable {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         for item in self {
             item.hash(into: &hasher);
         }
@@ -950,7 +950,7 @@ pub impl<T> nv::op::Hashable for Vec<T> when T: nv::op::Hashable {
 }
 
 pub impl<T> nv::op::Equatable for Deque<T> when T: nv::op::Equatable {
-    function equals(self, _ rhs: Deque<T>) -> Bool {
+    fn equals(self, _ rhs: Deque<T>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -972,7 +972,7 @@ pub impl<T> nv::op::Equatable for Deque<T> when T: nv::op::Equatable {
 }
 
 pub impl<T> nv::op::Hashable for Deque<T> when T: nv::op::Hashable {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         for item in self {
             item.hash(into: &hasher);
         }
@@ -980,7 +980,7 @@ pub impl<T> nv::op::Hashable for Deque<T> when T: nv::op::Hashable {
 }
 
 pub impl<T> nv::op::Equatable for LinkedList<T> when T: nv::op::Equatable {
-    function equals(self, _ rhs: LinkedList<T>) -> Bool {
+    fn equals(self, _ rhs: LinkedList<T>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -1002,7 +1002,7 @@ pub impl<T> nv::op::Equatable for LinkedList<T> when T: nv::op::Equatable {
 }
 
 pub impl<T> nv::op::Hashable for LinkedList<T> when T: nv::op::Hashable {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         for item in self {
             item.hash(into: &hasher);
         }
@@ -1013,49 +1013,49 @@ pub impl<T> nv::op::Hashable for LinkedList<T> when T: nv::op::Hashable {
 
 
 pub trait SetView<T>: Set<T> {
-    function is_empty(self) -> Bool;
+    fn is_empty(self) -> Bool;
 }
 
 pub impl<T> SetView<T> for HashSet<T> when T: nv::op::Hashable {
-    function is_empty(self) -> Bool {
+    fn is_empty(self) -> Bool {
         not(less_than(0, self.size()))
     }
 }
 
 pub impl<T> SetView<T> for IndexSet<T> when T: nv::op::Hashable {
-    function is_empty(self) -> Bool {
+    fn is_empty(self) -> Bool {
         not(less_than(0, self.size()))
     }
 }
 
 pub impl<T> SetView<T> for TreeSet<T> when T: nv::op::Ordered {
-    function is_empty(self) -> Bool {
+    fn is_empty(self) -> Bool {
         not(less_than(0, self.size()))
     }
 }
 
 
 pub trait MapView<K, V>: Map<K, V> {
-    function is_empty(self) -> Bool;
-    function contains_key(self, _ key: K) -> Bool;
-    function keys(self) -> Vec<K>;
-    function values(self) -> Vec<V>;
-    function extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit;
+    fn is_empty(self) -> Bool;
+    fn contains_key(self, _ key: K) -> Bool;
+    fn keys(self) -> Vec<K>;
+    fn values(self) -> Vec<V>;
+    fn extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit;
 }
 
 pub impl<K, V> MapView<K, V> for HashMap<K, V> when K: nv::op::Hashable {
-    function is_empty(self) -> Bool {
+    fn is_empty(self) -> Bool {
         not(less_than(0, self.size()))
     }
 
-    function contains_key(self, _ key: K) -> Bool {
+    fn contains_key(self, _ key: K) -> Bool {
         match self.get(key) {
             .Some(_) -> true,
             .None -> false,
         }
     }
 
-    function keys(self) -> Vec<K> {
+    fn keys(self) -> Vec<K> {
         var out: Vec<K> = [];
         for entry in self {
             out.push(entry.key);
@@ -1063,7 +1063,7 @@ pub impl<K, V> MapView<K, V> for HashMap<K, V> when K: nv::op::Hashable {
         out
     }
 
-    function values(self) -> Vec<V> {
+    fn values(self) -> Vec<V> {
         var out: Vec<V> = [];
         for entry in self {
             out.push(entry.value);
@@ -1071,7 +1071,7 @@ pub impl<K, V> MapView<K, V> for HashMap<K, V> when K: nv::op::Hashable {
         out
     }
 
-    function extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
+    fn extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
         for entry in entries {
             self.insert(entry.key, entry.value);
         }
@@ -1079,18 +1079,18 @@ pub impl<K, V> MapView<K, V> for HashMap<K, V> when K: nv::op::Hashable {
 }
 
 pub impl<K, V> MapView<K, V> for IndexMap<K, V> when K: nv::op::Hashable {
-    function is_empty(self) -> Bool {
+    fn is_empty(self) -> Bool {
         not(less_than(0, self.size()))
     }
 
-    function contains_key(self, _ key: K) -> Bool {
+    fn contains_key(self, _ key: K) -> Bool {
         match self.get(key) {
             .Some(_) -> true,
             .None -> false,
         }
     }
 
-    function keys(self) -> Vec<K> {
+    fn keys(self) -> Vec<K> {
         var out: Vec<K> = [];
         for entry in self {
             out.push(entry.key);
@@ -1098,7 +1098,7 @@ pub impl<K, V> MapView<K, V> for IndexMap<K, V> when K: nv::op::Hashable {
         out
     }
 
-    function values(self) -> Vec<V> {
+    fn values(self) -> Vec<V> {
         var out: Vec<V> = [];
         for entry in self {
             out.push(entry.value);
@@ -1106,7 +1106,7 @@ pub impl<K, V> MapView<K, V> for IndexMap<K, V> when K: nv::op::Hashable {
         out
     }
 
-    function extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
+    fn extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
         for entry in entries {
             self.insert(entry.key, entry.value);
         }
@@ -1114,18 +1114,18 @@ pub impl<K, V> MapView<K, V> for IndexMap<K, V> when K: nv::op::Hashable {
 }
 
 pub impl<K, V> MapView<K, V> for TreeMap<K, V> when K: nv::op::Ordered {
-    function is_empty(self) -> Bool {
+    fn is_empty(self) -> Bool {
         not(less_than(0, self.size()))
     }
 
-    function contains_key(self, _ key: K) -> Bool {
+    fn contains_key(self, _ key: K) -> Bool {
         match self.get(key) {
             .Some(_) -> true,
             .None -> false,
         }
     }
 
-    function keys(self) -> Vec<K> {
+    fn keys(self) -> Vec<K> {
         var out: Vec<K> = [];
         for entry in self {
             out.push(entry.key);
@@ -1133,7 +1133,7 @@ pub impl<K, V> MapView<K, V> for TreeMap<K, V> when K: nv::op::Ordered {
         out
     }
 
-    function values(self) -> Vec<V> {
+    fn values(self) -> Vec<V> {
         var out: Vec<V> = [];
         for entry in self {
             out.push(entry.value);
@@ -1141,7 +1141,7 @@ pub impl<K, V> MapView<K, V> for TreeMap<K, V> when K: nv::op::Ordered {
         out
     }
 
-    function extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
+    fn extend(var self, _ entries: Vec<Entry<K, V>>) -> Unit {
         for entry in entries {
             self.insert(entry.key, entry.value);
         }
@@ -1151,7 +1151,7 @@ pub impl<K, V> MapView<K, V> for TreeMap<K, V> when K: nv::op::Ordered {
 
 pub impl<K, V> nv::op::Equatable for Entry<K, V>
 when K: nv::op::Equatable, V: nv::op::Equatable {
-    function equals(self, _ rhs: Entry<K, V>) -> Bool {
+    fn equals(self, _ rhs: Entry<K, V>) -> Bool {
         if not(nv::op::equals(self.key, rhs.key)) {
             return false
         };
@@ -1161,14 +1161,14 @@ when K: nv::op::Equatable, V: nv::op::Equatable {
 
 pub impl<K, V> nv::op::Hashable for Entry<K, V>
 when K: nv::op::Hashable, V: nv::op::Hashable {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         self.key.hash(into: &hasher);
         self.value.hash(into: &hasher);
     }
 }
 
 pub impl<T> nv::op::Equatable for HashSet<T> when T: nv::op::Hashable {
-    function equals(self, _ rhs: HashSet<T>) -> Bool {
+    fn equals(self, _ rhs: HashSet<T>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -1182,7 +1182,7 @@ pub impl<T> nv::op::Equatable for HashSet<T> when T: nv::op::Hashable {
 }
 
 pub impl<T> nv::op::Equatable for IndexSet<T> when T: nv::op::Hashable {
-    function equals(self, _ rhs: IndexSet<T>) -> Bool {
+    fn equals(self, _ rhs: IndexSet<T>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -1196,7 +1196,7 @@ pub impl<T> nv::op::Equatable for IndexSet<T> when T: nv::op::Hashable {
 }
 
 pub impl<T> nv::op::Hashable for IndexSet<T> when T: nv::op::Hashable {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         for item in self {
             item.hash(into: &hasher);
         }
@@ -1204,7 +1204,7 @@ pub impl<T> nv::op::Hashable for IndexSet<T> when T: nv::op::Hashable {
 }
 
 pub impl<T> nv::op::Equatable for TreeSet<T> when T: nv::op::Ordered {
-    function equals(self, _ rhs: TreeSet<T>) -> Bool {
+    fn equals(self, _ rhs: TreeSet<T>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -1218,7 +1218,7 @@ pub impl<T> nv::op::Equatable for TreeSet<T> when T: nv::op::Ordered {
 }
 
 pub impl<T> nv::op::Hashable for TreeSet<T> when T: nv::op::Ordered, T: nv::op::Hashable {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         for item in self {
             item.hash(into: &hasher);
         }
@@ -1227,7 +1227,7 @@ pub impl<T> nv::op::Hashable for TreeSet<T> when T: nv::op::Ordered, T: nv::op::
 
 pub impl<K, V> nv::op::Equatable for HashMap<K, V>
 when K: nv::op::Hashable, V: nv::op::Equatable {
-    function equals(self, _ rhs: HashMap<K, V>) -> Bool {
+    fn equals(self, _ rhs: HashMap<K, V>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -1245,7 +1245,7 @@ when K: nv::op::Hashable, V: nv::op::Equatable {
 
 pub impl<K, V> nv::op::Equatable for IndexMap<K, V>
 when K: nv::op::Hashable, V: nv::op::Equatable {
-    function equals(self, _ rhs: IndexMap<K, V>) -> Bool {
+    fn equals(self, _ rhs: IndexMap<K, V>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -1263,7 +1263,7 @@ when K: nv::op::Hashable, V: nv::op::Equatable {
 
 pub impl<K, V> nv::op::Hashable for IndexMap<K, V>
 when K: nv::op::Hashable, V: nv::op::Hashable {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         for entry in self {
             entry.key.hash(into: &hasher);
             entry.value.hash(into: &hasher);
@@ -1273,7 +1273,7 @@ when K: nv::op::Hashable, V: nv::op::Hashable {
 
 pub impl<K, V> nv::op::Equatable for TreeMap<K, V>
 when K: nv::op::Ordered, V: nv::op::Equatable {
-    function equals(self, _ rhs: TreeMap<K, V>) -> Bool {
+    fn equals(self, _ rhs: TreeMap<K, V>) -> Bool {
         if not(nv::op::equals(self.size(), rhs.size())) {
             return false
         };
@@ -1291,7 +1291,7 @@ when K: nv::op::Ordered, V: nv::op::Equatable {
 
 pub impl<K, V> nv::op::Hashable for TreeMap<K, V>
 when K: nv::op::Ordered, K: nv::op::Hashable, V: nv::op::Hashable {
-    function hash(self, into var hasher: nv::op::Hasher) -> Unit {
+    fn hash(self, into var hasher: nv::op::Hasher) -> Unit {
         for entry in self {
             entry.key.hash(into: &hasher);
             entry.value.hash(into: &hasher);

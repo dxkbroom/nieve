@@ -13,4 +13,4 @@ pub const BASE: Int = 4;
 
 #[capacity(BASE)]
 #[limit(BASE)]
-function reserve() -> Unit {}
+fn reserve() -> Unit {}

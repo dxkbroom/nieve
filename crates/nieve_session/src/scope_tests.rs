@@ -54,9 +54,9 @@ fn editing_a_body_does_not_recompute_the_package_scope() {
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = |body: &str| {
         formatdoc! {r#"
-            function helper(value: Int) -> Int {{ {body} }}
+            fn helper(value: Int) -> Int {{ {body} }}
 
-            function main() -> Int {{ helper(value: 1) }}
+            fn main() -> Int {{ helper(value: 1) }}
         "#}
     };
     let file = session.set_file_text(path.clone(), text("value").into());
@@ -101,15 +101,16 @@ fn editing_a_body_does_not_recompute_the_package_scope() {
         .unwrap()
         .symbol_at(nieve_analysis::FileId::new(0), call + 1)
         .unwrap();
-    assert_eq!(symbol.definition, 9..15);
+    let definition = text.find("helper").unwrap();
+    assert_eq!(symbol.definition, definition..definition + "helper".len());
     drop(snapshot);
 
     session.set_file_text(
         path,
         indoc! {r#"
-            function helper(value: Int, extra: Int) -> Int { value }
+            fn helper(value: Int, extra: Int) -> Int { value }
 
-            function main() -> Int { helper(value: 1) }
+            fn main() -> Int { helper(value: 1) }
         "#}
         .into(),
     );
@@ -128,11 +129,11 @@ fn editing_one_body_reresolves_only_that_body() {
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = |body: &str| {
         formatdoc! {r#"
-            function first() -> Int {{ 1 }}
+            fn first() -> Int {{ 1 }}
 
-            function helper(value: Int) -> Int {{ {body} }}
+            fn helper(value: Int) -> Int {{ {body} }}
 
-            function main() -> Int {{ helper(value: first()) }}
+            fn main() -> Int {{ helper(value: first()) }}
         "#}
     };
     let file = session.set_file_text(path.clone(), text("value").into());
@@ -176,7 +177,7 @@ fn the_bundled_type_index_is_built_once() {
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = |parameter: &str| {
         formatdoc! {r#"
-            function helper({parameter}: Int) -> Int {{ {parameter} }}
+            fn helper({parameter}: Int) -> Int {{ {parameter} }}
         "#}
     };
     let file = session.set_file_text(path.clone(), text("value").into());
@@ -207,13 +208,13 @@ fn editing_a_body_rebuilds_only_that_files_model() {
     let edited_path = VfsPath::in_memory("/memory/edited.nv");
     let text = |body: &str| {
         formatdoc! {r#"
-            function edited() -> Int {{ {body} }}
+            fn edited() -> Int {{ {body} }}
         "#}
     };
     let edited = session.set_file_text(edited_path.clone(), text("1").into());
     let other = session.set_file_text(
         VfsPath::in_memory("/memory/other.nv"),
-        "function other() -> Int { 2 }\n".into(),
+        "fn other() -> Int { 2 }\n".into(),
     );
     let package = session.set_package(
         VfsPath::in_memory("/memory"),
@@ -239,11 +240,11 @@ fn a_signature_edit_reexecutes_only_the_callee_and_its_three_callers() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {"
-        function seed() -> Int { 1 }
-        function first() -> Int { seed() }
-        function second() -> Int { seed() }
-        function third() -> Int { seed() }
-        function unrelated() -> Int { 2 }
+        fn seed() -> Int { 1 }
+        fn first() -> Int { seed() }
+        fn second() -> Int { seed() }
+        fn third() -> Int { seed() }
+        fn unrelated() -> Int { 2 }
     "};
     let file = session.set_file_text(path.clone(), text.into());
     let package = session.set_package(
@@ -283,8 +284,8 @@ fn a_same_length_body_edit_reuses_the_file_item_tree() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {"
-        function first() -> Int { 1 }
-        function second() -> Int { first() }
+        fn first() -> Int { 1 }
+        fn second() -> Int { first() }
     "};
     let file = session.set_file_text(path.clone(), text.into());
     let package = session.set_package(
@@ -320,8 +321,8 @@ fn adding_a_missing_callable_rechecks_the_caller() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {"
-        function caller() -> Int { missing() }
-        function unrelated() -> Int { 2 }
+        fn caller() -> Int { missing() }
+        fn unrelated() -> Int { 2 }
     "};
     let file = session.set_file_text(path.clone(), text.into());
     let package = session.set_package(
@@ -341,11 +342,7 @@ fn adding_a_missing_callable_rechecks_the_caller() {
     executed(&session, &log);
 
     assert_eq!(
-        session.edit_file(
-            &path,
-            text.len()..text.len(),
-            "function missing() -> Int { 1 }\n"
-        ),
+        session.edit_file(&path, text.len()..text.len(), "fn missing() -> Int { 1 }\n"),
         Some(file),
     );
     assert!(diagnostics(&session).is_empty());
@@ -364,12 +361,12 @@ fn appending_an_unrelated_function_only_checks_its_body() {
         attribute reason(_ text: String);
         pub const INITIAL: String = "initial";
 
-        function first() -> Int {
+        fn first() -> Int {
             #[reason(INITIAL)]
             let total = add(1, 2);
             total
         }
-        function second() -> Int { add(first(), 3) }
+        fn second() -> Int { add(first(), 3) }
     "#};
     let file = session.set_file_text(path.clone(), text.into());
     let package = session.set_package(
@@ -392,11 +389,7 @@ fn appending_an_unrelated_function_only_checks_its_body() {
     executed(&session, &log);
 
     assert_eq!(
-        session.edit_file(
-            &path,
-            text.len()..text.len(),
-            "function added() -> Int { 1 }\n"
-        ),
+        session.edit_file(&path, text.len()..text.len(), "fn added() -> Int { 1 }\n"),
         Some(file),
     );
     check(&session);
@@ -429,8 +422,8 @@ fn prepending_an_unrelated_function_only_checks_its_body() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {"
-        function first() -> Int { add(1, 2) }
-        function second() -> Int { add(first(), 3) }
+        fn first() -> Int { add(1, 2) }
+        fn second() -> Int { add(first(), 3) }
     "};
     let file = session.set_file_text(path.clone(), text.into());
     let package = session.set_package(
@@ -453,7 +446,7 @@ fn prepending_an_unrelated_function_only_checks_its_body() {
     executed(&session, &log);
 
     assert_eq!(
-        session.edit_file(&path, 0..0, "function added() -> Int { 1 }\n\n"),
+        session.edit_file(&path, 0..0, "fn added() -> Int { 1 }\n\n"),
         Some(file),
     );
     check(&session);
@@ -488,7 +481,7 @@ fn prepending_in_a_large_file_only_checks_the_new_body() {
     let mut text = String::new();
     for function in 1..=50 {
         text.push_str(&format!(
-            "pub function f{function}(input: Int) -> Int {{\n    let local = add(input, 1);\n    add(local, 0)\n}}\n\n"
+            "pub fn f{function}(input: Int) -> Int {{\n    let local = add(input, 1);\n    add(local, 0)\n}}\n\n"
         ));
     }
     let file = session.set_file_text(path.clone(), text.into());
@@ -512,7 +505,7 @@ fn prepending_in_a_large_file_only_checks_the_new_body() {
     executed(&session, &log);
 
     assert_eq!(
-        session.edit_file(&path, 0..0, "function added() -> Int { 1 }\n\n"),
+        session.edit_file(&path, 0..0, "fn added() -> Int { 1 }\n\n"),
         Some(file),
     );
     check(&session);
@@ -545,8 +538,8 @@ fn prepending_shifts_unchanged_reference_offsets() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {"
-        function first() -> Int { 1 }
-        function second() -> Int { first() }
+        fn first() -> Int { 1 }
+        fn second() -> Int { first() }
     "};
     let file = session.set_file_text(path.clone(), text.into());
     let package = session.set_package(
@@ -574,7 +567,7 @@ fn prepending_shifts_unchanged_reference_offsets() {
     assert_eq!(before[0].span.start, call_offset);
     executed(&session, &log);
 
-    let insert = "function added() -> Int { 2 }\n\n";
+    let insert = "fn added() -> Int { 2 }\n\n";
     assert_eq!(session.edit_file(&path, 0..0, insert), Some(file));
     assert!(
         session
@@ -598,8 +591,8 @@ fn prepending_shifts_unchanged_body_diagnostic_offsets() {
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {"
-        function bad() -> Int { true }
-        function good() -> Int { 1 }
+        fn bad() -> Int { true }
+        fn good() -> Int { 1 }
     "};
     let file = session.set_file_text(path.clone(), text.into());
     let package = session.set_package(
@@ -623,7 +616,7 @@ fn prepending_shifts_unchanged_body_diagnostic_offsets() {
     assert_eq!(before.span.start, bad_offset);
     executed(&session, &log);
 
-    let insert = "function added() -> Int { 2 }\n\n";
+    let insert = "fn added() -> Int { 2 }\n\n";
     assert_eq!(session.edit_file(&path, 0..0, insert), Some(file));
     let after = diagnostics(&session)
         .into_iter()
@@ -640,11 +633,11 @@ fn an_unrelated_record_keeps_field_access_cached() {
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {"
         struct Point { x: Int }
-        function read(point: Point) -> Int {
+        fn read(point: Point) -> Int {
             let copy: Point = point;
             copy.x
         }
-        function unrelated() -> Int { 1 }
+        fn unrelated() -> Int { 1 }
     "};
     let file = session.set_file_text(path.clone(), text.into());
     let package = session.set_package(
@@ -693,7 +686,7 @@ fn an_unrelated_impl_does_not_rerun_bodies_that_never_use_that_type() {
             value: Int,
         }
 
-        function main() -> Int {
+        fn main() -> Int {
             Used(value: 1).value
         }
     "#};
@@ -724,7 +717,7 @@ fn an_unrelated_impl_does_not_rerun_bodies_that_never_use_that_type() {
                 }
 
                 impl Unused {
-                    function extra(self) -> Int {
+                    fn extra(self) -> Int {
                         self.value
                     }
                 }

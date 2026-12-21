@@ -34,15 +34,15 @@ Write the type name, `::`, and the variant. A unit variant has no parentheses. A
 is one unlabeled argument. Named fields use labeled arguments, not braces at the value site.
 
 ```nieve
-function paint() -> Color {
+fn paint() -> Color {
     Color::Blue
 }
 
-function occupied() -> Slot<Int> {
+fn occupied() -> Slot<Int> {
     Slot::Filled(7)
 }
 
-function step() -> Event {
+fn step() -> Event {
     Event::Moved(x: 0, y: 1)
 }
 ```
@@ -52,15 +52,15 @@ return type, a `let` annotation, a parameter or argument, a struct field, a `thr
 type is known, and an `if` branch whose result type is known.
 
 ```nieve
-function vacant() -> Slot<Int> {
+fn vacant() -> Slot<Int> {
     .Empty
 }
 
-function filled() -> Slot<Int> {
+fn filled() -> Slot<Int> {
     .Filled(7)
 }
 
-function tagged(_ flag: Bool) -> Slot<String> {
+fn tagged(_ flag: Bool) -> Slot<String> {
     if flag {
         .Filled("yes")
     } else {
@@ -73,12 +73,12 @@ Without an expected type, the shorthand is an error. Use the qualified form inst
 still needs a type argument or annotation when the enum is generic:
 
 ```nieve
-function inferred() -> Slot<Int> {
+fn inferred() -> Slot<Int> {
     let value = Slot::Filled(7);
     value
 }
 
-function needs_annotation() -> Slot<Int> {
+fn needs_annotation() -> Slot<Int> {
     let nickname: Slot<Int> = .Empty;
     nickname
 }
@@ -89,17 +89,17 @@ unknown variant is `nv::semantic::unknown_variant`.
 
 ## Variants as function values
 
-A payload variant used where a matching `function(...)` type is expected is a constructor
-function. `Option::Some` has type `function(_ value: T) -> Option<T>`, so it can be passed to
+A payload variant used where a matching `fn(...)` type is expected is a constructor
+function. `Option::Some` has type `fn(_ value: T) -> Option<T>`, so it can be passed to
 `map` and similar callbacks. Named-field variants need the same labels as a construction call.
 Unit variants stay values; they are not zero-argument functions.
 
 ```nieve
-function nest(_ value: Option<Int>) -> Option<Option<Int>> {
+fn nest(_ value: Option<Int>) -> Option<Option<Int>> {
     value.map(Option::Some)
 }
 
-function nest_lambda(_ value: Option<Int>) -> Option<Option<Int>> {
+fn nest_lambda(_ value: Option<Int>) -> Option<Option<Int>> {
     value.map({ x -> .Some(x) })
 }
 ```

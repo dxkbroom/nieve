@@ -1,19 +1,19 @@
-function choose(left: Int) -> Int {
+fn choose(left: Int) -> Int {
     left
 }
 
-function choose(right: Int) -> Int {
+fn choose(right: Int) -> Int {
     right
 }
 
-function wrap(_ value: Int) -> Int {
+fn wrap(_ value: Int) -> Int {
     value
 }
 
-function wrap(_ value: Bool) -> Bool {
+fn wrap(_ value: Bool) -> Bool {
     value
 }
 
-function overload_example() -> Int {
+fn overload_example() -> Int {
     choose(left: wrap(1))
 }

@@ -389,16 +389,16 @@ mod eligibility_tests {
             attribute checked(_ value: Int) -> Int { value }
 
             #[checked(adjust(7))]
-            function example() -> Unit {}
+            fn example() -> Unit {}
         "#;
         let manifest = r#"
             #![project::package(app)]
             #![project::dependency(library, source: workspace())]
         "#;
         let helper = r#"
-            function increment(_ value: Int) -> Int { add(value, 1) }
+            fn increment(_ value: Int) -> Int { add(value, 1) }
 
-            pub function adjust(_ value: Int) -> Int { increment(value) }
+            pub fn adjust(_ value: Int) -> Int { increment(value) }
         "#;
         let analyze = |helper: &str| {
             let analysis = Analyzed::package(
@@ -417,10 +417,7 @@ mod eligibility_tests {
         let rejected = analyze(helper);
         assert_eq!(rejected.len(), 1, "{rejected:?}");
         assert_eq!(rejected[0].code, "nv::annotation::non_constant_argument");
-        let promised = helper.replace(
-            "pub function adjust",
-            "#[meta::comptime]\npub function adjust",
-        );
+        let promised = helper.replace("pub fn adjust", "#[meta::comptime]\npub fn adjust");
         let diagnostics = analyze(&promised);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }

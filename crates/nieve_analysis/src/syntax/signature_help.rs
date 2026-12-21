@@ -132,9 +132,9 @@ mod tests {
         ];
         for body in cases {
             let marked = format!(
-                "function choose(left: Int) -> Int {{ left }}\n\
-                 function choose(right: Int) -> Int {{ right }}\n\
-                 function main() -> Int {{\n    {body}\n}}\n"
+                "fn choose(left: Int) -> Int {{ left }}\n\
+                 fn choose(right: Int) -> Int {{ right }}\n\
+                 fn main() -> Int {{\n    {body}\n}}\n"
             );
             let offset = marked.find('¦').unwrap();
             let source = marked.replace('¦', "");
@@ -149,10 +149,10 @@ mod tests {
     #[test]
     fn trailing_lambda_is_the_last_parameter() {
         let marked = indoc::indoc! {r#"
-            function apply(_ action: function(_ value: Int) -> Int) -> Int {
+            fn apply(_ action: fn(_ value: Int) -> Int) -> Int {
                 action(1)
             }
-            function main() -> Int {
+            fn main() -> Int {
                 apply { $0¦ }
             }
         "#};
@@ -179,7 +179,7 @@ mod tests {
             enum Event {
                 Moved { x: Int, y: Int },
             }
-            function sample() -> Event {
+            fn sample() -> Event {
                 Event::Moved(x: 0, ¦)
             }
         "#};

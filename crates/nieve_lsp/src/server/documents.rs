@@ -508,7 +508,7 @@ mod tests {
                 .clone()
         };
         let mut documents = Documents::default();
-        let call = "function main() -> Int { helper() }";
+        let call = "fn main() -> Int { helper() }";
         documents.update(open(&sibling, call)).unwrap();
         let importer = formatdoc! {r#"
             #![scope::import(unsaved_helper, members: [helper])]
@@ -520,7 +520,7 @@ mod tests {
         );
 
         let resolved = documents
-            .update(open(&helper, "pub function helper() -> Int { 1 }"))
+            .update(open(&helper, "pub fn helper() -> Int { 1 }"))
             .unwrap();
         assert_eq!(diagnostics(&resolved, &main), json!([]));
         assert_eq!(
@@ -533,7 +533,7 @@ mod tests {
                 "textDocument/didChange".into(),
                 json!({
                     "textDocument": { "uri": helper, "version": 2 },
-                    "contentChanges": [{ "text": "function helper() -> Int { 1 }" }]
+                    "contentChanges": [{ "text": "fn helper() -> Int { 1 }" }]
                 }),
             ))
             .unwrap();
@@ -689,8 +689,8 @@ mod tests {
     fn a_change_cancels_running_requests_with_content_modified() {
         let uri = "file:///cancel.nv";
         let text = indoc! {r#"
-            function helper(value: Int) -> Int { value }
-            function main() -> Int { helper(value: 1) }
+            fn helper(value: Int) -> Int { value }
+            fn main() -> Int { helper(value: 1) }
         "#};
         let mut documents = Documents::default();
         documents.update(open_notification(uri, 1, text)).unwrap();

@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn folds_multiline_blocks_parameters_arguments_and_comment_runs() {
         let source = "\
-function choose(
+fn choose(
     first: Int,
     second: Int,
 ) -> Int {

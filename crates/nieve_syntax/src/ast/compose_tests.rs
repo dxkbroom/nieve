@@ -23,8 +23,7 @@ fn tail(source: &str) -> Expr {
 
 #[test]
 fn lowers_composition_chains_and_partial_stages() {
-    let chain =
-        tail("function demo() -> Int { trim >> lowercase >> replace($, \"-\", with: \"_\") }");
+    let chain = tail("fn demo() -> Int { trim >> lowercase >> replace($, \"-\", with: \"_\") }");
     let Expr::Compose { left, stage, .. } = chain else {
         panic!("{chain:?}");
     };
@@ -37,7 +36,7 @@ fn lowers_composition_chains_and_partial_stages() {
     };
     assert_eq!(name.text.as_str(), "lowercase");
 
-    let call = tail("function demo() -> Int { create_normalizer(config) >> trim }");
+    let call = tail("fn demo() -> Int { create_normalizer(config) >> trim }");
     let Expr::Compose { left, stage, .. } = call else {
         panic!("{call:?}");
     };
@@ -48,7 +47,7 @@ fn lowers_composition_chains_and_partial_stages() {
 #[test]
 fn highlights_composition_stages() {
     let source = indoc! {"
-        function demo() -> Int { trim >> lowercase }
+        fn demo() -> Int { trim >> lowercase }
     "};
     let parsed = parse_ok(source);
     let highlights = parsed.highlights(source);

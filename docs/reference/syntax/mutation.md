@@ -18,12 +18,12 @@ struct Counter {
 }
 
 impl Counter {
-    function increment(var self) -> Unit {
+    fn increment(var self) -> Unit {
         self.count = add(self.count, 1);
     }
 }
 
-function twice() -> Int {
+fn twice() -> Int {
     var counter = Counter();
     counter.increment();
     Counter::increment(&counter);
@@ -41,13 +41,13 @@ There is no `+=` syntax. Use named methods on a writable place instead: `add_ass
 `concat_assign` on `StringBuilder` (same as `append`).
 
 ```nieve
-function bump(_ start: Int) -> Int {
+fn bump(_ start: Int) -> Int {
     var total = start;
     total.add_assign(1);
     total
 }
 
-function flip(_ start: Bool) -> Bool {
+fn flip(_ start: Bool) -> Bool {
     var flag = start;
     flag.toggle();
     flag
@@ -60,14 +60,14 @@ Write `var` before the binding in a [parameter](parameter.md) declaration, and p
 with `&` at the call site. A write through the parameter updates the caller's place.
 
 ```nieve
-function shift(by var amount: Int, _ step: Int) -> Unit {
+fn shift(by var amount: Int, _ step: Int) -> Unit {
     amount = add(amount, step);
 }
 
-function offset() -> Int {
+fn offset() -> Int {
     var position = 3;
     shift(by: &position, 2);
-    let by_one: function(by var amount: Int) -> Unit = shift(by: &$, 1);
+    let by_one: fn(by var amount: Int) -> Unit = shift(by: &$, 1);
     by_one(by: &position);
     position
 }

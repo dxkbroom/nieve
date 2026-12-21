@@ -4,7 +4,7 @@ pub requirement logger: Int;
 
 requirement replica: Bool;
 
-function load() -> Int requires logger, replica {
+fn load() -> Int requires logger, replica {
     logger();
     replica()
 }

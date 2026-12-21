@@ -44,10 +44,10 @@ fun whenTrue(condition: Boolean, action: () -> Unit) {
 TypeScript provides a particularly readable predicate and assertion syntax:
 
 ```typescript
-function isText(value: unknown): value is string {
+fn isText(value: unknown): value is string {
     return typeof value === "string";
 }
-function assertText(value: unknown): asserts value is string {
+fn assertText(value: unknown): asserts value is string {
     if (!isText(value)) throw new Error("Expected text");
 }
 ```
@@ -73,7 +73,7 @@ and a parameter reference. The compiler verifies the guarantee before callers ca
 
 ```nieve
 #[contract::implies(when: .Returned(true), condition: is<String>(value))]
-function is_text(_ value: Any) -> Bool {
+fn is_text(_ value: Any) -> Bool {
     is<String>(value)
 }
 ```
@@ -88,11 +88,11 @@ a negation contract, so either outcome of `not(is<T>(value))` carries the opposi
 
 ```nieve
 #[contract::calls_in_place(action, count: .AtMostOnce)]
-function when_ready(_ ready: Bool, _ action: function() -> Unit) -> Unit {
+fn when_ready(_ ready: Bool, _ action: fn() -> Unit) -> Unit {
     if ready { action(); };
 }
 
-function choose(_ ready: Bool) -> Int {
+fn choose(_ ready: Bool) -> Int {
     when_ready(ready) { return 1; };
     0
 }
@@ -120,7 +120,7 @@ range. It verifies each outcome claimed by an implication before flow analysis u
 
 ```nieve
 #[contract::calls_in_place(action, count: .ExactlyOnce)]
-function invalid(_ enabled: Bool, _ action: function() -> Unit) -> Unit {
+fn invalid(_ enabled: Bool, _ action: fn() -> Unit) -> Unit {
     if enabled { action(); };
 }
 ```
@@ -134,12 +134,12 @@ unproved guarantee, and `nv::contract::invalid_contract` for an invalid attribut
 ```nieve
 type Executor =
     #[contract::calls_in_place(action, count: .AtMostOnce)]
-    function(_ action: function() -> Unit) -> Unit;
+    fn(_ action: fn() -> Unit) -> Unit;
 
 #[contract::calls_in_place(action, count: .ExactlyOnce)]
-function execute(_ action: function() -> Unit) -> Unit { action() }
+fn execute(_ action: fn() -> Unit) -> Unit { action() }
 
-function executor() -> Executor { execute }
+fn executor() -> Executor { execute }
 ```
 
 A callable assigned to a function type with a guarantee must supply it. The reference to

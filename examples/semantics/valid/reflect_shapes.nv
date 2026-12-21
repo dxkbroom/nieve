@@ -18,4 +18,4 @@ attribute variants() -> Vec<nv::lang::reflect::Variant> {
 
 #[fields]
 #[variants]
-function describe() -> Unit {}
+fn describe() -> Unit {}

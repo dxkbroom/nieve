@@ -1,9 +1,9 @@
 #[contract::calls_in_place(action, count: .AtMostOnce)]
-function when_ready(_ ready: Bool, _ action: function() -> Unit) -> Unit {
+fn when_ready(_ ready: Bool, _ action: fn() -> Unit) -> Unit {
     if ready { action(); };
 }
 
-function choose(_ ready: Bool) -> Int {
+fn choose(_ ready: Bool) -> Int {
     when_ready(ready) {
         return 1;
     };

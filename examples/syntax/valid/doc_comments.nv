@@ -14,7 +14,7 @@ enum Mode {
 }
 
 /// Returns the input.
-function identity(
+fn identity(
     /// Input value.
     _ value: Int
 ) -> Int {

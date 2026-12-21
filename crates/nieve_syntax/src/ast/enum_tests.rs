@@ -70,7 +70,7 @@ fn lowers_a_unit_variant_without_parentheses() {
     let source = indoc! {"
         enum Color { Red, Green, Blue, }
 
-        function paint() -> Color { Color::Blue }
+        fn paint() -> Color { Color::Blue }
     "};
     let parsed = parse(source).unwrap();
     assert!(!parsed.root().has_error(), "{}", parsed.pretty_tree(source));
@@ -87,7 +87,7 @@ fn lowers_a_leading_dot_variant() {
     let source = indoc! {"
         enum Slot<T> { Empty, Filled(T), }
 
-        function occupied() -> Slot<Int> { .Filled(7) }
+        fn occupied() -> Slot<Int> { .Filled(7) }
     "};
     let parsed = parse(source).unwrap();
     assert!(!parsed.root().has_error(), "{}", parsed.pretty_tree(source));
@@ -137,7 +137,7 @@ fn incremental_reparse_of_a_neighboring_function_keeps_the_enum() {
     let source = indoc! {"
         enum Color { Red, Green }
 
-        function favorite() -> Int { 1 }
+        fn favorite() -> Int { 1 }
     "};
     let parsed = parse(source).unwrap();
     let start = source.find('1').unwrap();

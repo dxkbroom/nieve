@@ -474,19 +474,19 @@ mod tests {
         );
         let mut analyzed = Analyzed::source("");
         analyzed.edit_bundled(|source| {
-            if !source.contains("pub function try<T, effect E>(") {
+            if !source.contains("pub fn try<T, effect E>(") {
                 return source.to_owned();
             }
             source.to_owned()
                 + indoc! {r#"
                     #[compiler::intrinsic("int64.add")]
-                    function declared(_ count: Int) -> Int;
+                    fn declared(_ count: Int) -> Int;
 
                     #[compiler::intrinsic("invalid.hook")]
-                    function unknown() -> Int;
+                    fn unknown() -> Int;
 
                     #[compiler::intrinsic("int64.add")]
-                    function with_body() -> Int { 1 }
+                    fn with_body() -> Int { 1 }
                 "#}
         });
         let diagnostics = analyzed

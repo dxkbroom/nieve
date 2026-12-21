@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 nieve=${1:-target/debug/nieve}
 
 while IFS= read -r -d '' file; do
-    if rg -q '^[[:space:]]*(pub )?function main\(' "$file"; then
+    if rg -q '^[[:space:]]*(pub )?fn main\(' "$file"; then
         "$nieve" check "$file" --host src/cli/run/sys --host src/cli/run/cli >/dev/null
         printf 'run %s\n' "$file"
     fi

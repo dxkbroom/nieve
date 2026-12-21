@@ -107,7 +107,7 @@ let union = widen<UInt8 | UInt64>(small); // Valid under proposed union rules
 The bundled declaration takes the target type as its parameter and result:
 
 ```nieve
-function widen<Target>(_ value: Target) -> Target;
+fn widen<Target>(_ value: Target) -> Target;
 ```
 
 The checker verifies the source against the explicit target. `narrow<T>`, `convert<T>` and `is<T>`

@@ -1,6 +1,6 @@
 struct Point { x: Int, y: Int }
 
-function horizontal(_ point: Point) -> Int {
+fn horizontal(_ point: Point) -> Int {
     match point {
         Point(y: 0, ..) as whole -> whole.x,
         Point(x:, ..) -> x,

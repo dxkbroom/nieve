@@ -1,7 +1,7 @@
 import type { Guide } from './model.ts';
 
-const portFunction = 'pub function https_port() -> Int { 443 }';
-const portCall = 'function listener_port() -> Int { https_port() }';
+const portFunction = 'pub fn https_port() -> Int { 443 }';
+const portCall = 'fn listener_port() -> Int { https_port() }';
 const appManifest = '#![project::package(app)]';
 const workspaceMarker = '// This file marks the workspace root.';
 
@@ -34,7 +34,7 @@ const logSource = `#![scope::import(nv::op, members: [concat])]
 
 pub struct Label { name: String }
 
-pub function render(_ label: Label) -> String {
+pub fn render(_ label: Label) -> String {
     concat("http.", label.name)
 }`;
 
@@ -53,7 +53,7 @@ export const modules: Guide = {
         examples: [
           {
             id: 'modules-port-single', label: 'One source file',
-            code: `function https_port() -> Int { 443 }
+            code: `fn https_port() -> Int { 443 }
 
 ${portCall}`,
             explanation: 'The declaration and call share one module scope.',
@@ -89,7 +89,7 @@ ${portCall}`,
                 'src/main.nv': `#![scope::import(text::labels, types: [Label])]
 #![scope::import(text::labels, members: [render])]
 
-function log_label() -> String {
+fn log_label() -> String {
     render(Label(name: "timeout"))
 }`,
                 'src/text/labels.nv': logSource,
@@ -105,7 +105,7 @@ function log_label() -> String {
               files: {
                 'src/main.nv': `#![scope::import(text::labels, as: Labels)]
 
-function log_label() -> String {
+fn log_label() -> String {
     Labels::render(Labels::Label(name: "timeout"))
 }`,
                 'src/text/labels.nv': logSource,
@@ -133,8 +133,8 @@ function log_label() -> String {
           project: {
             target: '.',
             files: {
-              'src/http.nv': 'function default_port() -> Int { 80 }',
-              'src/https.nv': 'function default_port() -> Int { 443 }',
+              'src/http.nv': 'fn default_port() -> Int { 80 }',
+              'src/https.nv': 'fn default_port() -> Int { 443 }',
               'package.nv': appManifest,
             },
           },
@@ -231,7 +231,7 @@ function log_label() -> String {
               ...workspaceModules,
               files: {
                 ...workspaceModules.files,
-                'packages/app/src/main.nv': 'function listener_port() -> Int { 443 }',
+                'packages/app/src/main.nv': 'fn listener_port() -> Int { 443 }',
                 'packages/app/package.nv': `${appManifest}
 #![project::dependency(missing, source: workspace())]`,
               },

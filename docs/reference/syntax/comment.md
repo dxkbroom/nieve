@@ -12,7 +12,7 @@ the same line. For a comment spanning several lines, begin each line with `//`.
 
 ```nieve
 // Return the supplied value.
-function identity(_ value: Int) -> Int {
+fn identity(_ value: Int) -> Int {
     value // The return value of the block.
 }
 ```

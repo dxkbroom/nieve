@@ -3,11 +3,11 @@ struct Point {
 }
 
 impl Point {
-    function abscissa(self) -> Int {
+    fn abscissa(self) -> Int {
         self.x
     }
 }
 
-function sample(_ point: Point) -> Int {
+fn sample(_ point: Point) -> Int {
     point.abscissa()
 }

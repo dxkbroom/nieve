@@ -20,7 +20,7 @@ declaration, a statement inside a block, or the whole module with `#![...]`.
 const max_retries = 3;
 
 #[lint::deny(nv::semantic::constant_name)]
-function retries() -> Int {
+fn retries() -> Int {
     const backoff_steps = max_retries;
     backoff_steps
 }

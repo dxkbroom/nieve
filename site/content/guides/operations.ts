@@ -18,7 +18,7 @@ const providers = {
 }
 
 pub impl network::ops::adjust for Budget {
-    function adjust(self, timeout: Int, reserve: Int = 10) -> Budget {
+    fn adjust(self, timeout: Int, reserve: Int = 10) -> Budget {
         Budget(timeout: timeout, reserve: reserve, buffer: self.buffer)
     }
 }`,
@@ -26,7 +26,7 @@ pub impl network::ops::adjust for Budget {
   'packages/edge/src/gateway.nv': `#![scope::import(network::budget, as: Budgets)]
 
 pub impl network::ops::adjust for Budgets::Budget {
-    function adjust(self, timeout: Int, buffer: Int = 30) -> Budgets::Budget {
+    fn adjust(self, timeout: Int, buffer: Int = 30) -> Budgets::Budget {
         Budgets::Budget(timeout: timeout, reserve: self.reserve, buffer: buffer)
     }
 }`,
@@ -41,7 +41,7 @@ function providerExample(expression: string, activated = false) {
     files: {
       'packages/app/src/main.nv': `${operationImports}${activated ? '\n' + activateEdge : ''}
 
-function configure(_ budget: Budgets::Budget) -> Budgets::Budget {
+fn configure(_ budget: Budgets::Budget) -> Budgets::Budget {
     ${expression}
 }`,
       ...providers,
@@ -56,7 +56,7 @@ struct LogLabel {
 }
 
 pub impl caption for LogLabel {
-    function caption(self) -> String { self.value }
+    fn caption(self) -> String { self.value }
 }`;
 
 export const operations: Guide = {
@@ -105,7 +105,7 @@ export const operations: Guide = {
             id: 'operation-text-string', label: 'Join two strings',
             code: `#![scope::import(nv::op, members: [concat])]
 
-function joined(_ namespace: String, _ label: String) -> String {
+fn joined(_ namespace: String, _ label: String) -> String {
     concat(namespace, label)
 }`,
             explanation: 'The first argument selects the string receiver. The selected signature returns a string.',
@@ -114,7 +114,7 @@ function joined(_ namespace: String, _ label: String) -> String {
             id: 'operation-text-list', label: 'Join two vectors',
             code: `#![scope::import(nv::op, members: [concat])]
 
-function joined(_ old: Vec<String>, _ new: Vec<String>) -> Vec<String> {
+fn joined(_ old: Vec<String>, _ new: Vec<String>) -> Vec<String> {
     old |> concat(new)
 }`,
             explanation: 'The pipeline supplies the vector receiver. The implementation expects the same element type on both vectors.',
@@ -139,7 +139,7 @@ function joined(_ old: Vec<String>, _ new: Vec<String>) -> Vec<String> {
             id: 'operation-declare-verb', label: 'Operation call',
             code: `${customVerb}
 
-function display(_ value: LogLabel) -> String {
+fn display(_ value: LogLabel) -> String {
     value |> caption
 }`,
             explanation: '`caption` is the verb in scope. The pipeline supplies its first argument.',
@@ -149,10 +149,10 @@ function display(_ value: LogLabel) -> String {
             code: `${customVerb}
 
 impl LogLabel {
-    function caption(self) -> String { self.value }
+    fn caption(self) -> String { self.value }
 }
 
-function display(_ value: LogLabel) -> String {
+fn display(_ value: LogLabel) -> String {
     value.caption()
 }`,
             explanation: 'Dot lookup finds the method in the inherent block on `LogLabel`.',
@@ -163,10 +163,10 @@ function display(_ value: LogLabel) -> String {
     value: String,
 }
 
-function caption(_ label: LogLabel) -> String { label.value }
+fn caption(_ label: LogLabel) -> String { label.value }
 
 impl caption for LogLabel {
-    function caption(self) -> String { self.value }
+    fn caption(self) -> String { self.value }
 }`,
             explanation: 'The checker resolves the subject of `impl ... for` by name. Here `caption` is a function, not an operation or a trait, so the block contributes nothing.',
             diagnostics: ['nv::semantic::impl_subject'],
@@ -239,7 +239,7 @@ impl caption for LogLabel {
           id: 'operation-core-get', label: 'Use the vector receiver',
           code: `#![scope::import(nv::op, members: [get])]
 
-function next_label(_ labels: Vec<String>, _ offset: Int) -> Option<String> {
+fn next_label(_ labels: Vec<String>, _ offset: Int) -> Option<String> {
     labels |> get(at: add(offset, 1))
 }`,
           explanation: 'The list receiver supplies the element type. Prelude `add` computes the index and imported `get` returns the option.',

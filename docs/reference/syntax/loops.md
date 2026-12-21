@@ -9,7 +9,7 @@ A `while` statement repeats its block while the condition is true. The condition
 `Bool`. A loop ends at the closing brace and takes no semicolon.
 
 ```nieve
-function countdown(_ start: Int) -> Int {
+fn countdown(_ start: Int) -> Int {
     var remaining = start;
     var steps = 0;
     while less_than(0, remaining) {
@@ -37,7 +37,7 @@ A `for` loop evaluates its source once. An `Iterable<T>` supplies an iterator th
 iterator with `next(var self)` until it sees `.None`.
 
 ```nieve
-function total(_ items: Iterator<Int>) -> Int {
+fn total(_ items: Iterator<Int>) -> Int {
     var sum = 0;
     for value in items {
         sum = add(sum, value);

@@ -2,6 +2,6 @@ struct Option {
     value: Int,
 }
 
-function make(_ value: Option) -> Int {
+fn make(_ value: Option) -> Int {
     value.value
 }

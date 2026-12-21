@@ -1,11 +1,11 @@
 /// Parse-only shapes for requirement declarations and requires clauses.
 pub requirement logger: Int;
 
-function greet() -> Int requires logger {
+fn greet() -> Int requires logger {
     1
 }
 
-function start() -> Int
+fn start() -> Int
 effects suspend
 requires logger, task_scope(suspend) {
     1

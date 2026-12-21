@@ -11,4 +11,4 @@ pub enum Signal {
 // Declared and unimplemented: `nieve run` does not answer it.
 #[host::op(name: "signal.signals", since: 1)]
 #[meta::doc(#:md("A stream of process signals. Unimplemented by `nieve run` today."))]
-pub function signals() -> List<Signal>;
+pub fn signals() -> List<Signal>;

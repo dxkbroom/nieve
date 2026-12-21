@@ -1,7 +1,7 @@
-function identity(value input: Int) -> Int {
+fn identity(value input: Int) -> Int {
     input
 }
 
-function main() -> Int {
+fn main() -> Int {
     identity(value: 42)
 }

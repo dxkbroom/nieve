@@ -10,7 +10,7 @@ pub enum DependencySource {
     Workspace,
 }
 
-pub function workspace() -> DependencySource { .Workspace }
+pub fn workspace() -> DependencySource { .Workspace }
 
 #[meta::doc(#:md("Declares the identity and requested compiler permissions of a package."))]
 #[compiler::lang("project_package")]

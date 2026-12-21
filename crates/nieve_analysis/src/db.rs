@@ -970,8 +970,8 @@ mod tests {
                 value
             }
             #[score(BASE)]
-            function checked() -> Unit {}
-            function unrelated() -> Int { 0 }
+            fn checked() -> Unit {}
+            fn unrelated() -> Int { 0 }
         "#};
         let input = file(&db, "score.nv", text);
         let package = super::PackageData::new(
@@ -1017,10 +1017,7 @@ mod tests {
         );
         executed(&db, &log);
 
-        let text = text.replace(
-            "function unrelated() -> Int { 0 }",
-            "function unrelated() -> Int { 1 }",
-        );
+        let text = text.replace("fn unrelated() -> Int { 0 }", "fn unrelated() -> Int { 1 }");
         input.set_parsed_text(&mut db, text.clone().into());
         assert!(
             super::file_diagnostics(&db, package, input)
@@ -1055,8 +1052,8 @@ mod tests {
     fn editing_a_file_reexecutes_only_its_ast() {
         let log = Log::default();
         let mut db = Database::with_event_log(log.clone());
-        let a = file(&db, "a.nv", "function a() -> Int { 1 }");
-        let b = file(&db, "b.nv", "function b() -> Int { 2 }");
+        let a = file(&db, "a.nv", "fn a() -> Int { 1 }");
+        let b = file(&db, "b.nv", "fn b() -> Int { 2 }");
         assert_eq!(ast_file(&db, a).functions.len(), 1);
         assert_eq!(ast_file(&db, b).functions.len(), 1);
         assert_eq!(
@@ -1070,8 +1067,8 @@ mod tests {
         a.set_parsed_text(
             &mut db,
             indoc! {r#"
-                function a() -> Int { 1 }
-                function c() -> Int { 3 }"#}
+                fn a() -> Int { 1 }
+                fn c() -> Int { 3 }"#}
             .into(),
         );
         assert_eq!(ast_file(&db, a).functions.len(), 2);
@@ -1091,9 +1088,9 @@ mod tests {
         let log = Log::default();
         let mut db = Database::with_event_log(log.clone());
         let text = indoc! {"
-            function first() -> Int { 1 }
-            function second() -> Int { 2 }
-            function third() -> Int { 3 }
+            fn first() -> Int { 1 }
+            fn second() -> Int { 2 }
+            fn third() -> Int { 3 }
         "};
         let source = file(&db, "main.nv", text);
         let ids: Vec<_> = source.items(&db).iter().map(|item| item.id).collect();
@@ -1129,7 +1126,7 @@ mod tests {
         let log = Log::default();
         let mut db = Database::with_event_log(log.clone());
         let core = load_core(&mut db).core(&db).files(&db).clone();
-        let user = file(&db, "main.nv", "function main() -> Int { 1 }");
+        let user = file(&db, "main.nv", "fn main() -> Int { 1 }");
         for &file in core.iter().chain([&user]) {
             let _ = ast_file(&db, file);
         }
@@ -1141,7 +1138,7 @@ mod tests {
             core.len() + 1,
         );
 
-        user.set_parsed_text(&mut db, "function main() -> Int { 2 }".into());
+        user.set_parsed_text(&mut db, "fn main() -> Int { 2 }".into());
         for &file in core.iter().chain([&user]) {
             let _ = ast_file(&db, file);
         }

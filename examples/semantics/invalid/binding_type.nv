@@ -1,4 +1,4 @@
-function sample() -> Bool {
+fn sample() -> Bool {
     let result: Bool = 1;
     result
 }

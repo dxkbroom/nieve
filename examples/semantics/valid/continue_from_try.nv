@@ -1,4 +1,4 @@
-function selected(_ input: Option<Int>) -> Int {
+fn selected(_ input: Option<Int>) -> Int {
     var pending = input;
     outer: while let .Some(value) = pending {
         pending = .None;

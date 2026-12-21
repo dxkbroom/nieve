@@ -3,7 +3,7 @@ enum Alert {
     Slot { primary: Bool, backup: Bool },
 }
 
-function level(_ alert: Option<Alert>) -> Int {
+fn level(_ alert: Option<Alert>) -> Int {
     match alert {
         .Some(.Enabled) -> 3,
         .Some(.Slot(primary: true, ..)) -> 2,

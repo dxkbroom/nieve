@@ -461,8 +461,8 @@ mod tests {
     #[test]
     fn positions_round_trip() {
         let text = indoc! {r#"
-            function a() -> Int { 1 }
-            function b() -> Int { 2 }
+            fn a() -> Int { 1 }
+            fn b() -> Int { 2 }
         "#};
         let (spans, _) = mapped(text);
         for position in 0..=text.len() {
@@ -473,12 +473,12 @@ mod tests {
     #[test]
     fn a_body_edit_keeps_later_positions() {
         let (_, before) = mapped(indoc! {r#"
-            function a() -> Int { 1 }
-            function b() -> Int { 2 }
+            fn a() -> Int { 1 }
+            fn b() -> Int { 2 }
         "#});
         let (_, after) = mapped(indoc! {r#"
-            function a() -> Int { 1 + 41 }
-            function b() -> Int { 2 }
+            fn a() -> Int { 1 + 41 }
+            fn b() -> Int { 2 }
         "#});
         assert_eq!(before.functions[1], after.functions[1]);
         assert_ne!(before.functions[0], after.functions[0]);
@@ -488,14 +488,14 @@ mod tests {
     fn an_attribute_body_edit_keeps_its_header_positions() {
         let (_, mut before) = mapped(indoc! {r#"
             attribute sample<T>(_ value: T) -> T { value }
-            function later() -> Int { 2 }
+            fn later() -> Int { 2 }
         "#});
         let (_, mut after) = mapped(indoc! {r#"
             attribute sample<T>(_ value: T) -> T {
                 let local = value;
                 local
             }
-            function later() -> Int { 2 }
+            fn later() -> Int { 2 }
         "#});
         assert_ne!(before.attributes, after.attributes);
         super::strip_block(&mut before.attributes[0].body);
@@ -508,11 +508,11 @@ mod tests {
     fn changing_an_earlier_bodyless_item_keeps_later_positions() {
         let (_, before) = mapped(indoc! {r#"
             const X: Int = 1;
-            function later() -> Int { 2 }
+            fn later() -> Int { 2 }
         "#});
         let (_, after) = mapped(indoc! {r#"
             const X: Int = 123;
-            function later() -> Int { 2 }
+            fn later() -> Int { 2 }
         "#});
         assert_eq!(before.functions[0], after.functions[0]);
     }

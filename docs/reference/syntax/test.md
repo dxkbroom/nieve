@@ -18,7 +18,7 @@ pub struct ParseError {
     offset: Int,
 }
 
-function parse_port(text: String) -> Int throws ParseError {
+fn parse_port(text: String) -> Int throws ParseError {
     if equals(text, "8080") {
         8080
     } else {
@@ -27,18 +27,18 @@ function parse_port(text: String) -> Int throws ParseError {
 }
 
 #[test]
-function parses_a_port() -> Unit {
+fn parses_a_port() -> Unit {
     assert_eq(parse_port("8080"), 8080)
 }
 
 #[test(name: "rejects garbage", timeout: Duration(millis: 500))]
-function rejects_garbage() -> Unit {
+fn rejects_garbage() -> Unit {
     let err = expect_throws { parse_port("x") };
     assert_eq(err.offset, 0)
 }
 
 #[test(skip: "needs a tty")]
-function interactive() -> Unit {
+fn interactive() -> Unit {
     ()
 }
 ```
@@ -95,7 +95,7 @@ nieve test examples/test/parser_test.nv:21
 ```
 
 Text `--list` prints one stable id per line: `<file>::<group>::<function>` relative to the loaded
-root. JSON includes `id`, `function`, optional `name` and `group`, `file`, and the `only` / `skip` /
+root. JSON includes `id`, `fn`, optional `name` and `group`, `file`, and the `only` / `skip` /
 `todo` / `fails` flags.
 
 The default reporter prints each test's name, status and duration, then a summary. Exit status is

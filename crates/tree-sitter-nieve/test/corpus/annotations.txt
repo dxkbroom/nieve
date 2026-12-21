@@ -35,7 +35,7 @@ Module and declaration annotations
 #![scope::import(nv::op, members: [concat])]
 
 #[meta::doc(#:md("The tile count."))]
-function count() -> Int { 4 }
+fn count() -> Int { 4 }
 
 ---
 
@@ -104,9 +104,9 @@ pub attribute sample<T>(_ label: String, _ value: T) -> T { value }
 Statement and expression annotation targets
 ==================
 
-function measure(#[tag("input")] _ width: Int) -> Int {
+fn measure(#[tag("input")] _ width: Int) -> Int {
     #[tag("statement")]
-    let apply: function(_ value: Int) -> Int = #[tag("lambda")] { _ value: Int -> value };
+    let apply: fn(_ value: Int) -> Int = #[tag("lambda")] { _ value: Int -> value };
     match apply(width) {
         #[tag("arm")] 0 -> 4,
         value -> value,
@@ -191,7 +191,7 @@ Unclosed annotation before a function
 ==================
 
 #[tag("unfinished")
-function measure() -> Int { 4 }
+fn measure() -> Int { 4 }
 
 ---
 

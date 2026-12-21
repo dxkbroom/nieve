@@ -13,7 +13,7 @@ enum JobState {
     Retrying { attempt: Int, delay: Int },
 }
 
-function next_delay(_ state: JobState) -> Int {
+fn next_delay(_ state: JobState) -> Int {
     match state {
         .Queued -> 0,
         .Failed(_) -> 0,
@@ -31,7 +31,7 @@ A guard can test a fact that the shape alone cannot describe. Keep an unguarded 
 the same constructor when the guard fails.
 
 ```nieve
-function label(_ delay: Option<Int>) -> String {
+fn label(_ delay: Option<Int>) -> String {
     match delay {
         .Some(value) if less_than(0, value) -> "waiting",
         .Some(_) -> "due",

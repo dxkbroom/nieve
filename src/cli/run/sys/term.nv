@@ -8,20 +8,20 @@ pub struct TermSize {
 
 #[host::op(name: "term.is_tty", since: 1)]
 #[meta::doc(#:md("Whether standard output is attached to a terminal."))]
-pub function is_tty() -> Bool;
+pub fn is_tty() -> Bool;
 
 #[host::op(name: "term.size", since: 1)]
 #[meta::doc(#:md("Terminal size when available."))]
-pub function size() -> Option<TermSize>;
+pub fn size() -> Option<TermSize>;
 
 #[host::op(name: "term.read_stdin", since: 1)]
 #[meta::doc(#:md("Read all of standard input as UTF-8 text."))]
-pub function read_stdin() -> String;
+pub fn read_stdin() -> String;
 
 #[host::op(name: "term.write_stdout", since: 1)]
 #[meta::doc(#:md("Write text to standard output."))]
-pub function write_stdout(_ text: String) -> Unit;
+pub fn write_stdout(_ text: String) -> Unit;
 
 #[host::op(name: "term.write_stderr", since: 1)]
 #[meta::doc(#:md("Write text to standard error."))]
-pub function write_stderr(_ text: String) -> Unit;
+pub fn write_stderr(_ text: String) -> Unit;

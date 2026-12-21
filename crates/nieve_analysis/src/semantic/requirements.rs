@@ -218,7 +218,7 @@ mod tests {
         let main = indoc! {r#"
             #![scope::import(log, requirements: [logger])]
 
-            function load() -> Int requires logger {
+            fn load() -> Int requires logger {
                 logger()
             }
         "#};
@@ -257,7 +257,7 @@ mod tests {
         let source = indoc! {r#"
             requirement logger: Int;
 
-            function load() -> Int {
+            fn load() -> Int {
                 logger()
             }
         "#};
@@ -284,11 +284,11 @@ mod tests {
         let source = indoc! {r#"
             requirement logger: Int;
 
-            function inner() -> Int {
+            fn inner() -> Int {
                 logger()
             }
 
-            function outer() -> Int {
+            fn outer() -> Int {
                 inner()
             }
         "#};
@@ -299,7 +299,7 @@ mod tests {
             analyzed.diagnostics()
         );
         let hints = analyzed.analysis().inferred_throws(crate::FileId::new(0));
-        let outer = source.find("function outer").unwrap();
+        let outer = source.find("fn outer").unwrap();
         let labels: Vec<_> = hints
             .iter()
             .filter(|hint| hint.offset > outer)
@@ -317,7 +317,7 @@ mod tests {
             requirement logger: Int;
             requirement replica: Bool;
 
-            function load() -> Int requires replica {
+            fn load() -> Int requires replica {
                 logger()
             }
         "#})
@@ -333,7 +333,7 @@ mod tests {
             requirement logger: Int;
             requirement replica: Bool;
 
-            function load() -> Int requires logger, replica {
+            fn load() -> Int requires logger, replica {
                 logger()
             }
         "#})
@@ -351,11 +351,11 @@ mod tests {
         let source = indoc! {r#"
             requirement logger: Int;
 
-            function needs() -> Int {
+            fn needs() -> Int {
                 logger()
             }
 
-            function run() -> Int {
+            fn run() -> Int {
                 provide(logger, 1) {
                     needs()
                 }
@@ -368,7 +368,7 @@ mod tests {
             analyzed.diagnostics()
         );
         let hints = analyzed.analysis().inferred_throws(crate::FileId::new(0));
-        let run = source.find("function run").unwrap();
+        let run = source.find("fn run").unwrap();
         let labels: Vec<_> = hints
             .iter()
             .filter(|hint| hint.offset > run)
@@ -387,7 +387,7 @@ mod tests {
         let codes: Vec<_> = crate::test_support::diagnostics(indoc! {r#"
             requirement logger: Int;
 
-            function run() -> Int {
+            fn run() -> Int {
                 provide(logger, true) {
                     logger()
                 }
@@ -404,7 +404,7 @@ mod tests {
         let codes: Vec<_> = crate::test_support::diagnostics(indoc! {r#"
             requirement logger: Int;
 
-            function run() -> Int {
+            fn run() -> Int {
                 provide(logger, 1) {
                     0
                 }

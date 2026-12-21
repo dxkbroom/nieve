@@ -15,7 +15,7 @@ also carry documentation.
 /// Returns the **minimum** number of attempts.
 ///
 /// Used when no retry policy is specified.
-pub function minimum_attempts() -> Int {
+pub fn minimum_attempts() -> Int {
     1
 }
 ```

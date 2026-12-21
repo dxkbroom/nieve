@@ -987,7 +987,7 @@ impl Display for Type {
             function
                 .contracts
                 .render(f, |slot| function.parameters.get(slot)?.binding)?;
-            f.write_str("function(")?;
+            f.write_str("fn(")?;
             for (index, parameter) in function.parameters.iter().enumerate() {
                 if index > 0 {
                     f.write_str(", ")?;
@@ -1097,15 +1097,12 @@ mod tests {
             Type::Builtin(Primitive::Bool),
             [parameter, error("Invalid", 1)].into_iter().collect(),
         );
-        assert_eq!(
-            ty.to_string(),
-            "function(Int, ?) -> Bool throws E | Invalid"
-        );
+        assert_eq!(ty.to_string(), "fn(Int, ?) -> Bool throws E | Invalid");
         assert!(ty.contains_hole());
         let substituted = ty.partially_substitute(&[Some(error("Timeout", 2))]);
         assert_eq!(
             substituted.to_string(),
-            "function(Int, ?) -> Bool throws Invalid | Timeout"
+            "fn(Int, ?) -> Bool throws Invalid | Timeout"
         );
         assert_eq!(
             ty.substitute(&[Some(error("Timeout", 2))]),

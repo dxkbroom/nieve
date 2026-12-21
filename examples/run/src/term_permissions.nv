@@ -3,7 +3,7 @@
 #![scope::import(sys::term, members: [is_tty, size])]
 #![scope::import(sys::permissions, members: [query])]
 
-function main() -> Unit {
+fn main() -> Unit {
     println(is_tty());
     println(size());
     println(query("filesystem:/tmp"));

@@ -442,7 +442,7 @@ fn function(node: Node<'_>, source: &str) -> Function {
         .find(|child| {
             matches!(
                 child.kind(),
-                "pub" | "function" | "init" | "literal" | "loader" | "searcher"
+                "pub" | "fn" | "init" | "literal" | "loader" | "searcher"
             )
         })
         .map_or(node.start_byte(), |child| child.start_byte());
@@ -1473,7 +1473,7 @@ mod tests {
             pub requirement logger: Int;
             requirement replica: Bool;
 
-            function load() -> Int requires logger, task_scope(suspend throws Failed) {
+            fn load() -> Int requires logger, task_scope(suspend throws Failed) {
                 1
             }
         "#};
@@ -1512,11 +1512,11 @@ mod tests {
         let source = indoc! {r#"
             struct User { name: String }
             impl User {
-                function new(_ name: String) -> User { User(name: name) }
+                fn new(_ name: String) -> User { User(name: name) }
             }
             impl<T> Box<T> {
-                function wrap(_ value: T) -> Box<T> { Box(value: value) }
-                function get(self) -> T { self.value }
+                fn wrap(_ value: T) -> Box<T> { Box(value: value) }
+                fn get(self) -> T { self.value }
             }
         "#};
         let file = ast(source);
@@ -1565,10 +1565,10 @@ mod tests {
     #[test]
     fn lowers_method_calls_with_labels_and_type_arguments() {
         let source = indoc! {r#"
-            function show(user: User) -> String {
+            fn show(user: User) -> String {
                 user.display_name()
             }
-            function mapped(values: List<Int>) -> List<String> {
+            fn mapped(values: List<Int>) -> List<String> {
                 values.map<String>(label: "n")
             }
         "#};
@@ -1627,7 +1627,7 @@ mod tests {
 
     #[test]
     fn keeps_bare_field_access() {
-        let source = "function name(user: User) -> String { user.name }\n";
+        let source = "fn name(user: User) -> String { user.name }\n";
         let file = ast(source);
         match file.functions[0]
             .body
@@ -1646,19 +1646,19 @@ mod tests {
     fn lowers_every_impl_subject_to_one_form() {
         let source = indoc! {r#"
             pub impl nv::op::get for List<Int> {
-                function get(self, at index: Int) -> Option<Int>;
+                fn get(self, at index: Int) -> Option<Int>;
             }
             impl FromElements for Readings {
                 type Element = Int;
-                function from_elements(_ values: List<Element>) -> Self {
+                fn from_elements(_ values: List<Element>) -> Self {
                     Readings(values: values)
                 }
             }
             impl resize for Image {
-                function resize(var self, width pixels: Int) -> Image { self }
+                fn resize(var self, width pixels: Int) -> Image { self }
             }
             impl User {
-                function display_name(self) -> String { self.name }
+                fn display_name(self) -> String { self.name }
             }
         "#};
         let file = ast(source);
@@ -1701,11 +1701,11 @@ mod tests {
     #[test]
     fn recovers_an_incomplete_method_call_without_dropping_the_next_function() {
         let source = indoc! {r#"
-            function show(user: User) -> String {
+            fn show(user: User) -> String {
                 user.display_name(
             }
 
-            function later() -> Int { 1 }
+            fn later() -> Int { 1 }
         "#};
         let parsed = parse(source).unwrap();
         assert!(parsed.root().has_error());
@@ -1732,7 +1732,7 @@ mod annotation_tests {
     fn annotation_arguments_use_the_expression_grammar() {
         let source = indoc! {r#"
             #[sample(items: [1, 2], text: #:md("Notes"))]
-            function f() -> Unit { () }
+            fn f() -> Unit { () }
         "#};
         let parsed = parse(source).unwrap();
         assert!(parsed.syntax_diagnostics().is_empty());

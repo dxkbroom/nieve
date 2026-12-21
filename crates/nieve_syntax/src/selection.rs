@@ -36,12 +36,12 @@ mod tests {
 
     #[test]
     fn selection_ranges_expand_from_the_token_to_the_file() {
-        let source = "function main() -> Int { 1 }";
+        let source = "fn main() -> Int { 1 }";
         let parsed = parse(source).unwrap();
         let offset = source.find("main").unwrap();
         let ranges = parsed.selection_ranges(offset);
 
-        assert_eq!(ranges.first(), Some(&(9..13)));
+        assert_eq!(ranges.first(), Some(&(3..7)));
         assert_eq!(ranges.last(), Some(&(0..source.len())));
         assert!(
             ranges
@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn selection_ranges_handle_the_end_of_the_file() {
-        let source = "function main() -> Int { 1 }";
+        let source = "fn main() -> Int { 1 }";
         let parsed = parse(source).unwrap();
         let ranges = parsed.selection_ranges(source.len());
 
@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn selection_ranges_expand_from_a_hole_to_the_literal() {
-        let source = "function f(x: Int) -> String { \"a \\(x, width: 3) b\" }";
+        let source = "fn f(x: Int) -> String { \"a \\(x, width: 3) b\" }";
         let parsed = parse(source).unwrap();
         let offset = source.find("width").unwrap();
         let ranges = parsed.selection_ranges(offset);

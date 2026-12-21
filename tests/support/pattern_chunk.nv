@@ -3,7 +3,7 @@ enum Number {
     Empty,
 }
 
-function main() -> Int {
+fn main() -> Int {
     let value: Number = .Present(42);
     if let .Present(number) as present = value {
         match present {

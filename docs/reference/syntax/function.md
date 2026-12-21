@@ -1,20 +1,20 @@
 ---
 id: nv::syntax::function
-aliases: [function]
+aliases: [function, fn]
 title: Function declarations
 description: Declare a function with a name, typed parameters, a return type, and a body.
 ---
 
-Write `function`, a name, parameters in parentheses, and `->` followed by the return type. The
+Write `fn`, a name, parameters in parentheses, and `->` followed by the return type. The
 body's final expression supplies the result if it has no trailing semicolon. A body with no final
 expression has type `Unit`.
 
-Use `pub function` to make the function available for import from other modules in the package.
+Use `pub fn` to make the function available for import from other modules in the package.
 
 ## Example
 
 ```nieve line-numbers title="identity.nv"
-function identity(value input: Int) -> Int {
+fn identity(value input: Int) -> Int {
     input
 }
 ```
@@ -27,17 +27,17 @@ See [function parameters](parameter.md), [function calls](call.md), [lambdas](la
 [local bindings](let.md).
 
 Put type parameters after the function name, as in
-`function identity<T>(_ value: T) -> T { value }`. See [generics](generics.md).
+`fn identity<T>(_ value: T) -> T { value }`. See [generics](generics.md).
 
 ## Function types
 
-A type can be a function type. Write the word `function`, a parameter list, `->`, and a return
+A type can be a function type. Write the word `fn`, a parameter list, `->`, and a return
 type. Labels are part of the type; defaults are not. There is no short `(Int) -> Int` form.
 
 ```nieve
-type Mapper = function(_ id: Int) -> Int;
+type Mapper = fn(_ id: Int) -> Int;
 
-function apply(_ action: Mapper, _ id: Int) -> Int {
+fn apply(_ action: Mapper, _ id: Int) -> Int {
     action(id)
 }
 ```
@@ -47,7 +47,7 @@ function apply(_ action: Mapper, _ id: Int) -> Int {
 ```nieve
 type Errors = NetworkError | Timeout;
 
-function parse(_ value: Int) -> Int throws NetworkError | Timeout {
+fn parse(_ value: Int) -> Int throws NetworkError | Timeout {
     value
 }
 ```
@@ -67,7 +67,7 @@ that the callable invokes it synchronously without letting it escape. Use `.Exac
 
 ```nieve
 #[contract::calls_in_place(action, count: .AtMostOnce)]
-function when_ready(_ ready: Bool, _ action: function() -> Unit) -> Unit {
+fn when_ready(_ ready: Bool, _ action: fn() -> Unit) -> Unit {
     if ready { action(); };
 }
 ```

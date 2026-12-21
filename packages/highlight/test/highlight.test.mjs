@@ -12,7 +12,7 @@ const textOf = (code, result, scope) =>
     .map((span) => code.slice(span.start, span.end));
 
 test('a source file has no errors and captures the declaration', async () => {
-  const code = `pub function main(_ args: Vec<String>) -> Unit {\n    let x = 1;\n    x\n}`;
+  const code = `pub fn main(_ args: Vec<String>) -> Unit {\n    let x = 1;\n    x\n}`;
   const result = await highlightNieve(code);
   assert.equal(result.hasError, false);
   assert.deepEqual(result.errors, []);
@@ -31,7 +31,7 @@ test('an expression is parsed inside a function body', async () => {
 });
 
 test('interpolation splits the string around the hole', async () => {
-  const code = `function in_pattern(_ s: String) -> Int {\n    match s {\n        "a \\(1)" -> 1,\n        _ -> 0,\n    }\n}`;
+  const code = `fn in_pattern(_ s: String) -> Int {\n    match s {\n        "a \\(1)" -> 1,\n        _ -> 0,\n    }\n}`;
   const result = await highlightNieve(code);
   assert.equal(result.hasError, false);
   const hole = code.indexOf('\\(1)');
@@ -49,7 +49,7 @@ test('a char literal with an escape highlights the rest of the line', async () =
 });
 
 test('comments and operators are captured', async () => {
-  const code = `// a comment\nfunction f(_ x: Int) -> Int throws FsError {\n    x\n}`;
+  const code = `// a comment\nfn f(_ x: Int) -> Int throws FsError {\n    x\n}`;
   const result = await highlightNieve(code);
   assert.equal(result.hasError, false);
   assert.equal(scopeAt(result, 0), 'comment');
@@ -58,17 +58,17 @@ test('comments and operators are captured', async () => {
 });
 
 test('non-ASCII text keeps offsets aligned', async () => {
-  const code = `// arrow → here\nfunction f(_ x: Int) -> Int { x }`;
+  const code = `// arrow → here\nfn f(_ x: Int) -> Int { x }`;
   const result = await highlightNieve(code);
   assert.equal(result.hasError, false);
   const comment = result.lines[0];
   assert.equal(comment.text, '// arrow → here');
   assert.deepEqual(comment.spans, [{ start: 0, end: comment.text.length, scope: 'comment' }]);
-  assert.equal(result.lines[1].text, 'function f(_ x: Int) -> Int { x }');
+  assert.equal(result.lines[1].text, 'fn f(_ x: Int) -> Int { x }');
 });
 
 test('attribute paths are captured', async () => {
-  const code = `#[meta::doc(#:md("hello"))]\npub function main() -> Unit {}`;
+  const code = `#[meta::doc(#:md("hello"))]\npub fn main() -> Unit {}`;
   const result = await highlightNieve(code);
   assert.equal(result.hasError, false);
   assert.equal(scopeAt(result, code.indexOf('meta')), 'attribute');

@@ -3,6 +3,6 @@ struct Point {
     y: Int,
 }
 
-function sample(_ point: Point) -> Int {
+fn sample(_ point: Point) -> Int {
     point.x
 }

@@ -11,6 +11,6 @@ struct Chunk {
     }
 }
 
-function sample() -> Chunk {
+fn sample() -> Chunk {
     Chunk(start: 0, end: 16)
 }

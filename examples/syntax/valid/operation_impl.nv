@@ -5,15 +5,15 @@ struct Image {
 }
 
 impl resize for Image {
-    function resize(self, width pixels: Int = 600) -> Image {
+    fn resize(self, width pixels: Int = 600) -> Image {
         Image(width: pixels)
     }
 
-    function resize(self, square size: Int) -> Image {
+    fn resize(self, square size: Int) -> Image {
         Image(width: size)
     }
 }
 
-function thumbnail(_ image: Image) -> Image {
+fn thumbnail(_ image: Image) -> Image {
     image |> resize(square: 25)
 }

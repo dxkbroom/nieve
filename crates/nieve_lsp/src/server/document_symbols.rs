@@ -191,8 +191,8 @@ mod tests {
     fn document_symbols_nest_functions_and_parameters() {
         let uri = "file:///document_symbols.nv";
         let text = "\
-function greet(name: Text, _ times: Int) -> Text { name }
-function answer() -> Int { 42 }";
+fn greet(name: Text, _ times: Int) -> Text { name }
+fn answer() -> Int { 42 }";
         let documents = open(uri, text);
 
         let nested = respond(request(uri), &documents, true)
@@ -203,33 +203,33 @@ function answer() -> Int { 42 }";
             json!([
                 {
                     "name": "greet",
-                    "detail": "function greet(name: Text, _ times: Int) -> Text",
+                    "detail": "fn greet(name: Text, _ times: Int) -> Text",
                     "kind": 12,
-                    "range": range(0, 0, 57),
-                    "selectionRange": range(0, 9, 14),
+                    "range": range(0, 0, 51),
+                    "selectionRange": range(0, 3, 8),
                     "children": [
                         {
                             "name": "name",
                             "detail": "Text",
                             "kind": 13,
-                            "range": range(0, 15, 25),
-                            "selectionRange": range(0, 15, 19),
+                            "range": range(0, 9, 19),
+                            "selectionRange": range(0, 9, 13),
                         },
                         {
                             "name": "times",
                             "detail": "Int",
                             "kind": 13,
-                            "range": range(0, 27, 39),
-                            "selectionRange": range(0, 29, 34),
+                            "range": range(0, 21, 33),
+                            "selectionRange": range(0, 23, 28),
                         },
                     ],
                 },
                 {
                     "name": "answer",
-                    "detail": "function answer() -> Int",
+                    "detail": "fn answer() -> Int",
                     "kind": 12,
-                    "range": range(1, 0, 31),
-                    "selectionRange": range(1, 9, 15),
+                    "range": range(1, 0, 25),
+                    "selectionRange": range(1, 3, 9),
                 },
             ])
         );
@@ -243,24 +243,24 @@ function answer() -> Int { 42 }";
                 {
                     "name": "greet",
                     "kind": 12,
-                    "location": { "uri": uri, "range": range(0, 0, 57) },
+                    "location": { "uri": uri, "range": range(0, 0, 51) },
                 },
                 {
                     "name": "name",
                     "kind": 13,
-                    "location": { "uri": uri, "range": range(0, 15, 25) },
+                    "location": { "uri": uri, "range": range(0, 9, 19) },
                     "containerName": "greet",
                 },
                 {
                     "name": "times",
                     "kind": 13,
-                    "location": { "uri": uri, "range": range(0, 27, 39) },
+                    "location": { "uri": uri, "range": range(0, 21, 33) },
                     "containerName": "greet",
                 },
                 {
                     "name": "answer",
                     "kind": 12,
-                    "location": { "uri": uri, "range": range(1, 0, 31) },
+                    "location": { "uri": uri, "range": range(1, 0, 25) },
                 },
             ])
         );

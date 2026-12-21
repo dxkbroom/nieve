@@ -130,7 +130,7 @@ module.exports = grammar({
     trait_parents: $ => nonemptyCommaList($.type_name),
 
     trait_method: $ => seq(
-      repeat($._outer_annotation), 'function', field('name', $._identifier),
+      repeat($._outer_annotation), 'fn', field('name', $._identifier),
       optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list), '->', field('return_type', $.type_name),
       optional($._effect_clause), optional(field('requires', $.requires_clause)),
@@ -160,7 +160,7 @@ module.exports = grammar({
 
     function_declaration: $ => seq(
       repeat($._outer_annotation), optional(field('visibility', 'pub')),
-      field('kind', choice('function', 'literal', 'loader', 'searcher')),
+      field('kind', choice('fn', 'literal', 'loader', 'searcher')),
       field('name', $._identifier), optional(field('type_parameters', alias($.callable_parameters, $.type_parameters))),
       field('parameters', $.parameter_list),
       '->', field('return_type', $.type_name),
@@ -251,7 +251,7 @@ module.exports = grammar({
       prec.dynamic(-1, $.effect_application),
       prec.left(1, seq(field('left', $.type_name), '|', field('right', $.type_name))),
       prec.right(2, seq(
-        repeat($._outer_annotation), 'function',
+        repeat($._outer_annotation), 'fn',
         field('parameters', $.parameter_list),
         '->',
         field('return_type', $.type_name),
@@ -316,7 +316,7 @@ module.exports = grammar({
     // Keep a partial callable type from consuming the next function declaration.
     incomplete_callable_binding: $ => prec.right(seq(
       field('mutability', choice('let', 'var')), field('binding', $._identifier), ':',
-      field('incomplete_type', 'function'), '(', commaList($._binding_type_parameter),
+      field('incomplete_type', 'fn'), '(', commaList($._binding_type_parameter),
     )),
 
     _binding_type_parameter: $ => seq(

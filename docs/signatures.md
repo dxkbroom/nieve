@@ -6,14 +6,14 @@ algorithm below are candidates, not implemented language behavior.
 
 ## 1. Established foundation
 
-The original callable source establishes a common function-like declaration grammar for `function`,
+The original callable source establishes a common function-like declaration grammar for `fn`,
 `attribute`, `loader`, and `searcher`; `macro` remains proposed. Overloading by arity, argument
 labels, types and generic constraints is core. Runtime value guards are distinct from static
 selection. The expanded callable source adds expression blocks, pipelines and semantic tooling. This
 document retains those commitments and develops the previously open questions rather than replacing
 them.
 
-Partial application and composition derive a `function(...)` type without a new declaration. Hover
+Partial application and composition derive a `fn(...)` type without a new declaration. Hover
 shows that type; see [callables](callables.md#derived-signatures). Defaults remain omitted from the
 type even when a remaining defaulted parameter may still be left off at a later call.
 
@@ -22,8 +22,8 @@ type even when a remaining defaulted parameter may still be left off at a later 
 Preferred Swift-inspired grammar:
 
 ```nieve
-function connect(host: String, port: Int = 443) -> Connection { /* ... */ }
-function repeat<T>(_ value: T, times count: Int) -> List<T>
+fn connect(host: String, port: Int = 443) -> Connection { /* ... */ }
+fn repeat<T>(_ value: T, times count: Int) -> List<T>
 when T: Clone { /* ... */ }
 
 connect(host: "example.org");
@@ -110,15 +110,15 @@ must not silently select a different implementation.
 Examples:
 
 ```nieve
-function format(_ value: Int) -> String { /* ... */ }
-function format(_ value: String, width: Int = 80) -> String { /* ... */ }
+fn format(_ value: Int) -> String { /* ... */ }
+fn format(_ value: String, width: Int = 80) -> String { /* ... */ }
 format(42);
 format("hello", width: 20);
 ```
 
 ```nieve
-function open(path: Path, mode: Mode = .Read) -> File { /* ... */ }
-function open(path: Path, encoding: Encoding = .Utf8) -> TextFile { /* ... */ }
+fn open(path: Path, mode: Mode = .Read) -> File { /* ... */ }
+fn open(path: Path, encoding: Encoding = .Utf8) -> TextFile { /* ... */ }
 open(path: path); // ambiguous: both accept the same call shape
 open(path: path, mode: .Read); // resolves File overload
 ```
@@ -133,11 +133,11 @@ a callable reference; do not introduce return-only overload families by implicat
 ## 5. Guards versus constraints
 
 ```nieve
-function classify(_ value: Int) -> String
+fn classify(_ value: Int) -> String
 when less_than(value, 0) { "negative" }
-function classify(_ value: Int) -> String
+fn classify(_ value: Int) -> String
 when equals(value, 0) { "zero" }
-function classify(_ value: Int) -> String
+fn classify(_ value: Int) -> String
 when greater_than(value, 0) { "positive" }
 ```
 
@@ -165,17 +165,17 @@ where T: Clone { (value.clone(), value) }
 ## 6. Rich callable types
 
 `Function<A, B>` is inadequate as the canonical surface representation: labels, generic binders and
-effects matter. A function type reuses a bodyless signature with the word `function`. Parentheses
+effects matter. A function type reuses a bodyless signature with the word `fn`. Parentheses
 are a parameter list, not grouping. There is no short `(Int) -> Int` form.
 
 External labels are part of the type. Local binding names are not. Defaults are not part of the
-type: `connect(host: String, port: Int = 443)` inhabits `function(host: String, port: Int) -> ...`.
+type: `connect(host: String, port: Int = 443)` inhabits `fn(host: String, port: Int) -> ...`.
 Calling the original declaration may omit `port`; calling through a function value must pass every
 slot the type lists.
 
 ```nieve
-type Connector = function(host: String, port: Int) -> Connection throws NetworkError;
-type Transform<T, U> = function(_ value: T) -> U;
+type Connector = fn(host: String, port: Int) -> Connection throws NetworkError;
+type Transform<T, U> = fn(_ value: T) -> U;
 type Errors = NetworkError | Timeout;
 ```
 
@@ -185,7 +185,7 @@ rank, instantiation and ABI support are open. Suspension syntax is also open; a 
 track it independently of whether calls require `await`.
 
 ```nieve
-function connect(host: String, port: Int = 443) -> Connection throws NetworkError {
+fn connect(host: String, port: Int = 443) -> Connection throws NetworkError {
     // ...
 }
 
@@ -203,8 +203,8 @@ let result = f("example.org", 443)
 ```
 
 ```nieve
-function connect(host: String, port: Int = 443) -> String { host }
-let f: function(host: String, port: Int) -> String = connect;
+fn connect(host: String, port: Int = 443) -> String { host }
+let f: fn(host: String, port: Int) -> String = connect;
 let result = f(host: "example.org", port: 443);
 ```
 
@@ -270,14 +270,14 @@ invalidation.
 ## 10. Variadics, evaluation conventions and generic invocation (new preferred directions)
 
 ```nieve
-function sum(_ values: variadic Int) -> Int;
-function and(_ conditions: variadic lazy Bool) -> Bool;
-function repeat(times count: Int, _ body: deferred Unit) -> Unit;
+fn sum(_ values: variadic Int) -> Int;
+fn and(_ conditions: variadic lazy Bool) -> Bool;
+fn repeat(times count: Int, _ body: deferred Unit) -> Unit;
 ```
 
 Cardinality and evaluation are independent signature dimensions. `T` is eager; `deferred T`
 implicitly wraps an expression in a repeatedly invocable thunk; `lazy T` wraps it in a memoized
-thunk; `function() -> T` requires an explicit callable. In the body, deferred and lazy arguments are
+thunk; `fn() -> T` requires an explicit callable. In the body, deferred and lazy arguments are
 invoked with `value()`, never implicitly forced by reading the binding. See `bindings.md` for
 failure, cancellation and concurrency policies. These conventions are caller-visible type
 information. Reject overloads that differ solely in evaluation convention initially: otherwise
@@ -285,7 +285,7 @@ selection itself could determine whether an argument runs. Do not force an expre
 candidate discovery.
 
 ```nieve
-function transform(inputs: variadic Path, outputs: variadic Path,
+fn transform(inputs: variadic Path, outputs: variadic Path,
     overwrite: Bool = false) -> Unit;
 transform(inputs: "a.txt", "b.txt", outputs: "a.json", "b.json");
 ```
@@ -332,7 +332,7 @@ sum(*values)
 ```
 
 ```typescript
-function pack<T extends unknown[]>(...values: T): T { return values; }
+fn pack<T extends unknown[]>(...values: T): T { return values; }
 const values = pack(42, "snow", true);
 ```
 
@@ -350,7 +350,7 @@ Take implicit thunk construction and explicit invocation in the callee, not Scal
 on read. Lazy memoization is a separate convention, not an inherent property of autoclosures.
 
 Generic invocation uses `decode<User>(source)`, and declarations put type parameters after the name,
-as in `function decode<T>`. Nieve uses named comparisons. Calls and type positions accept nested
+as in `fn decode<T>`. Nieve uses named comparisons. Calls and type positions accept nested
 generic applications. Specialized callable references without a call and compile-time generic
 arguments remain proposals.
 
@@ -374,13 +374,13 @@ and constraints are unresolved. `when` may constrain kinds (e.g. E: NonSuspendin
 declaring effect variables implicitly.
 
 ```text
-function provide<T, requirements R, effect E>(
+fn provide<T, requirements R, effect E>(
     _ context: Context<R>,
-    _ action: function() -> T effects E,
+    _ action: fn() -> T effects E,
 ) -> T
 effects satisfy(E, R);
 
-function try<T, effect E>(
+fn try<T, effect E>(
     _ action: deferred T effects E,
 ) -> Result<T, errors_of(E)>
 effects without_errors(E);
@@ -399,12 +399,12 @@ two-argument finalizers of using). Constraint grammar for Finalizable and effect
 implementation remain open. See effects.md and resources.md.
 
 ```text
-function load_report() {
+fn load_report() {
     benchmark { repository().generate_report() }
 }
 
 // Inferred (assuming benchmark uses clock and logger):
-// suspend function load_report() -> Report
+// suspend fn load_report() -> Report
 // throws RepositoryError
 // requires repository, clock, logger;
 ```

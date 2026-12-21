@@ -1,4 +1,4 @@
-"function" @keyword.function
+"fn" @keyword.function
 ["attribute" "literal" "loader" "searcher"] @keyword.function
 "let" @keyword
 "var" @keyword

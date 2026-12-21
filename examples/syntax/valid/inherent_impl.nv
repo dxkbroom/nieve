@@ -3,7 +3,7 @@ struct User {
 }
 
 impl User {
-    function display_name(self) -> String {
+    fn display_name(self) -> String {
         self.name
     }
 }

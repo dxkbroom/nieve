@@ -3,17 +3,17 @@ pub struct Counter {
 }
 
 impl Counter {
-    function increment(var self) -> Unit {
+    fn increment(var self) -> Unit {
         self.count = add(self.count, 1);
     }
 
-    function increment_twice(var self) -> Unit {
+    fn increment_twice(var self) -> Unit {
         self.increment();
         Counter::increment(&self);
     }
 }
 
-function count() -> Int {
+fn count() -> Int {
     var counter = Counter();
     counter.increment_twice();
     counter.count

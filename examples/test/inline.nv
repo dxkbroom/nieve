@@ -2,12 +2,12 @@
 #![scope::import(nv::test, types: [Scope])]
 
 #[fixture(scope: .File)]
-function config() -> Int {
+fn config() -> Int {
     9000
 }
 
 #[test]
-function reads_config() -> Unit {
+fn reads_config() -> Unit {
     check(true);
     assert(true)
 }

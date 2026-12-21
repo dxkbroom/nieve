@@ -9,7 +9,7 @@ Nieve programs.
 #![scope::import(engine::entities, types: [Player])]
 
 #[engine::on_event("player.joined")]
-function player_joined(player: Player) {
+fn player_joined(player: Player) {
     spawn(player)
 }
 ```
@@ -53,7 +53,7 @@ pub struct Player {
     name: String,
 }
 
-pub function spawn(_ player: Player) -> Int;
+pub fn spawn(_ player: Player) -> Int;
 ```
 
 A registered host package can request compiler permissions in a top-level `package.nv`, with
@@ -111,12 +111,12 @@ grants and native dispatch. See [capabilities](capabilities.md), [requirements](
 [context](context.md).
 
 ```text
-function find_user(_ id: Int) -> Option<User> {
+fn find_user(_ id: Int) -> Option<User> {
     replica_database().find_user(id)
 }
 
 // Inferred:
-// suspend function find_user(_ id: Int) -> Option<User>
+// suspend fn find_user(_ id: Int) -> Option<User>
 // throws DatabaseError
 // requires replica_database;
 ```
@@ -217,7 +217,7 @@ Ratatui and reads events, returns encoded values. The guest retains logical stat
 continuation.
 
 ```text
-function main() -> Unit {
+fn main() -> Unit {
     var count = 0;
     while true {
         terminal().draw(counter_view(count));

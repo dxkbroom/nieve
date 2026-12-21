@@ -1,7 +1,7 @@
-function connect(host: String, port: Int) -> Int {
+fn connect(host: String, port: Int) -> Int {
     1
 }
 
-function run() -> Int {
+fn run() -> Int {
     "localhost" |> connect(port: 8080)
 }

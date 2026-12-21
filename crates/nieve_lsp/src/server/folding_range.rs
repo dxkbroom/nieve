@@ -56,7 +56,7 @@ mod tests {
     #[test]
     fn folding_ranges_cover_code_and_comment_runs() {
         let text = "\
-function choose(
+fn choose(
     first: Int,
 ) -> Int {
     first

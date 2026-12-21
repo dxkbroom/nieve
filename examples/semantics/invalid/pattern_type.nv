@@ -1,4 +1,4 @@
-function classify(_ ready: Bool) -> Int {
+fn classify(_ ready: Bool) -> Int {
     match ready {
         () -> 1,
         _ -> 0,

@@ -52,18 +52,18 @@ before declarations in the file that uses it. Paths start at the package's `src/
 // src/main.nv
 #![scope::import(network::ports, members: [https_port])]
 
-function listener_port() -> Int {
+fn listener_port() -> Int {
     https_port()
 }
 ```
 
 ```nieve
 // src/network/ports.nv
-pub function http_port() -> Int {
+pub fn http_port() -> Int {
     80
 }
 
-pub function https_port() -> Int {
+pub fn https_port() -> Int {
     443
 }
 ```
@@ -198,8 +198,8 @@ struct Option {
     value: Int,
 }
 
-function local(_ value: Option) -> Int { value.value }
-function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> { value }
+fn local(_ value: Option) -> Int { value.value }
+fn bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> { value }
 ```
 
 Hover shows which declaration a name resolved to. A bundled type shows its `nv::` path, and a

@@ -360,7 +360,7 @@ mod tests {
                     #![scope::import(config, types: [Request])]
                     #![scope::import(config, as: Config)]
                     #[note()]
-                    function main(_ request: Request) -> Int { Config::port(port()) }
+                    fn main(_ request: Request) -> Int { Config::port(port()) }
                 "#},
                 ),
                 (
@@ -369,8 +369,8 @@ mod tests {
                     pub struct Record {}
                     pub type Request = Record;
                     pub attribute note();
-                    pub function port() -> Int { 80 }
-                    pub function port(_ fallback: Int) -> Int { fallback }
+                    pub fn port() -> Int { 80 }
+                    pub fn port(_ fallback: Int) -> Int { fallback }
                 "#},
                 ),
             ],
@@ -427,17 +427,17 @@ mod tests {
                     "/app/src/main.nv",
                     "#![scope::import(tools::names, members: [open, hidden, missing, clash])]
 #![scope::import(missing, members: [open])]
-function main() -> Int { open(1) }
-function clash() -> Int { 0 }
-function other() -> Int { unselected() }",
+fn main() -> Int { open(1) }
+fn clash() -> Int { 0 }
+fn other() -> Int { unselected() }",
                 ),
-                ("/app/src/sibling.nv", "function main() -> Int { open(1) }"),
+                ("/app/src/sibling.nv", "fn main() -> Int { open(1) }"),
                 (
                     "/app/src/tools/names.nv",
-                    "pub function open(_ value: Int) -> Int { value }
-function hidden() -> Int { 0 }
-pub function clash() -> Int { 0 }
-pub function unselected() -> Int { 0 }",
+                    "pub fn open(_ value: Int) -> Int { value }
+fn hidden() -> Int { 0 }
+pub fn clash() -> Int { 0 }
+pub fn unselected() -> Int { 0 }",
                 ),
             ],
             "/app",
@@ -460,8 +460,8 @@ pub function unselected() -> Int { 0 }",
     fn resolves_workspace_dependencies_from_in_memory_manifests() {
         let app = "#![scope::import(shapes::area, members: [square])]
 
-function main() -> Int { square(3) }";
-        let area = "pub function square(_ side: Int) -> Int { side * side }";
+fn main() -> Int { square(3) }";
+        let area = "pub fn square(_ side: Int) -> Int { side * side }";
         // None of these paths exist: every package fact comes from the manifests.
         let codes = |app_manifest: &str| {
             let analyzed = Analyzed::package(

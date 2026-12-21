@@ -168,22 +168,22 @@ subject to a tooling-phase execution contract. These are Nieve abstractions rath
 exact LSP wire types.
 
 ```text
-pub function complete(_ request: CompletionRequest)
+pub fn complete(_ request: CompletionRequest)
     -> List<CompletionItem>;
 
-pub function hover(_ request: HoverRequest)
+pub fn hover(_ request: HoverRequest)
     -> Option<Hover>;
 
-pub function definition(_ request: DefinitionRequest)
+pub fn definition(_ request: DefinitionRequest)
     -> List<Location>;
 
-pub function diagnose(_ request: DiagnosticRequest)
+pub fn diagnose(_ request: DiagnosticRequest)
     -> List<Diagnostic>;
 
-pub function format(_ request: FormattingRequest)
+pub fn format(_ request: FormattingRequest)
     -> List<TextEdit>;
 
-pub function code_actions(_ request: CodeActionRequest)
+pub fn code_actions(_ request: CodeActionRequest)
     -> List<CodeAction>;
 ```
 
@@ -193,7 +193,7 @@ requirements, rather than erase arbitrary callback effects.
 
 ```text
 // Alternative schema-aware callback sketch.
-pub function complete(_ request: CompletionRequest)
+pub fn complete(_ request: CompletionRequest)
     -> List<CompletionItem>
 requires database_schema;
 ```

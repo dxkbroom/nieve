@@ -1,5 +1,5 @@
 #![scope::import(network::ports,members: [https_port] )]
 
-function listener_port() -> Int {
+fn listener_port() -> Int {
     https_port()
 }

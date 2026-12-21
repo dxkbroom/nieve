@@ -23,13 +23,13 @@ pub const WIDTH: Int = 4;
 #[mark("implementation")]
 impl Tile {
     #[mark("method")]
-    function size(_ self: Tile) -> Int { self.width }
+    fn size(_ self: Tile) -> Int { self.width }
 }
 
 #[mark("function")]
-function twice(#[mark("parameter")] _ width: Int) -> Int {
+fn twice(#[mark("parameter")] _ width: Int) -> Int {
     #[mark("statement")]
-    let scale: function(_ value: Int) -> Int =
+    let scale: fn(_ value: Int) -> Int =
         #[mark("lambda")] { #[mark("lambda parameter")] _ value: Int -> add(value, value) };
     match scale(width) {
         #[mark("match arm")] 0 -> WIDTH,

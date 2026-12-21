@@ -1,1 +1,1 @@
-function run() -> Unit effects Unknown { () }
+fn run() -> Unit effects Unknown { () }

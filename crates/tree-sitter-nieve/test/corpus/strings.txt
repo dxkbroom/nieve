@@ -112,7 +112,7 @@ const F = Digest b"ok";
 An unterminated string ends at its line
 ================================================================================
 
-function f() -> String {
+fn f() -> String {
     "open
 }
 

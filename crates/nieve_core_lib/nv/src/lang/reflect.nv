@@ -16,27 +16,27 @@ pub struct Variant {
 }
 
 #[compiler::intrinsic("reflect.fields")]
-pub function fields<T>() -> Vec<Field>;
+pub fn fields<T>() -> Vec<Field>;
 
 #[compiler::intrinsic("reflect.variants")]
-pub function variants<T>() -> Vec<Variant>;
+pub fn variants<T>() -> Vec<Variant>;
 
 #[compiler::intrinsic("reflect.attributes")]
-pub function attributes<A>(of item: TypeRef) -> Vec<A>;
+pub fn attributes<A>(of item: TypeRef) -> Vec<A>;
 
 #[meta::doc(#:md("The attributes of type `A` on a field, such as `#[debug::redact]`."))]
 #[compiler::intrinsic("reflect.field_attributes")]
-pub function field_attributes<A>(of field: Field) -> Vec<A>;
+pub fn field_attributes<A>(of field: Field) -> Vec<A>;
 
 #[meta::doc(#:md("The name of `T` without its type arguments, such as `Option`."))]
 #[compiler::intrinsic("reflect.type_name")]
-pub function type_name<T>() -> String;
+pub fn type_name<T>() -> String;
 
 #[compiler::intrinsic("reflect.items_with")]
-pub function items_with<A>() -> Vec<TypeRef>;
+pub fn items_with<A>() -> Vec<TypeRef>;
 
 #[compiler::intrinsic("reflect.get")]
-pub function get<T>(_ value: T, _ field: Field) -> Any;
+pub fn get<T>(_ value: T, _ field: Field) -> Any;
 
 #[compiler::intrinsic("reflect.is_variant")]
-pub function is_variant<T>(_ value: T, _ variant: Variant) -> Bool;
+pub fn is_variant<T>(_ value: T, _ variant: Variant) -> Bool;

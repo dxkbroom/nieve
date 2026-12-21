@@ -3,4 +3,4 @@ attribute fields() -> Vec<nv::lang::reflect::Field> {
 }
 
 #[fields]
-function describe() -> Unit {}
+fn describe() -> Unit {}

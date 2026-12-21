@@ -5,4 +5,4 @@ struct Estimate {
 attribute estimate(_ value: Int);
 
 #[estimate(Estimate(total: 12).total)]
-function conduct() -> Int { 12 }
+fn conduct() -> Int { 12 }

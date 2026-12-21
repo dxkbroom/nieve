@@ -3,7 +3,7 @@
 #![scope::import(sys::time, members: [now, monotonic, sleep])]
 #![scope::import(sys::random, members: [seed, int, float])]
 
-function main() -> Unit {
+fn main() -> Unit {
     println(now());
     println(monotonic());
     sleep(1);

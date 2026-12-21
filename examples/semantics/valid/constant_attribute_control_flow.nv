@@ -10,4 +10,4 @@ attribute estimate(_ value: Int);
         _ -> 0,
     }
 })]
-function conduct() -> Int { 12 }
+fn conduct() -> Int { 12 }

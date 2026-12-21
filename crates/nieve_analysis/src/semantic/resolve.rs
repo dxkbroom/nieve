@@ -6376,7 +6376,7 @@ impl SemanticModel {
     }
 
     /// A payload variant used where a matching function type is expected becomes a
-    /// constructor function, such as `Option::Some` as `function(_ value: T) -> Option<T>`.
+    /// constructor function, such as `Option::Some` as `fn(_ value: T) -> Option<T>`.
     fn variant_as_function(
         &mut self,
         name: &Text,
@@ -7793,7 +7793,7 @@ fn effect_signature(
             String::new()
         };
         format!(
-            "{visibility}function {name}{generics}({params}) -> {}",
+            "{visibility}fn {name}{generics}({params}) -> {}",
             render_type(target.return_type.as_ref())
         )
     };
@@ -8687,7 +8687,7 @@ fn needs_collection_context(expression: &Expr) -> bool {
 }
 
 /// Whether a bare name is a payload enum variant that may become a function value once the
-/// expected `function(...)` type is known.
+/// expected `fn(...)` type is known.
 fn payload_variant_name(name: &str, scope: Scope<'_>) -> bool {
     let Some((owner_name, variant_name)) = name.rsplit_once("::") else {
         return false;
@@ -8778,7 +8778,7 @@ mod tests {
             struct Token {}
             impl nv::op::Flag for Token {}
 
-            function test(_ token: Token) -> Bool {
+            fn test(_ token: Token) -> Bool {
                 token.flag()
             }
         "#};
@@ -8788,12 +8788,12 @@ mod tests {
                 formatdoc! {r#"
                     {text}
                     pub trait Flag {{
-                        function flag(self) -> Bool;
+                        fn flag(self) -> Bool;
                     }}
 
                     #[derive::template]
                     impl<T> Flag for T {{
-                        function flag(self) -> Bool {{ true }}
+                        fn flag(self) -> Bool {{ true }}
                     }}
                 "#}
             } else {
@@ -8813,8 +8813,8 @@ mod tests {
         );
         analyzed.edit_bundled(|text| {
             text.replace(
-                "function flag(self) -> Bool { true }",
-                "function flag(self) -> Bool { 0 }",
+                "fn flag(self) -> Bool { true }",
+                "fn flag(self) -> Bool { 0 }",
             )
         });
         let diagnostics = analyzed.diagnostics();
@@ -8869,11 +8869,11 @@ mod tests {
         let source = indoc! {r#"
             #![scope::import(nv::collections, types: [OpaqueToken])]
 
-            function same<T>(_ input: OpaqueToken<T>) -> OpaqueToken<T> {
+            fn same<T>(_ input: OpaqueToken<T>) -> OpaqueToken<T> {
                 input
             }
 
-            function use_token(_ input: OpaqueToken<Int>) -> OpaqueToken<Int> {
+            fn use_token(_ input: OpaqueToken<Int>) -> OpaqueToken<Int> {
                 same(input)
             }
         "#};
@@ -8904,18 +8904,18 @@ mod tests {
     }
     #[test]
     fn infers_and_forwards_scoped_type_parameters() {
-        let source = "function select<T, U>(_ primary: T, _ context: U) -> T { primary }
-function carry<T>(_ input: T) -> T {
+        let source = "fn select<T, U>(_ primary: T, _ context: U) -> T { primary }
+fn carry<T>(_ input: T) -> T {
     let confirmed: T = select<T, Int>(input, 1);
     confirmed
 }
-function departure(_ seal: Bool) -> Bool { carry(seal) }";
+fn departure(_ seal: Bool) -> Bool { carry(seal) }";
         let diagnostics = check(source);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let analyzed = Analyzed::source(source);
         let callee = source.rfind("carry(seal)").unwrap();
         let symbol = analyzed.symbol_at(callee).unwrap();
-        assert_eq!(symbol.signature, "function carry(_ input: Bool) -> Bool");
+        assert_eq!(symbol.signature, "fn carry(_ input: Bool) -> Bool");
         let type_use = source.find("select<T, Int>").unwrap() + "select<".len();
         let type_parameter = analyzed.symbol_at(type_use).unwrap();
         assert_eq!(
@@ -8926,7 +8926,7 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
 
     #[test]
     fn explains_generic_call_failures_at_the_conflict() {
-        let header = "function verify<T>(reported _reported: T, verified: T) -> T { verified }";
+        let header = "fn verify<T>(reported _reported: T, verified: T) -> T { verified }";
         let cases = [
             (
                 "verify(reported: 4, verified: seal)",
@@ -8950,7 +8950,7 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
         for (body, code, message, span) in cases {
             let source = formatdoc! {r#"
                 {header}
-                function release(_ seal: Bool) -> Int {{ {body} }}"#};
+                fn release(_ seal: Bool) -> Int {{ {body} }}"#};
             let diagnostics = check(&source);
             assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
             assert_eq!(diagnostics[0].code, code);
@@ -8958,17 +8958,17 @@ function departure(_ seal: Bool) -> Bool { carry(seal) }";
             assert_eq!(&source[diagnostics[0].span.clone()], span);
         }
         let unresolved = indoc! {r#"
-                function read<T>() -> T { read<T>() }
-                function report() -> Int { read() }"#};
+                fn read<T>() -> T { read<T>() }
+                fn report() -> Int { read() }"#};
         assert_eq!(check(unresolved)[0].code, Code::CannotInferTypeArgument);
         assert!(check(&unresolved.replace("{ read() }", "{ read<Int>() }")).is_empty());
     }
 
     #[test]
     fn generic_candidates_preserve_overload_ambiguity() {
-        let source = "function read<T>(_ value: T) -> T { value }
-function read(_ value: Int) -> Int { value }
-function report() -> Int { read(1) }";
+        let source = "fn read<T>(_ value: T) -> T { value }
+fn read(_ value: Int) -> Int { value }
+fn report() -> Int { read(1) }";
         assert_eq!(check(source)[0].code, Code::AmbiguousCall);
         assert!(check(&source.replace("read(1)", "read<Int>(1)")).is_empty());
     }
@@ -9008,7 +9008,7 @@ function report() -> Int { read(1) }";
             ("Int", "let result = 1; result;", Some(Code::ReturnType)),
         ];
         for (ty, body, expected) in cases {
-            let source = format!("function example() -> {ty} {{ {body} }}");
+            let source = format!("fn example() -> {ty} {{ {body} }}");
             let diagnostics = check(&source);
             let codes: Vec<_> = diagnostics
                 .iter()
@@ -9020,9 +9020,9 @@ function report() -> Int { read(1) }";
 
     #[test]
     fn comments_end_at_the_line_boundary() {
-        let valid = "// first\r\nfunction f() -> Int { let n = // initializer\r\n1; n } // at EOF";
+        let valid = "// first\r\nfn f() -> Int { let n = // initializer\r\n1; n } // at EOF";
         assert!(check(valid).is_empty());
-        let invalid = "function f() -> Int { /* comment */ 1 }";
+        let invalid = "fn f() -> Int { /* comment */ 1 }";
         assert!(
             check(invalid)
                 .iter()
@@ -9032,7 +9032,7 @@ function report() -> Int { read(1) }";
 
     #[test]
     fn rejects_local_rename_that_would_capture_another_binding() {
-        let source = "function f(_ input: Int) -> Int { let local = input; input; local }";
+        let source = "fn f(_ input: Int) -> Int { let local = input; input; local }";
         let analyzed = Analyzed::source(source);
         let offset = source.rfind("local").unwrap();
         assert!(analyzed.rename(offset, "input").is_none());
@@ -9041,10 +9041,7 @@ function report() -> Int { read(1) }";
 
     #[test]
     fn completes_locals_when_the_closing_brace_is_missing() {
-        for header in [
-            "function f() -> Int",
-            "function f<T>(_ parameter: T) -> Int",
-        ] {
+        for header in ["fn f() -> Int", "fn f<T>(_ parameter: T) -> Int"] {
             for body in ["let named = 1; na", "let named = 1;\n    "] {
                 let source = format!("{header} {{ {body}");
                 let analyzed = Analyzed::source(&source);
@@ -9059,8 +9056,8 @@ function report() -> Int { read(1) }";
 
     #[test]
     fn resolves_functions_parameters_and_external_labels() {
-        let source = "function target(label value: Int) -> Int { value }
-function main() -> Int { target(label: 1) }";
+        let source = "fn target(label value: Int) -> Int { value }
+fn main() -> Int { target(label: 1) }";
         let analyzed = Analyzed::source(source);
         assert!(crate::test_support::diagnostics(source).is_empty());
 
@@ -9092,12 +9089,12 @@ function main() -> Int { target(label: 1) }";
     #[test]
     fn selects_overloads_by_labels_and_types() {
         let source = "\
-function choose(left: Int) -> Int { left }
-function choose(right: Int) -> Int { right }
-function wrap(_ value: Int) -> Int { value }
-function wrap(_ value: Bool) -> Bool { value }
-function main() -> Int { choose(left: 1) }
-function typed() -> Int { wrap(1) }";
+fn choose(left: Int) -> Int { left }
+fn choose(right: Int) -> Int { right }
+fn wrap(_ value: Int) -> Int { value }
+fn wrap(_ value: Bool) -> Bool { value }
+fn main() -> Int { choose(left: 1) }
+fn typed() -> Int { wrap(1) }";
         let analyzed = Analyzed::source(source);
         assert!(
             crate::test_support::diagnostics(source).is_empty(),
@@ -9117,7 +9114,7 @@ function typed() -> Int { wrap(1) }";
         assert!(symbol.signature.contains("left:"));
         assert!(!symbol.signature.contains("right:"));
 
-        let wrap_int = source.find("function wrap").unwrap() + "function ".len();
+        let wrap_int = source.find("fn wrap").unwrap() + "fn ".len();
         let wrap_call = source.find("wrap(1)").unwrap();
         assert_eq!(
             analyzed.references_at(wrap_call, true),
@@ -9127,12 +9124,12 @@ function typed() -> Int { wrap(1) }";
 
     #[test]
     fn reports_name_and_call_errors() {
-        let diagnostics = check("function main() -> Int { missing() }");
+        let diagnostics = check("fn main() -> Int { missing() }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::UnknownFunction);
         assert_eq!(diagnostics[0].message, "unknown function `missing`");
 
-        let diagnostics = check("function main() -> Int { missing }");
+        let diagnostics = check("fn main() -> Int { missing }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::UnknownName);
     }
@@ -9140,23 +9137,23 @@ function typed() -> Int { wrap(1) }";
     #[test]
     fn reports_argument_shape_errors() {
         let diagnostics = check(
-            "function one(_ value: Int) -> Int { value }
-             function main() -> Int { one() }",
+            "fn one(_ value: Int) -> Int { value }
+             fn main() -> Int { one() }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::ArgumentCount);
         assert_eq!(diagnostics[0].message, "expected 1 argument, found 0");
 
         let diagnostics = check(
-            "function one(value amount: Int) -> Int { amount }
-             function main() -> Int { one(other: 1) }",
+            "fn one(value amount: Int) -> Int { amount }
+             fn main() -> Int { one(other: 1) }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::ArgumentLabel);
 
         let diagnostics = check(
-            "function one(_ amount: Int) -> Int { amount }
-             function main() -> Int { one(value: 1) }",
+            "fn one(_ amount: Int) -> Int { amount }
+             fn main() -> Int { one(value: 1) }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::ArgumentLabel);
@@ -9165,17 +9162,17 @@ function typed() -> Int { wrap(1) }";
     #[test]
     fn reports_overload_selection_errors() {
         let diagnostics = check(
-            "function take(value: Int) -> Int { value }
-             function take(value: Bool) -> Bool { value }
-             function main() -> Int { take(other: 1) }",
+            "fn take(value: Int) -> Int { value }
+             fn take(value: Bool) -> Bool { value }
+             fn main() -> Int { take(other: 1) }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::NoMatch);
 
         let diagnostics = check(
-            "function take(_ value: Int) -> Int { value }
-             function take(_ value: Bool) -> Bool { value }
-             function main() -> Int { take(missing) }",
+            "fn take(_ value: Int) -> Int { value }
+             fn take(_ value: Bool) -> Bool { value }
+             fn main() -> Int { take(missing) }",
         );
         assert!(
             diagnostics
@@ -9194,17 +9191,17 @@ function typed() -> Int { wrap(1) }";
     #[test]
     fn reports_declaration_and_type_errors() {
         let diagnostics = check(
-            "function duplicate() -> Int { 1 }
-             function duplicate() -> Int { 2 }",
+            "fn duplicate() -> Int { 1 }
+             fn duplicate() -> Int { 2 }",
         );
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::DuplicateDeclaration);
 
-        let diagnostics = check("function main(_ value: Missing) -> Int { value }");
+        let diagnostics = check("fn main(_ value: Missing) -> Int { value }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::UnknownType);
 
-        let diagnostics = check("function main() -> String { 42 }");
+        let diagnostics = check("fn main() -> String { 42 }");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, Code::ReturnType);
     }

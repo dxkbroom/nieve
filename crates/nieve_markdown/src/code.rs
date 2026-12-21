@@ -104,17 +104,17 @@ mod tests {
         for source in [
             indoc! {r#"
                 trait Drawable {
-                    function draw(self) -> Unit;
+                    fn draw(self) -> Unit;
                 }
             "#},
             indoc! {r#"
                 impl Drawable for Icon {
-                    function draw(self) -> Unit { () }
+                    fn draw(self) -> Unit { () }
                 }
             "#},
             indoc! {r#"
                 impl nv::op::add for Money {
-                    function add(self, _ rhs: Money) -> Money { self }
+                    fn add(self, _ rhs: Money) -> Money { self }
                 }
             "#},
         ] {
@@ -129,7 +129,7 @@ mod tests {
         let lines = format(
             "nieve line-numbers title=\"sum.nv\"",
             indoc! {r#"
-                function sum() -> Int {
+                fn sum() -> Int {
                     1
                 }
             "#},
@@ -139,7 +139,7 @@ mod tests {
             text(&lines),
             [
                 "  ┌ sum.nv",
-                "  │ 1 │ function sum() -> Int {",
+                "  │ 1 │ fn sum() -> Int {",
                 "  │ 2 │     1",
                 "  │ 3 │ }",
                 "  └",

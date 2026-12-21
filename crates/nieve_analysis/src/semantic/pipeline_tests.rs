@@ -18,33 +18,33 @@ fn messages(source: &str) -> Vec<String> {
 #[test]
 fn insertion_topic_and_bare_stages_are_equivalent() {
     let prelude = indoc! {r#"
-        function transform(_ value: Int, _ a: Int, _ b: Int) -> Int { value }
-        function normalize(_ value: Int) -> Int { value }
-        function trim(_ value: String) -> String { value }
-        function lowercase(_ value: String) -> String { value }
-        function name_of(_ value: Int) -> Int { value }
+        fn transform(_ value: Int, _ a: Int, _ b: Int) -> Int { value }
+        fn normalize(_ value: Int) -> Int { value }
+        fn trim(_ value: String) -> String { value }
+        fn lowercase(_ value: String) -> String { value }
+        fn name_of(_ value: Int) -> Int { value }
     "#};
     assert!(
         codes(&format!(
-            "{prelude}\nfunction run(_ value: Int) -> Int {{ value |> transform(2, 3) }}"
+            "{prelude}\nfn run(_ value: Int) -> Int {{ value |> transform(2, 3) }}"
         ))
         .is_empty()
     );
     assert!(
         codes(&format!(
-            "{prelude}\nfunction run(_ value: Int) -> Int {{ value |> transform(2, $$, 3) }}"
+            "{prelude}\nfn run(_ value: Int) -> Int {{ value |> transform(2, $$, 3) }}"
         ))
         .is_empty()
     );
     assert!(
         codes(&format!(
-            "{prelude}\nfunction run(_ value: Int) -> Int {{ value |> normalize($$) }}"
+            "{prelude}\nfn run(_ value: Int) -> Int {{ value |> normalize($$) }}"
         ))
         .is_empty()
     );
     assert!(
         codes(&format!(
-            "{prelude}\nfunction run(_ value: String) -> String {{ value |> trim |> lowercase }}"
+            "{prelude}\nfn run(_ value: String) -> String {{ value |> trim |> lowercase }}"
         ))
         .is_empty()
     );
@@ -53,8 +53,8 @@ fn insertion_topic_and_bare_stages_are_equivalent() {
 #[test]
 fn labeled_first_parameter_rejects_insertion() {
     let source = indoc! {r#"
-        function connect(host: String, port: Int) -> Int { 1 }
-        function run() -> Int { "localhost" |> connect(port: 8080) }
+        fn connect(host: String, port: Int) -> Int { 1 }
+        fn run() -> Int { "localhost" |> connect(port: 8080) }
     "#};
     assert_eq!(codes(source), [Code::PipelineInsertion]);
     assert!(
@@ -66,8 +66,8 @@ fn labeled_first_parameter_rejects_insertion() {
     );
     assert!(
         codes(indoc! {r#"
-            function connect(host: String, port: Int) -> Int { 1 }
-            function run() -> Int { "localhost" |> connect(host: $$, port: 8080) }
+            fn connect(host: String, port: Int) -> Int { 1 }
+            fn run() -> Int { "localhost" |> connect(host: $$, port: 8080) }
         "#})
         .is_empty()
     );
@@ -77,9 +77,9 @@ fn labeled_first_parameter_rejects_insertion() {
 fn pipeline_input_is_a_value_used_once() {
     assert!(
         codes(indoc! {r#"
-            function load_user() -> Int { 1 }
-            function compare(_ left: Int, _ right: Int) -> Bool { true }
-            function run() -> Bool { load_user() |> compare($$, $$) }
+            fn load_user() -> Int { 1 }
+            fn compare(_ left: Int, _ right: Int) -> Bool { true }
+            fn run() -> Bool { load_user() |> compare($$, $$) }
         "#})
         .is_empty()
     );
@@ -90,13 +90,13 @@ fn existing_operation_pipelines_still_type_check() {
     let source = indoc! {r#"
         #![scope::import(nv::op, members: [multiply, concat, equals, get])]
         #![scope::import(nv::num, as: Numeric)]
-        function integer(_ value: Numeric::Int64) -> Int {
+        fn integer(_ value: Numeric::Int64) -> Int {
             value |> add(2) |> multiply(3)
         }
-        function text(_ left: String, _ right: String) -> Bool {
+        fn text(_ left: String, _ right: String) -> Bool {
             left |> concat(right) |> equals(right)
         }
-        function first(_ values: List<Int>) -> Option<Int> {
+        fn first(_ values: List<Int>) -> Option<Int> {
             values |> get(at: 0)
         }
     "#};
@@ -107,14 +107,14 @@ fn existing_operation_pipelines_still_type_check() {
 fn nested_pipelines_and_trailing_lambda_stages_type_check() {
     let source = indoc! {r#"
         struct User { active: Bool, name: String }
-        function filter(_ users: List<User>, _ keep: function(_ user: User) -> Bool) -> List<User> {
+        fn filter(_ users: List<User>, _ keep: fn(_ user: User) -> Bool) -> List<User> {
             users
         }
-        function map(_ users: List<User>, _ transform: function(_ user: User) -> String) -> List<String> {
+        fn map(_ users: List<User>, _ transform: fn(_ user: User) -> String) -> List<String> {
             []
         }
-        function trim(_ value: String) -> String { value }
-        function names(_ users: List<User>) -> List<String> {
+        fn trim(_ value: String) -> String { value }
+        fn names(_ users: List<User>) -> List<String> {
             users |> filter { $0.active } |> map { $0.name |> trim }
         }
     "#};
@@ -125,10 +125,10 @@ fn nested_pipelines_and_trailing_lambda_stages_type_check() {
 fn a_lambda_does_not_capture_the_outer_pipeline_topic() {
     assert_eq!(
         codes(indoc! {r#"
-            function map(_ values: List<Int>, _ transform: function(_ value: Int) -> Int) -> List<Int> {
+            fn map(_ values: List<Int>, _ transform: fn(_ value: Int) -> Int) -> List<Int> {
                 values
             }
-            function run(_ values: List<Int>) -> List<Int> {
+            fn run(_ values: List<Int>) -> List<Int> {
                 values |> map { $$ }
             }
         "#}),
@@ -142,11 +142,11 @@ fn method_pipeline_stages_use_the_receiver_type() {
         codes(indoc! {r#"
             struct User { active: Bool }
             impl User {
-                function kept(self, _ keep: function(_ user: User) -> Bool) -> Bool {
+                fn kept(self, _ keep: fn(_ user: User) -> Bool) -> Bool {
                     keep(self)
                 }
             }
-            function run(_ user: User) -> Bool {
+            fn run(_ user: User) -> Bool {
                 user |> $$.kept { $0.active }
             }
         "#})
@@ -158,7 +158,7 @@ fn method_pipeline_stages_use_the_receiver_type() {
 fn a_bare_stage_that_is_not_callable_is_an_error() {
     assert_eq!(
         codes(indoc! {r#"
-            function run(_ value: Int) -> Int { value |> 1 }
+            fn run(_ value: Int) -> Int { value |> 1 }
         "#}),
         [Code::PipelineStage]
     );

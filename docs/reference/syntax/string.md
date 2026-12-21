@@ -75,7 +75,7 @@ than the margin is `nv::syntax::string_indent`. A `\` at the end of a line joins
 ordinary code. The first expression is the value; labeled arguments after it choose formatting.
 
 ```nieve
-function row(_ index: Int, _ name: String, _ ratio: Float) -> String {
+fn row(_ index: Int, _ name: String, _ ratio: Float) -> String {
     "\(index, width: 3, fill: '0') | \(name) | \(ratio, places: 2)"
 }
 ```
@@ -106,7 +106,7 @@ A type before a string chooses what the text builds. Without holes, the checker 
 ```nieve
 const NOTES = Markdown "**Ready**";
 
-function caption(_ title: String) -> Markdown {
+fn caption(_ title: String) -> Markdown {
     Markdown "Title: \(title)"
 }
 ```
@@ -127,7 +127,7 @@ literal message(_ source: nv::lang::literals::TextLiteral) -> String {
     nv::lang::literals::decode_text(source)
 }
 
-function greeting() -> String {
+fn greeting() -> String {
     const HELLO = #:message("hello");
     HELLO
 }

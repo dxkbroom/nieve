@@ -26,7 +26,7 @@ fn detached(session: &mut Session, path: &VfsPath, text: &str) -> PackageData {
 fn syntax_errors_are_reported_with_semantic_diagnostics() {
     let mut session = Session::new();
     let path = VfsPath::in_memory("/memory/main.nv");
-    let package = detached(&mut session, &path, "function main() -> Int { missing }\n");
+    let package = detached(&mut session, &path, "fn main() -> Int { missing }\n");
     let file = session.file(&path).unwrap();
     let codes = |session: &Session| -> Vec<&'static str> {
         let snapshot = session.snapshot();
@@ -41,8 +41,8 @@ fn syntax_errors_are_reported_with_semantic_diagnostics() {
     session.set_file_text(
         path,
         indoc! {r#"
-            function main() -> Int { missing }
-            function (
+            fn main() -> Int { missing }
+            fn (
         "#}
         .into(),
     );
@@ -73,9 +73,9 @@ fn unchanged_diagnostics_are_not_republished() {
     let path = VfsPath::in_memory("/memory/main.nv");
     let text = |body: &str| {
         formatdoc! {r#"
-            function broken() -> Int {{ missing }}
+            fn broken() -> Int {{ missing }}
 
-            function fine() -> Int {{ {body} }}
+            fn fine() -> Int {{ {body} }}
         "#}
     };
     let package = detached(&mut session, &path, &text("1"));
@@ -154,7 +154,7 @@ fn never_inhabits_if_tails_arguments_and_bindings() {
     let if_tail = never_package(
         &mut session,
         indoc! {r#"
-            function parse(_ value: Int) -> Int {
+            fn parse(_ value: Int) -> Int {
                 if less_than(value, 0) {
                     throw(Failure(code: value))
                 } else {
@@ -170,8 +170,8 @@ fn never_inhabits_if_tails_arguments_and_bindings() {
     let argument = never_package(
         &mut session,
         indoc! {r#"
-            function id(_ value: Int) -> Int { value }
-            function fail() -> Int { id(throw(Failure(code: 1))) }
+            fn id(_ value: Int) -> Int { value }
+            fn fail() -> Int { id(throw(Failure(code: 1))) }
         "#},
     );
     assert_eq!(never_codes(&session, argument), Vec::new());
@@ -181,7 +181,7 @@ fn never_inhabits_if_tails_arguments_and_bindings() {
     let binding = never_package(
         &mut session,
         indoc! {r#"
-            function fail() -> Int {
+            fn fail() -> Int {
                 let value: Int = throw(Failure(code: 1));
             }
         "#},
@@ -196,7 +196,7 @@ fn throw_on_a_path_still_makes_later_code_unreachable() {
     let package = never_package(
         &mut session,
         indoc! {r#"
-            function fail() -> Int {
+            fn fail() -> Int {
                 let value: Int = throw(Failure(code: 1));
                 value
             }
@@ -218,7 +218,7 @@ fn throws_never_still_rejects_a_throwing_body() {
     let package = never_package(
         &mut session,
         indoc! {r#"
-            function fail() -> Int throws Never { throw(Failure(code: 1)) }
+            fn fail() -> Int throws Never { throw(Failure(code: 1)) }
         "#},
     );
     assert_eq!(
@@ -237,8 +237,8 @@ fn defaults_still_cannot_throw() {
     let package = never_package(
         &mut session,
         indoc! {r#"
-            function boom() -> Int { throw(Failure(code: 1)) }
-            function retry(count: Int = boom()) -> Int { count }
+            fn boom() -> Int { throw(Failure(code: 1)) }
+            fn retry(count: Int = boom()) -> Int { count }
         "#},
     );
     assert_eq!(
@@ -263,11 +263,11 @@ fn user_type_aliases_and_throws_unions_are_accepted() {
 
             type Errors = NetworkError | Timeout;
 
-            function parse(_ value: Int) -> Int throws Errors {
+            fn parse(_ value: Int) -> Int throws Errors {
                 throw(NetworkError())
             }
 
-            function identity(_ action: function(_ id: Int) -> Int) -> Int {
+            fn identity(_ action: fn(_ id: Int) -> Int) -> Int {
                 1
             }
         "#},
@@ -300,23 +300,23 @@ fn function_values_can_be_passed_stored_and_called() {
         &mut session,
         &path,
         indoc! {r#"
-            function despawn(_ id: Int) -> Int {
+            fn despawn(_ id: Int) -> Int {
                 id
             }
 
-            function apply(
-                _ action: function(_ id: Int) -> Int,
+            fn apply(
+                _ action: fn(_ id: Int) -> Int,
                 _ id: Int
             ) -> Int {
                 action(id)
             }
 
-            function after_despawn() -> Int {
+            fn after_despawn() -> Int {
                 apply(despawn, 7)
             }
 
-            function stored(_ id: Int) -> Int {
-                let action: function(_ id: Int) -> Int = despawn;
+            fn stored(_ id: Int) -> Int {
+                let action: fn(_ id: Int) -> Int = despawn;
                 action(id)
             }
         "#},
@@ -337,19 +337,19 @@ fn greet_does_not_inhabit_shout() {
         &mut session,
         &path,
         indoc! {r#"
-            function greet(to name: String) -> String {
+            fn greet(to name: String) -> String {
                 name
             }
 
-            function shout(_ text: String) -> String {
+            fn shout(_ text: String) -> String {
                 text
             }
 
-            function apply(_ action: function(to name: String) -> String) -> String {
+            fn apply(_ action: fn(to name: String) -> String) -> String {
                 action(to: "hi")
             }
 
-            function run() -> String {
+            fn run() -> String {
                 apply(shout)
             }
         "#},
@@ -359,7 +359,7 @@ fn greet_does_not_inhabit_shout() {
         codes,
         [(
             "nv::semantic::argument_type",
-            "expected `function(to name: String) -> String`, found `function(_ text: String) -> String`"
+            "expected `fn(to name: String) -> String`, found `fn(_ text: String) -> String`"
                 .to_owned()
         )]
     );
@@ -375,18 +375,18 @@ fn a_throwing_function_does_not_inhabit_an_infallible_function_type() {
         indoc! {r#"
             struct WorldError {}
 
-            function despawn(_ id: Int) -> Int throws WorldError {
+            fn despawn(_ id: Int) -> Int throws WorldError {
                 id
             }
 
-            function apply(
-                _ action: function(_ id: Int) -> Int,
+            fn apply(
+                _ action: fn(_ id: Int) -> Int,
                 _ id: Int
             ) -> Int {
                 action(id)
             }
 
-            function after_despawn() -> Int {
+            fn after_despawn() -> Int {
                 apply(despawn, 7)
             }
         "#},
@@ -409,19 +409,19 @@ fn an_expected_function_type_selects_one_overload() {
         &mut session,
         &path,
         indoc! {r#"
-            function combine(_ x: Int) -> Int {
+            fn combine(_ x: Int) -> Int {
                 x
             }
 
-            function combine(_ x: Int, _ y: Int) -> Int {
+            fn combine(_ x: Int, _ y: Int) -> Int {
                 y
             }
 
-            function apply(_ action: function(_ x: Int) -> Int) -> Int {
+            fn apply(_ action: fn(_ x: Int) -> Int) -> Int {
                 action(1)
             }
 
-            function run() -> Int {
+            fn run() -> Int {
                 apply(combine)
             }
         "#},
@@ -442,15 +442,15 @@ fn an_ambiguous_function_value_is_an_error() {
         &mut session,
         &path,
         indoc! {r#"
-            function combine(_ x: Int) -> Int {
+            fn combine(_ x: Int) -> Int {
                 x
             }
 
-            function combine(_ x: Int, _ y: Int) -> Int {
+            fn combine(_ x: Int, _ y: Int) -> Int {
                 y
             }
 
-            function run() -> Int {
+            fn run() -> Int {
                 let action = combine;
                 1
             }
@@ -473,19 +473,19 @@ fn a_mismatched_overload_is_an_error() {
         &mut session,
         &path,
         indoc! {r#"
-            function combine(_ x: Int, _ y: Int) -> Int {
+            fn combine(_ x: Int, _ y: Int) -> Int {
                 y
             }
 
-            function combine(_ x: Int, _ y: Int, _ z: Int) -> Int {
+            fn combine(_ x: Int, _ y: Int, _ z: Int) -> Int {
                 z
             }
 
-            function apply(_ action: function(_ x: Int) -> Int) -> Int {
+            fn apply(_ action: fn(_ x: Int) -> Int) -> Int {
                 action(1)
             }
 
-            function run() -> Int {
+            fn run() -> Int {
                 apply(combine)
             }
         "#},
@@ -508,22 +508,22 @@ fn map_selects_trim_from_the_expected_function_type() {
         &mut session,
         &path,
         indoc! {r#"
-            function trim(_ text: String) -> String {
+            fn trim(_ text: String) -> String {
                 text
             }
 
-            function trim(_ text: String, _ extra: String) -> String {
+            fn trim(_ text: String, _ extra: String) -> String {
                 extra
             }
 
-            function map(
+            fn map(
                 _ names: List<String>,
-                _ action: function(_ text: String) -> String
+                _ action: fn(_ text: String) -> String
             ) -> List<String> {
                 names
             }
 
-            function run() -> List<String> {
+            fn run() -> List<String> {
                 map(["a"], trim)
             }
         "#},
@@ -544,7 +544,7 @@ fn constant_initializers_report_suspension() {
         &mut session,
         &path,
         indoc! {r#"
-            function pause() -> Unit effects suspend { () }
+            fn pause() -> Unit effects suspend { () }
 
             const PAUSE = pause();
         "#},

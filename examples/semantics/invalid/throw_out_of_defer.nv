@@ -1,7 +1,7 @@
 struct CloseFailed {}
 
-function close() -> Unit throws CloseFailed { throw(CloseFailed()) }
+fn close() -> Unit throws CloseFailed { throw(CloseFailed()) }
 
-function invalid() -> Unit {
+fn invalid() -> Unit {
     defer { close(); }
 }

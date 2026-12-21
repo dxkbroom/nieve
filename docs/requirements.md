@@ -27,14 +27,14 @@ value or grant authority.
     requirements: [replica_database, logger],
 )]
 
-pub function find_user(_ id: Int) -> Option<User> {
+pub fn find_user(_ id: Int) -> Option<User> {
     let db = replica_database();
     logger().info("Looking up user");
     db.find_user(id)
 }
 
 // Inferred:
-// suspend function find_user(_ id: Int) -> Option<User>
+// suspend fn find_user(_ id: Int) -> Option<User>
 // throws DatabaseError
 // requires replica_database, logger;
 ```
@@ -65,12 +65,12 @@ the context itself. The analyzer checks default expressions, deferred computatio
 task/finalizer registration at their proper execution boundaries.
 
 ```text
-function load_profile(_ id: Int) -> Profile {
+fn load_profile(_ id: Int) -> Profile {
     to_profile(find_user(id))
 }
 
 // Inferred (assuming pure to_profile):
-// suspend function load_profile(_ id: Int) -> Profile
+// suspend fn load_profile(_ id: Int) -> Profile
 // throws DatabaseError
 // requires replica_database, logger;
 ```
@@ -89,12 +89,12 @@ clause grammar is provisional.
 ```text
 requirement trace_span: Span;
 
-function info(_ message: String) {
+fn info(_ message: String) {
     logger().emit(message, span: optional(trace_span));
 }
 
 // Inferred:
-// function info(_ message: String) -> Unit
+// fn info(_ message: String) -> Unit
 // requires logger, optional trace_span;
 ```
 

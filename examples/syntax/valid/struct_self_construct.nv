@@ -7,6 +7,6 @@ struct Chunk {
     }
 }
 
-function sample() -> Chunk {
+fn sample() -> Chunk {
     Chunk(offset: 1, length: 2)
 }

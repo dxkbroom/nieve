@@ -8,7 +8,7 @@ fn definitions_in_bundled_modules_name_their_source() {
     let mut session = Session::new();
     let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {r#"
-        function main() -> Int {
+        fn main() -> Int {
             add(1, 2)
         }
     "#};
@@ -55,12 +55,12 @@ fn hover_shows_a_function_value_type() {
     let mut session = Session::new();
     let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {r#"
-        function despawn(_ id: Int) -> Int {
+        fn despawn(_ id: Int) -> Int {
             id
         }
 
-        function stored(_ id: Int) -> Int {
-            let action: function(_ id: Int) -> Int = despawn;
+        fn stored(_ id: Int) -> Int {
+            let action: fn(_ id: Int) -> Int = despawn;
             action(id)
         }
     "#};
@@ -82,7 +82,7 @@ fn hover_shows_a_function_value_type() {
         .unwrap()
         .expect("action resolves");
     assert!(
-        symbol.signature.contains("function(_ id: Int) -> Int"),
+        symbol.signature.contains("fn(_ id: Int) -> Int"),
         "{}",
         symbol.signature
     );
@@ -93,9 +93,9 @@ fn hover_shows_a_derived_partial_application_type() {
     let mut session = Session::new();
     let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {r#"
-        function multiply(_ x: Int, _ y: Int) -> Int { x }
+        fn multiply(_ x: Int, _ y: Int) -> Int { x }
 
-        function run() -> Int {
+        fn run() -> Int {
             let double = multiply($, 2);
             double(3)
         }
@@ -118,7 +118,7 @@ fn hover_shows_a_derived_partial_application_type() {
         .unwrap()
         .expect("double resolves");
     assert!(
-        symbol.signature.contains("function(_ x: Int) -> Int"),
+        symbol.signature.contains("fn(_ x: Int) -> Int"),
         "{}",
         symbol.signature
     );
@@ -126,7 +126,7 @@ fn hover_shows_a_derived_partial_application_type() {
     assert!(
         hints
             .iter()
-            .any(|(_, ty)| ty.contains("function(_ x: Int) -> Int")),
+            .any(|(_, ty)| ty.contains("fn(_ x: Int) -> Int")),
         "{hints:?}"
     );
 }
@@ -144,11 +144,11 @@ fn a_body_edit_in_a_large_package_re_runs_few_queries() {
     let mut session = Session::with_event_log(Box::new(super::StdVfs), log.clone());
     let module = |index: usize, body: &str| {
         formatdoc! {r#"
-            pub function first_{index}(value: Int) -> Int {{ {body} }}
+            pub fn first_{index}(value: Int) -> Int {{ {body} }}
 
-            pub function second_{index}(value: Int) -> Int {{ first_{index}(value: value) }}
+            pub fn second_{index}(value: Int) -> Int {{ first_{index}(value: value) }}
 
-            function third_{index}() -> Int {{ second_{index}(value: {index}) }}
+            fn third_{index}() -> Int {{ second_{index}(value: {index}) }}
         "#}
     };
     let manifest = session.set_file_text(
@@ -251,12 +251,12 @@ fn methods_support_hover_completion_and_signature_help() {
         }
 
         impl User {
-            function display_name(self) -> String {
+            fn display_name(self) -> String {
                 self.name
             }
         }
 
-        function show(_ user: User) -> String {
+        fn show(_ user: User) -> String {
             user.display_name()
         }
     "#};
@@ -317,10 +317,10 @@ fn trailing_lambda_signature_help_uses_the_last_parameter() {
     let mut session = Session::new();
     let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
     let text = indoc! {r#"
-        function apply(_ action: function(_ value: Int) -> Int) -> Int {
+        fn apply(_ action: fn(_ value: Int) -> Int) -> Int {
             action(1)
         }
-        function main() -> Int {
+        fn main() -> Int {
             apply { $0 }
         }
     "#};

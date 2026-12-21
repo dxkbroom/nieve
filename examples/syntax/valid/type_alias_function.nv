@@ -1,5 +1,5 @@
-type Mapper = function(_ id: Int) -> Int;
+type Mapper = fn(_ id: Int) -> Int;
 
-function apply(_ action: Mapper, _ id: Int) -> Int {
+fn apply(_ action: Mapper, _ id: Int) -> Int {
     action(id)
 }

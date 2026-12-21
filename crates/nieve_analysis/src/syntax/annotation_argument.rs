@@ -248,7 +248,7 @@ mod tests {
     fn offers_declared_contract_cases_and_resolves_the_callback_parameter() {
         let source = indoc! {r#"
             #[contract::calls_in_place(action, count: .ExactlyOnce)]
-            function run(_ action: function() -> Unit) -> Unit { action() }
+            fn run(_ action: fn() -> Unit) -> Unit { action() }
         "#};
         let analyzed = Analyzed::source(source);
         assert!(
@@ -282,7 +282,7 @@ mod tests {
     fn contract_checking_follows_a_renamed_label_and_enum_case() {
         let source = indoc! {r#"
             #[contract::calls_in_place(action, uses: .Once)]
-            function run(_ action: function() -> Unit) -> Unit { action() }
+            fn run(_ action: fn() -> Unit) -> Unit { action() }
         "#};
         let mut analyzed = Analyzed::source(source);
         assert!(!analyzed.diagnostics().is_empty());
@@ -309,11 +309,11 @@ mod tests {
             struct Outside {}
 
             #[uses(schema, types: [])]
-            function main() -> Int { 1 }
+            fn main() -> Int { 1 }
         "#};
         let catalog = indoc! {r#"
             pub struct Entry {}
-            pub function create() -> Int { 1 }
+            pub fn create() -> Int { 1 }
             struct Private {}
         "#};
         let analyzed = Analyzed::package(
@@ -358,8 +358,8 @@ mod tests {
             ),
         ];
         let exports = indoc! {r#"
-                pub function https_port() -> Int { 443 }
-                function private_port() -> Int { 80 }
+                pub fn https_port() -> Int { 443 }
+                fn private_port() -> Int { 80 }
                 pub enum Color {
                     Red,
                 }

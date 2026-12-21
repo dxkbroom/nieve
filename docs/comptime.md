@@ -10,7 +10,7 @@ and completion entry point. This replaces the earlier ambiguous bare `#name(...)
 | `#[...]` | Outer attribute | Visible attributes applicable to the following entity |
 | `#![...]` | Inner attribute | Visible attributes applicable to the containing scope |
 | `#:Type(...)`, `#:name(...)` | Typed literal interpretation | Visible literal interpreters and eligible associated types |
-| `#=function(...)` | Compile-time invocation | Compile-time eligible callables |
+| `#=fn(...)` | Compile-time invocation | Compile-time eligible callables |
 | `#=(...)` | Explicit compile-time expression | Eligible expressions |
 | `#={...}` | Explicit compile-time block | Eligible declarations and expressions |
 | `#!macro(...)` | Macro expansion (prefix preferred, macro semantics provisional) | Visible macros |
@@ -60,7 +60,7 @@ attribute estimate(_ value: Int, bonus extra: Int = 2) -> Int {
 }
 
 #[estimate(if less_than(2, 3) { 10 } else { 0 })]
-function conduct() -> Int { 12 }
+fn conduct() -> Int { 12 }
 ```
 
 An attribute body uses the evaluated arguments as parameters. Omitted arguments are evaluated
@@ -82,14 +82,14 @@ overloads are. The evaluator does not dispatch the generic
 
 ```nieve
 #[meta::comptime]
-function doubled(_ value: Int) -> Int {
+fn doubled(_ value: Int) -> Int {
     add(value, value)
 }
 
 attribute capacity(_ value: Int);
 
 #[capacity(doubled(4))]
-function configure() -> Unit {}
+fn configure() -> Unit {}
 ```
 
 Calls in ordinary function bodies still use normal function resolution. The same helper can be

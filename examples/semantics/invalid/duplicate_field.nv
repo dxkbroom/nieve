@@ -2,6 +2,6 @@ struct Retry {
     delay: Int = 3,
 }
 
-function sample() -> Int {
+fn sample() -> Int {
     Retry(delay: 2, delay: 3).delay
 }

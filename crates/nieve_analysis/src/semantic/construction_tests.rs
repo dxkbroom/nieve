@@ -39,7 +39,7 @@ struct Retry { let limit: Int = 3, var delay: Int = INITIAL_DELAY, }";
     for (body, expected) in cases {
         let source = formatdoc! {r#"
             {fields}
-            function run() -> Int {{ {body} }}"#};
+            fn run() -> Int {{ {body} }}"#};
         assert_eq!(
             codes(&source),
             expected.into_iter().collect::<Vec<_>>(),
@@ -47,53 +47,56 @@ struct Retry { let limit: Int = 3, var delay: Int = INITIAL_DELAY, }";
         );
     }
     assert_eq!(
-        codes(
-            "struct Chunk { offset: Int, size: Int, } function make() -> Chunk { Chunk(size: 16) }"
-        ),
+        codes("struct Chunk { offset: Int, size: Int, } fn make() -> Chunk { Chunk(size: 16) }"),
         [Code::MissingField]
     );
     assert_eq!(
-        codes("const SIZE = 4; function f(SIZE: Int) -> Int { const HALF = SIZE; 0 }"),
+        codes("const SIZE = 4; fn f(SIZE: Int) -> Int { const HALF = SIZE; 0 }"),
         [Code::NonconstantInitializer]
     );
 }
 
 #[test]
 fn omitted_defaults_bind_earlier_parameters_and_respect_inferred_types() {
-    assert!(codes("function policy(_ deadline: Int, delay: Int = deadline, attempts: Int = 3) -> Int { delay }
-function run() -> Int { policy(3000, attempts: 5) }").is_empty());
+    assert!(
+        codes(
+            "fn policy(_ deadline: Int, delay: Int = deadline, attempts: Int = 3) -> Int { delay }
+fn run() -> Int { policy(3000, attempts: 5) }"
+        )
+        .is_empty()
+    );
     assert_eq!(
-        codes("function policy(delay: Int = attempts, attempts: Int = 3) -> Int { delay }"),
+        codes("fn policy(delay: Int = attempts, attempts: Int = 3) -> Int { delay }"),
         [Code::DefaultParameterScope]
     );
-    let header = "function choose<T>(_ value: T, fallback: T = 1) -> T { fallback }";
+    let header = "fn choose<T>(_ value: T, fallback: T = 1) -> T { fallback }";
     assert!(
         codes(&formatdoc! {r#"
         {header}
-        function run() -> Int {{ choose(2) }}"#})
+        fn run() -> Int {{ choose(2) }}"#})
         .is_empty()
     );
     assert!(
         codes(&formatdoc! {r#"
             {header}
-            function run() -> Bool {{ choose(true, fallback: false) }}"#})
+            fn run() -> Bool {{ choose(true, fallback: false) }}"#})
         .is_empty()
     );
     assert_eq!(
         codes(&formatdoc! {r#"
             {header}
-            function run() -> Bool {{ choose(true) }}"#}),
+            fn run() -> Bool {{ choose(true) }}"#}),
         [Code::DefaultArgumentType]
     );
     assert_eq!(
-        codes("function choose<T>(value: T = 1) -> T { value } function run() -> Int { choose() }"),
+        codes("fn choose<T>(value: T = 1) -> T { value } fn run() -> Int { choose() }"),
         [Code::CannotInferTypeArgument]
     );
     assert_eq!(
         codes(
-            "function submit(job: Int) -> Int { job }
-function submit(job: Int, priority: Int = 0) -> Int { job }
-function run() -> Int { submit(job: 1) }"
+            "fn submit(job: Int) -> Int { job }
+fn submit(job: Int, priority: Int = 0) -> Int { job }
+fn run() -> Int { submit(job: 1) }"
         ),
         [Code::AmbiguousCall]
     );
@@ -112,19 +115,19 @@ struct Chunk {
     assert!(
         codes(&formatdoc! {r#"
             {header}
-            function resume() -> Chunk throws Invalid {{ Chunk(start: 0, end: 16) }}"#})
+            fn resume() -> Chunk throws Invalid {{ Chunk(start: 0, end: 16) }}"#})
         .is_empty()
     );
     assert_eq!(
         codes(&formatdoc! {r#"
             {header}
-            function resume() -> Chunk throws Unexpected {{ Chunk(start: 0, end: 16) }}"#}),
+            fn resume() -> Chunk throws Unexpected {{ Chunk(start: 0, end: 16) }}"#}),
         [Code::EscapingError]
     );
     assert_eq!(
         codes(&formatdoc! {r#"
             {header}
-            function resume() -> Chunk {{ Chunk(offset: 0, length: 16, attempts: 10) }}"#}),
+            fn resume() -> Chunk {{ Chunk(offset: 0, length: 16, attempts: 10) }}"#}),
         [Code::NoMatch]
     );
     assert_eq!(
@@ -133,8 +136,8 @@ struct Chunk {
     );
     assert_eq!(
         codes(
-            "struct Invalid {} function fail() -> Int throws Invalid { throw(Invalid()) }
-function retry(count: Int = fail()) -> Int { count }"
+            "struct Invalid {} fn fail() -> Int throws Invalid { throw(Invalid()) }
+fn retry(count: Int = fail()) -> Int { count }"
         ),
         [Code::EscapingError]
     );
@@ -142,7 +145,7 @@ function retry(count: Int = fail()) -> Int { count }"
 
 #[test]
 fn completes_fields_after_an_incomplete_projection() {
-    let source = "struct Retry { delay: Int = 3, } function choose() -> Int { Retry(). }";
+    let source = "struct Retry { delay: Int = 3, } fn choose() -> Int { Retry(). }";
     let offset = source.find(". ").unwrap() + 1;
     let analyzed = crate::test_support::Analyzed::source(source);
     let completions = analyzed.completions(offset);
@@ -167,12 +170,12 @@ fn completes_parameters_inside_initializers_and_defaults() {
 #[test]
 fn unreachable_code_is_reported_and_does_not_add_escaping_errors() {
     let source = "struct OutOfSpace {} struct BadRange {}
-function fail() -> Int {
+fn fail() -> Int {
     throw(OutOfSpace());
     let john = 10;
     throw(BadRange())
 }
-function resume() -> Int { fail() }";
+fn resume() -> Int { fail() }";
     let analyzed = crate::test_support::Analyzed::source(source);
     let analysis = analyzed.analysis();
     let warnings = analysis.diagnostics(crate::FileId::new(0));
@@ -191,7 +194,7 @@ function resume() -> Int { fail() }";
 #[test]
 fn a_conditional_throw_leaves_other_paths_reachable() {
     let source = "struct Invalid {}
-function fail_if(_ invalid: Bool) -> Int {
+fn fail_if(_ invalid: Bool) -> Int {
     if invalid { throw(Invalid()); };
     10
 }";
@@ -201,8 +204,8 @@ function fail_if(_ invalid: Bool) -> Int {
 #[test]
 fn generic_thrown_types_follow_call_arguments() {
     let source = "struct Invalid {}
-function fail<E>(error: E) -> Int { throw(error) }
-function resume() -> Int { fail(error: Invalid()) }";
+fn fail<E>(error: E) -> Int { throw(error) }
+fn resume() -> Int { fail(error: Invalid()) }";
     let analyzed = crate::test_support::Analyzed::source(source);
     let analysis = analyzed.analysis();
     assert!(analysis.diagnostics(crate::FileId::new(0)).is_empty());
@@ -221,9 +224,9 @@ function resume() -> Int { fail(error: Invalid()) }";
 #[test]
 fn throws_never_requires_an_infallible_body_and_contributes_no_effect() {
     let source = "struct Invalid {}
-function read() -> Int throws Never { 1 }
-function resume() -> Int { read() }
-function fail() -> Int throws Never { throw(Invalid()) }";
+fn read() -> Int throws Never { 1 }
+fn resume() -> Int { read() }
+fn fail() -> Int throws Never { throw(Invalid()) }";
     let analyzed = crate::test_support::Analyzed::source(source);
     let analysis = analyzed.analysis();
     assert!(analysis.inferred_throws(crate::FileId::new(0)).is_empty());
@@ -263,10 +266,10 @@ const MAX = 9_223_372_036_854_775_807;
 const LARGE = #:UInt128(340282366920938463463374607431768211455);
 const OPACITY = #:Float32(2.5e-1);
 const LABEL = "ready\n\u{2744}";
-function port() -> UInt16 { #:UInt16(8080) }
-function byte() -> UInt8 { #:Byte(0xff) }
-function default_integer() -> Int64 { 1 }
-function default_float() -> Float64 { 1e5 }
+fn port() -> UInt16 { #:UInt16(8080) }
+fn byte() -> UInt8 { #:Byte(0xff) }
+fn default_integer() -> Int64 { 1 }
+fn default_float() -> Float64 { 1e5 }
 "#;
     assert_eq!(crate::test_support::diagnostics(valid), []);
 
@@ -312,7 +315,7 @@ fn checks_contextual_explicit_and_custom_collection_construction() {
 struct Readings { values: Vec<Int> }
 impl FromElements for Readings {
     type Element = Int;
-    function from_elements(_ values: Vec<Element>) -> Self {
+    fn from_elements(_ values: Vec<Element>) -> Self {
         let checked: Vec<Element> = values;
         Readings(values: checked)
     }
@@ -321,19 +324,19 @@ struct Chart { values: Vec<Entry<String, Int>> }
 impl FromEntries for Chart {
     type Key = String;
     type Value = Int;
-    function from_entries(_ values: Vec<Entry<Key, Value>>) -> Self {
+    fn from_entries(_ values: Vec<Entry<Key, Value>>) -> Self {
         Chart(values: values)
     }
 }
 
-function choose<T>(_ values: Set<T>) -> Set<T> { values }
-function empty<T>(_ exemplar: T, _ values: List<T>) -> List<T> { values }
-function pair<T>(_ left: List<T>, _ right: Set<T>) -> Set<T> { right }
-function entry_key(_ entry: Entry<String, Int>) -> String { entry.key }
-function accept(_ readings: Readings) -> Readings { readings }
-function from_context() -> Readings { accept([0]) }
-function chart() -> Chart { ["cold": 1, "cold": 2] }
-function nested() -> Map<String, List<Int>> {
+fn choose<T>(_ values: Set<T>) -> Set<T> { values }
+fn empty<T>(_ exemplar: T, _ values: List<T>) -> List<T> { values }
+fn pair<T>(_ left: List<T>, _ right: Set<T>) -> Set<T> { right }
+fn entry_key(_ entry: Entry<String, Int>) -> String { entry.key }
+fn accept(_ readings: Readings) -> Readings { readings }
+fn from_context() -> Readings { accept([0]) }
+fn chart() -> Chart { ["cold": 1, "cold": 2] }
+fn nested() -> Map<String, List<Int>> {
     let unique: Set<Int> = choose([1, 2]);
     let inferred = pair([1], []);
     var mutable: Set<Int> = [];
@@ -348,7 +351,7 @@ function nested() -> Map<String, List<Int>> {
 
     let outside = formatdoc! {r#"
         {source}
-        function outside(_ value: Element) -> Unit {{}}"#};
+        fn outside(_ value: Element) -> Unit {{}}"#};
     let diagnostics = crate::test_support::diagnostics(&outside);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].code, Code::UnknownType);
@@ -359,7 +362,7 @@ function nested() -> Map<String, List<Int>> {
         ("let values: Set<UInt16> = [80];", Code::CollectionItemType),
         ("let values = Set [1: 2];", Code::CollectionTarget),
     ] {
-        let source = format!("function invalid() -> Unit {{ {body} }}");
+        let source = format!("fn invalid() -> Unit {{ {body} }}");
         let diagnostics = crate::test_support::diagnostics(&source);
         assert_eq!(diagnostics.len(), 1, "{body}: {diagnostics:?}");
         assert_eq!(diagnostics[0].code, code, "{body}");
@@ -369,15 +372,15 @@ function nested() -> Map<String, List<Int>> {
 #[test]
 fn explicit_default_selects_one_overload_without_changing_its_value() {
     let source = "
-function choose(width: Int, height: Int = width) -> Int { height }
-function choose(width: Int, dpi: Int = 300) -> String { \"print\" }
-function screen() -> Int { choose(width: 800, height: default) }
-function print() -> String { choose(width: 800, dpi: default) }
-function ambiguous() -> Unit { choose(width: 800); }
+fn choose(width: Int, height: Int = width) -> Int { height }
+fn choose(width: Int, dpi: Int = 300) -> String { \"print\" }
+fn screen() -> Int { choose(width: 800, height: default) }
+fn print() -> String { choose(width: 800, dpi: default) }
+fn ambiguous() -> Unit { choose(width: 800); }
 struct Data { value: Int }
-function required(value: Int) -> Int { value }
-function member(_ default: Data) -> Int { required(value: default.value) }
-function invalid() -> Int { required(value: default) }
+fn required(value: Int) -> Int { value }
+fn member(_ default: Data) -> Int { required(value: default.value) }
+fn invalid() -> Int { required(value: default) }
 ";
     let analyzed = crate::test_support::Analyzed::source(source);
     let analysis = analyzed.analysis();
@@ -411,16 +414,16 @@ fn bundled_operations_resolve_in_isolated_sources() {
     let source = "
 #![scope::import(nv::op, members: [multiply, concat, equals, get])]
 #![scope::import(nv::num, as: Numeric)]
-function integer(_ value: Numeric::Int64) -> Int {
+fn integer(_ value: Numeric::Int64) -> Int {
     value |> add(2) |> multiply(3)
 }
-function text(_ left: String, _ right: String) -> Bool {
+fn text(_ left: String, _ right: String) -> Bool {
     left |> concat(right) |> equals(right)
 }
-function first(_ values: List<Int>) -> Option<Int> {
+fn first(_ values: List<Int>) -> Option<Int> {
     values |> get(at: 0)
 }
-function combined(_ values: Vec<Int>) -> Vec<Int> {
+fn combined(_ values: Vec<Int>) -> Vec<Int> {
     concat(values, values)
 }
 ";
@@ -454,11 +457,11 @@ fn operation_blocks_allow_overloads_and_reject_duplicate_signatures() {
 operation resize;
 struct Image { width: Int }
 impl resize for Image {
-    function resize(self, width pixels: Int = 600) -> Image { Image(width: pixels) }
-    function resize(self, width other: Int = 800) -> Image { Image(width: other) }
-    function resize(self, square size: Int) -> Image { Image(width: size) }
+    fn resize(self, width pixels: Int = 600) -> Image { Image(width: pixels) }
+    fn resize(self, width other: Int = 800) -> Image { Image(width: other) }
+    fn resize(self, square size: Int) -> Image { Image(width: size) }
 }
-function thumbnail(_ image: Image) -> Image { image |> resize(square: 25) }
+fn thumbnail(_ image: Image) -> Image { image |> resize(square: 25) }
 ";
     let diagnostics = crate::test_support::diagnostics(source);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -478,7 +481,7 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
     let mut files = crate::test_support::read_tree(&workspace);
     let tail = indoc! {r#"
 
-        function undecided(_ image: Pixels::Image) -> Pixels::Image { image |> resize(width: 800) }"#};
+        fn undecided(_ image: Pixels::Image) -> Pixels::Image { image |> resize(width: 800) }"#};
     let source = files.get_mut(&main).unwrap();
     let start = source.len() + tail.find("resize").unwrap();
     source.push_str(tail);
@@ -518,11 +521,11 @@ fn a_provider_conflict_has_safe_pipeline_quick_fixes() {
 fn bundled_types_outside_the_prelude_are_imported_or_qualified() {
     let source = "#![scope::import(nv::text, types: [Utf8Error])]
 #![scope::import(nv::fs, as: files)]
-function name(_ value: Utf8Error, at path: files::Path) -> nv::text::Utf8Error { value }
+fn name(_ value: Utf8Error, at path: files::Path) -> nv::text::Utf8Error { value }
 ";
     assert_eq!(codes(source), [] as [&str; 0]);
     assert_eq!(
-        codes("function name(_ value: Utf8Error) -> Path { value }"),
+        codes("fn name(_ value: Utf8Error) -> Path { value }"),
         [Code::UnknownType, Code::UnknownType]
     );
     assert_eq!(
@@ -540,13 +543,13 @@ function name(_ value: Utf8Error, at path: files::Path) -> nv::text::Utf8Error {
 #[test]
 fn bundled_types_compare_by_primitive_not_spelling() {
     let source = "#![scope::import(nv::num, as: numbers)]
-function wide(_ value: Int64) -> numbers::Int64 { value }
-function narrow(_ value: Int) -> Int { wide(value) }
-function qualified(_ value: nv::num::Int) -> Int64 { narrow(value) }
-function shown() -> Int { qualified(1) }
+fn wide(_ value: Int64) -> numbers::Int64 { value }
+fn narrow(_ value: Int) -> Int { wide(value) }
+fn qualified(_ value: nv::num::Int) -> Int64 { narrow(value) }
+fn shown() -> Int { qualified(1) }
 ";
     assert_eq!(codes(source), [] as [&str; 0]);
-    let mismatch = "function wide(_ value: Int64) -> Bool { value }";
+    let mismatch = "fn wide(_ value: Int64) -> Bool { value }";
     let diagnostics = crate::test_support::diagnostics(mismatch);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert!(
@@ -561,9 +564,9 @@ fn a_struct_shadows_a_prelude_type_with_a_warning() {
     let source = "struct Option {
     value: Int,
 }
-function make(_ value: Option) -> Int { value.value }
-function build() -> Option { Option(value: 1) }
-function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> { value }
+fn make(_ value: Option) -> Int { value.value }
+fn build() -> Option { Option(value: 1) }
+fn bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> { value }
 ";
     let diagnostics = crate::test_support::diagnostics(source);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -592,23 +595,23 @@ function bundled(_ value: nv::outcome::Option<Int>) -> nv::outcome::Option<Int> 
 #[test]
 fn a_struct_can_shadow_a_non_generic_prelude_type() {
     let source = "struct Int { flag: Bool }
-function flag(_ value: Int) -> Bool { value.flag }
-function count() -> nv::num::Int { 1 }
+fn flag(_ value: Int) -> Bool { value.flag }
+fn count() -> nv::num::Int { 1 }
 ";
     assert_eq!(codes(source), [Code::ShadowsPrelude]);
 }
 
 #[test]
 fn callables_shadow_prelude_members_with_a_warning() {
-    let source = "function add(_ left: String, _ right: String) -> String { left }
-function joined() -> String { add(\"a\", \"b\") }
-function sum() -> Int { nv::op::add(1, 2) }
+    let source = "fn add(_ left: String, _ right: String) -> String { left }
+fn joined() -> String { add(\"a\", \"b\") }
+fn sum() -> Int { nv::op::add(1, 2) }
 ";
     assert_eq!(codes(source), [Code::ShadowsPrelude]);
     assert_eq!(
         codes(indoc! {r#"
-                function sum() -> Int { add(1, 2) }
-                function add(_ text: String) -> String { text }"#}),
+                fn sum() -> Int { add(1, 2) }
+                fn add(_ text: String) -> String { text }"#}),
         [Code::ArgumentCount, Code::ShadowsPrelude]
     );
     assert_eq!(codes("operation throw;"), [Code::ShadowsPrelude]);
@@ -623,7 +626,7 @@ fn explicit_imports_rank_above_the_prelude() {
     assert_eq!(
         codes(indoc! {r#"
             #![scope::import(nv::op, members: [add])]
-            function sum() -> Int { add(1, 2) }"#}),
+            fn sum() -> Int { add(1, 2) }"#}),
         [] as [&str; 0]
     );
 }
@@ -631,7 +634,7 @@ fn explicit_imports_rank_above_the_prelude() {
 #[test]
 fn the_nv_root_is_reserved() {
     let source = "#![scope::import(nv::text, as: nv)]
-function size() -> nv::num::Int { 1 }
+fn size() -> nv::num::Int { 1 }
 ";
     assert_eq!(codes(source), [Code::ReservedName]);
 }
@@ -655,12 +658,12 @@ fn constructs_qualified_enum_variants() {
         }
     "#};
     let ok = [
-        "function paint() -> Color { Color::Blue }",
-        "function occupied() -> Slot<Int> { Slot::Filled(7) }",
-        "function vacant() -> Slot<Int> { Slot::Empty }",
-        "function step() -> Event { Event::Moved(x: 0, y: 1) }",
-        "function inferred() -> Slot<Int> { let value = Slot::Filled(7); value }",
-        "function explicit() -> Slot<String> { Slot::Filled<String>(\"snow\") }",
+        "fn paint() -> Color { Color::Blue }",
+        "fn occupied() -> Slot<Int> { Slot::Filled(7) }",
+        "fn vacant() -> Slot<Int> { Slot::Empty }",
+        "fn step() -> Event { Event::Moved(x: 0, y: 1) }",
+        "fn inferred() -> Slot<Int> { let value = Slot::Filled(7); value }",
+        "fn explicit() -> Slot<String> { Slot::Filled<String>(\"snow\") }",
     ];
     for body in ok {
         let source = format!("{types}\n{body}\n");
@@ -668,35 +671,32 @@ fn constructs_qualified_enum_variants() {
     }
     let errors = [
         (
-            "function missing() -> Event { Event::Moved(x: 0) }",
+            "fn missing() -> Event { Event::Moved(x: 0) }",
             Code::MissingField,
         ),
         (
-            "function unknown() -> Event { Event::Moved(x: 0, y: 1, z: 2) }",
+            "fn unknown() -> Event { Event::Moved(x: 0, y: 1, z: 2) }",
             Code::UnknownField,
         ),
         (
-            "function unlabeled() -> Event { Event::Moved(0, 1) }",
+            "fn unlabeled() -> Event { Event::Moved(0, 1) }",
             Code::UnlabeledField,
         ),
         (
-            "function payload() -> Event { Event::Moved(x: 0, y: true) }",
+            "fn payload() -> Event { Event::Moved(x: 0, y: true) }",
             Code::ArgumentType,
         ),
         (
-            "function variant() -> Color { Color::Orange }",
+            "fn variant() -> Color { Color::Orange }",
             Code::UnknownVariant,
         ),
+        ("fn parens() -> Color { Color::Blue() }", Code::NoMatch),
         (
-            "function parens() -> Color { Color::Blue() }",
-            Code::NoMatch,
-        ),
-        (
-            "function empty() -> Slot<Int> { let nickname = Slot::Empty; nickname }",
+            "fn empty() -> Slot<Int> { let nickname = Slot::Empty; nickname }",
             Code::CannotInferTypeArgument,
         ),
         (
-            "function filled() -> Slot<Int> { Slot::Filled(true) }",
+            "fn filled() -> Slot<Int> { Slot::Filled(true) }",
             Code::ArgumentType,
         ),
     ];
@@ -719,13 +719,13 @@ fn constructs_contextual_variant_shorthand() {
         }
     "#};
     let ok = [
-        "function vacant() -> Slot<Int> { .Empty }",
-        "function occupied() -> Slot<Int> { .Filled(7) }",
-        "function step() -> Event { .Moved(x: 0, y: 1) }",
-        "function named(_ nickname: Slot<String>) -> Slot<String> { nickname }",
-        "function example() -> Slot<String> { let nickname: Slot<String> = .Empty; nickname }",
-        "function pass(_ nickname: Slot<String>) -> Slot<String> { nickname }\nfunction example() -> Slot<String> { pass(.Filled(\"snow\")) }",
-        "function boom() -> Int throws Slot<Int> { throw<Slot<Int>>(.Empty) }",
+        "fn vacant() -> Slot<Int> { .Empty }",
+        "fn occupied() -> Slot<Int> { .Filled(7) }",
+        "fn step() -> Event { .Moved(x: 0, y: 1) }",
+        "fn named(_ nickname: Slot<String>) -> Slot<String> { nickname }",
+        "fn example() -> Slot<String> { let nickname: Slot<String> = .Empty; nickname }",
+        "fn pass(_ nickname: Slot<String>) -> Slot<String> { nickname }\nfn example() -> Slot<String> { pass(.Filled(\"snow\")) }",
+        "fn boom() -> Int throws Slot<Int> { throw<Slot<Int>>(.Empty) }",
     ];
     for body in ok {
         let source = format!("{types}\n{body}\n");
@@ -733,15 +733,12 @@ fn constructs_contextual_variant_shorthand() {
     }
     let errors = [
         (
-            "function needs_annotation() -> Slot<Int> { let nickname = .Empty; nickname }",
+            "fn needs_annotation() -> Slot<Int> { let nickname = .Empty; nickname }",
             Code::CannotInferVariant,
         ),
+        ("fn missing() -> Slot<Int> { .Gone }", Code::UnknownVariant),
         (
-            "function missing() -> Slot<Int> { .Gone }",
-            Code::UnknownVariant,
-        ),
-        (
-            "function payload() -> Slot<Int> { .Filled(true) }",
+            "fn payload() -> Slot<Int> { .Filled(true) }",
             Code::ArgumentType,
         ),
     ];
@@ -749,7 +746,7 @@ fn constructs_contextual_variant_shorthand() {
         let source = format!("{types}\n{body}\n");
         assert_eq!(codes(&source), [expected], "{body}");
     }
-    let source = format!("{types}\nfunction occupied() -> Slot<Int> {{ .Filled(7) }}\n");
+    let source = format!("{types}\nfn occupied() -> Slot<Int> {{ .Filled(7) }}\n");
     let offset = source.find(".Filled").unwrap() + 1;
     let analyzed = crate::test_support::Analyzed::source(&source);
     let items = analyzed.completions(offset);
@@ -761,20 +758,20 @@ fn constructs_contextual_variant_shorthand() {
 #[test]
 fn option_and_result_construct_as_prelude_enums() {
     let ok = [
-        r#"function some_name() -> Option<String> { .Some("snow") }"#,
-        r#"function anonymous() -> Option<String> { .None }"#,
-        r#"function inferred() -> Option<String> { let name = Option::Some("snow"); name }"#,
-        r#"function qualified_none() -> Option<String> { let nickname: Option<String> = Option::None; nickname }"#,
+        r#"fn some_name() -> Option<String> { .Some("snow") }"#,
+        r#"fn anonymous() -> Option<String> { .None }"#,
+        r#"fn inferred() -> Option<String> { let name = Option::Some("snow"); name }"#,
+        r#"fn qualified_none() -> Option<String> { let nickname: Option<String> = Option::None; nickname }"#,
         r#"struct InvalidConfig { message: String }
-function saved(_ document: String) -> Result<String, InvalidConfig> { .Ok(document) }"#,
+fn saved(_ document: String) -> Result<String, InvalidConfig> { .Ok(document) }"#,
         r#"struct InvalidConfig { message: String }
-function rejected() -> Result<String, InvalidConfig> { .Err(InvalidConfig(message: "empty")) }"#,
+fn rejected() -> Result<String, InvalidConfig> { .Err(InvalidConfig(message: "empty")) }"#,
     ];
     for body in ok {
         assert_eq!(codes(body), [] as [&str; 0], "{body}");
     }
     assert_eq!(
-        codes("function needs_annotation() -> Option<String> { let nickname = .None; nickname }"),
+        codes("fn needs_annotation() -> Option<String> { let nickname = .None; nickname }"),
         [Code::CannotInferVariant]
     );
 }
@@ -784,23 +781,23 @@ const OUTCOME: &str = r#"
 struct MissingName {}
 struct InvalidPort { value: Int }
 struct InvalidConfig { message: String }
-function prefix_hello(_ name: String) -> String { "hello " |> concat(name) }
-function parse_port(_ value: Int) -> Int throws InvalidPort { value }
+fn prefix_hello(_ name: String) -> String { "hello " |> concat(name) }
+fn parse_port(_ value: Int) -> Int throws InvalidPort { value }
 "#;
 
 #[test]
 fn option_and_result_methods_type_check() {
     let ok = [
-        "function display_name(_ nickname: Option<String>) -> String { nickname.unwrap_or(\"Anonymous\") }",
-        "function has_nickname(_ nickname: Option<String>) -> Bool { nickname.is_some() }",
-        "function missing(_ nickname: Option<String>) -> Bool { nickname.is_none() }",
-        "function greeting(_ nickname: Option<String>) -> Option<String> { nickname.map(prefix_hello) }",
-        "function require_name(_ nickname: Option<String>) -> String throws MissingName { nickname.or_throw(MissingName()) }",
-        "function port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort { outcome.or_throw() }",
-        "function qualified(_ nickname: Option<String>) -> String { Option::unwrap_or(nickname, \"Anonymous\") }",
-        "function parse_optional(_ value: Option<Int>) -> Option<Int> throws InvalidPort { value.map(parse_port) }",
-        "function mapped(_ outcome: Result<Int, InvalidPort>) -> Result<String, InvalidPort> { outcome.map(prefix_from_int) }\nfunction prefix_from_int(_ value: Int) -> String { \"n\" }",
-        "function rewritten(_ outcome: Result<Int, InvalidPort>) -> Result<Int, InvalidConfig> { outcome.map_err(as_config) }\nfunction as_config(_ error: InvalidPort) -> InvalidConfig { InvalidConfig(message: \"port\") }",
+        "fn display_name(_ nickname: Option<String>) -> String { nickname.unwrap_or(\"Anonymous\") }",
+        "fn has_nickname(_ nickname: Option<String>) -> Bool { nickname.is_some() }",
+        "fn missing(_ nickname: Option<String>) -> Bool { nickname.is_none() }",
+        "fn greeting(_ nickname: Option<String>) -> Option<String> { nickname.map(prefix_hello) }",
+        "fn require_name(_ nickname: Option<String>) -> String throws MissingName { nickname.or_throw(MissingName()) }",
+        "fn port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort { outcome.or_throw() }",
+        "fn qualified(_ nickname: Option<String>) -> String { Option::unwrap_or(nickname, \"Anonymous\") }",
+        "fn parse_optional(_ value: Option<Int>) -> Option<Int> throws InvalidPort { value.map(parse_port) }",
+        "fn mapped(_ outcome: Result<Int, InvalidPort>) -> Result<String, InvalidPort> { outcome.map(prefix_from_int) }\nfn prefix_from_int(_ value: Int) -> String { \"n\" }",
+        "fn rewritten(_ outcome: Result<Int, InvalidPort>) -> Result<Int, InvalidConfig> { outcome.map_err(as_config) }\nfn as_config(_ error: InvalidPort) -> InvalidConfig { InvalidConfig(message: \"port\") }",
     ];
     for body in ok {
         let source = format!("{OUTCOME}\n{body}\n");
@@ -808,7 +805,7 @@ fn option_and_result_methods_type_check() {
     }
     let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
         {OUTCOME}
-        function parse_optional(_ value: Option<Int>) -> Option<Int> {{
+        fn parse_optional(_ value: Option<Int>) -> Option<Int> {{
             value.map(parse_port)
         }}
     "#});
@@ -823,7 +820,7 @@ fn option_and_result_methods_type_check() {
 
 const PARSE: &str = r#"
 struct ParseFailed { input: String }
-function parse_int(_ input: String) -> Int throws ParseFailed {
+fn parse_int(_ input: String) -> Int throws ParseFailed {
     throw(ParseFailed(input: input))
 }
 "#;
@@ -833,7 +830,7 @@ fn try_materializes_a_result_and_removes_throws() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {PARSE}
-            function collected(_ input: String) -> Result<Int, ParseFailed> {{
+            fn collected(_ input: String) -> Result<Int, ParseFailed> {{
                 try(parse_int(input))
             }}
         "#}),
@@ -842,7 +839,7 @@ fn try_materializes_a_result_and_removes_throws() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {PARSE}
-            function block(_ input: String) -> Result<Int, ParseFailed> {{
+            fn block(_ input: String) -> Result<Int, ParseFailed> {{
                 try {{ parse_int(input) }}
             }}
         "#}),
@@ -851,7 +848,7 @@ fn try_materializes_a_result_and_removes_throws() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {PARSE}
-            function parsed_again(_ input: String) -> Int throws ParseFailed {{
+            fn parsed_again(_ input: String) -> Int throws ParseFailed {{
                 try(parse_int(input)).or_throw()
             }}
         "#}),
@@ -860,7 +857,7 @@ fn try_materializes_a_result_and_removes_throws() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {PARSE}
-            function port_or_zero(_ input: String) -> Int {{
+            fn port_or_zero(_ input: String) -> Int {{
                 try(parse_int(input)).unwrap_or(0)
             }}
         "#}),
@@ -868,13 +865,13 @@ fn try_materializes_a_result_and_removes_throws() {
     );
     let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
         {PARSE}
-        function collected(_ input: String) -> Result<Int, ParseFailed> {{
+        fn collected(_ input: String) -> Result<Int, ParseFailed> {{
             try(parse_int(input))
         }}
-        function parsed(_ input: String) -> Int throws ParseFailed {{
+        fn parsed(_ input: String) -> Int throws ParseFailed {{
             parse_int(input)
         }}
-        function port_or_zero(_ input: String) -> Int {{
+        fn port_or_zero(_ input: String) -> Int {{
             try(parse_int(input)).unwrap_or(0)
         }}
     "#});
@@ -895,10 +892,10 @@ fn report_methods_and_try_report_preserve_provenance() {
     let header = indoc! {r#"
         struct NotFound { path: String }
         struct StartupFailed { message: String }
-        function read_text(_ path: String) -> String throws NotFound {
+        fn read_text(_ path: String) -> String throws NotFound {
             throw(NotFound(path: path))
         }
-        function as_startup(_ report: Report<NotFound>) -> Report<StartupFailed> {
+        fn as_startup(_ report: Report<NotFound>) -> Report<StartupFailed> {
             report
                 .change_context(StartupFailed(message: "unable to start"))
                 .attach("During application startup")
@@ -907,7 +904,7 @@ fn report_methods_and_try_report_preserve_provenance() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {header}
-            function chained(_ report: Report<NotFound>) -> Report<StartupFailed> {{
+            fn chained(_ report: Report<NotFound>) -> Report<StartupFailed> {{
                 as_startup(report)
             }}
         "#}),
@@ -916,7 +913,7 @@ fn report_methods_and_try_report_preserve_provenance() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {header}
-            function start(_ path: String) -> String throws StartupFailed {{
+            fn start(_ path: String) -> String throws StartupFailed {{
                 try_report(read_text(path)).map_err(as_startup).or_throw()
             }}
         "#}),
@@ -925,7 +922,7 @@ fn report_methods_and_try_report_preserve_provenance() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {header}
-            function reject(_ id: String) -> Never throws StartupFailed {{
+            fn reject(_ id: String) -> Never throws StartupFailed {{
                 throw(Report::new(StartupFailed(message: "unknown id")).attach(id))
             }}
         "#}),
@@ -933,10 +930,10 @@ fn report_methods_and_try_report_preserve_provenance() {
     );
     let analyzed = crate::test_support::Analyzed::source(&formatdoc! {r#"
         {header}
-        function start(_ path: String) -> String throws StartupFailed {{
+        fn start(_ path: String) -> String throws StartupFailed {{
             try_report(read_text(path)).map_err(as_startup).or_throw()
         }}
-        function collected(_ path: String) -> Result<String, Report<NotFound>> {{
+        fn collected(_ path: String) -> Result<String, Report<NotFound>> {{
             try_report(read_text(path))
         }}
     "#});
@@ -964,16 +961,16 @@ struct User {
 }
 
 impl User {
-    function new(_ name: String) -> User {
+    fn new(_ name: String) -> User {
         User(name: name)
     }
 
-    function display_name(self) -> String {
+    fn display_name(self) -> String {
         self.name
     }
 }
 
-function label(_ name: String) -> String {
+fn label(_ name: String) -> String {
     name
 }
 ";
@@ -983,7 +980,7 @@ fn inherent_methods_are_called_with_a_dot_or_on_the_type() {
     assert!(
         codes(&formatdoc! {r#"
             {USER}
-            function show(_ user: User) -> String {{
+            fn show(_ user: User) -> String {{
                 user.display_name()
             }}
         "#})
@@ -992,7 +989,7 @@ fn inherent_methods_are_called_with_a_dot_or_on_the_type() {
     assert!(
         codes(&formatdoc! {r#"
             {USER}
-            function show(_ user: User) -> String {{
+            fn show(_ user: User) -> String {{
                 User::display_name(user)
             }}
         "#})
@@ -1001,7 +998,7 @@ fn inherent_methods_are_called_with_a_dot_or_on_the_type() {
     assert!(
         codes(&formatdoc! {r#"
             {USER}
-            function created() -> User {{
+            fn created() -> User {{
                 User::new("snow")
             }}
         "#})
@@ -1014,7 +1011,7 @@ fn a_free_function_or_unknown_name_is_not_a_method() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {USER}
-            function bad(_ user: User) -> String {{
+            fn bad(_ user: User) -> String {{
                 user.unknown()
             }}
         "#}),
@@ -1023,7 +1020,7 @@ fn a_free_function_or_unknown_name_is_not_a_method() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {USER}
-            function bad(_ user: User) -> String {{
+            fn bad(_ user: User) -> String {{
                 user.label("guest")
             }}
         "#}),
@@ -1036,7 +1033,7 @@ fn a_field_is_not_called_and_a_method_is_not_a_field() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {USER}
-            function bad(_ user: User) -> String {{
+            fn bad(_ user: User) -> String {{
                 user.name()
             }}
         "#}),
@@ -1045,7 +1042,7 @@ fn a_field_is_not_called_and_a_method_is_not_a_field() {
     assert_eq!(
         codes(&formatdoc! {r#"
             {USER}
-            function bad(_ user: User) -> String {{
+            fn bad(_ user: User) -> String {{
                 user.display_name
             }}
         "#}),
@@ -1058,8 +1055,8 @@ fn a_method_without_call_parentheses_can_be_a_function_value() {
     assert!(
         codes(&formatdoc! {r#"
             {USER}
-            function stored(_ user: User) -> String {{
-                let shown: function(_ self: User) -> String = user.display_name;
+            fn stored(_ user: User) -> String {{
+                let shown: fn(_ self: User) -> String = user.display_name;
                 shown(user)
             }}
         "#})
@@ -1074,7 +1071,7 @@ enum Slot {
 }
 
 impl Slot {
-    function is_empty(self) -> Bool {
+    fn is_empty(self) -> Bool {
         true
     }
 }
@@ -1085,7 +1082,7 @@ fn inherent_methods_are_called_on_enums() {
     assert!(
         codes(&formatdoc! {r#"
             {SLOT}
-            function check(_ slot: Slot) -> Bool {{
+            fn check(_ slot: Slot) -> Bool {{
                 slot.is_empty()
             }}
         "#})
@@ -1094,7 +1091,7 @@ fn inherent_methods_are_called_on_enums() {
     assert!(
         codes(&formatdoc! {r#"
             {SLOT}
-            function check(_ slot: Slot) -> Bool {{
+            fn check(_ slot: Slot) -> Bool {{
                 Slot::is_empty(slot)
             }}
         "#})
@@ -1107,7 +1104,7 @@ fn type_aliases_have_declaration_and_use_symbols() {
     let source = indoc! {"
         type Errors = Int | String;
 
-        function fail() -> Int throws Errors {
+        fn fail() -> Int throws Errors {
             1
         }
     "};

@@ -16,7 +16,7 @@ The sections below also describe proposed reflection behavior.
 #![meta::doc(#:md("User management"))]
 
 #[meta::doc(#:md("Finds a user"))]
-function find_user(id: Int) -> User? {
+fn find_user(id: Int) -> User? {
     #![scope::import(std::time, types: [DateTime])]
     // ...
 }
@@ -28,7 +28,7 @@ not different attribute kinds. Inner attributes configure the block, not the run
 sequence. Requiring them at the beginning of the block is preferred.
 
 ```nieve
-function process() {
+fn process() {
     {
         #![scope::import(std::json, members: [decode])]
         #![lint::allow(nv::semantic::constant_name, reason: #:md("Legacy format"))]
@@ -138,7 +138,7 @@ attribute route(
 }
 
 #[web::route(#:RoutePattern("/users"), method: .get)]
-function get_users() -> List<User> {
+fn get_users() -> List<User> {
     // ...
 }
 ```
@@ -176,7 +176,7 @@ execution and emission of retained metadata are future backend work.
 ```nieve
 #[meta::doc(#:md("Returns the **active** user."), returns: .Some(#:md("The matching user.")))]
 #[meta::since(#:Version("1.2.0"))]
-function get_user(
+fn get_user(
     #[meta::doc(#:md("Unique user identifier"))]
     id: Int
 ) -> User? {
@@ -217,7 +217,7 @@ attribute describe() -> Vec<nv::lang::reflect::Field> {
 }
 
 #[describe]
-function label() -> Unit {}
+fn label() -> Unit {}
 ```
 
 ## Diagnostics and lints

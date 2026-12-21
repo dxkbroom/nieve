@@ -1,9 +1,9 @@
 requirement logger: Int;
 
-function inner() -> Int {
+fn inner() -> Int {
     logger()
 }
 
-function outer() -> Int {
+fn outer() -> Int {
     inner()
 }

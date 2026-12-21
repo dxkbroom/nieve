@@ -3,11 +3,11 @@ struct Timeout {}
 struct Flaky {}
 
 trait Source<T> {
-    function read(self) -> T throws Unavailable;
+    fn read(self) -> T throws Unavailable;
 }
 
 impl Source<Int> for Flaky {
-    function read(self) -> Int throws Unavailable | Timeout {
+    fn read(self) -> Int throws Unavailable | Timeout {
         throw(Timeout())
     }
 }

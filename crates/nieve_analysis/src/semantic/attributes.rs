@@ -207,7 +207,7 @@ mod tests {
         let mut analyzed = Analyzed::source(indoc! {r#"
             attribute label(_ value: String);
             #[label("ready")]
-            function run() -> Unit {}
+            fn run() -> Unit {}
         "#});
         let check = |analyzed: &Analyzed, expected: &str| {
             assert!(
@@ -274,9 +274,9 @@ mod tests {
                     _ -> divide(1, 0),
                 }
             }
-            function add(_ left: Int, _ right: Int) -> Int { left }
+            fn add(_ left: Int, _ right: Int) -> Int { left }
             #[label(add(1, 2))]
-            function count() -> Int { 4 }
+            fn count() -> Int { 4 }
         "#});
         let diagnostics = analyzed.diagnostics();
         assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -289,7 +289,7 @@ mod tests {
             #![scope::import(app::tags, members: [label])]
 
             #[label(app::tags::LABEL)]
-            function count() -> Int { 4 }
+            fn count() -> Int { 4 }
         "#};
         let tags = indoc! {r#"
             #[meta::targets([.Function])]
@@ -343,11 +343,11 @@ mod tests {
             attribute label(_ value: Int | String);
             attribute label(_ value: Int | Bool);
             attribute note(_ value: String);
-            function value() -> String effects suspend { "runtime" }
+            fn value() -> String effects suspend { "runtime" }
 
             #[label(1)]
             #[note(value())]
-            function sample() -> Int { 4 }
+            fn sample() -> Int { 4 }
         "#});
         let diagnostics = analyzed.diagnostics();
         assert_eq!(
@@ -363,7 +363,7 @@ mod tests {
     fn formats_the_stored_contract_in_declaration_hover() {
         let source = indoc! {r#"
             #[contract::calls_in_place(action, count: .ExactlyOnce)]
-            function run(_ action: function() -> Unit) -> Unit {
+            fn run(_ action: fn() -> Unit) -> Unit {
                 action();
             }
         "#};
@@ -376,7 +376,7 @@ mod tests {
         let declaration = analyzed.symbol_at(source.find("run(").unwrap()).unwrap();
         assert_eq!(
             declaration.signature,
-            "#[contract::calls_in_place(action, count: .ExactlyOnce)] function run(_ action: function() -> Unit) -> Unit"
+            "#[contract::calls_in_place(action, count: .ExactlyOnce)] fn run(_ action: fn() -> Unit) -> Unit"
         );
     }
 
@@ -385,7 +385,7 @@ mod tests {
         let source = indoc! {r#"
             pub const DESCRIPTION = #:md("Expanded **documentation**.");
             #[meta::doc(DESCRIPTION)]
-            function describe() -> Unit {}
+            fn describe() -> Unit {}
         "#};
         let analyzed = Analyzed::source(source);
         assert!(
@@ -409,7 +409,7 @@ mod tests {
             /// A **documented** function.
             ///
             /// Includes "quotes" and \(literal text).
-            function describe() -> Unit {}
+            fn describe() -> Unit {}
         "#};
         let analyzed = Analyzed::source(source);
         assert!(
@@ -430,7 +430,7 @@ mod tests {
     fn documentation_check_hover_and_completion_follow_the_declaration() {
         let source = indoc! {r#"
             #[nv::lang::meta::doc("Files to scan.")]
-            function count() -> Int { 1 }
+            fn count() -> Int { 1 }
         "#};
         let mut analyzed = Analyzed::source(source);
         assert_eq!(analyzed.diagnostics()[0].code, Code::Annotation);

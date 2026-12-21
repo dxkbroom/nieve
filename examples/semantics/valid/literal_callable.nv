@@ -7,4 +7,4 @@ const HELLO = #:message("hello");
 attribute text(_ value: String);
 
 #[text(#:message("hello"))]
-function greeting() -> String { HELLO }
+fn greeting() -> String { HELLO }

@@ -1,7 +1,7 @@
-function labeled_one(value amount: Int) -> Int {
+fn labeled_one(value amount: Int) -> Int {
     amount
 }
 
-function wrong_label() -> Int {
+fn wrong_label() -> Int {
     labeled_one(other: 1)
 }

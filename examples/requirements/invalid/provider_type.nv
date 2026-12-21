@@ -1,6 +1,6 @@
 requirement logger: Int;
 
-function run() -> Int {
+fn run() -> Int {
     provide(logger, true) {
         logger()
     }

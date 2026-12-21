@@ -17,15 +17,15 @@ enum SlotKey {
 impl Equatable for SlotKey {}
 impl Hashable for SlotKey {}
 
-function checkpoints() -> HashMap<GridKey, String> {
+fn checkpoints() -> HashMap<GridKey, String> {
     [GridKey(column: 2, row: 6): "saved"]
 }
 
-function same_slot(_ left: SlotKey, _ right: SlotKey) -> Bool {
+fn same_slot(_ left: SlotKey, _ right: SlotKey) -> Bool {
     nv::op::equals(left, right)
 }
 
-function fingerprint_slot(_ slot: SlotKey) -> UInt {
+fn fingerprint_slot(_ slot: SlotKey) -> UInt {
     var hasher = nv::op::Hasher();
     slot.hash(into: &hasher);
     hasher.finish()
@@ -37,6 +37,6 @@ struct Wrapper<T> {
 
 impl Equatable for Wrapper<Int> {}
 
-function compare_wrappers(_ left: Wrapper<Int>, _ right: Wrapper<Int>) -> Bool {
+fn compare_wrappers(_ left: Wrapper<Int>, _ right: Wrapper<Int>) -> Bool {
     nv::op::equals(left, right)
 }

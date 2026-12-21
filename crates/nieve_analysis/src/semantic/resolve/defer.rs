@@ -110,9 +110,9 @@ mod tests {
     #[test]
     fn lowered_scope_keeps_registration_offsets_in_reverse_order() {
         let source = indoc! {r#"
-            function record(_ text: String) -> Unit {}
+            fn record(_ text: String) -> Unit {}
 
-            function steps() -> Unit {
+            fn steps() -> Unit {
                 defer { record("last"); }
                 defer { record("first"); }
             }

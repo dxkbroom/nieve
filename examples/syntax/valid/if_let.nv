@@ -1,4 +1,4 @@
-function preferred(_ selected: Option<Int>, _ defaults: Option<Int>) -> Int {
+fn preferred(_ selected: Option<Int>, _ defaults: Option<Int>) -> Int {
     if let .Some(number) = selected {
         number
     } else if let .Some(fallback) = defaults {

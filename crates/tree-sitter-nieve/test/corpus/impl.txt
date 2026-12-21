@@ -3,16 +3,16 @@ Unified trait and operation impls
 ==================
 
 impl Equatable for Point {
-  function equals(self, _ rhs: Point) -> Bool { true }
+  fn equals(self, _ rhs: Point) -> Bool { true }
 }
 
 impl nv::op::add for Money {
-  function add(self, _ rhs: Money) -> Money { self }
+  fn add(self, _ rhs: Money) -> Money { self }
 }
 
 impl FromElements for Readings {
   type Element = Int;
-  function from_elements(_ values: Vec<Int>) -> Readings { Readings() }
+  fn from_elements(_ values: Vec<Int>) -> Readings { Readings() }
 }
 
 ---

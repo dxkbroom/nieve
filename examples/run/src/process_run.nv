@@ -2,7 +2,7 @@
 #![scope::import(sys::io, members: [println])]
 #![scope::import(sys::process, members: [run])]
 
-function main() -> Unit {
+fn main() -> Unit {
     let ok = run(["printf", "hi"], .Null, .Pipe, .Pipe);
     println(ok.status.success);
     println(ok.stdout);

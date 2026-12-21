@@ -8,7 +8,7 @@ pub struct Stats {
 }
 
 impl Stats {
-    function count(var self, _ outcome: Result<Route, ParseError | Blank>) -> Unit {
+    fn count(var self, _ outcome: Result<Route, ParseError | Blank>) -> Unit {
         match outcome {
             .Ok(_) -> { self.parsed = add(self.parsed, 1); },
             .Err(Blank()) -> { self.skipped = add(self.skipped, 1); },
@@ -18,7 +18,7 @@ impl Stats {
     }
 }
 
-function load_routes(_ address: String) -> Vec<Route> throws IoError {
+fn load_routes(_ address: String) -> Vec<Route> throws IoError {
     defer { exit ->
         match exit {
             .Ok(()) -> record("routes loaded"),
@@ -40,7 +40,7 @@ function load_routes(_ address: String) -> Vec<Route> throws IoError {
     routes
 }
 
-function first_proxy_port(_ routes: List<Route>, avoiding blocked: Set<Int>) -> Option<Int> {
+fn first_proxy_port(_ routes: List<Route>, avoiding blocked: Set<Int>) -> Option<Int> {
     var found: Option<Int> = .None;
     search: for route in routes {
         let .Proxy(port:, ..) = route else {
@@ -55,7 +55,7 @@ function first_proxy_port(_ routes: List<Route>, avoiding blocked: Set<Int>) -> 
     found
 }
 
-function label(_ route: Option<Route>) -> String {
+fn label(_ route: Option<Route>) -> String {
     route.map({ inner ->
         match inner {
             .Static(path) -> path,
@@ -67,17 +67,17 @@ function label(_ route: Option<Route>) -> String {
     }).unwrap_or("none")
 }
 
-function bump_port(on var route: Route, by step: Int) -> Unit {
+fn bump_port(on var route: Route, by step: Int) -> Unit {
     if let .Proxy(host:, port:) = route {
         route = .Proxy(host: host, port: add(port, step));
     };
 }
 
-function exit_code(_ error: IoError | ParseError) -> Int {
+fn exit_code(_ error: IoError | ParseError) -> Int {
     if is<IoError>(error) { 74 } else { 65 }
 }
 
-function start(_ address: String) -> Int throws IoError {
+fn start(_ address: String) -> Int throws IoError {
     let routes = load_routes(address);
     let blocked = Set [22, 23];
     let .Some(port) = first_proxy_port(routes, avoiding: blocked) else {

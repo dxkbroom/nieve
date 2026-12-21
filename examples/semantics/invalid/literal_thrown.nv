@@ -2,6 +2,6 @@ literal rejected(_ source: nv::lang::literals::TextLiteral) -> String throws Str
     throw(nv::lang::literals::decode_text(source))
 }
 
-function read() -> String {
+fn read() -> String {
     #:rejected("invalid input")
 }

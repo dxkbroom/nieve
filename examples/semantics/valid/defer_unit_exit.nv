@@ -1,4 +1,4 @@
-function cleanup(_ close: function() -> Unit) -> Unit {
+fn cleanup(_ close: fn() -> Unit) -> Unit {
     defer { exit ->
         match exit {
             .Ok(()) -> close(),

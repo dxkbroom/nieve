@@ -1,6 +1,6 @@
 #![scope::import(sys::io, members: [println])]
 
-function main() -> Unit {
+fn main() -> Unit {
     let present: Option<Int> = .Some(2);
     let absent: Option<Int> = .None;
     println(present.is_some());

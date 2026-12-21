@@ -3,12 +3,12 @@
 struct Inner { var value: Int }
 struct Outer { var inner: Inner }
 
-function bump(_ var value: Int, _ step: Int) -> Int {
+fn bump(_ var value: Int, _ step: Int) -> Int {
     value = add(value, step);
     value
 }
 
-function main() -> Unit {
+fn main() -> Unit {
     var outer = Outer(inner: Inner(value: 1));
     let previous = outer;
     outer.inner.value = 3;

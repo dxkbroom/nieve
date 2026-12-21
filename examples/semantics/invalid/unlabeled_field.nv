@@ -2,6 +2,6 @@ enum Event {
     Moved { x: Int, y: Int },
 }
 
-function sample() -> Event {
+fn sample() -> Event {
     Event::Moved(0, 1)
 }

@@ -1,9 +1,9 @@
-function runtime_only() -> Int { return 2; }
+fn runtime_only() -> Int { return 2; }
 
 #[meta::comptime]
-function helper() -> Int { runtime_only() }
+fn helper() -> Int { runtime_only() }
 
 attribute estimate(_ value: Int);
 
 #[estimate(helper())]
-function use_estimate() -> Unit {}
+fn use_estimate() -> Unit {}

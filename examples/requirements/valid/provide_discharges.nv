@@ -1,10 +1,10 @@
 requirement logger: Int;
 
-function needs_logger() -> Int {
+fn needs_logger() -> Int {
     logger()
 }
 
-function run() -> Int {
+fn run() -> Int {
     provide(logger, 1) {
         needs_logger()
     }

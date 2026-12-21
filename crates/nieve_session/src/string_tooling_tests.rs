@@ -17,7 +17,7 @@ fn open(text: &str) -> (Session, PackageData, SourceFile) {
 }
 
 const ROW: &str = indoc! {r#"
-    function row(_ index: Int, _ name: String) -> String {
+    fn row(_ index: Int, _ name: String) -> String {
         "\(index, width: 4) | \(name)"
     }
 "#};
@@ -88,7 +88,7 @@ fn definition_on_a_hole_label_goes_to_its_parameter() {
 #[test]
 fn completion_in_a_hole_offers_the_overload_labels() {
     let text = indoc! {r#"
-        function row(_ index: Int) -> String {
+        fn row(_ index: Int) -> String {
             "\(index, )"
         }
     "#};
@@ -144,7 +144,7 @@ fn codes(text: &str) -> Vec<(String, String)> {
 #[test]
 fn labels_that_no_overload_takes_report_argument_label() {
     let text = indoc! {r#"
-        function f(_ n: Int) -> String {
+        fn f(_ n: Int) -> String {
             "\(n, radix: .Hex, places: 2)"
         }
     "#};
@@ -164,16 +164,16 @@ fn a_tie_between_unlabeled_overloads_stays_ambiguous() {
         }
 
         pub impl nv::op::interpolate for StringBuilder {
-            function interpolate(var self, _ value: Tag, first: Int = 0) -> Unit {
+            fn interpolate(var self, _ value: Tag, first: Int = 0) -> Unit {
                 self.append(value.name);
             }
 
-            function interpolate(var self, _ value: Tag, second: Int = 0) -> Unit {
+            fn interpolate(var self, _ value: Tag, second: Int = 0) -> Unit {
                 self.append("tag");
             }
         }
 
-        function f(_ tag: Tag) -> String {
+        fn f(_ tag: Tag) -> String {
             "\(tag)"
         }
     "#};
@@ -199,7 +199,7 @@ fn a_value_without_display_is_not_interpolatable() {
             x: Int,
         }
 
-        function f(_ point: Point) -> String {
+        fn f(_ point: Point) -> String {
             "\(point)"
         }
     "#};

@@ -1,6 +1,6 @@
 /// Returns the **default** port.
 ///
 /// The text may include "quotes" and backslashes such as `\`.
-function port() -> Int {
+fn port() -> Int {
     8080
 }

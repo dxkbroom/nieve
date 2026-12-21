@@ -1,5 +1,5 @@
 requirement logger: Int;
 
-function load() -> Int {
+fn load() -> Int {
     logger()
 }

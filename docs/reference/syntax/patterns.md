@@ -16,7 +16,7 @@ enum Reading {
     Point { x: Int, y: Int },
 }
 
-function horizontal(_ reading: Reading) -> Int {
+fn horizontal(_ reading: Reading) -> Int {
     match reading {
         .Unavailable -> 0,
         Reading::Scalar(value) -> value,

@@ -22,7 +22,7 @@ requirement replica: Bool;
 Requirement as an ordinary identifier
 ==================
 
-function requirement(_ requirement: Int) -> Int {
+fn requirement(_ requirement: Int) -> Int {
   let requirement = requirement;
   requirement
 }
@@ -49,11 +49,11 @@ function requirement(_ requirement: Int) -> Int {
 Requires clauses
 ==================
 
-function load() -> Int requires logger {
+fn load() -> Int requires logger {
   1
 }
 
-function start() -> Int
+fn start() -> Int
 effects suspend
 requires logger, task_scope(suspend throws Failed) {
   1

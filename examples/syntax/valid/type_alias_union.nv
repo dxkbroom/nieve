@@ -1,5 +1,5 @@
 type Errors = Int | String;
 
-function sample(_ value: Errors) -> Errors {
+fn sample(_ value: Errors) -> Errors {
     value
 }

@@ -1,4 +1,4 @@
-function stray(_ ready: Bool) -> Unit {
+fn stray(_ ready: Bool) -> Unit {
     outer: while ready {
         break inner;
     }
