@@ -51,6 +51,12 @@ fn from_run_value(value: &RunValue) -> Option<Value> {
             negative: *value < 0,
             magnitude: u128::from(value.unsigned_abs()),
         },
+        RunValue::UInt(value) => Value::Integer {
+            negative: false,
+            magnitude: u128::from(*value),
+        },
+        RunValue::Char(value) => Value::Char(*value),
+        RunValue::Bytes(value) => Value::Bytes(value.clone()),
         RunValue::Float(value) => Value::Float(value.to_bits()),
         RunValue::String(text) => Value::String(text.clone()),
         RunValue::List(items) => {

@@ -8,7 +8,7 @@ use nieve_ir::hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirParam,
     HirPattern, HirPatternField, HirPlace, HirStmt,
 };
-use nieve_vm::{ExecutionServices, RunEnvironment, ScalarObject};
+use nieve_vm::{ExecutionServices, RunEnvironment};
 
 use super::intrinsic::signed_int64;
 use super::{
@@ -235,11 +235,9 @@ impl CompilerValues {
             Value::Integer {
                 negative: false,
                 magnitude,
-            } if u64::try_from(magnitude).is_ok() => {
-                ScalarObject::WideUInt(u64::try_from(magnitude).ok()?).compiler_value()
-            }
-            Value::Char(value) => ScalarObject::Char(value).compiler_value(),
-            Value::Bytes(value) => ScalarObject::Bytes(value).compiler_value(),
+            } if u64::try_from(magnitude).is_ok() => RunValue::UInt(u64::try_from(magnitude).ok()?),
+            Value::Char(value) => RunValue::Char(value),
+            Value::Bytes(value) => RunValue::Bytes(value),
             Value::List(items) => RunValue::List(
                 items
                     .into_iter()
@@ -295,16 +293,6 @@ impl CompilerValues {
     }
 
     fn decode(&self, value: RunValue) -> Option<Value> {
-        if let Some(scalar) = ScalarObject::from_compiler_value(&value) {
-            return Some(match scalar {
-                ScalarObject::WideUInt(value) => Value::Integer {
-                    negative: false,
-                    magnitude: u128::from(value),
-                },
-                ScalarObject::Char(value) => Value::Char(value),
-                ScalarObject::Bytes(value) => Value::Bytes(value),
-            });
-        }
         Some(match value {
             RunValue::Unit => Value::Unit,
             RunValue::Bool(value) => Value::Boolean(value),
@@ -312,6 +300,12 @@ impl CompilerValues {
                 negative: value < 0,
                 magnitude: u128::from(value.unsigned_abs()),
             },
+            RunValue::UInt(value) => Value::Integer {
+                negative: false,
+                magnitude: u128::from(value),
+            },
+            RunValue::Char(value) => Value::Char(value),
+            RunValue::Bytes(value) => Value::Bytes(value),
             RunValue::Float(value) => Value::Float(value.to_bits()),
             RunValue::String(value) => Value::String(value),
             RunValue::List(values) => Value::List(
