@@ -186,7 +186,7 @@ fn run_entry_vm(
         );
     }
 
-    let compiled = nieve_vm::compile_functions(&functions, db::is_text_intrinsic)?;
+    let compiled = nieve_vm::compile_functions(&functions)?;
     nieve_vm::run_compiled(
         &compiled,
         db::function_chunk_symbol(db, function).as_str(),
@@ -196,11 +196,6 @@ fn run_entry_vm(
             host_keys: &host_keys,
             compiler_query: None,
             sources: &sources,
-            services: &nieve_vm::ExecutionServices {
-                text: db::apply_text_intrinsic,
-                debug_value: db::runtime_debug,
-                equality_failure: db::runtime_equality_failure,
-            },
         },
         limits,
     )

@@ -207,7 +207,7 @@ intrinsic_registry! {
     "string.lines" => StringLines, Value;
     "string.lower" => StringLower, Value;
     "string.normalize" => StringNormalize, Unimplemented;
-    "string.replace" => StringReplace, Unimplemented;
+    "string.replace" => StringReplace, Value;
     "string.slice" => StringSlice, Unimplemented;
     "string.split" => StringSplit, Value;
     "string.start_index" => StringStartIndex, Unimplemented;

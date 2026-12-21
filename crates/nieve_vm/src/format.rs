@@ -1,13 +1,9 @@
-//! Text forms of values: the `Display` and `Debug` rules of the bundled `nv::text` module.
-//!
-//! Everything here is deterministic: no locale, time zone or host input.
+//! Deterministic formatting primitives shared by all execution phases.
 
 use std::fmt::{Display, LowerExp, Write};
 
-use super::Value;
-
 /// Decimal text of an integer, with `-` for negatives.
-pub(crate) fn integer(negative: bool, magnitude: u128) -> String {
+pub fn integer(negative: bool, magnitude: u128) -> String {
     if negative && magnitude != 0 {
         format!("-{magnitude}")
     } else {
@@ -18,7 +14,7 @@ pub(crate) fn integer(negative: bool, magnitude: u128) -> String {
 /// `Float64` text: the shortest decimal that reads back as the same value, in plain notation for
 /// magnitudes from `1e-6` up to but not including `1e21` and exponent form outside, the
 /// thresholds of ECMAScript's number-to-string. `debug` keeps `.0` on whole plain values.
-pub(crate) fn float64(value: f64, debug: bool) -> String {
+pub fn float64(value: f64, debug: bool) -> String {
     float(
         value,
         value.is_nan(),
@@ -30,7 +26,7 @@ pub(crate) fn float64(value: f64, debug: bool) -> String {
 }
 
 /// `Float32` text, with the same rules as [`float64`] and the shortest digits of a `Float32`.
-pub(crate) fn float32(value: f32, debug: bool) -> String {
+pub fn float32(value: f32, debug: bool) -> String {
     float(
         value,
         value.is_nan(),
@@ -128,7 +124,7 @@ fn push_escaped(text: &mut String, c: char, delimiter: char) {
 
 /// A string as a literal, with the strict escape list: control characters and bidirectional
 /// marks are written as `\u{...}`.
-pub(crate) fn quote_string(value: &str) -> String {
+pub fn quote_string(value: &str) -> String {
     let mut text = String::with_capacity(value.len() + 2);
     text.push('"');
     for c in value.chars() {
@@ -139,7 +135,7 @@ pub(crate) fn quote_string(value: &str) -> String {
 }
 
 /// A char as a literal. A char literal escapes only its own delimiter, `'`.
-pub(crate) fn quote_char(value: char) -> String {
+pub fn quote_char(value: char) -> String {
     let mut text = String::from("'");
     push_escaped(&mut text, value, '\'');
     text.push('\'');
@@ -147,7 +143,7 @@ pub(crate) fn quote_char(value: char) -> String {
 }
 
 /// A byte string as a literal: printable ASCII as is, everything else as `\xHH`.
-pub(crate) fn quote_bytes(value: &[u8]) -> String {
+pub fn quote_bytes(value: &[u8]) -> String {
     let mut text = String::with_capacity(value.len() + 3);
     text.push_str("b\"");
     for &byte in value {
@@ -169,7 +165,7 @@ pub(crate) fn quote_bytes(value: &[u8]) -> String {
 }
 
 /// Pad `text` to `width` graphemes with `fill`; a longer text is never truncated.
-pub(super) fn pad(text: &str, width: usize, fill: char, align: &str) -> String {
+pub fn pad(text: &str, width: usize, fill: char, align: &str) -> String {
     use unicode_segmentation::UnicodeSegmentation;
     let length = text.graphemes(true).count();
     let missing = width.saturating_sub(length);
@@ -186,13 +182,7 @@ pub(super) fn pad(text: &str, width: usize, fill: char, align: &str) -> String {
 }
 
 /// An integer in `radix` (a `Radix` variant name), with an optional base prefix and sign.
-pub(super) fn radix(
-    negative: bool,
-    magnitude: u128,
-    radix: &str,
-    prefix: bool,
-    sign: bool,
-) -> String {
+pub fn radix(negative: bool, magnitude: u128, radix: &str, prefix: bool, sign: bool) -> String {
     let (marker, digits) = match radix {
         "Binary" => ("0b", format!("{magnitude:b}")),
         "Octal" => ("0o", format!("{magnitude:o}")),
@@ -210,6 +200,44 @@ pub(super) fn radix(
     format!("{sign}{}{digits}", if prefix { marker } else { "" })
 }
 
+/// Escape `text` for Markdown: a backslash before `\`, a backtick, `*`, `_`, `[`, `]`, `<`, `>`,
+/// `&`, `~` and `|` anywhere, and before a leading `#`, `-`, `+` or the dot of `digits.` at the
+/// start of a line. `line_start` says whether `text` begins a line.
+pub fn markdown_escape(text: &str, line_start: bool) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for (index, line) in text.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        let mut rest = line;
+        if index > 0 || line_start {
+            let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+            out.push_str(&line[..indent]);
+            rest = &line[indent..];
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            if rest.starts_with(['#', '-', '+']) {
+                out.push('\\');
+            } else if digits > 0 && rest[digits..].starts_with('.') {
+                out.push_str(&rest[..digits]);
+                out.push('\\');
+                rest = &rest[digits..];
+            }
+        }
+        for ch in rest.chars() {
+            if matches!(
+                ch,
+                '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '&' | '~' | '|'
+            ) {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+    }
+    out
+}
+
+use nieve_ir::execution::RunValue as Value;
+
 /// Approximate `Debug` text for a runtime value, matching the bundled `nv::text` forms for the
 /// shapes used by compile-time evaluation. `pretty` writes one field or element per line.
 pub(crate) fn debug_value(value: &Value, pretty: bool) -> String {
@@ -218,12 +246,10 @@ pub(crate) fn debug_value(value: &Value, pretty: bool) -> String {
 
 fn debug_value_inner(value: &Value, pretty: bool, depth: usize) -> String {
     match value {
-        Value::Integer {
-            negative,
-            magnitude,
-        } => integer(*negative, *magnitude),
-        Value::Float(bits) => float64(f64::from_bits(*bits), true),
-        Value::Boolean(value) => {
+        Value::Int(value) => value.to_string(),
+        Value::UInt(value) => value.to_string(),
+        Value::Float(value) => float64(*value, true),
+        Value::Bool(value) => {
             if *value {
                 "true".into()
             } else {
@@ -231,7 +257,7 @@ fn debug_value_inner(value: &Value, pretty: bool, depth: usize) -> String {
             }
         }
         Value::Unit => "()".into(),
-        Value::String(text) | Value::TextLiteral(text) => quote_string(text),
+        Value::String(text) => quote_string(text),
         Value::Char(value) => quote_char(*value),
         Value::Bytes(bytes) => quote_bytes(bytes),
         Value::List(items) => format_sequence("", '[', ']', items.iter(), pretty, depth, |item| {
@@ -257,24 +283,23 @@ fn debug_value_inner(value: &Value, pretty: bool, depth: usize) -> String {
                 },
             )
         }
-        Value::Variant { name, arguments }
-        | Value::TypedVariant {
-            name, arguments, ..
-        } => format_call(name.as_str(), arguments.as_slice(), pretty, depth),
-        Value::Record { owner, fields } => {
+        Value::Variant { name, arguments } => {
+            format_call(name.as_str(), arguments.as_slice(), pretty, depth)
+        }
+        Value::Record { name, fields } => {
             let arguments: Vec<_> = fields
                 .iter()
-                .map(|(name, value)| (Some(*name), value.clone()))
+                .map(|(name, value)| (Some(name.clone()), value.clone()))
                 .collect();
-            format_call(owner.name.as_str(), &arguments, pretty, depth)
+            format_call(name.as_str(), &arguments, pretty, depth)
         }
-        other => format!("{other:?}"),
+        Value::Other(_) => value.to_string(),
     }
 }
 
 fn format_call(
     name: &str,
-    arguments: &[(Option<nieve_base::Name>, Value)],
+    arguments: &[(Option<String>, Value)],
     pretty: bool,
     depth: usize,
 ) -> String {
@@ -348,19 +373,35 @@ fn indent(out: &mut String, depth: usize) {
     }
 }
 
+pub(crate) fn equality_failure(
+    actual: &Value,
+    expected: &Value,
+    want_equal: bool,
+) -> Option<(String, String, String)> {
+    if (actual == expected) == want_equal {
+        return None;
+    }
+    let pretty = wants_line_diff(actual, expected);
+    let actual_debug = debug_value(actual, pretty);
+    let expected_debug = debug_value(expected, pretty);
+    let detail = if want_equal {
+        equality_diff(actual, expected)
+    } else {
+        format!("both sides:\n  {actual_debug}")
+    };
+    Some((actual_debug, expected_debug, detail))
+}
+
 /// Whether equality failure output should use a multi-line diff.
 pub(crate) fn wants_line_diff(left: &Value, right: &Value) -> bool {
     match (left, right) {
-        (Value::String(left), Value::String(right))
-        | (Value::TextLiteral(left), Value::TextLiteral(right))
-        | (Value::String(left), Value::TextLiteral(right))
-        | (Value::TextLiteral(left), Value::String(right)) => {
+        (Value::String(left), Value::String(right)) => {
             left.contains('\n') || right.contains('\n') || left.len() > 40 || right.len() > 40
         }
         (Value::List(_), Value::List(_)) | (Value::Map(_), Value::Map(_)) => true,
         (
-            Value::Record { .. } | Value::Variant { .. } | Value::TypedVariant { .. },
-            Value::Record { .. } | Value::Variant { .. } | Value::TypedVariant { .. },
+            Value::Record { .. } | Value::Variant { .. },
+            Value::Record { .. } | Value::Variant { .. },
         ) => true,
         _ => false,
     }
@@ -370,19 +411,11 @@ pub(crate) fn wants_line_diff(left: &Value, right: &Value) -> bool {
 pub(crate) fn equality_diff(actual: &Value, expected: &Value) -> String {
     let pretty = wants_line_diff(actual, expected);
     let received = match (actual, pretty) {
-        (Value::String(text) | Value::TextLiteral(text), true)
-            if text.contains('\n') || text.len() > 40 =>
-        {
-            text.clone()
-        }
+        (Value::String(text), true) if text.contains('\n') || text.len() > 40 => text.clone(),
         _ => debug_value(actual, pretty),
     };
     let expected_text = match (expected, pretty) {
-        (Value::String(text) | Value::TextLiteral(text), true)
-            if text.contains('\n') || text.len() > 40 =>
-        {
-            text.clone()
-        }
+        (Value::String(text), true) if text.contains('\n') || text.len() > 40 => text.clone(),
         _ => debug_value(expected, pretty),
     };
     let mut lines = vec!["- Expected".into(), "+ Received".into(), String::new()];
@@ -436,42 +469,6 @@ fn walk_lcs(
         walk_lcs(table, left, right, i - 1, j, out);
         out.push(format!("- {}", left[i - 1]));
     }
-}
-
-/// Escape `text` for Markdown: a backslash before `\`, a backtick, `*`, `_`, `[`, `]`, `<`, `>`,
-/// `&`, `~` and `|` anywhere, and before a leading `#`, `-`, `+` or the dot of `digits.` at the
-/// start of a line. `line_start` says whether `text` begins a line.
-pub(super) fn markdown_escape(text: &str, line_start: bool) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    for (index, line) in text.split('\n').enumerate() {
-        if index > 0 {
-            out.push('\n');
-        }
-        let mut rest = line;
-        if index > 0 || line_start {
-            let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
-            out.push_str(&line[..indent]);
-            rest = &line[indent..];
-            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-            if rest.starts_with(['#', '-', '+']) {
-                out.push('\\');
-            } else if digits > 0 && rest[digits..].starts_with('.') {
-                out.push_str(&rest[..digits]);
-                out.push('\\');
-                rest = &rest[digits..];
-            }
-        }
-        for ch in rest.chars() {
-            if matches!(
-                ch,
-                '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '&' | '~' | '|'
-            ) {
-                out.push('\\');
-            }
-            out.push(ch);
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -563,26 +560,8 @@ mod tests {
             ]
         );
         let list_diff = equality_diff(
-            &Value::List(vec![
-                Value::Integer {
-                    negative: false,
-                    magnitude: 1,
-                },
-                Value::Integer {
-                    negative: false,
-                    magnitude: 2,
-                },
-            ]),
-            &Value::List(vec![
-                Value::Integer {
-                    negative: false,
-                    magnitude: 1,
-                },
-                Value::Integer {
-                    negative: false,
-                    magnitude: 9,
-                },
-            ]),
+            &Value::List(vec![Value::Int(1), Value::Int(2)]),
+            &Value::List(vec![Value::Int(1), Value::Int(9)]),
         );
         assert!(list_diff.contains("- Expected"), "{list_diff}");
         assert!(list_diff.contains("+ Received"), "{list_diff}");

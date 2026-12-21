@@ -11,6 +11,7 @@ fusevm = { path = "../fusevm" }
 nieve_base = { path = "../nieve_base" }
 nieve_ir = { path = "../nieve_ir" }
 smol_str = "0.3"
+unicode-segmentation = "1"
 
 [dev-dependencies]
 expect-test = "1"

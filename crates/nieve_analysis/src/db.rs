@@ -20,9 +20,6 @@ mod reflection;
 mod resolver;
 mod signatures;
 
-pub use crate::eval::text_intrinsics::{
-    TextIntrinsicError, TextIntrinsicValue, apply_text_intrinsic, is_text_intrinsic,
-};
 pub use bodies::{function_body, function_run_source};
 pub use diagnostics::{
     FileDiagnostics, file_diagnostics, file_diagnostics_before_lints, package_diagnostics,
@@ -35,9 +32,7 @@ pub use hir::{function_chunk_symbol, function_hir, linked_function_hir};
 pub use host::{
     HostOp, declared_ops, function_host_calls, missing_ops, module_host_calls, required_ops,
 };
-pub use host_api::{
-    AssertionReport, Host, RunError, RunLimits, RunValue, runtime_debug, runtime_equality_failure,
-};
+pub use host_api::{AssertionReport, Host, RunError, RunLimits, RunValue};
 pub(crate) use ide::builtin_type_documentation_at;
 pub use ide::{
     builtin_type_documentation, call_signature, completions, manifest_completions, references_at,

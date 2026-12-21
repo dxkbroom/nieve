@@ -991,3 +991,52 @@ fn a_comptime_promise_is_checked_without_a_compile_time_caller() {
     );
     check(&session, &edited, "indirect()");
 }
+
+#[test]
+fn string_replacement_uses_the_same_intrinsic_in_both_phases() {
+    let mut session = Session::new();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+            literal replaced(_ source: nv::lang::literals::TextLiteral) -> String {
+                nv::lang::literals::decode_text(source).replace("ña", with: "NY")
+            }
+
+            literal inserted(_ source: nv::lang::literals::TextLiteral) -> String {
+                nv::lang::literals::decode_text(source).replace("", with: ".")
+            }
+
+            const REPLACED = #:replaced("mañana mañana");
+            const INSERTED = #:inserted("é");
+
+            fn main() -> Bool {
+                if nv::op::equals(REPLACED, "maNYna maNYna") {
+                    if nv::op::equals(INSERTED, ".é.") {
+                        nv::op::equals("mañana mañana".replace("ña", with: "NY"), REPLACED)
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
+        "#},
+    );
+    assert_eq!(codes(&session, package), Vec::<&str>::new());
+    let snapshot = session.snapshot();
+    let file = snapshot.package_files(package)[0];
+    let result = snapshot
+        .run(
+            package,
+            file,
+            "main",
+            Vec::new(),
+            &mut Recorder {
+                calls: Vec::new(),
+                ops: &[],
+            },
+            crate::RunLimits::default(),
+        )
+        .unwrap();
+    assert_eq!(result, Ok(crate::RunValue::Bool(true)));
+}

@@ -255,22 +255,3 @@ impl fmt::Display for RunError {
 }
 
 impl std::error::Error for RunError {}
-
-#[derive(Debug, PartialEq)]
-pub enum TextIntrinsicValue {
-    Bool(bool),
-    Integer { negative: bool, magnitude: u128 },
-    Float(f64),
-    String(String),
-    Char(char),
-    Bytes(Vec<u8>),
-    Variant(String),
-    List(Vec<Self>),
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum TextIntrinsicError {
-    Unsupported,
-    MalformedText,
-    ValueLimit,
-}

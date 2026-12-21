@@ -9,10 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use fusevm::{Frame, NumOp, VM, VMResult, Value};
 use nieve_ir::HirFunction;
-use nieve_ir::execution::{
-    AssertionReport, CallableKey, Host, RunError, RunLimits, RunValue, TextIntrinsicError,
-    TextIntrinsicValue,
-};
+use nieve_ir::execution::{AssertionReport, CallableKey, Host, RunError, RunLimits, RunValue};
 use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
@@ -37,32 +34,19 @@ struct ActiveCatch {
 }
 
 /// Compile HIR functions into a chunk.
-pub fn compile_functions(
-    functions: &[HirFunction],
-    is_text_intrinsic: fn(&str) -> bool,
-) -> Result<CompiledChunk, RunError> {
+pub fn compile_functions(functions: &[HirFunction]) -> Result<CompiledChunk, RunError> {
     let module = IrModule {
         functions: functions.iter().map(lower_function).collect(),
     };
-    let compiled =
-        lower_module(&module, is_text_intrinsic).map_err(|error| RunError::Unsupported {
-            function: error.function.map(|symbol| {
-                functions
-                    .iter()
-                    .find(|function| function.symbol.as_str() == symbol)
-                    .map_or(symbol, |function| function.name.to_string())
-            }),
-        })?;
+    let compiled = lower_module(&module).map_err(|error| RunError::Unsupported {
+        function: error.function.map(|symbol| {
+            functions
+                .iter()
+                .find(|function| function.symbol.as_str() == symbol)
+                .map_or(symbol, |function| function.name.to_string())
+        }),
+    })?;
     Ok(compiled)
-}
-
-type EqualityFailure = Option<(String, String, String)>;
-
-/// Pure primitive and diagnostic formatting operations supplied by the caller.
-pub struct ExecutionServices {
-    pub text: fn(&str, Vec<TextIntrinsicValue>) -> Result<TextIntrinsicValue, TextIntrinsicError>,
-    pub debug_value: fn(&RunValue) -> String,
-    pub equality_failure: fn(&RunValue, &RunValue, bool) -> EqualityFailure,
 }
 
 type CompilerQuery<'a> = dyn FnMut(usize, Vec<RunValue>) -> Result<RunValue, RunError> + 'a;
@@ -72,7 +56,6 @@ pub struct RunEnvironment<'a> {
     pub host: &'a mut dyn Host,
     pub host_keys: &'a HashMap<String, CallableKey>,
     pub sources: &'a HashMap<String, (usize, &'a str)>,
-    pub services: &'a ExecutionServices,
     pub compiler_query: Option<&'a mut CompilerQuery<'a>>,
 }
 
@@ -98,7 +81,6 @@ pub fn run_compiled(
         host,
         host_keys,
         sources,
-        services,
         mut compiler_query,
     } = environment;
     let compiler_execution = compiler_query.is_some();
@@ -436,7 +418,7 @@ pub fn run_compiled(
                             run_report_intrinsic(name, args)?
                         }
                         CallDescriptor::Intrinsic { name } => {
-                            run_text_intrinsic(name, args, &mut objects.lock().unwrap(), services)?
+                            run_value_intrinsic(name, args, &mut objects.lock().unwrap())?
                         }
                         CallDescriptor::Assertion { function, site } => {
                             let values = {
@@ -445,12 +427,9 @@ pub fn run_compiled(
                                     .map(|value| from_fuse_value(value, &objects, false))
                                     .collect::<Result<Vec<_>, _>>()?
                             };
-                            if let Some(report) = assertion_report(
-                                site,
-                                sources.get(function).copied(),
-                                &values,
-                                services,
-                            )? {
+                            if let Some(report) =
+                                assertion_report(site, sources.get(function).copied(), &values)?
+                            {
                                 if !site.soft {
                                     return Err(RunError::Assertion(Box::new(report)));
                                 }
@@ -494,7 +473,6 @@ fn assertion_report(
     site: &AssertionSite,
     source: Option<(usize, &str)>,
     values: &[RunValue],
-    services: &ExecutionServices,
 ) -> Result<Option<AssertionReport>, RunError> {
     let (offset, text) = source.unwrap_or((0, ""));
     let operand = |index: usize| {
@@ -521,7 +499,7 @@ fn assertion_report(
             let operands = values
                 .iter()
                 .skip(1)
-                .map(|value| format!("  {}", (services.debug_value)(value)))
+                .map(|value| format!("  {}", crate::format::debug_value(value, false)))
                 .collect::<Vec<_>>();
             if !operands.is_empty() {
                 report.detail = Some(operands.join("\n"));
@@ -533,7 +511,8 @@ fn assertion_report(
                     "invalid equality assertion operands".into(),
                 ));
             };
-            let Some((left, right, detail)) = (services.equality_failure)(left, right, want_equal)
+            let Some((left, right, detail)) =
+                crate::format::equality_failure(left, right, want_equal)
             else {
                 return Ok(None);
             };
@@ -737,85 +716,17 @@ fn checked_int(value: Option<i64>) -> Value {
     }
 }
 
-fn run_text_intrinsic(
+fn run_value_intrinsic(
     name: &str,
     arguments: Vec<Value>,
     objects: &mut Vec<ScalarObject>,
-    services: &ExecutionServices,
 ) -> Result<Value, RunError> {
     let arguments = arguments
-        .into_iter()
-        .map(|value| to_text_arg(value, objects))
+        .iter()
+        .map(|value| from_fuse_value(value, objects, false))
         .collect::<Result<Vec<_>, _>>()?;
-    let result = (services.text)(name, arguments).map_err(|error| match error {
-        TextIntrinsicError::Unsupported => {
-            RunError::Failed(format!("invalid arguments to `{name}`"))
-        }
-        TextIntrinsicError::MalformedText => RunError::Failed("MalformedText".into()),
-        TextIntrinsicError::ValueLimit => RunError::Limit("value size"),
-    })?;
-    from_text_result(result, objects)
-}
-
-fn to_text_arg(value: Value, objects: &[ScalarObject]) -> Result<TextIntrinsicValue, RunError> {
-    use TextIntrinsicValue as Text;
-    let invalid = || RunError::Failed("invalid text intrinsic operand".into());
-    Ok(match value {
-        Value::Bool(value) => Text::Bool(value),
-        Value::Int(value) => Text::Integer {
-            negative: value.is_negative(),
-            magnitude: u128::from(value.unsigned_abs()),
-        },
-        Value::Float(value) => Text::Float(value),
-        Value::Str(value) => Text::String(Arc::unwrap_or_clone(value)),
-        Value::Obj(id) => match objects.get(id as usize).ok_or_else(invalid)? {
-            ScalarObject::WideUInt(value) => Text::Integer {
-                negative: false,
-                magnitude: u128::from(*value),
-            },
-            ScalarObject::Char(value) => Text::Char(*value),
-            ScalarObject::Bytes(value) => Text::Bytes(value.clone()),
-        },
-        value @ Value::Array(_) => {
-            Text::Variant(variant_tag(&value).ok_or_else(invalid)?.0.to_owned())
-        }
-        _ => return Err(invalid()),
-    })
-}
-
-fn from_text_result(
-    result: TextIntrinsicValue,
-    objects: &mut Vec<ScalarObject>,
-) -> Result<Value, RunError> {
-    use TextIntrinsicValue as Text;
-    Ok(match result {
-        Text::Bool(value) => Value::Bool(value),
-        Text::Integer {
-            negative: false,
-            magnitude,
-        } => {
-            let value = u64::try_from(magnitude).map_err(|_| invalid_numeric_value())?;
-            wide_unsigned(value, objects)?
-        }
-        Text::Integer {
-            negative: true,
-            magnitude,
-        } => {
-            let value = i128::try_from(magnitude).map_err(|_| invalid_numeric_value())?;
-            Value::Int(i64::try_from(-value).map_err(|_| invalid_numeric_value())?)
-        }
-        Text::Float(value) => Value::Float(value),
-        Text::String(value) => Value::Str(Arc::new(value)),
-        Text::Char(value) => alloc_scalar(ScalarObject::Char(value), objects)?,
-        Text::Bytes(value) => alloc_scalar(ScalarObject::Bytes(value), objects)?,
-        Text::List(values) => Value::array(
-            values
-                .into_iter()
-                .map(|value| from_text_result(value, objects))
-                .collect::<Result<Vec<_>, _>>()?,
-        ),
-        Text::Variant(_) => return Err(RunError::Failed("invalid text intrinsic result".into())),
-    })
+    let result = crate::intrinsic::execute(name, &arguments)?;
+    to_fuse_value(&result, objects, false)
 }
 
 // Status values cannot be produced by guest code. They distinguish aggregate layouts

@@ -1389,6 +1389,7 @@ dependencies = [
  "nieve_ir",
  "nieve_session",
  "smol_str",
+ "unicode-segmentation",
 ]
 
 [[package]]

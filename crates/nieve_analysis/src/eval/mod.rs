@@ -1,8 +1,6 @@
 //! Evaluate checked compile-time expressions without a session, host, or runtime environment.
 
-pub(crate) mod format;
 mod intrinsic;
-pub(crate) mod text_intrinsics;
 pub(crate) mod vm;
 
 use std::{ops::Range, sync::Arc};
@@ -16,7 +14,7 @@ pub(crate) use intrinsic::{CompilerIntrinsic, Intrinsic};
 
 /// A plain string literal whose decoded text is `text`, for checks that take a `TextLiteral`.
 pub(crate) fn quote_text(text: &str) -> String {
-    format::quote_string(text)
+    nieve_vm::format::quote_string(text)
 }
 
 pub(crate) fn check_default_number(

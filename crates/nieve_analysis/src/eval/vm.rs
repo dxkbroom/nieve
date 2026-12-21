@@ -8,16 +8,14 @@ use nieve_ir::hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirParam,
     HirPattern, HirPatternField, HirPlace, HirStmt,
 };
-use nieve_vm::{ExecutionServices, RunEnvironment};
+use nieve_vm::RunEnvironment;
 
 use super::intrinsic::signed_int64;
 use super::{
     CompilerIntrinsic, DEPTH_LIMIT, Error, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind,
     Program, ProgramKey,
 };
-use super::{
-    InspectType, Pattern, Place, ReadResource, Reflection, Statement, Value, text_intrinsics,
-};
+use super::{InspectType, Pattern, Place, ReadResource, Reflection, Statement, Value};
 use crate::semantic::{DefKey, ItemKey, Type};
 
 struct CompilerHost;
@@ -60,8 +58,7 @@ pub(crate) fn evaluate(
         return lower.projection_error.map(Err);
     };
     lower.functions.insert(0, function(entry, Vec::new(), body));
-    let compiled =
-        nieve_vm::compile_functions(&lower.functions, text_intrinsics::is_text_intrinsic).ok()?;
+    let compiled = nieve_vm::compile_functions(&lower.functions).ok()?;
     let mut values = lower.values;
     let mut query_failure = None;
     let mut arithmetic_span = None;
@@ -116,11 +113,6 @@ pub(crate) fn evaluate(
             host_keys: &HashMap::new(),
             sources: &HashMap::new(),
             compiler_query: Some(&mut query),
-            services: &ExecutionServices {
-                text: text_intrinsics::apply_text_intrinsic,
-                debug_value: crate::db::runtime_debug,
-                equality_failure: crate::db::runtime_equality_failure,
-            },
         },
         RunLimits {
             fuel: FUEL_LIMIT,
@@ -1016,9 +1008,7 @@ fn literal(value: &Value) -> Option<HirLiteral> {
 fn compiler_intrinsic(intrinsic: Intrinsic) -> bool {
     matches!(
         intrinsic,
-        Intrinsic::FormatPad
-            | Intrinsic::FormatRadix
-            | Intrinsic::DecodeText
+        Intrinsic::DecodeText
             | Intrinsic::DecodeChar
             | Intrinsic::DecodeBytes
             | Intrinsic::IntegerFits
@@ -1054,44 +1044,8 @@ fn trapping_arithmetic(intrinsic: Intrinsic) -> bool {
 }
 
 fn hook(intrinsic: Intrinsic) -> Option<&'static str> {
-    let hook = intrinsic.hook();
-    ((text_intrinsics::is_text_intrinsic(hook)
-        && !matches!(intrinsic, Intrinsic::FormatPad | Intrinsic::FormatRadix))
-        || matches!(
-            intrinsic,
-            Intrinsic::AddInt64
-                | Intrinsic::SubtractInt64
-                | Intrinsic::MultiplyInt64
-                | Intrinsic::DivideInt64
-                | Intrinsic::EqualInt64
-                | Intrinsic::LessInt64
-                | Intrinsic::WrappingAddInt64
-                | Intrinsic::WrappingSubtractInt64
-                | Intrinsic::WrappingMultiplyInt64
-                | Intrinsic::CheckedAddInt64
-                | Intrinsic::CheckedSubtractInt64
-                | Intrinsic::CheckedMultiplyInt64
-                | Intrinsic::AddUInt64
-                | Intrinsic::SubtractUInt64
-                | Intrinsic::MultiplyUInt64
-                | Intrinsic::DivideUInt64
-                | Intrinsic::EqualUInt64
-                | Intrinsic::LessUInt64
-                | Intrinsic::AddUInt8
-                | Intrinsic::SubtractUInt8
-                | Intrinsic::MultiplyUInt8
-                | Intrinsic::DivideUInt8
-                | Intrinsic::EqualUInt8
-                | Intrinsic::LessUInt8
-                | Intrinsic::AddFloat64
-                | Intrinsic::SubtractFloat64
-                | Intrinsic::MultiplyFloat64
-                | Intrinsic::DivideFloat64
-                | Intrinsic::EqualFloat64
-                | Intrinsic::LessFloat64
-                | Intrinsic::Widen
-        ))
-    .then_some(hook)
+    use nieve_ir::intrinsic::IntrinsicImplementation::*;
+    matches!(intrinsic.implementation(), Value | Lowered).then_some(intrinsic.hook())
 }
 
 #[cfg(test)]
