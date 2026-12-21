@@ -51,9 +51,12 @@ pub enum RunValue {
     },
     /// An enum value, by its variant name.
     Variant {
+        owner: Option<String>,
         name: String,
         arguments: Vec<(Option<String>, RunValue)>,
     },
+    /// An opaque value owned by the compiler execution environment.
+    CompilerHandle(u32),
     /// A value the runner cannot represent for the host yet, in debug form.
     Other(String),
 }
@@ -106,7 +109,9 @@ impl RunValue {
                 }
                 formatter.write_str(")")
             }
-            Self::Variant { name, arguments } => {
+            Self::Variant {
+                name, arguments, ..
+            } => {
                 write!(formatter, ".{name}")?;
                 if arguments.is_empty() {
                     return Ok(());
@@ -123,6 +128,7 @@ impl RunValue {
                 }
                 formatter.write_str(")")
             }
+            Self::CompilerHandle(_) => formatter.write_str("<compiler value>"),
             Self::Other(debug) => write!(formatter, "<{debug}>"),
         }
     }
@@ -169,6 +175,20 @@ impl Default for RunLimits {
     }
 }
 
+/// The instruction's owning callable and its item-relative byte span.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecutionLocation {
+    pub function: String,
+    pub span: std::ops::Range<usize>,
+}
+
+/// A VM failure with its source location, when an instruction caused the failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecutionFailure {
+    pub error: RunError,
+    pub location: Option<ExecutionLocation>,
+}
+
 /// Why a run did not finish with a value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunError {
@@ -180,6 +200,12 @@ pub enum RunError {
     Unsupported { function: Option<String> },
     /// The program threw.
     Thrown(Option<String>),
+    /// A thrown error describing a span in a decoded literal.
+    ThrownRange {
+        message: String,
+        start: usize,
+        length: usize,
+    },
     /// The host refused or failed a call.
     Host(String),
     /// The entry reaches host operations this host does not implement (exit 69).
@@ -229,6 +255,7 @@ impl fmt::Display for RunError {
             }
             Self::Thrown(Some(message)) => write!(formatter, "uncaught error: {message}"),
             Self::Thrown(None) => formatter.write_str("uncaught error"),
+            Self::ThrownRange { message, .. } => write!(formatter, "uncaught error: {message}"),
             Self::Host(message) => write!(formatter, "host call failed: {message}"),
             Self::MissingOps(names) => {
                 write!(formatter, "missing host operation")?;

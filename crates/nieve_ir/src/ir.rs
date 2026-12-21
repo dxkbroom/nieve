@@ -35,6 +35,8 @@ pub struct IrBlock {
     pub id: u32,
     pub params: Vec<IrLocal>,
     pub ops: Vec<IrOp>,
+    /// Item-relative source spans of the operations in this block.
+    pub spans: Vec<Option<Range<usize>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,6 +215,7 @@ struct Builder<'a> {
     current: u32,
     next_temp: u32,
     catch_depth: usize,
+    source_span: Option<Range<usize>>,
     writebacks: &'a [Name],
 }
 
@@ -223,6 +226,7 @@ impl<'a> Builder<'a> {
             current: 0,
             next_temp: 0,
             catch_depth: 0,
+            source_span: None,
             writebacks,
         }
     }
@@ -233,12 +237,15 @@ impl<'a> Builder<'a> {
             id,
             params,
             ops: Vec::new(),
+            spans: Vec::new(),
         });
         id
     }
 
     fn push(&mut self, op: IrOp) {
-        self.blocks[self.current as usize].ops.push(op);
+        let block = &mut self.blocks[self.current as usize];
+        block.ops.push(op);
+        block.spans.push(self.source_span.clone());
     }
 
     fn temp(&mut self, hint: &str) -> Name {
@@ -291,6 +298,13 @@ impl<'a> Builder<'a> {
     }
 
     fn expr(&mut self, expr: &HirExpr) -> Option<Name> {
+        let previous = self.source_span.replace(expr.span.clone());
+        let result = self.lower_expr(expr);
+        self.source_span = previous;
+        result
+    }
+
+    fn lower_expr(&mut self, expr: &HirExpr) -> Option<Name> {
         match &expr.kind {
             HirExprKind::Literal(lit) => {
                 let dest = self.temp("lit");

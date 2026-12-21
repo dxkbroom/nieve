@@ -47,45 +47,6 @@ impl CompilerIntrinsic for Intrinsic {
             (Self::ModuleCodeObject, [Value::String(module)]) => {
                 Ok(Value::CodeObject(module.clone()))
             }
-            (Self::Throw, [value]) => {
-                if let Value::Record { fields, .. } = value {
-                    let field = |wanted: &str| {
-                        fields
-                            .iter()
-                            .find(|(name, _)| name.as_str() == wanted)
-                            .map(|(_, value)| value)
-                    };
-                    let count = |value: Option<&Value>| match value {
-                        Some(Value::Integer {
-                            negative: false,
-                            magnitude,
-                        }) => usize::try_from(*magnitude).ok(),
-                        _ => None,
-                    };
-                    if let Some(Value::String(message)) = field("message")
-                        && let Some(start) = count(field("start"))
-                        && let Some(length) = count(field("length"))
-                    {
-                        return Err(ErrorKind::ThrownRange(message.to_string(), start, length));
-                    }
-                }
-                let message = match value {
-                    Value::String(message) => Some(message.clone()),
-                    Value::Variant {
-                        name, arguments, ..
-                    }
-                    | Value::TypedVariant {
-                        name, arguments, ..
-                    } => Some(match arguments.as_slice() {
-                        // A variant carrying one message, such as `Malformed("...")`, shows it.
-                        [(_, Value::String(detail))] => format!("{name}: {detail}"),
-                        _ => name.to_string(),
-                    }),
-                    Value::Record { owner, .. } => Some(owner.name.to_string()),
-                    _ => None,
-                };
-                Err(ErrorKind::Thrown { message })
-            }
             (Self::DecodeText, [Value::TextLiteral(source)]) => {
                 crate::semantic::literals::string_value(source)
                     .map(Value::String)

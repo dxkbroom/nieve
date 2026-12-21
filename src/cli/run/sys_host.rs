@@ -300,6 +300,7 @@ impl Host for Process {
                 return Ok(match terminal_size::terminal_size() {
                     Some((terminal_size::Width(columns), terminal_size::Height(rows))) => {
                         RunValue::Variant {
+                            owner: None,
                             name: "Some".into(),
                             arguments: vec![(
                                 None,
@@ -332,6 +333,7 @@ impl Host for Process {
             }
             ("sys::permissions", "query", [RunValue::String(_descriptor)]) => {
                 return Ok(RunValue::Variant {
+                    owner: None,
                     name: "Granted".into(),
                     arguments: Vec::new(),
                 });
@@ -348,6 +350,7 @@ impl Host for Process {
 
 fn some_string(value: String) -> RunValue {
     RunValue::Variant {
+        owner: None,
         name: "Some".into(),
         arguments: vec![(None, RunValue::String(value))],
     }
@@ -355,6 +358,7 @@ fn some_string(value: String) -> RunValue {
 
 fn none() -> RunValue {
     RunValue::Variant {
+        owner: None,
         name: "None".into(),
         arguments: Vec::new(),
     }
@@ -425,6 +429,7 @@ fn run_child(
                             "code".into(),
                             match code {
                                 Some(code) => RunValue::Variant {
+                                    owner: None,
                                     name: "Some".into(),
                                     arguments: vec![(None, RunValue::Int(code))],
                                 },
@@ -456,7 +461,10 @@ enum IoMode {
 
 impl IoMode {
     fn parse(value: &RunValue, label: &str) -> Result<Self, String> {
-        let RunValue::Variant { name, arguments } = value else {
+        let RunValue::Variant {
+            name, arguments, ..
+        } = value
+        else {
             return Err(format!("process.run {label} must be an IoMode"));
         };
         match (name.as_str(), arguments.as_slice()) {
@@ -575,6 +583,7 @@ fn file_kind(meta: &fs::Metadata) -> RunValue {
         "Other"
     };
     RunValue::Variant {
+        owner: None,
         name: name.into(),
         arguments: Vec::new(),
     }
@@ -603,6 +612,7 @@ fn stat_path(path: PathBuf) -> Result<RunValue, String> {
                 "modified_ms".into(),
                 match modified_ms(&meta) {
                     Some(ms) => RunValue::Variant {
+                        owner: None,
                         name: "Some".into(),
                         arguments: vec![(None, RunValue::Int(ms))],
                     },

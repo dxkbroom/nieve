@@ -458,6 +458,7 @@ pub(super) fn bind_subcommand(
         Some(cmd) => cmd,
         None if optional => {
             return Ok(RunValue::Variant {
+                owner: None,
                 name: "None".into(),
                 arguments: Vec::new(),
             });
@@ -477,6 +478,7 @@ pub(super) fn bind_subcommand(
     let value = bind_variant(index, variant, output, depth)?;
     if optional {
         Ok(RunValue::Variant {
+            owner: None,
             name: "Some".into(),
             arguments: vec![(None, value)],
         })
@@ -493,12 +495,14 @@ fn bind_variant(
 ) -> Result<RunValue, String> {
     match &variant.payload {
         VariantPayloadInfo::Unit => Ok(RunValue::Variant {
+            owner: None,
             name: variant.name.clone(),
             arguments: Vec::new(),
         }),
         VariantPayloadInfo::Struct(struct_name) => {
             let record = bind_struct(index, struct_name, output, depth)?;
             Ok(RunValue::Variant {
+                owner: None,
                 name: variant.name.clone(),
                 arguments: vec![(None, record)],
             })
@@ -510,6 +514,7 @@ fn bind_variant(
                 arguments.push((Some(field.name.clone()), value));
             }
             Ok(RunValue::Variant {
+                owner: None,
                 name: variant.name.clone(),
                 arguments,
             })
@@ -606,10 +611,12 @@ fn bind_field_value(
         },
         "Option<String>" => match find_flag(output, &field.name) {
             Some(ParseValue::String(text)) => Ok(RunValue::Variant {
+                owner: None,
                 name: "Some".into(),
                 arguments: vec![(None, RunValue::String(text.clone()))],
             }),
             None => Ok(field.default.clone().unwrap_or(RunValue::Variant {
+                owner: None,
                 name: "None".into(),
                 arguments: Vec::new(),
             })),
@@ -653,6 +660,7 @@ fn bind_field_value(
                             .map(|v| v.name.clone())
                             .unwrap_or(choice);
                         Ok(RunValue::Variant {
+                            owner: None,
                             name: variant,
                             arguments: Vec::new(),
                         })

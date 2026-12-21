@@ -191,14 +191,14 @@ fn run_entry_vm(
         &compiled,
         db::function_chunk_symbol(db, function).as_str(),
         arguments,
-        nieve_vm::RunEnvironment {
+        nieve_vm::RunEnvironment::Runtime {
             host,
             host_keys: &host_keys,
-            compiler_query: None,
             sources: &sources,
         },
         limits,
     )
+    .map_err(|failure| failure.error)
 }
 
 fn entry_parameter_count(

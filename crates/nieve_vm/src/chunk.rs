@@ -11,6 +11,7 @@ use std::fmt;
 
 use fusevm::{Chunk, ChunkBuilder, Op, Value};
 use nieve_base::Name;
+use nieve_ir::execution::ExecutionLocation;
 use nieve_ir::hir::{HirCallTarget, HirLiteral};
 use nieve_ir::ir::{AssertionSite, IrBinaryOp, IrFunction, IrModule, IrOp};
 use smol_str::SmolStr;
@@ -75,6 +76,26 @@ pub struct CompiledChunk {
     /// Extension descriptors referenced by `ExtendedWide` ops, in order of
     /// first emission. The runner maps these back to host/`nv::op` calls.
     pub descriptors: Vec<CallDescriptor>,
+    pub locations: Vec<InstructionLocation>,
+}
+
+#[derive(Clone, Debug)]
+pub struct InstructionLocation {
+    pub instructions: std::ops::Range<usize>,
+    pub source: ExecutionLocation,
+}
+
+impl CompiledChunk {
+    pub(crate) fn location(&self, ip: usize) -> Option<&ExecutionLocation> {
+        let index = self
+            .locations
+            .partition_point(|location| location.instructions.start <= ip);
+        let location = self.locations.get(index.checked_sub(1)?)?;
+        location
+            .instructions
+            .contains(&ip)
+            .then_some(&location.source)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +130,7 @@ pub enum CallDescriptor {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScalarObject {
     WideUInt(u64),
+    CompilerHandle(u32),
     Char(char),
     Bytes(Vec<u8>),
 }
@@ -133,6 +155,7 @@ pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLo
     let mut entries = HashMap::new();
     let mut descriptors = Vec::new();
     let mut descriptor_index: HashMap<String, usize> = HashMap::new();
+    let mut locations = Vec::new();
 
     // First pass: intern function names so calls can resolve.
     for function in &module.functions {
@@ -159,6 +182,7 @@ pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLo
             &entries,
             &mut descriptors,
             &mut descriptor_index,
+            &mut locations,
         )?;
     }
 
@@ -179,6 +203,7 @@ pub fn lower_module_to_chunk(module: &IrModule) -> Result<CompiledChunk, ChunkLo
             .map(|function| function.name.to_string())
             .collect(),
         descriptors,
+        locations,
     })
 }
 
@@ -188,6 +213,7 @@ fn lower_function(
     entries: &HashMap<String, u16>,
     descriptors: &mut Vec<CallDescriptor>,
     descriptor_index: &mut HashMap<String, usize>,
+    locations: &mut Vec<InstructionLocation>,
 ) -> Result<(), ChunkLowerError> {
     let mut slots: HashMap<String, u16> = HashMap::new();
     let mut next_slot: u16 = 0;
@@ -254,7 +280,7 @@ fn lower_function(
             let slot = slots[param.name.as_str()];
             builder.emit(Op::SetSlot(slot), 1);
         }
-        for op in &block.ops {
+        for (index, op) in block.ops.iter().enumerate() {
             if let IrOp::BeginCatch { handler } = op {
                 let id = descriptors.len();
                 descriptors.push(CallDescriptor::Catch { ip: 0 });
@@ -262,6 +288,7 @@ fn lower_function(
                 builder.emit(Op::ExtendedWide(NV_BEGIN_CATCH, id), 1);
                 continue;
             }
+            let start = builder.current_pos();
             emit_op(
                 builder,
                 op,
@@ -272,6 +299,18 @@ fn lower_function(
                 &mut pending_jumps,
                 function.name.as_str(),
             )?;
+            let end = builder.current_pos();
+            if start < end
+                && let Some(Some(span)) = block.spans.get(index)
+            {
+                locations.push(InstructionLocation {
+                    instructions: start..end,
+                    source: ExecutionLocation {
+                        function: function.name.to_string(),
+                        span: span.clone(),
+                    },
+                });
+            }
         }
     }
 
@@ -672,8 +711,12 @@ fn push_literal(
             })?;
             builder.emit(Op::LoadInt(n), 1);
         }
-        HirLiteral::WideUInt(_) | HirLiteral::Char(_) | HirLiteral::Bytes(_) => {
+        HirLiteral::WideUInt(_)
+        | HirLiteral::Char(_)
+        | HirLiteral::Bytes(_)
+        | HirLiteral::CompilerHandle(_) => {
             let object = match value {
+                HirLiteral::CompilerHandle(value) => ScalarObject::CompilerHandle(*value),
                 HirLiteral::WideUInt(value) => ScalarObject::WideUInt(*value),
                 HirLiteral::Char(value) => ScalarObject::Char(*value),
                 HirLiteral::Bytes(value) => ScalarObject::Bytes(value.clone()),

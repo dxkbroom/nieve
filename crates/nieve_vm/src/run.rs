@@ -9,7 +9,10 @@ use std::sync::{Arc, Mutex};
 
 use fusevm::{Frame, NumOp, VM, VMResult, Value};
 use nieve_ir::HirFunction;
-use nieve_ir::execution::{AssertionReport, CallableKey, Host, RunError, RunLimits, RunValue};
+use nieve_ir::execution::{
+    AssertionReport, CallableKey, ExecutionFailure, ExecutionLocation, Host, RunError, RunLimits,
+    RunValue,
+};
 use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
@@ -52,21 +55,15 @@ pub fn compile_functions(functions: &[HirFunction]) -> Result<CompiledChunk, Run
 type CompilerQuery<'a> = dyn FnMut(usize, Vec<RunValue>) -> Result<RunValue, RunError> + 'a;
 
 /// Host bindings, compiler capabilities and source information for an execution.
-pub struct RunEnvironment<'a> {
-    pub host: &'a mut dyn Host,
-    pub host_keys: &'a HashMap<String, CallableKey>,
-    pub sources: &'a HashMap<String, (usize, &'a str)>,
-    pub compiler_query: Option<&'a mut CompilerQuery<'a>>,
-}
-
-/// Preserve an enum owner on the compiler query boundary, whose public value type carries
-/// only a variant name.
-pub fn compiler_variant_name(owner: &str, variant: &str) -> String {
-    format!("$enum/{owner}/{variant}")
-}
-
-pub fn compiler_variant_parts(value: &str) -> Option<(&str, &str)> {
-    value.strip_prefix("$enum/")?.split_once('/')
+pub enum RunEnvironment<'a> {
+    Runtime {
+        host: &'a mut dyn Host,
+        host_keys: &'a HashMap<String, CallableKey>,
+        sources: &'a HashMap<String, (usize, &'a str)>,
+    },
+    Compiler {
+        query: &'a mut CompilerQuery<'a>,
+    },
 }
 
 /// Run `entry` on `compiled` with `arguments` already converted to FuseVM values.
@@ -76,14 +73,28 @@ pub fn run_compiled(
     arguments: Vec<RunValue>,
     environment: RunEnvironment<'_>,
     limits: RunLimits,
+) -> Result<RunValue, ExecutionFailure> {
+    let mut location = None;
+    run(
+        compiled,
+        entry,
+        arguments,
+        environment,
+        limits,
+        &mut location,
+    )
+    .map_err(|error| ExecutionFailure { error, location })
+}
+
+fn run(
+    compiled: &CompiledChunk,
+    entry: &str,
+    arguments: Vec<RunValue>,
+    mut environment: RunEnvironment<'_>,
+    limits: RunLimits,
+    location: &mut Option<ExecutionLocation>,
 ) -> Result<RunValue, RunError> {
-    let RunEnvironment {
-        host,
-        host_keys,
-        sources,
-        mut compiler_query,
-    } = environment;
-    let compiler_execution = compiler_query.is_some();
+    let compiler_execution = matches!(environment, RunEnvironment::Compiler { .. });
     let name_idx = *compiled
         .entries
         .get(entry)
@@ -338,7 +349,9 @@ pub fn run_compiled(
         if vm.frames.len() > usize::from(limits.depth) {
             return Err(RunError::Limit("depth"));
         }
-        match vm.run() {
+        let result = vm.run();
+        *location = compiled.location(vm.ip.saturating_sub(1)).cloned();
+        match result {
             VMResult::Ok(value) => {
                 return match soft_failure {
                     Some(report) => Err(RunError::Assertion(Box::new(report))),
@@ -387,6 +400,14 @@ pub fn run_compiled(
                     })?;
                     let result = match descriptor {
                         CallDescriptor::Host { target } => {
+                            let RunEnvironment::Runtime {
+                                host, host_keys, ..
+                            } = &mut environment
+                            else {
+                                return Err(RunError::Host(format!(
+                                    "runtime host call unavailable at compile time: {target}"
+                                )));
+                            };
                             let key = host_keys.get(target).ok_or_else(|| {
                                 RunError::Host(format!("no host binding for `{target}`"))
                             })?;
@@ -400,11 +421,11 @@ pub fn run_compiled(
                             to_fuse_value(&value, &mut objects.lock().unwrap(), false)?
                         }
                         CallDescriptor::CompilerQuery { site } => {
-                            let query = compiler_query.as_deref_mut().ok_or_else(|| {
-                                RunError::Failed(
+                            let RunEnvironment::Compiler { query } = &mut environment else {
+                                return Err(RunError::Failed(
                                     "compiler query unavailable in this execution".into(),
-                                )
-                            })?;
+                                ));
+                            };
                             let values = {
                                 let objects = objects.lock().unwrap();
                                 args.iter()
@@ -427,9 +448,16 @@ pub fn run_compiled(
                                     .map(|value| from_fuse_value(value, &objects, false))
                                     .collect::<Result<Vec<_>, _>>()?
                             };
-                            if let Some(report) =
-                                assertion_report(site, sources.get(function).copied(), &values)?
-                            {
+                            if let Some(report) = assertion_report(
+                                site,
+                                match &environment {
+                                    RunEnvironment::Runtime { sources, .. } => {
+                                        sources.get(function).copied()
+                                    }
+                                    RunEnvironment::Compiler { .. } => None,
+                                },
+                                &values,
+                            )? {
                                 if !site.soft {
                                     return Err(RunError::Assertion(Box::new(report)));
                                 }
@@ -599,7 +627,11 @@ fn throw_error(value: &Value) -> RunError {
     ) && start >= 0
         && length >= 0
     {
-        return RunError::Failed(format!("ThrownRange({message:?}, {start}, {length})"));
+        return RunError::ThrownRange {
+            message: message.as_ref().clone(),
+            start: start as usize,
+            length: length as usize,
+        };
     }
     let message = match value {
         Value::Str(message) => Some(message.as_ref().clone()),
@@ -607,6 +639,7 @@ fn throw_error(value: &Value) -> RunError {
             [
                 Value::Status(VARIANT_TAG),
                 Value::Str(tag),
+                _,
                 _,
                 Value::Str(detail),
             ] => Some(format!("{tag}: {detail}")),
@@ -858,14 +891,12 @@ fn to_fuse_value(
                 .map(|(field, value)| Ok((field.clone(), to_fuse_value(value, objects, compiler)?)))
                 .collect::<Result<Vec<_>, RunError>>()?,
         ),
-        RunValue::Variant { name, arguments } => {
-            let (owner, name) = if compiler {
-                compiler_variant_parts(name).map_or((None, name.as_str()), |(owner, name)| {
-                    (Some(Arc::new(owner.to_owned())), name)
-                })
-            } else {
-                (None, name.as_str())
-            };
+        RunValue::Variant {
+            owner,
+            name,
+            arguments,
+        } => {
+            let owner = owner.as_ref().map(|owner| Arc::new(owner.clone()));
             make_typed_variant(
                 name.to_owned(),
                 owner,
@@ -889,7 +920,10 @@ fn to_fuse_value(
             }
             Value::array(values)
         }
-        RunValue::Other(_) => {
+        RunValue::CompilerHandle(handle) if compiler => {
+            alloc_scalar(ScalarObject::CompilerHandle(*handle), objects)?
+        }
+        RunValue::CompilerHandle(_) | RunValue::Other(_) => {
             return Err(RunError::InvalidEntry(
                 "argument cannot be passed to the VM runner".into(),
             ));
@@ -911,6 +945,14 @@ fn from_fuse_value(
                 .get(*id as usize)
                 .ok_or_else(invalid_numeric_value)?;
             match object {
+                ScalarObject::CompilerHandle(handle) if compiler => {
+                    RunValue::CompilerHandle(*handle)
+                }
+                ScalarObject::CompilerHandle(_) => {
+                    return Err(RunError::Failed(
+                        "compiler value unavailable at runtime".into(),
+                    ));
+                }
                 ScalarObject::WideUInt(value) => RunValue::UInt(*value),
                 ScalarObject::Char(value) => RunValue::Char(*value),
                 ScalarObject::Bytes(value) => RunValue::Bytes(value.clone()),
@@ -921,6 +963,7 @@ fn from_fuse_value(
         Value::Array(items) => match items.as_slice() {
             [Value::Status(FUNCTION_TAG), Value::Int(_)] => RunValue::Other("function".into()),
             [Value::Status(REPORT_TAG), error, _, _] => RunValue::Variant {
+                owner: None,
                 name: "Issued".into(),
                 arguments: vec![(None, from_fuse_value(error, objects, compiler)?)],
             },
@@ -957,10 +1000,11 @@ fn from_fuse_value(
                 owner,
                 fields @ ..,
             ] => RunValue::Variant {
-                name: match owner {
-                    Value::Str(owner) if compiler => compiler_variant_name(owner, name),
-                    _ => name.as_ref().clone(),
+                owner: match owner {
+                    Value::Str(owner) => Some(owner.as_ref().clone()),
+                    _ => None,
                 },
+                name: name.as_ref().clone(),
                 arguments: fields
                     .as_chunks::<2>()
                     .0

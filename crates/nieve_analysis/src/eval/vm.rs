@@ -3,7 +3,7 @@
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use nieve_base::Name;
-use nieve_ir::execution::{CallableKey, Host, RunError, RunLimits, RunValue};
+use nieve_ir::execution::{RunError, RunLimits, RunValue};
 use nieve_ir::hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLiteral, HirMatchArm, HirParam,
     HirPattern, HirPatternField, HirPlace, HirStmt,
@@ -17,17 +17,6 @@ use super::{
 };
 use super::{InspectType, Pattern, Place, ReadResource, Reflection, Statement, Value};
 use crate::semantic::{DefKey, ItemKey, Type};
-
-struct CompilerHost;
-
-impl Host for CompilerHost {
-    fn call(&mut self, key: &CallableKey, _: Vec<RunValue>) -> Result<RunValue, String> {
-        Err(format!(
-            "runtime host call unavailable at compile time: {}",
-            key.name
-        ))
-    }
-}
 
 pub(crate) fn evaluate(
     expression: &Expression,
@@ -61,7 +50,6 @@ pub(crate) fn evaluate(
     let compiled = nieve_vm::compile_functions(&lower.functions).ok()?;
     let mut values = lower.values;
     let mut query_failure = None;
-    let mut arithmetic_span = None;
     let mut query = |site: usize, arguments: Vec<RunValue>| {
         let unavailable = || RunError::Failed("compile-time query failed".into());
         let arguments = arguments
@@ -73,10 +61,6 @@ pub(crate) fn evaluate(
         let result = match &site.query {
             Query::Reject(kind) | Query::UnavailableCall(kind, _) => Err(kind.clone()),
             Query::Intrinsic(intrinsic) => intrinsic.execute(arguments, resource),
-            Query::ArithmeticSite => {
-                arithmetic_span = Some(site.span.clone());
-                Ok(Value::Unit)
-            }
             Query::Reflect { request, ty, from } => {
                 let item = match arguments.as_slice() {
                     [] => None,
@@ -108,12 +92,7 @@ pub(crate) fn evaluate(
         &compiled,
         entry.as_str(),
         Vec::new(),
-        RunEnvironment {
-            host: &mut CompilerHost,
-            host_keys: &HashMap::new(),
-            sources: &HashMap::new(),
-            compiler_query: Some(&mut query),
-        },
+        RunEnvironment::Compiler { query: &mut query },
         RunLimits {
             fuel: FUEL_LIMIT,
             depth: DEPTH_LIMIT,
@@ -124,20 +103,24 @@ pub(crate) fn evaluate(
     }
     match result {
         Ok(value) => Some(Ok(values.decode(value)?)),
-        Err(error) => Some(Err(Error {
-            kind: match error {
+        Err(failure) => Some(Err(Error {
+            kind: match failure.error {
                 RunError::Limit("fuel") => ErrorKind::FuelLimit,
                 RunError::Limit("depth") => ErrorKind::DepthLimit,
                 RunError::Limit("value size") => ErrorKind::ValueLimit,
                 RunError::Arithmetic("division by zero") => ErrorKind::DivideByZero,
                 RunError::Arithmetic("integer overflow") => ErrorKind::Overflow,
+                RunError::Thrown(message) => ErrorKind::Thrown { message },
+                RunError::ThrownRange {
+                    message,
+                    start,
+                    length,
+                } => ErrorKind::ThrownRange(message, start, length),
                 _ => return None,
             },
-            span: if matches!(error, RunError::Arithmetic(_)) {
-                arithmetic_span.unwrap_or_else(|| expression.span.clone())
-            } else {
-                expression.span.clone()
-            },
+            span: failure
+                .location
+                .map_or_else(|| expression.span.clone(), |location| location.span),
         })),
     }
 }
@@ -166,7 +149,6 @@ struct QuerySite {
 
 enum Query {
     Reject(ErrorKind),
-    ArithmeticSite,
     UnavailableCall(ErrorKind, Name),
     Intrinsic(Intrinsic),
     Reflect {
@@ -204,13 +186,13 @@ impl CompilerValues {
         Name::new(&identity("comptime_enum", &mut self.enums, owner))
     }
 
-    fn opaque_name(&mut self, value: Value) -> Option<String> {
+    fn opaque_handle(&mut self, value: Value) -> Option<u32> {
         let index = self.opaque.len();
         if index >= FUEL_LIMIT as usize {
             return None;
         }
         self.opaque.push(value);
-        Some(format!("comptime_opaque{index}"))
+        u32::try_from(index).ok()
     }
 
     fn encode(&mut self, value: Value) -> Option<RunValue> {
@@ -256,10 +238,7 @@ impl CompilerValues {
                 name,
                 arguments,
             } => self.encode_variant(Some(owner), name, arguments)?,
-            input => RunValue::Record {
-                name: self.opaque_name(input)?,
-                fields: Vec::new(),
-            },
+            input => RunValue::CompilerHandle(self.opaque_handle(input)?),
         })
     }
 
@@ -270,12 +249,8 @@ impl CompilerValues {
         arguments: Vec<(Option<Name>, Value)>,
     ) -> Option<RunValue> {
         Some(RunValue::Variant {
-            name: owner.map_or_else(
-                || name.to_string(),
-                |owner| {
-                    nieve_vm::compiler_variant_name(self.enum_owner(owner).as_str(), name.as_str())
-                },
-            ),
+            owner: owner.map(|owner| self.enum_owner(owner).to_string()),
+            name: name.to_string(),
             arguments: arguments
                 .into_iter()
                 .map(|(label, value)| {
@@ -307,33 +282,30 @@ impl CompilerValues {
                     .map(|value| self.decode(value))
                     .collect::<Option<_>>()?,
             ),
-            RunValue::Record { name, fields } => {
-                if let Some(index) = name.strip_prefix("comptime_opaque") {
-                    if !fields.is_empty() {
-                        return None;
-                    }
-                    return self.opaque.get(index.parse::<usize>().ok()?).cloned();
-                }
-                Value::Record {
-                    owner: *self.records.get(
-                        name.strip_prefix("comptime_record")?
-                            .parse::<usize>()
-                            .ok()?,
-                    )?,
-                    fields: fields
-                        .into_iter()
-                        .map(|(field, value)| Some((Name::new(&field), self.decode(value)?)))
-                        .collect::<Option<_>>()?,
-                }
-            }
-            RunValue::Variant { name, arguments } => {
-                let (owner, name) = match nieve_vm::compiler_variant_parts(&name) {
-                    Some((owner, name)) => {
+            RunValue::Record { name, fields } => Value::Record {
+                owner: *self.records.get(
+                    name.strip_prefix("comptime_record")?
+                        .parse::<usize>()
+                        .ok()?,
+                )?,
+                fields: fields
+                    .into_iter()
+                    .map(|(field, value)| Some((Name::new(&field), self.decode(value)?)))
+                    .collect::<Option<_>>()?,
+            },
+            RunValue::Variant {
+                owner,
+                name,
+                arguments,
+            } => {
+                let owner = match owner {
+                    Some(owner) => {
                         let index = owner.strip_prefix("comptime_enum")?.parse::<usize>().ok()?;
-                        (Some(*self.enums.get(index)?), Name::new(name))
+                        Some(*self.enums.get(index)?)
                     }
-                    None => (None, Name::new(&name)),
+                    None => None,
                 };
+                let name = Name::new(&name);
                 let arguments = arguments
                     .into_iter()
                     .map(|(label, value)| {
@@ -355,6 +327,7 @@ impl CompilerValues {
                     .map(|(key, value)| Some((self.decode(key)?, self.decode(value)?)))
                     .collect::<Option<_>>()?,
             ),
+            RunValue::CompilerHandle(handle) => self.opaque.get(handle as usize)?.clone(),
             RunValue::Other(_) => return None,
         })
     }
@@ -440,7 +413,10 @@ impl<'a> Lowering<'a> {
         depth: u16,
     ) -> Option<HirExpr> {
         let next = self.enter(&expression.span, depth)?;
-        let span = expression.span.clone();
+        let span = self
+            .caller_span
+            .clone()
+            .unwrap_or_else(|| expression.span.clone());
         let kind = match &expression.kind {
             Kind::Value(value) => {
                 let mut budget = FUEL_LIMIT;
@@ -590,14 +566,10 @@ impl<'a> Lowering<'a> {
                     .map(|arg| self.expression(arg, locals, next))
                     .collect::<Option<Vec<_>>>()?;
                 if let Some(hook) = hook(*intrinsic) {
-                    if trapping_arithmetic(*intrinsic) {
-                        self.arithmetic_call(hook, args, span.clone())
-                    } else {
-                        HirExprKind::Call {
-                            target: HirCallTarget::Intrinsic(hook.into()),
-                            arguments: args,
-                            effects: Vec::new(),
-                        }
+                    HirExprKind::Call {
+                        target: HirCallTarget::Intrinsic(hook.into()),
+                        arguments: args,
+                        effects: Vec::new(),
                     }
                 } else if compiler_intrinsic(*intrinsic) {
                     self.query(Query::Intrinsic(*intrinsic), args, span.clone())
@@ -663,46 +635,6 @@ impl<'a> Lowering<'a> {
                 rest: *rest,
             },
         })
-    }
-
-    fn arithmetic_call(
-        &mut self,
-        hook: &str,
-        arguments: Vec<HirExpr>,
-        span: Range<usize>,
-    ) -> HirExprKind {
-        let mut statements = Vec::with_capacity(arguments.len() + 1);
-        let arguments = arguments
-            .into_iter()
-            .map(|value| {
-                let name = self.fresh_local();
-                let span = value.span.clone();
-                statements.push(HirStmt::Bind {
-                    name,
-                    mutable: false,
-                    value,
-                });
-                HirExpr {
-                    span,
-                    kind: HirExprKind::Local(name),
-                }
-            })
-            .collect();
-        statements.push(HirStmt::Evaluate(HirExpr {
-            span: span.clone(),
-            kind: self.query(Query::ArithmeticSite, Vec::new(), span.clone()),
-        }));
-        HirExprKind::Block {
-            statements,
-            tail: Some(Box::new(HirExpr {
-                span,
-                kind: HirExprKind::Call {
-                    target: HirCallTarget::Intrinsic(hook.into()),
-                    arguments,
-                    effects: Vec::new(),
-                },
-            })),
-        }
     }
 
     fn call_expression(
@@ -844,6 +776,26 @@ impl<'a> Lowering<'a> {
                     .map(|(name, value)| Some((*name, self.value(value, span.clone(), next)?)))
                     .collect::<Option<_>>()?,
             },
+            Value::Variant { name, arguments } => HirExprKind::Variant {
+                name: *name,
+                owner: None,
+                fields: arguments
+                    .iter()
+                    .map(|(label, value)| Some((*label, self.value(value, span.clone(), next)?)))
+                    .collect::<Option<_>>()?,
+            },
+            Value::TypedVariant {
+                owner,
+                name,
+                arguments,
+            } => HirExprKind::Variant {
+                name: *name,
+                owner: Some(self.values.enum_owner(*owner)),
+                fields: arguments
+                    .iter()
+                    .map(|(label, value)| Some((*label, self.value(value, span.clone(), next)?)))
+                    .collect::<Option<_>>()?,
+            },
             Value::List(items) => HirExprKind::List {
                 items: items
                     .iter()
@@ -863,10 +815,9 @@ impl<'a> Lowering<'a> {
             },
             _ => match literal(value) {
                 Some(literal) => HirExprKind::Literal(literal),
-                None => HirExprKind::Record {
-                    type_name: Some(self.values.opaque_name(value.clone())?.into()),
-                    fields: Vec::new(),
-                },
+                None => HirExprKind::Literal(HirLiteral::CompilerHandle(
+                    self.values.opaque_handle(value.clone())?,
+                )),
             },
         };
         Some(HirExpr { span, kind })
@@ -1021,25 +972,6 @@ fn compiler_intrinsic(intrinsic: Intrinsic) -> bool {
             | Intrinsic::ReflectGet
             | Intrinsic::ReflectIsVariant
             | Intrinsic::TypeTest
-            | Intrinsic::Throw
-    )
-}
-
-fn trapping_arithmetic(intrinsic: Intrinsic) -> bool {
-    matches!(
-        intrinsic,
-        Intrinsic::AddInt64
-            | Intrinsic::SubtractInt64
-            | Intrinsic::MultiplyInt64
-            | Intrinsic::DivideInt64
-            | Intrinsic::AddUInt64
-            | Intrinsic::SubtractUInt64
-            | Intrinsic::MultiplyUInt64
-            | Intrinsic::DivideUInt64
-            | Intrinsic::AddUInt8
-            | Intrinsic::SubtractUInt8
-            | Intrinsic::MultiplyUInt8
-            | Intrinsic::DivideUInt8
     )
 }
 

@@ -10,8 +10,6 @@ mod run;
 pub use chunk::{
     CallDescriptor, ChunkLowerError, CompiledChunk, dump_chunk, lower_module, lower_module_to_chunk,
 };
-pub use run::{
-    RunEnvironment, compile_functions, compiler_variant_name, compiler_variant_parts, run_compiled,
-};
+pub use run::{RunEnvironment, compile_functions, run_compiled};
 
 pub use chunk::ScalarObject;

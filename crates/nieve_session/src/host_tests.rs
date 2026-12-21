@@ -688,12 +688,14 @@ fn vm_runs_the_host_iterator_protocol() {
                 ("next", [RunValue::Record { name, .. }]) if name == "LineReader" => {
                     if self.remaining == 0 {
                         Ok(RunValue::Variant {
+                            owner: None,
                             name: "None".into(),
                             arguments: Vec::new(),
                         })
                     } else {
                         self.remaining -= 1;
                         Ok(RunValue::Variant {
+                            owner: None,
                             name: "Some".into(),
                             arguments: vec![(None, RunValue::String("line".into()))],
                         })

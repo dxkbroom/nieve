@@ -283,9 +283,9 @@ fn debug_value_inner(value: &Value, pretty: bool, depth: usize) -> String {
                 },
             )
         }
-        Value::Variant { name, arguments } => {
-            format_call(name.as_str(), arguments.as_slice(), pretty, depth)
-        }
+        Value::Variant {
+            name, arguments, ..
+        } => format_call(name.as_str(), arguments.as_slice(), pretty, depth),
         Value::Record { name, fields } => {
             let arguments: Vec<_> = fields
                 .iter()
@@ -293,7 +293,7 @@ fn debug_value_inner(value: &Value, pretty: bool, depth: usize) -> String {
                 .collect();
             format_call(name.as_str(), &arguments, pretty, depth)
         }
-        Value::Other(_) => value.to_string(),
+        Value::CompilerHandle(_) | Value::Other(_) => value.to_string(),
     }
 }
 

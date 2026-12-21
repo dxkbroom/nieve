@@ -555,6 +555,7 @@ fn the_count_lines_example_pulls_host_items_until_the_stream_ends() {
                         ("None", Vec::new())
                     };
                     Ok(RunValue::Variant {
+                        owner: None,
                         name: name.into(),
                         arguments,
                     })
@@ -689,6 +690,7 @@ fn the_load_config_example_reads_and_parses_through_the_host() {
     assert_eq!(
         value,
         RunValue::Variant {
+            owner: None,
             name: "Ok".into(),
             arguments: vec![(
                 None,

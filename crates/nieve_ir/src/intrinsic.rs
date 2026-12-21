@@ -113,7 +113,7 @@ intrinsic_registry! {
     "contract.negated" => ContractNegated, Semantic;
     "control.is" => TypeTest, Compiler;
     "control.not" => Not, Value;
-    "control.throw" | "control.throw_report" => Throw, Compiler;
+    "control.throw" | "control.throw_report" => Throw, Lowered;
     "control.try" => ControlTry, Runtime;
     "control.try_report" => ControlTryReport, Runtime;
     "derive.memberwise" => DeriveMemberwise, Semantic;

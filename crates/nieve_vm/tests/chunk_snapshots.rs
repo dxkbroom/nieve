@@ -100,6 +100,7 @@ fn unsupported_surfaces_error() {
             blocks: vec![IrBlock {
                 id: 0,
                 params: Vec::new(),
+                spans: vec![None; 2],
                 ops: vec![
                     IrOp::FuelCheck,
                     IrOp::Unsupported(SmolStr::new_static("widget")),

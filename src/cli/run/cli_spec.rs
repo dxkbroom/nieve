@@ -444,6 +444,7 @@ fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<Run
                     Some(ParseValue::String(text)) => {
                         if matches!(parameter.kind, ParamKind::OptionalString) {
                             RunValue::Variant {
+                                owner: None,
                                 name: "Some".into(),
                                 arguments: vec![(None, RunValue::String(text.clone()))],
                             }
@@ -453,6 +454,7 @@ fn values_from_parse(cli: &ProjectedCli, output: &ParseOutput) -> Result<Vec<Run
                     }
                     None if matches!(parameter.kind, ParamKind::OptionalString) => {
                         parameter.default.clone().unwrap_or(RunValue::Variant {
+                            owner: None,
                             name: "None".into(),
                             arguments: Vec::new(),
                         })
@@ -543,6 +545,7 @@ fn enum_value(parameter: &ProjectedParam, text: &str) -> Result<RunValue, String
         .map(|(_, pascal)| pascal)
         .unwrap_or_else(|| pascal_from_snake(choice));
     Ok(RunValue::Variant {
+        owner: None,
         name: variant,
         arguments: Vec::new(),
     })
@@ -678,6 +681,7 @@ pub(super) fn literal_default(expr: &Expr, source: &str) -> Result<RunValue, Str
             Ok(RunValue::String(unescape_string_literal(raw)?))
         }
         Expr::VariantShorthand { name, .. } => Ok(RunValue::Variant {
+            owner: None,
             name: name.text.to_string(),
             arguments: Vec::new(),
         }),
@@ -685,6 +689,7 @@ pub(super) fn literal_default(expr: &Expr, source: &str) -> Result<RunValue, Str
         Expr::TypedLiteral {
             target, arguments, ..
         } if arguments.is_empty() => Ok(RunValue::Variant {
+            owner: None,
             name: target.text.to_string(),
             arguments: Vec::new(),
         }),
