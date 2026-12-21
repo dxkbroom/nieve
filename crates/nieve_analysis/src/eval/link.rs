@@ -1,4 +1,4 @@
-//! Project verified compile-time programs onto the same HIR and VM used by runtime callers.
+//! Link compiler-owned HIR operands and queries for shared VM execution.
 
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
@@ -10,10 +10,10 @@ use nieve_ir::hir::{
 };
 use nieve_vm::RunEnvironment;
 
-use super::intrinsic::signed_int64;
+use super::compiler_services::signed_int64;
 use super::{
-    CompilerIntrinsic, DEPTH_LIMIT, Error, ErrorKind, Expression, FUEL_LIMIT, Intrinsic, Kind,
-    Program, ProgramKey,
+    CompilerIntrinsic, CompilerKind, CompilerPattern, DEPTH_LIMIT, Error, ErrorKind, Expression,
+    FUEL_LIMIT, Intrinsic, Kind, Program, ProgramKey,
 };
 use super::{InspectType, Pattern, Place, ReadResource, Reflection, Statement, Value};
 use crate::semantic::{DefKey, ItemKey, Type};
@@ -26,22 +26,24 @@ pub(crate) fn evaluate(
 ) -> Option<Result<Value, Error>> {
     // A literal whose decoder did not pass checking has no guest program to run.
     let literal_program = match &expression.kind {
-        Kind::Literal(key, _) => match program(ProgramKey::Literal(*key)) {
-            Ok(body) => Some((ProgramKey::Literal(*key), body)),
-            Err(kind) => {
-                return Some(Err(Error {
-                    kind,
-                    span: expression.span.clone(),
-                }));
+        Kind::Extension(CompilerKind::Literal(key, _)) => {
+            match program(ProgramKey::Literal(*key)) {
+                Ok(body) => Some((ProgramKey::Literal(*key), body)),
+                Err(kind) => {
+                    return Some(Err(Error {
+                        kind,
+                        span: expression.span.clone(),
+                    }));
+                }
             }
-        },
+        }
         _ => None,
     };
     let program = |key| match &literal_program {
         Some((literal, body)) if *literal == key => Ok(Arc::clone(body)),
         _ => program(key),
     };
-    let mut lower = Lowering::new(&program);
+    let mut lower = Linker::new(&program);
     let entry = Name::new("comptime");
     let Some(body) = lower.expression(expression, &mut HashMap::new(), 0) else {
         return lower.projection_error.map(Err);
@@ -129,7 +131,7 @@ pub(crate) fn unavailable_dependency(
     parameters: impl IntoIterator<Item = Name>,
     program: &dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
 ) -> Option<(Name, Range<usize>)> {
-    let mut lower = Lowering::new(program);
+    let mut lower = Linker::new(program);
     lower.verify_dependencies = true;
     let mut locals = Locals::new();
     for parameter in parameters {
@@ -336,7 +338,7 @@ impl CompilerValues {
 type Locals = HashMap<Name, Name>;
 type FunctionInstance = (ProgramKey, Range<usize>, Vec<usize>);
 
-struct Lowering<'a> {
+struct Linker<'a> {
     program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>,
     symbols: HashMap<FunctionInstance, Name>,
     verify_dependencies: bool,
@@ -349,7 +351,7 @@ struct Lowering<'a> {
     next_local: usize,
 }
 
-impl<'a> Lowering<'a> {
+impl<'a> Linker<'a> {
     fn new(program: &'a dyn Fn(ProgramKey) -> Result<Arc<Program>, ErrorKind>) -> Self {
         Self {
             program,
@@ -418,7 +420,10 @@ impl<'a> Lowering<'a> {
             .clone()
             .unwrap_or_else(|| expression.span.clone());
         let kind = match &expression.kind {
-            Kind::Value(value) => {
+            Kind::Extension(CompilerKind::Reject(error)) => {
+                self.query(Query::Reject(error.clone()), Vec::new(), span.clone())
+            }
+            Kind::Extension(CompilerKind::Value(value)) => {
                 let mut budget = FUEL_LIMIT;
                 let source = self.caller_span.as_ref().unwrap_or(&span);
                 match super::charge_value(&mut budget, value, source) {
@@ -426,7 +431,7 @@ impl<'a> Lowering<'a> {
                     Err(error) => self.query(Query::Reject(error.kind), Vec::new(), span.clone()),
                 }
             }
-            Kind::Literal(key, source) => {
+            Kind::Extension(CompilerKind::Literal(key, source)) => {
                 let source = self.value(source, span.clone(), next)?;
                 return self.call(
                     ProgramKey::Literal(*key),
@@ -436,7 +441,7 @@ impl<'a> Lowering<'a> {
                     next,
                 );
             }
-            Kind::Local(name, fallback) => {
+            Kind::Extension(CompilerKind::Local(name, fallback)) => {
                 if let Some(&local) = locals.get(name) {
                     HirExprKind::Local(local)
                 } else if let Some(DefKey::Item(key)) = fallback {
@@ -451,12 +456,12 @@ impl<'a> Lowering<'a> {
                     return None;
                 }
             }
-            Kind::Reflect {
+            Kind::Extension(CompilerKind::Reflect {
                 request,
                 ty,
                 item,
                 from,
-            } => {
+            }) => {
                 let arguments = match item {
                     Some(item) => vec![self.expression(item, locals, next)?],
                     None => Vec::new(),
@@ -471,7 +476,7 @@ impl<'a> Lowering<'a> {
                     span.clone(),
                 )
             }
-            Kind::Variant(owner, name, fields) => HirExprKind::Variant {
+            Kind::Extension(CompilerKind::Variant(owner, name, fields)) => HirExprKind::Variant {
                 name: *name,
                 owner: Some(self.values.enum_owner(*owner)),
                 fields: fields
@@ -479,24 +484,24 @@ impl<'a> Lowering<'a> {
                     .map(|(name, value)| Some((*name, self.expression(value, locals, next)?)))
                     .collect::<Option<_>>()?,
             },
-            Kind::Record(owner, fields) => HirExprKind::Record {
+            Kind::Extension(CompilerKind::Record(owner, fields)) => HirExprKind::Record {
                 type_name: Some(self.values.record(*owner).into()),
                 fields: fields
                     .iter()
                     .map(|(name, value)| Some((*name, self.expression(value, locals, next)?)))
                     .collect::<Option<_>>()?,
             },
-            Kind::Field(base, name) => HirExprKind::Field {
+            Kind::Field { base, name } => HirExprKind::Field {
                 base: Box::new(self.expression(base, locals, next)?),
                 name: *name,
             },
-            Kind::List(items) => HirExprKind::List {
+            Kind::List { items } => HirExprKind::List {
                 items: items
                     .iter()
                     .map(|item| self.expression(item, locals, next))
                     .collect::<Option<_>>()?,
             },
-            Kind::Map(entries) => HirExprKind::Map {
+            Kind::Map { entries } => HirExprKind::Map {
                 entries: entries
                     .iter()
                     .map(|(key, value)| {
@@ -507,7 +512,7 @@ impl<'a> Lowering<'a> {
                     })
                     .collect::<Option<_>>()?,
             },
-            Kind::Attribute(key, values) => {
+            Kind::Extension(CompilerKind::Attribute(key, values)) => {
                 let mut args = Vec::with_capacity(values.len());
                 for value in values {
                     args.push(match value {
@@ -517,11 +522,13 @@ impl<'a> Lowering<'a> {
                 }
                 return self.call(ProgramKey::Attribute(*key), args, Vec::new(), span, next);
             }
-            Kind::Call { .. } => return self.call_expression(expression, &[], locals, next),
-            Kind::WriteBack { call, writes } => {
+            Kind::Extension(CompilerKind::Call { .. }) => {
+                return self.call_expression(expression, &[], locals, next);
+            }
+            Kind::Extension(CompilerKind::WriteBack { call, writes }) => {
                 return self.call_expression(call, writes, locals, next);
             }
-            Kind::Block(statements, tail) => {
+            Kind::Block { statements, tail } => {
                 let mut locals = locals.clone();
                 let statements = statements
                     .iter()
@@ -533,7 +540,11 @@ impl<'a> Lowering<'a> {
                 };
                 HirExprKind::Block { statements, tail }
             }
-            Kind::If { condition, yes, no } => HirExprKind::If {
+            Kind::If {
+                condition,
+                then_branch: yes,
+                else_branch: no,
+            } => HirExprKind::If {
                 condition: Box::new(self.expression(condition, locals, next)?),
                 then_branch: Box::new(self.expression(yes, locals, next)?),
                 else_branch: match no {
@@ -541,7 +552,7 @@ impl<'a> Lowering<'a> {
                     None => None,
                 },
             },
-            Kind::Match(scrutinee, arms) => HirExprKind::Match {
+            Kind::Match { scrutinee, arms } => HirExprKind::Match {
                 scrutinee: Box::new(self.expression(scrutinee, locals, next)?),
                 arms: arms
                     .iter()
@@ -555,52 +566,45 @@ impl<'a> Lowering<'a> {
                         Some(HirMatchArm {
                             pattern,
                             guard,
-                            body: self.expression(&arm.value, &mut locals, next)?,
+                            body: self.expression(&arm.body, &mut locals, next)?,
                         })
                     })
                     .collect::<Option<_>>()?,
             },
-            Kind::Invoke(intrinsic, arguments) => {
-                let args = arguments
+            Kind::Call {
+                target: HirCallTarget::Intrinsic(hook),
+                arguments,
+                effects,
+            } => HirExprKind::Call {
+                target: HirCallTarget::Intrinsic(hook.clone()),
+                arguments: arguments
                     .iter()
                     .map(|arg| self.expression(arg, locals, next))
-                    .collect::<Option<Vec<_>>>()?;
-                if let Some(hook) = hook(*intrinsic) {
-                    HirExprKind::Call {
-                        target: HirCallTarget::Intrinsic(hook.into()),
-                        arguments: args,
-                        effects: Vec::new(),
-                    }
-                } else if compiler_intrinsic(*intrinsic) {
-                    self.query(Query::Intrinsic(*intrinsic), args, span.clone())
+                    .collect::<Option<_>>()?,
+                effects: effects.clone(),
+            },
+            Kind::Extension(CompilerKind::Invoke(intrinsic, arguments)) => {
+                let arguments = arguments
+                    .iter()
+                    .map(|arg| self.expression(arg, locals, next))
+                    .collect::<Option<_>>()?;
+                if intrinsic.implementation()
+                    == nieve_ir::intrinsic::IntrinsicImplementation::Compiler
+                {
+                    self.query(Query::Intrinsic(*intrinsic), arguments, span.clone())
                 } else {
                     return None;
                 }
             }
-            Kind::Mutate(_, value)
-                if matches!(
-                    &value.kind,
-                    Kind::Invoke(
-                        Intrinsic::BuilderAppend
-                            | Intrinsic::BuilderAppendChar
-                            | Intrinsic::BuilderClear,
-                        _,
-                    )
-                ) =>
-            {
-                // Nieve IR writes the returned builder into the receiver's place.
-                return self.expression(value, locals, next);
-            }
-            Kind::Mutate(place, value) => HirExprKind::Block {
-                statements: vec![HirStmt::Assign {
-                    place: HirPlace {
-                        local: *locals.get(&place.name)?,
-                        fields: place.fields.clone(),
-                    },
-                    value: self.expression(value, locals, next)?,
-                }],
-                tail: None,
+            Kind::Literal(value) => HirExprKind::Literal(value.clone()),
+            Kind::Local(name) => HirExprKind::Local(*locals.get(name)?),
+            Kind::Return { value } => HirExprKind::Return {
+                value: match value {
+                    Some(value) => Some(Box::new(self.expression(value, locals, next)?)),
+                    None => None,
+                },
             },
+            _ => return None,
         };
         Some(HirExpr { span, kind })
     }
@@ -609,18 +613,20 @@ impl<'a> Lowering<'a> {
         self.budget = self.budget.checked_sub(1)?;
         Some(match pattern {
             Pattern::Wildcard => HirPattern::Wildcard,
-            Pattern::Binding(name) => HirPattern::Bind(self.local(*name, locals)),
+            Pattern::Bind(name) => HirPattern::Bind(self.local(*name, locals)),
             Pattern::Alias(name, target) => {
                 let target = self.pattern(target, locals)?;
                 HirPattern::Alias(self.local(*name, locals), Box::new(target))
             }
-            Pattern::Literal(value) => HirPattern::Literal(literal(value)?),
-            Pattern::Variant {
+            Pattern::Extension(CompilerPattern::Literal(value)) => {
+                HirPattern::Literal(literal(value)?)
+            }
+            Pattern::Extension(CompilerPattern::Variant {
                 owner,
                 name,
                 fields,
                 rest,
-            } => HirPattern::Variant {
+            }) => HirPattern::Variant {
                 name: *name,
                 owner: Some(self.values.enum_owner(*owner)),
                 fields: fields
@@ -634,6 +640,8 @@ impl<'a> Lowering<'a> {
                     .collect::<Option<_>>()?,
                 rest: *rest,
             },
+            Pattern::Literal(value) => HirPattern::Literal(value.clone()),
+            _ => return None,
         })
     }
 
@@ -644,11 +652,11 @@ impl<'a> Lowering<'a> {
         locals: &mut Locals,
         depth: u16,
     ) -> Option<HirExpr> {
-        let Kind::Call {
+        let Kind::Extension(CompilerKind::Call {
             target,
             parameter_count,
             arguments,
-        } = &expression.kind
+        }) = &expression.kind
         else {
             return None;
         };
@@ -672,7 +680,7 @@ impl<'a> Lowering<'a> {
                 if let Some((_, place)) = written {
                     temporary_writes.push(HirStmt::Assign {
                         place: HirPlace {
-                            local: *locals.get(&place.name)?,
+                            local: *locals.get(&place.local)?,
                             fields: place.fields.clone(),
                         },
                         value: HirExpr {
@@ -730,20 +738,25 @@ impl<'a> Lowering<'a> {
         depth: u16,
     ) -> Option<HirStmt> {
         Some(match statement {
-            Statement::Bind(name, value) => HirStmt::Bind {
+            Statement::Bind { name, value, .. } => HirStmt::Bind {
                 value: self.expression(value, locals, depth)?,
                 name: self.local(*name, locals),
                 mutable: true,
             },
-            Statement::Assign(name, value) => HirStmt::Assign {
+            Statement::Assign { place, value } => HirStmt::Assign {
                 place: HirPlace {
-                    local: *locals.get(name)?,
-                    fields: Vec::new(),
+                    local: *locals.get(&place.local)?,
+                    fields: place.fields.clone(),
                 },
                 value: self.expression(value, locals, depth)?,
             },
             Statement::Evaluate(value) => HirStmt::Evaluate(self.expression(value, locals, depth)?),
-            Statement::For(name, source, body) => {
+            Statement::For {
+                pattern: Pattern::Bind(name),
+                iterable: source,
+                body,
+                ..
+            } => {
                 let iterable = self.expression(source, locals, depth)?;
                 let mut inner = locals.clone();
                 let name = self.local(*name, &mut inner);
@@ -754,6 +767,11 @@ impl<'a> Lowering<'a> {
                     body: self.expression(body, &mut inner, depth)?,
                 }
             }
+            Statement::While { condition, body } => HirStmt::While {
+                condition: self.expression(condition, locals, depth)?,
+                body: self.expression(body, &mut locals.clone(), depth)?,
+            },
+            _ => return None,
         })
     }
 
@@ -888,18 +906,12 @@ impl<'a> Lowering<'a> {
             for (index, parameter) in program.parameters.iter().enumerate() {
                 let default = match &parameter.default {
                     _ if self.verify_dependencies && !omitted.contains(&index) => None,
-                    Some(Ok(value)) => {
-                        Some(Box::new(self.expression(value, &mut locals, depth)?))
-                    }
-                    Some(Err(error)) => Some(Box::new(HirExpr {
-                        span: span.clone(),
-                        kind: self.query(Query::Reject(error.clone()), Vec::new(), span.clone()),
-                    })),
+                    Some(value) => Some(Box::new(self.expression(value, &mut locals, depth)?)),
                     None => None,
                 };
                 parameters.push(HirParam {
                     name: parameter.name.map(|name| self.local(name, &mut locals)),
-                    label: None,
+                    label: parameter.label,
                     mutable: parameter.mutable,
                     default,
                 });
@@ -956,30 +968,6 @@ fn literal(value: &Value) -> Option<HirLiteral> {
     })
 }
 
-fn compiler_intrinsic(intrinsic: Intrinsic) -> bool {
-    matches!(
-        intrinsic,
-        Intrinsic::DecodeText
-            | Intrinsic::DecodeChar
-            | Intrinsic::DecodeBytes
-            | Intrinsic::IntegerFits
-            | Intrinsic::IntegerValue
-            | Intrinsic::Float32Value
-            | Intrinsic::Float64Value
-            | Intrinsic::FindResource
-            | Intrinsic::ReadResource
-            | Intrinsic::ModuleCodeObject
-            | Intrinsic::ReflectGet
-            | Intrinsic::ReflectIsVariant
-            | Intrinsic::TypeTest
-    )
-}
-
-fn hook(intrinsic: Intrinsic) -> Option<&'static str> {
-    use nieve_ir::intrinsic::IntrinsicImplementation::*;
-    matches!(intrinsic.implementation(), Value | Lowered).then_some(intrinsic.hook())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -999,28 +987,36 @@ mod tests {
     }
 
     fn string(value: &str) -> Expression {
-        term(Kind::Value(Value::String(value.into())))
+        term(Kind::Extension(CompilerKind::Value(Value::String(
+            value.into(),
+        ))))
     }
 
     #[test]
     fn vm_preserves_compiler_scalars_across_queries_and_native_operations() {
         let integer = |magnitude| {
-            term(Kind::Value(Value::Integer {
+            term(Kind::Extension(CompilerKind::Value(Value::Integer {
                 negative: false,
                 magnitude,
-            }))
+            })))
         };
-        let root = term(Kind::List(vec![
-            term(Kind::Invoke(
-                Intrinsic::AddUInt64,
-                vec![integer(u128::from(u64::MAX) - 1), integer(1)],
-            )),
-            term(Kind::Invoke(
-                Intrinsic::DecodeChar,
-                vec![term(Kind::Value(Value::CharLiteral("'λ'".into())))],
-            )),
-            term(Kind::Value(Value::Bytes(vec![0, 1, 255]))),
-        ]));
+        let root = term(Kind::List {
+            items: vec![
+                term(super::super::invoke(
+                    Intrinsic::AddUInt64,
+                    vec![integer(u128::from(u64::MAX) - 1), integer(1)],
+                )),
+                term(super::super::invoke(
+                    Intrinsic::DecodeChar,
+                    vec![term(Kind::Extension(CompilerKind::Value(
+                        Value::CharLiteral("'λ'".into()),
+                    )))],
+                )),
+                term(Kind::Extension(CompilerKind::Value(Value::Bytes(vec![
+                    0, 1, 255,
+                ])))),
+            ],
+        });
         assert_eq!(
             evaluate(&root, &|_| Err(ErrorKind::Unsupported)),
             Some(Value::List(vec![
@@ -1043,36 +1039,34 @@ mod tests {
             Name::new("format"),
             0,
         );
-        let body = term(Kind::Block(
-            vec![
-                Statement::Bind(
-                    builder,
-                    term(Kind::Invoke(Intrinsic::BuilderNew, Vec::new())),
-                ),
-                Statement::Evaluate(term(Kind::Mutate(
-                    super::super::Place {
-                        name: builder,
-                        fields: Vec::new(),
-                    },
-                    Box::new(term(Kind::Invoke(
-                        Intrinsic::BuilderAppend,
-                        vec![term(Kind::Local(builder, None)), string("compiled")],
-                    ))),
+        let body = term(Kind::Block {
+            statements: vec![
+                Statement::Bind {
+                    name: builder,
+                    mutable: true,
+                    value: term(super::super::invoke(Intrinsic::BuilderNew, Vec::new())),
+                },
+                Statement::Evaluate(term(super::super::invoke(
+                    Intrinsic::BuilderAppend,
+                    vec![
+                        term(Kind::Extension(CompilerKind::Local(builder, None))),
+                        string("compiled"),
+                    ],
                 ))),
             ],
-            Some(Box::new(term(Kind::Invoke(
+            tail: Some(Box::new(term(super::super::invoke(
                 Intrinsic::BuilderBuild,
-                vec![term(Kind::Local(builder, None))],
+                vec![term(Kind::Extension(CompilerKind::Local(builder, None)))],
             )))),
-        ));
-        let compiled_body = Arc::new(Program {
-            parameters: Vec::new(),
-            body,
         });
-        let result = evaluate(&term(Kind::Attribute(key, Vec::new())), &|program| {
-            assert!(matches!(program, ProgramKey::Attribute(actual) if actual == key));
-            Ok(compiled_body.clone())
-        });
+        let compiled_body = Arc::new(super::super::program(Vec::new(), body));
+        let result = evaluate(
+            &term(Kind::Extension(CompilerKind::Attribute(key, Vec::new()))),
+            &|program| {
+                assert!(matches!(program, ProgramKey::Attribute(actual) if actual == key));
+                Ok(compiled_body.clone())
+            },
+        );
         assert_eq!(result, Some(Value::String("compiled".into())));
     }
 
@@ -1084,19 +1078,26 @@ mod tests {
             negative: false,
             magnitude,
         };
-        let expression = term(Kind::Record(
+        let expression = term(Kind::Extension(CompilerKind::Record(
             owner,
             vec![(
                 field,
-                term(Kind::Map(vec![(
-                    string("first"),
-                    term(Kind::List(vec![term(Kind::Invoke(
-                        Intrinsic::AddInt64,
-                        vec![term(Kind::Value(number(7))), term(Kind::Value(number(2)))],
-                    ))])),
-                )])),
+                term(Kind::Map {
+                    entries: vec![(
+                        string("first"),
+                        term(Kind::List {
+                            items: vec![term(super::super::invoke(
+                                Intrinsic::AddInt64,
+                                vec![
+                                    term(Kind::Extension(CompilerKind::Value(number(7)))),
+                                    term(Kind::Extension(CompilerKind::Value(number(2)))),
+                                ],
+                            ))],
+                        }),
+                    )],
+                }),
             )],
-        ));
+        )));
         let expected = Value::Record {
             owner,
             fields: vec![(
@@ -1116,12 +1117,12 @@ mod tests {
     #[test]
     fn vm_executes_omitted_defaults_writeback_and_typed_patterns() {
         let number = |magnitude| {
-            term(Kind::Value(Value::Integer {
+            term(Kind::Extension(CompilerKind::Value(Value::Integer {
                 negative: false,
                 magnitude,
-            }))
+            })))
         };
-        let local = |name| term(Kind::Local(name, None));
+        let local = |name| term(Kind::Extension(CompilerKind::Local(name, None)));
         let value = Name::new("value");
         let step = Name::new("step");
         let matched = Name::new("matched");
@@ -1133,62 +1134,75 @@ mod tests {
         ));
         let owner = ItemKey::new(0, crate::semantic::ItemKind::Enum, Name::new("Result"), 0);
         let ok = Name::new("Ok");
-        let helper = Arc::new(Program {
-            parameters: vec![
+        let helper = Arc::new(super::super::program(
+            vec![
                 super::super::Parameter {
+                    label: None,
                     name: Some(value),
                     mutable: true,
                     default: None,
                 },
                 super::super::Parameter {
+                    label: None,
                     name: Some(step),
                     mutable: false,
-                    default: Some(Ok(number(3))),
+                    default: Some(Box::new(number(3))),
                 },
             ],
-            body: term(Kind::Block(
-                vec![Statement::Assign(
-                    value,
-                    term(Kind::Invoke(
+            term(Kind::Block {
+                statements: vec![Statement::Assign {
+                    place: Place {
+                        local: value,
+                        fields: Vec::new(),
+                    },
+                    value: term(super::super::invoke(
                         Intrinsic::AddInt64,
                         vec![local(value), local(step)],
                     )),
-                )],
-                None,
-            )),
-        });
-        let root = term(Kind::Block(
-            vec![
-                Statement::Bind(value, number(7)),
-                Statement::Evaluate(term(Kind::WriteBack {
-                    call: Box::new(term(Kind::Call {
+                }],
+                tail: None,
+            }),
+        ));
+        let root = term(Kind::Block {
+            statements: vec![
+                Statement::Bind {
+                    name: value,
+                    mutable: true,
+                    value: number(7),
+                },
+                Statement::Evaluate(term(Kind::Extension(CompilerKind::WriteBack {
+                    call: Box::new(term(Kind::Extension(CompilerKind::Call {
                         target: key,
                         parameter_count: 2,
                         arguments: vec![(0, local(value))],
-                    })),
+                    }))),
                     writes: vec![(
                         0,
                         super::super::Place {
-                            name: value,
+                            local: value,
                             fields: Vec::new(),
                         },
                     )],
-                })),
+                }))),
             ],
-            Some(Box::new(term(Kind::Match(
-                Box::new(term(Kind::Variant(owner, ok, vec![(None, local(value))]))),
-                vec![super::super::Arm {
-                    pattern: Pattern::Variant {
+            tail: Some(Box::new(term(Kind::Match {
+                scrutinee: Box::new(term(Kind::Extension(CompilerKind::Variant(
+                    owner,
+                    ok,
+                    vec![(None, local(value))],
+                )))),
+                arms: vec![super::super::Arm {
+                    pattern: Pattern::Extension(CompilerPattern::Variant {
                         owner,
                         name: ok,
-                        fields: vec![(None, Pattern::Binding(matched))],
+                        fields: vec![(None, Pattern::Bind(matched))],
                         rest: false,
-                    },
+                    }),
                     guard: None,
-                    value: local(matched),
+                    body: local(matched),
                 }],
-            )))),
-        ));
+            }))),
+        });
         assert_eq!(
             evaluate(&root, &|program| {
                 assert!(matches!(program, ProgramKey::Callable(actual) if actual == key));
@@ -1203,14 +1217,14 @@ mod tests {
 
     #[test]
     fn vm_matches_a_character_by_value() {
-        let root = term(Kind::Match(
-            Box::new(term(Kind::Value(Value::Char('λ')))),
-            vec![super::super::Arm {
-                pattern: Pattern::Literal(Value::Char('λ')),
+        let root = term(Kind::Match {
+            scrutinee: Box::new(term(Kind::Extension(CompilerKind::Value(Value::Char('λ'))))),
+            arms: vec![super::super::Arm {
+                pattern: Pattern::Extension(CompilerPattern::Literal(Value::Char('λ'))),
                 guard: None,
-                value: term(Kind::Value(Value::Boolean(true))),
+                body: term(Kind::Extension(CompilerKind::Value(Value::Boolean(true)))),
             }],
-        ));
+        });
         assert_eq!(
             evaluate(&root, &|_| Err(ErrorKind::Unsupported)),
             Some(Value::Boolean(true)),
@@ -1222,27 +1236,27 @@ mod tests {
         let option = ItemKey::new(0, crate::semantic::ItemKind::Enum, Name::new("Option"), 0);
         let value = Name::new("value");
         let integer = |magnitude| {
-            term(Kind::Value(Value::Integer {
+            term(Kind::Extension(CompilerKind::Value(Value::Integer {
                 negative: false,
                 magnitude,
-            }))
+            })))
         };
-        let root = term(Kind::Match(
-            Box::new(term(Kind::Invoke(
+        let root = term(Kind::Match {
+            scrutinee: Box::new(term(super::super::invoke(
                 Intrinsic::CheckedAddInt64,
                 vec![integer(40), integer(2)],
             ))),
-            vec![super::super::Arm {
-                pattern: Pattern::Variant {
+            arms: vec![super::super::Arm {
+                pattern: Pattern::Extension(CompilerPattern::Variant {
                     owner: option,
                     name: Name::new("Some"),
-                    fields: vec![(None, Pattern::Binding(value))],
+                    fields: vec![(None, Pattern::Bind(value))],
                     rest: false,
-                },
+                }),
                 guard: None,
-                value: term(Kind::Local(value, None)),
+                body: term(Kind::Extension(CompilerKind::Local(value, None))),
             }],
-        ));
+        });
         assert_eq!(
             evaluate(&root, &|_| Err(ErrorKind::Unsupported)),
             Some(Value::Integer {
@@ -1255,16 +1269,18 @@ mod tests {
     #[test]
     fn vm_reports_the_native_arithmetic_operation_span() {
         let integer = |magnitude| {
-            term(Kind::Value(Value::Integer {
+            term(Kind::Extension(CompilerKind::Value(Value::Integer {
                 negative: false,
                 magnitude,
-            }))
+            })))
         };
         let span = 12..24;
-        let root = term(Kind::List(vec![Expression {
-            span: span.clone(),
-            kind: Kind::Invoke(Intrinsic::DivideInt64, vec![integer(1), integer(0)]),
-        }]));
+        let root = term(Kind::List {
+            items: vec![Expression {
+                span: span.clone(),
+                kind: super::super::invoke(Intrinsic::DivideInt64, vec![integer(1), integer(0)]),
+            }],
+        });
         assert_eq!(
             super::evaluate(
                 &root,
@@ -1283,20 +1299,20 @@ mod tests {
     fn vm_reports_a_typed_throw_at_the_guest_source_span() {
         let owner = ItemKey::new(0, crate::semantic::ItemKind::Enum, Name::new("Failure"), 0);
         let span = 12..24;
-        let root = term(Kind::Block(
-            vec![],
-            Some(Box::new(Expression {
+        let root = term(Kind::Block {
+            statements: vec![],
+            tail: Some(Box::new(Expression {
                 span: span.clone(),
-                kind: Kind::Invoke(
+                kind: super::super::invoke(
                     Intrinsic::Throw,
-                    vec![term(Kind::Variant(
+                    vec![term(Kind::Extension(CompilerKind::Variant(
                         owner,
                         Name::new("Broken"),
                         vec![(None, string("bad input"))],
-                    ))],
+                    )))],
                 ),
             })),
-        ));
+        });
         let kind = ErrorKind::Thrown {
             message: Some("Broken: bad input".into()),
         };
@@ -1316,12 +1332,12 @@ mod tests {
 
         let call = Expression {
             span: 35..43,
-            kind: Kind::Attribute(ItemKey::attribute(0, Name::new("validate"), 0), Vec::new()),
+            kind: Kind::Extension(CompilerKind::Attribute(
+                ItemKey::attribute(0, Name::new("validate"), 0),
+                Vec::new(),
+            )),
         };
-        let helper = Arc::new(Program {
-            parameters: Vec::new(),
-            body: root,
-        });
+        let helper = Arc::new(super::super::program(Vec::new(), root));
         assert_eq!(
             run(&call, &|_| Ok(helper.clone())),
             Some(Err(Error { kind, span: 35..43 })),
@@ -1330,19 +1346,29 @@ mod tests {
 
     #[test]
     fn vm_exhausts_the_compiler_fuel_budget_in_nested_loops() {
-        let sequence = || term(Kind::Value(Value::List(vec![Value::Unit; 105])));
-        let body = term(Kind::Block(
-            vec![Statement::For(
-                Name::new("inner"),
-                sequence(),
-                term(Kind::Value(Value::Unit)),
-            )],
-            None,
-        ));
-        let root = term(Kind::Block(
-            vec![Statement::For(Name::new("outer"), sequence(), body)],
-            None,
-        ));
+        let sequence = || {
+            term(Kind::Extension(CompilerKind::Value(Value::List(
+                vec![Value::Unit; 105],
+            ))))
+        };
+        let body = term(Kind::Block {
+            statements: vec![Statement::For {
+                pattern: Pattern::Bind(Name::new("inner")),
+                iterable: sequence(),
+                iterator: None,
+                body: term(Kind::Extension(CompilerKind::Value(Value::Unit))),
+            }],
+            tail: None,
+        });
+        let root = term(Kind::Block {
+            statements: vec![Statement::For {
+                pattern: Pattern::Bind(Name::new("outer")),
+                iterable: sequence(),
+                iterator: None,
+                body: body,
+            }],
+            tail: None,
+        });
         assert_eq!(
             super::evaluate(
                 &root,

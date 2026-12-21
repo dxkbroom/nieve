@@ -13,6 +13,7 @@ use nieve_ir::execution::{
     AssertionReport, CallableKey, ExecutionFailure, ExecutionLocation, Host, RunError, RunLimits,
     RunValue,
 };
+use nieve_ir::intrinsic::Intrinsic;
 use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
@@ -435,11 +436,17 @@ fn run(
                             let result = query(*site, values)?;
                             to_fuse_value(&result, &mut objects.lock().unwrap(), true)?
                         }
-                        CallDescriptor::Intrinsic { name } if name.starts_with("report.") => {
-                            run_report_intrinsic(name, args)?
-                        }
-                        CallDescriptor::Intrinsic { name } => {
-                            run_value_intrinsic(name, args, &mut objects.lock().unwrap())?
+                        CallDescriptor::Intrinsic(
+                            intrinsic @ (Intrinsic::ReportNew
+                            | Intrinsic::ReportEnsure
+                            | Intrinsic::ReportUnwrap
+                            | Intrinsic::ReportError
+                            | Intrinsic::ReportChangeContext
+                            | Intrinsic::ReportAttach
+                            | Intrinsic::ReportAttachOpaque),
+                        ) => run_report_intrinsic(*intrinsic, args)?,
+                        CallDescriptor::Intrinsic(intrinsic) => {
+                            run_value_intrinsic(*intrinsic, args, &mut objects.lock().unwrap())?
                         }
                         CallDescriptor::Assertion { function, site } => {
                             let values = {
@@ -584,25 +591,27 @@ fn make_report(error: Value, cause: Value, attachments: Value) -> Value {
     Value::array(vec![Value::Status(REPORT_TAG), error, cause, attachments])
 }
 
-fn run_report_intrinsic(name: &str, arguments: Vec<Value>) -> Result<Value, RunError> {
+fn run_report_intrinsic(intrinsic: Intrinsic, arguments: Vec<Value>) -> Result<Value, RunError> {
     let fresh =
         |error: &Value, cause: Value| make_report(error.clone(), cause, Value::array(Vec::new()));
-    match (name, arguments.as_slice()) {
-        ("report.new", [error]) => Ok(fresh(error, Value::Undef)),
-        ("report.ensure", [value]) if report_error(value).is_some() => Ok(value.clone()),
-        ("report.ensure", [error]) => Ok(fresh(error, Value::Undef)),
-        ("report.unwrap", [value]) => Ok(report_error(value).unwrap_or(value).clone()),
-        ("report.error", [value]) => report_error(value).cloned().ok_or_else(invalid_report),
-        ("report.change_context", [prior, error]) if report_error(prior).is_some() => {
+    match (intrinsic, arguments.as_slice()) {
+        (Intrinsic::ReportNew, [error]) => Ok(fresh(error, Value::Undef)),
+        (Intrinsic::ReportEnsure, [value]) if report_error(value).is_some() => Ok(value.clone()),
+        (Intrinsic::ReportEnsure, [error]) => Ok(fresh(error, Value::Undef)),
+        (Intrinsic::ReportUnwrap, [value]) => Ok(report_error(value).unwrap_or(value).clone()),
+        (Intrinsic::ReportError, [value]) => {
+            report_error(value).cloned().ok_or_else(invalid_report)
+        }
+        (Intrinsic::ReportChangeContext, [prior, error]) if report_error(prior).is_some() => {
             Ok(fresh(error, prior.clone()))
         }
-        ("report.attach" | "report.attach_opaque", [prior, attachment]) => {
+        (Intrinsic::ReportAttach | Intrinsic::ReportAttachOpaque, [prior, attachment]) => {
             let Some((error, cause, Value::Array(attachments))) = report_parts(prior) else {
                 return Err(invalid_report());
             };
             let mut attachments = (**attachments).clone();
             attachments.push(Value::array(vec![
-                Value::Bool(name == "report.attach_opaque"),
+                Value::Bool(intrinsic == Intrinsic::ReportAttachOpaque),
                 attachment.clone(),
             ]));
             Ok(make_report(
@@ -750,7 +759,7 @@ fn checked_int(value: Option<i64>) -> Value {
 }
 
 fn run_value_intrinsic(
-    name: &str,
+    intrinsic: Intrinsic,
     arguments: Vec<Value>,
     objects: &mut Vec<ScalarObject>,
 ) -> Result<Value, RunError> {
@@ -758,7 +767,7 @@ fn run_value_intrinsic(
         .iter()
         .map(|value| from_fuse_value(value, objects, false))
         .collect::<Result<Vec<_>, _>>()?;
-    let result = crate::intrinsic::execute(name, &arguments)?;
+    let result = crate::intrinsic::execute(intrinsic, &arguments)?;
     to_fuse_value(&result, objects, false)
 }
 

@@ -3306,7 +3306,7 @@ fn build_function(
         role,
         const_intrinsic: if intrinsics && function.body.is_none() {
             core::annotation(&function.annotations, "compiler::intrinsic")
-                .and_then(crate::eval::Intrinsic::from_hook)
+                .and_then(crate::eval::Intrinsic::compile_time)
         } else {
             None
         },
@@ -5759,7 +5759,9 @@ impl SemanticModel {
                         && let Some(Ok(value)) =
                             scope.resolver.evaluate_literal(crate::eval::Expression {
                                 span: name.span.clone(),
-                                kind: crate::eval::Kind::Local(name.text, Some(*id)),
+                                kind: crate::eval::Kind::Extension(
+                                    crate::eval::CompilerKind::Local(name.text, Some(*id)),
+                                ),
                             })
                         && let Some(member) = value.non_materializable_member()
                     {
@@ -8226,25 +8228,28 @@ fn argument_slots(arguments: &[Argument], target: &FunctionInfo) -> Option<Vec<u
     if target.definition.is_struct() {
         return field_slots(arguments, target).ok();
     }
+    slots_for_parameters(arguments, &target.parameters)
+}
+
+fn slots_for_parameters(arguments: &[Argument], parameters: &[Parameter]) -> Option<Vec<usize>> {
     let mut next = 0;
     let mut slots = Vec::new();
     for argument in arguments {
         let label = argument.label.as_ref().map(|label| label.text);
-        while target.parameters.get(next)?.label != label {
-            if label.is_none() || !target.parameters[next].has_default {
+        while parameters.get(next)?.label != label {
+            if label.is_none() || !parameters[next].has_default {
                 return None;
             }
             next += 1;
         }
-        if matches!(argument.value, Some(Expr::DefaultArgument(_)))
-            && !target.parameters[next].has_default
+        if matches!(argument.value, Some(Expr::DefaultArgument(_))) && !parameters[next].has_default
         {
             return None;
         }
         slots.push(next);
         next += 1;
     }
-    target.parameters[next..]
+    parameters[next..]
         .iter()
         .all(|parameter| parameter.has_default)
         .then_some(slots)

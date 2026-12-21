@@ -547,6 +547,7 @@ impl<'a> Builder<'a> {
                 });
                 Some(dest)
             }
+            HirExprKind::Extension(extension) => match *extension {},
             HirExprKind::Unsupported(reason) => {
                 self.push(IrOp::Unsupported(reason.clone()));
                 None
@@ -1011,6 +1012,7 @@ impl<'a> Builder<'a> {
                     self.current = next;
                 }
             }
+            HirPattern::Extension(extension) => match *extension {},
             HirPattern::Unsupported(reason) => {
                 self.push(IrOp::Unsupported(reason.clone()));
             }

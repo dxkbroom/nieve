@@ -13,6 +13,7 @@ use fusevm::{Chunk, ChunkBuilder, Op, Value};
 use nieve_base::Name;
 use nieve_ir::execution::ExecutionLocation;
 use nieve_ir::hir::{HirCallTarget, HirLiteral};
+use nieve_ir::intrinsic::{Intrinsic, IntrinsicImplementation};
 use nieve_ir::ir::{AssertionSite, IrBinaryOp, IrFunction, IrModule, IrOp};
 use smol_str::SmolStr;
 
@@ -109,9 +110,7 @@ pub enum CallDescriptor {
         name: String,
     },
     /// Intrinsic / extended helper.
-    Intrinsic {
-        name: String,
-    },
+    Intrinsic(Intrinsic),
     CompilerQuery {
         site: usize,
     },
@@ -463,33 +462,35 @@ fn emit_op(
                     builder.emit(Op::ExtendedWide(NV_HOST_CALL, (args.len() << 24) | id), 1);
                 }
                 HirCallTarget::Intrinsic(hook) => {
-                    let extension = match hook.as_str() {
-                        "list_len" => NV_LIST_LEN,
-                        "list_get" => NV_LIST_GET,
-                        "is_omitted" => NV_IS_OMITTED,
-                        "pattern.equals" => NV_PATTERN_EQUALS,
-                        "control.throw" | "control.throw_report" => NV_THROW,
-                        "report.new"
-                        | "report.ensure"
-                        | "report.unwrap"
-                        | "report.error"
-                        | "report.change_context"
-                        | "report.attach"
-                        | "report.attach_opaque" => NV_HOST_CALL,
-                        name if crate::intrinsic::is_value_intrinsic(name) => NV_HOST_CALL,
-                        _ => {
-                            return Err(ChunkLowerError {
-                                function: Some(function.to_owned()),
-                                message: format!("unsupported intrinsic `{hook}`"),
-                            });
+                    let unsupported = || ChunkLowerError {
+                        function: Some(function.to_owned()),
+                        message: format!("unsupported intrinsic `{hook}`"),
+                    };
+                    let intrinsic = Intrinsic::lookup(hook).ok_or_else(unsupported)?;
+                    let extension = match intrinsic {
+                        Intrinsic::ListLen => NV_LIST_LEN,
+                        Intrinsic::ListGet => NV_LIST_GET,
+                        Intrinsic::IsOmitted => NV_IS_OMITTED,
+                        Intrinsic::PatternEquals => NV_PATTERN_EQUALS,
+                        Intrinsic::Throw => NV_THROW,
+                        Intrinsic::ReportNew
+                        | Intrinsic::ReportEnsure
+                        | Intrinsic::ReportUnwrap
+                        | Intrinsic::ReportError
+                        | Intrinsic::ReportChangeContext
+                        | Intrinsic::ReportAttach
+                        | Intrinsic::ReportAttachOpaque => NV_HOST_CALL,
+                        intrinsic
+                            if intrinsic.implementation() == IntrinsicImplementation::Value =>
+                        {
+                            NV_HOST_CALL
                         }
+                        _ => return Err(unsupported()),
                     };
                     let id = intern_descriptor(
                         descriptors,
                         descriptor_index,
-                        CallDescriptor::Intrinsic {
-                            name: hook.to_string(),
-                        },
+                        CallDescriptor::Intrinsic(intrinsic),
                     );
                     builder.emit(Op::ExtendedWide(extension, (args.len() << 24) | id), 1);
                 }
@@ -522,14 +523,7 @@ fn emit_op(
                 builder.emit(Op::LoadConst(name_idx), 1);
                 builder.emit(Op::GetSlot(slot(*value)?), 1);
             }
-            let id = intern_descriptor(
-                descriptors,
-                descriptor_index,
-                CallDescriptor::Intrinsic {
-                    name: format!("record:{}", fields.len()),
-                },
-            );
-            builder.emit(Op::ExtendedWide(NV_RECORD, fields.len() << 16 | id), 1);
+            builder.emit(Op::ExtendedWide(NV_RECORD, fields.len() << 16), 1);
             builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
         IrOp::Variant {
@@ -759,7 +753,7 @@ fn intern_descriptor(
     let key = match &descriptor {
         CallDescriptor::Host { target } => format!("host:{target}"),
         CallDescriptor::Function { name } => format!("fn:{name}"),
-        CallDescriptor::Intrinsic { name } => format!("intr:{name}"),
+        CallDescriptor::Intrinsic(intrinsic) => format!("intr:{}", intrinsic.hook()),
         CallDescriptor::CompilerQuery { site } => format!("compiler:{site}"),
         CallDescriptor::Numeric(extension) => format!("numeric:{extension:?}"),
         CallDescriptor::ScalarObject(value) => format!("scalar:{value:?}"),

@@ -33,7 +33,7 @@ fn eval_const<'db>(
     let inspect = |request, ty: &crate::semantic::Type, item: Option<&Value>, from| {
         super::reflection::inspect(db, package, request, ty, item, from, early)
     };
-    eval::vm::evaluate(expression, &program, &read_resource, &inspect).unwrap_or_else(|| {
+    eval::link::evaluate(expression, &program, &read_resource, &inspect).unwrap_or_else(|| {
         Err(Error {
             kind: ErrorKind::Unsupported,
             span: expression.span.clone(),
@@ -252,10 +252,13 @@ mod vm_tests {
             let attribute = ItemKey::attribute(file_index, Name::new("verify"), 0);
             let expression = Expression {
                 span: 0..0,
-                kind: eval::Kind::Attribute(attribute, vec![Some(Value::String(expected.into()))]),
+                kind: eval::Kind::Extension(eval::CompilerKind::Attribute(
+                    attribute,
+                    vec![Some(Value::String(expected.into()))],
+                )),
             };
             assert_eq!(
-                eval::vm::evaluate(
+                eval::link::evaluate(
                     &expression,
                     &|key| lookup_program(db, package, key, false),
                     &|_| None,
@@ -297,12 +300,12 @@ mod vm_tests {
                 .unwrap();
             let expression = Expression {
                 span: 0..0,
-                kind: eval::Kind::Attribute(
+                kind: eval::Kind::Extension(eval::CompilerKind::Attribute(
                     ItemKey::attribute(index, Name::new("fields"), 0),
                     vec![],
-                ),
+                )),
             };
-            let value = eval::vm::evaluate(
+            let value = eval::link::evaluate(
                 &expression,
                 &|key| lookup_program(db, package, key, false),
                 &|_| None,
@@ -340,16 +343,16 @@ mod vm_tests {
         let span = 2..9;
         let expression = Expression {
             span: span.clone(),
-            kind: eval::Kind::Invoke(
+            kind: eval::Kind::Extension(eval::CompilerKind::Invoke(
                 eval::Intrinsic::ReadResource,
                 vec![Expression {
                     span,
-                    kind: eval::Kind::Value(Value::Resource(name)),
+                    kind: eval::Kind::Extension(eval::CompilerKind::Value(Value::Resource(name))),
                 }],
-            ),
+            )),
         };
         let run = |db: &Database| {
-            eval::vm::evaluate(
+            eval::link::evaluate(
                 &expression,
                 &|_| Err(ErrorKind::Unsupported),
                 &|resource_name| resource(db, config, Name::new(resource_name)).clone(),

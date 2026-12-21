@@ -1058,7 +1058,10 @@ impl SemanticModel {
                 let evaluated = if requires_evaluation {
                     resolver.evaluate_const(crate::eval::Expression {
                         span: span.clone(),
-                        kind: crate::eval::Kind::Attribute(definition.key, bound),
+                        kind: crate::eval::Kind::Extension(crate::eval::CompilerKind::Attribute(
+                            definition.key,
+                            bound,
+                        )),
                     })
                 } else {
                     Ok(ConstValue::Record {

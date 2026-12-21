@@ -5,6 +5,7 @@
 //! lowerer in `nieve_analysis`. This is not yet a package-wide index: each
 //! function is lowered on its own through a per-item query.
 
+use std::convert::Infallible;
 use std::fmt::{self, Write};
 use std::ops::Range;
 
@@ -12,31 +13,31 @@ use nieve_base::Name;
 use smol_str::SmolStr;
 
 /// One checked callable body in HIR form.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HirFunction {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct HirFunction<E = Infallible, P = Infallible> {
     pub name: Name,
     pub symbol: Name,
     pub signature: String,
-    pub parameters: Vec<HirParam>,
-    pub body: HirExpr,
+    pub parameters: Vec<HirParam<E, P>>,
+    pub body: HirExpr<E, P>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HirParam {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct HirParam<E = Infallible, P = Infallible> {
     pub name: Option<Name>,
     pub label: Option<Name>,
     pub mutable: bool,
-    pub default: Option<Box<HirExpr>>,
+    pub default: Option<Box<HirExpr<E, P>>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HirExpr {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct HirExpr<E = Infallible, P = Infallible> {
     pub span: Range<usize>,
-    pub kind: HirExprKind,
+    pub kind: HirExprKind<E, P>,
 }
 
 /// A resolved call or the signature of a call the backend cannot lower yet.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum HirCallTarget {
     Function {
         symbol: Name,
@@ -64,83 +65,85 @@ impl fmt::Display for HirCallTarget {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HirExprKind {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum HirExprKind<E = Infallible, P = Infallible> {
     Literal(HirLiteral),
     Local(Name),
     Block {
-        statements: Vec<HirStmt>,
-        tail: Option<Box<HirExpr>>,
+        statements: Vec<HirStmt<E, P>>,
+        tail: Option<Box<HirExpr<E, P>>>,
     },
     If {
-        condition: Box<HirExpr>,
-        then_branch: Box<HirExpr>,
-        else_branch: Option<Box<HirExpr>>,
+        condition: Box<HirExpr<E, P>>,
+        then_branch: Box<HirExpr<E, P>>,
+        else_branch: Option<Box<HirExpr<E, P>>>,
     },
     /// `match` with resolved arms; patterns bind locals before the arm body.
     Match {
-        scrutinee: Box<HirExpr>,
-        arms: Vec<HirMatchArm>,
+        scrutinee: Box<HirExpr<E, P>>,
+        arms: Vec<HirMatchArm<E, P>>,
     },
     /// Explicit `return` / `return expr` (early exit from the enclosing function).
     Return {
-        value: Option<Box<HirExpr>>,
+        value: Option<Box<HirExpr<E, P>>>,
     },
     /// Lambda / function value. Captures are listed explicitly.
     Lambda {
         parameters: Vec<Name>,
-        body: Box<HirExpr>,
+        body: Box<HirExpr<E, P>>,
         captures: Vec<Name>,
     },
     /// Struct / record construction: ordered named fields.
     Record {
         type_name: Option<SmolStr>,
-        fields: Vec<(Name, HirExpr)>,
+        fields: Vec<(Name, HirExpr<E, P>)>,
     },
     /// Enum variant construction: tag plus ordered fields (labels optional).
     Variant {
         name: Name,
         owner: Option<Name>,
-        fields: Vec<(Option<Name>, HirExpr)>,
+        fields: Vec<(Option<Name>, HirExpr<E, P>)>,
     },
     /// `Vec` / list literal (homogeneous; type is checked earlier).
     List {
-        items: Vec<HirExpr>,
+        items: Vec<HirExpr<E, P>>,
     },
     Map {
-        entries: Vec<(HirExpr, HirExpr)>,
+        entries: Vec<(HirExpr<E, P>, HirExpr<E, P>)>,
     },
     /// `try` wrapping a throwing expression: normal value or typed error edge.
     Try {
-        body: Box<HirExpr>,
+        body: Box<HirExpr<E, P>>,
         expect_throw: bool,
         report: bool,
     },
     /// Call with a target supplied by the checker.
     Call {
         target: HirCallTarget,
-        arguments: Vec<HirExpr>,
+        arguments: Vec<HirExpr<E, P>>,
         /// Effect labels carried at the call site (`suspend`, `throws …`, …).
         effects: Vec<String>,
     },
     Field {
-        base: Box<HirExpr>,
+        base: Box<HirExpr<E, P>>,
         name: Name,
     },
+    /// A phase-specific checked expression resolved before instruction lowering.
+    Extension(E),
     /// Placeholders for forms this HIR slice does not expand yet.
     Unsupported(SmolStr),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HirMatchArm {
-    pub pattern: HirPattern,
-    pub guard: Option<HirExpr>,
-    pub body: HirExpr,
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct HirMatchArm<E = Infallible, P = Infallible> {
+    pub pattern: HirPattern<P>,
+    pub guard: Option<HirExpr<E, P>>,
+    pub body: HirExpr<E, P>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HirPattern {
-    Alias(Name, Box<HirPattern>),
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum HirPattern<P = Infallible> {
+    Alias(Name, Box<HirPattern<P>>),
     Wildcard,
     Bind(Name),
     Literal(HirLiteral),
@@ -148,19 +151,20 @@ pub enum HirPattern {
     Variant {
         name: Name,
         owner: Option<Name>,
-        fields: Vec<HirPatternField>,
+        fields: Vec<HirPatternField<P>>,
         rest: bool,
     },
+    Extension(P),
     Unsupported(SmolStr),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HirPatternField {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct HirPatternField<P = Infallible> {
     pub label: Option<Name>,
-    pub pattern: HirPattern,
+    pub pattern: HirPattern<P>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum HirLiteral {
     Unit,
     Function(Name),
@@ -175,39 +179,39 @@ pub enum HirLiteral {
     Bytes(Vec<u8>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct HirPlace {
     pub local: Name,
     pub fields: Vec<Name>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct HirIterator {
     pub open: Option<HirCallTarget>,
     pub next: HirCallTarget,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HirStmt {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum HirStmt<E = Infallible, P = Infallible> {
     Bind {
         name: Name,
         mutable: bool,
-        value: HirExpr,
+        value: HirExpr<E, P>,
     },
     Assign {
         place: HirPlace,
-        value: HirExpr,
+        value: HirExpr<E, P>,
     },
-    Evaluate(HirExpr),
+    Evaluate(HirExpr<E, P>),
     While {
-        condition: HirExpr,
-        body: HirExpr,
+        condition: HirExpr<E, P>,
+        body: HirExpr<E, P>,
     },
     For {
-        pattern: HirPattern,
-        iterable: HirExpr,
+        pattern: HirPattern<P>,
+        iterable: HirExpr<E, P>,
         iterator: Option<HirIterator>,
-        body: HirExpr,
+        body: HirExpr<E, P>,
     },
     Unsupported(SmolStr),
 }
@@ -350,6 +354,7 @@ fn dump_expr(out: &mut String, expr: &HirExpr, indent: usize) {
             let _ = writeln!(out, "{pad}field {}", name.as_str());
             dump_expr(out, base, indent + 1);
         }
+        HirExprKind::Extension(extension) => match *extension {},
         HirExprKind::Unsupported(reason) => {
             let _ = writeln!(out, "{pad}unsupported {reason}");
         }
@@ -448,6 +453,7 @@ fn format_pattern(pattern: &HirPattern) -> String {
             let rest = if *rest { ", .." } else { "" };
             format!(".{}({}{rest})", name.as_str(), fields.join(", "))
         }
+        HirPattern::Extension(extension) => match *extension {},
         HirPattern::Unsupported(reason) => format!("unsupported {reason}"),
     }
 }

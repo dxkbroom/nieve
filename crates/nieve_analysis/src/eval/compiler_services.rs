@@ -1,4 +1,4 @@
-//! Implementations explicitly available in the compile-time phase.
+//! Compiler services for source literals, reflection, and tracked resources.
 
 use super::{ErrorKind, ReadResource, Reflection, Value};
 use crate::semantic::literals;

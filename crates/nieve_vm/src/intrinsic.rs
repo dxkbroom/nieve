@@ -1,16 +1,10 @@
 //! Deterministic value intrinsics executed by the shared VM.
 
 use nieve_ir::execution::{RunError, RunValue as Value};
-use nieve_ir::intrinsic::{Intrinsic, IntrinsicImplementation};
+use nieve_ir::intrinsic::Intrinsic;
 
-pub(crate) fn is_value_intrinsic(hook: &str) -> bool {
-    Intrinsic::lookup(hook)
-        .is_some_and(|intrinsic| intrinsic.implementation() == IntrinsicImplementation::Value)
-}
-
-pub(crate) fn execute(hook: &str, arguments: &[Value]) -> Result<Value, RunError> {
-    let invalid = || RunError::Failed(format!("invalid arguments to `{hook}`"));
-    let intrinsic = Intrinsic::lookup(hook).ok_or_else(invalid)?;
+pub(crate) fn execute(intrinsic: Intrinsic, arguments: &[Value]) -> Result<Value, RunError> {
+    let invalid = || RunError::Failed(format!("invalid arguments to `{}`", intrinsic.hook()));
     match (intrinsic, arguments) {
         (Intrinsic::Not, [Value::Bool(value)]) => Ok(Value::Bool(!value)),
         (Intrinsic::GraphemeIsSingle, [Value::String(text)]) => {
@@ -308,7 +302,7 @@ fn base64_bytes(text: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod text_tests {
-    use super::{RunError, Value, base64_bytes, execute, hex_bytes};
+    use super::{Intrinsic, RunError, Value, base64_bytes, execute, hex_bytes};
 
     #[test]
     fn replacement_checks_size_before_building_output() {
@@ -318,7 +312,7 @@ mod text_tests {
             Value::String("x".repeat(600_000)),
         ];
         assert_eq!(
-            execute("string.replace", &args),
+            execute(Intrinsic::StringReplace, &args),
             Err(RunError::Limit("value size"))
         );
     }

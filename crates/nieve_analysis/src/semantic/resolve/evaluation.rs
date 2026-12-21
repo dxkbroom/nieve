@@ -3,7 +3,8 @@
 use std::cell::Cell;
 
 use crate::eval::{
-    self, Arm, CompilerIntrinsic, Error, ErrorKind, Expression, Kind, Program, Statement, Value,
+    self, CompilerIntrinsic, CompilerKind, CompilerPattern, Error, ErrorKind, Expression, Kind,
+    Pattern, Program, Statement, Value,
 };
 
 use super::*;
@@ -83,7 +84,7 @@ pub(crate) fn check_comptime_body(
                 .parameters
                 .iter()
                 .filter_map(|parameter| parameter.binding.as_ref().map(|binding| binding.text));
-            let (helper, span) = eval::vm::unavailable_dependency(&body, parameters, lookup)?;
+            let (helper, span) = eval::link::unavailable_dependency(&body, parameters, lookup)?;
             Some(Code::CallableBody.diagnostic(
                 format!("`{helper}` cannot run at compile time as required by `{name}`"),
                 span,
@@ -119,14 +120,15 @@ pub(crate) fn compile_literal_body(
             ErrorKind::Unsupported => ErrorKind::InvalidLiteral,
             other => other,
         })?;
-    Ok(Arc::new(Program {
-        parameters: vec![eval::Parameter {
+    Ok(Arc::new(eval::program(
+        vec![eval::Parameter {
             name: Some(parameter.text),
+            label: None,
             mutable: false,
             default: None,
         }],
         body,
-    }))
+    )))
 }
 
 pub(crate) struct AttributeCompilation {
@@ -172,10 +174,7 @@ pub(super) fn compile_constant(
         return None;
     }
     let body = lowering(&model, resolver).expression(value, 0).ok()?;
-    Some(Arc::new(Program {
-        parameters: Vec::new(),
-        body,
-    }))
+    Some(Arc::new(eval::program(Vec::new(), body)))
 }
 
 pub(super) fn compile_attribute_body(
@@ -270,15 +269,24 @@ pub(super) fn compile_program(
                         .map(|term| lower.expression(term, 0));
                     let default = match default {
                         Some(Err(error)) if !caller_phase_defaults => return Err(error),
-                        Some(Err(Error {
-                            kind: ErrorKind::Unsupported,
-                            ..
-                        })) => Some(Err(ErrorKind::RuntimeDefault)),
-                        Some(Err(error)) => Some(Err(error.kind)),
-                        Some(Ok(expression)) => Some(Ok(expression)),
+                        Some(Err(error)) => Some(Box::new(Expression {
+                            span: error.span,
+                            kind: Kind::Extension(CompilerKind::Reject(
+                                if error.kind == ErrorKind::Unsupported {
+                                    ErrorKind::RuntimeDefault
+                                } else {
+                                    error.kind
+                                },
+                            )),
+                        })),
+                        Some(Ok(expression)) => Some(Box::new(expression)),
                         None => None,
                     };
                     Ok(eval::Parameter {
+                        label: info
+                            .parameters
+                            .get(index)
+                            .and_then(|parameter| parameter.label),
                         name: match body {
                             ProgramBody::ArgumentRecord(_) => Some(argument_field(index, binding)),
                             ProgramBody::Block(_) => binding,
@@ -298,7 +306,7 @@ pub(super) fn compile_program(
                 ProgramBody::Block(block) => lower.block(block, 0)?,
                 ProgramBody::ArgumentRecord(key) => Expression {
                     span: 0..0,
-                    kind: Kind::Record(
+                    kind: Kind::Extension(CompilerKind::Record(
                         key,
                         parameters
                             .iter()
@@ -308,15 +316,15 @@ pub(super) fn compile_program(
                                     name,
                                     Expression {
                                         span: 0..0,
-                                        kind: Kind::Local(name, None),
+                                        kind: Kind::Extension(CompilerKind::Local(name, None)),
                                     },
                                 ))
                             })
                             .collect(),
-                    ),
+                    )),
                 },
             };
-            Ok(Arc::new(Program { parameters, body }))
+            Ok(Arc::new(eval::program(parameters, body)))
         })();
         match program {
             Ok(program) => Some(program),
@@ -370,7 +378,7 @@ pub(super) fn compile_loader_call(
         let expression = lowering(&model, resolver)
             .expression(value, 0)
             .map_err(|_| invalid())?;
-        if !matches!(&expression.kind, Kind::Call { target, .. } if resolver.function(*target).phase == ast::CallablePhase::Loader)
+        if !matches!(&expression.kind, Kind::Extension(CompilerKind::Call{ target, .. }) if resolver.function(*target).phase == ast::CallablePhase::Loader)
             || actual.as_ref() != resolver.lang_type(LangItem::CodeObject)
             || actual.is_none()
         {
@@ -780,7 +788,7 @@ impl LiteralCall {
     pub(in crate::semantic) fn expression(&self, span: Range<usize>) -> Expression {
         Expression {
             span,
-            kind: Kind::Literal(self.key, self.input.clone()),
+            kind: Kind::Extension(CompilerKind::Literal(self.key, self.input.clone())),
         }
     }
 
@@ -908,6 +916,73 @@ struct Lowering<'a> {
     remaining: Cell<u32>,
 }
 
+struct CompilerStructure<'a, 'b> {
+    lower: &'a Lowering<'b>,
+    depth: u16,
+}
+
+impl crate::semantic::hir_lower::StructuralLowering for CompilerStructure<'_, '_> {
+    type ExpressionExtension = CompilerKind;
+    type PatternExtension = CompilerPattern;
+    type Error = Error;
+
+    fn expression(&mut self, expression: &Expr) -> Result<Expression, Error> {
+        self.lower.expression(expression, self.depth)
+    }
+
+    fn block(&mut self, block: &Block) -> Result<Expression, Error> {
+        self.lower.block(block, self.depth)
+    }
+
+    fn statement(
+        &mut self,
+        statement: &ast::Statement,
+        block_span: Range<usize>,
+    ) -> Result<Statement, Error> {
+        if let Some(statement) = crate::semantic::hir_lower::lower_statement_structure(
+            statement,
+            block_span.clone(),
+            self,
+        )? {
+            return Ok(statement);
+        }
+        match statement {
+            ast::Statement::For(loop_) if loop_.label.is_none() => {
+                let Some(ast::Pattern {
+                    kind: ast::PatternKind::Bind(name),
+                    alias: None,
+                    ..
+                }) = &loop_.pattern
+                else {
+                    return Err(self.unsupported(block_span, "loop pattern"));
+                };
+                let iterable = loop_
+                    .iterable
+                    .as_ref()
+                    .ok_or_else(|| self.unsupported(block_span, "loop iterable"))?;
+                Ok(Statement::For {
+                    pattern: Pattern::Bind(name.text),
+                    iterable: self.expression(iterable)?,
+                    iterator: None,
+                    body: self.lower.block(&loop_.body, self.depth + 1)?,
+                })
+            }
+            _ => Err(self.unsupported(block_span, "statement")),
+        }
+    }
+
+    fn pattern(&mut self, pattern: &ast::Pattern) -> Result<Pattern, Error> {
+        self.lower.pattern(pattern, self.depth)
+    }
+
+    fn unsupported(&self, span: Range<usize>, _: &'static str) -> Error {
+        Error {
+            kind: ErrorKind::Unsupported,
+            span,
+        }
+    }
+}
+
 impl Lowering<'_> {
     fn consume(&self, span: &Range<usize>) -> Result<(), Error> {
         let remaining = self.remaining.get().checked_sub(1).ok_or_else(|| Error {
@@ -939,53 +1014,32 @@ impl Lowering<'_> {
         if let Some(value) = self.entity_values.get(&span) {
             return Ok(Expression {
                 span,
-                kind: Kind::Value(value.clone()),
+                kind: Kind::Extension(CompilerKind::Value(value.clone())),
             });
+        }
+        if let Some(result) = crate::semantic::hir_lower::lower_structure(
+            term,
+            &mut CompilerStructure {
+                lower: self,
+                depth: next,
+            },
+        )? {
+            return Ok(result);
         }
         let kind = match term {
             Expr::Name(name) => {
                 if let Some((owner, variant)) = self.enum_value(name) {
-                    Kind::Variant(owner, variant, Vec::new())
+                    Kind::Extension(CompilerKind::Variant(owner, variant, Vec::new()))
                 } else {
-                    Kind::Local(
+                    Kind::Extension(CompilerKind::Local(
                         name.text,
                         self.resolver
                             .constant(name.text)
                             .or_else(|| self.resolver.pattern_constant(name.text))
                             .map(|(key, _)| *key),
-                    )
+                    ))
                 }
             }
-            Expr::Block(block) => return self.block(block, next),
-            Expr::If {
-                condition,
-                pattern: None,
-                then_branch,
-                else_branch,
-                ..
-            } => Kind::If {
-                condition: Box::new(lower(condition)?),
-                yes: Box::new(self.block(then_branch, next)?),
-                no: else_branch
-                    .as_deref()
-                    .map(|block| self.block(block, next).map(Box::new))
-                    .transpose()?,
-            },
-            Expr::Match {
-                scrutinee, arms, ..
-            } => Kind::Match(
-                Box::new(lower(scrutinee)?),
-                arms.iter()
-                    .map(|arm| {
-                        Ok(Arm {
-                            pattern: self
-                                .pattern(arm.pattern.as_ref().ok_or_else(unsupported)?, next)?,
-                            guard: arm.guard.as_ref().map(lower).transpose()?,
-                            value: lower(arm.value.as_ref().ok_or_else(unsupported)?)?,
-                        })
-                    })
-                    .collect::<Result<_, _>>()?,
-            ),
             Expr::Call {
                 callee: Some(callee),
                 arguments,
@@ -997,7 +1051,7 @@ impl Lowering<'_> {
                     let fields = self.arguments(arguments, next, &span)?;
                     return Ok(Expression {
                         span,
-                        kind: Kind::Variant(owner, variant, fields),
+                        kind: Kind::Extension(CompilerKind::Variant(owner, variant, fields)),
                     });
                 }
                 let target = self
@@ -1015,7 +1069,7 @@ impl Lowering<'_> {
                         .into_iter()
                         .map(|(label, term)| Ok((label.ok_or_else(unsupported)?, term)))
                         .collect::<Result<_, _>>()?;
-                    Kind::Record(owner, fields)
+                    Kind::Extension(CompilerKind::Record(owner, fields))
                 } else if function.const_intrinsic.is_none()
                     && self.resolver.compile_time_callable(function)
                 {
@@ -1025,7 +1079,7 @@ impl Lowering<'_> {
                         _ => None,
                     };
                     let offset = usize::from(receiver.is_some());
-                    let slots = parameter_slots(arguments, &function.parameters[offset..])
+                    let slots = slots_for_parameters(arguments, &function.parameters[offset..])
                         .ok_or_else(unsupported)?;
                     let mut bound = Vec::with_capacity(arguments.len() + offset);
                     let mut writes = Vec::new();
@@ -1046,21 +1100,21 @@ impl Lowering<'_> {
                         }
                         bound.push((slot, lower(source)?));
                     }
-                    let call = Kind::Call {
+                    let call = Kind::Extension(CompilerKind::Call {
                         target: target.target.id,
                         parameter_count: function.parameters.len(),
                         arguments: bound,
-                    };
+                    });
                     if writes.is_empty() {
                         call
                     } else {
-                        Kind::WriteBack {
+                        Kind::Extension(CompilerKind::WriteBack {
                             call: Box::new(Expression {
                                 span: span.clone(),
                                 kind: call,
                             }),
                             writes,
-                        }
+                        })
                     }
                 } else {
                     let intrinsic = function.const_intrinsic.ok_or_else(unsupported)?;
@@ -1082,12 +1136,12 @@ impl Lowering<'_> {
                         };
                         return Ok(Expression {
                             span,
-                            kind: Kind::Reflect {
+                            kind: Kind::Extension(CompilerKind::Reflect {
                                 request,
                                 ty: ty.clone(),
                                 item,
                                 from: self.resolver.source_file(),
-                            },
+                            }),
                         });
                     }
                     let receiver = if function.parameters.len() == arguments.len() + 1
@@ -1111,57 +1165,12 @@ impl Lowering<'_> {
                             lower(source)
                         }))
                         .collect::<Result<_, _>>()?;
-                    // A mutating intrinsic returns its new receiver, which is stored back.
-                    match mutated {
-                        Some(receiver) => Kind::Mutate(
-                            place(receiver).ok_or_else(unsupported)?,
-                            Box::new(Expression {
-                                span: span.clone(),
-                                kind: Kind::Invoke(intrinsic, arguments),
-                            }),
-                        ),
-                        None => Kind::Invoke(intrinsic, arguments),
+                    if let Some(receiver) = mutated {
+                        place(receiver).ok_or_else(unsupported)?;
                     }
+                    eval::invoke(intrinsic, arguments)
                 }
             }
-            Expr::Field { base, name, .. } => Kind::Field(Box::new(lower(base)?), name.text),
-            Expr::Borrow { target, .. } => return lower(target),
-            Expr::InterpolationText {
-                literal,
-                holes,
-                index,
-                ..
-            } => Kind::Value(Value::String(
-                super::super::literals::interpolation_parts(&literal.text, holes)
-                    .ok()
-                    .and_then(|parts| parts.get(*index).cloned())
-                    .ok_or_else(unsupported)?,
-            )),
-            Expr::Collection {
-                items,
-                entries: true,
-                target: None,
-                ..
-            } => Kind::Map(
-                items
-                    .iter()
-                    .map(|item| {
-                        let key = item.key.as_ref().ok_or_else(unsupported)?;
-                        Ok((lower(key)?, lower(&item.value)?))
-                    })
-                    .collect::<Result<_, _>>()?,
-            ),
-            Expr::Collection {
-                items,
-                entries: false,
-                target: None,
-                ..
-            } => Kind::List(
-                items
-                    .iter()
-                    .map(|item| lower(&item.value))
-                    .collect::<Result<_, _>>()?,
-            ),
             // A unit shorthand chosen while picking an overload, such as `.Hex` in a hole, may
             // have no recorded reference; its name is enough for the intrinsics that read it.
             Expr::VariantShorthand {
@@ -1169,10 +1178,10 @@ impl Lowering<'_> {
                 arguments: None,
                 ..
             } if self.enum_value(name).is_none() && !self.variants.contains_key(&name.span.end) => {
-                Kind::Value(Value::Variant {
+                Kind::Extension(CompilerKind::Value(Value::Variant {
                     name: Name::new(name.text.as_str().trim_start_matches('.')),
                     arguments: Vec::new(),
-                })
+                }))
             }
             Expr::VariantShorthand {
                 name, arguments, ..
@@ -1187,19 +1196,19 @@ impl Lowering<'_> {
                             .map(|&(_, owner, name)| (owner, name))
                     })
                     .ok_or_else(unsupported)?;
-                Kind::Variant(
+                Kind::Extension(CompilerKind::Variant(
                     owner,
                     variant,
                     self.arguments(arguments.as_deref().unwrap_or_default(), next, &span)?,
-                )
+                ))
             }
             Expr::Integer(_)
             | Expr::Float(_)
             | Expr::Boolean(_)
             | Expr::Unit(_)
-            | Expr::Byte(_) => {
-                Kind::Value(Value::read(term, &|_| None).map_err(|_| unsupported())?)
-            }
+            | Expr::Byte(_) => Kind::Extension(CompilerKind::Value(
+                Value::read(term, &|_| None).map_err(|_| unsupported())?,
+            )),
             _ => return Err(unsupported()),
         };
         Ok(Expression { span, kind })
@@ -1233,70 +1242,10 @@ impl Lowering<'_> {
     }
 
     fn block(&self, block: &Block, depth: u16) -> Result<Expression, Error> {
-        let unsupported = || Error {
-            kind: ErrorKind::Unsupported,
-            span: block.span.clone(),
-        };
-        let lower = |expression| self.expression(expression, depth);
-        let statements = block
-            .statements
-            .iter()
-            .map(|statement| {
-                Ok(match statement {
-                    ast::Statement::Binding(binding) if binding.pattern.is_none() => {
-                        let name = binding.name.as_ref().ok_or_else(unsupported)?;
-                        let value = binding.value.as_ref().ok_or_else(unsupported)?;
-                        Statement::Bind(name.text, lower(value)?)
-                    }
-                    ast::Statement::Assignment {
-                        target: Some(Expr::Name(name)),
-                        value: Some(value),
-                        ..
-                    } => Statement::Assign(name.text, lower(value)?),
-                    ast::Statement::Assignment {
-                        target: Some(target @ Expr::Field { .. }),
-                        value: Some(value),
-                        span,
-                        ..
-                    } => Statement::Evaluate(Expression {
-                        span: span.clone(),
-                        kind: Kind::Mutate(
-                            place(target).ok_or_else(unsupported)?,
-                            Box::new(lower(value)?),
-                        ),
-                    }),
-                    ast::Statement::Expression {
-                        value: Some(value), ..
-                    } => Statement::Evaluate(lower(value)?),
-                    ast::Statement::For(loop_) if loop_.label.is_none() => {
-                        let Some(ast::Pattern {
-                            kind: ast::PatternKind::Bind(name),
-                            alias: None,
-                            ..
-                        }) = &loop_.pattern
-                        else {
-                            return Err(unsupported());
-                        };
-                        let iterable = loop_.iterable.as_ref().ok_or_else(unsupported)?;
-                        Statement::For(
-                            name.text,
-                            lower(iterable)?,
-                            self.block(&loop_.body, depth + 1)?,
-                        )
-                    }
-                    _ => return Err(unsupported()),
-                })
-            })
-            .collect::<Result<_, _>>()?;
-        let tail = block
-            .tail
-            .as_ref()
-            .map(|expression| lower(expression).map(Box::new))
-            .transpose()?;
-        Ok(Expression {
-            span: block.span.clone(),
-            kind: Kind::Block(statements, tail),
-        })
+        crate::semantic::hir_lower::lower_block_structure(
+            block,
+            &mut CompilerStructure { lower: self, depth },
+        )
     }
 
     fn pattern(&self, value: &ast::Pattern, depth: u16) -> Result<eval::Pattern, Error> {
@@ -1312,19 +1261,23 @@ impl Lowering<'_> {
         }
         let lowered = match &value.kind {
             PatternKind::Wildcard => Pattern::Wildcard,
-            PatternKind::Bind(name) => Pattern::Binding(name.text),
-            PatternKind::Boolean(value) => Pattern::Literal(Value::Boolean(*value)),
-            PatternKind::Unit => Pattern::Literal(Value::Unit),
+            PatternKind::Bind(name) => Pattern::Bind(name.text),
+            PatternKind::Boolean(value) => {
+                Pattern::Extension(CompilerPattern::Literal(Value::Boolean(*value)))
+            }
+            PatternKind::Unit => Pattern::Extension(CompilerPattern::Literal(Value::Unit)),
             PatternKind::Integer(literal) => {
                 let term = Expr::Integer(literal.clone());
-                Pattern::Literal(
+                Pattern::Extension(CompilerPattern::Literal(
                     Value::read(&term, &|_| None).map_err(|_| error(ErrorKind::Unsupported))?,
-                )
+                ))
             }
-            PatternKind::String(literal) => Pattern::Literal(Value::String(
-                super::super::literals::string_value(&literal.text)
-                    .ok_or_else(|| error(ErrorKind::Unsupported))?,
-            )),
+            PatternKind::String(literal) => {
+                Pattern::Extension(CompilerPattern::Literal(Value::String(
+                    super::super::literals::string_value(&literal.text)
+                        .ok_or_else(|| error(ErrorKind::Unsupported))?,
+                )))
+            }
             PatternKind::Constructor {
                 name,
                 arguments,
@@ -1336,7 +1289,7 @@ impl Lowering<'_> {
                     .get(&name.span.end)
                     .filter(|(start, _, _)| *start >= name.span.start)
                     .ok_or_else(|| error(ErrorKind::Unsupported))?;
-                Pattern::Variant {
+                Pattern::Extension(CompilerPattern::Variant {
                     owner,
                     name,
                     rest: *rest,
@@ -1354,7 +1307,7 @@ impl Lowering<'_> {
                             ))
                         })
                         .collect::<Result<_, _>>()?,
-                }
+                })
             }
             _ => return Err(error(ErrorKind::Unsupported)),
         };
@@ -1376,41 +1329,5 @@ fn has_receiver(function: &FunctionInfo) -> bool {
 
 /// The local or field path that a `var` argument names, through `&`.
 fn place(expression: &Expr) -> Option<eval::Place> {
-    match expression {
-        Expr::Name(name) if !name.text.as_str().contains("::") => Some(eval::Place {
-            name: name.text,
-            fields: Vec::new(),
-        }),
-        Expr::Field { base, name, .. } => {
-            let mut place = place(base)?;
-            place.fields.push(name.text);
-            Some(place)
-        }
-        Expr::Borrow { target, .. } => place(target),
-        _ => None,
-    }
-}
-
-/// The parameter slot of each argument, matching labels in order and skipping defaults.
-fn parameter_slots(
-    arguments: &[Argument],
-    parameters: &[super::super::model::Parameter],
-) -> Option<Vec<usize>> {
-    let mut next = 0;
-    let mut slots = Vec::with_capacity(arguments.len());
-    for argument in arguments {
-        let label = argument.label.as_ref().map(|label| label.text);
-        while parameters.get(next)?.label != label {
-            if label.is_none() || !parameters[next].has_default {
-                return None;
-            }
-            next += 1;
-        }
-        slots.push(next);
-        next += 1;
-    }
-    parameters[next..]
-        .iter()
-        .all(|parameter| parameter.has_default)
-        .then_some(slots)
+    crate::semantic::hir_lower::lower_place(expression)
 }

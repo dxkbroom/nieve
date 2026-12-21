@@ -6,7 +6,7 @@ use crate::{
         Argument, Expr, ForLoop, Function, ImplDeclaration, MapPositions, ParameterLabel,
         PatternKind, Text,
     },
-    eval::{Expression, Intrinsic, Kind, Reflection, Value},
+    eval::{CompilerKind, Expression, Intrinsic, Kind, Reflection, Value},
     semantic::{LangItem, module::Modules, records::VariantShapePayload, source_text::Input},
 };
 use nieve_syntax::ProjectPermission;
@@ -265,12 +265,12 @@ impl SemanticModel {
                     | (Reflection::Variants, Type::Struct(_)) => Vec::new(),
                     _ => match scope.resolver.evaluate_const(Expression {
                         span: expression_span(iterable),
-                        kind: Kind::Reflect {
+                        kind: Kind::Extension(CompilerKind::Reflect {
                             request,
                             ty: owner.clone(),
                             item: None,
                             from: scope.resolver.source_file(),
-                        },
+                        }),
                     }) {
                         Ok(Value::List(values)) => values,
                         _ => {

@@ -955,7 +955,7 @@ mod tests {
 
     #[test]
     fn attribute_bodies_run_with_constants_and_defaults_and_recheck_after_edits() {
-        use crate::eval::{Expression, Kind, Value};
+        use crate::eval::{CompilerKind, Expression, Kind, Value};
         let log = Log::default();
         let mut db = Database::with_event_log(log.clone());
         let config = load_core(&mut db);
@@ -985,7 +985,7 @@ mod tests {
             package,
             Expression {
                 span: 0..0,
-                kind: Kind::Attribute(
+                kind: Kind::Extension(CompilerKind::Attribute(
                     attribute,
                     vec![
                         Some(Value::Integer {
@@ -994,7 +994,7 @@ mod tests {
                         }),
                         None,
                     ],
-                ),
+                )),
             },
         );
         assert_eq!(

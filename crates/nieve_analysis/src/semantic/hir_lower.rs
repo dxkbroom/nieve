@@ -75,47 +75,16 @@ struct Lowering<'a> {
 }
 
 fn lower_block(block: &ast::Block, context: &mut Lowering<'_>) -> HirExpr {
-    let statements = block
-        .statements
-        .iter()
-        .map(|statement| lower_stmt(statement, context))
-        .collect();
-    let tail = block
-        .tail
-        .as_ref()
-        .map(|expression| Box::new(lower_expr(expression, context)));
-    HirExpr {
-        span: block.span.clone(),
-        kind: HirExprKind::Block { statements, tail },
-    }
+    lower_block_structure(block, context).unwrap_or_else(|error| error)
 }
 
 fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
+    match lower_statement_structure(statement, 0..0, context) {
+        Ok(Some(statement)) => return statement,
+        Err(error) => return HirStmt::Evaluate(error),
+        Ok(None) => {}
+    }
     match statement {
-        Statement::Binding(binding) if binding.pattern.is_none() => {
-            match (binding.name.as_ref(), binding.value.as_ref()) {
-                (Some(name), Some(value)) => HirStmt::Bind {
-                    name: name.text,
-                    mutable: binding.kind == BindingKind::Var,
-                    value: lower_expr(value, context),
-                },
-                _ => HirStmt::Unsupported(SmolStr::new_static("incomplete binding")),
-            }
-        }
-        Statement::Assignment {
-            target: Some(target),
-            value: Some(value),
-            ..
-        } => match lower_place(target) {
-            Some(place) => HirStmt::Assign {
-                place,
-                value: lower_expr(value, context),
-            },
-            None => HirStmt::Unsupported("assignment target".into()),
-        },
-        Statement::Expression {
-            value: Some(value), ..
-        } => HirStmt::Evaluate(lower_expr(value, context)),
         Statement::While(loop_) if loop_.label.is_none() && loop_.pattern.is_none() => {
             match &loop_.condition {
                 Some(condition) => HirStmt::While {
@@ -157,9 +126,9 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
     }
 }
 
-fn lower_place(expression: &Expr) -> Option<HirPlace> {
+pub(super) fn lower_place(expression: &Expr) -> Option<HirPlace> {
     match expression {
-        Expr::Name(name) => Some(HirPlace {
+        Expr::Name(name) if !name.text.as_str().contains("::") => Some(HirPlace {
             local: name.text,
             fields: Vec::new(),
         }),
@@ -259,7 +228,224 @@ fn evaluated_value(value: Value, span: &Range<usize>) -> Option<HirExprKind> {
     })
 }
 
+/// The shared structural part of checked HIR lowering. The context supplies phase-specific
+/// operand resolution and diagnostics.
+pub(super) trait StructuralLowering {
+    type ExpressionExtension;
+    type PatternExtension;
+    type Error;
+
+    fn expression(
+        &mut self,
+        expression: &Expr,
+    ) -> Result<HirExpr<Self::ExpressionExtension, Self::PatternExtension>, Self::Error>;
+    fn block(
+        &mut self,
+        block: &ast::Block,
+    ) -> Result<HirExpr<Self::ExpressionExtension, Self::PatternExtension>, Self::Error>;
+    fn statement(
+        &mut self,
+        statement: &Statement,
+        block_span: Range<usize>,
+    ) -> Result<HirStmt<Self::ExpressionExtension, Self::PatternExtension>, Self::Error>;
+    fn pattern(
+        &mut self,
+        pattern: &ast::Pattern,
+    ) -> Result<HirPattern<Self::PatternExtension>, Self::Error>;
+    fn unsupported(&self, span: Range<usize>, reason: &'static str) -> Self::Error;
+}
+
+pub(super) fn lower_structure<L: StructuralLowering>(
+    expression: &Expr,
+    context: &mut L,
+) -> Result<Option<HirExpr<L::ExpressionExtension, L::PatternExtension>>, L::Error> {
+    let span = expression_span(expression);
+    let kind = match expression {
+        Expr::Borrow { target, .. } => return context.expression(target).map(Some),
+        Expr::Block(block) => return context.block(block).map(Some),
+        Expr::If {
+            condition,
+            pattern: None,
+            then_branch,
+            else_branch,
+            ..
+        } => HirExprKind::If {
+            condition: Box::new(context.expression(condition)?),
+            then_branch: Box::new(context.block(then_branch)?),
+            else_branch: else_branch
+                .as_deref()
+                .map(|block| context.block(block).map(Box::new))
+                .transpose()?,
+        },
+        Expr::Match {
+            scrutinee, arms, ..
+        } => HirExprKind::Match {
+            scrutinee: Box::new(context.expression(scrutinee)?),
+            arms: arms
+                .iter()
+                .map(|arm| {
+                    let pattern = arm.pattern.as_ref().ok_or_else(|| {
+                        context.unsupported(arm.span.clone(), "empty match pattern")
+                    })?;
+                    let value = arm
+                        .value
+                        .as_ref()
+                        .ok_or_else(|| context.unsupported(arm.span.clone(), "empty match arm"))?;
+                    Ok(HirMatchArm {
+                        pattern: context.pattern(pattern)?,
+                        guard: arm
+                            .guard
+                            .as_ref()
+                            .map(|guard| context.expression(guard))
+                            .transpose()?,
+                        body: context.expression(value)?,
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+        },
+        Expr::Field { base, name, .. } => HirExprKind::Field {
+            base: Box::new(context.expression(base)?),
+            name: name.text,
+        },
+        Expr::InterpolationText {
+            literal,
+            holes,
+            index,
+            ..
+        } => {
+            let text = super::literals::interpolation_parts(&literal.text, holes)
+                .ok()
+                .and_then(|parts| parts.get(*index).cloned())
+                .ok_or_else(|| context.unsupported(span.clone(), "interpolation segment"))?;
+            HirExprKind::Literal(HirLiteral::String(text.into()))
+        }
+        Expr::Collection {
+            items,
+            entries: true,
+            target: None,
+            ..
+        } => HirExprKind::Map {
+            entries: items
+                .iter()
+                .map(|item| {
+                    let key = item.key.as_ref().ok_or_else(|| {
+                        context.unsupported(span.clone(), "map entry without a key")
+                    })?;
+                    Ok((context.expression(key)?, context.expression(&item.value)?))
+                })
+                .collect::<Result<_, _>>()?,
+        },
+        Expr::Collection {
+            items,
+            entries: false,
+            target: None,
+            ..
+        } => HirExprKind::List {
+            items: items
+                .iter()
+                .map(|item| context.expression(&item.value))
+                .collect::<Result<_, _>>()?,
+        },
+        _ => return Ok(None),
+    };
+    Ok(Some(HirExpr { span, kind }))
+}
+
+pub(super) fn lower_block_structure<L: StructuralLowering>(
+    block: &ast::Block,
+    context: &mut L,
+) -> Result<HirExpr<L::ExpressionExtension, L::PatternExtension>, L::Error> {
+    let statements = block
+        .statements
+        .iter()
+        .map(|statement| context.statement(statement, block.span.clone()))
+        .collect::<Result<_, _>>()?;
+    let tail = block
+        .tail
+        .as_ref()
+        .map(|expression| context.expression(expression).map(Box::new))
+        .transpose()?;
+    Ok(HirExpr {
+        span: block.span.clone(),
+        kind: HirExprKind::Block { statements, tail },
+    })
+}
+
+pub(super) fn lower_statement_structure<L: StructuralLowering>(
+    statement: &Statement,
+    block_span: Range<usize>,
+    context: &mut L,
+) -> Result<Option<HirStmt<L::ExpressionExtension, L::PatternExtension>>, L::Error> {
+    let lowered = match statement {
+        Statement::Binding(binding) if binding.pattern.is_none() => {
+            let name = binding
+                .name
+                .as_ref()
+                .ok_or_else(|| context.unsupported(block_span.clone(), "incomplete binding"))?;
+            let value = binding
+                .value
+                .as_ref()
+                .ok_or_else(|| context.unsupported(block_span.clone(), "incomplete binding"))?;
+            HirStmt::Bind {
+                name: name.text,
+                mutable: binding.kind == BindingKind::Var,
+                value: context.expression(value)?,
+            }
+        }
+        Statement::Assignment {
+            target: Some(target),
+            value: Some(value),
+            ..
+        } => {
+            let place = lower_place(target)
+                .ok_or_else(|| context.unsupported(block_span, "assignment target"))?;
+            HirStmt::Assign {
+                place,
+                value: context.expression(value)?,
+            }
+        }
+        Statement::Expression {
+            value: Some(value), ..
+        } => HirStmt::Evaluate(context.expression(value)?),
+        _ => return Ok(None),
+    };
+    Ok(Some(lowered))
+}
+
+impl StructuralLowering for Lowering<'_> {
+    type ExpressionExtension = std::convert::Infallible;
+    type PatternExtension = std::convert::Infallible;
+    type Error = HirExpr;
+
+    fn expression(&mut self, expression: &Expr) -> Result<HirExpr, HirExpr> {
+        Ok(lower_expr(expression, self))
+    }
+
+    fn block(&mut self, block: &ast::Block) -> Result<HirExpr, HirExpr> {
+        Ok(lower_block(block, self))
+    }
+
+    fn statement(&mut self, statement: &Statement, _: Range<usize>) -> Result<HirStmt, HirExpr> {
+        Ok(lower_stmt(statement, self))
+    }
+
+    fn pattern(&mut self, pattern: &ast::Pattern) -> Result<HirPattern, HirExpr> {
+        Ok(lower_pattern(pattern, self.model))
+    }
+
+    fn unsupported(&self, span: Range<usize>, reason: &'static str) -> HirExpr {
+        HirExpr {
+            span,
+            kind: HirExprKind::Unsupported(reason.into()),
+        }
+    }
+}
+
 fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
+    match lower_structure(expression, context) {
+        Ok(Some(expression)) | Err(expression) => return expression,
+        Ok(None) => {}
+    }
     let span = expression_span(expression);
     let kind = match expression {
         Expr::Unit(_) => HirExprKind::Literal(HirLiteral::Unit),
@@ -310,7 +496,9 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 {
                     let constant = crate::eval::Expression {
                         span: span.clone(),
-                        kind: crate::eval::Kind::Local(name.text, reference),
+                        kind: crate::eval::Kind::Extension(crate::eval::CompilerKind::Local(
+                            name.text, reference,
+                        )),
                     };
                     let value = (context.evaluate)(constant)
                         .ok()
@@ -334,23 +522,6 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 }
             }
         },
-        Expr::Borrow { target, .. } => return lower_expr(target, context),
-        Expr::InterpolationText {
-            literal,
-            holes,
-            index,
-            ..
-        } => {
-            match super::literals::interpolation_parts(&literal.text, holes)
-                .ok()
-                .and_then(|parts| parts.get(*index).cloned())
-            {
-                Some(part) => HirExprKind::Literal(HirLiteral::String(part.into())),
-                None => HirExprKind::Unsupported("interpolation segment".into()),
-            }
-        }
-
-        Expr::Block(block) => return lower_block(block, context),
         Expr::If {
             condition,
             pattern: Some(pattern),
@@ -377,43 +548,6 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                         }),
                 },
             ],
-        },
-        Expr::If {
-            condition,
-            pattern: None,
-            then_branch,
-            else_branch,
-            ..
-        } => HirExprKind::If {
-            condition: Box::new(lower_expr(condition, context)),
-            then_branch: Box::new(lower_block(then_branch, context)),
-            else_branch: else_branch
-                .as_deref()
-                .map(|block| Box::new(lower_block(block, context))),
-        },
-        Expr::Match {
-            scrutinee, arms, ..
-        } => HirExprKind::Match {
-            scrutinee: Box::new(lower_expr(scrutinee, context)),
-            arms: arms
-                .iter()
-                .map(|arm| HirMatchArm {
-                    pattern: arm
-                        .pattern
-                        .as_ref()
-                        .map(|pattern| lower_pattern(pattern, context.model))
-                        .unwrap_or(HirPattern::Wildcard),
-                    guard: arm.guard.as_ref().map(|guard| lower_expr(guard, context)),
-                    body: arm
-                        .value
-                        .as_ref()
-                        .map(|value| lower_expr(value, context))
-                        .unwrap_or_else(|| HirExpr {
-                            span: arm.span.clone(),
-                            kind: HirExprKind::Unsupported(SmolStr::new_static("empty match arm")),
-                        }),
-                })
-                .collect(),
         },
         Expr::Jump {
             kind: JumpKind::Return,
@@ -668,10 +802,6 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 effects,
             }
         }
-        Expr::Field { base, name, .. } => HirExprKind::Field {
-            base: Box::new(lower_expr(base, context)),
-            name: name.text,
-        },
         Expr::Pipeline { left, stage, .. } => match stage.as_ref() {
             Expr::Call {
                 callee,

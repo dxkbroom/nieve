@@ -213,7 +213,7 @@ pub(super) fn bodyless_kind(
         return None;
     }
     if let Some(name) = annotation(&function.annotations, "compiler::intrinsic") {
-        return (intrinsics && nieve_ir::intrinsic::Intrinsic::lookup(name).is_some())
+        return (intrinsics && nieve_ir::intrinsic::Intrinsic::declared(name).is_some())
             .then_some(BodylessKind::Intrinsic);
     }
     host.then_some(BodylessKind::Host)

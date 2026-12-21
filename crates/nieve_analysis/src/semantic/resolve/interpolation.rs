@@ -142,26 +142,32 @@ impl SemanticModel {
                 span: segment.span.clone(),
                 kind,
             };
-            let call = at(crate::eval::Kind::Call {
-                target: check,
-                parameter_count: 2,
-                arguments: vec![
-                    (
-                        0,
-                        at(crate::eval::Kind::Value(crate::eval::Value::TextLiteral(
-                            crate::eval::quote_text(&segment.decoded),
-                        ))),
-                    ),
-                    (
-                        1,
-                        at(crate::eval::Kind::Variant(
-                            positions.key,
-                            super::Name::new(segment.position),
-                            Vec::new(),
-                        )),
-                    ),
-                ],
-            });
+            let call = at(crate::eval::Kind::Extension(
+                crate::eval::CompilerKind::Call {
+                    target: check,
+                    parameter_count: 2,
+                    arguments: vec![
+                        (
+                            0,
+                            at(crate::eval::Kind::Extension(
+                                crate::eval::CompilerKind::Value(crate::eval::Value::TextLiteral(
+                                    crate::eval::quote_text(&segment.decoded),
+                                )),
+                            )),
+                        ),
+                        (
+                            1,
+                            at(crate::eval::Kind::Extension(
+                                crate::eval::CompilerKind::Variant(
+                                    positions.key,
+                                    super::Name::new(segment.position),
+                                    Vec::new(),
+                                ),
+                            )),
+                        ),
+                    ],
+                },
+            ));
             let Some(Err(error)) = scope.resolver.evaluate_literal(call) else {
                 continue;
             };

@@ -1,7 +1,7 @@
 //! Evaluate checked compile-time expressions without a session, host, or runtime environment.
 
-mod intrinsic;
-pub(crate) mod vm;
+mod compiler_services;
+pub(crate) mod link;
 
 use std::{ops::Range, sync::Arc};
 
@@ -10,7 +10,7 @@ use nieve_base::Name;
 use nieve_ir::hir::HirLiteral;
 
 pub(crate) use crate::semantic::constant::ConstValue as Value;
-pub(crate) use intrinsic::{CompilerIntrinsic, Intrinsic};
+pub(crate) use compiler_services::{CompilerIntrinsic, Intrinsic};
 
 /// A plain string literal whose decoded text is `text`, for checks that take a `TextLiteral`.
 pub(crate) fn quote_text(text: &str) -> String {
@@ -24,10 +24,14 @@ pub(crate) fn check_default_number(
     match primitive {
         crate::semantic::Primitive::Int64 => Some(
             crate::semantic::literals::integer_token(source)
-                .and_then(|(negative, magnitude)| intrinsic::signed_int64(negative, magnitude))
+                .and_then(|(negative, magnitude)| {
+                    compiler_services::signed_int64(negative, magnitude)
+                })
                 .is_some(),
         ),
-        crate::semantic::Primitive::Float64 => Some(intrinsic::float_value(source, false).is_ok()),
+        crate::semantic::Primitive::Float64 => {
+            Some(compiler_services::float_value(source, false).is_ok())
+        }
         _ => None,
     }
 }
@@ -36,23 +40,32 @@ pub(crate) const FUEL_LIMIT: u32 = 10_000;
 pub(crate) const DEPTH_LIMIT: u16 = 128;
 pub(crate) const REFLECTION_CYCLE_DIAGNOSTIC: Code = Code::ReflectionCycle;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Expression {
-    pub(crate) span: Range<usize>,
-    pub(crate) kind: Kind,
+/// Checked HIR with compiler-owned operands that are resolved when linking a VM entry.
+pub(crate) type Expression = nieve_ir::hir::HirExpr<CompilerKind, CompilerPattern>;
+pub(crate) type Kind = nieve_ir::hir::HirExprKind<CompilerKind, CompilerPattern>;
+#[cfg(test)]
+pub(crate) type Arm = nieve_ir::hir::HirMatchArm<CompilerKind, CompilerPattern>;
+pub(crate) type Pattern = nieve_ir::hir::HirPattern<CompilerPattern>;
+pub(crate) type Statement = nieve_ir::hir::HirStmt<CompilerKind, CompilerPattern>;
+pub(crate) type Place = nieve_ir::hir::HirPlace;
+
+pub(crate) fn invoke(intrinsic: Intrinsic, arguments: Vec<Expression>) -> Kind {
+    use nieve_ir::intrinsic::IntrinsicImplementation::*;
+    match intrinsic.implementation() {
+        Value | Lowered => Kind::Call {
+            target: nieve_ir::hir::HirCallTarget::Intrinsic(intrinsic.hook().into()),
+            arguments,
+            effects: Vec::new(),
+        },
+        _ => Kind::Extension(CompilerKind::Invoke(intrinsic, arguments)),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Kind {
+pub(crate) enum CompilerKind {
+    Reject(ErrorKind),
     Value(Value),
     Local(Name, Option<crate::semantic::DefKey>),
-    Block(Vec<Statement>, Option<Box<Expression>>),
-    If {
-        condition: Box<Expression>,
-        yes: Box<Expression>,
-        no: Option<Box<Expression>>,
-    },
-    Match(Box<Expression>, Vec<Arm>),
     Invoke(Intrinsic, Vec<Expression>),
     Reflect {
         request: Reflection,
@@ -67,45 +80,21 @@ pub(crate) enum Kind {
         parameter_count: usize,
         arguments: Vec<(usize, Expression)>,
     },
-    List(Vec<Expression>),
-    Map(Vec<(Expression, Expression)>),
     Variant(
         crate::semantic::ItemKey,
         Name,
         Vec<(Option<Name>, Expression)>,
     ),
     Record(crate::semantic::ItemKey, Vec<(Name, Expression)>),
-    Field(Box<Expression>, Name),
-    /// A call of a compile-time callable whose `var` parameters are written back to the caller's
-    /// places when it returns. `call` is a `Kind::Call`.
+    /// A call whose writable arguments are linked back to their actual places.
     WriteBack {
         call: Box<Expression>,
         writes: Vec<(usize, Place)>,
     },
-    /// Evaluates the expression and stores it in the place; the result is `()`. A mutating
-    /// intrinsic such as `StringBuilder.append` returns its new receiver this way.
-    Mutate(Place, Box<Expression>),
-}
-
-/// A local, or a field path inside one, that a `var` argument names.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Place {
-    pub(crate) name: Name,
-    pub(crate) fields: Vec<Name>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Arm {
-    pub(crate) pattern: Pattern,
-    pub(crate) guard: Option<Expression>,
-    pub(crate) value: Expression,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Pattern {
-    Wildcard,
-    Binding(Name),
-    Alias(Name, Box<Pattern>),
+pub(crate) enum CompilerPattern {
     Literal(Value),
     Variant {
         owner: crate::semantic::ItemKey,
@@ -115,21 +104,13 @@ pub(crate) enum Pattern {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Statement {
-    Bind(Name, Expression),
-    Assign(Name, Expression),
-    Evaluate(Expression),
-    For(Name, Expression, Expression),
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Error {
     pub(crate) kind: ErrorKind,
     pub(crate) span: Range<usize>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ErrorKind {
     Unsupported,
     FuelLimit,
@@ -164,17 +145,18 @@ pub(crate) enum Reflection {
     ItemsWith,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Program {
-    pub(crate) parameters: Vec<Parameter>,
-    pub(crate) body: Expression,
-}
+pub(crate) type Program = nieve_ir::hir::HirFunction<CompilerKind, CompilerPattern>;
+pub(crate) type Parameter = nieve_ir::hir::HirParam<CompilerKind, CompilerPattern>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Parameter {
-    pub(crate) name: Option<Name>,
-    pub(crate) mutable: bool,
-    pub(crate) default: Option<Result<Expression, ErrorKind>>,
+pub(crate) fn program(parameters: Vec<Parameter>, body: Expression) -> Program {
+    let entry = Name::new("comptime");
+    Program {
+        name: entry,
+        symbol: entry,
+        signature: String::new(),
+        parameters,
+        body,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -186,12 +168,12 @@ pub(crate) enum ProgramKey {
 }
 
 pub(crate) fn runtime_integer_fits(negative: bool, magnitude: u128) -> bool {
-    intrinsic::signed_int64(negative, magnitude).is_some()
+    compiler_services::signed_int64(negative, magnitude).is_some()
         || (!negative && u64::try_from(magnitude).is_ok())
 }
 
 pub(crate) fn runtime_integer(negative: bool, magnitude: u128) -> Option<HirLiteral> {
-    intrinsic::signed_int64(negative, magnitude)
+    compiler_services::signed_int64(negative, magnitude)
         .map(|value| HirLiteral::Int(value.to_string().into()))
         .or_else(|| {
             if negative {
@@ -202,7 +184,7 @@ pub(crate) fn runtime_integer(negative: bool, magnitude: u128) -> Option<HirLite
 }
 
 pub(crate) fn evaluate(expression: &Expression) -> Result<Value, Error> {
-    vm::evaluate(
+    link::evaluate(
         expression,
         &|_| Err(ErrorKind::Unsupported),
         &|_| None,
@@ -278,9 +260,12 @@ mod tests {
 
     #[test]
     fn limits_expression_nesting() {
-        let mut expression = term(Kind::Value(Value::Unit));
+        let mut expression = term(Kind::Extension(CompilerKind::Value(Value::Unit)));
         for _ in 0..DEPTH_LIMIT {
-            expression = term(Kind::Block(Vec::new(), Some(Box::new(expression))));
+            expression = term(Kind::Block {
+                statements: Vec::new(),
+                tail: Some(Box::new(expression)),
+            });
         }
         assert!(matches!(
             evaluate(&expression),
@@ -294,22 +279,30 @@ mod tests {
     #[test]
     fn a_loop_exhausts_fuel_before_running_indefinitely() {
         let values = || {
-            term(Kind::List(
-                (0..200).map(|_| term(Kind::Value(Value::Unit))).collect(),
-            ))
+            term(Kind::List {
+                items: (0..200)
+                    .map(|_| term(Kind::Extension(CompilerKind::Value(Value::Unit))))
+                    .collect(),
+            })
         };
-        let inner = term(Kind::Block(
-            vec![Statement::For(
-                Name::new("inner"),
-                values(),
-                term(Kind::Value(Value::Unit)),
-            )],
-            None,
-        ));
-        let root = term(Kind::Block(
-            vec![Statement::For(Name::new("outer"), values(), inner)],
-            None,
-        ));
+        let inner = term(Kind::Block {
+            statements: vec![Statement::For {
+                pattern: Pattern::Bind(Name::new("inner")),
+                iterable: values(),
+                iterator: None,
+                body: term(Kind::Extension(CompilerKind::Value(Value::Unit))),
+            }],
+            tail: None,
+        });
+        let root = term(Kind::Block {
+            statements: vec![Statement::For {
+                pattern: Pattern::Bind(Name::new("outer")),
+                iterable: values(),
+                iterator: None,
+                body: inner,
+            }],
+            tail: None,
+        });
         assert!(matches!(
             evaluate(&root),
             Err(Error {
@@ -321,9 +314,11 @@ mod tests {
 
     #[test]
     fn a_throw_carries_the_instructions_source_span() {
-        let expression = term(Kind::Invoke(
+        let expression = term(invoke(
             Intrinsic::Throw,
-            vec![term(Kind::Value(Value::String("bad input".into())))],
+            vec![term(Kind::Extension(CompilerKind::Value(Value::String(
+                "bad input".into(),
+            ))))],
         ));
         assert_eq!(
             evaluate(&expression),
