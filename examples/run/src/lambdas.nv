@@ -1,0 +1,24 @@
+#![scope::import(sys::io, members: [println])]
+
+fn apply(_ action: fn(_ value: Int) -> Int, _ value: Int) -> Int {
+    action(value)
+}
+
+fn increment(_ value: Int) -> Int { add(value, 1) }
+
+fn offset(_ amount: Int) -> fn(_ value: Int) -> Int {
+    { value -> add(value, amount) }
+}
+
+fn main() -> Unit {
+    println(4 |> increment);
+    println(4 |> add(2));
+    println(apply({ a -> add(a, 1) }, 4));
+    let delta = 3;
+    let extra = 2;
+    let f: fn(_ value: Int) -> Int = { value -> add(add(value, delta), extra) };
+    println(4 |> f);
+    let g = offset(7);
+    println(g(4));
+    println([1, 2, 3].map { add($0, delta) });
+}

@@ -40,7 +40,7 @@ fn compile_path(path: &Path) -> String {
         let Some(hir) = snapshot.function_hir(function).expect("hir") else {
             continue;
         };
-        module.functions.push(lower_function(&hir));
+        module.functions.extend(lower_function(&hir));
     }
     module
         .functions

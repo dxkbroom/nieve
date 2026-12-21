@@ -9,3 +9,7 @@ fn lowercase(_ value: String) -> String {
 fn sample(_ value: String) -> String {
     value |> trim |> lowercase
 }
+
+fn inline(_ value: Int) -> Int {
+    value |> { item -> add(item, 1) }
+}

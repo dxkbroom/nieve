@@ -335,6 +335,7 @@ pub struct SemanticModel {
     pub(crate) pattern_fields: Vec<PatternFields>,
     pub(super) refinement_calls: Vec<super::resolve::narrowing::RefinementCall>,
     pub(super) place_writes: Vec<DefKey>,
+    pub(super) lambda_bodies: Vec<Range<usize>>,
     pub(super) lambda_gives: Vec<(usize, Type, Range<usize>)>,
     pub(super) crossed_lambdas: Vec<usize>,
     pub(super) cleanup_scopes: Vec<CleanupScope>,
@@ -561,6 +562,12 @@ impl SemanticModel {
         for (offset, _) in &mut self.enum_shorthands {
             position(offset);
         }
+        for span in &mut self.lambda_bodies {
+            range(span);
+        }
+        for anchor in &mut self.crossed_lambdas {
+            position(anchor);
+        }
         for cleanup in &mut self.cleanup_scopes {
             range(&mut cleanup.span);
             for registration in &mut cleanup.last_in_first_out {
@@ -617,6 +624,10 @@ impl SemanticModel {
             ..local.clone()
         }));
         self.calls.extend(body.calls.iter().cloned());
+        self.lambda_bodies
+            .extend(body.lambda_bodies.iter().cloned());
+        self.crossed_lambdas
+            .extend(body.crossed_lambdas.iter().copied());
         self.hole_signatures
             .extend(body.hole_signatures.iter().cloned());
         self.effects.extend(body.effects.iter().cloned());

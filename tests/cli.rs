@@ -1740,12 +1740,8 @@ fn run_expr_json_errors_and_task_commands() {
     let expr = nieve(&["run", "-e", "println(\"hi\")"]);
     assert_eq!(expr.status.code(), Some(0));
     assert_eq!(String::from_utf8(expr.stdout).unwrap(), "hi\n");
-    let json = nieve(&[
-        "run",
-        "examples/run/src/unsupported_lambda.nv",
-        "--json-errors",
-    ]);
-    assert_eq!(json.status.code(), Some(70));
+    let json = nieve(&["run", "examples/run/src/divide_by_zero.nv", "--json-errors"]);
+    assert_eq!(json.status.code(), Some(1));
     let stderr = String::from_utf8(json.stderr).unwrap();
     assert!(stderr.contains("\"error\""), "{stderr}");
     let root = std::env::temp_dir().join(format!(
@@ -1790,7 +1786,19 @@ fn run_reports_exit_status_and_failures() {
         )
     );
     assert_eq!(
-        run_example("examples/run/src/unsupported_lambda.nv", &[]),
+        run_example("examples/run/src/lambdas.nv", &[]),
+        ("5\n6\n5\n9\n11\n[4, 5, 6]\n".into(), String::new(), Some(0))
+    );
+    assert_eq!(
+        run_example("examples/run/src/closure_storage.nv", &[]),
+        (
+            "5\n6\n105\n6\n9\n0\n12\n13\n3\n7\n5\n8\n[1, 2]\n6\n[2, 3, 4]\n.Some(5)\n.Some(4)\n.Ok(5)\n.Err(13)\n".into(),
+            String::new(),
+            Some(0)
+        )
+    );
+    assert_eq!(
+        run_example("examples/run/src/mutable_capture.nv", &[]),
         (
             String::new(),
             "error: `main` uses a construct the VM cannot run yet\n".into(),

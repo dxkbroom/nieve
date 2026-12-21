@@ -716,6 +716,7 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         pattern_fields: Vec::new(),
         refinement_calls: Vec::new(),
         place_writes: Vec::new(),
+        lambda_bodies: Vec::new(),
         lambda_gives: Vec::new(),
         crossed_lambdas: Vec::new(),
         cleanup_scopes: Vec::new(),
@@ -804,7 +805,6 @@ fn infer_declared_body(
     model.refinement_calls.clear();
     model.place_writes.clear();
     model.lambda_gives.clear();
-    model.crossed_lambdas.clear();
     model
 }
 
@@ -4360,6 +4360,7 @@ impl SemanticModel {
             );
             return None;
         };
+        self.lambda_bodies.push(block.span.clone());
         let implicit = implicit_indices_in_block(block);
         if !parameters.is_empty() && !implicit.is_empty() {
             self.report(
@@ -5432,6 +5433,15 @@ impl SemanticModel {
                 };
                 self.resolve_expected(&call, expected, body, scope)
             }
+            Expr::Lambda {
+                parameters,
+                body: block,
+                ..
+            } => self.resolve_pipeline_lambda(parameters, block, expected, body, scope),
+            Expr::Block(block) if !block.is_interpolation() => {
+                self.resolve_pipeline_lambda(&[], block, expected, body, scope)
+            }
+
             _ => {
                 self.report(
                     Code::PipelineStage,
@@ -5441,6 +5451,40 @@ impl SemanticModel {
                 None
             }
         }
+    }
+
+    fn resolve_pipeline_lambda(
+        &mut self,
+        parameters: &[ast::Parameter],
+        block: &Block,
+        expected: Option<&Type>,
+        body: Body<'_>,
+        scope: Scope<'_>,
+    ) -> Option<Type> {
+        let input = scope.pipe?.clone()?;
+        let callable = Type::function(
+            vec![FunctionParam {
+                mutable: false,
+                label: None,
+                binding: None,
+                ty: input,
+                has_default: false,
+            }],
+            expected.cloned().unwrap_or(Type::Hole),
+            EffectSet::default(),
+        );
+        let Type::Function(result) = self.resolve_lambda(
+            parameters,
+            block,
+            Some(&callable),
+            body,
+            scope,
+            LambdaInvocation::default(),
+        )?
+        else {
+            return None;
+        };
+        Some(result.return_type.clone())
     }
 
     fn resolve_composition(
@@ -7939,7 +7983,7 @@ fn pipeline_insertion_error(
     Some((Code::PipelineInsertion, message))
 }
 
-fn stage_uses_topic(expression: &Expr) -> bool {
+pub(super) fn stage_uses_topic(expression: &Expr) -> bool {
     topic_in(expression, true)
 }
 

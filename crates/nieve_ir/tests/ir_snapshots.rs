@@ -34,7 +34,9 @@ fn dump_example(name: &str) -> String {
         let Some(hir) = snapshot.function_hir(function).expect("hir") else {
             continue;
         };
-        dumps.push(dump_ir(&lower_function(&hir)).replace(&format!("{}::", signature.module), ""));
+        for function in lower_function(&hir) {
+            dumps.push(dump_ir(&function).replace(&format!("{}::", signature.module), ""));
+        }
     }
     dumps.sort();
     dumps.join("---\n")

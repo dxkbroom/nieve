@@ -41,6 +41,8 @@ pub const NV_PATTERN_EQUALS: u16 = NV_EXT_BASE + 14;
 pub const NV_MATCH_FAILURE: u16 = NV_EXT_BASE + 15;
 pub const NV_DEPTH_CHECK: u16 = NV_EXT_BASE + 16;
 pub const NV_FUNCTION_INDEX: u16 = NV_EXT_BASE + 17;
+pub const NV_COLLECTION_PUSH: u16 = NV_EXT_BASE + 18;
+pub const NV_COLLECTION_GET: u16 = NV_EXT_BASE + 19;
 pub(crate) const FUNCTION_TAG: i32 = 4;
 pub(crate) const REPORT_TAG: i32 = 5;
 
@@ -441,8 +443,7 @@ fn emit_op(
                 }
                 HirCallTarget::Dynamic(local) => {
                     builder.emit(Op::GetSlot(slot(*local)?), 1);
-                    builder.emit(Op::ExtendedWide(NV_FUNCTION_INDEX, 0), 1);
-                    builder.emit(Op::CallDynamic(args.len() as u8), 1);
+                    builder.emit(Op::ExtendedWide(NV_FUNCTION_INDEX, args.len()), 1);
                 }
                 HirCallTarget::Host(symbol) => {
                     let id = intern_descriptor(
@@ -471,6 +472,8 @@ fn emit_op(
                     let extension = match intrinsic {
                         Intrinsic::ListLen => NV_LIST_LEN,
                         Intrinsic::ListGet => NV_LIST_GET,
+                        Intrinsic::CollectionPush => NV_COLLECTION_PUSH,
+                        Intrinsic::CollectionGet => NV_COLLECTION_GET,
                         Intrinsic::IsOmitted => NV_IS_OMITTED,
                         Intrinsic::PatternEquals => NV_PATTERN_EQUALS,
                         Intrinsic::Throw => NV_THROW,
@@ -507,6 +510,31 @@ fn emit_op(
             } else {
                 builder.emit(Op::Pop, 1);
             }
+        }
+        IrOp::Closure {
+            dest,
+            symbol,
+            captures,
+        } => {
+            let index = entries
+                .get(symbol.as_str())
+                .ok_or_else(|| ChunkLowerError {
+                    function: Some(function.to_owned()),
+                    message: format!("missing linked closure `{symbol}`"),
+                })?;
+            let tag = builder.add_constant(Value::Status(FUNCTION_TAG));
+            let index = builder.add_constant(Value::Int(i64::from(*index)));
+            builder.emit(Op::LoadConst(tag), 1);
+            builder.emit(Op::LoadConst(index), 1);
+            for capture in captures {
+                builder.emit(Op::GetSlot(slot(*capture)?), 1);
+            }
+            let count = u16::try_from(captures.len() + 2).map_err(|_| ChunkLowerError {
+                function: Some(function.to_owned()),
+                message: "closure exceeds the chunk operand limit".into(),
+            })?;
+            builder.emit(Op::MakeArray(count), 1);
+            builder.emit(Op::SetSlot(slot(*dest)?), 1);
         }
         IrOp::Record {
             dest,
@@ -781,6 +809,9 @@ fn intern_descriptor(
 
 fn op_names(op: &IrOp) -> Vec<Name> {
     match op {
+        IrOp::Closure { dest, captures, .. } => std::iter::once(*dest)
+            .chain(captures.iter().copied())
+            .collect(),
         IrOp::Map { dest, entries } => std::iter::once(*dest)
             .chain(entries.iter().flat_map(|&(key, value)| [key, value]))
             .collect(),

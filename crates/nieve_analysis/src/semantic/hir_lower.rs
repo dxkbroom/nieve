@@ -31,6 +31,7 @@ pub(crate) fn lower_function(
 ) -> HirFunction {
     let mut context = Lowering {
         model,
+        parameters: &info.parameters,
         record_owner: info.owner.map(|owner| owner.name),
         evaluate,
         resolve_target,
@@ -49,6 +50,7 @@ pub(crate) fn lower_function(
                     expression,
                     &mut Lowering {
                         model,
+                        parameters: context.parameters,
                         record_owner: context.record_owner,
                         evaluate: context.evaluate,
                         resolve_target: context.resolve_target,
@@ -69,9 +71,61 @@ pub(crate) fn lower_function(
 
 struct Lowering<'a> {
     model: &'a SemanticModel,
+    parameters: &'a [super::model::Parameter],
     record_owner: Option<Name>,
     evaluate: &'a eval::Evaluate<'a>,
     resolve_target: &'a mut dyn FnMut(BodyKey) -> Option<HirCallTarget>,
+}
+
+impl Lowering<'_> {
+    fn local_name(&self, local: &super::model::Local) -> Name {
+        let shadows_parameter = self.parameters.iter().any(|parameter| {
+            parameter
+                .binding
+                .as_ref()
+                .is_some_and(|binding| binding.text == local.name)
+        });
+        let overlaps_local = self.model.locals.iter().any(|other| {
+            other.key != local.key
+                && other.name == local.name
+                && other.visible.start < local.visible.end
+                && local.visible.start < other.visible.end
+        });
+        if shadows_parameter || overlaps_local {
+            Name::new(&format!("{}%{}", local.name, local.declaration))
+        } else {
+            local.name
+        }
+    }
+
+    fn reference_name(&self, name: Name, span: &Range<usize>) -> Name {
+        self.model
+            .references
+            .iter()
+            .find(|reference| reference.span == *span)
+            .and_then(|reference| {
+                self.model
+                    .locals
+                    .iter()
+                    .find(|local| local.key == reference.target)
+            })
+            .map_or(name, |local| self.local_name(local))
+    }
+
+    fn binding_name(&self, name: &ast::Text) -> Name {
+        self.model
+            .locals
+            .iter()
+            .find(|local| {
+                local.name == name.text
+                    && self
+                        .model
+                        .declarations
+                        .get(local.declaration)
+                        .is_some_and(|declaration| declaration.span == name.span)
+            })
+            .map_or(name.text, |local| self.local_name(local))
+    }
 }
 
 fn lower_block(block: &ast::Block, context: &mut Lowering<'_>) -> HirExpr {
@@ -80,7 +134,39 @@ fn lower_block(block: &ast::Block, context: &mut Lowering<'_>) -> HirExpr {
 
 fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
     match lower_statement_structure(statement, 0..0, context) {
-        Ok(Some(statement)) => return statement,
+        Ok(Some(mut lowered)) => {
+            match (statement, &mut lowered) {
+                (Statement::Binding(binding), HirStmt::Bind { name, .. }) => {
+                    if let Some(binding) = &binding.name {
+                        *name = context.binding_name(binding);
+                    }
+                }
+                (
+                    Statement::Assignment {
+                        target: Some(target),
+                        ..
+                    },
+                    HirStmt::Assign { place, .. },
+                ) => {
+                    let mut target = target;
+                    loop {
+                        match target {
+                            Expr::Name(name) => {
+                                place.local = context.reference_name(name.text, &name.span);
+                                break;
+                            }
+                            Expr::Field { base, .. } => target = base,
+                            Expr::Borrow {
+                                target: borrowed, ..
+                            } => target = borrowed,
+                            _ => break,
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return lowered;
+        }
         Err(error) => return HirStmt::Evaluate(error),
         Ok(None) => {}
     }
@@ -114,7 +200,7 @@ fn lower_stmt(statement: &Statement, context: &mut Lowering<'_>) -> HirStmt {
                     None => None,
                 };
                 HirStmt::For {
-                    pattern: lower_pattern(pattern, context.model),
+                    pattern: lower_pattern(pattern, context),
                     iterable: lower_expr(iterable, context),
                     iterator,
                     body: lower_block(&loop_.body, context),
@@ -270,6 +356,16 @@ pub(super) fn lower_structure<L: StructuralLowering>(
 ) -> Result<Option<LoweredExpression<L>>, L::Error> {
     let span = expression_span(expression);
     let kind = match expression {
+        Expr::Jump {
+            kind: JumpKind::Give,
+            value,
+            ..
+        } => HirExprKind::Return {
+            value: value
+                .as_ref()
+                .map(|value| context.expression(value).map(Box::new))
+                .transpose()?,
+        },
         Expr::Borrow { target, .. } => return context.expression(target).map(Some),
         Expr::Block(block) => return context.block(block).map(Some),
         Expr::If {
@@ -439,7 +535,7 @@ impl StructuralLowering for Lowering<'_> {
     }
 
     fn pattern(&mut self, pattern: &ast::Pattern) -> Result<HirPattern, HirExpr> {
-        Ok(lower_pattern(pattern, self.model))
+        Ok(lower_pattern(pattern, self))
     }
 
     fn unsupported(&self, span: Range<usize>, reason: &'static str) -> HirExpr {
@@ -451,6 +547,14 @@ impl StructuralLowering for Lowering<'_> {
 }
 
 fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
+    if let Expr::Block(block) = expression
+        && context.model.lambda_bodies.contains(&block.span)
+    {
+        return HirExpr {
+            span: block.span.clone(),
+            kind: lower_lambda(&[], block, &block.span, context),
+        };
+    }
     match lower_structure(expression, context) {
         Ok(Some(expression)) | Err(expression) => return expression,
         Ok(None) => {}
@@ -487,6 +591,10 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             Some(text) => HirExprKind::Literal(HirLiteral::String(text.into())),
             None => HirExprKind::Unsupported(SmolStr::new_static("interpolated string")),
         },
+        Expr::Dollar {
+            kind: ast::DollarKind::Implicit(index),
+            ..
+        } => HirExprKind::Local(context.reference_name(Name::new(&format!("${index}")), &span)),
         Expr::Name(name) => match resolved_variant(context.model, name) {
             Some((name, owner)) => HirExprKind::Variant {
                 name,
@@ -527,7 +635,7 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                         symbol, mutable, ..
                     }) if mutable.is_empty() => HirExprKind::Literal(HirLiteral::Function(symbol)),
                     Some(_) => HirExprKind::Unsupported("function value".into()),
-                    None => HirExprKind::Local(name.text),
+                    None => HirExprKind::Local(context.reference_name(name.text, &name.span)),
                 }
             }
         },
@@ -541,7 +649,7 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             scrutinee: Box::new(lower_expr(condition, context)),
             arms: vec![
                 HirMatchArm {
-                    pattern: lower_pattern(pattern, context.model),
+                    pattern: lower_pattern(pattern, context),
                     guard: None,
                     body: lower_block(then_branch, context),
                 },
@@ -569,19 +677,7 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
         },
         Expr::Lambda {
             parameters, body, ..
-        } => {
-            let parameters = parameters
-                .iter()
-                .filter_map(|parameter| parameter.binding.as_ref().map(|name| name.text))
-                .collect();
-            HirExprKind::Lambda {
-                parameters,
-                body: Box::new(lower_block(body, context)),
-                // Capture analysis is still shallow: empty means "no free locals
-                // recorded yet"; the IR/chunk stages refuse unmarked captures.
-                captures: Vec::new(),
-            }
-        }
+        } => lower_lambda(parameters, body, &span, context),
         Expr::Construct { arguments, .. } => HirExprKind::Record {
             type_name: context.record_owner.map(|name| name.as_str().into()),
             fields: lower_labeled_fields(arguments, context),
@@ -702,19 +798,31 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                         }
                     })
                 });
+            let mut dynamic_callee = None;
             let target = resolved
                 .and_then(|target| (context.resolve_target)(target))
                 .or_else(|| {
-                    let Expr::Name(name) = callee.as_ref() else {
-                        return None;
-                    };
-                    context
+                    if context
                         .model
                         .effects
                         .iter()
                         .chain(&context.model.in_place_effects)
                         .any(|call| call.span == span && call.target.value_errors.is_some())
-                        .then_some(HirCallTarget::Dynamic(name.text))
+                        || matches!(callee.as_ref(), Expr::Lambda { .. })
+                        || matches!(callee.as_ref(), Expr::Block(block)
+                            if context.model.lambda_bodies.contains(&block.span))
+                    {
+                        let local = if let Expr::Name(name) = callee.as_ref() {
+                            context.reference_name(name.text, &name.span)
+                        } else {
+                            let local = Name::new(&format!("%callee{}", span.start));
+                            dynamic_callee = Some((local, lower_expr(callee, context)));
+                            local
+                        };
+                        Some(HirCallTarget::Dynamic(local))
+                    } else {
+                        None
+                    }
                 })
                 .unwrap_or(HirCallTarget::Unsupported(signature));
             if let HirCallTarget::Intrinsic(hook) = &target
@@ -805,46 +913,149 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                     .map(|source| lower_expr(source, context))
                     .collect()
             };
-            HirExprKind::Call {
+            let call = HirExprKind::Call {
                 target,
                 arguments: args,
                 effects,
+            };
+            if let Some((name, value)) = dynamic_callee {
+                HirExprKind::Block {
+                    statements: vec![HirStmt::Bind {
+                        name,
+                        mutable: false,
+                        value,
+                    }],
+                    tail: Some(Box::new(HirExpr {
+                        span: span.clone(),
+                        kind: call,
+                    })),
+                }
+            } else {
+                call
             }
         }
-        Expr::Pipeline { left, stage, .. } => match stage.as_ref() {
-            Expr::Call {
-                callee,
-                arguments,
-                type_arguments,
-                span: call_span,
-            } => {
-                let mut rewritten_args = vec![ast::Argument {
-                    span: expression_span(left),
-                    label: None,
-                    value: Some((**left).clone()),
-                }];
-                rewritten_args.extend(arguments.iter().cloned());
-                return lower_expr(
-                    &Expr::Call {
-                        span: call_span.clone(),
-                        callee: callee.clone(),
-                        type_arguments: type_arguments.clone(),
-                        arguments: rewritten_args,
-                    },
-                    context,
-                );
+        Expr::Pipeline { left, stage, .. } => {
+            if let Some(call) = pipeline_call(left, stage) {
+                return lower_expr(&call, context);
             }
-            _ => HirExprKind::Unsupported(SmolStr::new_static("pipeline stage")),
-        },
+            HirExprKind::Unsupported("pipeline topic".into())
+        }
+
         _ => HirExprKind::Unsupported(SmolStr::new_static("expression")),
     };
     HirExpr { span, kind }
 }
 
-fn lower_pattern(pattern: &ast::Pattern, model: &SemanticModel) -> HirPattern {
+/// Rewrite first-argument insertion using the checked stage's original call span.
+pub(super) fn pipeline_call(left: &Expr, stage: &Expr) -> Option<Expr> {
+    if super::resolve::stage_uses_topic(stage) {
+        return None;
+    }
+    let inserted = ast::Argument {
+        span: expression_span(left),
+        label: None,
+        value: Some(left.clone()),
+    };
+    Some(match stage {
+        Expr::Call {
+            callee,
+            arguments,
+            type_arguments,
+            span,
+        } => {
+            let mut arguments = arguments.clone();
+            arguments.insert(0, inserted);
+            Expr::Call {
+                span: span.clone(),
+                callee: callee.clone(),
+                type_arguments: type_arguments.clone(),
+                arguments,
+            }
+        }
+        _ => Expr::Call {
+            span: expression_span(stage),
+            callee: Some(Box::new(stage.clone())),
+            type_arguments: None,
+            arguments: vec![inserted],
+        },
+    })
+}
+
+fn lower_lambda(
+    parameters: &[ast::Parameter],
+    body: &ast::Block,
+    span: &Range<usize>,
+    context: &mut Lowering<'_>,
+) -> HirExprKind {
+    if context.model.crossed_lambdas.contains(&body.span.start) {
+        return HirExprKind::Unsupported("jump across lambda boundary".into());
+    }
+    let referenced = |key| {
+        context
+            .model
+            .references
+            .iter()
+            .any(|reference| reference.target == key && span.contains(&reference.span.start))
+    };
+    let mut captures = Vec::new();
+    for local in &context.model.locals {
+        if local.visible.start < span.start && referenced(local.key) {
+            if local.kind == BindingKind::Var {
+                return HirExprKind::Unsupported("mutable lambda capture".into());
+            }
+            let name = context.local_name(local);
+            if !captures.contains(&name) {
+                captures.push(name);
+            }
+        }
+    }
+    for parameter in context.parameters {
+        if let (Some(key), Some(binding)) = (parameter.binding_id, &parameter.binding)
+            && referenced(key)
+        {
+            if parameter.mutable {
+                return HirExprKind::Unsupported("mutable lambda capture".into());
+            }
+            if !captures.contains(&binding.text) {
+                captures.push(binding.text);
+            }
+        }
+    }
+    let parameters = if parameters.is_empty() {
+        let implicit = context.model.locals.iter().filter(|local| {
+            local.visible.start == body.span.start && local.name.as_str().starts_with('$')
+        });
+        if implicit.clone().any(|local| local.kind == BindingKind::Var) {
+            return HirExprKind::Unsupported("mutable lambda parameter".into());
+        }
+        implicit.map(|local| context.local_name(local)).collect()
+    } else {
+        if parameters.iter().any(|parameter| parameter.mutable) {
+            return HirExprKind::Unsupported("mutable lambda parameter".into());
+        }
+        parameters
+            .iter()
+            .enumerate()
+            .map(|(index, parameter)| {
+                parameter.binding.as_ref().map_or_else(
+                    || Name::new(&format!("%unused{index}")),
+                    |name| context.binding_name(name),
+                )
+            })
+            .collect()
+    };
+    HirExprKind::Lambda {
+        parameters,
+        body: Box::new(lower_block(body, context)),
+        captures,
+    }
+}
+
+fn lower_pattern(pattern: &ast::Pattern, context: &Lowering<'_>) -> HirPattern {
+    let model = context.model;
     let matched = match &pattern.kind {
         ast::PatternKind::Wildcard => HirPattern::Wildcard,
-        ast::PatternKind::Bind(name) => HirPattern::Bind(name.text),
+        ast::PatternKind::Bind(name) => HirPattern::Bind(context.binding_name(name)),
         ast::PatternKind::Unit => HirPattern::Literal(HirLiteral::Unit),
         ast::PatternKind::Boolean(value) => HirPattern::Literal(HirLiteral::Bool(*value)),
         ast::PatternKind::Integer(literal) => {
@@ -878,7 +1089,7 @@ fn lower_pattern(pattern: &ast::Pattern, model: &SemanticModel) -> HirPattern {
                             pattern: argument
                                 .pattern
                                 .as_ref()
-                                .map(|pattern| lower_pattern(pattern, model))
+                                .map(|pattern| lower_pattern(pattern, context))
                                 .unwrap_or(HirPattern::Wildcard),
                         })
                         .collect()
@@ -900,7 +1111,7 @@ fn lower_pattern(pattern: &ast::Pattern, model: &SemanticModel) -> HirPattern {
         },
     };
     match &pattern.alias {
-        Some(alias) => HirPattern::Alias(alias.text, Box::new(matched)),
+        Some(alias) => HirPattern::Alias(context.binding_name(alias), Box::new(matched)),
         None => matched,
     }
 }

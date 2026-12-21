@@ -1,0 +1,6 @@
+fn main() -> Int {
+    var value = 1;
+    let f: fn() -> Int = { value };
+    value = 2;
+    f()
+}

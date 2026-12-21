@@ -39,7 +39,22 @@ users.filter { $0.active }
 is `users.filter({ $0.active })`. One trailing lambda fills the last written argument. `if`
 conditions still use `{` for the then-block.
 
-A lambda used where no `fn(...)` type is expected is an error.
+A lambda used where no `fn(...)` type is expected is an error, except as a bare
+[pipeline stage](pipeline.md).
+
+## Captures
+
+Lambdas can capture immutable bindings and parameters from enclosing scopes by value.
+A returned lambda retains its captured values.
+
+```nieve
+fn offset(_ amount: Int) -> fn(_ value: Int) -> Int {
+    { value -> add(value, amount) }
+}
+```
+
+Executing lambdas that capture mutable bindings or writable-place parameters is currently
+unsupported.
 
 `$` without a digit is a partial-application hole, not a lambda parameter. See
 [partial application and composition](composition.md).

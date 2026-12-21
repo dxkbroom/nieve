@@ -1,0 +1,68 @@
+#![scope::import(sys::io, members: [println])]
+
+struct Boxed { action: fn(_ value: Int) -> Int }
+struct Pair { left: Int, right: Int }
+struct Nested { pair: Pair, ignored: Int }
+enum Cell { Cell(Int) }
+
+fn twice(_ value: Int) -> Int { add(value, value) }
+
+fn nested(_ base: Int) -> fn(_ value: Int) -> fn(_ value: Int) -> Int {
+    { outer -> { inner -> add(add(base, outer), inner) } }
+}
+
+fn shadowed(_ value: Int) -> Int {
+    let f: fn() -> Int = {
+        let before = value;
+        let value = 100;
+        let nested: fn() -> Int = { add(before, value) };
+        nested()
+    };
+    f()
+}
+
+fn main() -> Unit {
+    println(4 |> { v -> add(v, 1) });
+    println(4 |> { add($0, 2) });
+    println(shadowed(5));
+    let make = nested(1);
+    let inner = make(2);
+    println(inner(3));
+    let zero: fn() -> Int = { 9 };
+    println(zero());
+    let non_negative: fn(_ value: Int) -> Int = { v ->
+        if less_than(v, 0) { give 0; };
+        v
+    };
+    println(non_negative(-1));
+    let delta = 10;
+    let boxed = Boxed(action: { v -> add(v, delta) });
+    let fn_from_box = boxed.action;
+    println(fn_from_box(2));
+    let functions: Vec<fn(_ value: Int) -> Int> = [twice, { v -> add(v, delta) }];
+    let from_list = functions.get(at: 1);
+    match from_list {
+        .Some(f) -> println(f(3)),
+        .None -> println("none"),
+    };
+    let pairs = [Pair(left: 1, right: 2), Pair(left: 3, right: 4)];
+    for Pair(left:, right:) in pairs {
+        println(add(left, right));
+    }
+    for Nested(pair: Pair(left:, right: _), ignored: _) in [Nested(pair: Pair(left: 5, right: 6), ignored: 0)] {
+        println(left);
+    }
+    for Cell::Cell(value) in [Cell::Cell(8)] {
+        println(value);
+    }
+    println([1, 2, 3].filter { less_than($0, 3) });
+    println([1, 2, 3].fold(initial: 0) { a, v -> add(a, v) });
+    println([1, 2, 3].map { add($0, 1) });
+    let option: Option<Int> = .Some(4);
+    println(option.map { v -> add(v, 1) });
+    println(option.filter { less_than($0, 5) });
+    let result: Result<Int, String> = .Ok(4);
+    println(result.map { v -> add(v, 1) });
+    let other: Result<Int, Int> = .Err(3);
+    println(other.map_err { add($0, delta) });
+}

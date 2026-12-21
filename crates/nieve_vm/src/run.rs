@@ -18,11 +18,11 @@ use nieve_ir::ir::{AssertionKind, AssertionSite, IrBinaryOp, IrModule};
 use nieve_ir::lower_function;
 
 use crate::chunk::{
-    CallDescriptor, CompiledChunk, FUNCTION_TAG, MAP_TAG, NV_BEGIN_CATCH, NV_DEPTH_CHECK,
-    NV_END_CATCH, NV_FIELD, NV_FUNCTION_INDEX, NV_HOST_CALL, NV_IS_OMITTED, NV_LIST_GET,
-    NV_LIST_LEN, NV_MATCH_FAILURE, NV_MATCH_TAG, NV_NUMERIC, NV_PATTERN_EQUALS, NV_RECORD,
-    NV_SCALAR_OBJECT, NV_STORE_FIELD, NV_THROW, NV_VARIANT, NumericExtension, OMITTED_TAG,
-    REPORT_TAG, ScalarObject, lower_module,
+    CallDescriptor, CompiledChunk, FUNCTION_TAG, MAP_TAG, NV_BEGIN_CATCH, NV_COLLECTION_GET,
+    NV_COLLECTION_PUSH, NV_DEPTH_CHECK, NV_END_CATCH, NV_FIELD, NV_FUNCTION_INDEX, NV_HOST_CALL,
+    NV_IS_OMITTED, NV_LIST_GET, NV_LIST_LEN, NV_MATCH_FAILURE, NV_MATCH_TAG, NV_NUMERIC,
+    NV_PATTERN_EQUALS, NV_RECORD, NV_SCALAR_OBJECT, NV_STORE_FIELD, NV_THROW, NV_VARIANT,
+    NumericExtension, OMITTED_TAG, REPORT_TAG, ScalarObject, lower_module,
 };
 
 #[derive(Default)]
@@ -40,7 +40,7 @@ struct ActiveCatch {
 /// Compile HIR functions into a chunk.
 pub fn compile_functions(functions: &[HirFunction]) -> Result<CompiledChunk, RunError> {
     let module = IrModule {
-        functions: functions.iter().map(lower_function).collect(),
+        functions: functions.iter().flat_map(lower_function).collect(),
     };
     let compiled = lower_module(&module).map_err(|error| RunError::Unsupported {
         function: error.function.map(|symbol| {
@@ -134,9 +134,23 @@ fn run(
         NV_FUNCTION_INDEX => {
             let function = vm.pop();
             if let Value::Array(values) = &function
-                && let [Value::Status(FUNCTION_TAG), Value::Int(index)] = values.as_slice()
+                && let [
+                    Value::Status(FUNCTION_TAG),
+                    Value::Int(index),
+                    captures @ ..,
+                ] = values.as_slice()
+                && let Ok(index) = u16::try_from(*index)
+                && let Some(entry_ip) = vm.chunk.find_sub(index)
+                && let Some(stack_base) = vm.stack.len().checked_sub(payload)
             {
-                vm.push(Value::Int(*index));
+                vm.stack.extend(captures.iter().cloned());
+                vm.frames.push(Frame {
+                    return_ip: vm.ip,
+                    stack_base,
+                    slots: Vec::new(),
+                    entry_ip: Some(entry_ip),
+                });
+                vm.ip = entry_ip;
                 return;
             }
             *fail_for_handler.lock().unwrap() =
@@ -226,6 +240,45 @@ fn run(
         NV_IS_OMITTED => {
             let value = vm.pop();
             vm.push(Value::Bool(matches!(value, Value::Status(OMITTED_TAG))));
+        }
+        NV_COLLECTION_PUSH => {
+            let item = vm.pop();
+            let list = vm.pop();
+            if let Value::Array(items) = list
+                && !matches!(items.first(), Some(Value::Status(_)))
+            {
+                let mut items = items.as_ref().clone();
+                items.push(item);
+                vm.push(Value::array(items));
+            } else {
+                *fail_for_handler.lock().unwrap() =
+                    Some(RunError::Failed("invalid collection receiver".into()));
+                vm.request_halt();
+            }
+        }
+        NV_COLLECTION_GET => {
+            let index = vm.pop();
+            let list = vm.pop();
+            let value = match (list, index) {
+                (Value::Array(items), Value::Int(index))
+                    if !matches!(items.first(), Some(Value::Status(_))) =>
+                {
+                    usize::try_from(index)
+                        .ok()
+                        .and_then(|index| items.get(index).cloned())
+                }
+                _ => {
+                    *fail_for_handler.lock().unwrap() = Some(RunError::Failed(
+                        "invalid collection receiver or index".into(),
+                    ));
+                    vm.request_halt();
+                    return;
+                }
+            };
+            vm.push(match value {
+                Some(value) => make_variant("Some".into(), vec![(String::new(), value)]),
+                None => make_variant("None".into(), Vec::new()),
+            });
         }
         NV_LIST_LEN => {
             let list = vm.pop();
@@ -820,6 +873,7 @@ fn variant_tag(value: &Value) -> Option<(&str, Option<&str>)> {
                 };
                 Some((tag.as_str(), owner))
             }
+            [Value::Status(RECORD_TAG), Value::Str(tag), ..] => Some((tag.as_str(), None)),
             _ => None,
         },
         _ => None,
@@ -987,7 +1041,7 @@ fn from_fuse_value(
         Value::Float(v) => RunValue::Float(*v),
         Value::Str(v) => RunValue::String((**v).clone()),
         Value::Array(items) => match items.as_slice() {
-            [Value::Status(FUNCTION_TAG), Value::Int(_)] => RunValue::Other("function".into()),
+            [Value::Status(FUNCTION_TAG), Value::Int(_), ..] => RunValue::Other("function".into()),
             [Value::Status(REPORT_TAG), error, _, _] => RunValue::Variant {
                 owner: None,
                 name: "Issued".into(),

@@ -71,6 +71,11 @@ pub enum IrOp {
         dest: Name,
         src: Name,
     },
+    Closure {
+        dest: Name,
+        symbol: Name,
+        captures: Vec<Name>,
+    },
     Call {
         dest: Option<Name>,
         target: HirCallTarget,
@@ -174,14 +179,21 @@ pub enum IrBinaryOp {
 }
 
 /// Lower one HIR function to a control-flow graph with explicit exception handlers.
-pub fn lower_function(hir: &HirFunction) -> IrFunction {
+pub fn lower_function(hir: &HirFunction) -> Vec<IrFunction> {
+    let mut lifted = Vec::new();
+    let function = lower_callable(hir, &mut lifted);
+    lifted.insert(0, function);
+    lifted
+}
+
+fn lower_callable(hir: &HirFunction, lifted: &mut Vec<IrFunction>) -> IrFunction {
     let writebacks: Vec<_> = hir
         .parameters
         .iter()
         .filter(|parameter| parameter.mutable)
         .filter_map(|parameter| parameter.name)
         .collect();
-    let mut builder = Builder::new(&writebacks);
+    let mut builder = Builder::new(&writebacks, hir.symbol, lifted);
     let entry = builder.new_block(Vec::new());
     builder.current = entry;
     builder.push(IrOp::FuelCheck);
@@ -217,10 +229,12 @@ struct Builder<'a> {
     catch_depth: usize,
     source_span: Option<Range<usize>>,
     writebacks: &'a [Name],
+    symbol: Name,
+    lifted: &'a mut Vec<IrFunction>,
 }
 
 impl<'a> Builder<'a> {
-    fn new(writebacks: &'a [Name]) -> Self {
+    fn new(writebacks: &'a [Name], symbol: Name, lifted: &'a mut Vec<IrFunction>) -> Self {
         Self {
             blocks: Vec::new(),
             current: 0,
@@ -228,6 +242,8 @@ impl<'a> Builder<'a> {
             catch_depth: 0,
             source_span: None,
             writebacks,
+            symbol,
+            lifted,
         }
     }
 
@@ -384,9 +400,44 @@ impl<'a> Builder<'a> {
                 // Unreachable continuation temp so expression position stays typed.
                 Some(self.temp("ret"))
             }
-            HirExprKind::Lambda { .. } => {
-                self.push(IrOp::Unsupported(SmolStr::new_static("lambda")));
-                None
+            HirExprKind::Lambda {
+                parameters,
+                body,
+                captures,
+            } => {
+                let dest = self.temp("lambda");
+                let symbol = Name::new(&format!("{}::{dest}", self.symbol));
+                let function = HirFunction {
+                    name: symbol,
+                    symbol,
+                    signature: "lambda".into(),
+                    parameters: parameters
+                        .iter()
+                        .chain(captures)
+                        .map(|name| crate::hir::HirParam {
+                            name: Some(*name),
+                            label: None,
+                            default: None,
+                            mutable: false,
+                        })
+                        .collect(),
+                    body: (**body).clone(),
+                };
+                let function = lower_callable(&function, self.lifted);
+                self.lifted.push(function);
+                if captures.is_empty() {
+                    self.push(IrOp::Literal {
+                        dest,
+                        value: HirLiteral::Function(symbol),
+                    });
+                } else {
+                    self.push(IrOp::Closure {
+                        dest,
+                        symbol,
+                        captures: captures.clone(),
+                    });
+                }
+                Some(dest)
             }
             HirExprKind::Record { type_name, fields } => {
                 let dest = self.temp("record");
@@ -488,9 +539,12 @@ impl<'a> Builder<'a> {
                     return self.lower_outcome_intrinsic(hook, arguments);
                 }
                 if let HirCallTarget::Intrinsic(hook) = target
-                    && hook == "result.map_err"
+                    && matches!(
+                        hook.as_str(),
+                        "result.map_err" | "result.map" | "option.map"
+                    )
                 {
-                    return self.lower_map_error(arguments);
+                    return self.lower_map_variant(hook, arguments);
                 }
                 if let HirCallTarget::Intrinsic(hook) = target
                     && hook == "type.widen"
@@ -504,10 +558,13 @@ impl<'a> Builder<'a> {
                         "string_builder.append"
                             | "string_builder.append_char"
                             | "string_builder.clear"
+                            | "collection.push"
                     )
                 {
                     let Some(receiver) = arguments.first().and_then(hir_place) else {
-                        self.push(IrOp::Unsupported("builder receiver is not writable".into()));
+                        self.push(IrOp::Unsupported(
+                            "intrinsic receiver is not writable".into(),
+                        ));
                         return None;
                     };
                     let updated = self.lower_call(target, arguments)?;
@@ -555,7 +612,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn lower_map_error(&mut self, arguments: &[HirExpr]) -> Option<Name> {
+    fn lower_map_variant(&mut self, hook: &str, arguments: &[HirExpr]) -> Option<Name> {
         let [receiver, transform] = arguments else {
             return None;
         };
@@ -568,7 +625,11 @@ impl<'a> Builder<'a> {
             name: result,
             ty: "any".into(),
         }]);
-        let error = Name::new("Err");
+        let error = Name::new(match hook {
+            "option.map" => "Some",
+            "result.map" => "Ok",
+            _ => "Err",
+        });
         self.push(IrOp::MatchTag {
             scrutinee: receiver,
             tag: error,
@@ -1390,6 +1451,13 @@ fn dump_op(out: &mut String, op: &IrOp) {
                 let _ = writeln!(out, "  return");
             }
         },
+        IrOp::Closure {
+            dest,
+            symbol,
+            captures,
+        } => {
+            let _ = writeln!(out, "  {dest} = closure {symbol} {captures:?}");
+        }
         IrOp::Record {
             dest,
             type_name,

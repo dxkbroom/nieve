@@ -39,6 +39,14 @@ fn titled(_ user: User) -> String {
 }
 ```
 
+A lambda with one parameter can also be a bare stage. The input supplies its parameter type.
+
+```nieve
+fn increment(_ number: Int) -> Int {
+    number |> { value -> add(value, 1) }
+}
+```
+
 A lambda in a stage does not capture the outer topic. Nested pipelines bind their own `$$`.
 `users |> filter { $0.active }` looks up `filter` lexically. `users |> $$.filter { $0.active }` is
 the method form. Pipelines do not look up methods on their own.
