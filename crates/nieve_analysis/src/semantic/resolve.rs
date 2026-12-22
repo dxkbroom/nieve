@@ -702,6 +702,8 @@ pub(crate) fn empty_model(core: &Arc<CoreTypes>) -> SemanticModel {
         diagnostics: Vec::new(),
         locals: Vec::new(),
         calls: Vec::new(),
+        callable_applications: Vec::new(),
+        callable_values: Vec::new(),
         visible_callables: Vec::new(),
         operations: Vec::new(),
         visible_structs: Vec::new(),
@@ -5309,6 +5311,20 @@ impl SemanticModel {
         scope: Scope<'_>,
     ) -> Option<Type> {
         let ty = self.resolve_expression_type(expression, expected, body, scope);
+        if let Some(Type::Function(function)) = &ty {
+            self.callable_values.push(super::model::CallableValue {
+                span: expression_span(expression),
+                labels: function
+                    .parameters
+                    .iter()
+                    .map(|parameter| parameter.label)
+                    .collect(),
+                mutable: function
+                    .parameters
+                    .iter()
+                    .any(|parameter| parameter.mutable),
+            });
+        }
         if let Some(key) = inherent_owner(ty.as_ref()) {
             let specialized_fields = match &ty {
                 Some(Type::Struct(shape)) if !shape.arguments.is_empty() => {
@@ -5441,6 +5457,15 @@ impl SemanticModel {
                 };
                 self.resolve_expected(&call, expected, body, scope)
             }
+            Expr::PartialApply { .. } | Expr::Compose { .. } => {
+                let call = Expr::Call {
+                    span: span.clone(),
+                    callee: Some(Box::new(stage.clone())),
+                    type_arguments: None,
+                    arguments: vec![inserted_topic_argument(span)],
+                };
+                self.resolve_expected(&call, expected, body, scope)
+            }
             Expr::Lambda {
                 parameters,
                 body: block,
@@ -5504,7 +5529,21 @@ impl SemanticModel {
         scope: Scope<'_>,
         span: &Range<usize>,
     ) -> Option<Type> {
-        let left_ty = self.resolve_expression(left, body, scope);
+        let left_expected = if matches!(left, Expr::Lambda { .. })
+            || matches!(left, Expr::Block(block) if !implicit_indices_in_block(block).is_empty())
+        {
+            match expected {
+                Some(Type::Function(function)) => Some(Type::function(
+                    function.parameters.clone(),
+                    Type::Hole,
+                    EffectSet::default(),
+                )),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let left_ty = self.resolve_expected(left, left_expected.as_ref(), body, scope);
         let Some(Type::Function(left_fn)) = left_ty else {
             self.report(
                 Code::CompositionStage,
@@ -5513,7 +5552,15 @@ impl SemanticModel {
             );
             return None;
         };
-        let stage_expected = compose_adapter_expected(&left_fn, expected);
+        let inferred = Type::Hole;
+        let stage_expected = compose_adapter_expected(
+            &left_fn,
+            expected.or_else(|| {
+                (matches!(stage, Expr::Lambda { .. })
+                    || matches!(stage, Expr::Block(block) if !implicit_indices_in_block(block).is_empty()))
+                .then_some(&inferred)
+            }),
+        );
         let stage_ty = self.resolve_expected(stage, stage_expected.as_ref(), body, scope);
         let Some(Type::Function(right_fn)) = stage_ty else {
             self.report(
@@ -6005,8 +6052,25 @@ impl SemanticModel {
                     );
                 }
                 let Expr::Name(callee) = callee else {
-                    self.resolve_expression(callee, body, scope);
-                    return None;
+                    let ty = self.resolve_expression(callee, body, scope);
+                    let name = Text {
+                        text: Name::new("<callable>"),
+                        span: expression_span(callee),
+                    };
+                    return self.call_function_value(
+                        CallSite {
+                            callee: &name,
+                            span,
+                            arguments,
+                            argument_types: &argument_types,
+                            contextual,
+                            explicit_types: explicit.as_deref(),
+                        },
+                        body,
+                        scope,
+                        ty.as_ref(),
+                        "expression",
+                    );
                 };
                 self.select_overload(
                     CallSite {
@@ -6074,6 +6138,18 @@ impl SemanticModel {
             ));
             return None;
         };
+        self.callable_applications
+            .push(super::model::CallableApplication {
+                span: call.span.clone(),
+                target: None,
+                slots: slots.clone(),
+                parameter_count: function.parameters.len(),
+                mutable: function
+                    .parameters
+                    .iter()
+                    .any(|parameter| parameter.mutable),
+                receiver: false,
+            });
         self.check_call_places(
             call,
             &slots,
@@ -6088,30 +6164,13 @@ impl SemanticModel {
             body,
             scope,
         );
-        if call.arguments.iter().any(Argument::is_partial_hole) {
-            if call.contextual {
-                for (argument, &slot) in call.arguments.iter().zip(&slots) {
-                    if let Some(value) = &argument.value
-                        && !argument.is_partial_hole()
-                    {
-                        self.resolve_expected(
-                            value,
-                            Some(&function.parameters[slot].ty),
-                            body,
-                            scope,
-                        );
-                    }
-                }
-            }
-            return Some(partial_function_value(
-                function,
-                call.arguments,
-                call.argument_types,
-                &slots,
-            ));
-        }
+        let partial = call.arguments.iter().any(Argument::is_partial_hole);
+        let mut bound_diverges = false;
 
         for (index, argument) in call.arguments.iter().enumerate() {
+            if argument.is_partial_hole() {
+                continue;
+            }
             let parameter = &function.parameters[slots[index]];
             match (
                 parameter.label,
@@ -6159,7 +6218,8 @@ impl SemanticModel {
                         body,
                         scope,
                         LambdaInvocation {
-                            in_place: function.contracts.invocation(slots[index]).is_some(),
+                            in_place: !partial
+                                && function.contracts.invocation(slots[index]).is_some(),
                             ..LambdaInvocation::default()
                         },
                     )
@@ -6192,8 +6252,20 @@ impl SemanticModel {
                 }
             }
             if actual.as_ref().is_some_and(Type::is_never) {
+                bound_diverges = true;
                 body.unreachable = true;
             }
+        }
+        if partial {
+            if bound_diverges {
+                return Some(Type::Builtin(Primitive::Never));
+            }
+            return Some(partial_function_value(
+                function,
+                call.arguments,
+                call.argument_types,
+                &slots,
+            ));
         }
         if !body.unreachable {
             self.effects.push(super::effects::Effect {
@@ -7491,6 +7563,19 @@ impl SemanticModel {
             None
         };
         let specialized = arguments.iter().any(Argument::is_partial_hole);
+        if specialized {
+            self.callable_applications
+                .push(super::model::CallableApplication {
+                    span: call_span.clone(),
+                    target: Some(target.body),
+                    slots: slots.to_vec(),
+                    parameter_count: target.parameters.len(),
+                    mutable: target.parameters.iter().any(|parameter| parameter.mutable),
+                    receiver: arguments
+                        .first()
+                        .is_some_and(|argument| argument.span.is_empty()),
+                });
+        }
         if !specialized {
             let first = slots
                 .iter()
@@ -8269,6 +8354,11 @@ fn function_value_slots(
                 return None;
             }
             next += 1;
+        }
+        if matches!(argument.value, Some(Expr::DefaultArgument(_)))
+            && !function.parameters[next].has_default
+        {
+            return None;
         }
         slots.push(next);
         next += 1;

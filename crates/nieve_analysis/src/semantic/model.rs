@@ -240,6 +240,24 @@ impl Local {
     }
 }
 
+/// A partial or dynamic call's checked argument layout.
+#[derive(Clone)]
+pub(super) struct CallableApplication {
+    pub(super) span: Range<usize>,
+    pub(super) target: Option<BodyKey>,
+    pub(super) slots: Vec<usize>,
+    pub(super) parameter_count: usize,
+    pub(super) mutable: bool,
+    pub(super) receiver: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct CallableValue {
+    pub(super) span: Range<usize>,
+    pub(super) labels: Vec<Option<Name>>,
+    pub(super) mutable: bool,
+}
+
 #[derive(Clone)]
 pub(crate) struct ResolvedCall {
     pub(super) target: super::effects::CallTarget,
@@ -327,6 +345,8 @@ pub struct SemanticModel {
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) locals: Vec<Local>,
     pub(super) calls: Vec<ResolvedCall>,
+    pub(super) callable_applications: Vec<CallableApplication>,
+    pub(super) callable_values: Vec<CallableValue>,
     pub(crate) operations: Vec<Name>,
     pub(crate) visible_callables: Vec<(usize, usize)>,
     pub(crate) visible_structs: Vec<(usize, usize)>,
@@ -553,6 +573,12 @@ impl SemanticModel {
             }
         });
         self.calls.iter_mut().for_each(|item| range(&mut item.span));
+        self.callable_applications
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
+        self.callable_values
+            .iter_mut()
+            .for_each(|item| range(&mut item.span));
         for (span, _) in &mut self.hole_signatures {
             range(span);
         }
@@ -643,6 +669,10 @@ impl SemanticModel {
             ..local.clone()
         }));
         self.calls.extend(body.calls.iter().cloned());
+        self.callable_applications
+            .extend(body.callable_applications.iter().cloned());
+        self.callable_values
+            .extend(body.callable_values.iter().cloned());
         self.block_cutoffs
             .extend(body.block_cutoffs.iter().cloned());
         self.lambda_bodies
