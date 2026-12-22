@@ -327,7 +327,7 @@ fn evaluated_value(value: Value, span: &Range<usize>) -> Option<HirExprKind> {
 
 /// The shared structural part of checked HIR lowering. The context supplies phase-specific
 /// operand resolution and diagnostics.
-pub(super) trait StructuralLowering {
+pub(super) trait StructuralLowering: Sized {
     type ExpressionExtension;
     type PatternExtension;
     type Error;
@@ -350,6 +350,12 @@ pub(super) trait StructuralLowering {
         pattern: &ast::Pattern,
     ) -> Result<HirPattern<Self::PatternExtension>, Self::Error>;
     fn unsupported(&self, span: Range<usize>, reason: &'static str) -> Self::Error;
+    fn static_invocation(
+        &mut self,
+        target: BodyKey,
+        arguments: Vec<LoweredExpression<Self>>,
+        span: Range<usize>,
+    ) -> Result<LoweredExpression<Self>, Self::Error>;
     fn model(&self) -> &SemanticModel;
     fn topic(&self) -> Option<Name>;
     fn replace_topic(&mut self, topic: Option<Name>) -> Option<Name>;
@@ -370,6 +376,28 @@ pub(super) fn lower_structure<L: StructuralLowering>(
 ) -> Result<Option<LoweredExpression<L>>, L::Error> {
     let span = expression_span(expression);
     let kind = match expression {
+        Expr::PartialApply {
+            callee: Some(callee),
+            arguments,
+            ..
+        } => {
+            return lower_application(callee, arguments, &span, true, context).map(Some);
+        }
+        Expr::Call {
+            callee: Some(callee),
+            arguments,
+            ..
+        } if context
+            .model()
+            .callable_applications
+            .iter()
+            .any(|application| application.span == span && application.target.is_none()) =>
+        {
+            return lower_application(callee, arguments, &span, false, context).map(Some);
+        }
+        Expr::Compose { left, stage, .. } => {
+            return lower_composition(left, stage, &span, context).map(Some);
+        }
         Expr::Dollar {
             kind: ast::DollarKind::Topic,
             ..
@@ -380,13 +408,18 @@ pub(super) fn lower_structure<L: StructuralLowering>(
             HirExprKind::Local(name)
         }
         Expr::Pipeline { left, stage, .. } => {
-            if !super::resolve::stage_uses_topic(stage) {
-                return context.expression(&pipeline_call(left, stage)).map(Some);
-            }
             let value = context.expression(left)?;
             let name = Name::new(&format!("%topic{}:{}", span.start, span.end));
             let previous = context.replace_topic(Some(name));
-            let tail = context.expression(stage);
+            let tail = if super::resolve::stage_uses_topic(stage) {
+                context.expression(stage)
+            } else {
+                let topic = Expr::Dollar {
+                    span: span.start..span.start,
+                    kind: ast::DollarKind::Topic,
+                };
+                context.expression(&pipeline_call(&topic, stage, &span))
+            };
             context.replace_topic(previous);
             HirExprKind::Block {
                 statements: vec![HirStmt::Bind {
@@ -449,6 +482,61 @@ pub(super) fn lower_structure<L: StructuralLowering>(
                 })
                 .collect::<Result<_, _>>()?,
         },
+        Expr::Field { base, name, .. }
+            if context.model().references.iter().any(|reference| {
+                reference.span == name.span && matches!(reference.target, DefKey::Function(_))
+            }) =>
+        {
+            let target = context
+                .model()
+                .references
+                .iter()
+                .find_map(|reference| {
+                    if reference.span == name.span
+                        && let DefKey::Function(key) = reference.target
+                    {
+                        Some(BodyKey::Function(key))
+                    } else {
+                        None
+                    }
+                })
+                .ok_or_else(|| context.unsupported(span.clone(), "unresolved method value"))?;
+            let shape = context
+                .model()
+                .callable_values
+                .iter()
+                .rev()
+                .find(|value| value.span == span)
+                .cloned()
+                .ok_or_else(|| {
+                    context.unsupported(span.clone(), "unresolved method value signature")
+                })?;
+            if shape.mutable {
+                return Err(
+                    context.unsupported(span.clone(), "method value with writable parameters")
+                );
+            }
+            let parameters: Vec<_> = (0..shape.labels.len())
+                .map(|slot| adapter_local(&span, "parameter", slot))
+                .collect();
+            let value = context.expression(base)?;
+            let body = context.static_invocation(
+                target,
+                parameters.iter().map(|&name| local(name, &span)).collect(),
+                span.clone(),
+            )?;
+            HirExprKind::Block {
+                statements: vec![HirStmt::Evaluate(value)],
+                tail: Some(Box::new(HirExpr {
+                    span: span.clone(),
+                    kind: HirExprKind::Lambda {
+                        parameters,
+                        captures: Vec::new(),
+                        body: Box::new(body),
+                    },
+                })),
+            }
+        }
         Expr::Field { base, name, .. } => HirExprKind::Field {
             base: Box::new(context.expression(base)?),
             name: name.text,
@@ -495,6 +583,227 @@ pub(super) fn lower_structure<L: StructuralLowering>(
         _ => return Ok(None),
     };
     Ok(Some(HirExpr { span, kind }))
+}
+
+/// Synthetic locals cannot collide with written bindings. Each construction owns its namespace.
+fn adapter_local(span: &Range<usize>, role: &str, index: usize) -> Name {
+    Name::new(&format!(
+        "%adapter{}:{}:{role}{index}",
+        span.start, span.end
+    ))
+}
+
+fn local<E, P>(name: Name, span: &Range<usize>) -> HirExpr<E, P> {
+    HirExpr {
+        span: span.clone(),
+        kind: HirExprKind::Local(name),
+    }
+}
+
+fn omitted<E, P>(span: &Range<usize>) -> HirExpr<E, P> {
+    HirExpr {
+        span: span.clone(),
+        kind: HirExprKind::Literal(HirLiteral::Omitted),
+    }
+}
+
+fn dynamic_call<E, P>(
+    name: Name,
+    arguments: Vec<HirExpr<E, P>>,
+    span: &Range<usize>,
+) -> HirExpr<E, P> {
+    HirExpr {
+        span: span.clone(),
+        kind: HirExprKind::Call {
+            target: HirCallTarget::Dynamic(name),
+            arguments,
+            effects: Vec::new(),
+        },
+    }
+}
+
+fn lower_application<L: StructuralLowering>(
+    callee: &Expr,
+    arguments: &[ast::Argument],
+    span: &Range<usize>,
+    partial: bool,
+    context: &mut L,
+) -> Result<LoweredExpression<L>, L::Error> {
+    let application = context
+        .model()
+        .callable_applications
+        .iter()
+        .rev()
+        .find(|application| application.span == *span)
+        .cloned()
+        .ok_or_else(|| context.unsupported(span.clone(), "unresolved callable application"))?;
+    if application.mutable {
+        return Err(context.unsupported(
+            span.clone(),
+            if partial {
+                "partial application with writable parameters"
+            } else {
+                "dynamic call with writable parameters"
+            },
+        ));
+    }
+    let mut statements = Vec::new();
+    let mut captures = Vec::new();
+    let dynamic = if application.target.is_none() {
+        let name = adapter_local(span, "callee", 0);
+        statements.push(HirStmt::Bind {
+            name,
+            mutable: false,
+            value: context.expression(callee)?,
+        });
+        captures.push(name);
+        Some(name)
+    } else {
+        None
+    };
+    let receiver = if application.receiver {
+        let Expr::Field { base, .. } = callee else {
+            return Err(context.unsupported(span.clone(), "missing partial receiver"));
+        };
+        Some(base.as_ref())
+    } else {
+        None
+    };
+    if application.slots.len() != arguments.len() + usize::from(receiver.is_some()) {
+        return Err(context.unsupported(span.clone(), "invalid callable application layout"));
+    }
+    let sources = receiver
+        .into_iter()
+        .map(Some)
+        .chain(arguments.iter().map(|argument| argument.value.as_ref()));
+    let mut slots: Vec<Option<LoweredExpression<L>>> =
+        (0..application.parameter_count).map(|_| None).collect();
+    for (source, slot) in sources.zip(application.slots) {
+        let source = source
+            .ok_or_else(|| context.unsupported(span.clone(), "missing application argument"))?;
+        let destination = slots.get_mut(slot).ok_or_else(|| {
+            context.unsupported(span.clone(), "invalid application argument slot")
+        })?;
+        if source.is_partial_hole() {
+            continue;
+        }
+        if matches!(source, Expr::DefaultArgument(_)) {
+            *destination = Some(omitted(span));
+        } else {
+            let name = adapter_local(span, "bound", slot);
+            statements.push(HirStmt::Bind {
+                name,
+                mutable: false,
+                value: context.expression(source)?,
+            });
+            captures.push(name);
+            *destination = Some(local(name, span));
+        }
+    }
+    let mut parameters = Vec::new();
+    let arguments = slots
+        .into_iter()
+        .enumerate()
+        .map(|(slot, value)| {
+            value.unwrap_or_else(|| {
+                if partial {
+                    let name = adapter_local(span, "parameter", slot);
+                    parameters.push(name);
+                    local(name, span)
+                } else {
+                    omitted(span)
+                }
+            })
+        })
+        .collect();
+    let call = if let Some(name) = dynamic {
+        dynamic_call(name, arguments, span)
+    } else if let Some(target) = application.target {
+        context.static_invocation(target, arguments, span.clone())?
+    } else {
+        return Err(context.unsupported(span.clone(), "unresolved callable application"));
+    };
+    let tail = if partial {
+        HirExpr {
+            span: span.clone(),
+            kind: HirExprKind::Lambda {
+                parameters,
+                body: Box::new(call),
+                captures,
+            },
+        }
+    } else {
+        call
+    };
+    Ok(HirExpr {
+        span: span.clone(),
+        kind: HirExprKind::Block {
+            statements,
+            tail: Some(Box::new(tail)),
+        },
+    })
+}
+
+fn lower_composition<L: StructuralLowering>(
+    left: &Expr,
+    stage: &Expr,
+    span: &Range<usize>,
+    context: &mut L,
+) -> Result<LoweredExpression<L>, L::Error> {
+    let shape = |expression: &Expr| {
+        let span = expression_span(expression);
+        context
+            .model()
+            .callable_values
+            .iter()
+            .rev()
+            .find(|value| value.span == span)
+            .cloned()
+    };
+    let left_shape = shape(left)
+        .ok_or_else(|| context.unsupported(span.clone(), "unresolved first composition stage"))?;
+    let right_shape = shape(stage)
+        .ok_or_else(|| context.unsupported(span.clone(), "unresolved later composition stage"))?;
+    if left_shape.mutable || right_shape.mutable {
+        return Err(context.unsupported(span.clone(), "composition with writable parameters"));
+    }
+    let first = adapter_local(span, "first", 0);
+    let second = adapter_local(span, "second", 0);
+    let parameters: Vec<_> = (0..left_shape.labels.len())
+        .map(|slot| adapter_local(span, "parameter", slot))
+        .collect();
+    let first_call = dynamic_call(
+        first,
+        parameters.iter().map(|name| local(*name, span)).collect(),
+        span,
+    );
+    let mut arguments = vec![first_call];
+    arguments.extend((1..right_shape.labels.len()).map(|_| omitted(span)));
+    Ok(HirExpr {
+        span: span.clone(),
+        kind: HirExprKind::Block {
+            statements: vec![
+                HirStmt::Bind {
+                    name: first,
+                    mutable: false,
+                    value: context.expression(left)?,
+                },
+                HirStmt::Bind {
+                    name: second,
+                    mutable: false,
+                    value: context.expression(stage)?,
+                },
+            ],
+            tail: Some(Box::new(HirExpr {
+                span: span.clone(),
+                kind: HirExprKind::Lambda {
+                    parameters,
+                    body: Box::new(dynamic_call(second, arguments, span)),
+                    captures: vec![first, second],
+                },
+            })),
+        },
+    })
 }
 
 pub(super) fn lower_block_structure<L: StructuralLowering>(
@@ -590,6 +899,28 @@ impl StructuralLowering for Lowering<'_> {
         Ok(lower_pattern(pattern, self))
     }
 
+    fn static_invocation(
+        &mut self,
+        body: BodyKey,
+        arguments: Vec<HirExpr>,
+        span: Range<usize>,
+    ) -> Result<HirExpr, HirExpr> {
+        let target = (self.resolve_target)(body).ok_or_else(|| {
+            self.unsupported(
+                span.clone(),
+                "callable adapter target has no executable body",
+            )
+        })?;
+        Ok(HirExpr {
+            span,
+            kind: HirExprKind::Call {
+                target,
+                arguments,
+                effects: Vec::new(),
+            },
+        })
+    }
+
     fn model(&self) -> &SemanticModel {
         self.model
     }
@@ -660,11 +991,42 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
             ..
         } => HirExprKind::Local(context.reference_name(Name::new(&format!("${index}")), &span)),
         Expr::Name(name) => match resolved_variant(context.model, name) {
-            Some((name, owner)) => HirExprKind::Variant {
-                name,
-                owner: Some(owner),
-                fields: Vec::new(),
-            },
+            Some((name, owner)) => {
+                if let Some(shape) = context
+                    .model
+                    .callable_values
+                    .iter()
+                    .rev()
+                    .find(|value| value.span == span)
+                {
+                    let parameters: Vec<_> = (0..shape.labels.len())
+                        .map(|slot| adapter_local(&span, "parameter", slot))
+                        .collect();
+                    HirExprKind::Lambda {
+                        body: Box::new(HirExpr {
+                            span: span.clone(),
+                            kind: HirExprKind::Variant {
+                                name,
+                                owner: Some(owner),
+                                fields: shape
+                                    .labels
+                                    .iter()
+                                    .copied()
+                                    .zip(parameters.iter().map(|&name| local(name, &span)))
+                                    .collect(),
+                            },
+                        }),
+                        parameters,
+                        captures: Vec::new(),
+                    }
+                } else {
+                    HirExprKind::Variant {
+                        name,
+                        owner: Some(owner),
+                        fields: Vec::new(),
+                    }
+                }
+            }
             None => {
                 let reference = context
                     .model
@@ -698,7 +1060,42 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                     Some(HirCallTarget::Function {
                         symbol, mutable, ..
                     }) if mutable.is_empty() => HirExprKind::Literal(HirLiteral::Function(symbol)),
-                    Some(_) => HirExprKind::Unsupported("function value".into()),
+                    Some(target @ (HirCallTarget::Intrinsic(_) | HirCallTarget::Host(_))) => {
+                        let shape = context
+                            .model
+                            .callable_values
+                            .iter()
+                            .rev()
+                            .find(|value| value.span == span);
+                        match shape {
+                            Some(shape) if !shape.mutable => {
+                                let parameters: Vec<_> = (0..shape.labels.len())
+                                    .map(|slot| adapter_local(&span, "parameter", slot))
+                                    .collect();
+                                HirExprKind::Lambda {
+                                    body: Box::new(HirExpr {
+                                        span: span.clone(),
+                                        kind: HirExprKind::Call {
+                                            target,
+                                            arguments: parameters
+                                                .iter()
+                                                .map(|&name| local(name, &span))
+                                                .collect(),
+                                            effects: Vec::new(),
+                                        },
+                                    }),
+                                    parameters,
+                                    captures: Vec::new(),
+                                }
+                            }
+                            _ => HirExprKind::Unsupported(
+                                "function value with an unsupported signature".into(),
+                            ),
+                        }
+                    }
+                    Some(_) => {
+                        HirExprKind::Unsupported("function value with writable parameters".into())
+                    }
                     None => HirExprKind::Local(context.reference_name(name.text, &name.span)),
                 }
             }
@@ -999,8 +1396,9 @@ fn lower_expr(expression: &Expr, context: &mut Lowering<'_>) -> HirExpr {
                 call
             }
         }
-        Expr::Compose { .. } => HirExprKind::Unsupported("callable composition".into()),
-        Expr::PartialApply { .. } => HirExprKind::Unsupported("partial application".into()),
+        Expr::PartialApply { callee: None, .. } => {
+            HirExprKind::Unsupported("partial application without callee".into())
+        }
         Expr::Jump {
             kind: JumpKind::Break,
             ..
@@ -1054,7 +1452,7 @@ fn lower_action_call(action: &Expr, context: &mut Lowering<'_>) -> HirExpr {
 }
 
 /// Rewrite first-argument insertion using the checked stage's original call span.
-fn pipeline_call(left: &Expr, stage: &Expr) -> Expr {
+fn pipeline_call(left: &Expr, stage: &Expr, pipeline_span: &Range<usize>) -> Expr {
     let inserted = ast::Argument {
         span: expression_span(left),
         label: None,
@@ -1077,7 +1475,11 @@ fn pipeline_call(left: &Expr, stage: &Expr) -> Expr {
             }
         }
         _ => Expr::Call {
-            span: expression_span(stage),
+            span: if matches!(stage, Expr::PartialApply { .. } | Expr::Compose { .. }) {
+                pipeline_span.clone()
+            } else {
+                expression_span(stage)
+            },
             callee: Some(Box::new(stage.clone())),
             type_arguments: None,
             arguments: vec![inserted],

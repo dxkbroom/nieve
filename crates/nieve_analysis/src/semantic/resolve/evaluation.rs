@@ -991,6 +991,39 @@ impl crate::semantic::hir_lower::StructuralLowering for CompilerStructure<'_, '_
         self.lower.pattern(pattern, self.depth)
     }
 
+    fn static_invocation(
+        &mut self,
+        target: BodyKey,
+        arguments: Vec<Expression>,
+        span: Range<usize>,
+    ) -> Result<Expression, Error> {
+        let function = self.lower.resolver.function(target);
+        let kind = if let Some(intrinsic) = function.const_intrinsic {
+            if intrinsic.reflection().is_some() {
+                return Err(self.unsupported(span, "partial application of compiler reflection"));
+            }
+            eval::invoke(intrinsic, arguments)
+        } else if self.lower.resolver.compile_time_callable(function) {
+            Kind::Extension(CompilerKind::Call {
+                target,
+                parameter_count: function.parameters.len(),
+                arguments: arguments
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, argument)| {
+                        !matches!(
+                            argument.kind,
+                            Kind::Literal(nieve_ir::hir::HirLiteral::Omitted)
+                        )
+                    })
+                    .collect(),
+            })
+        } else {
+            return Err(self.unsupported(span, "partial application of runtime-only callable"));
+        };
+        Ok(Expression { span, kind })
+    }
+
     fn model(&self) -> &SemanticModel {
         self.lower.model
     }
@@ -1072,14 +1105,50 @@ impl Lowering<'_> {
             } => Kind::Extension(CompilerKind::Local(Name::new(&format!("${index}")), None)),
             Expr::Name(name) => {
                 if let Some((owner, variant)) = self.enum_value(name) {
-                    Kind::Extension(CompilerKind::Variant(owner, variant, Vec::new()))
+                    if let Some(shape) = self
+                        .model
+                        .callable_values
+                        .iter()
+                        .rev()
+                        .find(|value| value.span == span)
+                    {
+                        let parameters: Vec<_> = (0..shape.labels.len())
+                            .map(|slot| Name::new(&format!("%variant{}:{slot}", span.start)))
+                            .collect();
+                        let fields = shape
+                            .labels
+                            .iter()
+                            .copied()
+                            .zip(parameters.iter().map(|name| Expression {
+                                span: span.clone(),
+                                kind: Kind::Local(*name),
+                            }))
+                            .collect();
+                        Kind::Lambda {
+                            body: Box::new(Expression {
+                                span: span.clone(),
+                                kind: Kind::Extension(CompilerKind::Variant(
+                                    owner, variant, fields,
+                                )),
+                            }),
+                            parameters,
+                            captures: Vec::new(),
+                        }
+                    } else {
+                        Kind::Extension(CompilerKind::Variant(owner, variant, Vec::new()))
+                    }
                 } else if let Some(DefKey::Function(key)) = self
                     .model
                     .references
                     .iter()
                     .find(|reference| reference.span == name.span)
                     .map(|reference| reference.target)
-                    && name.text.as_str().rsplit("::").next() == Some(key.name.as_str())
+                    && (name.text.as_str().rsplit("::").next() == Some(key.name.as_str())
+                        || self
+                            .model
+                            .callable_values
+                            .iter()
+                            .any(|value| value.span == name.span))
                 {
                     let target = BodyKey::Function(key);
                     let function = self.resolver.function(target);
@@ -1091,7 +1160,31 @@ impl Lowering<'_> {
                     {
                         return Err(unsupported());
                     }
-                    Kind::Extension(CompilerKind::Function(target, function.parameters.len()))
+                    if let Some(intrinsic) = function.const_intrinsic {
+                        if intrinsic.reflection().is_some() {
+                            return Err(unsupported());
+                        }
+                        let parameters: Vec<_> = (0..function.parameters.len())
+                            .map(|slot| Name::new(&format!("%intrinsic{}:{slot}", span.start)))
+                            .collect();
+                        let arguments = parameters
+                            .iter()
+                            .map(|name| Expression {
+                                span: span.clone(),
+                                kind: Kind::Local(*name),
+                            })
+                            .collect();
+                        Kind::Lambda {
+                            parameters,
+                            captures: Vec::new(),
+                            body: Box::new(Expression {
+                                span: span.clone(),
+                                kind: eval::invoke(intrinsic, arguments),
+                            }),
+                        }
+                    } else {
+                        Kind::Extension(CompilerKind::Function(target, function.parameters.len()))
+                    }
                 } else {
                     Kind::Extension(CompilerKind::Local(
                         name.text,
@@ -1392,6 +1485,12 @@ impl Lowering<'_> {
     }
 
     fn enum_value(&self, value: &Text) -> Option<(ItemKey, Name)> {
+        if let Some(&(start, owner, name)) = self.variants.get(&value.span.end)
+            && start >= value.span.start
+            && value.text.as_str().rsplit("::").next() == Some(name.as_str())
+        {
+            return Some((owner, name));
+        }
         let &owner = self.enumerations.get(&value.span)?;
         let name = value.text.as_str().rsplit("::").next()?;
         Some((owner, Name::new(name)))
