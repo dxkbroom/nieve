@@ -1475,7 +1475,7 @@ fn pipeline_call(left: &Expr, stage: &Expr, pipeline_span: &Range<usize>) -> Exp
             }
         }
         _ => Expr::Call {
-            span: if matches!(stage, Expr::PartialApply { .. } | Expr::Compose { .. }) {
+            span: if super::resolve::grouped_callable_stage(stage) {
                 pipeline_span.clone()
             } else {
                 expression_span(stage)

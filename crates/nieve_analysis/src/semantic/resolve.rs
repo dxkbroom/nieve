@@ -5311,20 +5311,7 @@ impl SemanticModel {
         scope: Scope<'_>,
     ) -> Option<Type> {
         let ty = self.resolve_expression_type(expression, expected, body, scope);
-        if let Some(Type::Function(function)) = &ty {
-            self.callable_values.push(super::model::CallableValue {
-                span: expression_span(expression),
-                labels: function
-                    .parameters
-                    .iter()
-                    .map(|parameter| parameter.label)
-                    .collect(),
-                mutable: function
-                    .parameters
-                    .iter()
-                    .any(|parameter| parameter.mutable),
-            });
-        }
+        self.record_callable_value(expression, ty.as_ref());
         if let Some(key) = inherent_owner(ty.as_ref()) {
             let specialized_fields = match &ty {
                 Some(Type::Struct(shape)) if !shape.arguments.is_empty() => {
@@ -5356,6 +5343,23 @@ impl SemanticModel {
                 });
         }
         ty
+    }
+
+    fn record_callable_value(&mut self, expression: &Expr, ty: Option<&Type>) {
+        if let Some(Type::Function(function)) = ty {
+            self.callable_values.push(super::model::CallableValue {
+                span: expression_span(expression),
+                labels: function
+                    .parameters
+                    .iter()
+                    .map(|parameter| parameter.label)
+                    .collect(),
+                mutable: function
+                    .parameters
+                    .iter()
+                    .any(|parameter| parameter.mutable),
+            });
+        }
     }
 
     fn literal_default(&mut self, kind: LiteralDefault, span: &Range<usize>) -> Option<Name> {
@@ -5457,7 +5461,7 @@ impl SemanticModel {
                 };
                 self.resolve_expected(&call, expected, body, scope)
             }
-            Expr::PartialApply { .. } | Expr::Compose { .. } => {
+            stage if grouped_callable_stage(stage) => {
                 let call = Expr::Call {
                     span: span.clone(),
                     callee: Some(Box::new(stage.clone())),
@@ -5561,7 +5565,15 @@ impl SemanticModel {
                 .then_some(&inferred)
             }),
         );
-        let stage_ty = self.resolve_expected(stage, stage_expected.as_ref(), body, scope);
+        let stage_ty = if let Expr::Block(block) = stage
+            && grouped_callable_stage(stage)
+        {
+            let ty = self.resolve_block(block, body, scope, stage_expected.as_ref());
+            self.record_callable_value(stage, ty.as_ref());
+            ty
+        } else {
+            self.resolve_expected(stage, stage_expected.as_ref(), body, scope)
+        };
         let Some(Type::Function(right_fn)) = stage_ty else {
             self.report(
                 Code::CompositionStage,
@@ -8290,6 +8302,21 @@ fn partial_function_value(
         function.effects.clone(),
         function.return_type.clone(),
     )
+}
+
+/// A block around explicit callable operators groups the callable rather than introducing
+/// an implicit lambda. A block using implicit parameters remains a lambda.
+pub(super) fn grouped_callable_stage(expression: &Expr) -> bool {
+    match expression {
+        Expr::PartialApply { .. } | Expr::Compose { .. } => true,
+        Expr::Block(block) => {
+            implicit_indices_in_block(block).is_empty()
+                && block.tail.as_ref().is_some_and(|tail| {
+                    matches!(tail, Expr::PartialApply { .. } | Expr::Compose { .. })
+                })
+        }
+        _ => false,
+    }
 }
 
 fn compose_adapter_expected(
