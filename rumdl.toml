@@ -1,7 +1,7 @@
 # rumdl configuration file
 
 [global]
-exclude = [".agents", "CHANGELOG.md"]
+exclude = [".agents", "CHANGELOG.md", "crates/fusevm"]
 
 respect-gitignore = true
 

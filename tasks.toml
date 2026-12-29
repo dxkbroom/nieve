@@ -52,7 +52,7 @@ alias = ["check"]
 run = [
   "rumdl check",
   "tombi check",
-  "cargo clippy --locked --workspace --all-targets -- -D warnings",
+  "cargo clippy --locked --workspace --exclude fusevm --all-targets -- -D warnings",
   "usage lint nieve.usage.kdl --warnings-as-errors",
 ]
 
