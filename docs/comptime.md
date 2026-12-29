@@ -74,7 +74,8 @@ division by zero, and throws report diagnostics at the use that triggered evalua
 Mark a module-level function with `#[meta::comptime]` to let compile-time expressions call it.
 Its body must use the supported evaluator constructs. A `var` parameter is written back to the
 caller's local or field when the helper returns, so helpers can fill a builder. It can declare
-`throws`. The compiler execution environment supplies reflection and tracked resources. Runtime host calls
+`throws`. The compiler execution environment supplies reflection and tracked resources.
+Runtime host calls
 and suspension are unavailable in this environment.
 
 Interpolated literals evaluate at compile time when every hole is constant and its `interpolate`

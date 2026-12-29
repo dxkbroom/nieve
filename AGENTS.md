@@ -38,7 +38,8 @@ Cargo builds generate the parser locally and require the Tree-sitter CLI on PATH
   `nv::lang::host`. The required-operation check compares `Snapshot::required_ops` with
   `Host::implemented_ops`. The CLI exits 69 for a missing implementation before the entry runs.
   `Snapshot::run` compiles reachable checked bodies through `nieve_ir` to FuseVM chunks and
-  forwards bodyless calls to the host. Compile-time expressions also lower through `nieve_ir` and execute in `nieve_vm` with
+  forwards bodyless calls to the host. Compile-time expressions also lower through `nieve_ir` and execute
+  in `nieve_vm` with
   tracked compiler services supplied by `nieve_analysis`. `examples/run/` holds runnable scripts.
 - `tests/cli.rs` exercises the built binary with valid and invalid invocations.
 - `examples/syntax/` and `examples/semantics/` are the single-file language corpus. Valid files are
