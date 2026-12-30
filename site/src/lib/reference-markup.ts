@@ -56,6 +56,7 @@ async function styleFence(pre: Element) {
   const title = /title="([^"]*)"/.exec(meta)?.[1] ?? language;
   if (title) pre.properties.title = title;
   const lineNumbers = /(?:^|\s)line-numbers(?:\s|$)/.test(meta);
+  const highlighted = /highlight=([0-9,]+)/.exec(meta)?.[1].split(',').map(Number);
   const classes = new Set(
     Array.isArray(pre.properties.className)
       ? pre.properties.className.filter((value): value is string => typeof value === 'string')
@@ -84,6 +85,7 @@ async function styleFence(pre: Element) {
     children.push(text(line.slice(consumed)));
     offset += line.length + 1;
     const span = element('span', children, { className: ['line', 'reference-code-line'] });
+    if (highlighted?.includes(index + 1)) span.properties['data-highlighted-line'] = '';
     if (lineNumbers) {
       span.children.unshift(
         element('span', [text(String(index + 1))], { className: ['reference-code-number'] }),
@@ -96,9 +98,13 @@ async function styleFence(pre: Element) {
 export function referenceMarkup() {
   return async (tree: Root) => {
     const fences: Promise<void>[] = [];
-    function visit(parent: Root | Element) {
+    function visit(parent: Pick<Root, 'children'>) {
       for (const node of parent.children) {
-        if (node.type !== 'element') continue;
+        if (node.type !== 'element') {
+          // MDX components such as Tab also contain ordinary Markdown nodes.
+          if ('children' in node) visit(node);
+          continue;
+        }
         if (node.tagName === 'a') rewriteMarkdownHref(node);
         if (node.tagName === 'blockquote') styleAlert(node);
         if (node.tagName === 'pre') fences.push(styleFence(node));
