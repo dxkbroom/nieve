@@ -9,7 +9,7 @@ use crate::report::documentation::{self, Format};
 /// Read callable declarations visible from a source file, including overloads
 #[derive(usage_rs::Args)]
 #[usage(example(
-    "nieve docs lookup docs/mdx/try/src/main.nv read",
+    "nieve docs lookup copos/nv/docs/reference/try/src/main.nv read",
     help = "Read a local function"
 ))]
 pub(super) struct Lookup {

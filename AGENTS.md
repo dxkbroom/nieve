@@ -37,7 +37,7 @@ The build generates a Tree-sitter parser locally.
 
 - Keep setup and a runnable example in the README. Keep agent instructions actionable.
 - Put shared language topics in `docs/reference/`. For checked standard library examples and
-  audience-specific advice, follow [MDX authoring](docs/mdx/README.md). Share common text.
+  audience-specific advice, follow [MDX authoring](copos/nv/docs/reference/README.md). Share common text.
   Reserve aliases for lookups the target page actually answers.
 - Ship reference updates alongside syntax. Verify `nieve docs show <topic>` and the agent view
   with `--agent`. Check `nieve docs coverage` and `mise run site:build`. New markup must work
