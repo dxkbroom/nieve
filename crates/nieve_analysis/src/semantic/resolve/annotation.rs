@@ -1162,6 +1162,20 @@ fn read_type_test(
     } else {
         return Err(invalid("expected a constant type test"));
     };
+    // Predicate calls bypass normal call resolution because their argument names a parameter.
+    if let Expr::Call {
+        callee: Some(callee),
+        ..
+    } = value
+        && let Expr::Name(callee) = callee.as_ref()
+        && let Some(key) = schema.predicate_key(callee.text)
+    {
+        references.push(Reference {
+            span: callee.span.clone(),
+            target: DefKey::Function(key),
+            kind: SymbolKind::Function,
+        });
+    }
     let parameter = resolver
         .parameter_reference(name.text)
         .ok_or_else(|| invalid("the tested value must name a parameter of this callable"))?;
