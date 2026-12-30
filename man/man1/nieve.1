@@ -53,6 +53,9 @@ Audit dedicated standard library callable topics, examples and Related links
 \fBdocs list\fR
 List reference topics
 .TP
+\fBdocs lookup\fR
+Read callable declarations visible from a source file, including overloads
+.TP
 \fBdocs search\fR
 Search topic titles, aliases, and page text
 .TP
@@ -680,6 +683,42 @@ Read the topic index as JSON
 .PP
 .RS 4
 nieve docs list \-\-format json
+.RE
+.SH "NIEVE DOCS LOOKUP"
+Read callable declarations visible from a source file, including overloads
+.PP
+\fBUsage:\fR nieve docs lookup [OPTIONS] <FILE> [<NAME>]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<FILE>\fR
+Source file defining the lookup scope
+.TP
+\fB<NAME>\fR
+Callable name. Omit to list declarations in the file
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json. Structured reference content or matches
+\fBExamples:\fR
+.PP
+Read a local function
+.PP
+.RS 4
+nieve docs lookup docs/mdx/try/src/main.nv read
 .RE
 .SH "NIEVE DOCS SEARCH"
 Search topic titles, aliases, and page text

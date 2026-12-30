@@ -194,6 +194,12 @@ cmd docs help="Read the embedded Nieve language reference" {
         flag "-h --help" help="Print help" action=help builtin=#true
         example "nieve docs list --format json" help="Read the topic index as JSON"
     }
+    cmd lookup help="Read callable declarations visible from a source file, including overloads" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        arg <FILE> help="Source file defining the lookup scope"
+        arg "[NAME]" help="Callable name. Omit to list declarations in the file"
+        example "nieve docs lookup docs/mdx/try/src/main.nv read" help="Read a local function"
+    }
     cmd search help="Search topic titles, aliases, and page text" {
         flag "-h --help" help="Print help" action=help builtin=#true
         arg <QUERY>... help="Words to search for"
