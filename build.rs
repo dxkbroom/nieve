@@ -70,7 +70,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?;
     }
     writeln!(code, "];\npub const TOPIC_NAMES: &[&str] = &{names:?};")?;
+    let report = coverage(&pages, &names)?;
+    fs::write(out.join("coverage.json"), serde_json::to_vec(&report)?)?;
     fs::write(out.join("mdx.rs"), code)?;
     fs::write(out.join("mdx.json"), serde_json::to_vec(&pages)?)?;
     Ok(())
+}
+
+// Count callable families once per qualified name, regardless of overloads or aliases.
+fn coverage(pages: &[Page], names: &[&str]) -> Result<serde_json::Value, String> {
+    use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
+    use std::collections::BTreeSet;
+    let mut families = BTreeSet::new();
+    for &(module, source) in nieve_core_lib::SOURCES {
+        let ast = nieve_syntax::parse(source)?.ast(source);
+        let mut collect = |prefix: &str, functions: &[nieve_syntax::ast::Function]| {
+            for function in functions.iter().filter(|f| f.public) {
+                if let Some(name) = &function.name {
+                    families.insert(format!("nv::{module}::{prefix}{}", name.text));
+                }
+            }
+        };
+        collect("", &ast.functions);
+        for implementation in &ast.inherent_impls {
+            if let Some((ty, _)) = implementation.target.named() {
+                collect(&format!("{}::", ty.text), &implementation.functions);
+            }
+        }
+    }
+    let mut unchecked = Vec::new();
+    let mut inspect = |path: &str, markdown: &str, line: usize| {
+        for (event, range) in Parser::new(markdown).into_offset_iter() {
+            if let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) = event
+                && lang.split_whitespace().next() == Some("nieve")
+            {
+                unchecked.push(format!(
+                    "{path}:{}",
+                    line + markdown[..range.start].matches('\n').count()
+                ));
+            }
+        }
+    };
+    let mut ids = BTreeSet::new();
+    for topic in nieve_docs::TOPICS {
+        ids.insert(topic.id);
+        let source = fs::read_to_string(PathBuf::from("docs/reference").join(topic.path))
+            .map_err(|e| e.to_string())?;
+        inspect(topic.path, &source, 1);
+    }
+    let mut unresolved = Vec::new();
+    let mut checked = 0;
+    for page in pages {
+        ids.insert(&page.metadata.id);
+        for block in &page.blocks {
+            if block.prose {
+                inspect(&page.path, &block.markdown, block.line);
+            }
+            checked += usize::from(block.checked);
+            for name in &block.related {
+                if !names.contains(&name.as_str()) {
+                    unresolved.push(format!("{}:{} → {name}", page.path, block.line));
+                }
+            }
+        }
+    }
+    Ok(serde_json::json!({
+        "kind":"coverage", "topics":ids.len(), "callable_families":families.len(),
+        "missing":families.iter().filter(|name| !ids.contains(name.as_str())).collect::<Vec<_>>(),
+        "checked_examples":checked, "unchecked":unchecked, "unresolved":unresolved
+    }))
 }

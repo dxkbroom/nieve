@@ -2060,3 +2060,30 @@ fn lsp_resolves_bundled_contract_arguments() {
         assert!(declaration[start["character"].as_u64().unwrap() as usize..].starts_with(token));
     }
 }
+
+#[test]
+fn docs_coverage_counts_families_and_reports_source_locations() {
+    let output = nieve(&["docs", "coverage", "--format", "json"]);
+    assert!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let missing = report["missing"].as_array().unwrap();
+    assert!(missing.windows(2).all(|w| w[0].as_str() < w[1].as_str()));
+    assert!(!missing.iter().any(|id| id == "nv::control::try"));
+    assert!(report["checked_examples"].as_u64().unwrap() >= 2);
+    for entry in report["unchecked"].as_array().unwrap() {
+        let (path, line) = entry.as_str().unwrap().rsplit_once(':').unwrap();
+        let root = if path.ends_with(".mdx") {
+            "docs/mdx"
+        } else {
+            "docs/reference"
+        };
+        let source = std::fs::read_to_string(format!("{root}/{path}")).unwrap();
+        assert!(
+            source
+                .lines()
+                .nth(line.parse::<usize>().unwrap() - 1)
+                .unwrap()
+                .contains("nieve")
+        );
+    }
+}

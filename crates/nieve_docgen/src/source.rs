@@ -179,15 +179,26 @@ impl Compiler {
         let mut blocks = Vec::new();
         for pending in self.blocks {
             let line = pending.line;
+            let mut related = Vec::new();
+            let mut checked = false;
+            let prose = pending.markdown.is_some();
             let (markdown, viewer) = if let Some(raw) = pending.markdown {
                 (raw, None)
             } else {
-                serde_json::from_value::<Component>(pending.props)
-                    .map_err(|e| format!("{line}: {e}"))?
+                let component = serde_json::from_value::<Component>(pending.props)
+                    .map_err(|e| format!("{line}: {e}"))?;
+                if let Component::Related { topics } = &component {
+                    related.clone_from(topics);
+                }
+                checked = matches!(component, Component::CodeView(_) | Component::File { .. });
+                component
                     .render(pending.inline, path)
                     .map_err(|e| format!("{line}: {e}"))?
             };
             blocks.push(Block {
+                related,
+                checked,
+                prose,
                 line,
                 audience: pending.audience,
                 markdown,

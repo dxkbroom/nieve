@@ -33,6 +33,12 @@ pub enum Audience {
 
 #[derive(Serialize)]
 pub struct Block {
+    #[serde(skip)]
+    pub related: Vec<String>,
+    #[serde(skip)]
+    pub checked: bool,
+    #[serde(skip)]
+    pub prose: bool,
     pub line: usize,
     pub audience: Audience,
     pub markdown: String,

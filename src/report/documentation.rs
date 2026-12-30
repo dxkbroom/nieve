@@ -168,3 +168,34 @@ fn style(role: Role) -> Style {
         Role::Parameter => Style::new().green(),
     }
 }
+
+pub(crate) fn coverage(format: Format) -> Result<(), String> {
+    use std::fmt::Write;
+    let data = include_str!(concat!(env!("OUT_DIR"), "/coverage.json"));
+    if matches!(format, Format::Json) {
+        println!("{data}");
+        return Ok(());
+    }
+    let report: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
+    let mut markdown = format!(
+        "# Reference coverage\n\n{} topics. {} public function and inherent method families in nv. {} checked example blocks.\n",
+        report["topics"], report["callable_families"], report["checked_examples"]
+    );
+    for (key, title) in [
+        ("unresolved", "Unresolved Related topics"),
+        ("unchecked", "Nieve fences outside checked components"),
+        ("missing", "Callable families without a dedicated topic"),
+    ] {
+        let entries = report[key].as_array().unwrap();
+        writeln!(markdown, "\n## {title} ({})\n", entries.len()).unwrap();
+        for entry in entries {
+            writeln!(markdown, "- `{}`", entry.as_str().unwrap()).unwrap();
+        }
+    }
+    match format {
+        Format::Terminal => print_terminal(&nieve_markdown::render(&markdown, terminal_width())?),
+        Format::Markdown => print!("{markdown}"),
+        Format::Json => unreachable!(),
+    }
+    Ok(())
+}
