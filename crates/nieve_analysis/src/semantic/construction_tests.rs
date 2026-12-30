@@ -707,6 +707,51 @@ fn constructs_qualified_enum_variants() {
 }
 
 #[test]
+fn hover_focuses_enum_variants_on_the_variant() {
+    let source = indoc! {r#"
+        pub enum Mood {
+            /// Content and calm.
+            Calm,
+            /// Energetic and loud.
+            Loud,
+        }
+
+        fn quiet() -> Mood { Mood::Calm }
+        fn loud() -> Mood { .Loud }
+    "#};
+    let analyzed = crate::test_support::Analyzed::source(source);
+    assert!(
+        analyzed.diagnostics().is_empty(),
+        "{:?}",
+        analyzed.diagnostics()
+    );
+    let analysis = analyzed.analysis();
+    let file = crate::FileId::new(0);
+    let symbol = |offset: usize| analysis.symbol_at(file, offset).unwrap().1;
+
+    let qualified = source.find("Mood::Calm").unwrap();
+    let owner = symbol(qualified);
+    assert!(
+        owner.signature.contains("pub enum Mood"),
+        "{}",
+        owner.signature
+    );
+    assert_eq!(owner.documentation, None);
+    let variant = symbol(qualified + "Mood::".len());
+    assert_eq!(variant.signature, "Mood::Calm");
+    assert_eq!(variant.documentation.as_deref(), Some("Content and calm."));
+    assert_eq!(&source[variant.definition.clone()], "Calm");
+
+    let shorthand = symbol(source.find(".Loud").unwrap() + 1);
+    assert_eq!(shorthand.signature, "Mood::Loud");
+    assert_eq!(
+        shorthand.documentation.as_deref(),
+        Some("Energetic and loud.")
+    );
+    assert_eq!(&source[shorthand.definition.clone()], "Loud");
+}
+
+#[test]
 fn constructs_contextual_variant_shorthand() {
     let types = indoc! {r#"
         pub enum Slot<T> {

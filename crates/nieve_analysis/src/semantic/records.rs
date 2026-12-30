@@ -328,7 +328,7 @@ pub(super) fn collect(
                         ));
                     continue;
                 }
-                if let Some(signature) = source.get(variant.span.clone()) {
+                if let Some(signature) = source.get(variant_name.span.start..variant.span.end) {
                     models[file].declarations.push(Declaration {
                         id: DefKey::Variant {
                             owner: key,
