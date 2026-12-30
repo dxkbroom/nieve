@@ -542,7 +542,8 @@ local core_attributes = assert(core_client:request_sync("textDocument/completion
 local core_labels = vim.tbl_map(function(item) return item.label end, core_attributes)
 table.sort(core_labels)
 assert(vim.deep_equal(core_labels, {
-    "compiler::lang", "compiler::primitive", "lint::allow", "lint::deny", "lint::warn", "meta::doc",
+    "compiler::lang", "compiler::primitive", "diagnostic::expect",
+    "lint::allow", "lint::deny", "lint::warn", "meta::doc",
 }), vim.inspect(core_attributes))
 
 vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/workspaces/resize/packages/app/copo.nv"))
@@ -570,7 +571,7 @@ assert(manifest_items[1].kind == 3 and manifest_items[1].insertTextFormat == 2
 assert(vim.wait(3000, function()
     local diagnostics = vim.diagnostic.get(manifest_buf)
     return #diagnostics == 1
-        and diagnostics[1].message == "expected `package` or `dependency` after `project::`"
+        and diagnostics[1].message == "expected `copo` or `dependency` after `project::`"
 end), vim.inspect(vim.diagnostic.get(manifest_buf)))
 
 local permission_prefix = "#![project::copo(app, permissions: [."
