@@ -1,8 +1,8 @@
 //! Diagnostics as plain query results.
 //!
 //! These are collected from analysis results rather than through salsa accumulators, which
-//! interact poorly with the `function_effects` cycle. The policy is unchanged: a file with
-//! syntax errors reports those instead of its semantic diagnostics.
+//! interact poorly with the `function_effects` cycle. Expectations are matched after syntax recovery
+//! and lint levels, so they observe the same diagnostics as the editor.
 
 use nieve_base::Diagnostic;
 
@@ -103,18 +103,34 @@ pub fn file_diagnostics_before_lints(
     Some(diagnostics)
 }
 
-/// The diagnostics of `file` as analyzed within `package`, or `None` if that analysis does not
-/// read the file: syntax errors, and the semantic diagnostics that do not overlap one.
-///
-/// Built from the file's part of the package scope, the bodies it declares, what their callees
-/// throw and the package's initializer delegations, so editing a body re-runs that body and
-/// this query for its file, not the merge of every body in the package.
+/// The checker publishes only `reported`. Tools displaying negative examples
+/// can also inspect the original matched diagnostics with their source spans.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiagnosticReport {
+    pub reported: Vec<Diagnostic>,
+    pub expected: Vec<Diagnostic>,
+}
+
 #[salsa::tracked(returns(ref))]
 pub fn file_diagnostics(
     db: &dyn Db,
     package: PackageData,
     file: SourceFile,
 ) -> Option<Vec<Diagnostic>> {
+    diagnostic_report(db, package, file).map(|report| report.reported)
+}
+
+/// The diagnostics of `file` as analyzed within `package`, or `None` if that analysis does not
+/// read the file: syntax errors, and the semantic diagnostics that do not overlap one.
+///
+/// Built from the file's part of the package scope, the bodies it declares, what their callees
+/// throw and the package's initializer delegations, so editing a body re-runs that body and
+/// the diagnostic query for its file, not the merge of every body in the package.
+pub fn diagnostic_report(
+    db: &dyn Db,
+    package: PackageData,
+    file: SourceFile,
+) -> Option<DiagnosticReport> {
     let diagnostics = file_diagnostics_before_lints(db, package, file).clone()?;
     let scoped = package_scope(db, package);
     let parsed = file.parse(db).source();
@@ -123,7 +139,28 @@ pub fn file_diagnostics(
     });
     let mut recovered = parsed.syntax_diagnostics();
     recovered.extend(parsed.project_annotation_diagnostics(file.text(db)));
-    Some(with_syntax_errors(recovered, &diagnostics))
+    let mut reported = with_syntax_errors(recovered, &diagnostics);
+    let expected =
+        crate::semantic::take_expected(&mut reported, parsed.root(), file.text(db), &|name| {
+            scoped.scope.attribute_name_role(name)
+        });
+    Some(DiagnosticReport { reported, expected })
+}
+
+/// Guard execution once per package snapshot, including calls into dependencies.
+/// Only inputs with a possible expectation need to be checked for matched errors.
+#[salsa::tracked]
+pub fn expected_error(db: &dyn Db, package: PackageData) -> Option<&'static str> {
+    package_inputs(db, package).files.iter().find_map(|&file| {
+        if !file.text(db).contains("expect") {
+            return None;
+        }
+        diagnostic_report(db, package, file)?
+            .expected
+            .into_iter()
+            .find(|d| !d.is_warning())
+            .map(|d| d.code)
+    })
 }
 
 /// Diagnostics and effects for one body, projected into segmented file coordinates for merging.

@@ -276,7 +276,7 @@ pub(crate) fn prepare_script(path: &Path) -> Result<PreparedScript, PrepareError
         .map_err(|error| PrepareError::Message(error.to_string()))?;
     let snapshot = session.snapshot();
     let diagnostics = snapshot
-        .diagnostics(package, source)
+        .execution_diagnostics(package, source)
         .map_err(|_| PrepareError::Message("analysis was cancelled".to_owned()))?
         .unwrap_or_default();
     if diagnostics

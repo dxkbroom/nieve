@@ -1,0 +1,4 @@
+fn example() -> Unit {
+    #[diagnostic::expect(nv::semantic::unknown_function)]
+    missing();
+}

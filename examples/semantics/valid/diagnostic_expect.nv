@@ -1,0 +1,9 @@
+fn main() -> Unit {
+    #[diagnostic::expect(nv::semantic::unknown_function)]
+    missing();
+}
+
+#[diagnostic::expect(nv::semantic::unknown_name)]
+fn negative_example() -> Int {
+    missing_value
+}

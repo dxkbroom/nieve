@@ -14,3 +14,9 @@ pub enum Level {
 /// Sets the default level of a diagnostic declaration.
 #[meta::targets([.Diagnostic])]
 pub attribute level(_ level: Level);
+
+#[compiler::lang("diagnostic_expect")]
+/// Checks that the annotated statement or declaration reports one diagnostic with this code.
+#[meta::targets([.Function, .Method, .Struct, .Enum, .Trait, .Implementation,
+    .TypeAlias, .Constant, .Operation, .Attribute, .Statement])]
+pub attribute expect(_ code: DiagnosticRef);

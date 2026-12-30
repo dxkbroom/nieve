@@ -253,6 +253,8 @@ A code at level `error` reports a language error. Any other level marks a lint, 
   constant.
 - `nv::annotation::not_a_lint` (error): A lint attribute names a diagnostic whose default level is
   `.Error`. Errors cannot be allowed, warned or denied.
+- `nv::annotation::unmet_expectation` (error): An expected diagnostic was not reported on the
+  annotated statement or declaration.
 
 ## `nv::contract`
 

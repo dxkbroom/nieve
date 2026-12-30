@@ -40,7 +40,7 @@ pub(crate) enum ConstValue {
         parameter: DefKey,
         target: super::Type,
     },
-    Lint(crate::Code),
+    Diagnostic(crate::Code),
     Requirement(DefKey),
     Variant {
         name: Name,

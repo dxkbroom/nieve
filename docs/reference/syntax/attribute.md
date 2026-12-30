@@ -79,8 +79,8 @@ package. Pass one of the returned `TypeRef` values as the `of:` argument to insp
 
 An attribute parameter can ask for a name in a particular namespace. Use `ModuleRef` for a
 module, `TypeRef` for a type, `CallableRef` for a callable name, `ParamRef` for a parameter of
-the annotated callable, and `LintRef` for a lint code. A `CallableRef` can represent the
-visible overloads of a name.
+the annotated callable, `DiagnosticRef` for a diagnostic code, and `LintRef` for a lint code.
+A `CallableRef` can represent the visible overloads of a name.
 
 ```nieve
 #[meta::targets([.Function])]

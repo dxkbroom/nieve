@@ -10,6 +10,10 @@ pub type CallableRef;
 #[compiler::lang("param_ref")]
 pub type ParamRef;
 
+#[compiler::lang("diagnostic_ref")]
+/// A reference to a built-in diagnostic code.
+pub type DiagnosticRef;
+
 #[compiler::lang("lint_ref")]
 pub type LintRef;
 

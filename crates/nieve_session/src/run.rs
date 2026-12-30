@@ -47,6 +47,13 @@ impl Snapshot {
         limits: RunLimits,
     ) -> Result<Result<RunValue, RunError>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
+            // Checking a negative example can succeed even when the underlying
+            // program is invalid. Reject it before lowering or invoking a host.
+            if let Some(code) = db::expected_error(&self.db, package) {
+                return Err(RunError::InvalidEntry(format!(
+                    "cannot execute code with expected error `{code}`"
+                )));
+            }
             let required = db::required_ops(&self.db, package, file, entry)?;
             let missing = db::missing_ops(&required, host.implemented_ops());
             if !missing.is_empty() {

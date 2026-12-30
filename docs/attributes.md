@@ -102,7 +102,7 @@ each use. The remaining namespaces follow the design below.
 | `nv::lang::scope` | `import`, `export`, `prelude` |
 | `nv::lang::project` | `workspace`, `package`, `dependency`, extension registration |
 | `nv::lang::lint` | `allow`, `warn`, `deny` (implemented) |
-| `nv::lang::diagnostic` | `level` (implemented) |
+| `nv::lang::diagnostic` | `level`, `expect` (implemented) |
 | `nv::lang::reflect` | Reflection policy |
 | `nv::lang::capability` | `requires` (declared, not enforced), capability requirements |
 | `nv::lang::tooling` | `embedded` (declared, not enforced) |

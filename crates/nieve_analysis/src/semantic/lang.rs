@@ -68,6 +68,8 @@ roles! {
     DefaultStorage => "default_storage",
     DefaultTextLiteral => "default_text_literal",
     DeriveTemplate => "derive_template",
+    DiagnosticExpect => "diagnostic_expect",
+    DiagnosticRef => "diagnostic_ref",
     DiagnosticLevel => "diagnostic_level",
     Documentation => "documentation",
     DocumentationLiteral => "documentation_literal",
@@ -147,6 +149,7 @@ pub(crate) enum ReferenceKind {
     Type,
     Callable,
     Parameter,
+    Diagnostic,
     Lint,
     Requirement,
 }
@@ -158,6 +161,7 @@ impl ReferenceKind {
             Self::Type => "type_ref",
             Self::Callable => "callable_ref",
             Self::Parameter => "param_ref",
+            Self::Diagnostic => "diagnostic_ref",
             Self::Lint => "lint_ref",
             Self::Requirement => "requirement_ref",
         }
@@ -169,6 +173,7 @@ impl ReferenceKind {
             Role::TypeRef => Self::Type,
             Role::CallableRef => Self::Callable,
             Role::ParamRef => Self::Parameter,
+            Role::DiagnosticRef => Self::Diagnostic,
             Role::LintRef => Self::Lint,
             Role::RequirementRef => Self::Requirement,
             _ => return None,
