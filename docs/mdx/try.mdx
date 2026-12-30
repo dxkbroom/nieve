@@ -56,13 +56,14 @@ Put the throwing operation inside the block. A pipeline evaluates its input befo
 
 </Agent>
 
-<File name="unhandled.nv" expect="nv::semantic::escaping_error">
+<File name="unhandled.nv">
 
 ```nieve
 fn read() -> String throws String {
     throw("missing")
 }
 
+#[diagnostic::expect(nv::semantic::escaping_error)]
 fn message() -> String throws Never {
     read()
 }
