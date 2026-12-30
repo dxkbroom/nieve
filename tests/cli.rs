@@ -966,7 +966,8 @@ fn mdx_reference_selects_an_audience_before_rendering_or_searching() {
     for view in [&human as &str, markdown] {
         assert!(view.contains("pub fn try<T, effect E>"));
         assert!(view.contains("src/main.nv"));
-        assert!(view.contains("nv::semantic::escaping_error"));
+        assert!(view.contains("#[diagnostic::expect(nv::semantic::escaping_error)]"));
+        assert!(view.contains("try.mdx:68:5 `nv::semantic::escaping_error`"));
     }
     let matches = nieve(&["docs", "search", "zero-argument", "--agent"]);
     assert!(

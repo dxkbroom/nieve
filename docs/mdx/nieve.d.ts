@@ -33,7 +33,7 @@ declare function CodeView(props: {
   highlights?: number[]
 }): JSX.Element
 /** Check an inline Nieve example and display the resulting diagnostics. */
-declare function File(props: {name: string, expect?: string}): JSX.Element
+declare function File(props: {name: string}): JSX.Element
 /** List related reference topics in reading order. */
 declare function Related(props: {topics: readonly string[]}): JSX.Element
 /** Include this section in the agent reference. */

@@ -1,5 +1,6 @@
 use nieve_session::{
-    HostPackageSource, PackageData, PackageKind, Session, Snapshot, SourceFile, VfsPath,
+    DiagnosticReport, HostPackageSource, PackageData, PackageKind, Session, Snapshot, SourceFile,
+    VfsPath,
 };
 use psychoscript::{Failure, HostFunction, HostValue, Limits, Runtime};
 use serde_json::{Value, json};
@@ -77,16 +78,25 @@ impl Scope {
                 .display()
                 .to_string();
             let mut messages = vec![];
-            for issue in self
+            if let Some(report) = self
                 .snapshot
-                .diagnostics(self.package, file)
+                .diagnostic_report(self.package, file)
                 .map_err(|_| "check cancelled")?
-                .unwrap_or_default()
             {
-                if !issue.is_warning() {
-                    return Err(format!("{name}: {}", issue.message));
+                for issue in report.reported {
+                    if !issue.is_warning() {
+                        return Err(format!("{name}: {} {}", issue.code, issue.message));
+                    }
+                    messages.push(issue.message);
                 }
-                messages.push(issue.message);
+                for issue in report.expected {
+                    let (line, column) =
+                        super::source::position(self.snapshot.source_text(file), issue.span.start);
+                    messages.push(format!(
+                        "{name}:{line}:{column} `{}` {}",
+                        issue.code, issue.message
+                    ));
+                }
             }
             files.push(
                 json!({"name":name,"code":self.snapshot.source_text(file),"diagnostics":messages}),
@@ -96,7 +106,7 @@ impl Scope {
     }
 }
 
-pub fn check_inline(code: &str) -> Result<Vec<(usize, String, String)>, String> {
+pub fn check_inline(code: &str) -> Result<DiagnosticReport, String> {
     let mut session = Session::new();
     let root = std::env::current_dir().map_err(error)?.join(".inline");
     let file = session.set_file_text(
@@ -110,13 +120,9 @@ pub fn check_inline(code: &str) -> Result<Vec<(usize, String, String)>, String> 
         vec![file],
     );
     let snap = session.snapshot();
-    Ok(snap
-        .diagnostics(package, file)
+    snap.diagnostic_report(package, file)
         .map_err(|_| "inline check cancelled")?
-        .unwrap_or_default()
-        .into_iter()
-        .map(|d| (d.span.start, d.code.to_owned(), d.message))
-        .collect())
+        .ok_or_else(|| "inline example missing from analysis".to_owned())
 }
 
 pub fn runtime(root: &std::path::Path, hosts: Vec<HostPackageSource>) -> Result<Runtime, String> {

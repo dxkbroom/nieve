@@ -67,17 +67,10 @@ pub struct Source {
 #[derive(Deserialize)]
 #[serde(tag = "component", deny_unknown_fields)]
 enum Component {
-    Signature {
-        value: Declaration,
-    },
+    Signature { value: Declaration },
     CodeView(Viewer),
-    Related {
-        topics: Vec<String>,
-    },
-    File {
-        name: String,
-        expect: Option<String>,
-    },
+    Related { topics: Vec<String> },
+    File { name: String },
 }
 #[derive(Deserialize)]
 struct Declaration {
@@ -147,23 +140,21 @@ impl Component {
                     .join("\n\n");
                 Ok((text, Some(viewer)))
             }
-            Self::File { name, expect } => {
+            Self::File { name } => {
                 let (first, code) = inline.ok_or("File needs a Nieve code fence")?;
-                let mut diagnostics = vec![];
-                for (offset, id, message) in queries::check_inline(&code)? {
+                let report = queries::check_inline(&code)?;
+                let format_issue = |offset, id: &str, message: &str| {
                     let (row, column) = source::position(&code, offset);
-                    let problem = format!("{path}:{}:{column} `{id}` {message}", first + row - 1);
-                    if expect.as_ref() != Some(&id) {
-                        return Err(problem);
-                    }
-                    diagnostics.push(problem);
+                    format!("{path}:{}:{column} `{id}` {message}", first + row - 1)
+                };
+                if let Some(issue) = report.reported.first() {
+                    return Err(format_issue(issue.span.start, issue.code, &issue.message));
                 }
-                if expect.is_some() && diagnostics.len() != 1 {
-                    return Err(format!(
-                        "expected exactly one diagnostic, found {}",
-                        diagnostics.len()
-                    ));
-                }
+                let diagnostics = report
+                    .expected
+                    .iter()
+                    .map(|d| format_issue(d.span.start, d.code, &d.message))
+                    .collect();
                 Ok((
                     Source {
                         name,
@@ -223,9 +214,10 @@ mod tests {
 
         <Related topics={sources.map(file => file.name)} />
 
-        <File name="test.nv" expect="nv::semantic::unknown_function">
+        <File name="test.nv">
 
         ```nieve
+        #[diagnostic::expect(nv::semantic::unknown_function)]
         fn wrong() -> Unit { missing(); }
         ```
 
@@ -243,10 +235,27 @@ mod tests {
         assert_eq!(page.blocks[3].viewer.as_ref().unwrap().highlights, [1, 3]);
         assert!(page.blocks[4].markdown.contains("package.nv"));
         assert!(
-            page.blocks[5].markdown.contains("test.mdx:32:22"),
+            page.blocks[5].markdown.contains("test.mdx:33:22"),
             "{}",
             page.blocks[5].markdown
         );
+        for (text, expected) in [
+            (
+                DOCUMENT.replace("missing();", ""),
+                "nv::annotation::unmet_expectation",
+            ),
+            (
+                DOCUMENT.replace("missing();", "missing(); other();"),
+                "nv::semantic::unknown_function",
+            ),
+            (
+                DOCUMENT.replace("<File ", r#"<File expect="unused" "#),
+                "unknown field `expect`",
+            ),
+        ] {
+            let error = source::compile("test.mdx", &text, &runtime).err().unwrap();
+            assert!(error.contains(expected), "{error}");
+        }
         let bad = DOCUMENT.replace("listener_port", "unknown_name");
         let error = source::compile("test.mdx", &bad, &runtime).err().unwrap();
         assert!(error.starts_with("test.mdx:23:19:"), "{error}");
