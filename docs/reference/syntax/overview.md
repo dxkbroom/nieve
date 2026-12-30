@@ -60,6 +60,3 @@ The words `match`, `for`, `in`, `while`, `break`, `continue`, `return`, `give`, 
 
 Import package members or types using `#![scope::import(module::path, members: [name])]` or
 `#![scope::import(module::path, types: [Name])]`.
-
-The design notes also describe proposed features, including variadic and lazy parameters, and
-extensible `#:` interpreters. The pages above describe the current frontend.

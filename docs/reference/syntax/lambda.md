@@ -59,8 +59,6 @@ unsupported.
 `$` without a digit is a partial-application hole, not a lambda parameter. See
 [partial application and composition](composition.md).
 
-See the design note [lambdas](../../lambdas.md).
-
 ## Exiting a lambda
 
 `give value` exits the nearest lambda with that value. Write `give` to produce `()`.

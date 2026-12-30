@@ -71,5 +71,3 @@ fn port_or_zero(_ input: String) -> Int {
     result.unwrap_or(0)
 }
 ```
-
-See the design note [errors](../../errors.md).

@@ -81,5 +81,3 @@ the previous result is `nv::semantic::composition_stage`.
 
 Hover on the specialized or composed binding shows the derived `fn(...)` type. Navigation
 from the callee name still reaches the original declaration.
-
-See the design note [callables](../../callables.md).
