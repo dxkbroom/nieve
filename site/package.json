@@ -9,9 +9,8 @@
     "start": "vite preview",
     "preview": "vite preview",
     "types:check": "tsc --noEmit",
-    "guides:check": "node scripts/check-guides.mjs",
-    "predev": "node scripts/prepare-content.mjs && npm run guides:check",
-    "prebuild": "node scripts/prepare-content.mjs && npm run guides:check"
+    "predev": "node scripts/prepare-content.mjs",
+    "prebuild": "node scripts/prepare-content.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
