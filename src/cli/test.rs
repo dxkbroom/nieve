@@ -222,7 +222,7 @@ fn run_selected(
         };
 
         let diagnostic_error = checked_files.entry(test.file.index()).or_insert_with(|| {
-            match snapshot.diagnostics(package, file) {
+            match snapshot.execution_diagnostics(package, file) {
                 Ok(Some(diagnostics))
                     if diagnostics
                         .iter()

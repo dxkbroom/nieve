@@ -1,0 +1,4 @@
+#[diagnostic::expect(nv::semantic::unknown_name)]
+fn value() -> Int {
+    42
+}

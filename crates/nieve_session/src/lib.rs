@@ -25,8 +25,8 @@ use nieve_analysis::{
 use salsa::{Durability, Setter};
 
 pub use nieve_analysis::db::{
-    Host, HostOp, PackageData, PackageKind, ProjectDiagnostic, RunError, RunLimits, RunValue,
-    SourceFile, WorkspaceData,
+    DiagnosticReport, Host, HostOp, PackageData, PackageKind, ProjectDiagnostic, RunError,
+    RunLimits, RunValue, SourceFile, WorkspaceData,
 };
 pub use nieve_base::VfsPath;
 pub use salsa::Cancelled;
@@ -332,6 +332,31 @@ impl Snapshot {
     ) -> Result<Option<Vec<Diagnostic>>, Cancelled> {
         Cancelled::catch(AssertUnwindSafe(|| {
             db::file_diagnostics(&self.db, package, file).clone()
+        }))
+    }
+
+    /// Includes matched diagnostic assertions for documentation and execution checks.
+    pub fn diagnostic_report(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+    ) -> Result<Option<DiagnosticReport>, Cancelled> {
+        Cancelled::catch(AssertUnwindSafe(|| {
+            db::diagnostic_report(&self.db, package, file)
+        }))
+    }
+
+    /// A diagnostic assertion checks a negative example. It cannot make invalid code runnable.
+    pub fn execution_diagnostics(
+        &self,
+        package: PackageData,
+        file: SourceFile,
+    ) -> Result<Option<Vec<Diagnostic>>, Cancelled> {
+        Ok(self.diagnostic_report(package, file)?.map(|mut report| {
+            report
+                .reported
+                .extend(report.expected.into_iter().filter(|d| !d.is_warning()));
+            report.reported
         }))
     }
 

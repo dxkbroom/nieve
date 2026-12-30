@@ -6,8 +6,9 @@ description: Change the level of a lint with lint attributes, run bundled rules 
 ---
 
 Every problem the checker reports has a code such as `nv::semantic::constant_name`. Each code has
-a default level. A code at level `.Error` is a language error, and every check that reports it
-fails. Any other level marks a lint, a style or hygiene rule you can turn up or down where it
+a default level. A code at level `.Error` is a language error, and an unhandled error
+fails the check. See [Expect a diagnostic](diagnostic_expect.md) for negative examples.
+Any other level marks a lint, a style or hygiene rule you can turn up or down where it
 applies. The diagnostic codes topic lists every code with its level.
 
 ## Change a lint's level

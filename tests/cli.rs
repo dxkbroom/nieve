@@ -2005,3 +2005,12 @@ fn lint_reports_bundled_rules_and_json() {
         );
     }
 }
+
+#[test]
+fn expected_errors_are_checked_but_not_executable() {
+    let example = "examples/semantics/valid/diagnostic_expect.nv";
+    assert!(nieve(&["check", example]).status.success());
+    let run = nieve(&["run", example]);
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stdout).contains("nv::semantic::unknown_function"));
+}

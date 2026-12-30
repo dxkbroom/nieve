@@ -114,8 +114,8 @@ pub(super) fn read(
             reference(key, SymbolKind::Parameter);
             ConstValue::Parameter(key)
         }),
-        ReferenceKind::Lint => match Code::parse(&path) {
-            Some(code) if !code.level().is_lint() => {
+        ReferenceKind::Lint | ReferenceKind::Diagnostic => match Code::parse(&path) {
+            Some(code) if *kind == ReferenceKind::Lint && !code.level().is_lint() => {
                 return Err(Code::AnnotationNotALint.diagnostic(
                     format!("`{path}` is an error; lint attributes cannot change its level"),
                     expression_span(expression),
@@ -126,7 +126,7 @@ pub(super) fn read(
                 if let Some(module) = resolver.module_reference(domain) {
                     reference(declaration(module, code), SymbolKind::Diagnostic);
                 }
-                ConstValue::Lint(code)
+                ConstValue::Diagnostic(code)
             }),
         },
         ReferenceKind::Requirement => resolver.requirement_reference(name_key).map(|key| {
@@ -310,9 +310,9 @@ impl super::PackageScope {
                 names
             }
             ReferenceKind::Parameter => Vec::new(),
-            ReferenceKind::Lint => Code::ALL
+            ReferenceKind::Lint | ReferenceKind::Diagnostic => Code::ALL
                 .iter()
-                .filter(|code| code.level().is_lint())
+                .filter(|code| *kind == ReferenceKind::Diagnostic || code.level().is_lint())
                 .map(|code| (code.as_str().to_owned(), SymbolKind::Diagnostic))
                 .collect(),
             ReferenceKind::Requirement => {

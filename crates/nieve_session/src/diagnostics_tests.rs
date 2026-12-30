@@ -561,3 +561,110 @@ fn constant_initializers_report_suspension() {
         "{diagnostics:?}",
     );
 }
+
+#[test]
+fn diagnostic_expectations_are_scoped_and_rechecked_on_edit() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = indoc! {r#"
+        fn main() -> Unit {
+            #[diagnostic::expect(nv::semantic::unknown_function)]
+            missing();
+            other();
+        }
+    "#};
+    let package = detached(&mut session, &path, source);
+    let file = session.file(&path).unwrap();
+    let report = |session: &Session| {
+        session
+            .snapshot()
+            .diagnostic_report(package, file)
+            .unwrap()
+            .unwrap()
+    };
+    let first = report(&session);
+    assert_eq!(first.expected.len(), 1);
+    assert_eq!(&source[first.expected[0].span.clone()], "missing");
+    assert_eq!(first.reported.len(), 1);
+    assert_eq!(&source[first.reported[0].span.clone()], "other");
+    session.set_file_text(path, source.replace("missing();", "let value = 1;").into());
+    let second = report(&session);
+    assert!(second.expected.is_empty());
+    assert_eq!(
+        second.reported.iter().map(|d| d.code).collect::<Vec<_>>(),
+        [
+            "nv::annotation::unmet_expectation",
+            "nv::semantic::unknown_function"
+        ]
+    );
+}
+
+#[test]
+fn diagnostic_expectations_consume_one_occurrence_and_preserve_other_codes() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let package = detached(
+        &mut session,
+        &path,
+        indoc! {r#"
+        #[diagnostic::expect(nv::semantic::unknown_function)]
+        fn main() -> Int {
+            missing();
+            other();
+            no_value
+        }
+    "#},
+    );
+    let file = session.file(&path).unwrap();
+    let report = session
+        .snapshot()
+        .diagnostic_report(package, file)
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.expected.len(), 1);
+    assert_eq!(
+        report.reported.iter().map(|d| d.code).collect::<Vec<_>>(),
+        [
+            "nv::semantic::unknown_function",
+            "nv::semantic::unknown_name"
+        ]
+    );
+}
+
+#[test]
+fn diagnostic_expectations_match_inner_scopes_first_and_respect_lint_levels() {
+    let mut session = Session::new();
+    let path = VfsPath::in_memory("/memory/main.nv");
+    let source = indoc! {r#"
+        #[diagnostic::expect(nv::semantic::unknown_function)]
+        fn main() -> Unit {
+            #[diagnostic::expect(nv::semantic::unknown_function)]
+            missing();
+        }
+
+        #[diagnostic::expect(nv::semantic::constant_name)]
+        const value = 1;
+
+        #[diagnostic::expect(nv::semantic::constant_name)]
+        #[lint::allow(nv::semantic::constant_name, reason: #:md("A legacy spelling."))]
+        const other = 2;
+    "#};
+    let package = detached(&mut session, &path, source);
+    let file = session.file(&path).unwrap();
+    let snapshot = session.snapshot();
+    let report = snapshot.diagnostic_report(package, file).unwrap().unwrap();
+    assert_eq!(report.expected.len(), 2);
+    assert!(report.expected[1].is_warning());
+    assert_eq!(report.reported.len(), 2);
+    assert_eq!(report.reported[0].span.start, 0);
+    assert_eq!(
+        report.reported[1].span.start,
+        source.rfind("#[diagnostic").unwrap()
+    );
+    assert!(
+        report
+            .reported
+            .iter()
+            .all(|d| d.code == "nv::annotation::unmet_expectation")
+    );
+}

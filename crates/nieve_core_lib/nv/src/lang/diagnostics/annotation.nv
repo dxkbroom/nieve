@@ -12,3 +12,7 @@ pub diagnostic non_constant_argument;
 /// A lint attribute names a diagnostic whose default level is `.Error`. Errors cannot be allowed, warned or denied.
 #[diagnostic::level(.Error)]
 pub diagnostic not_a_lint;
+
+/// An expected diagnostic was not reported on the annotated statement or declaration.
+#[diagnostic::level(.Error)]
+pub diagnostic unmet_expectation;

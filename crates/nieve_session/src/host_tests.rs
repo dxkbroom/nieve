@@ -1042,3 +1042,34 @@ fn string_replacement_uses_the_same_intrinsic_in_both_phases() {
         .unwrap();
     assert_eq!(result, Ok(crate::RunValue::Bool(true)));
 }
+
+#[test]
+fn expected_errors_cannot_be_executed_by_a_host() {
+    let mut session = Session::new();
+    let package = script(
+        &mut session,
+        indoc! {r#"
+        #[diagnostic::expect(nv::semantic::unknown_name)]
+        fn main() -> Int { missing }
+    "#},
+    );
+    assert!(codes(&session, package).is_empty());
+    let snapshot = session.snapshot();
+    let mut host = Recorder {
+        calls: Vec::new(),
+        ops: &[],
+    };
+    let result = snapshot
+        .run(
+            package,
+            snapshot.package_files(package)[0],
+            "main",
+            vec![],
+            &mut host,
+            crate::RunLimits::default(),
+        )
+        .unwrap();
+    assert!(matches!(result, Err(crate::RunError::InvalidEntry(message))
+        if message.contains("nv::semantic::unknown_name")));
+    assert!(host.calls.is_empty());
+}

@@ -1,5 +1,4 @@
-//! `diagnostic` declarations and the `lint::allow`, `lint::warn` and `lint::deny` attributes that
-//! change the level a lint is reported at.
+//! Diagnostic declarations, lint levels and scoped diagnostic expectations.
 
 use std::{collections::HashMap, ops::Range};
 
@@ -57,15 +56,21 @@ pub(super) fn declaration(module: nieve_base::FileId, code: Code) -> DefKey {
     ))
 }
 
-/// A lint attribute and the source it covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    SetLevel(Level),
+    Expect,
+}
+
+/// A diagnostic attribute and the source it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct LintDirective {
+struct Directive {
     /// The annotation's own span (for reporting).
     attribute: Range<usize>,
     /// The source the attribute applies to.
     covers: Range<usize>,
     code: Code,
-    level: Level,
+    action: Action,
 }
 
 /// Report each lint at the level of the innermost lint attribute that names it and covers it,
@@ -95,13 +100,17 @@ pub fn apply_levels(
             };
             let level = directives
                 .iter()
-                .filter(|directive| {
-                    directive.code == code
+                .filter_map(|directive| {
+                    let Action::SetLevel(level) = directive.action else {
+                        return None;
+                    };
+                    (directive.code == code
                         && directive.covers.start <= diagnostic.span.start
-                        && diagnostic.span.end <= directive.covers.end
+                        && diagnostic.span.end <= directive.covers.end)
+                        .then_some((directive.covers.len(), level))
                 })
-                .min_by_key(|directive| directive.covers.len())
-                .map_or(code.level(), |directive| directive.level);
+                .min_by_key(|(length, _)| *length)
+                .map_or(code.level(), |(_, level)| level);
             diagnostic.severity = level.severity()?;
             Some(diagnostic)
         })
@@ -118,7 +127,7 @@ pub fn allows_without_effect(
     let directives = directives(root, text, role);
     directives
         .into_iter()
-        .filter(|directive| directive.level == Level::Allow)
+        .filter(|directive| directive.action == Action::SetLevel(Level::Allow))
         .filter(|directive| {
             !diagnostics.iter().any(|diagnostic| {
                 Code::of(diagnostic) == Some(directive.code)
@@ -130,11 +139,54 @@ pub fn allows_without_effect(
         .collect()
 }
 
+/// Match after lint levels and syntax recovery. An occurrence belongs to at most
+/// one expectation. Process narrower scopes first, then report unmet expectations
+/// separately so an outer expectation cannot consume a failed assertion.
+pub(crate) fn take_expected(
+    diagnostics: &mut Vec<Diagnostic>,
+    root: tree_sitter::Node<'_>,
+    text: &str,
+    role: &dyn Fn(&str) -> Option<super::lang::Role>,
+) -> Vec<Diagnostic> {
+    if !text.contains("expect") {
+        return Vec::new();
+    }
+    let mut directives = directives(root, text, role);
+    directives.retain(|d| d.action == Action::Expect);
+    directives.sort_by_key(|d| (d.covers.len(), d.attribute.start));
+    let mut matched = Vec::new();
+    let mut missing = Vec::new();
+    for directive in directives {
+        let code = directive.code;
+        if let Some(index) = diagnostics.iter().position(|d| {
+            d.code == code
+                && directive.attribute.end <= d.span.start
+                && d.span.end <= directive.covers.end
+        }) {
+            matched.push(diagnostics.remove(index));
+        } else {
+            missing.push(Code::AnnotationUnmetExpectation.diagnostic(
+                format!(
+                    "expected `{}` on this statement or declaration",
+                    code.as_str()
+                ),
+                directive.attribute,
+            ));
+        }
+    }
+    if !missing.is_empty() {
+        diagnostics.extend(missing);
+        diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
+    }
+    matched.sort_by_key(|d| d.span.start);
+    matched
+}
+
 fn directives(
     root: tree_sitter::Node<'_>,
     text: &str,
     role: &dyn Fn(&str) -> Option<super::lang::Role>,
-) -> Vec<LintDirective> {
+) -> Vec<Directive> {
     let mut found = Vec::new();
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
@@ -154,12 +206,13 @@ fn directive(
     annotation: tree_sitter::Node<'_>,
     text: &str,
     role: &dyn Fn(&str) -> Option<super::lang::Role>,
-) -> Option<LintDirective> {
+) -> Option<Directive> {
     let name = annotation.child_by_field_name("name")?;
-    let level = match role(&normalize(text.get(name.byte_range())?))? {
-        super::lang::Role::LintAllow => Level::Allow,
-        super::lang::Role::LintWarn => Level::Warn,
-        super::lang::Role::LintDeny => Level::Deny,
+    let action = match role(&normalize(text.get(name.byte_range())?))? {
+        super::lang::Role::DiagnosticExpect if annotation.kind() == "annotation" => Action::Expect,
+        super::lang::Role::LintAllow => Action::SetLevel(Level::Allow),
+        super::lang::Role::LintWarn => Action::SetLevel(Level::Warn),
+        super::lang::Role::LintDeny => Action::SetLevel(Level::Deny),
         _ => return None,
     };
     let arguments = annotation.child_by_field_name("arguments")?;
@@ -170,14 +223,14 @@ fn directive(
     if first.child_by_field_name("label").is_some() {
         return None;
     }
-    let lint = first.child_by_field_name("value")?;
-    let code = Code::parse(&normalize(text.get(lint.byte_range())?))
-        .filter(|code| code.level().is_lint())?;
-    Some(LintDirective {
+    let value = first.child_by_field_name("value")?;
+    let code = Code::parse(&normalize(text.get(value.byte_range())?))
+        .filter(|code| action == Action::Expect || code.level().is_lint())?;
+    Some(Directive {
         attribute: annotation.byte_range(),
         covers: covered(annotation, text.len())?,
         code,
-        level,
+        action,
     })
 }
 
@@ -188,7 +241,7 @@ fn covered(annotation: tree_sitter::Node<'_>, length: usize) -> Option<Range<usi
         return Some(0..length);
     }
     let parent = annotation.parent()?;
-    if !matches!(parent.kind(), "block" | "lambda_expression") {
+    if !matches!(parent.kind(), "block" | "lambda_expression" | "defer_block") {
         return Some(parent.byte_range());
     }
     let mut next = annotation.next_sibling();
@@ -280,6 +333,27 @@ mod tests {
                 Code::AnnotationInvalidReference
             ]
         );
+    }
+
+    #[test]
+    fn diagnostic_references_resolve_errors_and_reject_unknown_codes() {
+        let source = indoc! {r#"
+            #[diagnostic::expect(nv::semantic::unknown_name)]
+            fn first() -> Int { missing }
+
+            #[diagnostic::expect(nv::semantic::imaginary)]
+            fn second() -> Int { 42 }
+        "#};
+        let analyzed = Analyzed::source(source);
+        let diagnostics = analyzed.diagnostics();
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code, Code::AnnotationInvalidReference);
+        let (file, symbol) = analyzed
+            .analysis()
+            .symbol_at(crate::FileId::new(0), source.find("unknown_name").unwrap())
+            .unwrap();
+        assert_eq!(file, analyzed.file("lang/diagnostics/semantic.nv"));
+        assert_eq!(symbol.kind, SymbolKind::Diagnostic);
     }
 
     #[test]

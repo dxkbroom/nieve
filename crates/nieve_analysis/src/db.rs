@@ -22,7 +22,8 @@ mod signatures;
 
 pub use bodies::{function_body, function_run_source};
 pub use diagnostics::{
-    FileDiagnostics, file_diagnostics, file_diagnostics_before_lints, package_diagnostics,
+    DiagnosticReport, FileDiagnostics, diagnostic_report, expected_error, file_diagnostics,
+    file_diagnostics_before_lints, package_diagnostics,
 };
 pub use graph::{
     Dependency, Manifest, PackageGraph, PackageInputs, ProjectDiagnostic, package_graph,
