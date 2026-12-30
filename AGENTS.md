@@ -137,7 +137,7 @@ Cargo builds generate the parser locally and require the Tree-sitter CLI on PATH
 - Document highlights, LSP folding, and incremental selection ranges are on by default. Set
   `document_highlight = false`, `folding = false`, or `selection_range = false` to opt out, and use
   `selection_range_keys` to change the `<C-Space>` and `<C-Backspace>` mappings.
-- `docs/` contains the language design. Start with `docs/architecture.md` and read the relevant
+- `docs/` contains the language design. Start with `docs/design/README.md` and read the relevant
   topic document before implementing its examples. The documents identify open decisions and
   provisional syntax.
 
@@ -171,7 +171,7 @@ Do not leave implemented syntax covered only by Rust tests or package narratives
  Run `NIEVE_BLESS=1 cargo test -p nieve_analysis diagnostics_reference` to regenerate
  `docs/reference/diagnostics.md`. Only non-`.Error` levels are lints that `lint::*` can change.
 - Each source file defines a module. Directory names group module paths, and declarations cross file
-  boundaries through explicit imports. Follow `docs/modules.md` for package, workspace, and source
+  boundaries through explicit imports. Follow `docs/reference/syntax/package.md` for package, workspace, and source
   layout.
 - Keep host API descriptors available to analysis. The embedding design separates those descriptors
   from executable callbacks. FuseVM is the planned execution foundation. Descriptors are host

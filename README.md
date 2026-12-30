@@ -49,7 +49,8 @@ The CLI embeds the [language reference](docs/reference/syntax/overview.md). In N
 ## Work on Nieve
 
 - Check a script with `./target/debug/nieve check examples/run/src/echo.nv`.
-- Explore the [embedding API](crates/nieve_embed/src/lib.rs) and [runnable scripts](examples/run/src/).
+- Explore the [embedding API](crates/nieve_embed/src/lib.rs) and
+  [runnable scripts](examples/run/src/).
 - Run `mise run test` for the Rust suite and `mise run test:cli` for CLI invocations.
 - See the [site instructions](site/README.md) to preview the reference locally.
 
