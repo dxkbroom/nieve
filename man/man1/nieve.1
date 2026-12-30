@@ -583,7 +583,7 @@ nieve task migrate \-\- 2
 .SH "NIEVE DOCS"
 Read the embedded Nieve language reference
 .PP
-\fBUsage:\fR nieve docs [OPTIONS] [<TOPIC>] [COMMAND]
+\fBUsage:\fR nieve docs [OPTIONS] [COMMAND]
 .PP
 \fBOptions:\fR
 .PP
@@ -599,11 +599,6 @@ Output format
 .TP
 \fB\-h, \-\-help\fR
 Print help
-\fBArguments:\fR
-.PP
-.TP
-\fB<TOPIC>\fR
-Topic ID or short alias. Omit it to list topics.
 \fBOutput:\fR
 .PP
 .TP
@@ -626,13 +621,13 @@ nieve docs
 Read how to declare a function
 .PP
 .RS 4
-nieve docs function
+nieve docs show function
 .RE
 .PP
 Export the topic as Markdown
 .PP
 .RS 4
-nieve docs nv::syntax::parameter \-\-format markdown
+nieve docs show nv::syntax::parameter \-\-format markdown
 .RE
 .SH "NIEVE DOCS LIST"
 List reference topics

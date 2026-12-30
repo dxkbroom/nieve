@@ -130,8 +130,8 @@ Cargo builds generate the parser locally and require the Tree-sitter CLI on PATH
   `.lazy.lua` loads it from this checkout. Keep editor setup and UI in Lua and language logic in
   Rust.
 - `:NieveDocs [topic]` and `require("nieve").docs(topic)` open the embedded reference without an
-  attached language server. The editor consumes `nieve docs --format json` and applies the
-  renderer's byte spans as highlights.
+  attached language server. The editor uses `nieve docs list` and `nieve docs show <topic>` with
+  `--format json` and applies the renderer's byte spans as highlights.
 - The Neovim plugin defaults to `inlay_hints = false`. The project-local `.lazy.lua` enables hints
   and maps `<leader>uI` to `:NieveInlayHints` for the current Nieve buffer.
 - Document highlights, LSP folding, and incremental selection ranges are on by default. Set

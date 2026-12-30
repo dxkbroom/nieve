@@ -8,9 +8,9 @@ use crate::report::documentation::{self as report, Format, Topic};
 #[derive(usage_rs::Args)]
 #[usage(
     example("nieve docs", help = "List available reference topics"),
-    example("nieve docs function", help = "Read how to declare a function"),
+    example("nieve docs show function", help = "Read how to declare a function"),
     example(
-        "nieve docs nv::syntax::parameter --format markdown",
+        "nieve docs show nv::syntax::parameter --format markdown",
         help = "Export the topic as Markdown"
     ),
     output("terminal", default, help = "Formatted text with color in a terminal"),
@@ -24,9 +24,6 @@ use crate::report::documentation::{self as report, Format, Topic};
     select = "--format"
 )]
 pub(super) struct Docs {
-    /// Topic ID or short alias. Omit it to list topics.
-    #[usage(value_enum)]
-    topic: Option<TopicArg>,
     /// Use the agent reference where available
     #[usage(long, global)]
     agent: bool,
@@ -56,13 +53,11 @@ impl usage_rs::spec::ValueEnum for TopicArg {
 
 impl Docs {
     pub(super) fn run(self) -> Result<(), String> {
-        match (self.command, self.topic) {
-            (Some(Commands::List(command)), None) => command.run(self.format),
-            (Some(Commands::Search(command)), None) => command.run(self.format, self.agent),
-            (Some(Commands::Show(command)), None) => command.run(self.format, self.agent),
-            (None, Some(topic)) => report::print(topic.0, self.format, self.agent),
-            (None, None) => report::list(self.format),
-            (Some(_), Some(_)) => Err("specify either a topic or a docs subcommand".to_owned()),
+        match self.command {
+            Some(Commands::List(command)) => command.run(self.format),
+            Some(Commands::Search(command)) => command.run(self.format, self.agent),
+            Some(Commands::Show(command)) => command.run(self.format, self.agent),
+            None => report::list(self.format),
         }
     }
 }
