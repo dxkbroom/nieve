@@ -2087,3 +2087,24 @@ fn docs_coverage_counts_families_and_reports_source_locations() {
         );
     }
 }
+
+#[test]
+fn docs_lookup_resolves_local_and_bundled_callables() {
+    let lookup = |file, name| {
+        let output = nieve(&["docs", "lookup", file, name, "--format", "json"]);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["declarations"].clone()
+    };
+    let local = lookup("docs/mdx/try/src/main.nv", "read");
+    assert_eq!(local[0]["signature"], "fn read() -> String throws String");
+    let bundled = lookup("examples/syntax/valid/try_result.nv", "throw");
+    assert!(bundled.as_array().unwrap().len() >= 2);
+    assert_eq!(bundled[0]["path"], "nv/src/control.nv");
+    let missing = nieve(&[
+        "docs",
+        "lookup",
+        "docs/mdx/try/src/main.nv",
+        "missing_callable",
+    ]);
+    assert!(!missing.status.success());
+}

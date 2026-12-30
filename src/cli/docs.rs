@@ -1,5 +1,6 @@
 mod coverage;
 mod list;
+mod lookup;
 mod search;
 mod show;
 
@@ -39,6 +40,7 @@ pub(super) struct Docs {
 enum Commands {
     Coverage(coverage::Coverage),
     List(list::List),
+    Lookup(lookup::Lookup),
     Search(search::Search),
     Show(show::Show),
 }
@@ -57,6 +59,7 @@ impl Docs {
     pub(super) fn run(self) -> Result<(), String> {
         match self.command {
             Some(Commands::Coverage(command)) => command.run(self.format),
+            Some(Commands::Lookup(command)) => command.run(self.format),
             Some(Commands::List(command)) => command.run(self.format),
             Some(Commands::Search(command)) => command.run(self.format, self.agent),
             Some(Commands::Show(command)) => command.run(self.format, self.agent),

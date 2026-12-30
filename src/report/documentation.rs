@@ -192,10 +192,14 @@ pub(crate) fn coverage(format: Format) -> Result<(), String> {
             writeln!(markdown, "- `{}`", entry.as_str().unwrap()).unwrap();
         }
     }
+    output(format, &markdown, &report)
+}
+
+pub(crate) fn output(format: Format, markdown: &str, data: &Value) -> Result<(), String> {
     match format {
-        Format::Terminal => print_terminal(&nieve_markdown::render(&markdown, terminal_width())?),
+        Format::Terminal => print_terminal(&nieve_markdown::render(markdown, terminal_width())?),
         Format::Markdown => print!("{markdown}"),
-        Format::Json => unreachable!(),
+        Format::Json => println!("{data}"),
     }
     Ok(())
 }
