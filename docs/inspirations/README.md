@@ -1,6 +1,14 @@
 # Inspirations
 
-Places to look when designing Nieve. Each entry should help us ask a better question.
+- **Languages** — [Blood](https://github.com/anomalyco/blood), JavaScript, Koka, Kotlin, Lua, PHP,
+  Python, Rust, Scala, Swift and TypeScript.
+- **Runtimes and interpreters** — FuseVM, Pydantic Monty,
+  [Psychoscript](https://github.com/anomalyco/psychoscript), Strykelang and Zshrs.
+- **Libraries** — Cats Effect, Effect, error-stack, Kotlin Coroutines, miette, OpenTelemetry,
+  Tokio, tracing and ZIO.
+- **Developer tools** — Biome, EmmyLua, Mago, Oxc, Oxfmt, Oxlint, Tree-sitter and TypeScript Go.
+
+## Further reading
 
 - [Language](language.md) — When can a call hide evaluation? What can a checker prove?
 - [Runtime](runtime.md) — What can guest code see? Who owns work that outlives a call?
