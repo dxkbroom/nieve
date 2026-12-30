@@ -20,6 +20,10 @@ Show the expression someone wants to write next to its meaning. Desugar enough t
 work. Give intermediate values names, trace evaluation order and count observable effects. Use
 the designer's own example first. If they ask “would you?”, answer directly.
 
+When a comparison would help, check [Inspirations](../../../docs/inspirations/README.md).
+Show where the analogy breaks for Nieve. Save a new influence there when it gives us a reusable
+question, with a primary source and a concrete example. A precedent carries no obligation to copy it.
+
 ## Take a real swing
 
 When the obvious solution feels cramped, offer a bold one. Delete a feature, break an API,

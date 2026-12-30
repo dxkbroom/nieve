@@ -74,3 +74,6 @@ has already escaped? Test a throwing input and a counter before choosing.
 
 See [parameter contracts](parameter-contracts.md) for the bound on hidden work and
 [short-circuit reasoning](short-circuit.md) for what a skipped argument can prove.
+
+Further reading —
+[When can a call hide work?](../inspirations/language.md#when-can-a-call-hide-work)
