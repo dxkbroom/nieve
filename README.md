@@ -54,6 +54,18 @@ The CLI embeds the [language reference](docs/reference/syntax/overview.md). In N
 - Run `mise run test` for the Rust suite and `mise run test:cli` for CLI invocations.
 - See the [site instructions](site/README.md) to preview the reference locally.
 
+## Inspirations
+
+- **Languages** — [Blood](https://github.com/anomalyco/blood), JavaScript, Koka, Kotlin, Lua, PHP,
+  Python, Rust, Scala, Swift and TypeScript.
+- **Runtimes and interpreters** — FuseVM, Pydantic Monty,
+  [Psychoscript](https://github.com/anomalyco/psychoscript), Strykelang and Zshrs.
+- **Libraries** — Cats Effect, Effect, error-stack, Kotlin Coroutines, miette, OpenTelemetry,
+  Tokio, tracing and ZIO.
+- **Developer tools** — Biome, EmmyLua, Mago, Oxc, Oxfmt, Oxlint, Tree-sitter and TypeScript Go.
+
+[Explore the inspirations behind Nieve](docs/inspirations/README.md).
+
 ## License
 
 [MIT](LICENSE)
