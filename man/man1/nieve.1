@@ -53,6 +53,9 @@ List reference topics
 \fBdocs search\fR
 Search topic titles, aliases, and page text
 .TP
+\fBdocs show\fR
+Show a reference topic
+.TP
 \fBlsp\fR
 Start or query the language server
 .TP
@@ -585,6 +588,9 @@ Read the embedded Nieve language reference
 \fBOptions:\fR
 .PP
 .TP
+\fB\-\-agent\fR
+Use the agent reference where available
+.TP
 \fB\-\-format\fR \fI<FORMAT>\fR
 Output format
 .RS
@@ -688,6 +694,39 @@ Find pages about positional parameters
 .PP
 .RS 4
 nieve docs search positional parameters
+.RE
+.SH "NIEVE DOCS SHOW"
+Show a reference topic
+.PP
+\fBUsage:\fR nieve docs show [OPTIONS] <TOPIC>
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBArguments:\fR
+.PP
+.TP
+\fB<TOPIC>\fR
+Topic ID or alias
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json. Structured reference content or matches
+\fBExamples:\fR
+.PP
+Read the agent view of try
+.PP
+.RS 4
+nieve docs show try \-\-agent
 .RE
 .SH "NIEVE LSP"
 Start or query the language server

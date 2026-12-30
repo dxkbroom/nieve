@@ -53,7 +53,7 @@ fn main() {
         for alias in &metadata.aliases {
             assert!(
                 !alias.is_empty()
-                    && !matches!(alias.as_str(), "list" | "search")
+                    && !matches!(alias.as_str(), "list" | "search" | "show")
                     && names.insert(alias.clone()),
                 "invalid or duplicate topic alias {alias}"
             );
@@ -64,7 +64,7 @@ fn main() {
             id != "nv::syntax::function" || !example.is_empty(),
             "function reference needs a Nieve code block under Example"
         );
-        writeln!(output, "Topic {{ id: {id:?}, aliases: &{:?}, title: {:?}, summary: {:?}, markdown: {markdown:?}, example: {example:?}, path: {:?} }},",
+        writeln!(output, "Topic {{ id: {id:?}, aliases: &{:?}, title: {:?}, summary: {:?}, markdown: {markdown:?}, example: {example:?}, path: {:?}, agent: None }},",
             metadata.aliases, metadata.title, metadata.description, file.strip_prefix(root).unwrap().to_str().unwrap()).unwrap();
     }
     writeln!(

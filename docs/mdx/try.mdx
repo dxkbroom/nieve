@@ -1,0 +1,73 @@
+---
+id: nv::control::try
+title: try
+description: Capture a typed error in a Result so the caller can choose how to recover.
+aliases: [try]
+---
+
+import { declaration, files } from 'nieve:docs'
+
+export const sources = files('try')
+
+export const related = ['try_report', 'throw'].map(name => declaration(name))
+
+<Signature value={declaration('try')} />
+
+<Human>
+
+## Read a setting with a fallback
+
+The program reads `MESSAGE` from the environment. If the variable is missing, `read` throws. The block passed to `try` turns that error into a value that `unwrap_or` can handle.
+
+</Human>
+
+<Agent>
+
+## Evaluation
+
+Pass a zero-argument callback. It runs exactly once. The resulting `Result` captures typed errors and preserves other effects. Use the block form shown below.
+
+</Agent>
+
+<CodeView
+  title="Reading MESSAGE"
+  files={sources}
+  active={sources.find(file => file.name.endsWith('main.nv'))?.name}
+  height={320}
+  highlights={[8, 9]}
+  diagnostics
+/>
+
+<Human>
+
+With `MESSAGE=hello` the program prints `hello`. With the variable unset it prints `fallback`.
+
+## What escapes the function?
+
+Remove the handler and the error reaches a function that promises `throws Never`. The checker points to the call that breaks the promise.
+
+</Human>
+
+<Agent>
+
+## Error boundary
+
+Put the throwing operation inside the block. A pipeline evaluates its input before passing the value to a stage. The example below must report `nv::semantic::escaping_error`.
+
+</Agent>
+
+<File name="unhandled.nv" expect="nv::semantic::escaping_error">
+
+```nieve
+fn read() -> String throws String {
+    throw("missing")
+}
+
+fn message() -> String throws Never {
+    read()
+}
+```
+
+</File>
+
+<Related topics={related.map(item => item.name)} />

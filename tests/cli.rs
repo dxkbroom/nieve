@@ -949,6 +949,33 @@ fn docs_list_read_and_complete_embedded_topics() {
 }
 
 #[test]
+fn mdx_reference_selects_an_audience_before_rendering_or_searching() {
+    let human = nieve(&["docs", "show", "try", "--format", "markdown"]);
+    assert!(human.status.success(), "{human:?}");
+    let human = String::from_utf8(human.stdout).unwrap();
+    assert!(human.contains("Read a setting with a fallback"));
+    assert!(!human.contains("## Error boundary"));
+    let agent = nieve(&["docs", "show", "try", "--agent", "--format", "json"]);
+    assert!(agent.status.success(), "{agent:?}");
+    let page: serde_json::Value = serde_json::from_slice(&agent.stdout).unwrap();
+    assert_eq!(page["topic"]["id"], "nv::control::try");
+    let markdown = page["markdown"].as_str().unwrap();
+    assert!(markdown.contains("## Error boundary"));
+    assert!(!markdown.contains("Read a setting with a fallback"));
+    for view in [&human as &str, markdown] {
+        assert!(view.contains("pub fn try<T, effect E>"));
+        assert!(view.contains("src/main.nv"));
+        assert!(view.contains("nv::semantic::escaping_error"));
+    }
+    let matches = nieve(&["docs", "search", "zero-argument", "--agent"]);
+    assert!(
+        String::from_utf8(matches.stdout)
+            .unwrap()
+            .contains("nv::control::try")
+    );
+}
+
+#[test]
 fn docs_render_the_shared_markdown_features_and_search_pages() {
     let expected = [
         (

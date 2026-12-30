@@ -1,9 +1,20 @@
 use std::io::{self, IsTerminal};
 
-use nieve_analysis::documentation::{self, Topic};
+use nieve_analysis::documentation;
+pub(crate) use nieve_analysis::documentation::Topic;
 use nieve_markdown::{Line, Role};
 use owo_colors::Style;
 use serde_json::{Value, json};
+
+include!(concat!(env!("OUT_DIR"), "/mdx.rs"));
+
+fn topics() -> impl Iterator<Item = &'static Topic> {
+    documentation::TOPICS.iter().chain(MDX_TOPICS)
+}
+
+pub(crate) fn find(name: &str) -> Option<&'static Topic> {
+    topics().find(|topic| topic.id == name || topic.aliases.contains(&name))
+}
 
 #[derive(Clone, Copy, usage_rs::ValueEnum)]
 pub(crate) enum Format {
@@ -13,10 +24,10 @@ pub(crate) enum Format {
 }
 
 pub(crate) fn list(format: Format) -> Result<(), String> {
-    index(format, documentation::TOPICS.iter(), None)
+    index(format, topics(), None)
 }
 
-pub(crate) fn search(format: Format, query: &[String]) -> Result<(), String> {
+pub(crate) fn search(format: Format, query: &[String], agent: bool) -> Result<(), String> {
     let words: Vec<_> = query
         .iter()
         .flat_map(|part| part.split_whitespace())
@@ -25,12 +36,11 @@ pub(crate) fn search(format: Format, query: &[String]) -> Result<(), String> {
     if words.is_empty() {
         return Err("search requires at least one word".to_owned());
     }
-    let mut matches: Vec<_> = documentation::TOPICS
-        .iter()
+    let mut matches: Vec<_> = topics()
         .filter_map(|topic| {
             let title =
                 format!("{} {} {}", topic.id, topic.title, topic.aliases.join(" ")).to_lowercase();
-            let body = format!("{} {}", topic.summary, topic.markdown).to_lowercase();
+            let body = format!("{} {}", topic.summary, topic.content(agent)).to_lowercase();
             words
                 .iter()
                 .all(|word| title.contains(word) || body.contains(word))
@@ -48,12 +58,12 @@ pub(crate) fn search(format: Format, query: &[String]) -> Result<(), String> {
     )
 }
 
-pub(crate) fn print(topic: &Topic, format: Format) -> Result<(), String> {
+pub(crate) fn print(topic: &Topic, format: Format, agent: bool) -> Result<(), String> {
     let markdown = format!(
         "# {}\n\n{}\n\n{}",
         topic.title,
         topic.summary,
-        topic.markdown.trim_start()
+        topic.content(agent).trim_start()
     );
     match format {
         Format::Markdown => print!("{markdown}"),

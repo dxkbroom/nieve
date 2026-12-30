@@ -1,9 +1,8 @@
 mod list;
 mod search;
+mod show;
 
-use nieve_analysis::documentation::{self, Topic};
-
-use crate::report::documentation::{self as report, Format};
+use crate::report::documentation::{self as report, Format, Topic};
 
 /// Read or search the embedded Nieve language reference
 #[derive(usage_rs::Args)]
@@ -28,6 +27,9 @@ pub(super) struct Docs {
     /// Topic ID or short alias. Omit it to list topics.
     #[usage(value_enum)]
     topic: Option<TopicArg>,
+    /// Use the agent reference where available
+    #[usage(long, global)]
+    agent: bool,
     /// Output format
     #[usage(long, global, default = "terminal", value_enum)]
     format: Format,
@@ -39,15 +41,16 @@ pub(super) struct Docs {
 enum Commands {
     List(list::List),
     Search(search::Search),
+    Show(show::Show),
 }
 
 struct TopicArg(&'static Topic);
 
 impl usage_rs::spec::ValueEnum for TopicArg {
-    const CHOICES: &'static [&'static str] = documentation::TOPIC_NAMES;
+    const CHOICES: &'static [&'static str] = report::TOPIC_NAMES;
 
     fn from_choice(value: &str) -> Option<Self> {
-        documentation::find(value).map(Self)
+        report::find(value).map(Self)
     }
 }
 
@@ -55,8 +58,9 @@ impl Docs {
     pub(super) fn run(self) -> Result<(), String> {
         match (self.command, self.topic) {
             (Some(Commands::List(command)), None) => command.run(self.format),
-            (Some(Commands::Search(command)), None) => command.run(self.format),
-            (None, Some(topic)) => report::print(topic.0, self.format),
+            (Some(Commands::Search(command)), None) => command.run(self.format, self.agent),
+            (Some(Commands::Show(command)), None) => command.run(self.format, self.agent),
+            (None, Some(topic)) => report::print(topic.0, self.format, self.agent),
             (None, None) => report::list(self.format),
             (Some(_), Some(_)) => Err("specify either a topic or a docs subcommand".to_owned()),
         }
