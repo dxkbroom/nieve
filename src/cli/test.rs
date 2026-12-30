@@ -478,6 +478,8 @@ fn print_json(tests: &[DiscoveredTest], file_path: impl Fn(usize) -> String) -> 
             }
             object.insert("todo".into(), test.todo.into());
             object.insert("fails".into(), test.fails.into());
+            // Keep JSON stable when workspace dependencies enable serde_json/preserve_order.
+            object.sort_keys();
             object.into()
         })
         .collect();
