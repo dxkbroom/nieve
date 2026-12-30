@@ -104,3 +104,7 @@ pre code span.nv-parameter { color: var(--nv-parameter) !important; }
 .reference-alert-caution {
   --reference-alert: var(--nv-number);
 }
+
+.reference-code-line[data-highlighted-line] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}

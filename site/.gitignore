@@ -18,3 +18,6 @@ node_modules
 .source
 .generated
 content/docs
+
+content/reference
+content/agent

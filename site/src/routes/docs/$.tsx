@@ -1,7 +1,8 @@
 import { createFileRoute, notFound, redirect } from '@tanstack/react-router';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { createServerFn } from '@tanstack/react-start';
-import { docs, source } from '@/lib/source';
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
+import { agentDocs, docs, source } from '@/lib/source';
 import {
   DocsBody,
   DocsDescription,
@@ -13,7 +14,7 @@ import {
 import { baseOptions } from '@/lib/layout.shared';
 import { getPageImageUrl, gitConfig } from '@/lib/shared';
 import { useFumadocsLoader } from 'fumadocs-core/source/client';
-import { Suspense, use } from 'react';
+import { Suspense, use, useState } from 'react';
 import { relativeMarkdownLink } from '@/components/relative-link';
 import { getMDXComponents } from '@/components/mdx';
 
@@ -70,7 +71,13 @@ function Content({
   markdownUrl: string;
   slugs: string[];
 }) {
-  const page = docs.getPage(path);
+  const [agent, setAgent] = useState(false);
+  const [locations, setLocations] = useState(false);
+  const alternate = agentDocs.getPage(path);
+  const page = agent && alternate ? alternate : docs.getPage(path);
+  const exportUrl = alternate && agent ? markdownUrl + '?audience=agent' : markdownUrl;
+  const file = alternate ? path.replace(/^std\//, 'mdx/') : 'reference/' + path;
+  const githubUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/docs/${encodeURI(file)}`;
   if (!page) throw new Error(`unknown page: ${path}`);
 
   const { toc } = use(page.load());
@@ -80,16 +87,28 @@ function Content({
     <DocsPage toc={toc}>
       <DocsTitle>{page.title}</DocsTitle>
       <DocsDescription>{page.description}</DocsDescription>
-      <div className="flex flex-row gap-2 items-center border-b -mt-4 pb-6">
-        <MarkdownCopyButton markdownUrl={markdownUrl} />
-        <ViewOptionsPopover
-          markdownUrl={markdownUrl}
-          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/docs/reference/${encodeURI(path)}`}
-        />
+      <div className="flex flex-wrap gap-3 items-center border-b -mt-4 pb-6">
+        {alternate && (
+          <>
+            <button className="cursor-pointer text-sm underline" aria-pressed={agent} onClick={() => setAgent(!agent)}>
+              {agent ? 'Read human version' : 'Read agent version'}
+            </button>
+            <label className="text-sm">
+              <input type="checkbox" checked={locations} onChange={e => setLocations(e.target.checked)} /> Source lines
+            </label>
+          </>
+        )}
+        <MarkdownCopyButton key={exportUrl} markdownUrl={exportUrl} />
+        <ViewOptionsPopover markdownUrl={exportUrl} githubUrl={githubUrl} />
       </div>
       <DocsBody>
         <MDX
           components={getMDXComponents({
+            Tab,
+            Tabs,
+            SourceLine: ({ line }: { line: number }) => locations
+              ? <a className="text-xs" href={githubUrl + '#L' + line}>{file}:{line}</a>
+              : null,
             a: relativeMarkdownLink(slugs),
           })}
         />
@@ -104,7 +123,7 @@ function Page() {
   return (
     <DocsLayout {...baseOptions()} tree={pageTree}>
       <Suspense>
-        <Content path={path} markdownUrl={markdownUrl} slugs={slugs} />
+        <Content key={path} path={path} markdownUrl={markdownUrl} slugs={slugs} />
       </Suspense>
     </DocsLayout>
   );
