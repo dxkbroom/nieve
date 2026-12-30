@@ -224,7 +224,7 @@ mod tests {
         "#};
         let analyzed = Analyzed::package(
             &[
-                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/copo.nv", "#![project::copo(app)]"),
                 (
                     "/app/src/log.nv",
                     indoc! {r#"

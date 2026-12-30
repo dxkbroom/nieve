@@ -239,7 +239,7 @@ mod tests {
         assert!(page.blocks[1].audience == Audience::Agent);
         assert!(page.blocks[2].markdown.contains("fn listener_port()"));
         assert_eq!(page.blocks[3].viewer.as_ref().unwrap().highlights, [1, 3]);
-        assert!(page.blocks[4].markdown.contains("package.nv"));
+        assert!(page.blocks[4].markdown.contains("copo.nv"));
         assert!(
             page.blocks[5].markdown.contains("test.mdx:33:22"),
             "{}",

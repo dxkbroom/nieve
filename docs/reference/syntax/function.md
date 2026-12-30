@@ -9,7 +9,7 @@ Write `fn`, a name, parameters in parentheses, and `->` followed by the return t
 body's final expression supplies the result if it has no trailing semicolon. A body with no final
 expression has type `Unit`.
 
-Use `pub fn` to make the function available for import from other modules in the package.
+Use `pub fn` to make the function available for import from other modules in the copo.
 
 ## Example
 

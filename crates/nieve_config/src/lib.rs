@@ -1,7 +1,7 @@
 //! Load and validate `nieve.jsonc` / `nieve.json` project configuration.
 //!
 //! The file configures tools (lint, format, check, test, run, shell, lsp). Package identity stays
-//! in `package.nv`. Sections that no tool reads yet are still parsed and validated.
+//! in `copo.nv`. Sections that no tool reads yet are still parsed and validated.
 
 mod discover;
 mod error;

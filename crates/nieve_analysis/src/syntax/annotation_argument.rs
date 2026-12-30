@@ -318,7 +318,7 @@ mod tests {
         "#};
         let analyzed = Analyzed::package(
             &[
-                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/copo.nv", "#![project::copo(app)]"),
                 ("/app/src/main.nv", source),
                 ("/app/src/schema.nv", catalog),
             ],
@@ -369,7 +369,7 @@ mod tests {
         for (input, label, replacement) in cases {
             let analyzed = Analyzed::package(
                 &[
-                    ("/app/package.nv", "#![project::package(app)]"),
+                    ("/app/copo.nv", "#![project::copo(app)]"),
                     ("/app/src/main.nv", input),
                     ("/app/src/network/ports.nv", exports),
                 ],

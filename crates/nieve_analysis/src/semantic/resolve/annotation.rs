@@ -7,7 +7,7 @@ use crate::ast::{Annotation, AnnotationContent, AttributeDeclaration};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AttributeTarget {
-    Package,
+    Copo,
     Module,
     Function,
     FunctionType,
@@ -58,7 +58,7 @@ impl AttributeTarget {
 
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Package => "Package",
+            Self::Copo => "Copo",
             Self::Module => "Module",
             Self::Function => "Function",
             Self::FunctionType => "FunctionType",
@@ -516,7 +516,7 @@ fn check_uses(
             {
                 model.report(
                     Code::Annotation,
-                    "this package lacks the trusted permission required by the compiler attribute"
+                    "this copo lacks the trusted permission required by the compiler attribute"
                         .into(),
                     span.clone(),
                 );

@@ -188,7 +188,7 @@ fn parse_text(text: &str) -> Parse {
 pub enum PackageKind {
     /// The bundled `nv` package. Every other package depends on it implicitly.
     Bundled,
-    /// A package with a `package.nv` manifest.
+    /// A package with a `copo.nv` manifest.
     User,
     /// An on-disk copy of the bundled `nv` sources: the checkout that built this binary, or the
     /// read-only copy an editor opens from the language server's cache. It is analyzed as the
@@ -210,7 +210,7 @@ pub struct PackageData {
     pub root: VfsPath,
     #[returns(copy)]
     pub kind: PackageKind,
-    /// The `package.nv` file, read as an ordinary source file so unsaved edits apply.
+    /// The `copo.nv` file, read as an ordinary source file so unsaved edits apply.
     #[returns(copy)]
     pub manifest: Option<SourceFile>,
     /// The package's files under `src/` and `test/`, sorted by path.
@@ -261,7 +261,7 @@ pub struct HostPackage {
     pub modules: Vec<(String, SourceFile)>,
 }
 
-/// The host packages every user package and detached file can import without declaring a
+/// The host copos every user package and detached file can import without declaring a
 /// dependency. The bundled `nv` package does not see them.
 #[salsa::input(singleton, debug)]
 pub struct HostApi {
@@ -796,7 +796,7 @@ pub fn load_core(db: &mut dyn Db) -> SessionConfig {
         .collect();
     let manifest = SourceFile::parsed(
         db,
-        VfsPath::in_memory("<bundled nv>/package.nv"),
+        VfsPath::in_memory("<bundled nv>/copo.nv"),
         nieve_core_lib::MANIFEST.into(),
         Durability::HIGH,
     );

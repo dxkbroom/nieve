@@ -13,7 +13,7 @@ use crate::ast::{Annotation, AnnotationContent, Argument, Expr, Function};
 
 use super::{CallableKey, Db, FunctionId, ModuleId, bodies::infer_body, package_scope};
 
-/// A host-package operation's stable identity.
+/// A host-copo operation's stable identity.
 ///
 /// `name` comes from `#[host::op(name: "...", since: N)]`, or defaults to
 /// `<module-without-package>.<function>` when the attribute is absent.
@@ -103,7 +103,7 @@ pub fn module_host_calls<'db>(db: &'db dyn Db, module: ModuleId<'db>) -> Vec<Cal
     calls.into_iter().collect()
 }
 
-/// Every bodyless host-package operation visible to `package`, with stable [`HostOp`] identity.
+/// Every bodyless host-copo operation visible to `package`, with stable [`HostOp`] identity.
 #[salsa::tracked(returns(ref))]
 pub fn declared_ops(db: &dyn Db, package: super::PackageData) -> Vec<HostOp> {
     let scoped = package_scope(db, package);

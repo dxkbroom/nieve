@@ -30,12 +30,12 @@ use crate::report;
     exit_code(2, "Invalid invocation or analysis could not be completed")
 )]
 pub(super) struct Check {
-    /// Nieve source file, source directory, or package directory to check
+    /// Nieve source file, source directory, or copo directory to check
     file: PathBuf,
     /// Diagnostic output format
     #[usage(long, select, default = "text", choices("text", "json"))]
     format: String,
-    /// Directory of a host package: its `.nv` files declare what a host application provides,
+    /// Directory of a host copo: its `.nv` files declare what a host application provides,
     /// and scripts import them as `<directory name>::<module>`
     #[usage(long, value_name = "DIR")]
     host: Vec<PathBuf>,
@@ -45,7 +45,7 @@ pub(super) struct Check {
 struct Unit {
     /// The files to report, in output order.
     selected: Vec<PathBuf>,
-    /// The owning package root, or `None` for files outside any package.
+    /// The owning copo root, or `None` for files outside any copo.
     package: Option<PathBuf>,
     /// The identity of a detached unit.
     directory: PathBuf,
@@ -151,8 +151,8 @@ impl Check {
         })
     }
 
-    /// Decide what to analyze. A package directory checks the package; a source directory or a
-    /// file under a package's `src/` or `test/` is checked in that package's context; anything
+    /// Decide what to analyze. A copo directory checks the copo; a source directory or a
+    /// file under a copo's `src/` or `test/` is checked in that copo's context; anything
     /// else is a detached file or directory.
     fn unit(&self, directory: bool) -> Result<Unit, String> {
         let package = if directory {
@@ -181,7 +181,7 @@ impl Check {
         let selected = if directory {
             if !is_source_directory(parent).map_err(|error| path_error(parent, error))? {
                 return Err(format!(
-                    "{}: package source files must be under src/ or test/",
+                    "{}: copo source files must be under src/ or test/",
                     parent.display()
                 ));
             }

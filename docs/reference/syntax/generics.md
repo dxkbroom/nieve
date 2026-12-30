@@ -19,7 +19,7 @@ fn example() -> Vec<Int> {
 }
 ```
 
-The bundled package provides types including `Vec<T>`, `IndexSet<T>`, `IndexMap<K, V>`,
+The bundled copo provides types including `Vec<T>`, `IndexSet<T>`, `IndexMap<K, V>`,
 `Entry<K, V>`, `Option<T>`, and `Result<T, E>`. Type arguments can be nested. See
 [errors and outcomes](errors.md) for `Option`, `Result`, and `Report`.
 

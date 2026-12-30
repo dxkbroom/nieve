@@ -4,7 +4,7 @@ use std::{ffi::OsStr, path::Path};
 pub fn is_source_file(path: &Path) -> bool {
     path.extension() == Some(OsStr::new("nv"))
         && path.file_name() != Some(OsStr::new("workspace.nv"))
-        && path.file_name() != Some(OsStr::new("package.nv"))
+        && path.file_name() != Some(OsStr::new("copo.nv"))
 }
 
 #[cfg(test)]
@@ -16,7 +16,7 @@ mod tests {
     #[test]
     fn excludes_manifests() {
         assert!(is_source_file(Path::new("src/main.nv")));
-        assert!(!is_source_file(Path::new("package.nv")));
+        assert!(!is_source_file(Path::new("copo.nv")));
         assert!(!is_source_file(Path::new("ws/workspace.nv")));
         assert!(!is_source_file(Path::new("src/main.rs")));
     }

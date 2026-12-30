@@ -564,7 +564,7 @@ impl ScopeSchema {
                             .diagnostics
                             .push(
                                 Code::AttributeDeclaration.diagnostic(
-                                    "a scope effect declared in a package takes a `ModuleRef`"
+                                    "a scope effect declared in a copo takes a `ModuleRef`"
                                         .to_owned(),
                                     declaration.name.span.clone(),
                                 ),

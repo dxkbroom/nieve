@@ -74,14 +74,14 @@ struct UploadChunk {
 }
 ```
 
-Within a package, declare `pub struct` and import it with `types:` to use it from another module.
+Within a copo, declare `pub struct` and import it with `types:` to use it from another module.
 Custom initializers intended for callers in other modules also use `pub`.
 
 ## Field visibility
 
 A field is private to its declaring file unless it is marked `pub`. Same-file code can read and
 write private fields and mention them in memberwise construction and patterns. Another file that
-names a private field gets `nv::semantic::private_member`. There is no package-only tier: choose
+names a private field gets `nv::semantic::private_member`. There is no copo-only tier: choose
 `pub` or keep the field file-private.
 
 ```nieve

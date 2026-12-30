@@ -62,7 +62,7 @@ impl Analyzed {
     }
 
     /// The package at `root` in an in-memory tree of `files` (absolute path and text). A
-    /// directory with a `package.nv` is a package of the `.nv` files under its `src/` and
+    /// directory with a `copo.nv` is a package of the `.nv` files under its `src/` and
     /// `test/`; a directory with a `workspace.nv` is a workspace of the packages below it.
     pub(crate) fn package(files: &[(&str, &str)], root: &str) -> Self {
         let mut db = Database::default();
@@ -70,7 +70,7 @@ impl Analyzed {
         let directory = |path: &str| Path::new(path).parent().unwrap().to_owned();
         let roots: Vec<_> = files
             .iter()
-            .filter(|(path, _)| path.ends_with("/package.nv"))
+            .filter(|(path, _)| path.ends_with("/copo.nv"))
             .map(|(path, _)| directory(path))
             .collect();
         let packages: Vec<_> = roots
@@ -93,7 +93,7 @@ impl Analyzed {
                 sources.sort_by_key(|(path, _)| *path);
                 let manifest = files
                     .iter()
-                    .find(|(path, _)| Path::new(path) == package_root.join("package.nv"))
+                    .find(|(path, _)| Path::new(path) == package_root.join("copo.nv"))
                     .map(|(path, text)| file(&db, path, text));
                 PackageData::new(
                     &db,
@@ -128,7 +128,7 @@ impl Analyzed {
         let package = *packages
             .iter()
             .find(|package| package.root(&db).as_path() == Path::new(root))
-            .expect("a package.nv at the analyzed root");
+            .expect("a copo.nv at the analyzed root");
         config.set_packages(&mut db).to(packages);
         config.set_workspaces(&mut db).to(workspaces);
         Self { db, package }

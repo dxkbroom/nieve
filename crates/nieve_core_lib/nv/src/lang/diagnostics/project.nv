@@ -1,15 +1,15 @@
-// Diagnostics for package and workspace manifests.
+// Diagnostics for copo and workspace manifests.
 // The analyzer reports each one as `nv::project::<name>`.
 
-/// A package or workspace manifest directive is malformed.
+/// A copo or workspace manifest directive is malformed.
 #[diagnostic::level(.Error)]
 pub diagnostic annotation;
 
-/// Package dependencies form a cycle.
+/// Copo dependencies form a cycle.
 #[diagnostic::level(.Error)]
 pub diagnostic dependency_cycle;
 
-/// Two packages in one workspace use the same name.
+/// Two copos in one workspace use the same name.
 #[diagnostic::level(.Error)]
 pub diagnostic duplicate_package_name;
 
@@ -17,14 +17,14 @@ pub diagnostic duplicate_package_name;
 #[diagnostic::level(.Error)]
 pub diagnostic nested_workspace;
 
-/// A workspace member names a package outside the workspace directory.
+/// A workspace member names a copo outside the workspace directory.
 #[diagnostic::level(.Error)]
 pub diagnostic package_outside_workspace;
 
-/// A package uses the reserved name `nv`.
+/// A copo uses the reserved name `nv`.
 #[diagnostic::level(.Error)]
 pub diagnostic reserved_package_name;
 
-/// A dependency names a package that the workspace does not contain.
+/// A dependency names a copo that the workspace does not contain.
 #[diagnostic::level(.Error)]
 pub diagnostic unknown_dependency;

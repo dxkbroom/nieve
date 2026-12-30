@@ -12,7 +12,7 @@ use super::{Db, HostApi, PackageData, PackageKind, SessionConfig, SourceFile, Wo
 use crate::{Code, Diagnostic, ModuleOrigin, PackageOrigin};
 use nieve_syntax::{ProjectAnnotation, ProjectPermission};
 
-/// What a `package.nv` declares.
+/// What a `copo.nv` declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
     /// The declared name, or the root directory name when the manifest declares none.
@@ -48,7 +48,7 @@ pub fn package_manifest(db: &dyn Db, package: PackageData) -> Manifest {
             .as_path()
             .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("package")
+            .unwrap_or("copo")
             .to_owned()
     };
     let Some(file) = package.manifest(db) else {
@@ -67,7 +67,7 @@ pub fn package_manifest(db: &dyn Db, package: PackageData) -> Manifest {
     let mut requested_permissions = Vec::new();
     for annotation in parsed.project_annotations(text) {
         match annotation {
-            ProjectAnnotation::Package {
+            ProjectAnnotation::Copo {
                 name: argument,
                 span,
                 permissions,
@@ -176,7 +176,7 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
             report(
                 package.manifest(db),
                 Code::ProjectReservedPackageName.diagnostic(
-                    "the package name `nv` is reserved for the bundled package".to_owned(),
+                    "the copo name `nv` is reserved for the bundled copo".to_owned(),
                     manifest.name_span.clone().unwrap_or(0..0),
                 ),
             );
@@ -189,7 +189,7 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                 package.manifest(db),
                 Code::ProjectReservedPackageName.diagnostic(
                     format!(
-                        "the package name `{}` is taken by a package the host provides",
+                        "the copo name `{}` is taken by a copo the host provides",
                         manifest.name
                     ),
                     manifest.name_span.clone().unwrap_or(0..0),
@@ -227,12 +227,12 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                 None => {
                     let message = if containing.is_empty() {
                         format!(
-                            "`{}` cannot be resolved: `source: workspace()` needs this package to be in a workspace",
+                            "`{}` cannot be resolved: `source: workspace()` needs this copo to be in a workspace",
                             dependency.name
                         )
                     } else {
                         format!(
-                            "no package named `{}` in this package's workspace",
+                            "no copo named `{}` in this copo's workspace",
                             dependency.name
                         )
                     };
@@ -289,7 +289,7 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                     member.manifest(db),
                     Code::ProjectDuplicatePackageName.diagnostic(
                         format!(
-                            "another package in this workspace is also named `{name}`: {}",
+                            "another copo in this workspace is also named `{name}`: {}",
                             others.join(", ")
                         ),
                         package_manifest(db, member)
@@ -325,7 +325,7 @@ pub fn package_graph(db: &dyn Db, config: SessionConfig) -> PackageGraph {
                     member.manifest(db).or(inner.manifest(db)),
                     Code::ProjectPackageOutsideWorkspace.diagnostic(
                         format!(
-                            "package `{}` must be inside its workspace at {}",
+                            "copo `{}` must be inside its workspace at {}",
                             package_manifest(db, member).name,
                             root.display()
                         ),
@@ -400,7 +400,7 @@ pub struct PackageInputs {
 }
 
 /// The files of `package` and of everything it depends on, sorted by path, followed by the
-/// modules of the host packages (except for the bundled package) and the bundled `nv` modules.
+/// modules of the host copos (except for the bundled package) and the bundled `nv` modules.
 #[salsa::tracked(returns(ref))]
 pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
     let config = SessionConfig::get(db);
@@ -452,7 +452,7 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
             let modules = host.modules(db);
             let manifest = modules
                 .iter()
-                .find(|(module, _)| module == "package")
+                .find(|(module, _)| module == "copo")
                 .and_then(|(_, file)| {
                     host_manifest_permissions(db, *file, &name)
                         .map(|permissions| (*file, permissions))
@@ -496,7 +496,7 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
 /// order, each taken from the copy when it has a file at the module's relative path and from the
 /// compiled-in sources otherwise. Files of the copy that are not bundled modules are not read,
 /// because this binary has no module of that name. Like the bundled package itself, the copy
-/// sees no host packages and gets the permissions of the bundled manifest, not of its own.
+/// sees no host copos and gets the permissions of the bundled manifest, not of its own.
 fn bundled_copy_inputs(db: &dyn Db, package: PackageData, core: PackageData) -> PackageInputs {
     let root = package.root(db).as_path();
     let own: HashMap<_, _> = package
@@ -525,7 +525,7 @@ fn bundled_copy_inputs(db: &dyn Db, package: PackageData, core: PackageData) -> 
     }
 }
 
-/// Only the manifest of an explicitly registered host package may authorize its modules.
+/// Only the manifest of an explicitly registered host copo may authorize its modules.
 fn host_manifest_permissions(
     db: &dyn Db,
     file: SourceFile,
@@ -541,7 +541,7 @@ fn host_manifest_permissions(
     let mut packages = parsed
         .project_annotations(text)
         .filter_map(|annotation| match annotation {
-            ProjectAnnotation::Package {
+            ProjectAnnotation::Copo {
                 name, permissions, ..
             } => Some((name, permissions)),
             _ => None,

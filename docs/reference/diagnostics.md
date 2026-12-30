@@ -56,7 +56,7 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 - `nv::semantic::ambiguous_iteration` (error): A `for` loop subject has more than one applicable
   iteration implementation.
 - `nv::semantic::annotation` (error): An attribute is misplaced, repeated, or not permitted for this
-  package.
+  copo.
 - `nv::semantic::annotation_argument` (error): Attribute arguments do not match any signature of the
   attribute.
 - `nv::semantic::annotation_target` (error): An attribute is used on a target its declaration does
@@ -123,11 +123,11 @@ A code at level `error` reports a language error. Any other level marks a lint, 
   nearest lambda.
 - `nv::semantic::import_conflict` (error): An imported name is already in scope.
 - `nv::semantic::import_outside_package` (error): An import names a module that is not visible from
-  this package.
+  this copo.
 - `nv::semantic::inaccessible_initializer` (error): A type has no initializer accessible from this
   module.
 - `nv::semantic::inherent_impl` (error): Inherent methods are added to a type defined in another
-  package.
+  copo.
 - `nv::semantic::initializer_cycle` (error): Initializer delegation forms a cycle.
 - `nv::semantic::invalid_delegation` (error): `Self` delegation is used outside an initializer body.
 - `nv::semantic::invalid_field_construction` (error): `Self` field construction is used outside an
@@ -276,14 +276,14 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 
 ## `nv::project`
 
-- `nv::project::annotation` (error): A package or workspace manifest directive is malformed.
-- `nv::project::dependency_cycle` (error): Package dependencies form a cycle.
-- `nv::project::duplicate_package_name` (error): Two packages in one workspace use the same name.
+- `nv::project::annotation` (error): A copo or workspace manifest directive is malformed.
+- `nv::project::dependency_cycle` (error): Copo dependencies form a cycle.
+- `nv::project::duplicate_package_name` (error): Two copos in one workspace use the same name.
 - `nv::project::nested_workspace` (error): A workspace manifest appears inside another workspace.
-- `nv::project::package_outside_workspace` (error): A workspace member names a package outside the
+- `nv::project::copo_outside_workspace` (error): A workspace member names a copo outside the
   workspace directory.
-- `nv::project::reserved_package_name` (error): A package uses the reserved name `nv`.
-- `nv::project::unknown_dependency` (error): A dependency names a package that the workspace does
+- `nv::project::reserved_package_name` (error): A copo uses the reserved name `nv`.
+- `nv::project::unknown_dependency` (error): A dependency names a copo that the workspace does
   not contain.
 
 ## `nv::test`

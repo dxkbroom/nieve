@@ -3,14 +3,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// A package identified by a `package.nv` file and conventional source roots.
+/// A package identified by a `copo.nv` file and conventional source roots.
 pub struct Package {
     root: PathBuf,
 }
 
 impl Package {
     pub fn at(root: &Path) -> io::Result<Option<Self>> {
-        match fs::metadata(root.join("package.nv")) {
+        match fs::metadata(root.join("copo.nv")) {
             Ok(metadata) if metadata.is_file() => Ok(Some(Self {
                 root: root.to_owned(),
             })),

@@ -11,7 +11,7 @@ use std::{
 
 use nieve_session::{CallableKey, Host, RunValue};
 
-/// Implements the `sys` host package for one `nieve run` execution.
+/// Implements the `sys` host copo for one `nieve run` execution.
 pub(super) struct Process {
     pub(super) arguments: Vec<String>,
     pub(super) stdout: io::Stdout,

@@ -41,7 +41,7 @@ pub(super) fn check(
                 .filter(|alias| alias.text == RESERVED_ROOT)
             {
                 model.diagnostics.push(RESERVED_NAME.diagnostic(
-                    "`nv` is reserved for the bundled package",
+                    "`nv` is reserved for the bundled copo",
                     alias.span.clone(),
                 ));
             }

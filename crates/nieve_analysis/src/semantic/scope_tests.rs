@@ -31,7 +31,7 @@ const HANDLERS: &str = indoc! {r#"
 fn package(main: &str) -> Analyzed {
     Analyzed::package(
         &[
-            ("/app/package.nv", "#![project::package(app)]"),
+            ("/app/copo.nv", "#![project::copo(app)]"),
             ("/app/src/main.nv", main),
             ("/app/src/web.nv", WEB),
             ("/app/src/handlers.nv", HANDLERS),
@@ -96,7 +96,7 @@ fn a_package_import_checks_member_visibility() {
 fn struct_fields_are_private_outside_their_file() {
     let analyzed = Analyzed::package(
         &[
-            ("/app/package.nv", ""),
+            ("/app/copo.nv", ""),
             (
                 "/app/src/cell.nv",
                 indoc! {r#"
@@ -126,7 +126,7 @@ fn struct_fields_are_private_outside_their_file() {
 fn a_package_scope_rule_needs_a_module_and_a_selector() {
     let analyzed = Analyzed::package(
         &[
-            ("/app/package.nv", "#![project::package(app)]"),
+            ("/app/copo.nv", "#![project::copo(app)]"),
             (
                 "/app/src/main.nv",
                 indoc! {r#"

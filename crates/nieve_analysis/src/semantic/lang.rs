@@ -110,7 +110,7 @@ roles! {
     Prelude => "prelude",
     ProjectDependency => "project_dependency",
     ProjectName => "project_name",
-    ProjectPackage => "project_package",
+    ProjectCopo => "project_copo",
     Provide => "provide",
     ProvideOne => "provide_one",
     ProvidedBy => "provided_by",
@@ -548,7 +548,7 @@ pub(super) fn collect(
                 if !trusted {
                     model.report(
                         Code::LangItem,
-                        "this package lacks the trusted LangItems permission".into(),
+                        "this copo lacks the trusted LangItems permission".into(),
                         annotation.name.span.clone(),
                     );
                 } else if let Some(role) = role(annotation, model)

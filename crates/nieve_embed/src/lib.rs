@@ -3,7 +3,7 @@
 //! An [`Engine`] is what one embedding VM holds for analysis. The host registers
 //! [`HostPackage`]s: `.nv` modules under a name it chooses, whose bodyless functions the host
 //! implements. Then it loads scripts, checks them and asks which host functions each one can
-//! reach. Analysis is incremental: reloading one script or replacing one host package re-checks
+//! reach. Analysis is incremental: reloading one script or replacing one host copo re-checks
 //! only what depends on it. [`Engine::call`] runs a checked entry on FuseVM. The host
 //! implements bodyless operations synchronously through [`Host`].
 //!
@@ -123,7 +123,7 @@ impl Default for Engine {
 }
 
 impl Engine {
-    /// An engine with no host packages and no scripts.
+    /// An engine with no host copos and no scripts.
     pub fn new() -> Self {
         Self {
             session: Session::new(),
@@ -140,7 +140,7 @@ impl Engine {
         self.set_hosts(hosts)
     }
 
-    /// Remove the host package named `name`. Returns whether it was registered.
+    /// Remove the host copo named `name`. Returns whether it was registered.
     pub fn unregister_host(&mut self, name: &str) -> bool {
         let mut hosts = self.hosts.clone();
         if hosts.remove(name).is_none() {
@@ -296,7 +296,7 @@ impl Engine {
 /// A host function a script can reach.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HostCall {
-    /// The host package, such as `engine`.
+    /// The host copo, such as `engine`.
     pub package: String,
     /// The module path within the package, such as `world`.
     pub module: String,

@@ -422,7 +422,7 @@ pub(super) fn lsp_diagnostic(text: &str, diagnostic: &nieve_analysis::Diagnostic
 }
 
 pub(super) fn is_package_manifest(uri: &Uri) -> bool {
-    file_path(uri).is_some_and(|path| path.ends_with("package.nv"))
+    file_path(uri).is_some_and(|path| path.ends_with("copo.nv"))
 }
 
 fn file_path(uri: &Uri) -> Option<PathBuf> {

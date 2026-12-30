@@ -395,7 +395,7 @@ mod eligibility_tests {
             fn example() -> Unit {}
         "#;
         let manifest = r#"
-            #![project::package(app)]
+            #![project::copo(app)]
             #![project::dependency(library, source: workspace())]
         "#;
         let helper = r#"
@@ -407,9 +407,9 @@ mod eligibility_tests {
             let analysis = Analyzed::package(
                 &[
                     ("/ws/workspace.nv", ""),
-                    ("/ws/app/package.nv", manifest),
+                    ("/ws/app/copo.nv", manifest),
                     ("/ws/app/src/main.nv", main),
-                    ("/ws/library/package.nv", "#![project::package(library)]"),
+                    ("/ws/library/copo.nv", "#![project::copo(library)]"),
                     ("/ws/library/src/numbers.nv", helper),
                 ],
                 "/ws/app",

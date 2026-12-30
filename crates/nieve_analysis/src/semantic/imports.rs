@@ -352,7 +352,7 @@ mod tests {
 
         let analyzed = Analyzed::package(
             &[
-                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/copo.nv", "#![project::copo(app)]"),
                 (
                     "/app/src/main.nv",
                     indoc! {r#"
@@ -422,7 +422,7 @@ mod tests {
     fn imports_are_file_scoped_and_require_public_members() {
         let analyzed = Analyzed::package(
             &[
-                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/copo.nv", "#![project::copo(app)]"),
                 (
                     "/app/src/main.nv",
                     "#![scope::import(tools::names, members: [open, hidden, missing, clash])]
@@ -467,11 +467,11 @@ fn main() -> Int { square(3) }";
             let analyzed = Analyzed::package(
                 &[
                     ("/workspace/workspace.nv", ""),
-                    ("/workspace/packages/app/package.nv", app_manifest),
+                    ("/workspace/packages/app/copo.nv", app_manifest),
                     ("/workspace/packages/app/src/main.nv", app),
                     (
-                        "/workspace/packages/shapes/package.nv",
-                        "#![project::package(shapes)]",
+                        "/workspace/packages/shapes/copo.nv",
+                        "#![project::copo(shapes)]",
                     ),
                     ("/workspace/packages/shapes/src/area.nv", area),
                 ],
@@ -482,12 +482,12 @@ fn main() -> Int { square(3) }";
 
         assert!(
             codes(
-                "#![project::package(app)]
+                "#![project::copo(app)]
 #![project::dependency(shapes, source: workspace())]"
             )
             .is_empty()
         );
-        let undeclared = codes("#![project::package(app)]");
+        let undeclared = codes("#![project::copo(app)]");
         assert!(undeclared.contains(&Code::UnknownModule), "{undeclared:?}");
     }
 }

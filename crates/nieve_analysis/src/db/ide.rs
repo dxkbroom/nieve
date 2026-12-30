@@ -136,7 +136,7 @@ pub fn manifest_completions<'a>(
         source,
         offset,
         0,
-        Some(crate::semantic::AttributeTarget::Package),
+        Some(crate::semantic::AttributeTarget::Copo),
         || {
             let scoped = scoped();
             (&scoped.models[0], &scoped.scope)

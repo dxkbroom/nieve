@@ -33,7 +33,7 @@ pub struct StructId<'db> {
 }
 
 impl<'db> FunctionId<'db> {
-    /// The callable's position in the current package scope, or `None` if it no longer exists.
+    /// The callable's position in the current copo scope, or `None` if it no longer exists.
     pub(crate) fn position(self, db: &'db dyn Db) -> Option<usize> {
         package_scope(db, self.package(db))
             .keys

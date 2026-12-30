@@ -82,7 +82,7 @@ fn row(_ index: Int, _ name: String, _ ratio: Float) -> String {
 
 Each hole is a call of the `nv::op::interpolate` operation with the literal's builder as the
 receiver. The labels are the parameters of the overload the checker picks for the value's type, so
-a package adds its own labels by adding an overload. Nothing converts implicitly: a value needs an
+a copo adds its own labels by adding an overload. Nothing converts implicitly: a value needs an
 overload, which every `Display` type has. See [text types](/docs/syntax/text) for the bundled
 labels and for `Display` and `Debug`.
 

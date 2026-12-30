@@ -665,7 +665,7 @@ impl Modules {
 
     /// The diagnostic for an import of `path` from input `file` that does not resolve.
     ///
-    /// Inside a package, or when a loaded host package owns the path's first segment, the
+    /// Inside a package, or when a loaded host copo owns the path's first segment, the
     /// module simply does not exist. A file outside a package can only reach `nv` and host
     /// packages, so its message says that and names the two ways to make the import work.
     pub(super) fn unresolved_import(
@@ -680,20 +680,20 @@ impl Modules {
         }
         let message = if module.is_empty() {
             format!(
-                "cannot import `{path}`: this file is not in a package; add a `package.nv` to an \
-                 enclosing directory to import the package's modules"
+                "cannot import `{path}`: this file is not in a copo; add a `copo.nv` to an \
+                 enclosing directory to import the copo's modules"
             )
         } else {
             format!(
-                "cannot import `{path}`: this file is not in a package and no host package named \
-                 `{package}` is loaded; add a `package.nv` to an enclosing directory, or load the \
-                 host package that provides `{package}`"
+                "cannot import `{path}`: this file is not in a copo and no host copo named \
+                 `{package}` is loaded; add a `copo.nv` to an enclosing directory, or load the \
+                 host copo that provides `{package}`"
             )
         };
         Code::ImportOutsidePackage.diagnostic(message, span)
     }
 
-    /// Whether a loaded host package is named `name`.
+    /// Whether a loaded host copo is named `name`.
     fn host_package(&self, name: &str) -> bool {
         self.names
             .iter()
@@ -705,7 +705,7 @@ impl Modules {
             })
     }
 
-    /// Whether input `file` is a module of a host package.
+    /// Whether input `file` is a module of a host copo.
     pub(super) fn host_module(&self, file: usize) -> bool {
         self.host_files.get(file).copied().unwrap_or(false)
     }

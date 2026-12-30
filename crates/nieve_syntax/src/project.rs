@@ -67,7 +67,7 @@ pub(super) fn documentation(
 /// Information needed before module and type resolution can begin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectAnnotation {
-    Package {
+    Copo {
         name: String,
         span: Range<usize>,
         permissions: Vec<ProjectPermission>,
@@ -81,7 +81,7 @@ pub enum ProjectAnnotation {
 impl ProjectAnnotation {
     pub(super) fn into_parts(self) -> (&'static str, String, Range<usize>) {
         match self {
-            Self::Package { name, span, .. } => (schema::PACKAGE.name, name, span),
+            Self::Copo { name, span, .. } => (schema::COPO.name, name, span),
             Self::WorkspaceDependency { name, span } => (schema::DEPENDENCY.name, name, span),
         }
     }
@@ -268,7 +268,7 @@ pub(crate) fn directive(
     let Some(Some(Value::Name(name, span))) = values.next() else {
         return Some(fail(
             path.byte_range(),
-            "expected a package name".to_owned(),
+            "expected a copo name".to_owned(),
         ));
     };
     if attribute.name == schema::DEPENDENCY.name {
@@ -314,7 +314,7 @@ pub(crate) fn directive(
             _ => Vec::new(),
         })
         .unwrap_or_default();
-    Some(Ok(ProjectAnnotation::Package {
+    Some(Ok(ProjectAnnotation::Copo {
         name,
         span,
         permissions,
@@ -331,7 +331,7 @@ fn bind(
 ) -> Result<Vec<Option<Value>>, (Range<usize>, String)> {
     let mut values: Vec<Option<Value>> = attribute.parameters.iter().map(|_| None).collect();
     let Some(list) = node.child_by_field_name("arguments") else {
-        return Err((path.byte_range(), "expected a package name".to_owned()));
+        return Err((path.byte_range(), "expected a copo name".to_owned()));
     };
     let mut cursor = list.walk();
     let mut positional = attribute
