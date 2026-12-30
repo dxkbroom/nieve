@@ -1,0 +1,26 @@
+---
+id: nv::control::try_report
+title: try_report
+description: Keep a typed error inside a report when an action fails.
+aliases: [try_report]
+---
+
+import { declaration, files } from 'nieve:docs'
+
+<Signature value={declaration('try_report')} />
+
+<Human>
+
+The read below fails. The caller receives an error containing a report and can decide where to handle it. Use `try` if you only need the error value.
+
+</Human>
+
+<Agent>
+
+The action runs exactly once. The error type becomes `Report<E>` inside `Result`. Preserve the other effects of the callback. Keep the throwing call inside the block.
+
+</Agent>
+
+<CodeView title="Keeping a report" files={files('try_report')} active="src/main.nv" />
+
+<Related topics={['try', 'throw']} />

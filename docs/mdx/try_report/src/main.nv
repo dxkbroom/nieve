@@ -1,0 +1,7 @@
+fn read() -> String throws String {
+    throw("missing")
+}
+
+fn load() -> Result<String, Report<String>> {
+    try_report { read() }
+}

@@ -1,0 +1,24 @@
+---
+id: nv::outcome::Option::unwrap_or
+title: unwrap_or and unwrap_or_else
+description: Choose between an eager default and a callback that runs only when needed.
+aliases: [unwrap_or, unwrap_or_else]
+---
+
+import { files } from 'nieve:docs'
+
+<Human>
+
+Use `name.unwrap_or("guest")` for a cheap default. In `name.unwrap_or(load())` the lookup runs even when a name exists. Pass `load` to `unwrap_or_else` to skip that work.
+
+</Human>
+
+<Agent>
+
+Both methods return the payload type. `unwrap_or` evaluates the default first. `Option.unwrap_or_else` takes a zero-argument function. `Result.unwrap_or_else` passes the error to its callback.
+
+</Agent>
+
+<CodeView title="Choosing a fallback" files={files('unwrap_or')} active="src/main.nv" />
+
+<Related topics={['option', 'result', 'deferred']} />

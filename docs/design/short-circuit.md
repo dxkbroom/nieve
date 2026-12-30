@@ -8,7 +8,7 @@ or(not(is<String>(x)), accepts_string(x))
 ```
 
 Both right sides should see a string if the left test refers to the same stable value. Today
-[function contracts](../reference/syntax/function.md#contracts) can describe a returned outcome.
+[function contracts](../reference/syntax/contract.md) can describe a returned outcome.
 Here we need evidence **before** the enclosing call returns.
 
 ## Two approaches to try

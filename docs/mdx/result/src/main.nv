@@ -1,0 +1,6 @@
+fn message(_ outcome: Result<String, String>) -> String {
+    match outcome {
+        .Ok(value) -> value,
+        .Err(error) -> error,
+    }
+}

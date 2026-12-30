@@ -1,0 +1,9 @@
+fn load() -> String { "guest" }
+
+fn name(_ input: Option<String>) -> String {
+    input.unwrap_or_else(load)
+}
+
+fn recover(_ input: Result<String, String>) -> String {
+    input.unwrap_or_else({ error -> error })
+}

@@ -1,0 +1,6 @@
+fn label(_ name: Option<String>) -> String {
+    match name {
+        .Some(value) -> value,
+        .None -> "anonymous",
+    }
+}
