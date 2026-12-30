@@ -2,7 +2,7 @@
 id: nv::host::operations
 aliases: [host::op, host operation, required_ops]
 title: Host operations
-description: Declare stable host-copo operations and fail missing implementations at start.
+description: Declare host operations and check for missing implementations before a script runs.
 ---
 
 A **host operation** is a bodyless function in a host copo. Its signature is the contract the
@@ -28,7 +28,7 @@ implemented list. Any missing name fails the start with exit status **69**
 
 `host::resource` marks an opaque host-owned struct type for later resource handles.
 
-## `nieve run` sys copos
+## The `sys` copo
 
 The CLI host implements call-kind operations in `sys::io`, `sys::env`, `sys::fs`,
 `sys::process`, `sys::time`, `sys::random`, `sys::term` and `sys::permissions`. Environment

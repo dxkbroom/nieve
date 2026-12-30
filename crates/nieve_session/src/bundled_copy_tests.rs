@@ -243,3 +243,39 @@ fn a_user_package_called_nv_keeps_its_errors_even_at_the_checkout_layout() {
     );
     fs::remove_dir_all(root.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn shipped_host_copos_are_editable_workspace_members() {
+    let root = checkout().parent().unwrap().to_owned();
+    let mut session = Session::new();
+    session.load_workspace(&root).unwrap();
+    for (name, module) in [("sys", "env"), ("cli", "api")] {
+        let directory = root.join(name);
+        let copo = session
+            .package(&VfsPath::canonical(&directory).unwrap())
+            .unwrap();
+        let snapshot = session.snapshot();
+        assert_eq!(codes(&snapshot, copo), []);
+        assert!(project_codes(&snapshot, copo).is_empty());
+        let host = super::HostPackageSource::read_directory(&directory).unwrap();
+        assert_eq!(host.name, name);
+        assert!(host.modules.iter().any(|m| m.path == module));
+        assert!(host.modules.iter().all(|m| !m.path.starts_with("src::")));
+    }
+}
+
+#[test]
+fn a_copo_named_sys_cannot_declare_host_functions_by_name() {
+    let root = scratch("user-sys").join("sys");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("copo.nv"), "#![project::copo(sys)]").unwrap();
+    fs::write(root.join("src/env.nv"), "pub fn args() -> List<String>;").unwrap();
+    let mut session = Session::new();
+    let copo = session.load_package(&root).unwrap();
+    assert!(
+        codes(&session.snapshot(), copo)
+            .iter()
+            .any(|(_, code)| *code == "nv::semantic::invalid_intrinsic")
+    );
+    fs::remove_dir_all(root.parent().unwrap()).unwrap();
+}

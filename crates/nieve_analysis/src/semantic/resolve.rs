@@ -1169,8 +1169,7 @@ pub(crate) fn analyze_scope(
                 _ => {
                     models[file].report(
                         Code::InherentImpl,
-                        "inherent methods can only be added to a type defined in this copo"
-                            .into(),
+                        "inherent methods can only be added to a type defined in this copo".into(),
                         name.span.clone(),
                     );
                     continue;

@@ -62,7 +62,7 @@ fn main() {
 fn manifest_schema(out: &std::path::Path) {
     use tree_sitter::{Node, Parser};
 
-    let path = "../nieve_core_lib/nv/src/lang/project.nv";
+    let path = "../../copos/nv/src/lang/project.nv";
     println!("cargo:rerun-if-changed={path}");
     let source = fs::read_to_string(path).expect("read the manifest declarations");
     let mut parser = Parser::new();

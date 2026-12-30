@@ -423,6 +423,25 @@ pub fn package_inputs(db: &dyn Db, package: PackageData) -> PackageInputs {
             }
             let manifest = package_manifest(db, member);
             let root = member.root(db).as_path();
+            // When editing a shipped host copo, check its own files as host
+            // declarations. Never inherit compiler permissions from this path.
+            if member == package
+                && nieve_core_lib::HOST_ROOTS
+                    .iter()
+                    .any(|&(name, path)| manifest.name == name && root == Path::new(path))
+            {
+                let name: Arc<str> = manifest.name.as_str().into();
+                for &file in member.files(db) {
+                    files.push((
+                        file,
+                        ModuleOrigin::Host {
+                            package: name.clone(),
+                            module: module_path(root, file.path(db).as_path()),
+                        },
+                    ));
+                }
+                continue;
+            }
             let origin = Arc::new(PackageOrigin {
                 root: root.to_owned(),
                 name: manifest.name.clone(),

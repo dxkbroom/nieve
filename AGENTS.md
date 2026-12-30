@@ -17,7 +17,7 @@ The build generates a Tree-sitter parser locally.
 
 ## Changing the language
 
-- Check existing behavior against the bundled declarations in `crates/nieve_core_lib/nv/src/`,
+- Check existing behavior against the bundled declarations in `copos/nv/src/`,
   the example corpus and a focused probe. The CLI and site publish shipped behavior.
 - Keep the grammar in `crates/tree-sitter-nieve` and lower to owned syntax with byte spans in
   `nieve_syntax`. Share semantics in `nieve_analysis`. Keep disk access out of semantic queries.
@@ -29,7 +29,7 @@ The build generates a Tree-sitter parser locally.
   valid file and one code per invalid file, named for its suffix. Use packages for cross-file
   behavior. Write multiline Nieve in Rust with raw `indoc!` or `formatdoc!` strings.
 - Declare `nv::domain::name` diagnostics with `///` docs and a level under
-  `crates/nieve_core_lib/nv/src/lang/diagnostics/`. Report generated `Code` variants.
+  `copos/nv/src/lang/diagnostics/`. Report generated `Code` variants.
   Regenerate the catalog with `NIEVE_BLESS=1 cargo test -p nieve_analysis diagnostics_reference`.
   Use `#[diagnostic::expect(...)]` for intentional diagnostics in checked examples.
 

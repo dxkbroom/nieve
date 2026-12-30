@@ -9,6 +9,9 @@ A **copo** is a Nieve package. Declare its name in `copo.nv` with `project::copo
 dependency refers to the declared name. When the declaration is omitted, Nieve uses the copo
 directory's name.
 
+A workspace has a `workspace.nv` marker and one directory per copo. Each copo keeps its
+modules under `src/`. For example, `sys/src/env.nv` defines `sys::env`.
+
 ## Example
 
 ```nieve

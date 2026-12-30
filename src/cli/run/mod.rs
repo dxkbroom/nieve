@@ -23,18 +23,21 @@ use self::sys_host::Process;
 /// `sys::fs`, `sys::process`, `sys::time`, `sys::random`, `sys::term`, `sys::permissions` and
 /// `sys::signal`; this command implements their bodyless functions (except `signal.signals`).
 const SYS_MODULES: [(&str, &str); 9] = [
-    ("env", include_str!("sys/env.nv")),
-    ("fs", include_str!("sys/fs.nv")),
-    ("io", include_str!("sys/io.nv")),
-    ("permissions", include_str!("sys/permissions.nv")),
-    ("process", include_str!("sys/process.nv")),
-    ("random", include_str!("sys/random.nv")),
-    ("signal", include_str!("sys/signal.nv")),
-    ("term", include_str!("sys/term.nv")),
-    ("time", include_str!("sys/time.nv")),
+    ("env", include_str!("../../../copos/sys/src/env.nv")),
+    ("fs", include_str!("../../../copos/sys/src/fs.nv")),
+    ("io", include_str!("../../../copos/sys/src/io.nv")),
+    (
+        "permissions",
+        include_str!("../../../copos/sys/src/permissions.nv"),
+    ),
+    ("process", include_str!("../../../copos/sys/src/process.nv")),
+    ("random", include_str!("../../../copos/sys/src/random.nv")),
+    ("signal", include_str!("../../../copos/sys/src/signal.nv")),
+    ("term", include_str!("../../../copos/sys/src/term.nv")),
+    ("time", include_str!("../../../copos/sys/src/time.nv")),
 ];
 
-const CLI_MODULES: [(&str, &str); 1] = [("api", include_str!("cli/api.nv"))];
+const CLI_MODULES: [(&str, &str); 1] = [("api", include_str!("../../../copos/cli/src/api.nv"))];
 
 #[derive(usage_rs::Args)]
 #[usage(
@@ -173,10 +176,7 @@ fn resolve_run_file(file: Option<&Path>, bin: Option<&str>) -> Result<PathBuf, S
         if main.is_file() {
             return Ok(main);
         }
-        return Err(format!(
-            "copo binary needs {}/src/main.nv",
-            root.display()
-        ));
+        return Err(format!("copo binary needs {}/src/main.nv", root.display()));
     }
     let main = Path::new("src/main.nv");
     if main.is_file() {

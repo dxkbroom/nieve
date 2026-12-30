@@ -280,11 +280,11 @@ A code at level `error` reports a language error. Any other level marks a lint, 
 - `nv::project::dependency_cycle` (error): Copo dependencies form a cycle.
 - `nv::project::duplicate_package_name` (error): Two copos in one workspace use the same name.
 - `nv::project::nested_workspace` (error): A workspace manifest appears inside another workspace.
-- `nv::project::copo_outside_workspace` (error): A workspace member names a copo outside the
+- `nv::project::package_outside_workspace` (error): A workspace member names a copo outside the
   workspace directory.
 - `nv::project::reserved_package_name` (error): A copo uses the reserved name `nv`.
-- `nv::project::unknown_dependency` (error): A dependency names a copo that the workspace does
-  not contain.
+- `nv::project::unknown_dependency` (error): A dependency names a copo that the workspace does not
+  contain.
 
 ## `nv::test`
 

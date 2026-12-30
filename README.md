@@ -1,7 +1,7 @@
 # Nieve
 
 Nieve is a statically checked language for writing scripts and embedding them in Rust applications.
-The CLI supplies a `sys` package for scripts. An embedding application chooses which host operations
+The CLI supplies the [`sys` copo](copos/sys) for scripts. An embedding application chooses which host operations
 its scripts can call.
 
 Nieve is in early development. Expect breaking changes.

@@ -562,13 +562,10 @@ impl ScopeSchema {
                     Ok(rule) if rule.source == Source::CodeObject => {
                         added[file]
                             .diagnostics
-                            .push(
-                                Code::AttributeDeclaration.diagnostic(
-                                    "a scope effect declared in a copo takes a `ModuleRef`"
-                                        .to_owned(),
-                                    declaration.name.span.clone(),
-                                ),
-                            )
+                            .push(Code::AttributeDeclaration.diagnostic(
+                                "a scope effect declared in a copo takes a `ModuleRef`".to_owned(),
+                                declaration.name.span.clone(),
+                            ))
                     }
                     Ok(rule) => {
                         let index = self.rules.len();

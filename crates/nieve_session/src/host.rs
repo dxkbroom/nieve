@@ -63,8 +63,8 @@ impl HostPackageSource {
             .collect()
     }
 
-    /// Read every `.nv` file below `directory` as a host copo named after the directory.
-    /// A file's module path is its path below `directory` without the extension, with `::`
+    /// Read a host copo named after its directory. A copo with a manifest uses `src/` as its module root.
+    /// A file's module path is its path below the module root without the extension, with `::`
     /// between directories, so `world/entities.nv` is module `world::entities`.
     pub fn read_directory(directory: &Path) -> io::Result<Self> {
         let with_path = |error: io::Error| {
@@ -82,12 +82,22 @@ impl HostPackageSource {
             })?
             .to_owned();
         let mut files = Vec::new();
-        collect_sources(&canonical, &mut files)?;
+        // A copo exposes modules under src/. Plain host descriptor directories
+        // retain their root-relative module paths.
+        let manifest = canonical.join("copo.nv");
+        let src = canonical.join("src");
+        let base = if manifest.is_file() && src.is_dir() {
+            files.push(manifest.clone());
+            &src
+        } else {
+            &canonical
+        };
+        collect_sources(base, &mut files)?;
         files.sort();
         let modules = files
             .into_iter()
             .map(|file| {
-                let relative = file.strip_prefix(&canonical).expect("found below the root");
+                let relative = file.strip_prefix(base).unwrap_or(Path::new("copo.nv"));
                 let path = relative
                     .with_extension("")
                     .components()

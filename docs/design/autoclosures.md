@@ -42,7 +42,7 @@ binding to preserve its effects.
 
 ## Which methods survive?
 
-Compare the actual [outcome declarations](../../crates/nieve_core_lib/nv/src/outcome.nv).
+Compare the actual [outcome declarations](../../copos/nv/src/outcome.nv).
 
 | Today | Experiment |
 | --- | --- |

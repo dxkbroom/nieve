@@ -1,7 +1,7 @@
 {
   "root": true,
   "hosts": {
-    "sys": "../../src/cli/run/sys",
-    "cli": "../../src/cli/run/cli"
+    "sys": "../../copos/sys",
+    "cli": "../../copos/cli"
   }
 }
