@@ -43,3 +43,6 @@ operand runs at most once, in order, and only after every earlier operand permit
 
 First compare the accepted programs and diagnostics for a built-in rule and a verified library
 declaration. If both handle these cases, try a non-Boolean guard before designing a proof language.
+
+Further reading —
+[How much evidence does a branch carry?](../inspirations/language.md#how-much-evidence-does-a-branch-carry)

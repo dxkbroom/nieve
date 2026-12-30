@@ -17,3 +17,6 @@ and editor all need to agree which bytes belong to SQL and which belong to Nieve
 
 A useful first experiment is a diagnostic and a safe rename through one escaped literal. Keep the
 provider API, macro expansion order and compile-time execution permissions open until that works.
+
+Further reading —
+[Where should a diagnostic point?](../inspirations/tools.md#where-should-a-diagnostic-point)

@@ -16,3 +16,6 @@ and a case that could change our minds. Mark speculative code clearly.
 
 Treat every sketch as revisable. Check the implementation before relying on a claim. Readers of
 the site and `nieve docs` should see shipping behavior. Keep proposals out of both.
+
+Keep reusable comparisons and sources in [Inspirations](../inspirations/README.md). Link to
+the relevant question from a sketch so the source can survive the sketch's retirement.

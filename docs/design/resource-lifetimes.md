@@ -20,3 +20,5 @@ handle after revocation. Decide where authority is checked before choosing a con
 A factory can return immediately while its finalizer needs a service later. Should the factory's
 signature expose that future obligation or capture the service now? Compare the lifetime of
 the captured service with the lifetime of the resource. A deadline during cleanup is the hard case.
+
+Further reading — [Who releases the resource?](../inspirations/runtime.md#who-releases-the-resource)
