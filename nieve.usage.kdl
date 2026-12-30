@@ -187,9 +187,6 @@ cmd docs help="Read the embedded Nieve language reference" {
         }
     }
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg "[TOPIC]" help="Topic ID or short alias. Omit it to list topics." {
-        choices nv::diagnostics diagnostics "diagnostic codes" nv::host::operations host::op "host operation" required_ops nv::lsp::code_action "code action" "code actions" quickfix refactor nv::lsp::hover hover nv::syntax::attribute attribute attributes meta::targets nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::composition composition partial hole holes nv::syntax::defer defer cleanup nv::syntax::dependency project::dependency nv::syntax::documentation documentation doc meta::doc nv::syntax::enum enum nv::syntax::errors errors throw throws never option result report nv::syntax::function function fn nv::syntax::generics generics type_arguments nv::syntax::lambda lambda lambdas trailing-lambda nv::syntax::lang_item lang_items compiler::lang nv::syntax::let let nv::syntax::lint lint lints lint::allow lint::warn lint::deny LintRef diagnostic diagnostic::level "nieve lint" nv::syntax::loops loop loops while for nv::syntax::match match nv::syntax::methods methods impl inherent nv::syntax::mutation mutation writable-place var-self nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::package project::package nv::syntax::parameter parameter nv::syntax::patterns pattern patterns nv::syntax::pipeline pipeline pipelines pipe nv::syntax::requirements requirement requires requirements nv::syntax::string string strings interpolation raw multiline char bytes nv::syntax::struct struct nv::syntax::test test fixture each nv::test "nieve test" assert assert_eq assert_ne check check_eq check_ne fail expect_throws nv::syntax::text text grapheme display debug string-builder formatting nv::syntax::traits trait traits effects suspend when nv::control::try try
-    }
     cmd list help="List reference topics" {
         flag "-h --help" help="Print help" action=help builtin=#true
         example "nieve docs list --format json" help="Read the topic index as JSON"
@@ -207,8 +204,8 @@ cmd docs help="Read the embedded Nieve language reference" {
         example "nieve docs show try --agent" help="Read the agent view of try"
     }
     example "nieve docs" help="List available reference topics"
-    example "nieve docs function" help="Read how to declare a function"
-    example "nieve docs nv::syntax::parameter --format markdown" help="Export the topic as Markdown"
+    example "nieve docs show function" help="Read how to declare a function"
+    example "nieve docs show nv::syntax::parameter --format markdown" help="Export the topic as Markdown"
     output terminal help="Formatted text with color in a terminal" default=#true
     output markdown media_type="text/markdown" help="Portable Markdown"
     output json media_type="application/json" framing=json help="Structured reference content or matches"

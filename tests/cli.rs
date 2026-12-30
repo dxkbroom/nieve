@@ -924,7 +924,7 @@ fn docs_list_read_and_complete_embedded_topics() {
         "--shell",
         "zsh",
         "--line",
-        "nieve docs nv::syntax::",
+        "nieve docs show nv::syntax::",
     ]);
     assert!(completion.status.success(), "{completion:?}");
     let completions = String::from_utf8(completion.stdout).unwrap();
@@ -939,13 +939,14 @@ fn docs_list_read_and_complete_embedded_topics() {
             listing.contains(&topic) && completions.contains(&topic),
             "{topic}"
         );
-        let page = nieve(&["docs", &topic]);
-        let short = nieve(&["docs", alias]);
+        let page = nieve(&["docs", "show", &topic]);
+        let short = nieve(&["docs", "show", alias]);
         assert!(page.status.success() && short.status.success());
         assert_eq!(page.stdout, short.stdout);
         assert!(String::from_utf8_lossy(&page.stdout).contains(example));
     }
-    assert_eq!(nieve(&["docs", "unknown"]).status.code(), Some(2));
+    assert_eq!(nieve(&["docs", "function"]).status.code(), Some(2));
+    assert_eq!(nieve(&["docs", "show", "unknown"]).status.code(), Some(2));
 }
 
 #[test]
@@ -1003,7 +1004,7 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
         ),
     ];
     for (topic, roles) in expected {
-        let output = nieve(&["docs", topic, "--format", "json"]);
+        let output = nieve(&["docs", "show", topic, "--format", "json"]);
         assert!(output.status.success(), "{output:?}");
         let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         let lines = page["lines"].as_array().unwrap();
@@ -1019,7 +1020,7 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
             );
         }
     }
-    let map_page = nieve(&["docs", "map", "--format", "json"]);
+    let map_page = nieve(&["docs", "show", "map", "--format", "json"]);
     assert!(map_page.status.success(), "{map_page:?}");
     let page: serde_json::Value = serde_json::from_slice(&map_page.stdout).unwrap();
     let line = page["lines"]
@@ -1042,13 +1043,13 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
         .collect();
     assert_eq!(inline, ["[element, element]", "[key: value]"]);
 
-    let output = nieve(&["docs", "function"]);
+    let output = nieve(&["docs", "show", "function"]);
     assert!(output.status.success());
     let rendered = String::from_utf8(output.stdout).unwrap();
     assert!(rendered.contains("╭─ Note") && rendered.contains("┌ identity.nv"));
     assert!(!rendered.contains("```nieve") && !rendered.contains('\x1b'));
 
-    let output = nieve(&["docs", "function", "--format", "markdown"]);
+    let output = nieve(&["docs", "show", "function", "--format", "markdown"]);
     assert!(output.status.success());
     let markdown = String::from_utf8(output.stdout).unwrap();
     assert!(markdown.starts_with("# Function declarations\n"));
