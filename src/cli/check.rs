@@ -30,7 +30,7 @@ use crate::report;
     exit_code(2, "Invalid invocation or analysis could not be completed")
 )]
 pub(super) struct Check {
-    /// Nieve source file, source directory, or copo directory to check
+    /// Nieve source file, source directory, copo, or workspace to check
     file: PathBuf,
     /// Diagnostic output format
     #[usage(long, select, default = "text", choices("text", "json"))]
@@ -54,43 +54,81 @@ struct Unit {
 impl Check {
     pub(super) fn run(self) -> Result<ExitCode, String> {
         let directory = self.file.is_dir();
-        let unit = self.unit(directory)?;
-        let mut session = Session::with_vfs(Box::new(super::run::shebang::ShebangVfs::std()));
-        let hosts = if self.host.is_empty() {
-            match &unit.package {
-                Some(root) => HostPackageSource::read_configured(root)?,
-                None => Vec::new(),
-            }
+        let workspace = if directory && self.file.join("workspace.nv").is_file() {
+            Some(self.file.as_path())
+        } else if self.file.ends_with("workspace.nv") && self.file.is_file() {
+            Some(parent_directory(&self.file))
         } else {
-            self.host
+            None
+        };
+        let mut session = Session::with_vfs(Box::new(super::run::shebang::ShebangVfs::std()));
+        if !self.host.is_empty() {
+            let hosts = self
+                .host
                 .iter()
                 .map(|directory| HostPackageSource::read_directory(directory))
                 .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| error.to_string())?
-        };
-        let package = match &unit.package {
-            Some(root) => session.load_package(root).and_then(|package| {
-                session.include_files(package, &unit.selected)?;
-                Ok(package)
-            }),
-            None => session.load_detached(&unit.directory, &unit.selected),
+                .map_err(|error| error.to_string())?;
+            session
+                .set_host_api(hosts)
+                .map_err(|error| error.to_string())?;
         }
-        .map_err(|error| error.to_string())?;
-        if self.host.is_empty() && unit.package.is_some() {
-            session.set_package_host_api(package, hosts)
+        let mut selected = Vec::new();
+        let mut members = Vec::new();
+        let single = if let Some(root) = workspace {
+            let workspace = session
+                .load_workspace(root)
+                .map_err(|error| path_error(root, error))?;
+            members = session.workspace_members(workspace);
+            None
         } else {
-            session.set_host_api(hosts)
+            let unit = self.unit(directory)?;
+            let package = match unit.package {
+                Some(root) => {
+                    let package = session
+                        .load_package(&root)
+                        .map_err(|error| path_error(&root, error))?;
+                    session
+                        .include_files(package, &unit.selected)
+                        .map_err(|error| path_error(&root, error))?;
+                    members.push((package, root));
+                    package
+                }
+                None => session
+                    .load_detached(&unit.directory, &unit.selected)
+                    .map_err(|error| error.to_string())?,
+            };
+            for path in unit.selected {
+                let file = session
+                    .load_file(&path)
+                    .map_err(|error| path_error(&path, error))?;
+                selected.push((package, file));
+            }
+            Some(package)
+        };
+        if self.host.is_empty() {
+            for (member, root) in &members {
+                session
+                    .set_package_host_api(*member, HostPackageSource::read_configured(root)?)
+                    .map_err(|error| error.to_string())?;
+            }
         }
-        .map_err(|error| error.to_string())?;
-        let selected = unit
-            .selected
-            .iter()
-            .map(|path| session.load_file(path).map(|file| (path, file)))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?;
         let snapshot = session.snapshot();
+        let project = if let Some(package) = single {
+            snapshot.project_diagnostics(package).map_err(cancelled)?
+        } else {
+            for (member, _) in members {
+                selected.extend(
+                    snapshot
+                        .package_files(member)
+                        .iter()
+                        .map(|&file| (member, file)),
+                );
+            }
+            snapshot.graph().map_err(cancelled)?.diagnostics().to_vec()
+        };
         let mut reports = Vec::new();
-        for diagnostic in snapshot.project_diagnostics(package).map_err(cancelled)? {
+        for diagnostic in project {
             let file = diagnostic.file;
             reports.push(CheckedSource {
                 path: snapshot.path(file).as_path().to_owned(),
@@ -105,7 +143,7 @@ impl Check {
                 true
             }
         });
-        for (path, file) in selected {
+        for (package, file) in selected {
             let diagnostics = snapshot
                 .diagnostics(package, file)
                 .map_err(cancelled)?
@@ -114,8 +152,8 @@ impl Check {
                 continue;
             }
             reports.push(CheckedSource {
-                path: if directory {
-                    path.clone()
+                path: if directory || workspace.is_some() {
+                    snapshot.path(file).as_path().to_owned()
                 } else {
                     self.file.clone()
                 },

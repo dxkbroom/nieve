@@ -34,7 +34,7 @@ impl Session {
         Ok(package)
     }
 
-    /// Load the workspace at `root` with its member packages: directories under `packages/` or
+    /// Load the workspace at `root` with its member packages: directories under `copos/`, `packages/` or
     /// directly under the root that contain a `copo.nv`. A workspace inside another workspace
     /// loads the outer one as well, so the nesting is reported.
     pub fn load_workspace(&mut self, root: &Path) -> io::Result<WorkspaceData> {
@@ -63,6 +63,14 @@ impl Session {
             self.load_workspace(outer)?;
         }
         Ok(workspace)
+    }
+
+    /// Workspace members in deterministic root order, with their configuration roots.
+    pub fn workspace_members(&self, workspace: WorkspaceData) -> Vec<(PackageData, PathBuf)> {
+        nieve_analysis::db::workspace_packages(&self.db, workspace)
+            .iter()
+            .map(|&member| (member, member.root(&self.db).as_path().to_owned()))
+            .collect()
     }
 
     fn read_package(&mut self, root: &VfsPath) -> io::Result<PackageData> {
@@ -133,7 +141,7 @@ impl Session {
 
 fn member_directories(root: &Path) -> io::Result<Vec<PathBuf>> {
     let mut members = Vec::new();
-    for directory in [root.join("packages"), root.to_owned()] {
+    for directory in [root.join("copos"), root.join("packages"), root.to_owned()] {
         if !directory.is_dir() {
             continue;
         }
