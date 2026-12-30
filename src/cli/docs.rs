@@ -1,3 +1,4 @@
+mod coverage;
 mod list;
 mod search;
 mod show;
@@ -36,6 +37,7 @@ pub(super) struct Docs {
 
 #[derive(usage_rs::Subcommands)]
 enum Commands {
+    Coverage(coverage::Coverage),
     List(list::List),
     Search(search::Search),
     Show(show::Show),
@@ -54,6 +56,7 @@ impl usage_rs::spec::ValueEnum for TopicArg {
 impl Docs {
     pub(super) fn run(self) -> Result<(), String> {
         match self.command {
+            Some(Commands::Coverage(command)) => command.run(self.format),
             Some(Commands::List(command)) => command.run(self.format),
             Some(Commands::Search(command)) => command.run(self.format, self.agent),
             Some(Commands::Show(command)) => command.run(self.format, self.agent),

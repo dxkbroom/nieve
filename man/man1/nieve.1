@@ -47,6 +47,9 @@ Run a `#[cli::command]` task from tasks.nv
 \fBdocs\fR
 Read the embedded Nieve language reference
 .TP
+\fBdocs coverage\fR
+Audit dedicated standard library callable topics, examples and Related links
+.TP
 \fBdocs list\fR
 List reference topics
 .TP
@@ -629,6 +632,27 @@ Export the topic as Markdown
 .RS 4
 nieve docs show nv::syntax::parameter \-\-format markdown
 .RE
+.SH "NIEVE DOCS COVERAGE"
+Audit dedicated standard library callable topics, examples and Related links
+.PP
+\fBUsage:\fR nieve docs coverage [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json. Structured reference content or matches
 .SH "NIEVE DOCS LIST"
 List reference topics
 .PP

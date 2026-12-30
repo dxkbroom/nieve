@@ -187,6 +187,9 @@ cmd docs help="Read the embedded Nieve language reference" {
         }
     }
     flag "-h --help" help="Print help" action=help builtin=#true
+    cmd coverage help="Audit dedicated standard library callable topics, examples and Related links" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+    }
     cmd list help="List reference topics" {
         flag "-h --help" help="Print help" action=help builtin=#true
         example "nieve docs list --format json" help="Read the topic index as JSON"
