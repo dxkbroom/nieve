@@ -1,0 +1,24 @@
+---
+id: nv::outcome::Result
+title: Result
+description: Return either a success value or a typed error to the caller.
+aliases: [result, Result]
+---
+
+import { files } from 'nieve:docs'
+
+<Human>
+
+Use `.Err` when the reason for a failure matters. Here the message keeps the error text. To propagate the failure instead, call `outcome.or_throw()`.
+
+</Human>
+
+<Agent>
+
+Match `.Ok(value)` and `.Err(error)`. `map` transforms success and `map_err` transforms failure. The recovery callback receives the error, unlike the callback on `Option`.
+
+</Agent>
+
+<CodeView title="Handling both outcomes" files={files('result')} active="src/main.nv" />
+
+<Related topics={['option', 'try', 'unwrap_or']} />

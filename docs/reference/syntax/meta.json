@@ -3,6 +3,8 @@
   "pages": [
     "overview",
     "function",
+    "contract",
+    "deferred",
     "parameter",
     "call",
     "lambda",

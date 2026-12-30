@@ -76,6 +76,6 @@ fn non_negative(_ input: Option<Int>) -> Option<Int> {
 
 A `return`, `break`, or `continue` can cross a lambda boundary when the lambda was
 passed directly to a parameter with a verified
-[calls-in-place contract](function.md#contracts). Each enclosing lambda crossed by the
+[calls-in-place contract](contract.md). Each enclosing lambda crossed by the
 jump needs this guarantee. Other cross-boundary jumps produce
 `nv::semantic::jump_out_of_lambda`.

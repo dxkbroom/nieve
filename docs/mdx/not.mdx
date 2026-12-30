@@ -1,0 +1,26 @@
+---
+id: nv::control::not
+title: not
+description: Reverse a Boolean result and its known type facts.
+aliases: [not]
+---
+
+import { declaration, files } from 'nieve:docs'
+
+<Signature value={declaration('not')} />
+
+<Human>
+
+The guard returns "other" for a non-string. On the remaining path the checker knows that the original value is a string, so you can return it directly.
+
+</Human>
+
+<Agent>
+
+The bundled negation contract swaps the true and false paths of a test. Preserve only facts the original test established. A one-way implication cannot prove its converse.
+
+</Agent>
+
+<CodeView title="Narrowing after a guard" files={files('not')} active="src/main.nv" />
+
+<Related topics={['contract']} />

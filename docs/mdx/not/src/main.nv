@@ -1,0 +1,4 @@
+fn classify(_ value: Any) -> String {
+    if not(is<String>(value)) { return "other"; };
+    value
+}

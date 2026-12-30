@@ -2108,3 +2108,24 @@ fn docs_lookup_resolves_local_and_bundled_callables() {
     ]);
     assert!(!missing.status.success());
 }
+
+#[test]
+fn focused_reference_topics_resolve_offline() {
+    for (name, id) in [
+        ("option", "nv::outcome::Option"),
+        ("result", "nv::outcome::Result"),
+        ("unwrap_or", "nv::outcome::Option::unwrap_or"),
+        ("not", "nv::control::not"),
+        ("try_report", "nv::control::try_report"),
+        ("contract", "nv::syntax::contract"),
+        ("lazy", "nv::syntax::deferred"),
+    ] {
+        let output = nieve(&["docs", "show", name, "--format", "json"]);
+        assert!(output.status.success(), "{output:?}");
+        let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(page["topic"]["id"], id);
+    }
+    let output = nieve(&["docs", "coverage", "--format", "json"]);
+    let coverage: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(coverage["unresolved"], serde_json::json!([]));
+}

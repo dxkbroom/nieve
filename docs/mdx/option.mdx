@@ -1,0 +1,24 @@
+---
+id: nv::outcome::Option
+title: Option
+description: Represent a missing value with None and a present value with Some.
+aliases: [option, Option]
+---
+
+import { files } from 'nieve:docs'
+
+<Human>
+
+An empty string is still a value. Only `.None` selects the fallback. Use `map` to transform a present value, or `ok_or` to give absence a specific error.
+
+</Human>
+
+<Agent>
+
+Match `.Some(value)` and `.None`. `or_throw(error)` adds a typed error. The fallback callback for `unwrap_or_else` takes no arguments.
+
+</Agent>
+
+<CodeView title="Choosing a label" files={files('option')} active="src/main.nv" />
+
+<Related topics={['result', 'unwrap_or']} />

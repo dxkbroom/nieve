@@ -1,6 +1,6 @@
 ---
 id: nv::syntax::errors
-aliases: [errors, throw, throws, never, option, result, report]
+aliases: [errors, throw, throws, never, report]
 title: Errors and outcomes
 description: Raise typed errors with `throw`, and collect them with `try` into `Result`.
 ---
@@ -34,40 +34,11 @@ The prelude defines [enums](enum.md) for optional values and fallible results:
 - `Result<T, E>` is `Ok(T)` or `Err(E)`.
 - `Report<E>` wraps a typed error occurrence.
 
-Methods live in inherent [impl](methods.md) blocks. `or_throw` turns `None` or `Err` into a thrown
-error; there is no trapping `unwrap` / `expect`. `unwrap_or` and `unwrap_or_else` supply defaults.
-`map`, `and_then`, `filter`, `or_else`, `ok_or`, and `flatten` cover common combinators. `Result`
-also has `is_ok` / `is_err`, `ok` / `err`, `map_err`, and `or_else`. Payload types that are
-`Equatable` / `Hashable` make `Option` and `Result` conform too.
-
-```nieve
-fn require_name(_ nickname: Option<String>) -> String throws MissingName {
-    nickname.or_throw(MissingName())
-}
-
-fn port_or_throw(_ outcome: Result<Int, InvalidPort>) -> Int throws InvalidPort {
-    outcome.or_throw()
-}
-
-fn doubled(_ value: Option<Int>) -> Option<Int> {
-    value.and_then({ n -> .Some(add(n, n)) })
-}
-```
+Use `or_throw` to turn an absent value or a failed result into a thrown error. Use
+`unwrap_or` for an eager default or `unwrap_or_else` for a callback.
 
 ## try and try_report
 
-`try` runs a callback and captures its errors in `Result<T, E>`. `try_report` uses
-`Result<T, Report<E>>`. Their signatures infer the callback's effect, project its errors
-into the result type and preserve suspension. Pass a function value, a trailing lambda
-or a deferred expression.
-
-```nieve
-fn collected(_ input: String) -> Result<Int, ParseFailed> {
-    try { parse_int(input) }
-}
-
-fn port_or_zero(_ input: String) -> Int {
-    let result = try { parse_int(input) };
-    result.unwrap_or(0)
-}
-```
+`try` runs an action and captures typed errors in `Result<T, E>`. `try_report` keeps the error in
+a `Report<E>`. Both preserve other effects such as suspension. See
+[deferred evaluation](deferred.md) for the boundary around a throwing call.
