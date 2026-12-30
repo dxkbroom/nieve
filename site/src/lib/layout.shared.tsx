@@ -9,7 +9,6 @@ export function baseOptions(): BaseLayoutProps {
     },
     links: [
       { text: 'Reference', url: '/docs', active: 'nested-url' },
-      { text: 'Guides', url: '/guides', active: 'nested-url' },
     ],
     githubUrl: `https://github.com/${gitConfig.user}/${gitConfig.repo}`,
   };
