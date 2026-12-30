@@ -1304,6 +1304,8 @@ dependencies = [
  "nieve_analysis",
  "nieve_base",
  "nieve_config",
+ "nieve_docgen",
+ "nieve_docs",
  "nieve_lint",
  "nieve_lsp",
  "nieve_markdown",

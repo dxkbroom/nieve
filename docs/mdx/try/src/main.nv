@@ -1,0 +1,10 @@
+#![scope::import(sys::io, members: [println])]
+
+fn read() -> String throws String {
+    sys::env::get("MESSAGE").or_throw("missing")
+}
+
+fn main() -> Unit {
+    let result = try { read() };
+    println(result.unwrap_or("fallback"));
+}

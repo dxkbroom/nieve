@@ -1,6 +1,6 @@
 ---
 id: nv::syntax::errors
-aliases: [errors, throw, throws, never, option, result, try, report]
+aliases: [errors, throw, throws, never, option, result, report]
 title: Errors and outcomes
 description: Raise typed errors with `throw`, and collect them with `try` into `Result`.
 ---
@@ -63,15 +63,12 @@ or a deferred expression.
 
 ```nieve
 fn collected(_ input: String) -> Result<Int, ParseFailed> {
-    try(parse_int(input))
-}
-
-fn from_block(_ input: String) -> Result<Int, ParseFailed> {
     try { parse_int(input) }
 }
 
 fn port_or_zero(_ input: String) -> Int {
-    try(parse_int(input)).unwrap_or(0)
+    let result = try { parse_int(input) };
+    result.unwrap_or(0)
 }
 ```
 

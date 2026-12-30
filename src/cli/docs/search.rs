@@ -13,7 +13,7 @@ pub(super) struct Search {
 }
 
 impl Search {
-    pub(super) fn run(self, format: Format) -> Result<(), String> {
-        documentation::search(format, &self.query)
+    pub(super) fn run(self, format: Format, agent: bool) -> Result<(), String> {
+        documentation::search(format, &self.query, agent)
     }
 }
