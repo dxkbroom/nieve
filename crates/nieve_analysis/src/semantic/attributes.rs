@@ -338,6 +338,57 @@ mod tests {
     }
 
     #[test]
+    fn resolves_shorthand_attribute_variants_without_the_enum_in_scope() {
+        let source = indoc! {r#"
+            #![scope::import(app::tones, members: [sound])]
+
+            #[sound(.Loud)]
+            fn speak() -> Int { 4 }
+        "#};
+        let tones = indoc! {r#"
+            pub enum Tone {
+                Soft,
+                /// A sound that carries.
+                Loud,
+            }
+
+            #[meta::targets([.Function])]
+            pub attribute sound(_ tone: Tone);
+        "#};
+        let analyzed = Analyzed::package(
+            &[
+                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/src/main.nv", source),
+                ("/app/src/tones.nv", tones),
+            ],
+            "/app",
+        );
+        assert!(
+            analyzed.diagnostics().is_empty(),
+            "{:?}",
+            analyzed.diagnostics()
+        );
+        let offset = source.find(".Loud").unwrap() + 1;
+        let (file, declaration) = analyzed
+            .analysis()
+            .symbol_at(FileId::new(0), offset)
+            .unwrap();
+        assert_eq!(file, analyzed.file("src/tones.nv"));
+        assert_eq!(declaration.kind, SymbolKind::Enum);
+        assert_eq!(declaration.signature, "Tone::Loud");
+        assert_eq!(
+            declaration.documentation.as_deref(),
+            Some("A sound that carries.")
+        );
+        let span = source.find("Loud").unwrap();
+        assert!(
+            analyzed
+                .references_at(offset, true)
+                .contains(&(span..span + "Loud".len()))
+        );
+    }
+
+    #[test]
     fn checks_constant_arguments_and_ambiguous_overloads() {
         let analyzed = Analyzed::source(indoc! {r#"
             attribute label(_ value: Int | String);

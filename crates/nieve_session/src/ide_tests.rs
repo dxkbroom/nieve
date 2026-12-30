@@ -89,6 +89,53 @@ fn hover_shows_a_function_value_type() {
 }
 
 #[test]
+fn hover_shows_an_attribute_variant_shorthand() {
+    let mut session = Session::new();
+    let path = nieve_base::VfsPath::in_memory("/memory/main.nv");
+    let text = indoc! {r#"
+        #[diagnostic::level(.Error)]
+        pub diagnostic sample;
+    "#};
+    let file = session.set_file_text(path, text.into());
+    let package = session.set_package(
+        nieve_base::VfsPath::in_memory("/memory"),
+        super::PackageKind::Detached,
+        None,
+        vec![file],
+    );
+    let snapshot = session.snapshot();
+    let offset = text.find(".Error").unwrap() + 1;
+    let (defined, symbol) = snapshot
+        .symbol_at(FilePosition {
+            package,
+            file,
+            offset,
+        })
+        .unwrap()
+        .expect("shorthand resolves");
+    let bundled = snapshot
+        .bundled_source(defined)
+        .expect("variant is defined in the bundled package");
+    assert_eq!(symbol.signature, "Level::Error");
+    assert_eq!(&bundled.text[symbol.definition], "Error");
+    assert!(
+        symbol.documentation.as_deref().is_some_and(
+            |documentation| documentation.contains("Lint attributes cannot change it.")
+        ),
+        "{:?}",
+        symbol.documentation
+    );
+    assert!(
+        !symbol
+            .documentation
+            .as_deref()
+            .is_some_and(|documentation| documentation.contains("How a diagnostic is reported.")),
+        "{:?}",
+        symbol.documentation
+    );
+}
+
+#[test]
 fn hover_shows_a_derived_partial_application_type() {
     let mut session = Session::new();
     let path = nieve_base::VfsPath::in_memory("/memory/main.nv");

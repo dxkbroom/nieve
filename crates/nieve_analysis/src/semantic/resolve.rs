@@ -6386,9 +6386,25 @@ impl SemanticModel {
                 return None;
             }
         };
-        if let Some(shape) = scope.resolver.enum_shape(enumeration.key) {
-            self.record_enum_completion(span.start, &shape);
-        }
+        let shape = scope.resolver.enum_shape(enumeration.key)?;
+        self.record_enum_completion(span.start, &shape);
+        let Some(variant) = shape
+            .variants
+            .iter()
+            .find(|variant| {
+                variant
+                    .name
+                    .is_some_and(|variant_name| variant_name == name.text)
+            })
+            .cloned()
+        else {
+            self.report(
+                Code::UnknownVariant,
+                format!("unknown variant `{}`", name.text),
+                name.span.clone(),
+            );
+            return None;
+        };
         let qualified = format!("{}::{}", enumeration.key.name, name.text);
         let callee = Text {
             text: Name::new(&qualified),
@@ -6416,13 +6432,11 @@ impl SemanticModel {
             None
         };
         match arguments {
-            None => self
-                .resolve_variant_name(&callee, value_expected, scope)
-                .flatten(),
+            None => self.resolve_found_variant_name(&callee, shape, &variant, value_expected),
             Some(arguments) => {
                 let (contextual, argument_types) =
                     self.prepare_arguments(arguments, body, scope, false);
-                self.resolve_variant_call(
+                self.resolve_found_variant_call(
                     CallSite {
                         callee: &callee,
                         span,
@@ -6431,10 +6445,10 @@ impl SemanticModel {
                         contextual,
                         explicit_types: explicit.as_deref(),
                     },
+                    shape,
+                    &variant,
                     Some(&enum_expected),
-                    scope,
                 )
-                .flatten()
             }
         }
     }
@@ -6480,17 +6494,25 @@ impl SemanticModel {
         let Some((shape, variant)) = found else {
             return Some(None);
         };
+        Some(self.resolve_found_variant_name(name, shape, &variant, expected))
+    }
+
+    fn resolve_found_variant_name(
+        &mut self,
+        name: &Text,
+        shape: records::EnumShape,
+        variant: &records::VariantShape,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
         if let Some(Type::Function(wanted)) = expected
             && !matches!(variant.payload, records::VariantShapePayload::Unit)
         {
-            return Some(self.variant_as_function(name, shape, &variant, wanted));
+            return self.variant_as_function(name, shape, variant, wanted);
         }
         if !matches!(variant.payload, records::VariantShapePayload::Unit) {
             // Without an expected function type, leave the argument unresolved so a
             // later contextual pass (as for overloaded names) can supply one.
-            if expected.is_none() {
-                return Some(None);
-            }
+            expected?;
             self.report(
                 Code::NoMatch,
                 format!(
@@ -6501,16 +6523,16 @@ impl SemanticModel {
                 ),
                 name.span.clone(),
             );
-            return Some(None);
+            return None;
         }
         let substitutions = match variant_substitutions(&shape, expected, None) {
             Ok(substitutions) => substitutions,
             Err(actual) => {
                 self.report_type_argument_count(shape.arity, actual, name.span.clone());
-                return Some(None);
+                return None;
             }
         };
-        Some(self.finish_variant(name.span.clone(), shape, substitutions))
+        self.finish_variant(name.span.clone(), shape, variant, substitutions)
     }
 
     /// A payload variant used where a matching function type is expected becomes a
@@ -6642,7 +6664,7 @@ impl SemanticModel {
             .into_iter()
             .map(|ty| Some(ty.unwrap_or(Type::Hole)))
             .collect();
-        let return_type = self.finish_variant(name.span.clone(), shape, substitutions)?;
+        let return_type = self.finish_variant(name.span.clone(), shape, variant, substitutions)?;
         Some(Type::function(
             parameters,
             return_type,
@@ -6661,6 +6683,16 @@ impl SemanticModel {
         let Some((shape, variant)) = found else {
             return Some(None);
         };
+        Some(self.resolve_found_variant_call(call, shape, &variant, expected))
+    }
+
+    fn resolve_found_variant_call(
+        &mut self,
+        call: CallSite<'_>,
+        shape: records::EnumShape,
+        variant: &records::VariantShape,
+        expected: Option<&Type>,
+    ) -> Option<Type> {
         self.reject_borrows(call.arguments);
         let name = variant
             .name
@@ -6669,7 +6701,7 @@ impl SemanticModel {
             Ok(substitutions) => substitutions,
             Err(actual) => {
                 self.report_type_argument_count(shape.arity, actual, call.span.clone());
-                return Some(None);
+                return None;
             }
         };
         // Expected enum types that still contain holes (unbound callback returns) may leave
@@ -6688,7 +6720,7 @@ impl SemanticModel {
             } else {
                 substitutions
             };
-            this.finish_variant(call.callee.span.clone(), shape, substitutions)
+            this.finish_variant(call.callee.span.clone(), shape, variant, substitutions)
         };
         match &variant.payload {
             records::VariantShapePayload::Unit => {
@@ -6697,7 +6729,7 @@ impl SemanticModel {
                     format!("unit variant `{name}` takes no arguments"),
                     call.callee.span.clone(),
                 );
-                Some(None)
+                None
             }
             records::VariantShapePayload::Positional(payload) => {
                 if call
@@ -6710,7 +6742,7 @@ impl SemanticModel {
                         format!("variant `{name}` takes a positional payload"),
                         call.span.clone(),
                     );
-                    return Some(None);
+                    return None;
                 }
                 if call.arguments.len() != 1 {
                     self.report(
@@ -6718,7 +6750,7 @@ impl SemanticModel {
                         argument_count_message(1, call.arguments.len()),
                         call.span.clone(),
                     );
-                    return Some(None);
+                    return None;
                 }
                 if let (Some(payload), Some(actual)) = (
                     payload.as_ref(),
@@ -6734,16 +6766,16 @@ impl SemanticModel {
                             .as_ref()
                             .map_or_else(|| call.arguments[0].span.clone(), expression_span),
                     );
-                    return Some(None);
+                    return None;
                 }
-                Some(finish(self, substitutions))
+                finish(self, substitutions)
             }
             records::VariantShapePayload::Named(fields) => {
                 match named_variant_slots(call.arguments, fields) {
                     Err(error) => {
                         let (code, message, span) = error.diagnostic(call.span);
                         self.report(code, message, span);
-                        Some(None)
+                        None
                     }
                     Ok(slots) => {
                         for (index, &slot) in slots.iter().enumerate() {
@@ -6766,10 +6798,10 @@ impl SemanticModel {
                                         expression_span,
                                     ),
                                 );
-                                return Some(None);
+                                return None;
                             }
                         }
-                        Some(finish(self, substitutions))
+                        finish(self, substitutions)
                     }
                 }
             }
@@ -6832,11 +6864,27 @@ impl SemanticModel {
         &mut self,
         span: Range<usize>,
         shape: records::EnumShape,
+        variant: &records::VariantShape,
         substitutions: Vec<Option<Type>>,
     ) -> Option<Type> {
+        let variant_name = variant.name?;
+        let variant_start = span.end.checked_sub(variant_name.as_str().len())?;
+        if variant_start > span.start {
+            let owner_end = variant_start.saturating_sub("::".len());
+            if owner_end > span.start {
+                self.references.push(Reference {
+                    span: span.start..owner_end,
+                    target: DefKey::Item(shape.key),
+                    kind: SymbolKind::Enum,
+                });
+            }
+        }
         self.references.push(Reference {
-            span: span.clone(),
-            target: DefKey::Item(shape.key),
+            span: variant_start..span.end,
+            target: DefKey::Variant {
+                owner: shape.key,
+                name: variant_name,
+            },
             kind: SymbolKind::Enum,
         });
         if let Some(name) = substitutions
