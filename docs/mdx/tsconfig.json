@@ -1,0 +1,8 @@
+{
+  "mdx": {"checkMdx": true},
+  "compilerOptions": {
+    "checkJs": true, "allowJs": true, "strict": true, "noEmit": true, "target": "ES2022",
+    "module": "ESNext", "jsx": "preserve", "jsxImportSource": "nieve-docs", "types": [], "lib": ["ES2022"]
+  },
+  "include": ["nieve.d.ts", "*.mdx"]
+}
