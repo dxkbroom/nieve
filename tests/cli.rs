@@ -2015,3 +2015,48 @@ fn expected_errors_are_checked_but_not_executable() {
     assert!(!run.status.success());
     assert!(String::from_utf8_lossy(&run.stdout).contains("nv::semantic::unknown_function"));
 }
+
+#[test]
+fn lsp_resolves_bundled_contract_arguments() {
+    let file = "crates/nieve_core_lib/nv/src/control.nv";
+    let source = std::fs::read_to_string(file).unwrap();
+    let (row, line) = source
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("negated(value)"))
+        .unwrap();
+    for (token, signature) in [
+        ("Returned", "Outcome::Returned(Bool)"),
+        ("negated", "fn negated("),
+    ] {
+        let position = format!("{}:{}", row + 1, line.find(token).unwrap() + 1);
+        let probe = |command| {
+            let output = nieve(&["lsp", command, file, &position]);
+            assert!(output.status.success(), "{output:?}");
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+        };
+        let hover = probe("hover");
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains(signature),
+            "{hover}"
+        );
+        let definition = probe("definition");
+        assert!(
+            definition["uri"]
+                .as_str()
+                .unwrap()
+                .ends_with("/lang/contract.nv"),
+            "{definition}"
+        );
+        let start = &definition["range"]["start"];
+        let contract = include_str!("../crates/nieve_core_lib/nv/src/lang/contract.nv");
+        let declaration = contract
+            .lines()
+            .nth(start["line"].as_u64().unwrap() as usize)
+            .unwrap();
+        assert!(declaration[start["character"].as_u64().unwrap() as usize..].starts_with(token));
+    }
+}

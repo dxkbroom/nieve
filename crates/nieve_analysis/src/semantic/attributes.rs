@@ -411,6 +411,25 @@ mod tests {
     }
 
     #[test]
+    fn resolves_contract_argument_symbols() {
+        let source = indoc! {r#"
+            #[contract::implies(when: .Returned(true), condition: is<Int>(value))]
+            fn integer(_ value: Any) -> Bool { is<Int>(value) }
+        "#};
+        let analyzed = Analyzed::source(source);
+        assert!(analyzed.diagnostics().is_empty());
+        let contract = analyzed.file("lang/contract.nv");
+        for (token, expected) in [("Returned", "Returned(Bool)"), ("is<Int>", "fn is")] {
+            let (file, symbol) = analyzed
+                .analysis()
+                .symbol_at(nieve_base::FileId::new(0), source.find(token).unwrap() + 1)
+                .unwrap();
+            assert_eq!(file, contract);
+            assert!(symbol.signature.contains(expected), "{}", symbol.signature);
+        }
+    }
+
+    #[test]
     fn formats_the_stored_contract_in_declaration_hover() {
         let source = indoc! {r#"
             #[contract::calls_in_place(action, count: .ExactlyOnce)]

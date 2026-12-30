@@ -13,6 +13,7 @@ use crate::semantic::{
     AttributeTarget,
     constant::ConstValue,
     core,
+    def_key::{FunctionKey, function_keys},
     lang::{self, Role},
     module::{Modules, bundled_prefixes, normalize},
     resolve::target_list,
@@ -55,9 +56,16 @@ pub(crate) struct Schema {
     outcomes: HashMap<Name, OutcomeCase>,
     type_tests: Vec<Name>,
     negations: Vec<Name>,
+    predicate_keys: HashMap<Name, FunctionKey>,
 }
 
 impl Schema {
+    pub(in crate::semantic) fn predicate_key(&self, name: Name) -> Option<FunctionKey> {
+        self.predicate_keys
+            .get(&Name::new(&normalize(name.as_str())))
+            .copied()
+    }
+
     pub(crate) fn predicates(&self) -> Option<(&str, &str)> {
         Some((
             self.type_tests.first()?.as_str(),
@@ -154,7 +162,16 @@ impl Schema {
                     }
                 }
             }
-            for function in &ast.functions {
+            let keys = function_keys(ast.functions.iter().map(|function| {
+                (
+                    owner,
+                    function
+                        .name
+                        .as_ref()
+                        .map_or(Name::new(""), |name| name.text),
+                )
+            }));
+            for (function, key) in ast.functions.iter().zip(keys) {
                 let names = match core::annotation(&function.annotations, "compiler::intrinsic") {
                     Some("contract.is") => &mut schema.type_tests,
                     Some("contract.negated") => &mut schema.negations,
@@ -162,7 +179,11 @@ impl Schema {
                 };
                 if let Some(name) = &function.name {
                     names.push(name.text);
-                    names.extend(paths(module, name.text));
+                    let qualified = paths(module, name.text);
+                    for alias in std::iter::once(name.text).chain(qualified.iter().copied()) {
+                        schema.predicate_keys.insert(alias, key);
+                    }
+                    names.extend(qualified);
                 }
             }
         }
