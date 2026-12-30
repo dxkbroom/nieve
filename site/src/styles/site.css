@@ -144,8 +144,19 @@
 .copy-icon {
   display: flex;
 }
+.copy-code {
+  position: relative;
+  flex: none;
+  gap: 0;
+}
 .copy-code [role='status'] {
+  position: absolute;
+  inset-inline-end: 100%;
+  padding-inline: 0.5rem;
+  white-space: nowrap;
+  background: var(--sl-color-gray-6);
   font-size: 0.8rem;
+  pointer-events: none;
 }
 .files {
   position: relative;
