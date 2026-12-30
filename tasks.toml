@@ -77,13 +77,13 @@ depends = ["js:build"]
 run = "npm publish --workspace nieve-highlight"
 
 ["site:dev"]
-description = "Run the Fumadocs reference site locally"
+description = "Run the Starlight reference site locally"
 dir = "site"
 depends = ["js:install"]
 run = "npm run dev"
 
 ["site:build"]
-description = "Build the Fumadocs reference site"
+description = "Build the Starlight reference site"
 dir = "site"
 depends = ["js:install"]
 run = "npm run build"

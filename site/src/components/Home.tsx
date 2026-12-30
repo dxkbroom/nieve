@@ -1,0 +1,46 @@
+import { LinkCard } from '@hamur/ui-solid/link-card';
+import { ArrowUpRight, BookOpen, Boxes, Terminal, Stethoscope } from '@lucide/solid';
+
+const entries = [
+  {
+    title: 'Syntax',
+    href: '/docs/syntax/overview/',
+    icon: BookOpen,
+    text: 'Explore expressions, functions and types.',
+  },
+  {
+    title: 'Standard library',
+    href: '/docs/std/try/',
+    icon: Boxes,
+    text: 'Handle a typed error with try and Result.',
+  },
+  {
+    title: 'Diagnostics',
+    href: '/docs/diagnostics/',
+    icon: Stethoscope,
+    text: 'Look up a diagnostic by its code.',
+  },
+  {
+    title: 'Language server',
+    href: '/docs/lsp/hover/',
+    icon: Terminal,
+    text: 'Inspect declarations from your editor.',
+  },
+];
+
+export default function Home() {
+  return (
+    <div class="cards">
+      {entries.map((entry) => (
+        <LinkCard.Root class="card">
+          <entry.icon size={24} />
+          <LinkCard.Link href={entry.href}>
+            {entry.title}
+            <ArrowUpRight size={17} />
+          </LinkCard.Link>
+          <p>{entry.text}</p>
+        </LinkCard.Root>
+      ))}
+    </div>
+  );
+}

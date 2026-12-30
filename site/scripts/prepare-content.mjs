@@ -1,58 +1,112 @@
-import { mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, posix } from 'node:path';
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { visit } from 'unist-util-visit';
+import { parse, stringify } from 'yaml';
 import { catalog } from './build-nieve.mjs';
-import { resolve } from 'node:path';
+import { renderFile, styles } from './pierre.mjs';
 
-const read = path => JSON.parse(readFileSync(path, 'utf8'));
-const pages = read(catalog);
-mkdirSync('.generated', { recursive: true });
-writeFileSync('.generated/mdx.json', JSON.stringify(pages));
-const reference = resolve('../docs/reference');
-const human = 'content/reference';
-const agent = 'content/agent';
+const read = (path) => readFileSync(path, 'utf8');
+const root = 'src/content/docs';
+const examples = [];
+const index = [];
+const full = [];
+const exportsDir = '.generated/public';
+for (const dir of [root, exportsDir]) rmSync(dir, { recursive: true, force: true });
 
-for (const root of [human, agent]) {
-  rmSync(root, { recursive: true, force: true });
-  mkdirSync(root + '/std', { recursive: true });
+function write(path, text) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
 }
-for (const entry of readdirSync(reference)) {
-  if (entry !== 'meta.json') symlinkSync(resolve(reference, entry), human + '/' + entry);
+
+async function example(viewer) {
+  const files = [];
+  for (const file of viewer.files) {
+    const marks = file.name === viewer.active ? viewer.highlights : [];
+    files.push(await renderFile(file, marks));
+  }
+  const id = examples.push({ ...viewer, files }) - 1;
+  return '<div data-example="' + id + '"></div>';
 }
-const meta = read(reference + '/meta.json');
-meta.pages.splice(1, 0, 'std');
-writeFileSync(human + '/meta.json', JSON.stringify(meta));
-writeFileSync(human + '/std/meta.json', JSON.stringify({ title: 'Standard library' }));
 
-function codeView({ files, active, height, title, highlights, diagnostics }) {
-  const names = files.map(file => file.name);
-  const index = Math.max(0, names.indexOf(active));
-  const tabs = files.map(({ code, diagnostics: messages }, i) => {
-    let fence = '```';
-    while (code.includes(fence)) fence += '`';
-    const lines = i === index ? highlights.join(',') : '';
-    const output = diagnostics && messages.length ? `\n\n<pre>{${JSON.stringify(messages.join('\n'))}}</pre>` : '';
-    return `<Tab style={{maxHeight: ${height ?? 'undefined'}, overflow: 'auto'}}>
-
-${fence}nieve line-numbers highlight=${lines}
-${code.trimEnd()}
-${fence}${output}
-
-</Tab>`;
+async function format(body, slug) {
+  const edits = [];
+  visit(fromMarkdown(body), (node) => {
+    let replacement;
+    if (node.type === 'code' && node.lang === 'nieve') {
+      const title = /title="([^"]+)"/.exec(node.meta)?.[1];
+      replacement = example({ title, files: [{ name: title ?? 'nieve', code: node.value }] });
+    } else if (node.type === 'link' && /\.mdx?(#|$)/.test(node.url)) {
+      const href = posix.join(dirname('/' + slug), node.url.replace(/\.mdx?(?=#|$)/, '/'));
+      replacement = body
+        .slice(node.position.start.offset, node.position.end.offset)
+        .replace(node.url, href);
+    } else return;
+    edits.push({ ...node.position, replacement });
   });
-  return `<Tabs items={${JSON.stringify(names)}} defaultIndex={${index}} label={${JSON.stringify(title)}}>
-
-${tabs.join('\n\n')}
-
-</Tabs>`;
+  for (const { start, end, replacement } of edits.reverse())
+    body = body.slice(0, start.offset) + (await replacement) + body.slice(end.offset);
+  return body.replace(/^> \[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gm, '> **$1**');
 }
 
-for (const { path, metadata, blocks } of pages) {
-  if (!/^[\w-]+\.mdx$/.test(path)) throw new Error(`Invalid reference path: ${path}`);
-  const header = Object.entries(metadata).map(([key, value]) => key + ': ' + JSON.stringify(value));
-  for (const [root, audience] of [[human, 'human'], [agent, 'agent']]) {
-    const body = blocks
-      .filter(block => block.audience === 'shared' || block.audience === audience)
-      .map(({ line, markdown, viewer }) =>
-        `<SourceLine line={${line}} />\n\n${viewer ? codeView(viewer) : markdown}`);
-    writeFileSync(`${root}/std/${path}`, ['---', ...header, '---', '', body.join('\n\n'), ''].join('\n'));
+function publish(slug, metadata, markdown, body, sidebar) {
+  const { title, description } = metadata;
+  const agent = slug.startsWith('agent/');
+  const header = { title, description, sidebar, pagefind: !agent };
+  write(root + '/' + slug + '.md', '---\n' + stringify(header) + '---\n\n' + body + '\n');
+  const text = '# ' + title + ' (/' + slug + '/)\n\n' + markdown.trim() + '\n';
+  for (const ext of ['.md', '.txt']) write(exportsDir + '/' + slug + ext, text);
+  if (!agent) {
+    index.push('- [' + title + '](/' + slug + '.md): ' + description);
+    full.push(text);
   }
 }
+
+async function directory(path = '') {
+  const base = '../docs/reference/' + path;
+  const { pages } = JSON.parse(read(base + 'meta.json'));
+  for (const [order, name] of pages.entries()) {
+    const file = base + name;
+    if (['syntax', 'lsp'].includes(name)) {
+      await directory(name + '/');
+      continue;
+    }
+    const [, header, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(read(file + '.md'));
+    const slug = 'docs/' + path + name;
+    publish(slug, parse(header), body, await format(body, slug), { order });
+  }
+}
+
+await directory();
+for (const { path, metadata, blocks } of JSON.parse(read(catalog))) {
+  if (!/^[\w-]+\.mdx$/.test(path)) throw new Error('Invalid reference path: ' + path);
+  for (const audience of ['human', 'agent']) {
+    const agent = audience === 'agent';
+    const slug = (agent ? 'agent/' : 'docs/') + 'std/' + path.slice(0, -4);
+    const visible = blocks.filter((b) => b.audience === 'shared' || b.audience === audience);
+    const parts = [];
+    for (const { line, viewer, markdown } of visible) {
+      parts.push(
+        '<div id="L' + line + '"></div>',
+        viewer ? await example(viewer) : await format(markdown, slug),
+      );
+    }
+    publish(slug, metadata, visible.map((b) => b.markdown).join('\n\n'), parts.join('\n\n'), {
+      hidden: agent,
+    });
+  }
+}
+write(exportsDir + '/llms.txt', '# Nieve\n\n' + index.join('\n') + '\n');
+write(exportsDir + '/llms-full.txt', full.join('\n'));
+for (const [path, css] of styles) write(exportsDir + path, css);
+write('.generated/examples.json', JSON.stringify(examples));
+write(
+  root + '/index.md',
+  `---
+title: Nieve reference
+description: Language and editor documentation, also available offline through nieve docs.
+template: splash
+pagefind: false
+---
+`,
+);
