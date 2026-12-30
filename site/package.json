@@ -23,6 +23,7 @@
     "hast-util-from-html": "^2.0.3",
     "hast-util-to-html": "^9.0.5",
     "mdast-util-from-markdown": "^2.1.0",
+    "motion": "^15.0.4",
     "nieve-highlight": "^0.1.1",
     "solid-js": "2.0.4",
     "unist-util-visit": "^5.0.0",

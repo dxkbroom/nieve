@@ -1,7 +1,8 @@
 import { Tabs } from '@hamur/ui-solid/tabs';
 import { Button } from '@hamur/ui-solid/button';
 import { Check, Copy, FileCode } from '@lucide/solid';
-import { createSignal } from 'solid-js';
+import { move } from '../lib/movement';
+import { createSignal, onCleanup } from 'solid-js';
 
 type Source = { name: string; code: string; html: string; diagnostics?: string[] };
 type Example = {
@@ -13,15 +14,25 @@ type Example = {
 };
 
 function CopyCode(props: { code: string }) {
-  const [copied, setCopied] = createSignal(false);
-  async function copy() {
-    await navigator.clipboard.writeText(props.code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const [status, setStatus] = createSignal('');
+  let timer: ReturnType<typeof setTimeout>;
+  onCleanup(() => clearTimeout(timer));
+  async function copy(event: MouseEvent) {
+    const button = event.currentTarget as HTMLElement;
+    try {
+      await navigator.clipboard.writeText(props.code);
+      setStatus('Copied');
+      move(button.querySelector('.copy-icon'), ['scale(.6) rotate(-15deg)', 'scale(1.15)', 'scale(1)']);
+    } catch {
+      setStatus('Copy failed');
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => setStatus(''), 1500);
   }
   return (
-    <Button class="copy-code" onClick={copy} aria-label={copied() ? 'Copied' : 'Copy code'}>
-      {copied() ? <Check size={16} /> : <Copy size={16} />}
+    <Button class="copy-code" onClick={copy} aria-label="Copy code">
+      <span role="status">{status()}</span>
+      <span class="copy-icon">{status() === 'Copied' ? <Check size={16} /> : <Copy size={16} />}</span>
     </Button>
   );
 }
@@ -54,6 +65,7 @@ export default function Example(props: Example) {
                 {file.name}
               </Tabs.Tab>
             ))}
+            <Tabs.Indicator class="tab-marker" />
           </Tabs.List>
           {props.files.map((file) => (
             <Tabs.Panel value={file.name} keepMounted>

@@ -141,3 +141,38 @@
   --nv-parameter: #f8a0b9;
   --reference-alert: #83bdf7;
 }
+.copy-icon {
+  display: flex;
+}
+.copy-code [role='status'] {
+  font-size: 0.8rem;
+}
+.files {
+  position: relative;
+}
+.files:has(.tab-marker) .file {
+  border-color: transparent;
+}
+.tab-marker {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  height: 2px;
+  background: var(--sl-color-accent-high);
+  width: var(--active-tab-width);
+  transform: translateX(var(--active-tab-left));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tab-marker {
+    transition:
+      transform 180ms ease-out,
+      width 180ms ease-out;
+  }
+  .card,
+  .reader-nav a,
+  .copy-code {
+    transition:
+      border-color 160ms,
+      background-color 160ms;
+  }
+}
