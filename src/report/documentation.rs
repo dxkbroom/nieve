@@ -254,3 +254,39 @@ pub(crate) fn output(format: Format, markdown: &str, data: &Value) -> Result<(),
     }
     Ok(())
 }
+
+pub(crate) fn navigation(nav: &nieve_docgen::Navigation, format: Format) -> Result<(), String> {
+    use nieve_docgen::Item;
+    use std::fmt::Write;
+    fn list_items(out: &mut String, items: &[Item], depth: usize) {
+        let indent = "    ".repeat(depth);
+        for item in items {
+            match item {
+                Item::Group { title, items, .. } => {
+                    writeln!(out, "{indent}- **{title}**").unwrap();
+                    list_items(out, items, depth + 1);
+                }
+                Item::Reference { id, label } => {
+                    writeln!(out, "{indent}- {} — `{id}`", label.as_deref().unwrap_or(id)).unwrap()
+                }
+                Item::Rest => unreachable!("rest expanded during navigation compilation"),
+            }
+        }
+    }
+    if matches!(format, Format::Json) {
+        println!("{}", json!(nav));
+        return Ok(());
+    }
+    let mut markdown = String::new();
+    for tree in &nav.trees {
+        writeln!(markdown, "# {}\n", tree.title).unwrap();
+        list_items(&mut markdown, &tree.items, 0);
+        markdown.push('\n');
+    }
+    if matches!(format, Format::Markdown) {
+        print!("{markdown}");
+    } else {
+        print_terminal(&nieve_markdown::render(&markdown, terminal_width())?);
+    }
+    Ok(())
+}

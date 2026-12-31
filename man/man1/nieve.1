@@ -56,6 +56,9 @@ List reference topics
 \fBdocs lookup\fR
 Read callable declarations visible from a source file, including overloads
 .TP
+\fBdocs nav\fR
+Browse the authored navigation trees of a copo
+.TP
 \fBdocs search\fR
 Search topic titles, aliases, and page text
 .TP
@@ -722,6 +725,34 @@ Read a local function
 .PP
 .RS 4
 nieve docs lookup copos/nv/docs/reference/try/src/main.nv read
+.RE
+.SH "NIEVE DOCS NAV"
+Browse the authored navigation trees of a copo
+.PP
+\fBUsage:\fR nieve docs nav [OPTIONS]
+.PP
+\fBOptions:\fR
+.PP
+.TP
+\fB\-h, \-\-help\fR
+Print help
+\fBOutput:\fR
+.PP
+.TP
+\fBterminal (default)\fR
+text output. Formatted text with color in a terminal
+.TP
+\fBmarkdown\fR
+text output with media type text/markdown. Portable Markdown
+.TP
+\fBjson\fR
+json output with media type application/json. Structured reference content or matches
+\fBExamples:\fR
+.PP
+Inspect local navigation
+.PP
+.RS 4
+nieve docs nav \-\-copo copos/nv \-\-format json
 .RE
 .SH "NIEVE DOCS SEARCH"
 Search topic titles, aliases, and page text
