@@ -9,5 +9,11 @@
   "scripts": {
     "build": "npm run build --workspace nieve-highlight",
     "test": "npm run test --workspace nieve-highlight"
+  },
+  "overrides": {
+    "svgo": {
+      "css-select": "7.0.0",
+      "css-what": "8.1.0"
+    }
   }
 }
