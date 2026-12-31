@@ -18,7 +18,7 @@ use crate::report;
     ),
     example(
         "nieve lint --only unused_import --tier file",
-        help = "Run one file-tier rule on the current package"
+        help = "Run one file-tier rule on the current copo"
     ),
     output("text", default, help = "Human-readable diagnostics"),
     output(
@@ -35,7 +35,7 @@ use crate::report;
     )
 )]
 pub(super) struct Lint {
-    /// Nieve source files, directories, or package roots. Defaults to the current directory
+    /// Nieve source files, directories, or copo roots. Defaults to the current directory
     #[usage(default = ".")]
     paths: Vec<PathBuf>,
     /// Diagnostic output format
@@ -50,7 +50,7 @@ pub(super) struct Lint {
     /// Restrict rules to one tier (`syntax`, `file`, or `project`)
     #[usage(long, value_name = "TIER")]
     tier: Option<String>,
-    /// Directory of a host package
+    /// Directory of a host copo
     #[usage(long, value_name = "DIR")]
     host: Vec<PathBuf>,
 }
@@ -262,7 +262,7 @@ fn unit_for(path: &Path, directory: bool) -> Result<Unit, String> {
             let files = source_files_in_directory(parent).unwrap_or_default();
             if files.is_empty() {
                 return Err(format!(
-                    "{}: package source files must be under src/ or test/",
+                    "{}: copo source files must be under src/ or test/",
                     parent.display()
                 ));
             }

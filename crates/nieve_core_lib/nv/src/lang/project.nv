@@ -12,12 +12,12 @@ pub enum DependencySource {
 
 pub fn workspace() -> DependencySource { .Workspace }
 
-/// Declares the identity and requested compiler permissions of a package.
-#[compiler::lang("project_package")]
-#[meta::targets([.Package])]
-pub attribute package(_ name: Name, permissions: Vec<Permission> = []);
+/// Declares the identity and requested compiler permissions of a copo.
+#[compiler::lang("project_copo")]
+#[meta::targets([.Copo])]
+pub attribute copo(_ name: Name, permissions: Vec<Permission> = []);
 
-/// Adds a dependency on a package in the same workspace.
+/// Adds a dependency on a copo in the same workspace.
 #[compiler::lang("project_dependency")]
-#[meta::targets([.Package])]
+#[meta::targets([.Copo])]
 pub attribute dependency(_ name: Name, source: DependencySource);

@@ -545,17 +545,17 @@ assert(vim.deep_equal(core_labels, {
     "compiler::lang", "compiler::primitive", "lint::allow", "lint::deny", "lint::warn", "meta::doc",
 }), vim.inspect(core_attributes))
 
-vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/workspaces/resize/packages/app/package.nv"))
+vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/examples/workspaces/resize/packages/app/copo.nv"))
 local manifest_buf = vim.api.nvim_get_current_buf()
 local manifest_client
 assert(vim.wait(3000, function()
     manifest_client = vim.lsp.get_clients({ name = "nieve", bufnr = manifest_buf })[1]
     return manifest_client ~= nil
 end), "package manifest language server did not attach")
-local package_description = "Sets the name of the package in `package.nv`."
+local package_description = "Sets the name of the copo in `copo.nv`."
 assert_hover({ 1, 4 }, package_description, " Syntax reference ", "@attribute.nieve", true, true)
 assert_hover({ 1, 13 }, package_description, " Syntax reference ", "@attribute.nieve", true, true)
-assert_hover({ 2, 13 }, "Adds a named dependency in `package.nv`.",
+assert_hover({ 2, 13 }, "Adds a named dependency in `copo.nv`.",
     " Syntax reference ", "@attribute.nieve", true, true)
 vim.api.nvim_buf_set_lines(manifest_buf, 1, 2, false, { "#![project::dep]" })
 local manifest_items = assert(manifest_client:request_sync("textDocument/completion", {
@@ -573,7 +573,7 @@ assert(vim.wait(3000, function()
         and diagnostics[1].message == "expected `package` or `dependency` after `project::`"
 end), vim.inspect(vim.diagnostic.get(manifest_buf)))
 
-local permission_prefix = "#![project::package(app, permissions: [."
+local permission_prefix = "#![project::copo(app, permissions: [."
 vim.api.nvim_buf_set_lines(manifest_buf, 0, 1, false, { permission_prefix .. "])]" })
 local permission_items = assert(manifest_client:request_sync("textDocument/completion", {
     textDocument = { uri = vim.uri_from_bufnr(manifest_buf) },

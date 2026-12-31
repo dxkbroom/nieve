@@ -5,8 +5,8 @@ title: Bundled language roles
 description: How bundled declarations identify the types used by control flow.
 ---
 
-The bundled `nv` package uses `#[compiler::lang("role")]` to identify types the checker needs.
-The role follows the declaration if its name changes. User packages cannot supply language roles.
+The bundled `nv` copo uses `#[compiler::lang("role")]` to identify types the checker needs.
+The role follows the declaration if its name changes. User copos cannot supply language roles.
 
 | Role | Used by |
 | --- | --- |

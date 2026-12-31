@@ -103,7 +103,7 @@ impl CompiledChunk {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallDescriptor {
-    /// Bodyless host-package function identified by its linked symbol.
+    /// Bodyless host-copo function identified by its linked symbol.
     Host {
         target: String,
     },

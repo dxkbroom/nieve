@@ -17,7 +17,7 @@ pub diagnostic interpolation_target;
 #[diagnostic::level(.Error)]
 pub diagnostic ambiguous_iteration;
 
-/// An attribute is misplaced, repeated, or not permitted for this package.
+/// An attribute is misplaced, repeated, or not permitted for this copo.
 #[diagnostic::level(.Error)]
 pub diagnostic annotation;
 
@@ -201,7 +201,7 @@ pub diagnostic implicit_parameter;
 #[diagnostic::level(.Error)]
 pub diagnostic import_conflict;
 
-/// An import names a module that is not visible from this package.
+/// An import names a module that is not visible from this copo.
 #[diagnostic::level(.Error)]
 pub diagnostic import_outside_package;
 
@@ -209,7 +209,7 @@ pub diagnostic import_outside_package;
 #[diagnostic::level(.Error)]
 pub diagnostic inaccessible_initializer;
 
-/// Inherent methods are added to a type defined in another package.
+/// Inherent methods are added to a type defined in another copo.
 #[diagnostic::level(.Error)]
 pub diagnostic inherent_impl;
 

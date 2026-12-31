@@ -72,7 +72,7 @@ reflection uses the member types after substituting the type arguments.
 
 Use `nv::lang::reflect::attributes<A>(of: Subject)` to read attribute values of type `A` from
 a type declaration. Use `nv::lang::reflect::items_with<A>()` to find matching types in the current
-package. Pass one of the returned `TypeRef` values as the `of:` argument to inspect that type.
+copo. Pass one of the returned `TypeRef` values as the `of:` argument to inspect that type.
 `Any` includes all stored values, including argument records from bodyless attributes.
 
 ## Entity references
@@ -99,7 +99,7 @@ Mark an attribute declaration with `#[scope::rule(.Import)]`, `.Export` or `.Ope
 it change the names visible in the module that writes it, the same way `scope::import`,
 `scope::export` and `scope::operations` do. The first parameter is a `ModuleRef`. The second
 selects `types: Vec<TypeRef>`, `members: Vec<CallableRef>` or, for an import, an `as` alias of
-type `String`. Any package can declare a scope rule.
+type `String`. Any copo can declare a scope rule.
 
 ```nieve
 #![bring(nv::op, members: [hash_of])]
@@ -120,7 +120,7 @@ up, so another module reaches `bring` after `#![scope::import(tools, members: [b
 
 ## Declared tooling attributes
 
-The bundled package declares attributes that tools and hosts will read. The checker validates
+The bundled copo declares attributes that tools and hosts will read. The checker validates
 their targets and arguments and stores their values, but does not act on them yet.
 
 ```nieve

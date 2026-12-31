@@ -67,7 +67,7 @@ pub(crate) fn materialize(cache: &Path, package: &BundledPackage) -> io::Result<
 }
 
 fn write_package(root: &Path, package: &BundledPackage) -> io::Result<()> {
-    let files = std::iter::once(("package.nv", package.manifest)).chain(
+    let files = std::iter::once(("copo.nv", package.manifest)).chain(
         package
             .sources
             .iter()
@@ -85,7 +85,7 @@ fn write_package(root: &Path, package: &BundledPackage) -> io::Result<()> {
 }
 
 fn matches(root: &Path, package: &BundledPackage) -> bool {
-    fs::read_to_string(root.join("package.nv")).is_ok_and(|text| text == package.manifest)
+    fs::read_to_string(root.join("copo.nv")).is_ok_and(|text| text == package.manifest)
         && package.sources.iter().all(|source| {
             fs::read_to_string(root.join(source.relative_path))
                 .is_ok_and(|text| text == source.text)
@@ -155,7 +155,7 @@ mod tests {
         let root = materialize(&cache, &package).unwrap();
         assert!(root.starts_with(&cache));
         assert_eq!(
-            fs::read_to_string(root.join("package.nv")).unwrap(),
+            fs::read_to_string(root.join("copo.nv")).unwrap(),
             package.manifest
         );
         for source in &package.sources {
@@ -208,7 +208,7 @@ mod tests {
     fn fingerprint_tracks_bundled_text() {
         let package = bundled_package();
         let mut changed = bundled_package();
-        changed.manifest = "#![project::package(other)]\n";
+        changed.manifest = "#![project::copo(other)]\n";
         assert_ne!(fingerprint(&package), fingerprint(&changed));
         assert_eq!(fingerprint(&package), fingerprint(&bundled_package()));
     }

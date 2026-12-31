@@ -2,10 +2,10 @@
 id: nv::host::operations
 aliases: [host::op, host operation, required_ops]
 title: Host operations
-description: Declare stable host-package operations and fail missing implementations at start.
+description: Declare stable host-copo operations and fail missing implementations at start.
 ---
 
-A **host operation** is a bodyless function in a host package. Its signature is the contract the
+A **host operation** is a bodyless function in a host copo. Its signature is the contract the
 analyzer checks; the host implements the body. Pin a stable wire name with `host::op` so renames
 do not break long-lived protocols:
 
@@ -15,7 +15,7 @@ pub fn println<T>(_ value: T) -> Unit;
 ```
 
 `name` is the identity a host lists as implemented. `since` is a protocol version (default `1`).
-When the attribute is omitted, the default name is `<module>.<function>` with the package prefix
+When the attribute is omitted, the default name is `<module>.<function>` with the copo prefix
 stripped (`sys::io` / `println` → `io.println`).
 
 ## Preflight
@@ -28,7 +28,7 @@ implemented list. Any missing name fails the start with exit status **69**
 
 `host::resource` marks an opaque host-owned struct type for later resource handles.
 
-## `nieve run` sys packages
+## `nieve run` sys copos
 
 The CLI host implements call-kind operations in `sys::io`, `sys::env`, `sys::fs`,
 `sys::process`, `sys::time`, `sys::random`, `sys::term` and `sys::permissions`. Environment

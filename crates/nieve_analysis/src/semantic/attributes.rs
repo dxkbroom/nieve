@@ -298,7 +298,7 @@ mod tests {
         "#};
         let analyzed = Analyzed::package(
             &[
-                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/copo.nv", "#![project::copo(app)]"),
                 ("/app/src/main.nv", source),
                 ("/app/src/tags.nv", tags),
             ],
@@ -357,7 +357,7 @@ mod tests {
         "#};
         let analyzed = Analyzed::package(
             &[
-                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/copo.nv", "#![project::copo(app)]"),
                 ("/app/src/main.nv", source),
                 ("/app/src/tones.nv", tones),
             ],

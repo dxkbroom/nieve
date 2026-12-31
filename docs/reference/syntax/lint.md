@@ -85,5 +85,5 @@ pub diagnostic slow_lookup;
 ```
 
 `diagnostic::level` takes a `nv::lang::diagnostic::Level`: `.Allow`, `.Warn`, `.Deny` or `.Error`.
-A package may declare its own diagnostics. The checker stores their documentation and level, but
-only reports and accepts as a `LintRef` the codes the bundled package declares.
+A copo may declare its own diagnostics. The checker stores their documentation and level, but
+only reports and accepts as a `LintRef` the codes the bundled copo declares.

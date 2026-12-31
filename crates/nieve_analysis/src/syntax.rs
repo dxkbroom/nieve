@@ -270,7 +270,7 @@ pub(crate) fn manifest_completions<'a, 'm>(
         range,
         source,
         false,
-        Some(semantic::AttributeTarget::Package),
+        Some(semantic::AttributeTarget::Copo),
     )
 }
 

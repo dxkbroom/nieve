@@ -1,2 +1,2 @@
-#![project::package(app)]
+#![project::copo(app)]
 #![project::dependency(ledger, source: workspace())]

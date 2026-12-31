@@ -199,7 +199,7 @@ fn a_body_edit_in_a_large_package_re_runs_few_queries() {
         "#}
     };
     let manifest = session.set_file_text(
-        VfsPath::in_memory("/memory/big/package.nv"),
+        VfsPath::in_memory("/memory/big/copo.nv"),
         "// A package.\n".into(),
     );
     let path = |index: usize| VfsPath::in_memory(format!("/memory/big/src/m{index:02}.nv"));

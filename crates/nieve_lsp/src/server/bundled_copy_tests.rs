@@ -41,7 +41,7 @@ fn scratch(name: &str) -> PathBuf {
 
 fn write_bundle(root: &Path) {
     let bundle = bundled_package();
-    let files = std::iter::once(("package.nv", bundle.manifest)).chain(
+    let files = std::iter::once(("copo.nv", bundle.manifest)).chain(
         bundle
             .sources
             .iter()
@@ -351,8 +351,8 @@ fn a_user_package_called_nv_still_lacks_the_trusted_permissions() {
     let root = base.join("nv");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(
-        root.join("package.nv"),
-        "#![project::package(nv, permissions: [.LangItems, .Intrinsics])]\n",
+        root.join("copo.nv"),
+        "#![project::copo(nv, permissions: [.LangItems, .Intrinsics])]\n",
     )
     .unwrap();
     let source = root.join("src/main.nv");

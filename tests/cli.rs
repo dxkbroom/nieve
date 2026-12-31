@@ -447,7 +447,7 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
         nieve(&["check", path.to_str().unwrap(), "--format", "json"])
     };
 
-    write("package.nv", "// Package marker.");
+    write("copo.nv", "// Package marker.");
     let missing_root = check("");
     assert_eq!(missing_root.status.code(), Some(2), "{missing_root:?}");
     assert!(String::from_utf8_lossy(&missing_root.stderr).contains("/src"));
@@ -464,7 +464,7 @@ fn package_checks_follow_source_roots_and_nested_boundaries() {
     );
     write("src/child/main.nv", "fn main() -> Int { 2 }");
     write("test/check.nv", "fn main() -> Int { 3 }");
-    write("src/nested/package.nv", "// Separate package.");
+    write("src/nested/copo.nv", "// Separate package.");
     write("src/nested/src/main.nv", "fn main() -> Int { unknown() }");
     write("notes/bad.nv", "fn scratch() -> Int { helper() }");
     write("notes/helper.nv", "fn helper() -> Int { 4 }");
@@ -1274,7 +1274,7 @@ fn generated_usage_matches_the_binary() {
 fn operation_providers_and_documentation_work_across_workspace_packages() {
     let root = "examples/workspaces/resize/packages/app";
     let source = format!("{root}/src/main.nv");
-    for path in [root, &format!("{root}/package.nv")] {
+    for path in [root, &format!("{root}/copo.nv")] {
         let checked = Command::new(env!("CARGO_BIN_EXE_nieve"))
             .args(["check", path, "--format", "json"])
             .output()
@@ -1355,7 +1355,7 @@ fn check_resolves_imports_against_host_packages() {
     assert_eq!(twice.status.code(), Some(2), "{twice:?}");
     assert_eq!(
         String::from_utf8(twice.stderr).unwrap().trim(),
-        "error: two host packages are named `engine`"
+        "error: two host copos are named `engine`"
     );
 }
 
@@ -1430,7 +1430,7 @@ fn check_reports_manifest_and_workspace_errors() {
     };
     write("workspace.nv", "// Outer workspace.\n");
     write("inner/workspace.nv", "// Nested workspace.\n");
-    write("inner/packages/nv/package.nv", "#![project::package(nv)]\n");
+    write("inner/packages/nv/copo.nv", "#![project::copo(nv)]\n");
     write("inner/packages/nv/src/main.nv", "fn main() -> Int { 1 }\n");
 
     let package = fixture.0.join("inner/packages/nv");
@@ -1481,24 +1481,24 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
     };
     write("workspace.nv", "// Workspace.\n");
     write(
-        "packages/app/package.nv",
+        "packages/app/copo.nv",
         indoc! {r#"
-            #![project::package(app)]
+            #![project::copo(app)]
             #![project::dependency(audio, source: workspace())]
         "#},
     );
     write("packages/app/src/main.nv", "fn main() -> Int { 1 }\n");
-    write("packages/left/package.nv", "#![project::package(shared)]\n");
+    write("packages/left/copo.nv", "#![project::copo(shared)]\n");
     write("packages/left/src/lib.nv", "fn left() -> Int { 1 }\n");
     write(
-        "packages/right/package.nv",
-        "#![project::package(shared)]\n",
+        "packages/right/copo.nv",
+        "#![project::copo(shared)]\n",
     );
     write("packages/right/src/lib.nv", "fn right() -> Int { 1 }\n");
     write(
-        "packages/bad/package.nv",
+        "packages/bad/copo.nv",
         indoc! {r#"
-            #![project::package(bad)]
+            #![project::copo(bad)]
             #![project::dependency(audio, source: workspace("unexpected"))]
         "#},
     );
@@ -1520,7 +1520,7 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
     assert_eq!(codes("left"), ["nv::project::duplicate_package_name"]);
     assert_eq!(codes("right"), ["nv::project::duplicate_package_name"]);
     assert_eq!(codes("bad"), ["nv::project::annotation"]);
-    assert_eq!(codes("bad/package.nv"), ["nv::project::annotation"]);
+    assert_eq!(codes("bad/copo.nv"), ["nv::project::annotation"]);
 }
 
 /// The bundled `nv` sources in the checkout that built the binary are the bundled package, so
@@ -1548,8 +1548,8 @@ fn a_user_package_called_nv_is_still_rejected() {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(
-        root.join("package.nv"),
-        "#![project::package(nv, permissions: [.LangItems, .Intrinsics])]\n",
+        root.join("copo.nv"),
+        "#![project::copo(nv, permissions: [.LangItems, .Intrinsics])]\n",
     )
     .unwrap();
     fs::write(

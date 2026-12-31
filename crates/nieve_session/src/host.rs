@@ -1,8 +1,8 @@
 //! Host packages: declarations a host application provides under names it chooses.
 //!
-//! A host package is a set of ordinary `.nv` modules. Functions in them may leave out their
+//! A host copo is a set of ordinary `.nv` modules. Functions in them may leave out their
 //! bodies, which means the host implements them. Every user package and detached file can import
-//! a host package's modules by `name::module` without declaring a dependency; the bundled `nv`
+//! a host copo's modules by `name::module` without declaring a dependency; the bundled `nv`
 //! package cannot. The host API is a high-durability input: replacing it re-runs only the
 //! queries that read it.
 
@@ -25,11 +25,11 @@ use crate::{PackageData, Session, Snapshot, SourceFile};
 pub struct HostPackageSource {
     /// The import name, such as `engine` in `engine::world`.
     pub name: String,
-    /// The top-level `package` input can hold a matching `project::package` manifest.
+    /// The top-level `copo` input can hold a matching `project::copo` manifest.
     pub modules: Vec<HostModuleSource>,
 }
 
-/// One module of a host package.
+/// One module of a host copo.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostModuleSource {
     /// The module path below the package, such as `world` or `world::entities`.
@@ -38,7 +38,7 @@ pub struct HostModuleSource {
 }
 
 impl HostPackageSource {
-    /// Read the host packages declared by a project's configuration.
+    /// Read the host copos declared by a project's configuration.
     pub fn read_configured(root: &Path) -> Result<Vec<Self>, String> {
         let root = root
             .canonicalize()
@@ -63,7 +63,7 @@ impl HostPackageSource {
             .collect()
     }
 
-    /// Read every `.nv` file below `directory` as a host package named after the directory.
+    /// Read every `.nv` file below `directory` as a host copo named after the directory.
     /// A file's module path is its path below `directory` without the extension, with `::`
     /// between directories, so `world/entities.nv` is module `world::entities`.
     pub fn read_directory(directory: &Path) -> io::Result<Self> {
@@ -77,7 +77,7 @@ impl HostPackageSource {
             .ok_or_else(|| {
                 with_path(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "a host package directory needs a UTF-8 name",
+                    "a host copo directory needs a UTF-8 name",
                 ))
             })?
             .to_owned();
@@ -138,23 +138,23 @@ impl fmt::Display for HostApiError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidPackageName(name) => {
-                write!(formatter, "host package name `{name}` is not an identifier")
+                write!(formatter, "host copo name `{name}` is not an identifier")
             }
             Self::ReservedPackageName(name) => write!(
                 formatter,
-                "host package name `{name}` is reserved for the bundled package"
+                "host copo name `{name}` is reserved for the bundled copo"
             ),
             Self::DuplicatePackage(name) => {
-                write!(formatter, "two host packages are named `{name}`")
+                write!(formatter, "two host copos are named `{name}`")
             }
             Self::InvalidModulePath { package, module } => write!(
                 formatter,
-                "host package `{package}` has a module path `{module}` that is not identifiers separated by `::`"
+                "host copo `{package}` has a module path `{module}` that is not identifiers separated by `::`"
             ),
             Self::DuplicateModule { package, module } => {
                 write!(
                     formatter,
-                    "host package `{package}` has two modules `{module}`"
+                    "host copo `{package}` has two modules `{module}`"
                 )
             }
         }

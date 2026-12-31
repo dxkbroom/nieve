@@ -56,7 +56,7 @@ fn main() {
 
 /// Generate the manifest reader's schema from the declarations in `nv/lang/project.nv`.
 ///
-/// Package discovery reads `package.nv` before any analysis exists, so it cannot evaluate the
+/// Package discovery reads `copo.nv` before any analysis exists, so it cannot evaluate the
 /// declared attributes. Instead the parameter lists, enum cases and source constructors are read
 /// from the bundled declarations here, and `project.rs` decodes manifests against that table.
 fn manifest_schema(out: &std::path::Path) {

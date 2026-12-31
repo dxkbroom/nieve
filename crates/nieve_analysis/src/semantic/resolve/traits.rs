@@ -473,7 +473,7 @@ pub(super) fn collect<'a>(
             {
                 model.report(
                     Code::TraitImpl,
-                    "an implementation must belong to the package of its trait or its type".into(),
+                    "an implementation must belong to the copo of its trait or its type".into(),
                     declaration.span.clone(),
                 );
                 continue;

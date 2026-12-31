@@ -307,8 +307,8 @@ fn removing_a_throw_only_rechecks_the_affected_files() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let manifest = session.set_file_text(
-        VfsPath::in_memory("/app/package.nv"),
-        "#![project::package(app)]\n".into(),
+        VfsPath::in_memory("/app/copo.nv"),
+        "#![project::copo(app)]\n".into(),
     );
     let leaf_path = VfsPath::in_memory("/app/src/leaf.nv");
     let leaf_body = "throw(Failure(code: 1))";

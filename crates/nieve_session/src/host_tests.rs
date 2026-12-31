@@ -116,16 +116,16 @@ fn unresolved_imports_in_a_script_say_what_is_missing_and_how_to_fix_it() {
         (
             "nv::semantic::import_outside_package",
             format!(
-                "cannot import `{path}`: this file is not in a package and no host package named \
-                 `engine` is loaded; add a `package.nv` to an enclosing directory, or load the host \
-                 package that provides `engine`"
+                "cannot import `{path}`: this file is not in a copo and no host copo named \
+                 `engine` is loaded; add a `copo.nv` to an enclosing directory, or load the host \
+                 copo that provides `engine`"
             ),
         )
     };
     let not_in_a_package = (
         "nv::semantic::import_outside_package",
-        "cannot import `helpers`: this file is not in a package; add a `package.nv` to an \
-         enclosing directory to import the package's modules"
+        "cannot import `helpers`: this file is not in a copo; add a `copo.nv` to an \
+         enclosing directory to import the copo's modules"
             .to_owned(),
     );
     let unknown = |path: &str| {
@@ -144,7 +144,7 @@ fn unresolved_imports_in_a_script_say_what_is_missing_and_how_to_fix_it() {
         ]
     );
 
-    // With the host package loaded, `engine::world` resolves and a missing module of it is
+    // With the host copo loaded, `engine::world` resolves and a missing module of it is
     // simply unknown.
     session.set_host_api(engine(WORLD)).unwrap();
     assert_eq!(
@@ -162,8 +162,8 @@ fn host_modules_are_importable_from_packages_without_a_dependency() {
     let mut session = Session::new();
     session.set_host_api(engine(WORLD)).unwrap();
     let manifest = session.set_file_text(
-        VfsPath::in_memory("/game/package.nv"),
-        "#![project::package(game)]\n".into(),
+        VfsPath::in_memory("/game/copo.nv"),
+        "#![project::copo(game)]\n".into(),
     );
     let main = session.set_file_text(VfsPath::in_memory("/game/src/main.nv"), SCRIPT.into());
     let package = session.set_package(
@@ -185,8 +185,8 @@ fn a_package_cannot_take_a_host_package_name() {
     let mut session = Session::new();
     session.set_host_api(engine(WORLD)).unwrap();
     let manifest = session.set_file_text(
-        VfsPath::in_memory("/engine/package.nv"),
-        "#![project::package(engine)]\n".into(),
+        VfsPath::in_memory("/engine/copo.nv"),
+        "#![project::copo(engine)]\n".into(),
     );
     let package = session.set_package(
         VfsPath::in_memory("/engine"),
@@ -202,7 +202,7 @@ fn a_package_cannot_take_a_host_package_name() {
     );
     assert_eq!(
         diagnostics[0].diagnostic.message,
-        "the package name `engine` is taken by a package the host provides"
+        "the copo name `engine` is taken by a copo the host provides"
     );
 }
 
@@ -242,14 +242,14 @@ fn a_registered_host_manifest_authorizes_only_its_requested_compiler_permissions
     "#},
     );
     for manifest in [
-        "#![project::package(engine, permissions: [.LangItems])]",
-        "#![project::package(other, permissions: [.Intrinsics])]",
-        "#![project::package(engine, permissions: [.Intrinsics, .Invalid])]",
-        "#![project::package(engine, permissions: [.Intrinsics])]",
+        "#![project::copo(engine, permissions: [.LangItems])]",
+        "#![project::copo(other, permissions: [.Intrinsics])]",
+        "#![project::copo(engine, permissions: [.Intrinsics, .Invalid])]",
+        "#![project::copo(engine, permissions: [.Intrinsics])]",
     ] {
         let mut packages = engine(world);
         packages[0].modules.push(HostModuleSource {
-            path: "package".into(),
+            path: "copo".into(),
             text: manifest.into(),
         });
         session.set_host_api(packages).unwrap();
@@ -258,14 +258,14 @@ fn a_registered_host_manifest_authorizes_only_its_requested_compiler_permissions
             .unwrap();
         let snapshot = session.snapshot();
         let diagnostics = snapshot.diagnostics(package, host).unwrap().unwrap();
-        if manifest == "#![project::package(engine, permissions: [.Intrinsics])]" {
+        if manifest == "#![project::copo(engine, permissions: [.Intrinsics])]" {
             assert!(diagnostics.is_empty(), "{diagnostics:?}");
             let file = snapshot.package_files(package)[0];
             let calls = snapshot.host_calls(package, file).unwrap();
             assert_eq!(calls.len(), 1, "{calls:?}");
             assert_eq!(calls[0].name, "external");
             assert!(!snapshot.package_files(package).iter().any(|&file| {
-                snapshot.path(file) == &super::host_module_path("engine", "package")
+                snapshot.path(file) == &super::host_module_path("engine", "copo")
             }));
         } else {
             let file = snapshot.package_files(package)[0];
@@ -295,8 +295,8 @@ fn a_host_cannot_override_an_existing_bundled_lang_item() {
         pub enum Maybe<T> { Some(T), None }
     "#});
     packages[0].modules.push(HostModuleSource {
-        path: "package".into(),
-        text: "#![project::package(engine, permissions: [.LangItems])]".into(),
+        path: "copo".into(),
+        text: "#![project::copo(engine, permissions: [.LangItems])]".into(),
     });
     session.set_host_api(packages).unwrap();
     let package = script(&mut session, "fn sample() -> Option<Int> { .Some(1) }");
@@ -438,7 +438,7 @@ fn replacing_the_host_api_reruns_only_the_queries_that_read_it() {
         "{changed:?}"
     );
 
-    // A new host package changes the inputs of the script only.
+    // A new host copo changes the inputs of the script only.
     let mut more = engine(WORLD);
     more.push(HostPackageSource {
         name: "audio".to_owned(),
@@ -561,8 +561,8 @@ fn vm_calls_resolved_overloads_across_modules() {
     let mut session = Session::new();
     let root = VfsPath::in_memory("/demo");
     let manifest = session.set_file_text(
-        VfsPath::in_memory("/demo/package.nv"),
-        "#![project::package(demo)]\n".into(),
+        VfsPath::in_memory("/demo/copo.nv"),
+        "#![project::copo(demo)]\n".into(),
     );
     let main = session.set_file_text(
         VfsPath::in_memory("/demo/src/main.nv"),

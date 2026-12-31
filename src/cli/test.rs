@@ -13,10 +13,10 @@ use nieve_session::{
 /// Discover and run tests declared with `#[test]`.
 #[derive(usage_rs::Args)]
 #[usage(
-    example("nieve test", help = "Run every `#[test]` in the current package"),
+    example("nieve test", help = "Run every `#[test]` in the current copo"),
     example(
         "nieve test --list",
-        help = "List every `#[test]` in the current package"
+        help = "List every `#[test]` in the current copo"
     ),
     example(
         "nieve test examples/test --list --format json",
@@ -47,7 +47,7 @@ use nieve_session::{
     exit_code(70, "The test runner itself failed")
 )]
 pub(super) struct Test {
-    /// Package directory, source directory, or file to search. Defaults to the current directory
+    /// Copo directory, source directory, or file to search. Defaults to the current directory
     #[usage(default = ".")]
     path: PathBuf,
     /// File path substrings or `file:line` selections
@@ -582,7 +582,7 @@ fn path_error(path: &Path, error: std::io::Error) -> String {
     format!("{}: {error}", path.display())
 }
 
-/// Tests do not grant host packages; any host call fails the test.
+/// Tests do not grant host copos; any host call fails the test.
 struct TestHost;
 
 impl Host for TestHost {

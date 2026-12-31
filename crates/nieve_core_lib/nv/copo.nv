@@ -1,0 +1,1 @@
+#![project::copo(nv, permissions: [.LangItems, .Intrinsics])]

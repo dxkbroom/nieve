@@ -39,7 +39,7 @@ fn scratch(name: &str) -> PathBuf {
 /// Write the bundled package below `root`, letting `change` rewrite each file's text.
 fn write_bundle(root: &Path, change: impl Fn(&str, &str) -> String) {
     let bundle = bundled_package();
-    let files = std::iter::once(("package.nv", bundle.manifest)).chain(
+    let files = std::iter::once(("copo.nv", bundle.manifest)).chain(
         bundle
             .sources
             .iter()
@@ -218,8 +218,8 @@ fn a_user_package_called_nv_keeps_its_errors_even_at_the_checkout_layout() {
     let root = scratch("user").join("nv");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(
-        root.join("package.nv"),
-        "#![project::package(nv, permissions: [.LangItems, .Intrinsics])]\n",
+        root.join("copo.nv"),
+        "#![project::copo(nv, permissions: [.LangItems, .Intrinsics])]\n",
     )
     .unwrap();
     fs::write(

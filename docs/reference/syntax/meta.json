@@ -19,7 +19,7 @@
     "diagnostic_expect",
     "documentation",
     "lang_items",
-    "package",
+    "copo",
     "dependency",
     "generics",
     "traits",

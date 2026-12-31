@@ -608,8 +608,8 @@ fn module_scope_reexecutes_for_an_imported_overload() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
     let manifest = session.set_file_text(
-        VfsPath::in_memory("/app/package.nv"),
-        "#![project::package(app)]\n".into(),
+        VfsPath::in_memory("/app/copo.nv"),
+        "#![project::copo(app)]\n".into(),
     );
     let source_path = VfsPath::in_memory("/app/src/defs.nv");
     let source = session.set_file_text(
@@ -899,8 +899,8 @@ fn inherent_methods_are_visible_on_the_enum() {
 fn an_impl_in_another_package_is_an_error() {
     let mut session = Session::new();
     let imaging_manifest = session.set_file_text(
-        VfsPath::in_memory("/memory/ws/imaging/package.nv"),
-        "#![project::package(imaging)]\n".into(),
+        VfsPath::in_memory("/memory/ws/imaging/copo.nv"),
+        "#![project::copo(imaging)]\n".into(),
     );
     let imaging_lib = session.set_file_text(
         VfsPath::in_memory("/memory/ws/imaging/src/lib.nv"),
@@ -918,9 +918,9 @@ fn an_impl_in_another_package_is_an_error() {
         vec![imaging_lib],
     );
     let app_manifest = session.set_file_text(
-        VfsPath::in_memory("/memory/ws/app/package.nv"),
+        VfsPath::in_memory("/memory/ws/app/copo.nv"),
         indoc! {r#"
-            #![project::package(app)]
+            #![project::copo(app)]
             #![project::dependency(imaging, source: workspace())]
         "#}
         .into(),
@@ -1040,8 +1040,8 @@ fn importing_an_enum_uses_the_types_selector() {
 
     let mut session = Session::new();
     let manifest = session.set_file_text(
-        VfsPath::in_memory("/app/package.nv"),
-        "#![project::package(app)]\n".into(),
+        VfsPath::in_memory("/app/copo.nv"),
+        "#![project::copo(app)]\n".into(),
     );
     let defs = session.set_file_text(
         VfsPath::in_memory("/app/src/defs.nv"),
@@ -1086,8 +1086,8 @@ fn importing_an_enum_uses_the_types_selector() {
 
     let mut session = Session::new();
     let manifest = session.set_file_text(
-        VfsPath::in_memory("/app/package.nv"),
-        "#![project::package(app)]\n".into(),
+        VfsPath::in_memory("/app/copo.nv"),
+        "#![project::copo(app)]\n".into(),
     );
     let defs = session.set_file_text(
         VfsPath::in_memory("/app/src/defs.nv"),

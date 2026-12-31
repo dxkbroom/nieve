@@ -167,7 +167,7 @@ fn invalid_hosts_are_refused_and_keep_the_previous_api() {
     assert_eq!(
         refused,
         Err(Error::InvalidHost(
-            "host package name `nv` is reserved for the bundled package".to_owned()
+            "host copo name `nv` is reserved for the bundled copo".to_owned()
         ))
     );
     let refused = engine.register_host(HostPackage::new("engine").module("world::", WORLD));

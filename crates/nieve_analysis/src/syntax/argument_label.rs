@@ -216,7 +216,7 @@ fn main() -> Int {
         let main = marked.replace('¦', "");
         let analyzed = crate::test_support::Analyzed::package(
             &[
-                ("/shop/package.nv", "#![project::package(shop)]"),
+                ("/shop/copo.nv", "#![project::copo(shop)]"),
                 ("/shop/src/main.nv", &main),
                 (
                     "/shop/src/money.nv",

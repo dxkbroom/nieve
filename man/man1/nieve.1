@@ -172,7 +172,7 @@ Diagnostic output format
 .RE
 .TP
 \fB\-\-host\fR \fI<DIR>\fR
-Directory of a host package: its `.nv` files declare what a host application provides, and scripts import them as `<directory name>::<module>`
+Directory of a host copo: its `.nv` files declare what a host application provides, and scripts import them as `<directory name>::<module>`
 .TP
 \fB\-h, \-\-help\fR
 Print help
@@ -180,7 +180,7 @@ Print help
 .PP
 .TP
 \fB<FILE>\fR
-Nieve source file, source directory, or package directory to check
+Nieve source file, source directory, or copo directory to check
 \fBOutput:\fR
 .PP
 .TP
@@ -237,7 +237,7 @@ Skip these rule codes
 Restrict rules to one tier (`syntax`, `file`, or `project`)
 .TP
 \fB\-\-host\fR \fI<DIR>\fR
-Directory of a host package
+Directory of a host copo
 .TP
 \fB\-h, \-\-help\fR
 Print help
@@ -245,7 +245,7 @@ Print help
 .PP
 .TP
 \fB<PATHS>\fR
-Nieve source files, directories, or package roots. Defaults to the current directory
+Nieve source files, directories, or copo roots. Defaults to the current directory
 .RS
 \fIDefault: \fR.
 .RE
@@ -276,7 +276,7 @@ Run the checker and bundled lint rules
 nieve lint main.nv \-\-format json
 .RE
 .PP
-Run one file\-tier rule on the current package
+Run one file\-tier rule on the current copo
 .PP
 .RS 4
 nieve lint \-\-only unused_import \-\-tier file
@@ -299,7 +299,7 @@ Name of the entry function
 Evaluate an expression as a synthetic `main` body
 .TP
 \fB\-\-bin\fR \fI<NAME>\fR
-Package binary name from `#![project::bin(..)]` in `package.nv`
+Copo binary name from `#![project::bin(..)]` in `copo.nv`
 .TP
 \fB\-\-json\-errors\fR
 Render run failures as JSON on stderr
@@ -310,7 +310,7 @@ Print help
 .PP
 .TP
 \fB<FILE>\fR
-Nieve source file to run. Defaults to `src/main.nv` in the nearest package
+Nieve source file to run. Defaults to `src/main.nv` in the nearest copo
 .TP
 \fB<ARGUMENTS>\fR
 Arguments for the entry function, after `\-\-`
@@ -397,7 +397,7 @@ Print help
 .PP
 .TP
 \fB<PATH>\fR
-Package directory, source directory, or file to search. Defaults to the current directory
+Copo directory, source directory, or file to search. Defaults to the current directory
 .RS
 \fIDefault: \fR.
 .RE
@@ -428,13 +428,13 @@ Invalid invocation or analysis failed
 The test runner itself failed
 \fBExamples:\fR
 .PP
-Run every `#[test]` in the current package
+Run every `#[test]` in the current copo
 .PP
 .RS 4
 nieve test
 .RE
 .PP
-List every `#[test]` in the current package
+List every `#[test]` in the current copo
 .PP
 .RS 4
 nieve test \-\-list

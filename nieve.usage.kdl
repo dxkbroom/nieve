@@ -38,11 +38,11 @@ cmd check help="Report syntax diagnostics" {
             choices text json
         }
     }
-    flag --host help="Directory of a host package: its `.nv` files declare what a host application provides, and scripts import them as `<directory name>::<module>`" var=#true {
+    flag --host help="Directory of a host copo: its `.nv` files declare what a host application provides, and scripts import them as `<directory name>::<module>`" var=#true {
         arg <DIR>
     }
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg <FILE> help="Nieve source file, source directory, or package directory to check"
+    arg <FILE> help="Nieve source file, source directory, or copo directory to check"
     example "nieve check main.nv --format json" help="Inspect diagnostic codes and spans"
     example "nieve check examples/host/scripts/joined.nv --host examples/host/engine" help="Check a script against the declarations a host application provides"
     output text help="Human-readable diagnostics" default=#true
@@ -67,13 +67,13 @@ cmd lint help="Check sources and run bundled lint rules" {
     flag --tier help="Restrict rules to one tier (`syntax`, `file`, or `project`)" {
         arg <TIER>
     }
-    flag --host help="Directory of a host package" var=#true {
+    flag --host help="Directory of a host copo" var=#true {
         arg <DIR>
     }
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg "[PATHS]..." help="Nieve source files, directories, or package roots. Defaults to the current directory" default=.
+    arg "[PATHS]..." help="Nieve source files, directories, or copo roots. Defaults to the current directory" default=.
     example "nieve lint main.nv --format json" help="Run the checker and bundled lint rules"
-    example "nieve lint --only unused_import --tier file" help="Run one file-tier rule on the current package"
+    example "nieve lint --only unused_import --tier file" help="Run one file-tier rule on the current copo"
     output text help="Human-readable diagnostics" default=#true
     output json media_type="application/json" framing=json help="One JSON array of diagnostics"
     select "--format"
@@ -88,12 +88,12 @@ cmd run help="Run a script's entry function" {
     flag "-e --expr" help="Evaluate an expression as a synthetic `main` body" {
         arg <EXPR>
     }
-    flag --bin help="Package binary name from `#![project::bin(..)]` in `package.nv`" {
+    flag --bin help="Copo binary name from `#![project::bin(..)]` in `copo.nv`" {
         arg <NAME>
     }
     flag --json-errors help="Render run failures as JSON on stderr"
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg "[FILE]" help="Nieve source file to run. Defaults to `src/main.nv` in the nearest package"
+    arg "[FILE]" help="Nieve source file to run. Defaults to `src/main.nv` in the nearest copo"
     arg "[ARGUMENTS]..." help="Arguments for the entry function, after `--`"
     example "nieve run hello.nv" help="Run the `main` function of a script"
     example "nieve run greet.nv -- ada grace" help="Pass arguments to a `main(args: List<String>)` entry"
@@ -121,10 +121,10 @@ cmd test help="List or run tests" {
     flag --pass-with-no-tests help="Exit 0 when no tests are found"
     flag --only help="Run only tests marked `only: true`"
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg "[PATH]" help="Package directory, source directory, or file to search. Defaults to the current directory" default=.
+    arg "[PATH]" help="Copo directory, source directory, or file to search. Defaults to the current directory" default=.
     arg "[FILTER]..." help="File path substrings or `file:line` selections"
-    example "nieve test" help="Run every `#[test]` in the current package"
-    example "nieve test --list" help="List every `#[test]` in the current package"
+    example "nieve test" help="Run every `#[test]` in the current copo"
+    example "nieve test --list" help="List every `#[test]` in the current copo"
     example "nieve test examples/test --list --format json" help="List tests as JSON for editors and tools"
     example "nieve test -t parses_a_port" help="Run tests whose id contains a substring"
     example "nieve test examples/test/parser_test.nv:17" help="Run the test that contains a file:line"
@@ -208,7 +208,7 @@ cmd docs help="Read the embedded Nieve language reference" {
     cmd show help="Show a reference topic" {
         flag "-h --help" help="Print help" action=help builtin=#true
         arg <TOPIC> help="Topic ID or alias" {
-            choices nv::diagnostics diagnostics "diagnostic codes" nv::host::operations host::op "host operation" required_ops nv::lsp::code_action "code action" "code actions" quickfix refactor nv::lsp::hover hover nv::syntax::attribute attribute attributes meta::targets nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::composition composition partial hole holes nv::syntax::contract contract contracts contract::calls_in_place contract::implies nv::syntax::defer defer cleanup nv::syntax::deferred deferred lazy nv::syntax::dependency project::dependency nv::syntax::diagnostic_expect diagnostic::expect DiagnosticRef nv::syntax::documentation documentation doc meta::doc nv::syntax::enum enum nv::syntax::errors errors throw throws never report nv::syntax::function function fn nv::syntax::generics generics type_arguments nv::syntax::lambda lambda lambdas trailing-lambda nv::syntax::lang_item lang_items compiler::lang nv::syntax::let let nv::syntax::lint lint lints lint::allow lint::warn lint::deny LintRef diagnostic diagnostic::level "nieve lint" nv::syntax::loops loop loops while for nv::syntax::match match nv::syntax::methods methods impl inherent nv::syntax::mutation mutation writable-place var-self nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::package project::package nv::syntax::parameter parameter nv::syntax::patterns pattern patterns nv::syntax::pipeline pipeline pipelines pipe nv::syntax::requirements requirement requires requirements nv::syntax::string string strings interpolation raw multiline char bytes nv::syntax::struct struct nv::syntax::test test fixture each nv::test "nieve test" assert assert_eq assert_ne check check_eq check_ne fail expect_throws nv::syntax::text text grapheme display debug string-builder formatting nv::syntax::traits trait traits effects suspend when nv::control::not not nv::outcome::Option option Option nv::outcome::Result result Result nv::control::try try nv::control::try_report try_report nv::outcome::Option::unwrap_or unwrap_or unwrap_or_else
+            choices nv::diagnostics diagnostics "diagnostic codes" nv::host::operations host::op "host operation" required_ops nv::lsp::code_action "code action" "code actions" quickfix refactor nv::lsp::hover hover nv::syntax::attribute attribute attributes meta::targets nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::composition composition partial hole holes nv::syntax::contract contract contracts contract::calls_in_place contract::implies nv::syntax::copo copo project::copo nv::syntax::defer defer cleanup nv::syntax::deferred deferred lazy nv::syntax::dependency project::dependency nv::syntax::diagnostic_expect diagnostic::expect DiagnosticRef nv::syntax::documentation documentation doc meta::doc nv::syntax::enum enum nv::syntax::errors errors throw throws never report nv::syntax::function function fn nv::syntax::generics generics type_arguments nv::syntax::lambda lambda lambdas trailing-lambda nv::syntax::lang_item lang_items compiler::lang nv::syntax::let let nv::syntax::lint lint lints lint::allow lint::warn lint::deny LintRef diagnostic diagnostic::level "nieve lint" nv::syntax::loops loop loops while for nv::syntax::match match nv::syntax::methods methods impl inherent nv::syntax::mutation mutation writable-place var-self nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::parameter parameter nv::syntax::patterns pattern patterns nv::syntax::pipeline pipeline pipelines pipe nv::syntax::requirements requirement requires requirements nv::syntax::string string strings interpolation raw multiline char bytes nv::syntax::struct struct nv::syntax::test test fixture each nv::test "nieve test" assert assert_eq assert_ne check check_eq check_ne fail expect_throws nv::syntax::text text grapheme display debug string-builder formatting nv::syntax::traits trait traits effects suspend when nv::control::not not nv::outcome::Option option Option nv::outcome::Result result Result nv::control::try try nv::control::try_report try_report nv::outcome::Option::unwrap_or unwrap_or unwrap_or_else
         }
         example "nieve docs show try --agent" help="Read the agent view of try"
     }

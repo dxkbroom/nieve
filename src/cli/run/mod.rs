@@ -19,7 +19,7 @@ use self::cli_spec::{BindOutcome, EntryCli, bin_name, find_entry_function};
 use self::shebang::ShebangVfs;
 use self::sys_host::Process;
 
-/// The host package `nieve run` provides. Scripts import its modules as `sys::io`, `sys::env`,
+/// The host copo `nieve run` provides. Scripts import its modules as `sys::io`, `sys::env`,
 /// `sys::fs`, `sys::process`, `sys::time`, `sys::random`, `sys::term`, `sys::permissions` and
 /// `sys::signal`; this command implements their bodyless functions (except `signal.signals`).
 const SYS_MODULES: [(&str, &str); 9] = [
@@ -66,7 +66,7 @@ const CLI_MODULES: [(&str, &str); 1] = [("api", include_str!("cli/api.nv"))];
     exit_code(77, "Reserved for Cause::Denied (host/07)")
 )]
 pub(super) struct Run {
-    /// Nieve source file to run. Defaults to `src/main.nv` in the nearest package
+    /// Nieve source file to run. Defaults to `src/main.nv` in the nearest copo
     file: Option<PathBuf>,
     /// Arguments for the entry function, after `--`
     arguments: Vec<String>,
@@ -76,7 +76,7 @@ pub(super) struct Run {
     /// Evaluate an expression as a synthetic `main` body
     #[usage(short = 'e', long = "expr", value_name = "EXPR")]
     expr: Option<String>,
-    /// Package binary name from `#![project::bin(..)]` in `package.nv`
+    /// Copo binary name from `#![project::bin(..)]` in `copo.nv`
     #[usage(long, value_name = "NAME")]
     bin: Option<String>,
     /// Render run failures as JSON on stderr
@@ -92,7 +92,7 @@ impl Run {
         let file = resolve_run_file(self.file.as_deref(), self.bin.as_deref())?;
         let entry = if let Some(bin) = &self.bin {
             let root = find_package_root(Path::new("."))?;
-            resolve_bin_entry(&root.join("package.nv"), bin)?
+            resolve_bin_entry(&root.join("copo.nv"), bin)?
         } else {
             self.entry
         };
@@ -167,14 +167,14 @@ fn resolve_run_file(file: Option<&Path>, bin: Option<&str>) -> Result<PathBuf, S
     let root = find_package_root(Path::new(".")).ok();
     if bin.is_some() {
         let root = root.ok_or_else(|| {
-            "no package.nv found; `--bin` needs a package with `#![project::bin(..)]`".to_owned()
+            "no copo.nv found; `--bin` needs a copo with `#![project::bin(..)]`".to_owned()
         })?;
         let main = root.join("src/main.nv");
         if main.is_file() {
             return Ok(main);
         }
         return Err(format!(
-            "package binary needs {}/src/main.nv",
+            "copo binary needs {}/src/main.nv",
             root.display()
         ));
     }
@@ -189,7 +189,7 @@ fn resolve_run_file(file: Option<&Path>, bin: Option<&str>) -> Result<PathBuf, S
         }
     }
     Err(
-        "missing script path; pass a `.nv` file, use `-e`, or run in a package with `src/main.nv`"
+        "missing script path; pass a `.nv` file, use `-e`, or run in a copo with `src/main.nv`"
             .to_owned(),
     )
 }
@@ -197,11 +197,11 @@ fn resolve_run_file(file: Option<&Path>, bin: Option<&str>) -> Result<PathBuf, S
 fn find_package_root(start: &Path) -> Result<PathBuf, String> {
     let mut current = start.canonicalize().unwrap_or_else(|_| start.to_path_buf());
     loop {
-        if current.join("package.nv").is_file() {
+        if current.join("copo.nv").is_file() {
             return Ok(current);
         }
         if !current.pop() {
-            return Err("no package.nv found above the current directory".to_owned());
+            return Err("no copo.nv found above the current directory".to_owned());
         }
     }
 }

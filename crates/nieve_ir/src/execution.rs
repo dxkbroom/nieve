@@ -157,7 +157,7 @@ impl fmt::Display for RunValue {
     }
 }
 
-/// What implements the bodyless functions of host packages during a run.
+/// What implements the bodyless functions of host copos during a run.
 pub trait Host {
     /// Perform one host call. An error ends the run with [`RunError::Host`].
     fn call(

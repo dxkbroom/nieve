@@ -11,7 +11,7 @@ use nieve_base::VfsPath;
 
 use crate::{PackageData, PackageKind, Session, WorkspaceData};
 
-const PACKAGE_MANIFEST: &str = "package.nv";
+const PACKAGE_MANIFEST: &str = "copo.nv";
 const WORKSPACE_MANIFEST: &str = "workspace.nv";
 
 impl Session {
@@ -35,7 +35,7 @@ impl Session {
     }
 
     /// Load the workspace at `root` with its member packages: directories under `packages/` or
-    /// directly under the root that contain a `package.nv`. A workspace inside another workspace
+    /// directly under the root that contain a `copo.nv`. A workspace inside another workspace
     /// loads the outer one as well, so the nesting is reported.
     pub fn load_workspace(&mut self, root: &Path) -> io::Result<WorkspaceData> {
         let root = VfsPath::canonical(root)?;

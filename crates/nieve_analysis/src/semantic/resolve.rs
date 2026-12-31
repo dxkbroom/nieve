@@ -1111,7 +1111,7 @@ pub(crate) fn analyze_scope(
             let Some((name, _)) = implementation.target.named() else {
                 models[file].report(
                     Code::InherentImpl,
-                    "inherent methods can only be added to a type defined in this package".into(),
+                    "inherent methods can only be added to a type defined in this copo".into(),
                     implementation.target.span.clone(),
                 );
                 continue;
@@ -1169,7 +1169,7 @@ pub(crate) fn analyze_scope(
                 _ => {
                     models[file].report(
                         Code::InherentImpl,
-                        "inherent methods can only be added to a type defined in this package"
+                        "inherent methods can only be added to a type defined in this copo"
                             .into(),
                         name.span.clone(),
                     );
@@ -1179,7 +1179,7 @@ pub(crate) fn analyze_scope(
             if !modules.can_impl(file, type_file) {
                 models[file].report(
                     Code::InherentImpl,
-                    "an inherent impl must be in the same package as the type".into(),
+                    "an inherent impl must be in the same copo as the type".into(),
                     name.span.clone(),
                 );
                 continue;
@@ -1348,7 +1348,7 @@ pub(crate) fn analyze_scope(
                 } else {
                     models[file].report(
                         Code::Annotation,
-                        "only a trusted package can declare this overload preference".into(),
+                        "only a trusted copo can declare this overload preference".into(),
                         marker.name.span.clone(),
                     );
                 }
@@ -2721,7 +2721,7 @@ impl PackageScope {
         self.functions.get(index)?.requires_clause.as_deref()
     }
 
-    /// The declared value type of requirement `key`, when this package owns it.
+    /// The declared value type of requirement `key`, when this copo owns it.
     pub(crate) fn requirement_type(&self, key: super::def_key::ItemKey) -> Option<&Type> {
         self.requirements.get(key).map(|info| &info.ty)
     }
@@ -2789,7 +2789,7 @@ impl PackageScope {
     }
 
     /// Whether callable `index` is implemented by the host: declared without a body in a module
-    /// of a host package.
+    /// of a host copo.
     pub(crate) fn is_host_callable(&self, index: usize) -> bool {
         self.declarations
             .get(index)
@@ -2806,7 +2806,7 @@ impl PackageScope {
             })
     }
 
-    /// The function syntax of declared callable `index`, when it is a host-package operation.
+    /// The function syntax of declared callable `index`, when it is a host-copo operation.
     pub(crate) fn host_callable_function(&self, index: usize) -> Option<&Function> {
         self.is_host_callable(index)
             .then(|| {
@@ -9068,7 +9068,7 @@ mod tests {
         "#};
         let analyzed = Analyzed::package(
             &[
-                ("/derive/package.nv", "#![project::package(derive_check)]"),
+                ("/derive/copo.nv", "#![project::copo(derive_check)]"),
                 ("/derive/src/keys.nv", fields),
                 ("/derive/src/equality.nv", implementation),
             ],

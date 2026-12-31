@@ -1,2 +1,2 @@
-#![project::package(printing)]
+#![project::copo(printing)]
 #![project::dependency(imaging, source: .Workspace)]

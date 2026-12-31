@@ -90,7 +90,7 @@ A subject that is neither a trait nor an operation, such as a function or a stru
 
 ## Select another provider
 
-The receiver type's package supplies its public overloads automatically. Another package can
+The receiver type's copo supplies its public overloads automatically. Another copo can
 contribute via the same `impl` syntax. Here is `printing/src/press.nv`.
 
 ```nieve
@@ -149,8 +149,8 @@ providers. [Function calls](call.md) explains explicit defaults.
 
 ## Who may add an overload
 
-A package may add an overload to an operation when it owns the operation, or when it owns the type
-of a non-generic parameter of the overload. A package that declares `Money` can add
+A copo may add an overload to an operation when it owns the operation, or when it owns the type
+of a non-generic parameter of the overload. A copo that declares `Money` can add
 `interpolate(var self: StringBuilder, _ value: Money, ...)` even though it owns neither
 `interpolate` nor `StringBuilder`.
 

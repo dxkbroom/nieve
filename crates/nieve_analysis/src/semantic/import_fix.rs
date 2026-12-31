@@ -148,7 +148,7 @@ mod tests {
         let source = "// Listener configuration\r\nfn listener() -> Int { port(number: 443) }";
         let mut analyzed = Analyzed::package(
             &[
-                ("/app/package.nv", "#![project::package(app)]"),
+                ("/app/copo.nv", "#![project::copo(app)]"),
                 ("/app/src/main.nv", source),
                 (
                     "/app/src/network/port.nv",

@@ -2,7 +2,7 @@
 Package annotations
 ==================
 
-#![project::package(mosaic)]
+#![project::copo(mosaic)]
 #![project::dependency(imaging, source: workspace())]
 
 ---

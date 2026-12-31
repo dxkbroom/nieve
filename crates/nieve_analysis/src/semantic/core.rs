@@ -25,7 +25,7 @@ pub struct BundledSource {
 
 /// The `nv` package compiled into this binary.
 pub struct BundledPackage {
-    /// The `package.nv` manifest text.
+    /// The `copo.nv` manifest text.
     pub manifest: &'static str,
     pub sources: Vec<BundledSource>,
 }

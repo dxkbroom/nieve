@@ -5,9 +5,10 @@ title: Supported syntax
 description: See what the Nieve parser and checker accept today.
 ---
 
-Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or packages.
+Use `nieve tree` to inspect concrete syntax and `nieve check` to check files or copos.
 
-- [Operations](operations.md) covers shared verbs, contributions from other packages, and provider
+- [Copos](copo.md) explains how Nieve packages declare their name and dependencies.
+- [Operations](operations.md) covers shared verbs, contributions from other copos, and provider
   selection.
 - [Requirements](requirements.md) covers `requirement` declarations and `requires` clauses.
 - [Declaration documentation](documentation.md) covers attaching Markdown for hover.
@@ -58,5 +59,5 @@ fn label(_ early: Bool, _ late: Bool) -> String {
 The words `match`, `for`, `in`, `while`, `break`, `continue`, `return`, `give`, `defer`, `trait`,
 `effect`, `effects`, `suspend`, `when`, and `as` are reserved.
 
-Import package members or types using `#![scope::import(module::path, members: [name])]` or
+Import copo members or types using `#![scope::import(module::path, members: [name])]` or
 `#![scope::import(module::path, types: [Name])]`.

@@ -2,7 +2,7 @@
 
 /// Where an attribute may be written.
 pub enum AttributeTarget {
-    Package,
+    Copo,
     Module,
     Function,
     FunctionType,

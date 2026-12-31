@@ -69,7 +69,7 @@ impl Project {
     }
 
     fn package(&mut self, root: &str, manifest: &str, files: &[(&str, &str)]) -> PackageData {
-        let manifest = self.file(&format!("{root}/package.nv"), manifest);
+        let manifest = self.file(&format!("{root}/copo.nv"), manifest);
         let files = files
             .iter()
             .map(|(path, text)| self.file(&format!("{root}/src/{path}"), text))
@@ -95,13 +95,13 @@ impl Project {
     fn imaging_and_app(&mut self) -> (PackageData, PackageData) {
         let imaging = self.package(
             "ws/imaging",
-            "#![project::package(imaging)]\n",
+            "#![project::copo(imaging)]\n",
             &[("lib.nv", "pub fn scale() -> Int { 1 }\n")],
         );
         let app = self.package(
             "ws/app",
             indoc! {r#"
-                #![project::package(app)]
+                #![project::copo(app)]
                 #![project::dependency(imaging, source: workspace())]
             "#},
             &[(
@@ -204,16 +204,16 @@ fn an_unsaved_manifest_edit_changes_the_graph() {
     assert!(codes_of(&snapshot, app).is_empty());
     drop(snapshot);
 
-    project.file("ws/app/package.nv", "#![project::package(app)]\n");
+    project.file("ws/app/copo.nv", "#![project::copo(app)]\n");
     let snapshot = project.session.snapshot();
     assert_eq!(snapshot.graph().unwrap().dependencies(app).len(), 1);
     assert!(!codes_of(&snapshot, app).is_empty());
     drop(snapshot);
 
     project.file(
-        "ws/app/package.nv",
+        "ws/app/copo.nv",
         indoc! {r#"
-            #![project::package(app)]
+            #![project::copo(app)]
             #![project::dependency(imaging, source: workspace())]
         "#},
     );
@@ -225,7 +225,7 @@ fn a_session_resource_can_select_the_module_a_loader_imports() {
     let mut project = Project::new();
     let app = project.package(
         "app",
-        "#![project::package(app)]",
+        "#![project::copo(app)]",
         &[
             ("main.nv", indoc! {r#"
                 #![scope::import(load(find("catalog")), members: [value])]
@@ -349,9 +349,9 @@ fn package_names_and_permissions_come_from_the_parsed_manifest() {
     let configured = project.package(
         "workspace/on-disk",
         indoc! {r#"
-            #![project::package(
+            #![project::copo(
                 declared,
-                // A comment within the argument list does not change the package name.
+                // A comment within the argument list does not change the copo name.
                 permissions: [.LangItems, .Intrinsics],
                 version: "1.0",
             )]
@@ -366,7 +366,7 @@ fn package_names_and_permissions_come_from_the_parsed_manifest() {
     );
     let malformed = project.package(
         "workspace/fallback",
-        "#![project::package(ignored, permissions: [.LangItems]",
+        "#![project::copo(ignored, permissions: [.LangItems]",
         &[],
     );
     project.workspace("workspace", vec![configured, malformed]);
@@ -394,11 +394,11 @@ fn package_names_and_permissions_come_from_the_parsed_manifest() {
 fn manifest_completion_reads_the_declared_project_attributes() {
     let session = Session::new();
     let snapshot = session.snapshot();
-    let qualified = "#![nv::lang::project::package(suite)]";
+    let qualified = "#![nv::lang::project::copo(suite)]";
     let parsed = nieve_analysis::parse(qualified).unwrap();
     assert_eq!(
         parsed.project_directives(qualified).collect::<Vec<_>>(),
-        [("package", "suite".to_owned())]
+        [("copo", "suite".to_owned())]
     );
     let dependency = "#![project::dependency(lib, source: .Workspace)]";
     let parsed = nieve_analysis::parse(dependency).unwrap();
@@ -407,14 +407,14 @@ fn manifest_completion_reads_the_declared_project_attributes() {
         [("dependency", "lib".to_owned())]
     );
     for (prefix, suffix, expected) in [
-        ("#![project::pac", "]", vec!["project::package"]),
+        ("#![project::cop", "]", vec!["project::copo"]),
         (
             "#![project::dependency(lib, source: .",
             ")]",
             vec!["Workspace"],
         ),
         (
-            "#![project::package(app, permissions: [.",
+            "#![project::copo(app, permissions: [.",
             "])]",
             vec!["Intrinsics", "LangItems"],
         ),
@@ -444,7 +444,7 @@ fn bundled_compiler_hooks_require_the_manifest_permission() {
     let manifest = core.manifest(&session.db).unwrap();
     manifest.set_parsed_text(
         &mut session.db,
-        "#![project::package(nv, permissions: [.LangItems])]".into(),
+        "#![project::copo(nv, permissions: [.LangItems])]".into(),
     );
     let diagnostics = codes_of(&session.snapshot(), core);
     assert!(
@@ -457,11 +457,11 @@ fn bundled_compiler_hooks_require_the_manifest_permission() {
 #[test]
 fn manifest_errors_are_reported() {
     let mut project = Project::new();
-    let reserved = project.package("ws/nv", "#![project::package(nv)]\n", &[]);
+    let reserved = project.package("ws/nv", "#![project::copo(nv)]\n", &[]);
     let a = project.package(
         "ws/a",
         indoc! {r#"
-            #![project::package(a)]
+            #![project::copo(a)]
             #![project::dependency(b, source: workspace())]
         "#},
         &[],
@@ -469,7 +469,7 @@ fn manifest_errors_are_reported() {
     let b = project.package(
         "ws/b",
         indoc! {r#"
-            #![project::package(b)]
+            #![project::copo(b)]
             #![project::dependency(a, source: workspace())]
             #![project::dependency(missing, source: workspace())]
             #![project::dependency(invalid, source: workspace("unexpected"))]
@@ -500,16 +500,16 @@ fn manifest_errors_are_reported() {
     assert_eq!(
         found,
         [
-            ("ws/a/package.nv".to_owned(), Code::ProjectDependencyCycle),
-            ("ws/b/package.nv".to_owned(), Code::ProjectAnnotation),
-            ("ws/b/package.nv".to_owned(), Code::ProjectDependencyCycle),
-            ("ws/b/package.nv".to_owned(), Code::ProjectUnknownDependency),
+            ("ws/a/copo.nv".to_owned(), Code::ProjectDependencyCycle),
+            ("ws/b/copo.nv".to_owned(), Code::ProjectAnnotation),
+            ("ws/b/copo.nv".to_owned(), Code::ProjectDependencyCycle),
+            ("ws/b/copo.nv".to_owned(), Code::ProjectUnknownDependency),
             (
                 "ws/inner/workspace.nv".to_owned(),
                 Code::ProjectNestedWorkspace
             ),
             (
-                "ws/nv/package.nv".to_owned(),
+                "ws/nv/copo.nv".to_owned(),
                 Code::ProjectReservedPackageName
             ),
         ]
@@ -560,9 +560,9 @@ fn an_unresolved_workspace_dependency_is_a_manifest_error() {
     let mut project = Project::new();
     let (_, app) = project.imaging_and_app();
     project.file(
-        "ws/app/package.nv",
+        "ws/app/copo.nv",
         indoc! {r#"
-            #![project::package(app)]
+            #![project::copo(app)]
             #![project::dependency(imaging, source: workspace())]
             #![project::dependency(audio, source: workspace())]
         "#},
@@ -570,7 +570,7 @@ fn an_unresolved_workspace_dependency_is_a_manifest_error() {
     let loose = project.package(
         "loose",
         indoc! {r#"
-            #![project::package(loose)]
+            #![project::copo(loose)]
             #![project::dependency(imaging, source: workspace())]
         "#},
         &[],
@@ -580,12 +580,12 @@ fn an_unresolved_workspace_dependency_is_a_manifest_error() {
         located(&snapshot),
         [
             (
-                "loose/package.nv".to_owned(),
+                "loose/copo.nv".to_owned(),
                 Code::ProjectUnknownDependency,
                 "imaging".to_owned()
             ),
             (
-                "ws/app/package.nv".to_owned(),
+                "ws/app/copo.nv".to_owned(),
                 Code::ProjectUnknownDependency,
                 "audio".to_owned()
             ),
@@ -601,8 +601,8 @@ fn an_unresolved_workspace_dependency_is_a_manifest_error() {
     assert_eq!(
         messages,
         [
-            "`imaging` cannot be resolved: `source: workspace()` needs this package to be in a workspace",
-            "no package named `audio` in this package's workspace",
+            "`imaging` cannot be resolved: `source: workspace()` needs this copo to be in a workspace",
+            "no copo named `audio` in this copo's workspace",
         ]
     );
     // The resolvable dependency still resolves, and each error belongs to its own package.
@@ -617,24 +617,24 @@ fn duplicate_package_names_in_a_workspace_are_manifest_errors() {
     let (imaging, app) = project.imaging_and_app();
     let copy = project.package(
         "ws/imaging_copy",
-        "#![project::package(imaging)]\n",
+        "#![project::copo(imaging)]\n",
         &[("lib.nv", "pub fn scale() -> Int { 2 }\n")],
     );
     project.workspace("ws", vec![imaging, app, copy]);
     // The same name in another workspace is not a conflict.
-    let elsewhere = project.package("other/imaging", "#![project::package(imaging)]\n", &[]);
+    let elsewhere = project.package("other/imaging", "#![project::copo(imaging)]\n", &[]);
     project.workspace("other", vec![elsewhere]);
     let snapshot = project.session.snapshot();
     assert_eq!(
         located(&snapshot),
         [
             (
-                "ws/imaging/package.nv".to_owned(),
+                "ws/imaging/copo.nv".to_owned(),
                 Code::ProjectDuplicatePackageName,
                 "imaging".to_owned()
             ),
             (
-                "ws/imaging_copy/package.nv".to_owned(),
+                "ws/imaging_copy/copo.nv".to_owned(),
                 Code::ProjectDuplicatePackageName,
                 "imaging".to_owned()
             ),

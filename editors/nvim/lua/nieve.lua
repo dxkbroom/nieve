@@ -68,7 +68,7 @@ function M.setup(opts)
     vim.lsp.config("nieve", {
         cmd = opts.cmd or { "nieve", "lsp", "start" },
         filetypes = { "nieve" },
-        root_markers = { "workspace.nv", "package.nv", ".git" },
+        root_markers = { "workspace.nv", "copo.nv", ".git" },
     })
 
     vim.lsp.enable("nieve", opts.lsp ~= false)

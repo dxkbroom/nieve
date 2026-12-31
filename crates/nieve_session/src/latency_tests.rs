@@ -76,8 +76,8 @@ impl Bench {
         let log = Arc::new(Mutex::new(Vec::new()));
         let mut session = Session::with_event_log(Box::new(StdVfs), log.clone());
         let manifest = session.set_file_text(
-            VfsPath::in_memory("/bench/package.nv"),
-            "#![project::package(bench)]\n".into(),
+            VfsPath::in_memory("/bench/copo.nv"),
+            "#![project::copo(bench)]\n".into(),
         );
         let mut files = vec![session.set_file_text(
             VfsPath::in_memory("/bench/src/shared.nv"),

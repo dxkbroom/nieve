@@ -132,7 +132,7 @@ pub fn runtime(root: &std::path::Path, hosts: Vec<HostPackageSource>) -> Result<
     let file = session
         .load_file(&root.join("src/main.nv"))
         .map_err(error)?;
-    let manifest = session.load_file(&root.join("package.nv")).map_err(error)?;
+    let manifest = session.load_file(&root.join("copo.nv")).map_err(error)?;
     session.set_host_api(hosts).map_err(error)?;
     let scope = Scope {
         root,
