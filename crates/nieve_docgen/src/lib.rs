@@ -1,5 +1,7 @@
 //! Compile MDX into portable, audience-tagged reference blocks.
 //! Each page evaluates against one read-only snapshot of its example package.
+mod config;
+pub use config::{Item, Navigation, Tree, navigation};
 mod queries;
 mod reference;
 pub use reference::reference;

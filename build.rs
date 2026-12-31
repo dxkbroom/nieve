@@ -8,6 +8,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=copos");
     let pages = nieve_docgen::reference(std::path::Path::new("copos/nv"))?;
+    let navigation = nieve_docgen::navigation(std::path::Path::new("copos/nv"), &pages)?;
+    fs::write(
+        out.join("navigation.json"),
+        serde_json::to_vec(&navigation)?,
+    )?;
     let mut names = nieve_docs::TOPIC_NAMES.to_vec();
     let mut code = String::from("const MDX_TOPICS: &[Topic] = &[\n");
     for page in &pages {

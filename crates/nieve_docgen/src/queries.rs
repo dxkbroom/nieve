@@ -146,7 +146,7 @@ pub fn runtime(root: &std::path::Path, hosts: Vec<HostPackageSource>) -> Result<
                 .copied()
                 .find(|&file| snapshot.path(file).as_path() == root.join(entry))
         })
-        .or_else(|| match modules {
+        .or(match modules {
             [only] => Some(*only),
             _ => None,
         });

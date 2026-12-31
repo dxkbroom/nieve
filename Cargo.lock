@@ -1365,6 +1365,7 @@ dependencies = [
  "indoc",
  "nieve_session",
  "psychoscript",
+ "psychoscript-std",
  "satteri-arena",
  "satteri-ast",
  "satteri-parser",
@@ -2212,6 +2213,25 @@ dependencies = [
  "unicode-normalization",
  "url",
  "web-time",
+]
+
+[[package]]
+name = "psychoscript-std"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab53e8e8b037cdbe1430fcb106a109f7f2afba3e1dafa5eca8b358127fa8e155"
+dependencies = [
+ "oxc_allocator 0.159.0",
+ "oxc_ast 0.159.0",
+ "oxc_ast_visit 0.159.0",
+ "oxc_parser 0.159.0",
+ "oxc_semantic",
+ "oxc_span 0.159.0",
+ "psychoscript",
+ "regress",
+ "serde_json",
+ "thiserror",
+ "zeroize",
 ]
 
 [[package]]
@@ -3520,6 +3540,12 @@ dependencies = [
  "syn 3.0.10",
  "synstructure",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zerotrie"
