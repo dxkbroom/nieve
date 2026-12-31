@@ -1,0 +1,15 @@
+---
+import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
+import examples from '../../.generated/examples.json';
+import Example from './Example';
+import Home from './Home';
+
+const html = await Astro.slots.render('default');
+const parts = html.split(/<div data-example="(\d+)"><\/div>/);
+---
+{Astro.url.pathname === '/' && <Home client:load />}
+<MarkdownContent>
+  {parts.map((part, i) => i % 2
+    ? <Example {...examples[Number(part)]} client:visible />
+    : <Fragment set:html={part} />)}
+</MarkdownContent>

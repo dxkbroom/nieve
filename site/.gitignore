@@ -21,3 +21,7 @@ content/docs
 
 content/reference
 content/agent
+
+.astro/
+dist/
+src/content/docs/

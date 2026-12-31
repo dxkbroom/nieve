@@ -1,25 +1,6 @@
 {
-  "include": ["**/*.ts", "**/*.tsx"],
-  "compilerOptions": {
-    "strict": true,
-    "esModuleInterop": true,
-    "jsx": "react-jsx",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "allowImportingTsExtensions": true,
-    "lib": ["DOM", "DOM.Iterable", "ES2022"],
-    "types": ["vite/client"],
-    "isolatedModules": true,
-    "resolveJsonModule": true,
-    "skipLibCheck": true,
-    "target": "ES2022",
-    "allowJs": true,
-    "forceConsistentCasingInFileNames": true,
-    "paths": {
-      "@/*": ["./src/*"],
-      "~/*": ["./content/*"],
-      "@generated/*": ["./.generated/*"]
-    },
-    "noEmit": true
-  }
+  "extends": "astro/tsconfigs/strict",
+  "compilerOptions": { "jsx": "preserve", "jsxImportSource": "@solidjs/web" },
+  "include": [".astro/types.d.ts", "src/**/*"],
+  "exclude": ["dist"]
 }

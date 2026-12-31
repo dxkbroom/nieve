@@ -1,0 +1,8 @@
+---
+import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
+import ReaderNav from './ReaderNav';
+const { entry } = Astro.locals.starlightRoute;
+---
+<PageTitle />
+<p class="summary">{entry.data.description}</p>
+{entry.id && <ReaderNav path={entry.id} client:load />}
