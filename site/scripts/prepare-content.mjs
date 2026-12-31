@@ -3,7 +3,7 @@ import { dirname, posix } from 'node:path';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { visit } from 'unist-util-visit';
 import { parse, stringify } from 'yaml';
-import { catalog } from './build-nieve.mjs';
+import { catalog, navigation } from './build-nieve.mjs';
 import { renderFile, styles } from './pierre.mjs';
 
 const read = (path) => readFileSync(path, 'utf8');
@@ -78,7 +78,24 @@ async function directory(path = '') {
 }
 
 await directory();
-for (const { path, metadata, blocks } of JSON.parse(read(catalog))) {
+const pages = JSON.parse(read(catalog));
+const paths = new Map(pages.map((page) => [page.metadata.id, page.path.slice(0, -4)]));
+const nav = JSON.parse(read(navigation));
+function entry(item) {
+  if (item.kind === 'group') {
+    return { label: item.title, collapsed: !item.expanded, items: item.items.map(entry) };
+  }
+  if (!paths.has(item.id)) throw new Error('Missing navigation target ' + item.id);
+  return { label: item.label, slug: 'docs/std/' + paths.get(item.id) };
+}
+write(
+  '.generated/navigation.json',
+  JSON.stringify(
+    nav.trees.map((tree) => ({ id: tree.id, title: tree.title, items: tree.items.map(entry) })),
+  ),
+);
+
+for (const { path, metadata, blocks } of pages) {
   if (!/^[\w-]+\.mdx$/.test(path)) throw new Error('Invalid reference path: ' + path);
   for (const audience of ['human', 'agent']) {
     const agent = audience === 'agent';

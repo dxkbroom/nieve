@@ -8,6 +8,7 @@
     "postbuild": "node scripts/check-output.mjs",
     "start": "astro preview",
     "preview": "astro preview",
+    "pretypes:check": "node scripts/prepare-content.mjs",
     "types:check": "astro check",
     "predev": "node scripts/prepare-content.mjs",
     "prebuild": "node scripts/prepare-content.mjs"

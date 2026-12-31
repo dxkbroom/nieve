@@ -1,0 +1,31 @@
+---
+import Pagination from '@astrojs/starlight/components/Pagination.astro';
+import { href, navigation, pages } from '../lib/navigation';
+const { id } = Astro.locals.starlightRoute.entry;
+const slug = id.replace(/^agent\//, 'docs/');
+const agent = id.startsWith('agent/');
+---
+<div data-reading-path=""><Pagination /></div>
+{navigation.slice(1).map(tree => {
+  const entries = pages(tree.items);
+  const index = entries.findIndex(page => page.slug === slug);
+  if (index === -1) return null;
+  const prev = entries[index - 1];
+  const next = entries[index + 1];
+  return (
+    <nav hidden class="path-links" data-reading-path={tree.id} aria-label={tree.title}>
+      {prev && <a href={href(prev, tree, agent)} rel="prev">← {prev.label}</a>}
+      {next && <a href={href(next, tree, agent)} rel="next">{next.label} →</a>}
+    </nav>
+  );
+})}
+<script>
+  const paths = Array.from(document.querySelectorAll<HTMLElement>('[data-reading-path]'));
+  const selected = new URLSearchParams(location.search).get('tree');
+  const active = paths.find(path => path.dataset.readingPath === selected);
+  if (active) {
+    for (const path of paths) path.hidden = path !== active;
+    const audience = document.querySelector<HTMLAnchorElement>('.reader-nav a[href$="/"]');
+    if (audience) audience.search = location.search;
+  }
+</script>
