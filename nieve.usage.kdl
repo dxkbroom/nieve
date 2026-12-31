@@ -42,7 +42,7 @@ cmd check help="Report syntax diagnostics" {
         arg <DIR>
     }
     flag "-h --help" help="Print help" action=help builtin=#true
-    arg <FILE> help="Nieve source file, source directory, or copo directory to check"
+    arg <FILE> help="Nieve source file, source directory, copo, or workspace to check"
     example "nieve check main.nv --format json" help="Inspect diagnostic codes and spans"
     example "nieve check examples/host/scripts/joined.nv --host examples/host/engine" help="Check a script against the declarations a host application provides"
     output text help="Human-readable diagnostics" default=#true

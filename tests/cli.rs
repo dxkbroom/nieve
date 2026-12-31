@@ -1518,6 +1518,24 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
     assert_eq!(codes("right"), ["nv::project::duplicate_package_name"]);
     assert_eq!(codes("bad"), ["nv::project::annotation"]);
     assert_eq!(codes("bad/copo.nv"), ["nv::project::annotation"]);
+
+    write("copos/extra/copo.nv", "#![project::copo(extra)]");
+    write(
+        "copos/extra/src/lib.nv",
+        "pub fn broken() -> Int { missing }",
+    );
+    for root in [fixture.0.clone(), fixture.0.join("workspace.nv")] {
+        let output = nieve(&["check", root.to_str().unwrap(), "--format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let diagnostics: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let diagnostics = diagnostics.as_array().unwrap();
+        assert_eq!(diagnostics.len(), 5, "{diagnostics:?}");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.to_string().contains("extra/src/lib.nv"))
+        );
+    }
 }
 
 /// The bundled `nv` sources in the checkout that built the binary are the bundled package, so

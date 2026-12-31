@@ -11,6 +11,8 @@ directory's name.
 
 A workspace has a `workspace.nv` marker and one directory per copo. Each copo keeps its
 modules under `src/`. For example, `sys/src/env.nv` defines `sys::env`.
+Run `nieve check` with the workspace directory or its `workspace.nv` to check all members.
+Nieve discovers copos directly under the root and in `copos/` or `packages/`.
 
 ## Example
 
