@@ -7,23 +7,13 @@ use std::{
 };
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Parser, Tag, TagEnd};
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Frontmatter {
-    id: String,
-    aliases: Vec<String>,
-    title: String,
-    description: String,
-}
+#[path = "src/markdown.rs"]
+mod markdown;
 
 fn main() {
     let root = Path::new("../../docs/reference");
     println!("cargo:rerun-if-changed={}", root.display());
-    let mut files = Vec::new();
-    markdown_files(root, &mut files);
-    files.sort();
+    let files = markdown::sources(root).expect("read reference directory");
     assert!(
         !files.is_empty(),
         "reference catalog contains no Markdown files"
@@ -31,15 +21,14 @@ fn main() {
     let mut names = BTreeSet::new();
     let mut accepted = Vec::new();
     let mut output = String::from("pub const TOPICS: &[Topic] = &[\n");
-    for file in files {
+    for file in files
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "md"))
+    {
         let source = fs::read_to_string(&file).expect("read reference page");
         let source = source.replace("\r\n", "\n");
-        let (metadata, markdown) = source
-            .strip_prefix("---\n")
-            .and_then(|source| source.split_once("\n---\n"))
-            .unwrap_or_else(|| panic!("missing frontmatter in {}", file.display()));
-        let metadata: Frontmatter = serde_yaml_ng::from_str(metadata)
-            .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        let (metadata, markdown) =
+            markdown::parse(&source).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
         let id = &metadata.id;
         assert!(
             id.starts_with("nv::") && names.insert(id.clone()),
@@ -75,23 +64,6 @@ fn main() {
         output,
     )
     .unwrap();
-}
-
-fn markdown_files(directory: &Path, files: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(directory).expect("read reference directory") {
-        let entry = entry.expect("read reference directory entry");
-        let kind = entry.file_type().expect("read reference entry type");
-        if kind.is_dir() {
-            markdown_files(&entry.path(), files);
-        } else if kind.is_file()
-            && entry
-                .path()
-                .extension()
-                .is_some_and(|extension| extension == "md")
-        {
-            files.push(entry.path());
-        }
-    }
 }
 
 fn example(markdown: &str) -> Option<String> {

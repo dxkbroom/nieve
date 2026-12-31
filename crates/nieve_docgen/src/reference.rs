@@ -1,8 +1,25 @@
-use crate::{Audience, Page, compile};
+use crate::{Audience, Block, Metadata, Page, compile};
+use nieve_docs::markdown;
 use nieve_session::{HostPackageSource, Session};
 use std::{collections::BTreeSet, fs, path::Path};
 
 impl Page {
+    fn shared(path: String, metadata: Metadata, markdown: String, line: usize) -> Self {
+        Self {
+            path,
+            metadata,
+            blocks: vec![Block {
+                related: vec![],
+                checked: false,
+                prose: true,
+                line,
+                audience: Audience::Shared,
+                markdown,
+                viewer: None,
+            }],
+        }
+    }
+
     pub fn markdown(&self, audience: Audience) -> String {
         self.blocks
             .iter()
@@ -21,32 +38,33 @@ pub fn reference(root: &Path) -> Result<Vec<Page>, String> {
     let prefix = format!("{owner}::");
     let hosts = HostPackageSource::read_configured(root)?;
     let dir = root.join("docs/reference");
-    let mut paths = fs::read_dir(&dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .map(|entry| entry.map(|e| e.path()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    paths.sort();
+    let paths = markdown::sources(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut names = BTreeSet::new();
     let mut pages = Vec::new();
-    for path in paths
-        .iter()
-        .filter(|p| p.extension().is_some_and(|e| e == "mdx"))
-    {
-        let example = path.with_extension("");
-        let scope = if example.join("copo.nv").is_file() {
-            &example
+    for path in paths {
+        let relative = path
+            .strip_prefix(&dir)
+            .unwrap()
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        let text = fs::read_to_string(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .replace("\r\n", "\n");
+        let page = if path.extension().is_some_and(|e| e == "md") {
+            let (meta, body) =
+                markdown::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            let line = 1 + text[..text.len() - body.len()].matches('\n').count();
+            Page::shared(relative, meta, body.to_owned(), line)
         } else {
-            root
+            let example = path.with_extension("");
+            let scope = if example.join("copo.nv").is_file() {
+                &example
+            } else {
+                root
+            };
+            compile(&relative, &text, scope, hosts.clone())
+                .map_err(|e| format!("{}: {e}", path.display()))?
         };
-        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let page = compile(
-            &path.file_name().unwrap().to_string_lossy(),
-            &text.replace("\r\n", "\n"),
-            scope,
-            hosts.clone(),
-        )
-        .map_err(|e| format!("{}: {e}", path.display()))?;
         let meta = &page.metadata;
         if !meta
             .id
@@ -61,10 +79,7 @@ pub fn reference(root: &Path) -> Result<Vec<Page>, String> {
             ));
         }
         for name in std::iter::once(&meta.id).chain(&meta.aliases) {
-            if name.trim().is_empty()
-                || (name.contains("::") && !name.starts_with(&prefix))
-                || !names.insert(name.clone())
-            {
+            if name.trim().is_empty() || !names.insert(name.clone()) {
                 return Err(format!(
                     "{}: invalid or duplicate topic {name}",
                     path.display()

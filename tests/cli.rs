@@ -2184,6 +2184,22 @@ fn docs_read_a_local_copos_reference_offline() {
         </Agent>
     "#};
     fs::write(dir.join("start.mdx"), page).unwrap();
+    fs::create_dir(dir.join("concepts")).unwrap();
+    fs::write(dir.join("README.md"), "Authoring instructions").unwrap();
+    fs::write(
+        dir.join("concepts/hello.md"),
+        indoc! {r#"
+        ---
+        id: atlas::hello
+        aliases: [hello]
+        title: Greeting
+        description: A local Markdown topic.
+        ---
+
+        A shared greeting.
+    "#},
+    )
+    .unwrap();
     let run = |args: &[&str]| {
         let mut command = vec![
             "docs",
@@ -2199,6 +2215,10 @@ fn docs_read_a_local_copos_reference_offline() {
     };
     let list = run(&["list"]);
     assert!(list.contains("atlas::start") && !list.contains("nv::control::try"));
+    assert!(list.contains("atlas::hello"));
+    let shared = run(&["ref", "hello"]);
+    assert!(shared.contains("A shared greeting."));
+    assert_eq!(shared, run(&["ref", "atlas::hello", "--agent"]));
     let human = run(&["ref", "start"]);
     assert!(
         human.contains("hello()") && human.contains("Walkthrough") && !human.contains("Checklist"),

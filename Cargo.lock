@@ -1363,6 +1363,7 @@ name = "nieve_docgen"
 version = "0.0.0"
 dependencies = [
  "indoc",
+ "nieve_docs",
  "nieve_session",
  "psychoscript",
  "psychoscript-std",

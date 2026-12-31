@@ -11,14 +11,7 @@ use nieve_session::HostPackageSource;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Metadata {
-    pub id: String,
-    pub title: String,
-    pub description: String,
-    pub aliases: Vec<String>,
-}
+pub use nieve_docs::markdown::Metadata;
 
 #[derive(Serialize)]
 pub struct Page {
