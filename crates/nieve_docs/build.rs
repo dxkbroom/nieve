@@ -52,9 +52,7 @@ fn main() {
         accepted.push(id.clone());
         for alias in &metadata.aliases {
             assert!(
-                !alias.is_empty()
-                    && !matches!(alias.as_str(), "list" | "search" | "show")
-                    && names.insert(alias.clone()),
+                !alias.is_empty() && names.insert(alias.clone()),
                 "invalid or duplicate topic alias {alias}"
             );
             accepted.push(alias.clone());

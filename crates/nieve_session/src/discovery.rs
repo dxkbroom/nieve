@@ -15,6 +15,13 @@ const PACKAGE_MANIFEST: &str = "copo.nv";
 const WORKSPACE_MANIFEST: &str = "workspace.nv";
 
 impl Session {
+    /// The name used for this copo in the package graph.
+    pub fn copo_name(&self, package: PackageData) -> String {
+        nieve_analysis::db::package_manifest(&self.db, package)
+            .name
+            .clone()
+    }
+
     /// Load the package at `root`, and the workspace that contains it with every member, so that
     /// `source: workspace()` dependencies resolve. Two spellings of the same directory yield the
     /// same package. A package that is already loaded is returned as is.

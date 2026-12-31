@@ -11,6 +11,7 @@ resolver = "3"
 members = ["crates/fusevm", "crates/nieve_analysis", "crates/nieve_base", "crates/nieve_config", "crates/nieve_core_lib", "crates/nieve_docs", "crates/nieve_docgen", "crates/nieve_embed", "crates/nieve_ir", "crates/nieve_lint", "crates/nieve_lsp", "crates/nieve_markdown", "crates/nieve_session", "crates/nieve_syntax", "crates/nieve_vm", "crates/tree-sitter-nieve"]
 
 [dependencies]
+nieve_docgen = { path = "crates/nieve_docgen" }
 miette = { version = "7.6", default-features = false, features = ["fancy-no-backtrace"] }
 nieve_analysis = { path = "crates/nieve_analysis" }
 nieve_base = { path = "crates/nieve_base" }

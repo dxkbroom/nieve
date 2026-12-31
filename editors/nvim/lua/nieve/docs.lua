@@ -201,7 +201,7 @@ end
 
 function M.open(topic)
     if topic and topic ~= "" then
-        read({ "show", topic }, show)
+        read({ "ref", topic }, show)
     else
         read_index(function(index)
             pick_topic(index, function(item)

@@ -17,7 +17,7 @@ struct Scope {
     snapshot: Snapshot,
     root: PathBuf,
     package: PackageData,
-    file: SourceFile,
+    file: Option<SourceFile>,
     manifest: SourceFile,
 }
 
@@ -25,7 +25,13 @@ impl Scope {
     fn declaration(&self, name: &str) -> Result<Value, String> {
         let entries = self
             .snapshot
-            .callable_declarations(self.package, self.file, Some(name))
+            .callable_declarations(
+                self.package,
+                self.file.ok_or(
+                    "declaration() requires src/main.nv, src/lib.nv or a single source module",
+                )?,
+                Some(name),
+            )
             .map_err(|_| "lookup cancelled")?;
         let entry = entries
             .first()
@@ -129,9 +135,22 @@ pub fn runtime(root: &std::path::Path, hosts: Vec<HostPackageSource>) -> Result<
     let mut session = Session::new();
     let root = root.canonicalize().map_err(error)?;
     let package = session.load_package(&root).map_err(error)?;
-    let file = session
-        .load_file(&root.join("src/main.nv"))
-        .map_err(error)?;
+    let owner = session.copo_name(package);
+    let snapshot = session.snapshot();
+    let modules = snapshot.package_files(package);
+    let file = ["src/main.nv", "src/lib.nv"]
+        .iter()
+        .find_map(|entry| {
+            modules
+                .iter()
+                .copied()
+                .find(|&file| snapshot.path(file).as_path() == root.join(entry))
+        })
+        .or_else(|| match modules {
+            [only] => Some(*only),
+            _ => None,
+        });
+    drop(snapshot);
     let manifest = session.load_file(&root.join("copo.nv")).map_err(error)?;
     session.set_host_api(hosts).map_err(error)?;
     let scope = Scope {
@@ -153,9 +172,14 @@ pub fn runtime(root: &std::path::Path, hosts: Vec<HostPackageSource>) -> Result<
         .globals(move |_| {
             let project = project.clone();
             let project_name = project_name.clone();
+            let owner = owner.clone();
             let scope = shared.clone();
             let files = HostFunction::new(move |args, _| -> psychoscript::HostResult {
-                if args.first().and_then(HostValue::as_str) == Some(project_name.as_str()) {
+                if args
+                    .first()
+                    .and_then(HostValue::as_str)
+                    .is_some_and(|name| name == project_name || name == owner)
+                {
                     Ok(HostValue::from_json(&project))
                 } else {
                     Err(Failure::new("Project", "Unknown documentation package").into())

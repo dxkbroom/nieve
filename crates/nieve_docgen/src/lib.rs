@@ -1,6 +1,8 @@
 //! Compile MDX into portable, audience-tagged reference blocks.
 //! Each page evaluates against one read-only snapshot of its example package.
 mod queries;
+mod reference;
+pub use reference::reference;
 mod source;
 
 use nieve_session::HostPackageSource;

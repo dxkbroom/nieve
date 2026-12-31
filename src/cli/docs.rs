@@ -1,18 +1,18 @@
 mod coverage;
 mod list;
 mod lookup;
+mod reference;
 mod search;
-mod show;
 
-use crate::report::documentation::{self as report, Format, Topic};
+use crate::report::documentation::{self as report, Format};
 
-/// Read or search the embedded Nieve language reference
+/// Read or search the embedded or local copo reference
 #[derive(usage_rs::Args)]
 #[usage(
     example("nieve docs", help = "List available reference topics"),
-    example("nieve docs show function", help = "Read how to declare a function"),
+    example("nieve docs ref function", help = "Read how to declare a function"),
     example(
-        "nieve docs show nv::syntax::parameter --format markdown",
+        "nieve docs ref nv::syntax::parameter --format markdown",
         help = "Export the topic as Markdown"
     ),
     output("terminal", default, help = "Formatted text with color in a terminal"),
@@ -26,6 +26,9 @@ use crate::report::documentation::{self as report, Format, Topic};
     select = "--format"
 )]
 pub(super) struct Docs {
+    /// Compile the authored reference in this copo directory
+    #[usage(long, global)]
+    copo: Option<std::path::PathBuf>,
     /// Use the agent reference where available
     #[usage(long, global)]
     agent: bool,
@@ -42,28 +45,32 @@ enum Commands {
     List(list::List),
     Lookup(lookup::Lookup),
     Search(search::Search),
-    Show(show::Show),
-}
-
-struct TopicArg(&'static Topic);
-
-impl usage_rs::spec::ValueEnum for TopicArg {
-    const CHOICES: &'static [&'static str] = report::TOPIC_NAMES;
-
-    fn from_choice(value: &str) -> Option<Self> {
-        report::find(value).map(Self)
-    }
+    Ref(reference::Ref),
 }
 
 impl Docs {
     pub(super) fn run(self) -> Result<(), String> {
+        if self.copo.is_some()
+            && matches!(
+                self.command,
+                Some(Commands::Coverage(_) | Commands::Lookup(_))
+            )
+        {
+            return Err("--copo applies only to ref, list and search".into());
+        }
+        let pages = self
+            .copo
+            .as_deref()
+            .map(nieve_docgen::reference)
+            .transpose()?;
+        let local = pages.as_deref();
         match self.command {
             Some(Commands::Coverage(command)) => command.run(self.format),
             Some(Commands::Lookup(command)) => command.run(self.format),
-            Some(Commands::List(command)) => command.run(self.format),
-            Some(Commands::Search(command)) => command.run(self.format, self.agent),
-            Some(Commands::Show(command)) => command.run(self.format, self.agent),
-            None => report::list(self.format),
+            Some(Commands::List(command)) => command.run(self.format, local),
+            Some(Commands::Search(command)) => command.run(self.format, self.agent, local),
+            Some(Commands::Ref(command)) => command.run(self.format, self.agent, local),
+            None => report::list(self.format, local),
         }
     }
 }

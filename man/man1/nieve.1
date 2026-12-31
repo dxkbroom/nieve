@@ -59,8 +59,8 @@ Read callable declarations visible from a source file, including overloads
 \fBdocs search\fR
 Search topic titles, aliases, and page text
 .TP
-\fBdocs show\fR
-Show a reference topic
+\fBdocs ref\fR
+Read a reference topic
 .TP
 \fBlsp\fR
 Start or query the language server
@@ -594,6 +594,9 @@ Read the embedded Nieve language reference
 \fBOptions:\fR
 .PP
 .TP
+\fB\-\-copo\fR \fI<COPO>\fR
+Compile the authored reference in this copo directory
+.TP
 \fB\-\-agent\fR
 Use the agent reference where available
 .TP
@@ -627,13 +630,13 @@ nieve docs
 Read how to declare a function
 .PP
 .RS 4
-nieve docs show function
+nieve docs ref function
 .RE
 .PP
 Export the topic as Markdown
 .PP
 .RS 4
-nieve docs show nv::syntax::parameter \-\-format markdown
+nieve docs ref nv::syntax::parameter \-\-format markdown
 .RE
 .SH "NIEVE DOCS COVERAGE"
 Audit dedicated standard library callable topics, examples and Related links
@@ -753,10 +756,10 @@ Find pages about positional parameters
 .RS 4
 nieve docs search positional parameters
 .RE
-.SH "NIEVE DOCS SHOW"
-Show a reference topic
+.SH "NIEVE DOCS REF"
+Read a reference topic
 .PP
-\fBUsage:\fR nieve docs show [OPTIONS] <TOPIC>
+\fBUsage:\fR nieve docs ref [OPTIONS] <TOPIC>
 .PP
 \fBOptions:\fR
 .PP
@@ -784,7 +787,7 @@ json output with media type application/json. Structured reference content or ma
 Read the agent view of try
 .PP
 .RS 4
-nieve docs show try \-\-agent
+nieve docs ref try \-\-agent
 .RE
 .SH "NIEVE LSP"
 Start or query the language server

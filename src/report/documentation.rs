@@ -1,3 +1,5 @@
+use nieve_docgen::{Audience, Page};
+use std::borrow::Cow;
 use std::io::{self, IsTerminal};
 
 use nieve_analysis::documentation;
@@ -8,12 +10,46 @@ use serde_json::{Value, json};
 
 include!(concat!(env!("OUT_DIR"), "/mdx.rs"));
 
-fn topics() -> impl Iterator<Item = &'static Topic> {
-    documentation::TOPICS.iter().chain(MDX_TOPICS)
+struct Entry<'a> {
+    id: &'a str,
+    title: &'a str,
+    summary: &'a str,
+    aliases: Vec<&'a str>,
+    path: &'a str,
+    markdown: Cow<'a, str>,
 }
 
-pub(crate) fn find(name: &str) -> Option<&'static Topic> {
-    topics().find(|topic| topic.id == name || topic.aliases.contains(&name))
+fn topics(local: Option<&[Page]>, agent: bool) -> Vec<Entry<'_>> {
+    if let Some(pages) = local {
+        let audience = if agent {
+            Audience::Agent
+        } else {
+            Audience::Human
+        };
+        return pages
+            .iter()
+            .map(|page| Entry {
+                id: &page.metadata.id,
+                title: &page.metadata.title,
+                summary: &page.metadata.description,
+                aliases: page.metadata.aliases.iter().map(String::as_str).collect(),
+                path: &page.path,
+                markdown: page.markdown(audience).into(),
+            })
+            .collect();
+    }
+    documentation::TOPICS
+        .iter()
+        .chain(MDX_TOPICS)
+        .map(|topic| Entry {
+            id: topic.id,
+            title: topic.title,
+            summary: topic.summary,
+            aliases: topic.aliases.to_vec(),
+            path: topic.path,
+            markdown: topic.content(agent).into(),
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, usage_rs::ValueEnum)]
@@ -23,11 +59,16 @@ pub(crate) enum Format {
     Json,
 }
 
-pub(crate) fn list(format: Format) -> Result<(), String> {
-    index(format, topics(), None)
+pub(crate) fn list(format: Format, local: Option<&[Page]>) -> Result<(), String> {
+    index(format, topics(local, false), None)
 }
 
-pub(crate) fn search(format: Format, query: &[String], agent: bool) -> Result<(), String> {
+pub(crate) fn search(
+    format: Format,
+    query: &[String],
+    agent: bool,
+    local: Option<&[Page]>,
+) -> Result<(), String> {
     let words: Vec<_> = query
         .iter()
         .flat_map(|part| part.split_whitespace())
@@ -36,11 +77,12 @@ pub(crate) fn search(format: Format, query: &[String], agent: bool) -> Result<()
     if words.is_empty() {
         return Err("search requires at least one word".to_owned());
     }
-    let mut matches: Vec<_> = topics()
+    let mut matches: Vec<_> = topics(local, agent)
+        .into_iter()
         .filter_map(|topic| {
             let title =
                 format!("{} {} {}", topic.id, topic.title, topic.aliases.join(" ")).to_lowercase();
-            let body = format!("{} {}", topic.summary, topic.content(agent)).to_lowercase();
+            let body = format!("{} {}", topic.summary, topic.markdown).to_lowercase();
             words
                 .iter()
                 .all(|word| title.contains(word) || body.contains(word))
@@ -58,12 +100,21 @@ pub(crate) fn search(format: Format, query: &[String], agent: bool) -> Result<()
     )
 }
 
-pub(crate) fn print(topic: &Topic, format: Format, agent: bool) -> Result<(), String> {
+pub(crate) fn print(
+    name: &str,
+    format: Format,
+    agent: bool,
+    local: Option<&[Page]>,
+) -> Result<(), String> {
+    let topic = topics(local, agent)
+        .into_iter()
+        .find(|topic| topic.id == name || topic.aliases.contains(&name))
+        .ok_or_else(|| format!("unknown reference topic {name}"))?;
     let markdown = format!(
         "# {}\n\n{}\n\n{}",
         topic.title,
         topic.summary,
-        topic.content(agent).trim_start()
+        topic.markdown.trim_start()
     );
     match format {
         Format::Markdown => print!("{markdown}"),
@@ -72,7 +123,7 @@ pub(crate) fn print(topic: &Topic, format: Format, agent: bool) -> Result<(), St
             "{}",
             json!({
                 "kind": "page",
-                "topic": metadata(topic),
+                "topic": metadata(&topic),
                 "markdown": markdown,
                 "lines": nieve_markdown::render(&markdown, 88)?,
             })
@@ -83,7 +134,7 @@ pub(crate) fn print(topic: &Topic, format: Format, agent: bool) -> Result<(), St
 
 fn index<'a>(
     format: Format,
-    topics: impl IntoIterator<Item = &'a Topic>,
+    topics: impl IntoIterator<Item = Entry<'a>>,
     query: Option<String>,
 ) -> Result<(), String> {
     let topics: Vec<_> = topics.into_iter().collect();
@@ -91,7 +142,7 @@ fn index<'a>(
         println!(
             "{}",
             json!({
-                "kind": "index", "query": query, "topics": topics.iter().map(|topic| metadata(topic)).collect::<Vec<_>>(),
+                "kind": "index", "query": query, "topics": topics.iter().map(metadata).collect::<Vec<_>>(),
             })
         );
         return Ok(());
@@ -118,7 +169,7 @@ fn index<'a>(
     Ok(())
 }
 
-fn metadata(topic: &Topic) -> Value {
+fn metadata(topic: &Entry<'_>) -> Value {
     json!({"id": topic.id, "title": topic.title, "description": topic.summary, "aliases": topic.aliases, "path": topic.path})
 }
 

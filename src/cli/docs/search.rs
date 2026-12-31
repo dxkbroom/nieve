@@ -13,7 +13,12 @@ pub(super) struct Search {
 }
 
 impl Search {
-    pub(super) fn run(self, format: Format, agent: bool) -> Result<(), String> {
-        documentation::search(format, &self.query, agent)
+    pub(super) fn run(
+        self,
+        format: Format,
+        agent: bool,
+        local: Option<&[nieve_docgen::Page]>,
+    ) -> Result<(), String> {
+        documentation::search(format, &self.query, agent, local)
     }
 }

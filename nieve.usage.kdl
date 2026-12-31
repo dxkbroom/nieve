@@ -176,6 +176,9 @@ cmd task help="Run a `#[cli::command]` task from tasks.nv" {
     exit_code 2 "Invalid invocation or argument error"
 }
 cmd docs help="Read the embedded Nieve language reference" {
+    flag --copo help="Compile the authored reference in this copo directory" global=#true {
+        arg <COPO>
+    }
     flag --agent help="Use the agent reference where available" global=#true
     flag --format help="Output format" global=#true default=terminal {
         arg <FORMAT> {
@@ -205,16 +208,15 @@ cmd docs help="Read the embedded Nieve language reference" {
         arg <QUERY>... help="Words to search for"
         example "nieve docs search positional parameters" help="Find pages about positional parameters"
     }
-    cmd show help="Show a reference topic" {
+    cmd ref help="Read a reference topic" {
         flag "-h --help" help="Print help" action=help builtin=#true
-        arg <TOPIC> help="Topic ID or alias" {
-            choices nv::diagnostics diagnostics "diagnostic codes" nv::host::operations host::op "host operation" required_ops nv::lsp::code_action "code action" "code actions" quickfix refactor nv::lsp::hover hover nv::syntax::attribute attribute attributes meta::targets nv::syntax::call call nv::syntax::collection collection collections set map indexmap nv::syntax::comment comment comments nv::syntax::composition composition partial hole holes nv::syntax::contract contract contracts contract::calls_in_place contract::implies nv::syntax::copo copo project::copo nv::syntax::defer defer cleanup nv::syntax::deferred deferred lazy nv::syntax::dependency project::dependency nv::syntax::diagnostic_expect diagnostic::expect DiagnosticRef nv::syntax::documentation documentation doc meta::doc nv::syntax::enum enum nv::syntax::errors errors throw throws never report nv::syntax::function function fn nv::syntax::generics generics type_arguments nv::syntax::lambda lambda lambdas trailing-lambda nv::syntax::lang_item lang_items compiler::lang nv::syntax::let let nv::syntax::lint lint lints lint::allow lint::warn lint::deny LintRef diagnostic diagnostic::level "nieve lint" nv::syntax::loops loop loops while for nv::syntax::match match nv::syntax::methods methods impl inherent nv::syntax::mutation mutation writable-place var-self nv::syntax::numeric numbers numeric integer float nv::syntax::operations operations operation nv::syntax::overview syntax overview nv::syntax::parameter parameter nv::syntax::patterns pattern patterns nv::syntax::pipeline pipeline pipelines pipe nv::syntax::requirements requirement requires requirements nv::syntax::string string strings interpolation raw multiline char bytes nv::syntax::struct struct nv::syntax::test test fixture each nv::test "nieve test" assert assert_eq assert_ne check check_eq check_ne fail expect_throws nv::syntax::text text grapheme display debug string-builder formatting nv::syntax::traits trait traits effects suspend when nv::control::not not nv::outcome::Option option Option nv::outcome::Result result Result nv::control::try try nv::control::try_report try_report nv::outcome::Option::unwrap_or unwrap_or unwrap_or_else
-        }
-        example "nieve docs show try --agent" help="Read the agent view of try"
+        arg <TOPIC> help="Topic ID or alias"
+        complete topic run="nieve __complete_word__ --candidates topic --line={{ words | shell_join | shell_quote }}"
+        example "nieve docs ref try --agent" help="Read the agent view of try"
     }
     example "nieve docs" help="List available reference topics"
-    example "nieve docs show function" help="Read how to declare a function"
-    example "nieve docs show nv::syntax::parameter --format markdown" help="Export the topic as Markdown"
+    example "nieve docs ref function" help="Read how to declare a function"
+    example "nieve docs ref nv::syntax::parameter --format markdown" help="Export the topic as Markdown"
     output terminal help="Formatted text with color in a terminal" default=#true
     output markdown media_type="text/markdown" help="Portable Markdown"
     output json media_type="application/json" framing=json help="Structured reference content or matches"
