@@ -924,7 +924,7 @@ fn docs_list_read_and_complete_embedded_topics() {
         "--shell",
         "zsh",
         "--line",
-        "nieve docs show nv::syntax::",
+        "nieve docs ref nv::syntax::",
     ]);
     assert!(completion.status.success(), "{completion:?}");
     let completions = String::from_utf8(completion.stdout).unwrap();
@@ -939,24 +939,24 @@ fn docs_list_read_and_complete_embedded_topics() {
             listing.contains(&topic) && completions.contains(&topic),
             "{topic}"
         );
-        let page = nieve(&["docs", "show", &topic]);
-        let short = nieve(&["docs", "show", alias]);
+        let page = nieve(&["docs", "ref", &topic]);
+        let short = nieve(&["docs", "ref", alias]);
         assert!(page.status.success() && short.status.success());
         assert_eq!(page.stdout, short.stdout);
         assert!(String::from_utf8_lossy(&page.stdout).contains(example));
     }
     assert_eq!(nieve(&["docs", "function"]).status.code(), Some(2));
-    assert_eq!(nieve(&["docs", "show", "unknown"]).status.code(), Some(2));
+    assert_eq!(nieve(&["docs", "ref", "unknown"]).status.code(), Some(2));
 }
 
 #[test]
 fn mdx_reference_selects_an_audience_before_rendering_or_searching() {
-    let human = nieve(&["docs", "show", "try", "--format", "markdown"]);
+    let human = nieve(&["docs", "ref", "try", "--format", "markdown"]);
     assert!(human.status.success(), "{human:?}");
     let human = String::from_utf8(human.stdout).unwrap();
     assert!(human.contains("Read a setting with a fallback"));
     assert!(!human.contains("## Error boundary"));
-    let agent = nieve(&["docs", "show", "try", "--agent", "--format", "json"]);
+    let agent = nieve(&["docs", "ref", "try", "--agent", "--format", "json"]);
     assert!(agent.status.success(), "{agent:?}");
     let page: serde_json::Value = serde_json::from_slice(&agent.stdout).unwrap();
     assert_eq!(page["topic"]["id"], "nv::control::try");
@@ -1005,7 +1005,7 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
         ),
     ];
     for (topic, roles) in expected {
-        let output = nieve(&["docs", "show", topic, "--format", "json"]);
+        let output = nieve(&["docs", "ref", topic, "--format", "json"]);
         assert!(output.status.success(), "{output:?}");
         let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         let lines = page["lines"].as_array().unwrap();
@@ -1021,7 +1021,7 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
             );
         }
     }
-    let map_page = nieve(&["docs", "show", "map", "--format", "json"]);
+    let map_page = nieve(&["docs", "ref", "map", "--format", "json"]);
     assert!(map_page.status.success(), "{map_page:?}");
     let page: serde_json::Value = serde_json::from_slice(&map_page.stdout).unwrap();
     let line = page["lines"]
@@ -1044,13 +1044,13 @@ fn docs_render_the_shared_markdown_features_and_search_pages() {
         .collect();
     assert_eq!(inline, ["[element, element]", "[key: value]"]);
 
-    let output = nieve(&["docs", "show", "function"]);
+    let output = nieve(&["docs", "ref", "function"]);
     assert!(output.status.success());
     let rendered = String::from_utf8(output.stdout).unwrap();
     assert!(rendered.contains("╭─ Note") && rendered.contains("┌ identity.nv"));
     assert!(!rendered.contains("```nieve") && !rendered.contains('\x1b'));
 
-    let output = nieve(&["docs", "show", "function", "--format", "markdown"]);
+    let output = nieve(&["docs", "ref", "function", "--format", "markdown"]);
     assert!(output.status.success());
     let markdown = String::from_utf8(output.stdout).unwrap();
     assert!(markdown.starts_with("# Function declarations\n"));
@@ -2135,7 +2135,7 @@ fn focused_reference_topics_resolve_offline() {
         ("contract", "nv::syntax::contract"),
         ("lazy", "nv::syntax::deferred"),
     ] {
-        let output = nieve(&["docs", "show", name, "--format", "json"]);
+        let output = nieve(&["docs", "ref", name, "--format", "json"]);
         assert!(output.status.success(), "{output:?}");
         let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(page["topic"]["id"], id);
@@ -2143,4 +2143,74 @@ fn focused_reference_topics_resolve_offline() {
     let output = nieve(&["docs", "coverage", "--format", "json"]);
     let coverage: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(coverage["unresolved"], serde_json::json!([]));
+}
+
+#[test]
+fn docs_read_a_local_copos_reference_offline() {
+    let root = std::env::temp_dir().join(format!("nieve-docs-{}", std::process::id()));
+    let copo = root.join("copos/library");
+    let dir = copo.join("docs/reference");
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(copo.join("src")).unwrap();
+    fs::write(root.join("workspace.nv"), "").unwrap();
+    fs::write(copo.join("copo.nv"), "#![project::copo(atlas)]").unwrap();
+    fs::write(copo.join("src/lib.nv"), "pub fn hello() -> Int { 1 }").unwrap();
+    let page = indoc! {r#"
+        ---
+        id: atlas::start
+        title: Start
+        description: Get started
+        aliases: [start]
+        ---
+
+        import { declaration, files } from 'nieve:docs'
+
+        export const sources = files('atlas')
+
+        <Signature value={declaration('hello')} />
+
+        <CodeView title="Source" files={sources} />
+
+        <Human>
+
+        Walkthrough
+
+        </Human>
+
+        <Agent>
+
+        Checklist
+
+        </Agent>
+    "#};
+    fs::write(dir.join("start.mdx"), page).unwrap();
+    let run = |args: &[&str]| {
+        let mut command = vec![
+            "docs",
+            "--copo",
+            copo.to_str().unwrap(),
+            "--format",
+            "markdown",
+        ];
+        command.extend_from_slice(args);
+        let output = nieve(&command);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let list = run(&["list"]);
+    assert!(list.contains("atlas::start") && !list.contains("nv::control::try"));
+    let human = run(&["ref", "start"]);
+    assert!(
+        human.contains("hello()") && human.contains("Walkthrough") && !human.contains("Checklist"),
+        "{human}"
+    );
+    let agent = run(&["ref", "atlas::start", "--agent"]);
+    assert!(agent.contains("Checklist") && !agent.contains("Walkthrough"));
+    assert!(!run(&["search", "Checklist"]).contains("atlas::start"));
+    assert!(run(&["search", "Checklist", "--agent"]).contains("atlas::start"));
+    fs::write(dir.join("start.mdx"), page.replace("atlas::", "nv::")).unwrap();
+    let output = nieve(&["docs", "list", "--copo", copo.to_str().unwrap()]);
+    fs::remove_dir_all(root).unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("atlas::"));
 }

@@ -6,7 +6,11 @@ use crate::report::documentation::{self, Format};
 pub(super) struct List;
 
 impl List {
-    pub(super) fn run(self, format: Format) -> Result<(), String> {
-        documentation::list(format)
+    pub(super) fn run(
+        self,
+        format: Format,
+        local: Option<&[nieve_docgen::Page]>,
+    ) -> Result<(), String> {
+        documentation::list(format, local)
     }
 }

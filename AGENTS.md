@@ -39,7 +39,7 @@ The build generates a Tree-sitter parser locally.
 - Put shared language topics in `docs/reference/`. For checked standard library examples and
   audience-specific advice, follow [MDX authoring](copos/nv/docs/reference/README.md). Share common text.
   Reserve aliases for lookups the target page actually answers.
-- Ship reference updates alongside syntax. Verify `nieve docs show <topic>` and the agent view
+- Ship reference updates alongside syntax. Verify `nieve docs ref <topic>` and the agent view
   with `--agent`. Check `nieve docs coverage` and `mise run site:build`. New markup must work
   in the terminal, Neovim and the site.
 - Explore open ideas in [docs/design](docs/design/README.md). Treat sketches as hypotheses.

@@ -39,12 +39,14 @@ Try `--times 3` or pass `--help` after the separator to inspect the generated in
 ```sh
 ./target/debug/nieve docs list
 ./target/debug/nieve docs search pipeline
-./target/debug/nieve docs show try
-./target/debug/nieve docs show try --agent
+./target/debug/nieve docs ref try
+./target/debug/nieve docs ref try --agent
 ```
 
 The CLI embeds the [language reference](docs/reference/syntax/overview.md). In Neovim, the
 [plugin](editors/nvim/) opens the same pages with `:NieveDocs try`.
+
+Use `nieve docs ref --copo copos/nv try` to preview [authored pages](copos/nv/docs/reference/) from disk.
 
 ## Work on Nieve
 

@@ -35,5 +35,5 @@ fn main() -> Int {
 }
 ```
 
-Run `:NieveDocs function` in Neovim or `nieve docs show function` in the terminal for the full
+Run `:NieveDocs function` in Neovim or `nieve docs ref function` in the terminal for the full
 [function declaration reference](../syntax/function.md). Use `:NieveDocs` to pick a topic.
