@@ -142,7 +142,15 @@
   --reference-alert: #83bdf7;
 }
 .copy-icon {
+  display: grid;
+}
+.copy-icon > span {
+  grid-area: 1 / 1;
   display: flex;
+}
+.copy-check {
+  opacity: 0;
+  transform: translateY(3px) scale(.8);
 }
 .copy-code {
   position: relative;
@@ -150,6 +158,8 @@
   gap: 0;
 }
 .copy-code [role='status'] {
+  opacity: 0;
+  transform: translateX(4px);
   position: absolute;
   inset-inline-end: 100%;
   padding-inline: 0.5rem;

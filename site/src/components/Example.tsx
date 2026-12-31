@@ -1,7 +1,7 @@
 import { Tabs } from '@hamur/ui-solid/tabs';
 import { Button } from '@hamur/ui-solid/button';
 import { Check, Copy, FileCode } from '@lucide/solid';
-import { move } from '../lib/movement';
+import { animate } from 'motion/mini';
 import { createSignal, onCleanup } from 'solid-js';
 
 type Source = { name: string; code: string; html: string; diagnostics?: string[] };
@@ -16,23 +16,54 @@ type Example = {
 function CopyCode(props: { code: string }) {
   const [status, setStatus] = createSignal('');
   let timer: ReturnType<typeof setTimeout>;
-  onCleanup(() => clearTimeout(timer));
+  let request = 0;
+  onCleanup(() => {
+    request++;
+    clearTimeout(timer);
+  });
+
   async function copy(event: MouseEvent) {
     const button = event.currentTarget as HTMLElement;
+    const current = ++request;
+    clearTimeout(timer);
+    let copied = false;
     try {
       await navigator.clipboard.writeText(props.code);
-      setStatus('Copied');
-      move(button.querySelector('.copy-icon'), ['scale(.6) rotate(-15deg)', 'scale(1.15)', 'scale(1)']);
+      copied = true;
     } catch {
-      setStatus('Copy failed');
+      // Keep the copy icon available for another attempt.
     }
-    clearTimeout(timer);
-    timer = setTimeout(() => setStatus(''), 1500);
+    if (current !== request) return;
+
+    const feedback = (visible: boolean) => {
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const transition = (selector: string, shown: boolean, hidden: string) =>
+        animate(
+          button.querySelector<HTMLElement>(selector)!,
+          { opacity: shown ? 1 : 0, transform: shown ? 'none' : hidden },
+          { duration: reduced ? 0 : shown ? 0.2 : 0.16, ease: 'easeOut' },
+        );
+
+      const checked = visible && copied;
+      transition('.copy-rest', !checked, 'translateY(-3px) scale(.8)');
+      transition('.copy-check', checked, 'translateY(3px) scale(.8)');
+      return transition('[role="status"]', visible, 'translateX(4px)');
+    };
+
+    setStatus(copied ? 'Copied' : 'Copy failed');
+    feedback(true);
+    timer = setTimeout(async () => {
+      await feedback(false);
+      if (request === current) setStatus('');
+    }, 1500);
   }
   return (
     <Button class="copy-code" onClick={copy} aria-label="Copy code">
       <span role="status">{status()}</span>
-      <span class="copy-icon">{status() === 'Copied' ? <Check size={16} /> : <Copy size={16} />}</span>
+      <span class="copy-icon" aria-hidden="true">
+        <span class="copy-rest"><Copy size={16} /></span>
+        <span class="copy-check"><Check size={16} /></span>
+      </span>
     </Button>
   );
 }
