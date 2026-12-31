@@ -1,6 +1,13 @@
 import { defineConfig, group, query, reference, rest } from 'nieve:docs'
 
 const authored = new Set(query.references().map(page => page.id))
+const syntax = [
+  'overview', 'function', 'contract', 'deferred', 'parameter', 'call', 'lambda',
+  'pipeline', 'composition', 'errors', 'operations', 'requirements', 'attribute',
+  'test', 'lint', 'diagnostic_expect', 'documentation', 'lang_item', 'copo',
+  'dependency', 'generics', 'traits', 'let', 'struct', 'enum', 'patterns', 'match',
+  'loops', 'defer', 'methods', 'mutation', 'numeric', 'string', 'text', 'collection', 'comment',
+]
 
 export default defineConfig(({ copo }) => ({
   title: copo.name,
@@ -9,21 +16,33 @@ export default defineConfig(({ copo }) => ({
       title: 'Reference',
       items: [
         group({
-          title: 'Control flow',
-          expanded: true,
-          items: query.declarations('nv::control')
-            .filter(fn => authored.has(fn.id))
-            .map(fn => reference(fn.id)),
+          title: 'Syntax',
+          items: syntax.map(name => reference(`nv::syntax::${name}`)),
         }),
         group({
-          title: 'Options and results',
+          title: 'Standard library',
           expanded: true,
           items: [
-            reference('nv::outcome::Option'),
-            reference('nv::outcome::Option::unwrap_or'),
-            reference('nv::outcome::Result'),
+            group({
+              title: 'Control flow',
+              expanded: true,
+              items: query.declarations('nv::control')
+                .filter(fn => authored.has(fn.id))
+                .map(fn => reference(fn.id)),
+            }),
+            group({
+              title: 'Options and results',
+              expanded: true,
+              items: [
+                reference('nv::outcome::Option'),
+                reference('nv::outcome::Option::unwrap_or'),
+                reference('nv::outcome::Result'),
+              ],
+            }),
           ],
         }),
+        reference('nv::diagnostics', { label: 'Diagnostics' }),
+        reference('nv::host::operations'),
         rest(),
       ],
     },

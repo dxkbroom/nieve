@@ -4,7 +4,7 @@ import solid from '@astrojs/solid-js';
 import starlight from '@astrojs/starlight';
 
 const file = new URL('./.generated/navigation.json', import.meta.url);
-const library = JSON.parse(readFileSync(file, 'utf8'))[0];
+const primary = JSON.parse(readFileSync(file, 'utf8'))[0];
 
 export default defineConfig({
   site: process.env.SITE_URL,
@@ -25,13 +25,7 @@ export default defineConfig({
         MarkdownContent: './src/components/Content.astro',
         PageTitle: './src/components/Title.astro',
       },
-      sidebar: [
-        { label: 'Syntax', collapsed: true, items: [{ autogenerate: { directory: 'docs/syntax' } }] },
-        { label: 'Standard library', items: library.items },
-        { label: 'Diagnostics', slug: 'docs/diagnostics' },
-        { label: 'Host operations', slug: 'docs/host-operations' },
-        { label: 'Language server', collapsed: true, items: [{ autogenerate: { directory: 'docs/lsp' } }] },
-      ],
+      sidebar: primary.items,
     }),
   ],
 });

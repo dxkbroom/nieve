@@ -1,6 +1,6 @@
 ---
-id: nv::lsp::code_action
-aliases: [code action, code actions, quickfix, refactor]
+id: cli::lsp::code_action
+aliases: [nv::lsp::code_action, code action, code actions, quickfix, refactor]
 title: Code actions in Neovim
 description: Apply quick fixes and refactors offered at the cursor.
 ---
@@ -38,7 +38,7 @@ fn fail() -> Int throws Failed {
 }
 ```
 
-See [errors and outcomes](../syntax/errors.md) for `throws`, `Never`, and ceilings.
+See [errors and outcomes](../../../../nv/docs/reference/syntax/errors.md) for `throws`, `Never`, and ceilings.
 
 ## Let type annotation
 
@@ -61,4 +61,4 @@ fn sample() -> Int {
 ```
 
 Some initializers, such as untyped lambdas, still need a written annotation to type-check. See
-[local bindings](../syntax/let.md).
+[local bindings](../../../../nv/docs/reference/syntax/let.md).

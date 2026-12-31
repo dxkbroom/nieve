@@ -32,8 +32,6 @@ nieve_core_lib = { path = "crates/nieve_core_lib" }
 nieve_syntax = { path = "crates/nieve_syntax" }
 pulldown-cmark = { version = "0.13", default-features = false }
 nieve_docgen = { path = "crates/nieve_docgen" }
-nieve_docs = { path = "crates/nieve_docs" }
-nieve_session = { path = "crates/nieve_session" }
 serde_json = "1"
 
 [dev-dependencies]

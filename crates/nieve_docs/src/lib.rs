@@ -1,4 +1,4 @@
-//! The Nieve reference topics, generated from `docs/reference` by the build script.
+//! Plain Markdown topics for syntax hover, available before analysis and MDX evaluation.
 
 pub mod markdown;
 

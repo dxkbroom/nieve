@@ -11,15 +11,12 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Parser, Tag, TagEnd};
 mod markdown;
 
 fn main() {
-    let root = Path::new("../../docs/reference");
-    println!("cargo:rerun-if-changed={}", root.display());
-    let files = markdown::sources(root).expect("read reference directory");
-    assert!(
-        !files.is_empty(),
-        "reference catalog contains no Markdown files"
-    );
+    let root = Path::new("../../copos/nv/docs/reference");
+    // Editing a checked library example should not rebuild the syntax and analysis crates.
+    let syntax = root.join("syntax");
+    println!("cargo:rerun-if-changed={}", syntax.display());
+    let files = markdown::sources(&syntax).expect("read syntax reference directory");
     let mut names = BTreeSet::new();
-    let mut accepted = Vec::new();
     let mut output = String::from("pub const TOPICS: &[Topic] = &[\n");
     for file in files
         .into_iter()
@@ -38,13 +35,11 @@ fn main() {
             !metadata.title.trim().is_empty() && !metadata.description.trim().is_empty(),
             "empty title or description for {id}"
         );
-        accepted.push(id.clone());
         for alias in &metadata.aliases {
             assert!(
                 !alias.is_empty() && names.insert(alias.clone()),
                 "invalid or duplicate topic alias {alias}"
             );
-            accepted.push(alias.clone());
         }
         let example = example(markdown).unwrap_or_default();
         assert!(
@@ -54,11 +49,11 @@ fn main() {
         writeln!(output, "Topic {{ id: {id:?}, aliases: &{:?}, title: {:?}, summary: {:?}, markdown: {markdown:?}, example: {example:?}, path: {:?}, agent: None }},",
             metadata.aliases, metadata.title, metadata.description, file.strip_prefix(root).unwrap().to_str().unwrap()).unwrap();
     }
-    writeln!(
-        output,
-        "];\npub const TOPIC_NAMES: &[&str] = &{accepted:?};"
-    )
-    .unwrap();
+    assert!(
+        names.contains("nv::syntax::function"),
+        "missing function hover"
+    );
+    output.push_str("];\n");
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("reference.rs"),
         output,

@@ -42,6 +42,9 @@ for (const file of readdirSync('dist', { recursive: true })) {
 }
 assert.ok(expected.length > 0);
 assert.deepEqual(actual.sort(), expected.sort());
+assert.match(read('dist/docs/lsp/hover.md'), /\]\(\/docs\/syntax\/function\.md\)/);
+assert.match(read('dist/docs/syntax/errors.md'), /\]\(\/docs\/lsp\/code_action\.md\)/);
+assert.match(read('dist/docs/diagnostics.md'), /nv::semantic::escaping_error/);
 const page = read('dist/docs/std/try/index.html');
 assert.match(page, /Control flow/);
 assert.equal(page.match(/data-active-tree="true"/g)?.length, 1);

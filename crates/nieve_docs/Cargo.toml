@@ -2,7 +2,7 @@
 name = "nieve_docs"
 version = "0.0.0"
 edition = "2024"
-description = "The Nieve reference topics, embedded from docs/reference at build time"
+description = "Plain Markdown topics for syntax hover in the bundled nv copo"
 license = "MIT"
 publish = false
 

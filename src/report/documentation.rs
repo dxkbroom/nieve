@@ -2,13 +2,12 @@ use nieve_docgen::{Audience, Page};
 use std::borrow::Cow;
 use std::io::{self, IsTerminal};
 
-use nieve_analysis::documentation;
 pub(crate) use nieve_analysis::documentation::Topic;
 use nieve_markdown::{Line, Role};
 use owo_colors::Style;
 use serde_json::{Value, json};
 
-include!(concat!(env!("OUT_DIR"), "/mdx.rs"));
+include!(concat!(env!("OUT_DIR"), "/reference.rs"));
 
 struct Entry<'a> {
     id: &'a str,
@@ -38,9 +37,8 @@ fn topics(local: Option<&[Page]>, agent: bool) -> Vec<Entry<'_>> {
             })
             .collect();
     }
-    documentation::TOPICS
+    TOPICS
         .iter()
-        .chain(MDX_TOPICS)
         .map(|topic| Entry {
             id: topic.id,
             title: topic.title,

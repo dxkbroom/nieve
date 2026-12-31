@@ -43,7 +43,7 @@ Try `--times 3` or pass `--help` after the separator to inspect the generated in
 ./target/debug/nieve docs ref try --agent
 ```
 
-The CLI embeds the [language reference](docs/reference/syntax/overview.md). In Neovim, the
+The CLI embeds the [language reference](copos/nv/docs/reference/syntax/overview.md). In Neovim, the
 [plugin](editors/nvim/) opens the same pages with `:NieveDocs try`.
 
 Use `nieve docs ref --copo copos/nv try` to preview [authored pages](copos/nv/docs/reference/) from disk.

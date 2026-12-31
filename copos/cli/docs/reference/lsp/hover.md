@@ -1,6 +1,6 @@
 ---
-id: nv::lsp::hover
-aliases: [hover]
+id: cli::lsp::hover
+aliases: [nv::lsp::hover, hover]
 title: Hover in Neovim
 description: Inspect Nieve syntax and declarations at the cursor.
 ---
@@ -36,4 +36,4 @@ fn main() -> Int {
 ```
 
 Run `:NieveDocs function` in Neovim or `nieve docs ref function` in the terminal for the full
-[function declaration reference](../syntax/function.md). Use `:NieveDocs` to pick a topic.
+[function declaration reference](../../../../nv/docs/reference/syntax/function.md). Use `:NieveDocs` to pick a topic.
