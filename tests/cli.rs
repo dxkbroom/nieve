@@ -1490,10 +1490,7 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
     write("packages/app/src/main.nv", "fn main() -> Int { 1 }\n");
     write("packages/left/copo.nv", "#![project::copo(shared)]\n");
     write("packages/left/src/lib.nv", "fn left() -> Int { 1 }\n");
-    write(
-        "packages/right/copo.nv",
-        "#![project::copo(shared)]\n",
-    );
+    write("packages/right/copo.nv", "#![project::copo(shared)]\n");
     write("packages/right/src/lib.nv", "fn right() -> Int { 1 }\n");
     write(
         "packages/bad/copo.nv",
@@ -1527,7 +1524,7 @@ fn check_reports_unknown_dependencies_and_duplicate_package_names() {
 /// checking them reports neither missing trusted permissions nor the reserved package name.
 #[test]
 fn checking_the_bundled_sources_in_the_checkout_is_clean() {
-    let nv = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/nieve_core_lib/nv");
+    let nv = concat!(env!("CARGO_MANIFEST_DIR"), "/copos/nv");
     for target in [
         format!("{nv}/src/lang/scope.nv"),
         format!("{nv}/src/lang"),
@@ -2018,7 +2015,7 @@ fn expected_errors_are_checked_but_not_executable() {
 
 #[test]
 fn lsp_resolves_bundled_contract_arguments() {
-    let file = "crates/nieve_core_lib/nv/src/control.nv";
+    let file = "copos/nv/src/control.nv";
     let source = std::fs::read_to_string(file).unwrap();
     let (row, line) = source
         .lines()
@@ -2052,7 +2049,7 @@ fn lsp_resolves_bundled_contract_arguments() {
             "{definition}"
         );
         let start = &definition["range"]["start"];
-        let contract = include_str!("../crates/nieve_core_lib/nv/src/lang/contract.nv");
+        let contract = include_str!("../copos/nv/src/lang/contract.nv");
         let declaration = contract
             .lines()
             .nth(start["line"].as_u64().unwrap() as usize)

@@ -508,10 +508,7 @@ fn manifest_errors_are_reported() {
                 "ws/inner/workspace.nv".to_owned(),
                 Code::ProjectNestedWorkspace
             ),
-            (
-                "ws/nv/copo.nv".to_owned(),
-                Code::ProjectReservedPackageName
-            ),
+            ("ws/nv/copo.nv".to_owned(), Code::ProjectReservedPackageName),
         ]
     );
     let cycle = graph

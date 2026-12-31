@@ -492,7 +492,7 @@ assert_hover(upload_position("add(policy.delay_ms"),
 
 -- The checkout copy of a bundled source is analyzed as the bundled package, so opening it reports
 -- no missing trusted permission on compiler attributes and navigation stays inside the checkout.
-local scope_path = root .. "/crates/nieve_core_lib/nv/src/lang/scope.nv"
+local scope_path = root .. "/copos/nv/src/lang/scope.nv"
 vim.cmd("hide edit " .. vim.fn.fnameescape(scope_path))
 local scope_buf = vim.api.nvim_get_current_buf()
 local scope_client
@@ -515,11 +515,11 @@ local scope_definition = assert(scope_client:request_sync("textDocument/definiti
 }, 3000, scope_buf)).result
 scope_definition = scope_definition[1] or scope_definition
 assert(vim.uri_to_fname(scope_definition.uri or scope_definition.targetUri)
-    == root .. "/crates/nieve_core_lib/nv/src/lang/refs.nv", vim.inspect(scope_definition))
+    == root .. "/copos/nv/src/lang/refs.nv", vim.inspect(scope_definition))
 assert(vim.wait(3000, function() return #vim.diagnostic.get(scope_buf) == 0 end),
     vim.inspect(vim.diagnostic.get(scope_buf)))
 
-vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/crates/nieve_core_lib/nv/src/collections.nv"))
+vim.cmd("hide edit " .. vim.fn.fnameescape(root .. "/copos/nv/src/collections.nv"))
 local core_buf = vim.api.nvim_get_current_buf()
 local core_client
 assert(vim.wait(3000, function()

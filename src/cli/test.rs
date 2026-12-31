@@ -14,10 +14,7 @@ use nieve_session::{
 #[derive(usage_rs::Args)]
 #[usage(
     example("nieve test", help = "Run every `#[test]` in the current copo"),
-    example(
-        "nieve test --list",
-        help = "List every `#[test]` in the current copo"
-    ),
+    example("nieve test --list", help = "List every `#[test]` in the current copo"),
     example(
         "nieve test examples/test --list --format json",
         help = "List tests as JSON for editors and tools"

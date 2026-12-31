@@ -40,10 +40,10 @@ pub(super) fn check(
                 .as_ref()
                 .filter(|alias| alias.text == RESERVED_ROOT)
             {
-                model.diagnostics.push(RESERVED_NAME.diagnostic(
-                    "`nv` is reserved for the bundled copo",
-                    alias.span.clone(),
-                ));
+                model.diagnostics.push(
+                    RESERVED_NAME
+                        .diagnostic("`nv` is reserved for the bundled copo", alias.span.clone()),
+                );
             }
         }
         for declaration in &ast.structs {

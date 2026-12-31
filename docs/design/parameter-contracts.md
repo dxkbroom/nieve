@@ -1,6 +1,6 @@
 # Which guarantees belong on a parameter?
 
-Exploring. Today the [contract declarations](../../crates/nieve_core_lib/nv/src/lang/contract.nv)
+Exploring. Today the [contract declarations](../../copos/nv/src/lang/contract.nv)
 attach a call count to a function, method or function type by naming a slot. The
 [attribute system](../reference/syntax/attribute.md) already supports `.Parameter` targets.
 

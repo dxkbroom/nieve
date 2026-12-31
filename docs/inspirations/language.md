@@ -28,7 +28,7 @@ deciding which guarantees belong in the compiler.
 ## What information should a call preserve?
 
 Compare [Rust's Result](https://doc.rust-lang.org/std/result/enum.Result.html) with
-[Nieve's outcome methods](../../crates/nieve_core_lib/nv/src/outcome.nv). A fallback for an absent
+[Nieve's outcome methods](../../copos/nv/src/outcome.nv). A fallback for an absent
 value needs no input. Recovery from failure may need the error itself. Would combining two
 method names make that difference harder to see?
 
