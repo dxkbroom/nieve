@@ -266,10 +266,7 @@ pub(crate) fn directive(
     };
     let mut values = values.into_iter();
     let Some(Some(Value::Name(name, span))) = values.next() else {
-        return Some(fail(
-            path.byte_range(),
-            "expected a copo name".to_owned(),
-        ));
+        return Some(fail(path.byte_range(), "expected a copo name".to_owned()));
     };
     if attribute.name == schema::DEPENDENCY.name {
         let workspace = case_name(

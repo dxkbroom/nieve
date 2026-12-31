@@ -2088,7 +2088,7 @@ fn docs_coverage_counts_families_and_reports_source_locations() {
     for entry in report["unchecked"].as_array().unwrap() {
         let (path, line) = entry.as_str().unwrap().rsplit_once(':').unwrap();
         let root = if path.ends_with(".mdx") {
-            "docs/mdx"
+            "copos/nv/docs/reference"
         } else {
             "docs/reference"
         };
@@ -2110,7 +2110,7 @@ fn docs_lookup_resolves_local_and_bundled_callables() {
         assert!(output.status.success(), "{output:?}");
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["declarations"].clone()
     };
-    let local = lookup("docs/mdx/try/src/main.nv", "read");
+    let local = lookup("copos/nv/docs/reference/try/src/main.nv", "read");
     assert_eq!(local[0]["signature"], "fn read() -> String throws String");
     let bundled = lookup("examples/syntax/valid/try_result.nv", "throw");
     assert!(bundled.as_array().unwrap().len() >= 2);
@@ -2118,7 +2118,7 @@ fn docs_lookup_resolves_local_and_bundled_callables() {
     let missing = nieve(&[
         "docs",
         "lookup",
-        "docs/mdx/try/src/main.nv",
+        "copos/nv/docs/reference/try/src/main.nv",
         "missing_callable",
     ]);
     assert!(!missing.status.success());

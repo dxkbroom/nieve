@@ -15,7 +15,7 @@ fn render(page: &Page, audience: Audience) -> String {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let source = PathBuf::from("docs/mdx");
+    let source = PathBuf::from("copos/nv/docs/reference");
     let sys = PathBuf::from("copos/sys");
     for dir in [&source, &sys] {
         println!("cargo:rerun-if-changed={}", dir.display());
