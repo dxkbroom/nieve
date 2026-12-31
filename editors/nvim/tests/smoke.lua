@@ -16,7 +16,7 @@ require(spec.main).setup(spec.opts)
 
 local markdown_buf = vim.api.nvim_create_buf(false, true)
 vim.api.nvim_buf_set_lines(markdown_buf, 0, -1, false,
-    vim.fn.readfile(root .. "/docs/reference/syntax/function.md"))
+    vim.fn.readfile(root .. "/copos/nv/docs/reference/syntax/function.md"))
 assert(vim.treesitter.language.inspect("nieve"), "Nieve parser should be available before opening a .nv file")
 local markdown_tree = vim.treesitter.get_parser(markdown_buf, "markdown"):parse()[1]
 local fence_marks = require("nieve.markdown").render({ buf = markdown_buf, root = markdown_tree:root() })
@@ -48,11 +48,14 @@ vim.cmd.close()
 
 local original_select = vim.ui.select
 vim.ui.select = function(items, _, select)
-    select(vim.iter(items):find(function(item) return item.id == "nv::lsp::hover" end))
+    select(vim.iter(items):find(function(item) return item.id == "cli::lsp::hover" end))
 end
 vim.cmd.NieveDocs()
 assert(vim.wait(3000, function() return vim.fn.getline(1) == "Hover in Neovim" end), "topic picker did not open")
 vim.ui.select = original_select
+assert(vim.fn.search("function declaration reference", "cw") > 0)
+vim.api.nvim_feedkeys("gf", "x", false)
+assert(vim.wait(3000, function() return vim.fn.getline(1) == "Function declarations" end), "cross-copo link did not open")
 vim.cmd.close()
 
 -- Reproduce a later LspAttach handler binding K directly to the built-in hover.

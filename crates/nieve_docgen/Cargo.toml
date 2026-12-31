@@ -2,11 +2,12 @@
 name = "nieve_docgen"
 version = "0.0.0"
 edition = "2024"
-description = "Compile typed MDX reference pages against a Nieve session"
+description = "Compile Markdown and typed MDX reference pages against a Nieve session"
 license = "MIT"
 publish = false
 
 [dependencies]
+nieve_analysis = { path = "../nieve_analysis" }
 nieve_docs = { path = "../nieve_docs" }
 nieve_session = { path = "../nieve_session" }
 psychoscript = { version = "0.10.3", default-features = false, features = ["compiler"] }

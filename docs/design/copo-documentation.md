@@ -7,7 +7,6 @@ its docs with no network, Node installation or separate generator. The bundled `
 ## One declaration, several ways in
 
 - Keep shared Markdown in `///`. Generate signatures, contracts and source locations from analysis.
-- Let authored MDX augment a declaration or describe a concept such as `nv::syntax::match`.
 - Let a guide such as `nv::handling_errors` teach several subjects. Combine the page's
   `defineGuide({ teaches })` with each `<Section teaches={...}>`. Prefer a section link when
   available. A mention or incidental call alone should never advertise a guide as teaching it.
@@ -33,6 +32,5 @@ the JavaScript. The experiment passed rendered Markdown and kept navigation in t
 Use Astro and Starlight for the site. Preserve typed blocks, source spans and
 teaching relationships in the catalog. Use the same catalog for terminal and web output.
 
-The current MDX query scope assumes `src/main.nv`. Test a library with no entry point, two
-overloads and a renamed re-export. Resolve subjects by declaration identity in the owning copo.
+Test two overloads and a renamed re-export. Resolve subjects by declaration identity in the owning copo.
 A directory name or the first visible overload can silently send readers to the wrong page.

@@ -63,7 +63,7 @@ end
 
 local function resolve_topic_path(topic, link)
     local path = vim.fs.normalize(vim.fs.dirname(topic.path) .. "/" .. link:gsub("#.*$", ""))
-    if not path:match("%.md$") then
+    if not path:match("%.mdx?$") then
         path = path .. ".md"
     end
     return path

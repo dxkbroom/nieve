@@ -10,7 +10,7 @@ initializer. An explicit annotation, as in `let name: Int = expression;`, checks
 against that type.
 
 With inlay hints enabled, the language server displays the inferred type after an unannotated `let`
-binding. A [code action](../lsp/code_action.md) can write that annotation or omit an explicit
+binding. A [code action](../../../../cli/docs/reference/lsp/code_action.md) can write that annotation or omit an explicit
 `: Type`.
 
 ## Example

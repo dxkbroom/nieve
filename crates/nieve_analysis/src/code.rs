@@ -63,7 +63,7 @@ impl PartialEq<&str> for Code {
 
 #[cfg(test)]
 mod tests {
-    use std::{fmt::Write as _, fs, path::Path};
+    use std::{fs, path::Path};
 
     use super::{Code, Level};
 
@@ -198,86 +198,5 @@ mod tests {
             }
         }
         assert!(found > 0);
-    }
-
-    /// Write `text` after `first`, breaking lines before 100 columns and indenting them by `rest`.
-    fn wrap(out: &mut String, first: &str, rest: &str, text: &str) {
-        let mut line = first.to_owned();
-        for word in text.split_whitespace() {
-            let fresh = line.len() == first.len() || line == rest;
-            if !fresh && line.len() + 1 + word.len() > 100 {
-                writeln!(out, "{line}").unwrap();
-                line = rest.to_owned();
-            } else if !fresh {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
-        writeln!(out, "{line}").unwrap();
-    }
-
-    fn reference() -> String {
-        let mut out = String::from(
-            "---\n\
-             id: nv::diagnostics\n\
-             aliases: [diagnostics, diagnostic codes]\n\
-             title: Diagnostic codes\n\
-             description: Every code the checker reports, with its default level.\n\
-             ---\n\n",
-        );
-        wrap(
-            &mut out,
-            "",
-            "",
-            "The checker reports each problem under a code `nv::<domain>::<name>`. The bundled \
-             module `nv::lang::diagnostics::<domain>` declares each code with `diagnostic`, its \
-             documentation and its default level, and this page lists those declarations.",
-        );
-        out.push('\n');
-        wrap(
-            &mut out,
-            "",
-            "",
-            "A code at level `error` reports a language error. Any other level marks a lint, \
-             which `lint::allow`, `lint::warn` and `lint::deny` can change for a declaration, \
-             a statement or a module.",
-        );
-        let mut domain = "";
-        for &code in Code::ALL {
-            if code.domain() != domain {
-                domain = code.domain();
-                write!(out, "\n## `nv::{domain}`\n\n").unwrap();
-            }
-            let level = match code.level() {
-                Level::Allow => "allow",
-                Level::Warn => "warn",
-                Level::Deny => "deny",
-                Level::Error => "error",
-            };
-            wrap(
-                &mut out,
-                "- ",
-                "  ",
-                &format!("`{}` ({level}): {}", code.as_str(), code.documentation()),
-            );
-        }
-        out
-    }
-
-    /// `docs/reference/diagnostics.md` lists the declarations. Run with `NIEVE_BLESS=1` to
-    /// regenerate it after changing them.
-    #[test]
-    fn the_diagnostics_reference_lists_every_declaration() {
-        let path = workspace().join("docs/reference/diagnostics.md");
-        let expected = reference();
-        if std::env::var_os("NIEVE_BLESS").is_some() {
-            fs::write(&path, &expected).unwrap();
-        }
-        assert_eq!(
-            fs::read_to_string(&path).unwrap_or_default(),
-            expected,
-            "run with NIEVE_BLESS=1 to regenerate {}",
-            path.display()
-        );
     }
 }

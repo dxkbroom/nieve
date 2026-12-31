@@ -15,5 +15,5 @@ const build = messages.find(message =>
   message.reason === 'build-script-executed' && message.package_id === cli.package_id);
 if (!build) throw new Error('Cargo did not report the Nieve build directory');
 
-export const catalog = join(build.out_dir, 'mdx.json');
+export const catalog = join(build.out_dir, 'reference.json');
 export const navigation = join(build.out_dir, 'navigation.json');

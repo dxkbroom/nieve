@@ -2087,12 +2087,8 @@ fn docs_coverage_counts_families_and_reports_source_locations() {
     assert!(report["checked_examples"].as_u64().unwrap() >= 2);
     for entry in report["unchecked"].as_array().unwrap() {
         let (path, line) = entry.as_str().unwrap().rsplit_once(':').unwrap();
-        let root = if path.ends_with(".mdx") {
-            "copos/nv/docs/reference"
-        } else {
-            "docs/reference"
-        };
-        let source = std::fs::read_to_string(format!("{root}/{path}")).unwrap();
+        assert!(path.starts_with("copos/"), "{path}");
+        let source = std::fs::read_to_string(path).unwrap();
         assert!(
             source
                 .lines()
@@ -2236,12 +2232,45 @@ fn docs_read_a_local_copos_reference_offline() {
 }
 
 #[test]
-fn docs_navigation_matches_the_bundled_copo() {
+fn docs_editor_topics_resolve_by_current_and_previous_ids() {
+    for topic in ["hover", "code_action"] {
+        let current = format!("cli::lsp::{topic}");
+        let previous = format!("nv::lsp::{topic}");
+        let read = |id: &str, flags: &[&str]| {
+            let mut args = vec!["docs", "ref", id, "--format", "json"];
+            args.extend_from_slice(flags);
+            let output = nieve(&args);
+            assert!(output.status.success(), "{output:?}");
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+        };
+        let page = read(&current, &[]);
+        assert_eq!(page["topic"]["id"], current);
+        assert_eq!(page, read(&previous, &["--agent"]));
+        let local = read(&current, &["--copo", "copos/cli"]);
+        assert_eq!(page["markdown"], local["markdown"]);
+        assert_eq!(
+            page["topic"]["path"],
+            format!("copos/cli/docs/reference/lsp/{topic}.md")
+        );
+    }
+}
+
+#[test]
+fn docs_navigation_combines_the_bundled_copos() {
     let embedded = nieve(&["docs", "nav", "--format", "json"]);
     let local = nieve(&["docs", "nav", "--copo", "copos/nv", "--format", "json"]);
     assert!(local.status.success(), "{local:?}");
-    assert_eq!(embedded.stdout, local.stdout);
+    let embedded: serde_json::Value = serde_json::from_slice(&embedded.stdout).unwrap();
+    let cli = nieve(&["docs", "nav", "--copo", "copos/cli", "--format", "json"]);
+    assert!(cli.status.success(), "{cli:?}");
+    let cli: serde_json::Value = serde_json::from_slice(&cli.stdout).unwrap();
     let nav: serde_json::Value = serde_json::from_slice(&local.stdout).unwrap();
+    let mut combined = nav.clone();
+    combined["trees"][0]["items"]
+        .as_array_mut()
+        .unwrap()
+        .extend_from_slice(cli["trees"][0]["items"].as_array().unwrap());
+    assert_eq!(embedded, combined);
     assert_eq!(nav["trees"][1]["items"][0]["id"], "nv::control::try");
     let text = nieve(&["docs", "nav"]);
     assert!(

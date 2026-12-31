@@ -244,14 +244,20 @@ mod tests {
         let nav = navigation(&root, &pages).unwrap();
         assert_eq!(nav.trees[0].id, "reference");
         assert_eq!(nav.trees[1].id, "errors");
-        let Item::Group { items, .. } = &nav.trees[0].items[0] else {
-            panic!()
-        };
-        assert!(
-            items
-                .iter()
-                .any(|item| matches!(item,Item::Reference{id,..} if id=="nv::control::try"))
-        );
+        fn contains(items: &[Item], target: &str) -> bool {
+            items.iter().any(|item| match item {
+                Item::Reference { id, .. } => id == target,
+                Item::Group { items, .. } => contains(items, target),
+                Item::Rest => panic!("unexpanded rest"),
+            })
+        }
+        for page in &pages {
+            assert!(
+                contains(&nav.trees[0].items, &page.metadata.id),
+                "{}",
+                page.metadata.id
+            );
+        }
     }
 
     #[test]

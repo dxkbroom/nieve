@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, posix } from 'node:path';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { visit } from 'unist-util-visit';
-import { parse, stringify } from 'yaml';
+import { stringify } from 'yaml';
 import { catalog, navigation } from './build-nieve.mjs';
 import { renderFile, styles } from './pierre.mjs';
 
@@ -29,15 +29,18 @@ async function example(viewer) {
   return '<div data-example="' + id + '"></div>';
 }
 
-async function format(body, slug) {
+async function format(body, source, exportText = false) {
   const edits = [];
   visit(fromMarkdown(body), (node) => {
     let replacement;
-    if (node.type === 'code' && node.lang === 'nieve') {
+    if (!exportText && node.type === 'code' && node.lang === 'nieve') {
       const title = /title="([^"]+)"/.exec(node.meta)?.[1];
       replacement = example({ title, files: [{ name: title ?? 'nieve', code: node.value }] });
-    } else if (node.type === 'link' && /\.mdx?(#|$)/.test(node.url)) {
-      const href = posix.join(dirname('/' + slug), node.url.replace(/\.mdx?(?=#|$)/, '/'));
+    } else if (node.type === 'link' && !/^(?:[a-z]+:|\/)/i.test(node.url) && /\.mdx?(#|$)/.test(node.url)) {
+      const [file, hash] = node.url.split('#');
+      const target = sources.get(posix.join(posix.dirname(source), file));
+      if (!target) throw new Error(source + ' links to unknown page ' + node.url);
+      const href = '/docs/' + target + (exportText ? '.md' : '/') + (hash ? '#' + hash : '');
       replacement = body
         .slice(node.position.start.offset, node.position.end.offset)
         .replace(node.url, href);
@@ -46,6 +49,7 @@ async function format(body, slug) {
   });
   for (const { start, end, replacement } of edits.reverse())
     body = body.slice(0, start.offset) + (await replacement) + body.slice(end.offset);
+  if (exportText) return body;
   return body.replace(/^> \[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gm, '> **$1**');
 }
 
@@ -62,31 +66,27 @@ function publish(slug, metadata, markdown, body, sidebar) {
   }
 }
 
-async function directory(path = '') {
-  const base = '../docs/reference/' + path;
-  const { pages } = JSON.parse(read(base + 'meta.json'));
-  for (const [order, name] of pages.entries()) {
-    const file = base + name;
-    if (['syntax', 'lsp'].includes(name)) {
-      await directory(name + '/');
-      continue;
-    }
-    const [, header, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(read(file + '.md'));
-    const slug = 'docs/' + path + name;
-    publish(slug, parse(header), body, await format(body, slug), { order });
-  }
-}
-
-await directory();
 const pages = JSON.parse(read(catalog));
-const paths = new Map(pages.map((page) => [page.metadata.id, page.path.slice(0, -4)]));
+const paths = new Map();
+const sources = new Map();
+const used = new Set();
+for (const page of pages) {
+  const { path, metadata } = page;
+  if (!/^(?:[\w-]+\/)*[\w-]+\.mdx?$/.test(path)) throw new Error('Invalid reference path: ' + path);
+  const slug = (path.endsWith('.mdx') ? 'std/' : '') + path.replace(/\.mdx?$/, '');
+  if (used.has(slug)) throw new Error('Duplicate reference slug: ' + slug);
+  used.add(slug);
+  paths.set(metadata.id, slug);
+  page.source = metadata.id.split('::')[0] + '/docs/reference/' + path;
+  sources.set(page.source, slug);
+}
 const nav = JSON.parse(read(navigation));
 function entry(item) {
   if (item.kind === 'group') {
     return { label: item.title, collapsed: !item.expanded, items: item.items.map(entry) };
   }
   if (!paths.has(item.id)) throw new Error('Missing navigation target ' + item.id);
-  return { label: item.label, slug: 'docs/std/' + paths.get(item.id) };
+  return { label: item.label, slug: 'docs/' + paths.get(item.id) };
 }
 write(
   '.generated/navigation.json',
@@ -95,20 +95,31 @@ write(
   ),
 );
 
-for (const { path, metadata, blocks } of pages) {
-  if (!/^[\w-]+\.mdx$/.test(path)) throw new Error('Invalid reference path: ' + path);
+for (const { path, metadata, blocks, source } of pages) {
+  const route = paths.get(metadata.id);
+  if (path.endsWith('.md')) {
+    const body = blocks[0].markdown;
+    publish(
+      'docs/' + route,
+      metadata,
+      await format(body, source, true),
+      await format(body, source),
+    );
+    continue;
+  }
   for (const audience of ['human', 'agent']) {
     const agent = audience === 'agent';
-    const slug = (agent ? 'agent/' : 'docs/') + 'std/' + path.slice(0, -4);
+    const slug = (agent ? 'agent/' : 'docs/') + route;
     const visible = blocks.filter((b) => b.audience === 'shared' || b.audience === audience);
     const parts = [];
     for (const { line, viewer, markdown } of visible) {
       parts.push(
         '<div id="L' + line + '"></div>',
-        viewer ? await example(viewer) : await format(markdown, slug),
+        viewer ? await example(viewer) : await format(markdown, source),
       );
     }
-    publish(slug, metadata, visible.map((b) => b.markdown).join('\n\n'), parts.join('\n\n'), {
+    const markdown = await format(visible.map((b) => b.markdown).join('\n\n'), source, true);
+    publish(slug, metadata, markdown, parts.join('\n\n'), {
       hidden: agent,
     });
   }

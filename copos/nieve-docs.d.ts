@@ -20,7 +20,7 @@ declare module 'nieve:docs' {
     declarations(module: string): readonly Declaration[]
     /** Public inherent methods of a type. */
     methods(owner: string): readonly Declaration[]
-    /** Authored MDX pages, including concepts. */
+    /** Reference pages in this copo, including concepts and generated topics. */
     references(): readonly Page[]
   }
   export const query: Query

@@ -15,6 +15,11 @@ const PACKAGE_MANIFEST: &str = "copo.nv";
 const WORKSPACE_MANIFEST: &str = "workspace.nv";
 
 impl Session {
+    /// Whether this copo is the bundled standard library on disk.
+    pub fn is_bundled_copo(&self, package: PackageData) -> bool {
+        package.kind(&self.db) == PackageKind::BundledCopy
+    }
+
     /// The name used for this copo in the package graph.
     pub fn copo_name(&self, package: PackageData) -> String {
         nieve_analysis::db::package_manifest(&self.db, package)

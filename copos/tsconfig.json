@@ -3,5 +3,5 @@
     "strict": true, "noEmit": true, "target": "ES2022",
     "module": "ESNext", "moduleResolution": "bundler", "types": [], "lib": ["ES2022"]
   },
-  "include": ["docs.config.ts", "nieve-docs.d.ts"]
+  "include": ["*/docs.config.ts", "nieve-docs.d.ts"]
 }

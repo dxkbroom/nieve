@@ -30,14 +30,15 @@ The build generates a Tree-sitter parser locally.
   behavior. Write multiline Nieve in Rust with raw `indoc!` or `formatdoc!` strings.
 - Declare `nv::domain::name` diagnostics with `///` docs and a level under
   `copos/nv/src/lang/diagnostics/`. Report generated `Code` variants.
-  Regenerate the catalog with `NIEVE_BLESS=1 cargo test -p nieve_analysis diagnostics_reference`.
+  The build derives the diagnostics reference from those declarations.
   Use `#[diagnostic::expect(...)]` for intentional diagnostics in checked examples.
 
 ## Where writing belongs
 
 - Keep setup and a runnable example in the README. Keep agent instructions actionable.
-- Put shared language topics in `docs/reference/`. For checked standard library examples and
-  audience-specific advice, follow [MDX authoring](copos/nv/docs/reference/README.md). Share common text.
+- Put language topics in `copos/nv/docs/reference/` and editor topics in `copos/cli/docs/reference/`.
+  Order pages in the owning copo’s `docs.config.ts`. Use [MDX](copos/nv/docs/reference/README.md)
+  for checked examples and audience-specific advice.
   Reserve aliases for lookups the target page actually answers.
 - Ship reference updates alongside syntax. Verify `nieve docs ref <topic>` and the agent view
   with `--agent`. Check `nieve docs coverage` and `mise run site:build`. New markup must work

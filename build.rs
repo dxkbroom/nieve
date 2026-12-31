@@ -1,5 +1,5 @@
 //! MDX needs analysis, which itself uses the Markdown reference for hovers.
-//! Compile the additional pages here, above both crates in the dependency graph.
+//! Compile the combined CLI and website catalog here, above both crates.
 use nieve_docgen::{Audience, Page};
 
 use std::{env, fmt::Write, fs, path::PathBuf};
@@ -7,14 +7,25 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=copos");
-    let pages = nieve_docgen::reference(std::path::Path::new("copos/nv"))?;
-    let navigation = nieve_docgen::navigation(std::path::Path::new("copos/nv"), &pages)?;
+    let nv = std::path::Path::new("copos/nv");
+    let cli = std::path::Path::new("copos/cli");
+    let mut pages = nieve_docgen::reference(nv)?;
+    let mut navigation = nieve_docgen::navigation(nv, &pages)?;
+    let cli_pages = nieve_docgen::reference(cli)?;
+    for tree in nieve_docgen::navigation(cli, &cli_pages)?.trees {
+        if let Some(existing) = navigation.trees.iter_mut().find(|t| t.id == tree.id) {
+            existing.items.extend(tree.items);
+        } else {
+            navigation.trees.push(tree);
+        }
+    }
+    pages.extend(cli_pages);
     fs::write(
         out.join("navigation.json"),
         serde_json::to_vec(&navigation)?,
     )?;
-    let mut names = nieve_docs::TOPIC_NAMES.to_vec();
-    let mut code = String::from("const MDX_TOPICS: &[Topic] = &[\n");
+    let mut names = Vec::new();
+    let mut code = String::from("const TOPICS: &[Topic] = &[\n");
     for page in &pages {
         let meta = &page.metadata;
         for name in std::iter::once(&meta.id).chain(&meta.aliases) {
@@ -25,24 +36,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             names.push(name);
         }
+        let markdown = page.markdown(Audience::Human);
+        let agent = page.markdown(Audience::Agent);
+        let agent = (agent != markdown).then_some(agent);
         writeln!(
             code,
-            "Topic {{ id: {:?}, aliases: &{:?}, title: {:?}, summary: {:?}, markdown: {:?}, agent: Some({:?}), example: \"\", path: {:?} }},",
+            "Topic {{ id: {:?}, aliases: &{:?}, title: {:?}, summary: {:?}, markdown: {markdown:?}, agent: {agent:?}, example: \"\", path: {:?} }},",
             meta.id,
             meta.aliases,
             meta.title,
             meta.description,
-            page.markdown(Audience::Human),
-            page.markdown(Audience::Agent),
-            format!("std/{}", page.path)
+            bundled_path(page),
         )?;
     }
     writeln!(code, "];\npub const TOPIC_NAMES: &[&str] = &{names:?};")?;
     let report = coverage(&pages, &names)?;
     fs::write(out.join("coverage.json"), serde_json::to_vec(&report)?)?;
-    fs::write(out.join("mdx.rs"), code)?;
-    fs::write(out.join("mdx.json"), serde_json::to_vec(&pages)?)?;
+    fs::write(out.join("reference.rs"), code)?;
+    fs::write(out.join("reference.json"), serde_json::to_vec(&pages)?)?;
     Ok(())
+}
+
+// Keep the relative layout intact so offline readers can follow cross-copo links.
+fn bundled_path(page: &Page) -> String {
+    let (owner, _) = page.metadata.id.split_once("::").unwrap();
+    format!("copos/{owner}/docs/reference/{}", page.path)
 }
 
 // Count callable families once per qualified name, regardless of overloads or aliases.
@@ -80,24 +98,19 @@ fn coverage(pages: &[Page], names: &[&str]) -> Result<serde_json::Value, String>
         }
     };
     let mut ids = BTreeSet::new();
-    for topic in nieve_docs::TOPICS {
-        ids.insert(topic.id);
-        let source = fs::read_to_string(PathBuf::from("docs/reference").join(topic.path))
-            .map_err(|e| e.to_string())?;
-        inspect(topic.path, &source, 1);
-    }
     let mut unresolved = Vec::new();
     let mut checked = 0;
     for page in pages {
-        ids.insert(&page.metadata.id);
+        let location = bundled_path(page);
+        ids.insert(page.metadata.id.as_str());
         for block in &page.blocks {
             if block.prose {
-                inspect(&page.path, &block.markdown, block.line);
+                inspect(&location, &block.markdown, block.line);
             }
             checked += usize::from(block.checked);
             for name in &block.related {
                 if !names.contains(&name.as_str()) {
-                    unresolved.push(format!("{}:{} → {name}", page.path, block.line));
+                    unresolved.push(format!("{location}:{} → {name}", block.line));
                 }
             }
         }

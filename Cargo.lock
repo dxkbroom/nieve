@@ -1306,7 +1306,6 @@ dependencies = [
  "nieve_config",
  "nieve_core_lib",
  "nieve_docgen",
- "nieve_docs",
  "nieve_lint",
  "nieve_lsp",
  "nieve_markdown",
@@ -1363,6 +1362,7 @@ name = "nieve_docgen"
 version = "0.0.0"
 dependencies = [
  "indoc",
+ "nieve_analysis",
  "nieve_docs",
  "nieve_session",
  "psychoscript",
