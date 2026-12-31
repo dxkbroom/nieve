@@ -24,7 +24,7 @@ for (const file of readdirSync('dist', { recursive: true })) {
   visit(tree, 'element', (node) => {
     const { href } = node.properties;
     if (node.tagName === 'a' && href?.startsWith('/')) {
-      const path = 'dist' + href.split('#')[0];
+      const path = 'dist' + href.split(/[?#]/)[0];
       assert.ok(existsSync(path), file + ' links to ' + href);
     }
     if (node.tagName !== 'template' || !node.content) return;
@@ -43,6 +43,9 @@ for (const file of readdirSync('dist', { recursive: true })) {
 assert.ok(expected.length > 0);
 assert.deepEqual(actual.sort(), expected.sort());
 const page = read('dist/docs/std/try/index.html');
+assert.match(page, /Control flow/);
+assert.match(page, /data-reading-path="errors"/);
+assert.match(page, /href="\/docs\/std\/result\/\?tree=errors"/);
 assert.match(page, /class="nv-keyword">fn</);
 assert.match(page, /class="nv-string">"MESSAGE"</);
 assert.match(page, /data-marked/);

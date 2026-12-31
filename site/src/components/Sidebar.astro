@@ -1,0 +1,6 @@
+---
+import Sidebar from '@astrojs/starlight/components/Sidebar.astro';
+import TreeSwitcher from './TreeSwitcher';
+---
+<TreeSwitcher client:only="solid-js" />
+<div class="base-sidebar"><Sidebar /></div>
