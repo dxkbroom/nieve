@@ -1,0 +1,119 @@
+---
+import BasePageFrame from '@astrojs/starlight/components/PageFrame.astro';
+import Search from '@astrojs/starlight/components/Search.astro';
+import { SidebarControls } from './SidebarControls';
+import '../styles/sidebar.css';
+
+const { hasSidebar, siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+const search = Astro.locals.t('search.label');
+---
+
+{hasSidebar ? (
+  <docs-frame>
+    <script is:inline>
+      try {
+        const collapsed = sessionStorage.getItem('docs-sidebar-collapsed') === 'true';
+        document.currentScript.parentElement.toggleAttribute('data-collapsed', collapsed);
+      } catch {}
+    </script>
+    <header class="docs-mobile-header print:hidden">
+      <a class="docs-site-title" href={siteTitleHref}>{siteTitle}</a>
+      <SidebarControls client:load position="mobile" search={search} />
+    </header>
+    <div class="docs-search-host print:hidden"><Search /></div>
+    <nav class="docs-sidebar-column print:hidden" aria-label={Astro.locals.t('sidebarNav.accessibleLabel')}>
+      <aside id="starlight__sidebar" class="docs-sidebar-pane" popover>
+        <slot name="sidebar" />
+      </aside>
+    </nav>
+    <div class="main-frame">
+      <div class="docs-page-toolbar print:hidden">
+        <div class="docs-sidebar-panel" inert>
+          <SidebarControls client:load position="toolbar" search={search} />
+        </div>
+      </div>
+      <slot />
+    </div>
+  </docs-frame>
+) : (
+  <BasePageFrame>
+    <slot name="header" slot="header" />
+    <slot name="sidebar" slot="sidebar" />
+    <slot />
+  </BasePageFrame>
+)}
+
+<script>
+  const frame = document.querySelector('docs-frame');
+  if (frame) {
+    const desktop = matchMedia('(width >= 768px)');
+    const pane = frame.querySelector<HTMLElement>('.docs-sidebar-pane')!;
+    const panel = frame.querySelector<HTMLElement>('.docs-sidebar-panel')!;
+    const header = frame.querySelector<HTMLElement>('.docs-mobile-header')!;
+    const main = frame.querySelector<HTMLElement>('.main-frame')!;
+    const skipLink = document.querySelector<HTMLElement>('.sl-skip-link');
+    const search = frame.querySelector<HTMLButtonElement>('[data-open-modal]')!;
+    const dialog = frame.querySelector('dialog')!;
+    let searchTrigger: HTMLElement | undefined;
+
+    function updateDrawer(open: boolean) {
+      header.inert = main.inert = open;
+      if (skipLink) skipLink.inert = open;
+    }
+
+    function updateSidebar() {
+      const collapsed = frame!.hasAttribute('data-collapsed');
+      pane.inert = desktop.matches && collapsed;
+      panel.inert = !desktop.matches || !collapsed;
+      frame!.dispatchEvent(new Event('sidebar-change'));
+    }
+
+    function updateViewport() {
+      if (desktop.matches && pane.matches(':popover-open')) pane.hidePopover();
+      pane.popover = desktop.matches ? null : 'auto';
+      updateDrawer(!desktop.matches && pane.matches(':popover-open'));
+      updateSidebar();
+    }
+
+    function toggleSidebar() {
+      const collapsed = frame!.toggleAttribute('data-collapsed');
+      updateSidebar();
+      try {
+        sessionStorage.setItem('docs-sidebar-collapsed', String(collapsed));
+      } catch {}
+      frame!.querySelector<HTMLElement>('[data-docs-collapse]:not([inert] *)')?.focus();
+    }
+
+    desktop.addEventListener('change', updateViewport);
+    pane.addEventListener('beforetoggle', (event) => {
+      if (!desktop.matches) updateDrawer(event.newState === 'open');
+    });
+    frame.addEventListener('click', (event) => {
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest('[data-docs-collapse]')) toggleSidebar();
+      const trigger = event.target.closest<HTMLElement>('[data-docs-search]');
+      if (trigger) {
+        event.stopPropagation();
+        searchTrigger = trigger;
+        search.click();
+      }
+    });
+    dialog.addEventListener('close', () => {
+      if (searchTrigger?.closest('[inert]')) panel.querySelector<HTMLElement>('[data-docs-search]')?.focus();
+      else searchTrigger?.focus();
+      searchTrigger = undefined;
+    });
+    document.addEventListener('keydown', (event) => {
+      if (!desktop.matches || !(event.ctrlKey || event.metaKey) || event.key !== 'b' ||
+          event.shiftKey || event.altKey || dialog.open) return;
+      if (event.target instanceof HTMLElement &&
+          (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return;
+      event.preventDefault();
+      toggleSidebar();
+    });
+
+    updateViewport();
+    frame.getBoundingClientRect();
+    frame.setAttribute('data-ready', '');
+  }
+</script>

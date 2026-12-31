@@ -1,6 +1,32 @@
 ---
-import Sidebar from '@astrojs/starlight/components/Sidebar.astro';
+import MobileMenuFooter from '@astrojs/starlight/components/MobileMenuFooter.astro';
 import TreeSwitcher from './TreeSwitcher';
+import { DrawerClose, SidebarControls, SidebarSearch } from './SidebarControls';
+
+const { sidebar, entry, siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+const search = Astro.locals.t('search.label');
+
+// Starlight builds the main tree from human pages. Keep the selected audience
+// for standard library entries that also have an agent edition.
+function agentEntries(entries: typeof sidebar): typeof sidebar {
+  return entries.map(item => {
+    if (item.type === 'group') return { ...item, entries: agentEntries(item.entries) };
+    if (!item.href.startsWith('/docs/std/')) return item;
+    const href = item.href.replace('/docs/', '/agent/');
+    return { ...item, href, isCurrent: href === Astro.url.pathname };
+  });
+}
+const entries = entry.id.startsWith('agent/') ? agentEntries(sidebar) : sidebar;
 ---
-<TreeSwitcher client:only="solid-js" />
-<div class="base-sidebar"><Sidebar /></div>
+<div class="docs-section-sidebar">
+  <div class="sidebar-heading">
+    <a class="docs-site-title" href={siteTitleHref}>{siteTitle}</a>
+    <SidebarControls client:load position="sidebar" search={search} />
+  </div>
+  <SidebarSearch client:load label={search} ctrl={Astro.locals.t('search.ctrlKey')} />
+  <TreeSwitcher client:load sidebar={entries} id={entry.id} />
+  <div class="sidebar-controls">
+    <MobileMenuFooter />
+    <DrawerClose client:load />
+  </div>
+</div>

@@ -20,12 +20,14 @@ const agent = id.startsWith('agent/');
   );
 })}
 <script>
-  const paths = Array.from(document.querySelectorAll<HTMLElement>('[data-reading-path]'));
-  const selected = new URLSearchParams(location.search).get('tree');
-  const active = paths.find(path => path.dataset.readingPath === selected);
-  if (active) {
-    for (const path of paths) path.hidden = path !== active;
-    const audience = document.querySelector<HTMLAnchorElement>('.reader-nav a[href$="/"]');
-    if (audience) audience.search = location.search;
+  import { activeTree, navigation } from '../lib/navigation';
+
+  const paths = document.querySelectorAll<HTMLElement>('[data-reading-path]');
+  function syncPagination() {
+    const tree = activeTree(new URL(location.href));
+    const selected = tree === navigation[0] ? '' : tree.id;
+    for (const path of paths) path.hidden = path.dataset.readingPath !== selected;
   }
+  syncPagination();
+  window.addEventListener('popstate', syncPagination);
 </script>
