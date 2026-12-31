@@ -203,6 +203,10 @@ cmd docs help="Read the embedded Nieve language reference" {
         arg "[NAME]" help="Callable name. Omit to list declarations in the file"
         example "nieve docs lookup copos/nv/docs/reference/try/src/main.nv read" help="Read a local function"
     }
+    cmd nav help="Browse the authored navigation trees of a copo" {
+        flag "-h --help" help="Print help" action=help builtin=#true
+        example "nieve docs nav --copo copos/nv --format json" help="Inspect local navigation"
+    }
     cmd search help="Search topic titles, aliases, and page text" {
         flag "-h --help" help="Print help" action=help builtin=#true
         arg <QUERY>... help="Words to search for"

@@ -1,6 +1,7 @@
 mod coverage;
 mod list;
 mod lookup;
+mod nav;
 mod reference;
 mod search;
 
@@ -44,6 +45,7 @@ enum Commands {
     Coverage(coverage::Coverage),
     List(list::List),
     Lookup(lookup::Lookup),
+    Nav(nav::Nav),
     Search(search::Search),
     Ref(reference::Ref),
 }
@@ -56,7 +58,7 @@ impl Docs {
                 Some(Commands::Coverage(_) | Commands::Lookup(_))
             )
         {
-            return Err("--copo applies only to ref, list and search".into());
+            return Err("--copo applies only to ref, list, nav and search".into());
         }
         let pages = self
             .copo
@@ -67,6 +69,9 @@ impl Docs {
         match self.command {
             Some(Commands::Coverage(command)) => command.run(self.format),
             Some(Commands::Lookup(command)) => command.run(self.format),
+            Some(Commands::Nav(command)) => {
+                command.run(self.format, self.copo.as_deref().zip(local))
+            }
             Some(Commands::List(command)) => command.run(self.format, local),
             Some(Commands::Search(command)) => command.run(self.format, self.agent, local),
             Some(Commands::Ref(command)) => command.run(self.format, self.agent, local),

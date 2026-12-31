@@ -2214,3 +2214,19 @@ fn docs_read_a_local_copos_reference_offline() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("atlas::"));
 }
+
+#[test]
+fn docs_navigation_matches_the_bundled_copo() {
+    let embedded = nieve(&["docs", "nav", "--format", "json"]);
+    let local = nieve(&["docs", "nav", "--copo", "copos/nv", "--format", "json"]);
+    assert!(local.status.success(), "{local:?}");
+    assert_eq!(embedded.stdout, local.stdout);
+    let nav: serde_json::Value = serde_json::from_slice(&local.stdout).unwrap();
+    assert_eq!(nav["trees"][1]["items"][0]["id"], "nv::control::try");
+    let text = nieve(&["docs", "nav"]);
+    assert!(
+        String::from_utf8(text.stdout)
+            .unwrap()
+            .contains("Capture an error")
+    );
+}
