@@ -3,6 +3,7 @@
   "pages": [
     "syntax",
     "diagnostics",
+    "host-operations",
     "lsp"
   ]
 }

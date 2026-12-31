@@ -9,3 +9,5 @@ query as Neovim. Only human pages enter search.
 
 Run `mise run site:build` to build and check the output, then `mise exec -- npm start` in
 `site/` to preview it. The initial grammar build may download the WASI SDK.
+
+Set `SITE_URL` to the public origin when deploying to emit absolute social image URLs.

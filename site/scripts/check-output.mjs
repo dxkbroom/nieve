@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fromHtml } from 'hast-util-from-html';
 import { visit } from 'unist-util-visit';
@@ -11,6 +12,15 @@ const actual = [];
 for (const file of readdirSync('dist', { recursive: true })) {
   if (!file.endsWith('index.html')) continue;
   const tree = fromHtml(read('dist/' + file));
+  if (file !== 'docs/index.html') {
+    const slug = file === 'index.html' ? 'home' : file.slice(0, -'/index.html'.length);
+    const path = '/og/' + slug + '/image.webp';
+    const html = read('dist/' + file);
+    const image = html.match(/property="og:image" content="([^"]+)"/)?.[1];
+    assert.ok(image && image.endsWith(path), 'Missing social image for ' + file);
+    const { format, width, height } = await sharp('dist' + path).metadata();
+    assert.deepEqual([format, width, height], ['webp', 1200, 630]);
+  }
   visit(tree, 'element', (node) => {
     const { href } = node.properties;
     if (node.tagName === 'a' && href?.startsWith('/')) {
