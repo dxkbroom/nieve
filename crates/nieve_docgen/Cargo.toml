@@ -7,6 +7,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+nieve_docs = { path = "../nieve_docs" }
 nieve_session = { path = "../nieve_session" }
 psychoscript = { version = "0.10.3", default-features = false, features = ["compiler"] }
 psychoscript-std = { version = "0.8.0", default-features = false, features = ["modules"] }

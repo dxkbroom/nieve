@@ -6,6 +6,10 @@ description = "The Nieve reference topics, embedded from docs/reference at build
 license = "MIT"
 publish = false
 
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+
 [build-dependencies]
 pulldown-cmark = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
