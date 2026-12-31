@@ -1,3 +1,4 @@
+import { move } from '../lib/movement';
 import { LinkCard } from '@hamur/ui-solid/link-card';
 import { ArrowUpRight, BookOpen, Boxes, Terminal, Stethoscope } from '@lucide/solid';
 
@@ -28,11 +29,23 @@ const entries = [
   },
 ];
 
+function point(event: Event) {
+  const card = event.currentTarget as HTMLElement;
+  const active = card.matches(':hover, :focus-within');
+  move(card.querySelector('a svg'), active ? 'translate(3px,-3px)' : 'translate(0,0)');
+}
+
 export default function Home() {
   return (
     <div class="cards">
       {entries.map((entry) => (
-        <LinkCard.Root class="card">
+        <LinkCard.Root
+          class="card"
+          onPointerEnter={point}
+          onPointerLeave={point}
+          onFocusIn={point}
+          onFocusOut={point}
+        >
           <entry.icon size={24} />
           <LinkCard.Link href={entry.href}>
             {entry.title}
