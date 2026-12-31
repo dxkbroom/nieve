@@ -18,6 +18,7 @@ export default defineConfig({
       expressiveCode: false,
       customCss: ['./src/styles/site.css'],
       components: {
+        PageFrame: './src/components/PageFrame.astro',
         Sidebar: './src/components/Sidebar.astro',
         Pagination: './src/components/Pagination.astro',
         Head: './src/components/Head.astro',
@@ -25,11 +26,11 @@ export default defineConfig({
         PageTitle: './src/components/Title.astro',
       },
       sidebar: [
-        { label: 'Syntax', items: [{ autogenerate: { directory: 'docs/syntax' } }] },
+        { label: 'Syntax', collapsed: true, items: [{ autogenerate: { directory: 'docs/syntax' } }] },
         { label: 'Standard library', items: library.items },
         { label: 'Diagnostics', slug: 'docs/diagnostics' },
         { label: 'Host operations', slug: 'docs/host-operations' },
-        { label: 'Language server', items: [{ autogenerate: { directory: 'docs/lsp' } }] },
+        { label: 'Language server', collapsed: true, items: [{ autogenerate: { directory: 'docs/lsp' } }] },
       ],
     }),
   ],
